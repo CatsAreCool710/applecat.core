@@ -358,6 +358,29 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal("msg NickServ identify pa55", again.Settings.Aliases["id"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Scripts_only_see_encrypted_conversations_when_allowed(bool mayRead)
+    {
+        await using var t = Start("""
+            const seen = [];
+            for (const event of ["typed", "sending", "spoken"]) applecat.on(event, e => { seen.push(e.text); });
+            applecat.on("line", e => { seen.push(e.line.text); });
+            applecat.on("any", e => { seen.push(JSON.stringify(e)); });
+            applecat.command("seen", (text, where) => applecat.speak("seen " + seen.join() + where.lines(50).map(l => l.text).join()));
+            """);
+        t.App.Preferences.ScriptsReadEncrypted = mayRead;
+        Assert.True(Commands.SetKey(t.Network, "ann", "correct-horse"));
+        t.Network.Handle(From("ann", "private one") with { IsEncrypted = true });
+        t.Network.Handle(From("ann", "private two"));
+        await Type(t, "private three");
+        await Type(t, "/msg ann private four");
+        t.Network.Handle(new MessageQueuedEvent(1, "ann", "private five", MessageKind.Message));
+        await Type(t, "/seen");
+        Assert.Equal(mayRead, Said(t).Single(s => s.StartsWith("seen ", StringComparison.Ordinal)).Contains("private", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_script_can_change_what_Tab_offers_and_hears_of_another_conversation()
     {

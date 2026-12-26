@@ -96,6 +96,15 @@ public sealed class ChatLine : ObservableObject
 
     public bool IsPrivateInChannel { get; init; }
 
+    /// <summary>It came or went encrypted.</summary>
+    public bool IsEncrypted { get; init; }
+
+    /// <summary>The conversation is encrypted, but this wasn't. Anyone on the network could read it, or have written it.</summary>
+    public bool IsNotEncrypted { get; init; }
+
+    /// <summary>It is from an encrypted conversation.</summary>
+    internal bool IsSecret => IsEncrypted || IsNotEncrypted;
+
     public bool IsFromBot { get; init; }
 
     public SendState SendState { get; private set; }

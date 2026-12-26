@@ -46,7 +46,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         {
             if (app.IsActive || Preferences.SpeaksInBackground)
             {
-                Say(Whole(where, line, isOpen && app.IsActive), interrupts: false);
+                Say(Whole(where, line, isOpen && app.IsActive), interrupts: false, line);
             }
 
             return;
@@ -60,7 +60,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         };
         if (isWanted && IsSpoken(line) && !IsTooBusy(where))
         {
-            Say(Whole(where, line, isOpen), interrupts: false);
+            Say(Whole(where, line, isOpen), interrupts: false, line);
         }
     }
 
@@ -70,7 +70,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         if (Preferences.Speaks && Preferences.SpeaksOpenConversation && IsSpoken(line) && app.IsReading(where)
             && where.Notices is not (NoticeLevel.Nothing or NoticeLevel.Mentions) && !IsTooBusy(where))
         {
-            Say(line.Spoken, interrupts: false);
+            Say(line.Spoken, interrupts: false, line);
         }
     }
 
@@ -82,7 +82,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         if (Preferences.Speaks && Preferences.SpeaksOwnMessages && app.IsReading(where))
         {
-            Say(line.Spoken, interrupts: false);
+            Say(line.Spoken, interrupts: false, line);
         }
     }
 
@@ -153,9 +153,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Speaks something that isn't about any line.</summary>
     public void Say(string text) => Say(text, interrupts: false);
 
-    private void Say(string text, bool interrupts)
+    private void Say(string text, bool interrupts, ChatLine? about = null)
     {
-        if (app.IsQuiet || app.Extensions.OnSpoken(text) is not { Length: > 0 } changed)
+        if (app.IsQuiet || (about?.IsSecret == true && app.HidesFromScripts ? text : app.Extensions.OnSpoken(text)) is not { Length: > 0 } changed)
         {
             return;
         }

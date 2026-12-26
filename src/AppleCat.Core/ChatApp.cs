@@ -238,7 +238,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Model.Secrets.Account(id), Model.Secrets.Server(id), Model.Secrets.Bouncer(id),
             Model.Secrets.Proxy(id), Model.Secrets.Certificate(id), Model.Secrets.Commands(id),
         }
-        .Concat(network.Config.Channels.Select(c => Model.Secrets.ChannelKey(id, c.Name))))
+        .Concat(network.Config.Channels.Select(c => Model.Secrets.ChannelKey(id, c.Name)))
+        .Concat(network.Fish.Names.Select(n => Model.Secrets.FishKey(id, n))))
         {
             Secrets.Keep(secret, null);
         }
@@ -285,6 +286,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal bool NeedsRawLines => ShowsRawLines || Extensions.WantsRawLines;
 
     /// <summary>A script stopped the event that is being worked on: what it changes still counts, but it isn't told.</summary>
+    /// <summary>Scripts and plugins don't see encrypted conversations.</summary>
+    internal bool HidesFromScripts => !Preferences.ScriptsReadEncrypted;
+
     internal bool IsQuiet { get; set; }
 
     // ---- Moving around.

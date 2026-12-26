@@ -138,6 +138,10 @@ public static class Options
         // History and the program.
         Switch<Preferences>("keep_history", "Keeps messages on this computer", p => p.KeepsHistory, (p, v) => p.KeepsHistory = v),
         Number<Preferences>("history_days", "How many days to keep them, or 0 for always", p => p.HistoryDays, (p, v) => p.HistoryDays = v, 0, 36500),
+        Switch<Preferences>("keep_encrypted", "Keeps messages of encrypted conversations too, as text that anyone with your files can read", p => p.KeepsEncrypted, (p, v) => p.KeepsEncrypted = v),
+        Switch<Preferences>("notify_encrypted", "Shows what encrypted messages say in notifications", p => p.NotifiesEncrypted, (p, v) => p.NotifiesEncrypted = v),
+        Switch<Preferences>("scripts_read_encrypted", "Lets scripts and plugins see encrypted conversations", p => p.ScriptsReadEncrypted, (p, v) => p.ScriptsReadEncrypted = v),
+        Switch<Preferences>("fish_ecb", "Reads FiSH messages in the older ECB form, which shows when parts of messages are the same", p => p.ReadsFishEcb, (p, v) => p.ReadsFishEcb = v),
         Switch<Preferences>("keep_events", "Keeps joins, parts, modes and the like with the messages", p => p.KeepsEvents, (p, v) => p.KeepsEvents = v),
         Number<Preferences>("scrollback_lines", "How many lines of a conversation are held at most. The history on this computer has the rest", p => p.ScrollbackLines, (p, v) => p.ScrollbackLines = v, 200, 100000),
         Switch<Preferences>("log", "Writes conversations to text files too", p => p.WritesLogs, (p, v) => p.WritesLogs = v),

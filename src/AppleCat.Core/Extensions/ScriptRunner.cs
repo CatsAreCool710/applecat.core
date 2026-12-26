@@ -147,7 +147,7 @@ internal sealed class ScriptRunner : IDisposable
         Give("networkIsChannel", a => Thing<ChatNetwork>(a[0]).Rules.IsChannel(Text(a, 1)));
 
         Give("conversationGet", a => Get(Thing<Conversation>(a[0]), Text(a, 1)));
-        Give("conversationLines", a => List(Thing<Conversation>(a[0]).Lines.TakeLast(Count(a[1])).Select(Line)));
+        Give("conversationLines", a => List(Thing<Conversation>(a[0]).Lines.Where(l => !l.IsSecret || !App.HidesFromScripts).TakeLast(Count(a[1])).Select(Line)));
         Do("conversationOpen", a => App.Current = Thing<Conversation>(a[0]));
         Do("conversationClose", a => Watch(Thing<Conversation>(a[0]).Network.CloseAsync(Thing<Conversation>(a[0]))));
         Do("setDraft", a =>

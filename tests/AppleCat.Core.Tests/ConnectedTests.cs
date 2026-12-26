@@ -243,6 +243,40 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
     };
 
     [Fact(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]
+    public void Two_apps_talk_so_that_the_server_cannot_read_it() => OneThread.Run(async () =>
+    {
+        await using var ann = new TestApp(Config("fishann", "#fish"));
+        await using var bob = new TestApp(Config("fishbob", "#fish"));
+        await using var eve = new TestApp(Config("fisheve", "#fish"));
+        foreach (var app in new[] { ann, bob, eve })
+        {
+            await app.App.StartAsync();
+            await app.Until(() => app.Network.Find("#fish") is { IsIn: true }, "is in");
+        }
+
+        Assert.True(Commands.SetKey(ann.Network, "#fish", "correct-horse"));
+        Assert.True(Commands.SetKey(bob.Network, "#fish", "correct-horse"));
+
+        // Longer than fits in one line, so it goes as several.
+        var text = string.Join(' ', Enumerable.Range(0, 60).Select(i => $"wörd{i}"));
+        Assert.True(await Commands.TypedAsync(ann.App, ann.Conversation("#fish"), text));
+        Assert.True(await Commands.TypedAsync(ann.App, ann.Conversation("#fish"), "/me waves"));
+        ChatLine[] Lines(TestApp app) => [.. app.Conversation("#fish").Lines.Where(l => l.IsChat)];
+        foreach (var app in new[] { ann, bob })
+        {
+            await app.Until(() => Lines(app) is [.., { Kind: LineKind.Action, Text: "waves" }], "the action");
+            Assert.All(Lines(app), l => Assert.True(l.IsEncrypted));
+            Assert.Equal(text, string.Join(' ', Lines(app)[..^1].Select(l => l.Text.Trim())));
+        }
+
+        await ann.Until(() => Lines(ann).All(l => l.SendState == SendState.Done), "confirmed");
+        await eve.Until(() => Lines(eve) is [.., { Kind: LineKind.Action }], "what eve sees");
+        Assert.All(Lines(eve), l => Assert.Equal("Encrypted message, and there is no key for it", l.Text));
+        Assert.True(await Commands.TypedAsync(eve.App, eve.Conversation("#fish"), "hello?"));
+        await bob.Until(() => Lines(bob) is [.., { Text: "hello?", IsNotEncrypted: true }], "what wasn't encrypted");
+    });
+
+    [Fact(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]
     public void Two_apps_talk_and_one_catches_up_after_being_away() => OneThread.Run(async () =>
     {
         var settings = new Settings { Networks = [Config("ann", "#cats")] };

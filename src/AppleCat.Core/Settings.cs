@@ -96,6 +96,9 @@ public sealed class ConversationConfig
 
     /// <summary>Whether it is written to a text file, or null for the usual.</summary>
     public bool? Logs { get; set; }
+
+    /// <summary>It has a FiSH key, which is with the passwords.</summary>
+    public bool IsEncrypted { get; set; }
 }
 
 /// <summary>Everything about a network except its passwords.</summary>
@@ -366,6 +369,22 @@ public sealed class Preferences
     /// <summary>Channel names are spoken as words: "my cats" for #my_cats.</summary>
     public bool SpeaksPlainNames { get; set; }
 
+    // ---- Encrypted conversations.
+
+    /// <summary>They are kept in the history and the text files, where anyone who gets those can read them.</summary>
+    public bool KeepsEncrypted { get; set; }
+
+    /// <summary>Notifications show what they say.</summary>
+    public bool NotifiesEncrypted { get; set; }
+
+    /// <summary>Scripts and plugins see them.</summary>
+    public bool ScriptsReadEncrypted { get; set; }
+
+    /// <summary>Reads the older form of FiSH too, which shows when parts of messages are the same.</summary>
+    public bool ReadsFishEcb { get; set; }
+
+    // ---- Leaving.
+
     public string QuitMessage { get; set; } = "";
 
     public bool AnswersVersion { get; set; } = true;
@@ -617,6 +636,9 @@ public static class Secrets
 
     /// <summary>The user's own commands that have passwords in them.</summary>
     public const string Aliases = "aliases";
+
+    /// <summary>What encrypts a conversation.</summary>
+    public static string FishKey(string networkId, string conversation) => networkId + "/fish/" + conversation.ToUpperInvariant();
 
     public static string ChannelKey(string networkId, string channel) => networkId + "/key/" + channel.ToUpperInvariant();
 }

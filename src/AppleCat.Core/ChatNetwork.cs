@@ -49,6 +49,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _isShown = config.ConnectAtStart;
         Names = new NameComparer(this);
         Shared = new SharedMarks(this);
+        Fish = new Fish(this);
         _closing = new HashSet<string>(Names);
         _cycling = new HashSet<string>(Names);
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
@@ -131,6 +132,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public bool CanUpload => IsConnected && Rules.FileHost is not null;
 
     internal SharedMarks Shared { get; }
+
+    /// <summary>The keys of encrypted conversations.</summary>
+    public Fish Fish { get; }
+
+    /// <summary>What is said there is no business of scripts.</summary>
+    internal bool IsHiddenFromScripts(string? conversation) => App.HidesFromScripts && Fish.Has(conversation);
 
     internal Task<Uri> UploadAsync(Stream content, string name, string type, CancellationToken cancellation) =>
         _irc is { } irc ? irc.UploadAsync(content, name, type, cancellation) : throw new InvalidOperationException("Only while CanUpload is so.");
@@ -332,6 +339,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 UserName = Text(c.ProxyUser),
                 Password = Secret(Model.Secrets.Proxy(c.Id)),
             },
+            Cipher = Fish,
             FallbackEncoding = Encoding(c.OldEncoding),
             VersionReply = App.Preferences.AnswersVersion ? "AppleCat " + ChatApp.Version : null,
         };
@@ -707,10 +715,27 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         SayToAsync(conversation.Name, text, kind, replyTo, conversation);
 
     /// <summary>Says something to a channel or a person, whether there is a conversation or not.</summary>
-    internal Task<bool> SayToAsync(string target, string text, MessageKind kind, string? replyTo, Conversation? where = null) =>
-        (HideSecret(target, text) != text ? text : App.Extensions.OnSending(where ?? Find(target) ?? Server, text)) is not { } changed ? Task.FromResult(true)
-        : changed.Length == 0 ? Task.FromResult(false)
-        : SendAsync(irc => irc.SayAsync(target, changed, kind, replyTo));
+    internal async Task<bool> SayToAsync(string target, string text, MessageKind kind, string? replyTo, Conversation? where = null)
+    {
+        var place = target.Length > 1 && Rules.StatusMessageSymbols.Contains(target[0], StringComparison.Ordinal) && Rules.IsChannel(target[1..]) ? target[1..] : target;
+        if (Fish.HasLostKey(place))
+        {
+            App.Announcer.Answer($"Not sent, because the key of {place} can't be read. Type /setkey with it again, or /delkey");
+            return false;
+        }
+
+        if (HideSecret(target, text) == text && !IsHiddenFromScripts(place))
+        {
+            if (App.Extensions.OnSending(where ?? Find(target) ?? Server, text) is not { } changed)
+            {
+                return true;
+            }
+
+            text = changed;
+        }
+
+        return text.Length > 0 && await SendAsync(irc => irc.SayAsync(target, text, kind, replyTo));
+    }
 
     /// <summary>Adds a line of the program's own, or a script's.</summary>
     public void Print(Conversation where, LineKind kind, Levels level, string text)
@@ -1028,7 +1053,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             MessageEvent { IsOwn: true, Conversation: { } to } e when HideSecret(to, e.Text) is var safe && safe != e.Text => e with { Text = safe },
             _ => happened,
         };
-        var filtered = App.Extensions.Filter(this, happened);
+        var about = happened switch
+        {
+            MessageEvent e => e.Conversation,
+            MessageQueuedEvent e => e.Conversation.TrimStart([.. Rules.StatusMessageSymbols]),
+            SendFailedEvent e => e.Target.TrimStart([.. Rules.StatusMessageSymbols]),
+            TopicEvent e => e.Channel,
+            _ => null,
+        };
+        var filtered = IsHiddenFromScripts(about) ? happened : App.Extensions.Filter(this, happened);
 
         // Our own message has to be known to have arrived, whatever anyone thinks of it.
         if (filtered is null && happened is MessageEvent { SendId: null })
@@ -1325,6 +1358,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         var mentions = !e.IsOwn && name is not null && !ignoring.IsNoMention;
         var isNickIn = mentions && Mentions.IsIn(e.Text, Nick, [], Rules.CaseMapping);
+        var unreadable = e.IsEncrypted ? null : Fish.Unreadable(name, e.Text);
         var isMention = isNickIn || (mentions && Mentions.IsIn(e.Text, "", App.Preferences.MentionWords, Rules.CaseMapping));
         level |= isMention ? Levels.Hilight : Levels.None;
         var line = new ChatLine(App.Wording)
@@ -1333,7 +1367,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Kind = kind,
             Level = level,
             Sender = e.Sender.Name,
-            Text = e.IsOwn ? HideSecret(name ?? "", e.Text) : e.Text,
+            Text = unreadable ?? (e.IsOwn ? HideSecret(name ?? "", e.Text) : e.Text),
+            IsEncrypted = e.IsEncrypted || unreadable is not null,
+            IsNotEncrypted = !e.IsEncrypted && unreadable is null && Fish.Has(name),
             MessageId = e.MessageId,
             ReplyTo = e.ReplyTo,
             IsOwn = e.IsOwn,
@@ -1457,14 +1493,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // Nobody expects something encrypted to be in a file for all to read, unless they said so.
+        var isWanted = App.Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Fish.Has(conversation)));
         var stored = StoredLine.Of(line);
         var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
-        if (its?.KeepsHistory ?? App.Preferences.KeepsHistory)
+        if (its?.KeepsHistory ?? (App.Preferences.KeepsHistory && isWanted))
         {
             App.History.Add(Config.Id, Key(conversation), stored);
         }
 
-        if (its?.Logs ?? App.Preferences.WritesLogs)
+        if (its?.Logs ?? (App.Preferences.WritesLogs && isWanted))
         {
             App.Log(this, conversation, stored, line.IsHistory);
         }
@@ -1498,6 +1536,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             SendId = e.SendId,
             SentBy = this,
             OnlyFor = onlyFor,
+            IsEncrypted = Fish.Has(name),
         };
         if (!Names.Equals(where.Name, name))
         {
@@ -1759,7 +1798,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 if (chat.Config is { } config)
                 {
-                    config.Name = e.NewNick;
+                    Fish.Rename(config, e.NewNick);
                 }
 
                 App.History.Rename(Config.Id, Key(e.OldNick), Key(e.NewNick));
@@ -1868,7 +1907,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var key = App.Secrets.Find(Model.Secrets.ChannelKey(Config.Id, e.OldName));
         if (where.Config is { } config)
         {
-            config.Name = e.NewName;
+            Fish.Rename(config, e.NewName);
         }
 
         ForgetChannel(e.OldName);
@@ -2069,7 +2108,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             : LineRedactor.Redact(line) != line;
     }
 
-    private static bool IsService(string name) =>
+    internal static bool IsService(string name) =>
         name.EndsWith("serv", StringComparison.OrdinalIgnoreCase) || name.StartsWith('*') || name is "Q" or "X";
 
     private static readonly System.Buffers.SearchValues<char> NotInChannels = System.Buffers.SearchValues.Create(" ,\a\r\n\0");

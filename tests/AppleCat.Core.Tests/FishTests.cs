@@ -1,0 +1,181 @@
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+using AppleCat.Core;
+
+namespace AppleCat.Tests;
+
+public sealed class FishTests
+{
+    private static readonly byte[] Key = "sixteen byte key"u8.ToArray();
+
+    private static MessageEvent From(string nick, string where, string text, bool isEncrypted = false) =>
+        new() { Sender = new IrcSource(nick, "u", "h"), Conversation = where, Text = text, Kind = MessageKind.Message, IsEncrypted = isEncrypted };
+
+    private static Conversation Open(TestApp t)
+    {
+        t.Network.Handle(From("ann", "#cats", "first"));
+        return t.Network.Find("#cats")!;
+    }
+
+    // What OpenSSL makes of the same key and text.
+    [Fact]
+    public void It_writes_what_other_programs_write()
+    {
+        byte[] start = [1, 2, 3, 4, 5, 6, 7, 8];
+        var expected = "+OK *" + Convert.ToBase64String([.. start, .. Convert.FromHexString("8e68c40c3e41073dee5935d537ca1750")]);
+        Assert.Equal(expected, FishText.Encrypt(Key, "hello there", start));
+        Assert.Equal("hello there", FishText.Decrypt(Key, expected, readsEcb: false));
+    }
+
+    [Fact]
+    public void The_older_form_is_only_read_when_asked_to()
+    {
+        const string Old = "+OK pGHih0zSxKQ.Nm7Vb1ONEgH/";
+        Assert.Equal("hello there", FishText.Decrypt(Key, Old, readsEcb: true));
+        Assert.Null(FishText.Decrypt(Key, Old, readsEcb: false));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("exactly8")]
+    [InlineData("a longer line, past one block, with ünïcödé 🐱")]
+    [InlineData("\u0002bold\u0002 and \u00034red")]
+    public void What_goes_in_comes_out(string text)
+    {
+        var sent = FishText.Encrypt(Key, text);
+        Assert.NotEqual(sent, FishText.Encrypt(Key, text));
+        Assert.Equal(text.Length == 0 ? null : text, FishText.Decrypt(Key, sent, readsEcb: false));
+        Assert.NotEqual(text, FishText.Decrypt("another key"u8.ToArray(), sent, readsEcb: true));
+    }
+
+    [Theory]
+    [InlineData("+OK")]
+    [InlineData("+OK *")]
+    [InlineData("+OK *!!!!")]
+    [InlineData("+OK *AAECAwQFBgc=")]
+    [InlineData("+OK *AAECAwQFBgcICQoL")]
+    [InlineData("+OK abc")]
+    [InlineData("+OK !!!!!!!!!!!!")]
+    [InlineData("+OK ééééééééééééé")]
+    [InlineData("+OK then, see you there")]
+    [InlineData("hello")]
+    public void Anything_else_is_not_taken_for_encrypted(string text)
+    {
+        Assert.False(FishText.IsEncrypted(text, out _));
+        Assert.Null(FishText.Decrypt(Key, text, readsEcb: true));
+    }
+
+    [Fact]
+    public void What_is_said_to_fit_does()
+    {
+        for (var room = 64; room < 500; room++)
+        {
+            var most = FishText.RoomFor(room);
+            Assert.InRange(FishText.Encrypt(Key, new string('a', most)).Length, 1, room);
+        }
+    }
+
+    [Fact]
+    public async Task A_conversation_is_encrypted_with_a_key()
+    {
+        await using var t = new TestApp();
+        var cats = Open(t);
+        t.App.Current = cats;
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/setkey a long enough key"));
+        Assert.False(cats.IsEncrypted); // "a" is who it is for.
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/setkey cbc:correct-horse"));
+        Assert.True(cats.IsEncrypted);
+        Assert.Contains("encrypted", cats.Spoken, StringComparison.Ordinal);
+        Assert.Equal("correct-horse", t.Secrets.Find(Secrets.FishKey(t.Network.Config.Id, "#cats")));
+
+        IMessageCipher cipher = t.Network.Fish;
+        var sent = cipher.Encrypt("#CATS", "hi");
+        Assert.StartsWith("+OK *", sent, StringComparison.Ordinal);
+        Assert.Equal("hi", cipher.Decrypt("#cats", sent));
+        Assert.Null(cipher.RoomFor("#dogs", 400));
+        Assert.InRange(cipher.RoomFor("#cats", 400)!.Value, 200, 399);
+
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/delkey"));
+        Assert.False(cats.IsEncrypted);
+        Assert.Null(t.Secrets.Find(Secrets.FishKey(t.Network.Config.Id, "#cats")));
+        Assert.Null(cipher.RoomFor("#cats", 400));
+    }
+
+    [Theory]
+    [InlineData("ecb:some long key")]
+    [InlineData("abc")]
+    [InlineData("0123456789012345678901234567890123456789012345678901234567")]
+    public async Task A_key_that_cannot_be_used_is_refused(string key)
+    {
+        await using var t = new TestApp();
+        Assert.False(Commands.SetKey(t.Network, "#cats", key));
+        Assert.False(t.Network.Fish.Has("#cats"));
+    }
+
+    [Fact]
+    public async Task What_was_not_encrypted_or_cannot_be_read_says_so()
+    {
+        await using var t = new TestApp();
+        var cats = Open(t);
+        Commands.SetKey(t.Network, "#cats", "correct-horse");
+        var other = FishText.Encrypt("another key"u8.ToArray(), "a text that is long enough to be noise");
+        t.Network.Handle(From("ann", "#cats", "secret", isEncrypted: true));
+        t.Network.Handle(From("ann", "#cats", "open"));
+        t.Network.Handle(From("ann", "#cats", other));
+        t.Network.Handle(From("ann", "#dogs", other));
+        var lines = cats.Lines.Where(l => l.IsChat).Skip(1).ToList();
+        Assert.Contains("ann: secret", lines[0].Spoken, StringComparison.Ordinal);
+        Assert.Contains("ann, not encrypted: open", lines[1].Spoken, StringComparison.Ordinal);
+        Assert.Contains("Encrypted message that the key can't read", lines[2].Spoken, StringComparison.Ordinal);
+        Assert.Contains("there is no key for it", t.Network.Find("#dogs")!.Lines[^1].Spoken, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Encrypted_messages_are_only_kept_when_wanted(bool isKept)
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-fish-").FullName;
+        await using var t = new TestApp(history: new HistoryStore(Path.Combine(folder, "history.db")));
+        t.App.Preferences.KeepsEncrypted = isKept;
+        Commands.SetKey(t.Network, "#cats", "correct-horse");
+        t.Network.Handle(From("ann", "#cats", "secret", isEncrypted: true));
+        t.Network.Handle(From("ann", "#dogs", "public"));
+        Assert.Single(await t.App.History.SearchAsync("public"));
+        Assert.Equal(isKept ? 1 : 0, (await t.App.History.SearchAsync("secret")).Length);
+    }
+
+    [Fact]
+    public async Task The_key_follows_a_person_to_another_nick()
+    {
+        await using var t = new TestApp();
+        t.Network.Handle(From("ann", "ann", "hi"));
+        Commands.SetKey(t.Network, "ann", "correct-horse");
+        t.Network.Handle(new NickChangedEvent("ann", "ann2", [], false));
+        Assert.True(t.Network.Find("ann2")!.IsEncrypted);
+        Assert.True(t.Network.Fish.Has("ann"));
+        IMessageCipher cipher = t.Network.Fish;
+        Assert.Equal("x", cipher.Decrypt("ann2", cipher.Encrypt("ann", "x")));
+    }
+
+    [Fact]
+    public async Task Nothing_is_sent_when_the_key_is_lost()
+    {
+        var config = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        config.Conversations.Add(new ConversationConfig { Name = "#cats", IsEncrypted = true });
+        await using var t = new TestApp(config);
+        Assert.False(await t.Network.SayToAsync("#cats", "secret", MessageKind.Message, null));
+        Assert.Contains(t.Listener.Said, s => s.Contains("Not sent", StringComparison.Ordinal));
+        IMessageCipher cipher = t.Network.Fish;
+        Assert.Throws<InvalidOperationException>(() => cipher.RoomFor("#cats", 400));
+    }
+
+    [Theory]
+    [InlineData("/setkey #cats pa55word")]
+    [InlineData("/key pa55word")]
+    public async Task A_key_that_is_typed_is_a_secret(string text)
+    {
+        await using var t = new TestApp();
+        Assert.True(Commands.HasSecret(t.App, t.Network.Server, text));
+    }
+}

@@ -86,6 +86,11 @@ public sealed class Wording(Func<Preferences> preferences)
             about = " to you only";
         }
 
+        if (line.IsNotEncrypted)
+        {
+            about += ", not encrypted" + (line.ReplyTo is null ? "" : ",");
+        }
+
         if (line.RepliesTo is { } original)
         {
             about += original.PlainText.Length > 0 && !textComesFirst

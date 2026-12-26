@@ -85,6 +85,7 @@ public static partial class Commands
         new("window", "[NUMBER, OR WHAT TO DO]", "Goes to a window by number, or: new NAME [LEVELS], close, name NAME, level [LEVELS], "
             + "hidelevel [LEVELS], server [NETWORK or all], number N, goto NAME, last, next, prev, active, list", Window, "win"),
         .. SettingCommands(),
+        .. EncryptionCommands(),
         .. ExtensionCommands(),
 
         new("msg", "NAME MESSAGE", "Sends a message to a person or channel", c => Send(c, MessageKind.Message), "m", "tell"),
@@ -275,7 +276,7 @@ public static partial class Commands
     /// </summary>
     public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, string? replyTo = null) =>
         text.Trim().Length == 0 ? Task.FromResult(false)
-        : (HasSecret(app, conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
+        : (HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
         : RunAsync(app, conversation, changed, replyTo, []);
 
     /// <summary>Does something as if it was typed, for a script, a timer or the like.</summary>
@@ -290,7 +291,12 @@ public static partial class Commands
 
     /// <summary>The same for a command of the user's own.</summary>
     internal static bool HasSecret(string body) =>
-        SplitCommands(body).Any(p => ChatNetwork.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
+        SplitCommands(body).Any(p => IsKeyCommand(p) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
+
+    /// <summary>It is said in an encrypted conversation, or to one, as with /msg.</summary>
+    private static bool IsHiddenFromScripts(Conversation conversation, string text) =>
+        conversation.Network.IsHiddenFromScripts(conversation.Name)
+        || (text.StartsWith('/') && conversation.Network.IsHiddenFromScripts(CommandCall.Split(CommandCall.Split(text).After).First));
 
     private static bool HasSecret(ChatApp app, Conversation conversation, string text, int depth)
     {
@@ -305,8 +311,11 @@ public static partial class Commands
             return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + Fill(p, rest, conversation).Trim().TrimStart('/'), depth + 1));
         }
 
-        return ChatNetwork.HasSecret(ChatNetwork.ConnectLine(text));
+        return IsKeyCommand(text) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(text));
     }
+
+    private static bool IsKeyCommand(string text) =>
+        CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call && (call.First.Equals("setkey", StringComparison.OrdinalIgnoreCase) || call.First.Equals("key", StringComparison.OrdinalIgnoreCase));
 
     private static Task<bool> RunAsync(ChatApp app, Conversation conversation, string text, string? replyTo, ImmutableHashSet<string> within)
     {

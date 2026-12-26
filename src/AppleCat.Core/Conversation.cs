@@ -198,6 +198,9 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>The server has nothing older.</summary>
     internal bool HasAllFromServer { get; set; }
 
+    /// <summary>What is said there is encrypted.</summary>
+    public bool IsEncrypted => IsTalk && Network.Fish.Has(Name);
+
     /// <summary>What it is in the conversation list, in words.</summary>
     public string Spoken
     {
@@ -211,6 +214,11 @@ public sealed partial class Conversation : ObservableObject
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 _ => "",
             };
+            if (IsEncrypted)
+            {
+                text += ", encrypted";
+            }
+
             if (IsPinned)
             {
                 text += ", pinned";
@@ -336,7 +344,7 @@ public sealed partial class Conversation : ObservableObject
         AddDay(ref index, line);
         Lines.Insert(index, line);
         line.RepliesTo ??= Find(line.ReplyTo);
-        if (!line.IsHistory)
+        if (!line.IsHistory && !(line.IsSecret && Network.App.HidesFromScripts))
         {
             Network.App.Extensions.OnLine(this, line);
         }
