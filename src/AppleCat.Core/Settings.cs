@@ -28,6 +28,9 @@ public enum LoginKind
     None,
     Password,
     Certificate,
+
+    /// <summary>A password that NickServ gets, on servers that have no other way.</summary>
+    NickServ,
 }
 
 /// <summary>What to be told about in a conversation.</summary>
@@ -38,6 +41,19 @@ public enum NoticeLevel
     Everything,
     Mentions,
     Nothing,
+}
+
+/// <summary>Whether a conversation is spoken.</summary>
+public enum SpeechChoice
+{
+    /// <summary>While it is open, and otherwise as the settings say.</summary>
+    Usual,
+
+    /// <summary>Always, also while another is open.</summary>
+    On,
+
+    /// <summary>Never, except when somebody mentions the user.</summary>
+    Off,
 }
 
 /// <summary>Where the time goes in what is said and shown.</summary>
@@ -82,6 +98,17 @@ public sealed class ConversationConfig
     public string Name { get; set; } = "";
 
     public NoticeLevel Notices { get; set; }
+
+    public SpeechChoice Speech { get; set; }
+
+    /// <summary>Its sounds are off until then, or null when they aren't.</summary>
+    public DateTimeOffset? SoundsMutedUntil { get; set; }
+
+    /// <summary>Its notifications are off until then, or null when they aren't.</summary>
+    public DateTimeOffset? NotificationsMutedUntil { get; set; }
+
+    /// <summary>Texts that hide what others say there, unless it mentions the user.</summary>
+    public List<string> Filters { get; set; } = [];
 
     /// <summary>It is a private chat that was open.</summary>
     public bool IsOpenChat { get; set; }
@@ -146,6 +173,9 @@ public sealed class NetworkConfig
 
     public LoginKind Login { get; set; }
 
+    /// <summary>Logs in again when NickServ asks who we are.</summary>
+    public bool AnswersNickServ { get; set; } = true;
+
     public string Account { get; set; } = "";
 
     /// <summary>A PFX or PEM file that says who we are.</summary>
@@ -168,6 +198,9 @@ public sealed class NetworkConfig
 
     /// <summary>Other hosts that may have the password when a file is sent.</summary>
     public List<string> UploadHosts { get; set; } = [];
+
+    /// <summary>Accounts whose files are taken without asking.</summary>
+    public List<string> TrustedSenders { get; set; } = [];
 
     /// <summary>This computer's name, for bouncers and servers that keep track of each device.</summary>
     public string Device { get; set; } = "applecat";
@@ -236,12 +269,34 @@ public sealed class NetworkConfig
 /// <summary>Everything the user can choose, apart from networks.</summary>
 public sealed class Preferences
 {
-    internal const Levels UsualSpokenLevels = Levels.All & ~(LevelText.Events | Levels.ClientCrap);
+    internal const Levels UsualSpokenLevels = Levels.All;
+
+    /// <summary>What used to be usual, to change it for those who never chose it.</summary>
+    internal const Levels OldSpokenLevels = Levels.All & ~(LevelText.Events | Levels.ClientCrap);
 
     internal const Levels UsualActivityLevels =
         Levels.Msgs | Levels.Public | Levels.Notices | Levels.PubNotices | Levels.Actions | Levels.DccMsgs | Levels.Hilight;
 
     internal const Levels UsualChatLevels = Levels.Msgs | Levels.DccMsgs;
+
+    /// <summary>Texts that hide what others say anywhere.</summary>
+    public List<string> Filters { get; set; } = [];
+
+    // ---- Do not disturb.
+
+    /// <summary>It is on until then, or null when it is off.</summary>
+    public DateTimeOffset? QuietUntil { get; set; }
+
+    /// <summary>It marks the user away this time.</summary>
+    public bool IsQuietAway { get; set; }
+
+    /// <summary>It marks the user away unless told otherwise.</summary>
+    public bool QuietIsAway { get; set; }
+
+    public bool QuietAllowsPrivate { get; set; }
+
+    /// <summary>The nicks that get through it.</summary>
+    public List<string> QuietAllowed { get; set; } = [];
 
     // ---- What is spoken.
 
@@ -260,7 +315,7 @@ public sealed class Preferences
     /// <summary>Mentions and private messages, even while another program is in front.</summary>
     public bool SpeaksInBackground { get; set; } = true;
 
-    public bool SpeaksOwnMessages { get; set; }
+    public bool SpeaksOwnMessages { get; set; } = true;
 
     /// <summary>The lines that are spoken in the conversation that is open. Mentions always are.</summary>
     [JsonConverter(typeof(LevelsConverter))]
@@ -270,10 +325,19 @@ public sealed class Preferences
 
     public bool SpeaksFriends { get; set; } = true;
 
-    public bool SpeaksTyping { get; set; }
+    public bool SpeaksTyping { get; set; } = true;
+
+    /// <summary>The topic of a channel that was just joined, and who set it.</summary>
+    public bool SpeaksTopicOnJoin { get; set; } = true;
+
+    /// <summary>Windows' own voice speaks while no screen reader is running.</summary>
+    public bool UsesWindowsVoice { get; set; }
+
+    /// <summary>Up and Down in the message box go through what was sent in that conversation, not everywhere.</summary>
+    public bool KeepsSentApart { get; set; } = true;
 
     /// <summary>Counts messages instead of reading them when many come at once.</summary>
-    public bool SumsUpBusyChannels { get; set; } = true;
+    public bool SumsUpBusyChannels { get; set; }
 
     // ---- How a message reads.
 
@@ -456,6 +520,17 @@ public sealed class Preferences
     /// <summary>Where, or empty for the usual folder.</summary>
     public string LogFolder { get; set; } = "";
 
+    /// <summary>Where files from people go, or nothing for the usual folder.</summary>
+    public string FileFolder { get; set; } = "";
+
+    public FileWay FileWay { get; set; }
+
+    /// <summary>The ports to listen on for files, such as 5000-5010, or nothing for any.</summary>
+    public string FilePorts { get; set; } = "";
+
+    /// <summary>The address to give to others for files, when it isn't this computer's own.</summary>
+    public string FileAddress { get; set; } = "";
+
     public LogFiles LogFiles { get; set; }
 
     /// <summary>How long to keep it, or 0 for always.</summary>
@@ -497,6 +572,9 @@ public sealed class Settings
 
     /// <summary>The windows that the user made.</summary>
     public List<WindowConfig> Windows { get; set; } = [];
+
+    /// <summary>Files from people that didn't arrive whole.</summary>
+    public List<PartialFile> PartialFiles { get; set; } = [];
 
     /// <summary>Commands that the user made, by name, with what each stands for.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
@@ -587,7 +665,22 @@ public sealed class SettingsStore(string folder)
     /// <summary>Set when the file couldn't be read, to tell the user.</summary>
     public string? Problem { get; private set; }
 
-    public Settings Load() => CommonNetworks.AddTo(Read());
+    public Settings Load()
+    {
+        var settings = CommonNetworks.AddTo(Read());
+        if (settings.Version < 3)
+        {
+            // Much of this used to be silent, which nobody had chosen.
+            settings.Version = 3;
+            var p = settings.Preferences;
+            p.SpeaksOwnMessages = true;
+            p.SpeaksTyping = true;
+            p.SumsUpBusyChannels = false;
+            p.SpokenLevels = p.SpokenLevels == Preferences.OldSpokenLevels ? Preferences.UsualSpokenLevels : p.SpokenLevels;
+        }
+
+        return settings;
+    }
 
     private Settings Read()
     {

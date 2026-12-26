@@ -31,10 +31,15 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     internal const int BusyCount = 6;
 
     internal static readonly TimeSpan BusyTime = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan JoinTime = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(15);
 
     private readonly Dictionary<Conversation, Pace> _paces = [];
+
+    /// <summary>Channels we are in since a moment ago, to tell of all of them at once.</summary>
+    private readonly List<Conversation> _joined = [];
+    private long _joinedAt;
 
     private Preferences Preferences => app.Preferences;
 
@@ -53,18 +58,21 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>A message arrived.</summary>
     internal void Message(Conversation where, ChatLine line)
     {
-        if (!Preferences.Speaks || where.Notices == NoticeLevel.Nothing)
+        var isPrivate = (line.Level & Levels.Msgs) != Levels.None;
+        if (!Preferences.Speaks || (where.Notices == NoticeLevel.Nothing && where.Speech != SpeechChoice.On)
+            || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && ChatNetwork.IsService(line.Sender))))
         {
             return;
         }
 
         var isOpen = app.Current == where;
+        var isHeard = app.IsActive || Preferences.SpeaksInBackground;
         var isPersonal = (line.IsMention && Preferences.SpeaksMentions)
-            || ((line.Level & Levels.Msgs) != Levels.None && Preferences.SpeaksPrivateMessages)
+            || (isPrivate && Preferences.SpeaksPrivateMessages && where.Speech != SpeechChoice.Off)
             || line.IsPrivateInChannel;
         if (isPersonal && where.Notices != NoticeLevel.Nothing)
         {
-            if (app.IsActive || Preferences.SpeaksInBackground)
+            if (isHeard)
             {
                 Say(Whole(where, line, isOpen && app.IsActive), interrupts: false, line);
             }
@@ -72,38 +80,73 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return;
         }
 
-        var isWanted = where.Notices switch
+        var isWanted = (where.Speech, where.Notices) switch
         {
-            NoticeLevel.Everything => app.IsActive || Preferences.SpeaksInBackground,
-            NoticeLevel.Mentions => false,
-            _ => app.IsActive && (isOpen ? Preferences.SpeaksOpenConversation : Preferences.SpeaksOtherChannels),
+            (SpeechChoice.Off, _) => false,
+            (SpeechChoice.On, _) or (_, NoticeLevel.Everything) => isHeard,
+            (_, NoticeLevel.Mentions) => false,
+            _ => app.IsActive && (isOpen ? Preferences.SpeaksOpenConversation : IsServerHeard(where) || Preferences.SpeaksOtherChannels),
         };
-        if (isWanted && IsSpoken(line) && !IsTooBusy(where))
+        if (isWanted && IsSpoken(line) && !IsTooBusy(where, isTraffic: false))
         {
             Say(Whole(where, line, isOpen), interrupts: false, line);
         }
     }
 
     /// <summary>Something happened, or the server said something.</summary>
-    internal void Line(Conversation where, ChatLine line)
+    internal void Line(Conversation where, ChatLine line, bool isAnswer = false)
     {
-        if (Preferences.Speaks && Preferences.SpeaksOpenConversation && IsSpoken(line) && app.IsReading(where)
-            && where.Notices is not (NoticeLevel.Nothing or NoticeLevel.Mentions) && !IsTooBusy(where))
+        if (!isAnswer && line.Kind != LineKind.Error && app.Quiet.Holds(line.Sender, isPrivate: false))
         {
-            Say(line.Spoken, interrupts: false, line);
+            return;
+        }
+
+        var isOpen = app.IsReading(where);
+        var isWanted = where.Speech switch
+        {
+            SpeechChoice.Off => false,
+            SpeechChoice.On => app.IsActive || Preferences.SpeaksInBackground,
+            _ => where.Notices is not (NoticeLevel.Nothing or NoticeLevel.Mentions)
+                && (isOpen ? Preferences.SpeaksOpenConversation : app.IsActive && IsServerHeard(where)),
+        };
+        if (Preferences.Speaks && isWanted && IsSpoken(line) && !IsTooBusy(where, line.Kind == LineKind.Traffic))
+        {
+            Say(isOpen ? line.Spoken : $"{where.SpokenTitle}, {line.Spoken}", interrupts: false, line);
         }
     }
+
+    /// <summary>
+    /// What the server says has no channel, so it is heard wherever the user is. Not while
+    /// connecting, when it says a lot that is the same each time.
+    /// </summary>
+    private static bool IsServerHeard(Conversation where) => where.Kind == ConversationKind.Server && where.Network.IsSettled;
 
     /// <summary>Every one of its levels is spoken.</summary>
     private bool IsSpoken(ChatLine line) => (line.Level & ~Levels.Hilight & ~Preferences.SpokenLevels) == Levels.None;
 
-    /// <summary>A message of ours was sent.</summary>
+    /// <summary>A message of ours was sent. It can be to somewhere else, as with /msg.</summary>
     internal void Own(Conversation where, ChatLine line)
     {
-        if (Preferences.Speaks && Preferences.SpeaksOwnMessages && app.IsReading(where))
+        if (Preferences.Speaks && Preferences.SpeaksOwnMessages && app.IsActive)
         {
-            Say(line.Spoken, interrupts: false, line);
+            Say(app.IsReading(where) ? line.Spoken : $"To {where.SpokenTitle}, {line.Spoken}", interrupts: false, line);
         }
+    }
+
+    /// <summary>About the channel that the user just joined and has open.</summary>
+    internal void Entered(Conversation where, string text)
+    {
+        if (Preferences.Speaks && app.IsReading(where))
+        {
+            Say(text, interrupts: false);
+        }
+    }
+
+    /// <summary>In a channel that wasn't asked for just now, such as after connecting. They come many at once.</summary>
+    internal void JoinedToo(Conversation where)
+    {
+        _joined.Add(where);
+        _joinedAt = app.Clock.GetTimestamp();
     }
 
     internal void Personal(string text)
@@ -122,6 +165,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             Say(text, interrupts: false, about);
         }
     }
+
+    /// <summary>What an open conversation shows changed, without a line of its own for it.</summary>
+    internal void Changed(Conversation where, string text) => InOpen(where, text, true);
 
     internal void Connection(ChatNetwork network, string text)
     {
@@ -146,7 +192,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     internal void Friend(string text)
     {
-        if (Preferences.Speaks && Preferences.SpeaksFriends && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && Preferences.SpeaksFriends && !app.Quiet.IsOn && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text, interrupts: false);
         }
@@ -163,6 +209,17 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     internal void Tick()
     {
+        if (_joined.Count > 0 && app.Clock.GetElapsedTime(_joinedAt) > JoinTime)
+        {
+            foreach (var network in _joined.Where(c => c.IsIn).Distinct().GroupBy(c => c.Network))
+            {
+                var names = network.Select(c => c.Name).ToList();
+                Connection(network.Key, names.Count > 5 ? $"joined {names.Count} channels" : "joined " + string.Join(", ", names));
+            }
+
+            _joined.Clear();
+        }
+
         foreach (var (where, pace) in _paces.ToList())
         {
             var quiet = app.Clock.GetElapsedTime(pace.LastAt);
@@ -198,20 +255,24 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     private void InOpen(Conversation where, string text, bool isWanted)
     {
-        if (Preferences.Speaks && isWanted && app.IsReading(where) && where.Notices is not (NoticeLevel.Nothing or NoticeLevel.Mentions))
+        if (Preferences.Speaks && isWanted && !app.Quiet.IsOn && app.IsReading(where) && where.Speech != SpeechChoice.Off && where.Notices is not (NoticeLevel.Nothing or NoticeLevel.Mentions))
         {
             Say(text, interrupts: false);
         }
     }
 
     private static string Whole(Conversation where, ChatLine line, bool isOpen) =>
-        isOpen || where.Kind == ConversationKind.Server ? line.Spoken
+        isOpen ? line.Spoken
         : (line.Level & Levels.Msgs) != Levels.None ? $"Private message, {line.Spoken}"
         : $"{where.SpokenTitle}, {line.Spoken}";
 
-    private bool IsTooBusy(Conversation where)
+    /// <summary>
+    /// Whether to count a line instead of reading it. Messages only when the user wants that.
+    /// People coming and going always, as hundreds can when servers lose each other.
+    /// </summary>
+    private bool IsTooBusy(Conversation where, bool isTraffic)
     {
-        if (!Preferences.SumsUpBusyChannels)
+        if (!Preferences.SumsUpBusyChannels && !isTraffic)
         {
             return false;
         }

@@ -173,6 +173,7 @@ public static partial class Commands
 
             return await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
+        new("dcc", "[send NICK FILE, get [NICK] [FILE], close [NICK] [FILE], or list]", "Sends files straight to people, and takes theirs. Alone, it lists them", Files),
         new("pin", "", "Keeps this conversation above the others", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
         new("mute", "[CHANNEL] NICK OR MASK", "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
@@ -376,5 +377,44 @@ public static partial class Commands
 
         c.App.StartTimer($"knockout-{nick}", $"/mode {channel} -b {mask}", TimeSpan.FromSeconds(hasTime ? seconds : 300), 1, c.Conversation);
         return true;
+    }
+
+    private static async Task<bool> Files(CommandCall c)
+    {
+        var (verb, rest) = CommandCall.Split(c.Rest);
+        var (nick, name) = CommandCall.Split(rest);
+        name = name.Trim().Trim('"');
+        var files = c.App.Files;
+        switch (verb.ToUpperInvariant())
+        {
+            case "" or "LIST":
+                return await Answer(c, files.All.Count == 0 ? "No files" : string.Join(". ", files.All));
+            case "CLEAR":
+                files.Clear();
+                return await Answer(c, "Only files that aren't over are left");
+            case "SEND":
+                // In a private chat, it is clear who gets it.
+                if (c.Conversation.Kind == ConversationKind.Chat && rest.Length > 0 && File.Exists(Uploads.PathOf(rest.Trim('"'))))
+                {
+                    (nick, name) = (c.Conversation.Name, rest.Trim('"'));
+                }
+
+                return name.Length == 0 ? await Usage(c, "dcc") : await files.OfferAsync(c.Network, nick, name);
+            case "GET" or "RESUME":
+                return files.Offered(c.Network, nick, name) is { } offered ? await files.AcceptAsync(offered) : await Problem(c, "No such file is offered");
+            case "CLOSE" or "REJECT" or "STOP":
+                var meant = files.All.LastOrDefault(t => !t.IsOver && t.Network == c.Network && (nick.Length == 0 || c.Network.Names.Equals(t.Nick, nick))
+                    && (name.Length == 0 || t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
+                if (meant is null)
+                {
+                    return await Problem(c, "There is no such file on its way");
+                }
+
+                var wasOffered = meant.State == TransferState.Offered;
+                files.Stop(meant);
+                return !wasOffered || await Answer(c, $"{meant.Title} declined");
+            default:
+                return await Usage(c, "dcc");
+        }
     }
 }

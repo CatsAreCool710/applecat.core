@@ -293,6 +293,49 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
         await bob.Until(() => Lines(bob) is [.., { Text: "hello?", IsNotEncrypted: true }], "what wasn't encrypted");
     });
 
+    [Theory(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]
+    [InlineData(FileWay.Listen)]
+    [InlineData(FileWay.Connect)]
+    public void Two_apps_send_a_file(FileWay way) => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-files-").FullName;
+        try
+        {
+            await using var ann = new TestApp(Config("dccann" + (int)way));
+            await using var bob = new TestApp(Config("dccbob" + (int)way));
+            foreach (var app in new[] { ann, bob })
+            {
+                app.App.Files.AllowsThisComputer = true;
+                app.App.Files.UsualFolder = Path.Combine(folder, "got");
+                await app.App.StartAsync();
+                await app.Until(() => app.Network.IsConnected, "connected");
+            }
+
+            var content = new byte[2_000_000];
+            new Random(3).NextBytes(content);
+            var path = Path.Combine(folder, "my cat.bin");
+            await File.WriteAllBytesAsync(path, content, TestContext.Current.CancellationToken);
+            ann.App.Preferences.FileWay = way;
+            for (var i = 0; i < 2; i++)
+            {
+                var sending = ann.App.Files.OfferAsync(ann.Network, bob.Network.Nick, path);
+                await bob.Until(() => bob.App.Files.Offered(bob.Network) is not null, "offered");
+                Assert.True(await Commands.TypedAsync(bob.App, bob.App.Current!, "/dcc get"));
+                Assert.True(await sending);
+            }
+
+            // The second one doesn't replace the first.
+            foreach (var name in new[] { "my cat.bin", "my cat (2).bin" })
+            {
+                Assert.Equal(content, await File.ReadAllBytesAsync(Path.Combine(folder, "got", name), TestContext.Current.CancellationToken));
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    });
+
     [Fact(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]
     public void Two_apps_talk_off_the_record() => OneThread.Run(async () =>
     {

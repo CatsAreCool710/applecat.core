@@ -27,7 +27,7 @@ public sealed class CommandTests
     public void Every_setting_can_be_read_written_and_reset()
     {
         // A setting that is added and forgotten here is one that no command can reach.
-        string[] elsewhere = ["SoundSwitches", "SoundFiles", "Keys", "TimePattern"];
+        string[] elsewhere = ["SoundSwitches", "SoundFiles", "Keys", "TimePattern", "QuietUntil", "IsQuietAway"];
         var usual = new Preferences();
         foreach (var option in Options.Program)
         {
@@ -46,7 +46,7 @@ public sealed class CommandTests
             })), $"No command changes {property.Name}");
         }
 
-        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "300", Path.GetTempPath(), "cat", "JOINS", "0"];
+        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "300", Path.GetTempPath(), "cat", "JOINS", "0", "5000-5010", "203.0.113.5"];
         static bool Same(object? a, object? b) => a is List<string> x && b is List<string> y ? x.SequenceEqual(y) : Equals(a, b);
     }
 

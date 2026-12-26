@@ -1,0 +1,169 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace AppleCat.Core;
+
+/// <summary>Commands for what is hidden, and for what makes itself heard.</summary>
+public static partial class Commands
+{
+    private static IEnumerable<Command> AlertCommands() =>
+    [
+        new("filter", "[here] [TEXT, -TEXT or clear]",
+            "Hides messages that have a text in them, or with a * in it, that are like it. With here, only in this channel, and mentions still show. -TEXT takes one away. Alone, it lists them", Filter),
+        new("sounds", "[CHANNEL] [on, off or off TIME]", "Turns the sounds of a conversation off or on. A time is 30 for minutes, 2h, 1d or until 14:30", c =>
+            Turn(c, "sounds", "Sounds", w => w.SoundsMutedUntil, (w, v) => w.SoundsMutedUntil = v)),
+        new("notifications", "[CHANNEL] [on, off or off TIME]", "Turns the notifications of a conversation off or on, for a time as with /sounds", c =>
+            Turn(c, "notifications", "Notifications", w => w.NotificationsMutedUntil, (w, v) => w.NotificationsMutedUntil = v)),
+        new("dnd", "[TIME, on, off, allow NICK, deny NICK or list] [-a]",
+            "Do not disturb: holds back speech, sounds and notifications. A time is 30 for minutes, 2h, 1d or until 14:30. -a says you are away meanwhile. Alone, it turns it on or off", Quiet),
+    ];
+
+    private static Task<bool> Filter(CommandCall c)
+    {
+        var (first, rest) = CommandCall.Split(c.Rest);
+        var isHere = first.Equals("here", StringComparison.OrdinalIgnoreCase);
+        var where = c.Conversation;
+        if (isHere && where.Kind != ConversationKind.Channel)
+        {
+            return Problem(c, "Only channels have filters of their own");
+        }
+
+        var text = isHere ? rest.Trim() : c.Rest.Trim();
+        var all = c.App.Preferences.Filters;
+        var here = where.Kind == ConversationKind.Channel ? where.Filters : [];
+        if (text.Length == 0)
+        {
+            var lists = new List<string>();
+            if (!isHere && all.Count > 0)
+            {
+                lists.Add("Hidden everywhere: " + string.Join(", ", all));
+            }
+
+            if (here.Count > 0)
+            {
+                lists.Add("Hidden here: " + string.Join(", ", here));
+            }
+
+            return Answer(c, lists.Count == 0 ? "No filters" : string.Join(". ", lists));
+        }
+
+        var changed = (isHere ? here : all).ToList();
+        string said;
+        if (text.Equals("clear", StringComparison.OrdinalIgnoreCase))
+        {
+            changed.Clear();
+            said = isHere ? "This channel has no filters now" : "No filters now";
+        }
+        else if (text[0] == '-')
+        {
+            text = text[1..].Trim();
+            if (changed.RemoveAll(f => f.Equals(text, StringComparison.OrdinalIgnoreCase)) == 0)
+            {
+                return Problem(c, $"There is no filter {text}");
+            }
+
+            said = $"No longer hiding {text}";
+        }
+        else
+        {
+            if (!changed.Contains(text, StringComparer.OrdinalIgnoreCase))
+            {
+                changed.Add(text);
+            }
+
+            said = $"Hiding {text}{(isHere ? " here" : "")}";
+        }
+
+        if (isHere)
+        {
+            where.Filters = changed;
+        }
+        else
+        {
+            c.App.Preferences.Filters = changed;
+            c.App.ApplyPreferences();
+        }
+
+        return Answer(c, said);
+    }
+
+    /// <summary>Turns something of a conversation off or on, or says which it is.</summary>
+    private static Task<bool> Turn(CommandCall c, string command, string name, Func<Conversation, DateTimeOffset?> read, Action<Conversation, DateTimeOffset?> write)
+    {
+        var (first, rest) = CommandCall.Split(c.Rest);
+        var named = first is "on" or "off" ? null : c.Network.Find(first);
+        var where = named ?? c.Conversation;
+        var (what, time) = CommandCall.Split(named is null ? c.Rest : rest);
+        var now = c.App.Clock.GetUtcNow();
+        if (what.Equals("on", StringComparison.OrdinalIgnoreCase) && time.Length == 0)
+        {
+            write(where, null);
+        }
+        else if (what.Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            if ((time.Length == 0 ? DoNotDisturb.Always : DoNotDisturb.Read(time, now)) is not { } until)
+            {
+                return Usage(c, command);
+            }
+
+            write(where, until);
+        }
+        else if (what.Length > 0)
+        {
+            return Usage(c, command);
+        }
+
+        return Answer(c, $"{where.Title}: {name.ToLowerInvariant()} {Wording.Muted(read(where), now)}");
+    }
+
+    private static Task<bool> Quiet(CommandCall c)
+    {
+        var quiet = c.App.Quiet;
+        var words = c.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        bool? isAway = words.RemoveAll(w => w.Equals("-a", StringComparison.OrdinalIgnoreCase)) > 0 ? true : null;
+        var what = words.Count > 0 ? words[0].ToUpperInvariant() : "";
+        switch (what, words.Count)
+        {
+            case ("", _):
+                // With -a it is always to be on.
+                quiet.Set(quiet.IsOn && isAway is null ? null : DoNotDisturb.Always, isAway);
+                break;
+            case ("ON", 1):
+                quiet.Set(DoNotDisturb.Always, isAway);
+                break;
+            case ("OFF", 1):
+                quiet.Set(null);
+                break;
+            case ("LIST", 1):
+                var allowed = c.App.Preferences.QuietAllowed;
+                return Answer(c, allowed.Count == 0 ? "No one gets through" : string.Join(", ", allowed) + " can get through");
+            case ("ALLOW" or "DENY", 2):
+                quiet.Let(words[1], what == "ALLOW");
+                return Answer(c, $"{words[1]} {(what == "ALLOW" ? "gets" : "no longer gets")} through Do not disturb");
+            default:
+                if (DoNotDisturb.Read(string.Join(' ', words), c.App.Clock.GetUtcNow()) is not { } until)
+                {
+                    return Usage(c, "dnd");
+                }
+
+                quiet.Set(until, isAway);
+                break;
+        }
+
+        return Answer(c, quiet.Text);
+    }
+}

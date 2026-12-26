@@ -241,6 +241,25 @@ public static partial class Commands
             c.App.Announcer.Answer("Cleared");
             return Yes;
         }),
+        new("speech", "[CHANNEL] [on, off or usual]", "Chooses whether a conversation is spoken: on also in the background, usual while it is open", c =>
+        {
+            var (first, rest) = CommandCall.Split(c.Rest);
+            var where = Enum.TryParse<SpeechChoice>(first, ignoreCase: true, out _) && rest.Length == 0 ? null : c.Network.Find(first);
+            var word = where is null ? c.Rest : rest;
+            where ??= c.Conversation;
+            if (word.Length > 0)
+            {
+                if (!Enum.TryParse<SpeechChoice>(word, ignoreCase: true, out var choice) || int.TryParse(word, out _))
+                {
+                    return Usage(c, "speech");
+                }
+
+                where.Speech = choice;
+            }
+
+            c.App.Announcer.Answer(where.SpeechText);
+            return Yes;
+        }),
         new("notify", "everything, mentions, nothing or usual", "Chooses what you hear from this conversation", c =>
         {
             if (!Enum.TryParse<NoticeLevel>(c.Rest, ignoreCase: true, out var level) || int.TryParse(c.Rest, out _))
@@ -253,19 +272,26 @@ public static partial class Commands
             return Yes;
         }),
 
+        new("login", "[ACCOUNT PASSWORD]", "Logs in to your account now, without connecting again. Alone, it uses the login that is set for the network", c =>
+        {
+            var (account, password) = CommandCall.Split(c.Rest);
+            return account.Length == 0 ? c.Network.LogInAsync()
+                : password.Length == 0 ? Usage(c, "login") : c.Network.LogInAsync(account, password);
+        }),
         Service("ns", "NickServ"),
         Service("cs", "ChanServ"),
         Service("ms", "MemoServ"),
         Service("hs", "HostServ"),
         Service("bs", "BotServ"),
         new("bouncer", "[add host=ADDRESS name=NAME…, change NAME WHAT=VALUE… or remove NAME]",
-            "Lists or changes the networks of soju. Put quotes around a value with spaces", Bouncer),
+            "Lists or changes the networks of soju or ZNC. Put quotes around a value with spaces", Bouncer),
         new("bouncerserv", "COMMAND", "Tells soju something", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")
             : c.Network.SayToAsync("BouncerServ", c.Rest, MessageKind.Message, null), "soju"),
         new("znc", "COMMAND", "Tells ZNC something", c => c.Rest.Length == 0 ? Usage(c, "znc")
             : c.Network.SayToAsync("*status", c.Rest, MessageKind.Message, null)),
         .. PeopleCommands(),
         .. ScrollbackCommands(),
+        .. AlertCommands(),
     ];
 
     private static readonly ImmutableDictionary<string, Command> ByName = All
@@ -295,8 +321,19 @@ public static partial class Commands
     /// </summary>
     public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, string? replyTo = null) =>
         text.Trim().Length == 0 ? Task.FromResult(false)
-        : (HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
+        : (Asks(conversation, text) || HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
         : RunAsync(app, conversation, changed, replyTo, []);
+
+    /// <summary>Remembers that the user asked for something, so that the answer comes to where they are. Always false.</summary>
+    private static bool Asks(Conversation conversation, string text)
+    {
+        if (text.TrimStart().StartsWith('/'))
+        {
+            conversation.Network.WasAsked();
+        }
+
+        return false;
+    }
 
     /// <summary>Does something as if it was typed, for a script, a timer or the like.</summary>
     public static Task<bool> DoAsync(ChatApp app, Conversation conversation, string text) =>
@@ -486,6 +523,12 @@ public static partial class Commands
     private static async Task<bool> Bouncer(CommandCall c)
     {
         var (what, rest) = CommandCall.Split(c.Rest);
+        var isZnc = c.Network.Config.Bouncer == BouncerKind.Znc;
+        if (isZnc && !await c.Network.ListZncNetworksAsync(isAsked: true))
+        {
+            return false;
+        }
+
         var networks = c.Network.BouncerNetworks.Values;
         if (what.Length == 0 || what.Equals("list", StringComparison.OrdinalIgnoreCase))
         {
@@ -500,6 +543,11 @@ public static partial class Commands
         if (what.Equals("add", StringComparison.OrdinalIgnoreCase))
         {
             var (values, left) = Values(rest);
+            if (isZnc)
+            {
+                return left.Length == 0 && values.ContainsKey("name") && values.ContainsKey("host") ? await AddToZnc(c, values) : await Usage(c, "bouncer");
+            }
+
             return left.Length == 0 && values.TryGetValue("host", out var host)
                 ? await c.Network.SendAsync(irc => irc.AddBouncerNetworkAsync(values)) && await Answer(c, $"Added {values.GetValueOrDefault("name", host)}")
                 : await Usage(c, "bouncer");
@@ -518,9 +566,40 @@ public static partial class Commands
             return await Problem(c, $"The bouncer has no network {name}");
         }
 
+        if (isZnc)
+        {
+            // What came of it, ZNC says itself.
+            return isRemoval ? await c.Network.SendAsync("ZNC", "*status", $"DelNetwork {found.Name}")
+                : await Problem(c, "Change ZNC's networks with /controlpanel, such as /controlpanel SetNetwork Nick $me NETWORK NICK");
+        }
+
         return isRemoval
             ? await c.Network.SendAsync(irc => irc.RemoveBouncerNetworkAsync(found.Id)) && await Answer(c, $"Removed {found.Name}")
             : await c.Network.SendAsync(irc => irc.ChangeBouncerNetworkAsync(found.Id, changes)) && await Answer(c, $"Changed {found.Name}");
+    }
+
+    /// <summary>ZNC adds a network by its name, and one of its modules knows the rest.</summary>
+    private static async Task<bool> AddToZnc(CommandCall c, Dictionary<string, string> values)
+    {
+        var name = values["name"];
+        if (name.Length == 0 || !name.All(n => char.IsAsciiLetterOrDigit(n) || n is '-' or '_'))
+        {
+            return await Problem(c, "ZNC's names for networks have only letters, numbers, - and _");
+        }
+
+        if (values.Values.Any(v => v.Any(char.IsWhiteSpace)))
+        {
+            return await Problem(c, "ZNC doesn't take values with spaces here");
+        }
+
+        var usesTls = !(values.TryGetValue("tls", out var tls) && tls is "0" or "no" or "off" or "false");
+        var port = values.GetValueOrDefault("port", usesTls ? "6697" : "6667");
+        var pass = values.TryGetValue("pass", out var password) ? " " + password : "";
+        return await Tell("*status", $"AddNetwork {name}")
+            && await Tell("*controlpanel", $"AddServer $me {name} {values["host"]} {(usesTls ? "+" : "")}{port.TrimStart('+')}{pass}")
+            && (!values.TryGetValue("nickname", out var nick) || await Tell("*controlpanel", $"SetNetwork Nick $me {name} {nick}"));
+
+        Task<bool> Tell(string module, string command) => c.Network.SendAsync("ZNC", module, command);
     }
 
     /// <summary>Takes words such as host=irc.example.org or name="My net" out of a text.</summary>

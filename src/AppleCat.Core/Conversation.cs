@@ -278,6 +278,54 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
+    /// <summary>Whether it is spoken, apart from its sounds and notifications.</summary>
+    public SpeechChoice Speech
+    {
+        get => Window?.Speech ?? Config?.Speech ?? SpeechChoice.Usual;
+        set
+        {
+            if (Speech == value)
+            {
+                return;
+            }
+
+            if (Window is not null)
+            {
+                Window.Speech = value;
+            }
+            else
+            {
+                Remember().Speech = value;
+            }
+
+            Network.App.SaveSoon();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Whether it is spoken, in words.</summary>
+    public string SpeechText => Speech switch
+    {
+        SpeechChoice.On => $"{SpokenTitle}: speech on, also in the background",
+        SpeechChoice.Off => $"{SpokenTitle}: speech off, except mentions",
+        _ => $"{SpokenTitle}: speech while it is open",
+    };
+
+    /// <summary>When we came into the channel.</summary>
+    internal long? EnteredAt { get; set; }
+
+    /// <summary>Who is there is known since then.</summary>
+    internal bool KnowsPeople { get; set; }
+
+    /// <summary>What comes now is what a server tells everyone who joins.</summary>
+    internal bool IsNew => EnteredAt is { } at && Network.App.Clock.GetElapsedTime(at) < TimeSpan.FromSeconds(30);
+
+    /// <summary>We are coming in, and the server tells the topic without being asked.</summary>
+    internal bool IsEntering => IsNew && !KnowsPeople;
+
+    /// <summary>Who set the topic and when, in words, as told on coming in.</summary>
+    internal string TopicSetBy { get; set; } = "";
+
     public NoticeLevel Notices
     {
         get => Window?.Notices ?? Config?.Notices ?? NoticeLevel.Usual;
@@ -300,6 +348,62 @@ public sealed partial class Conversation : ObservableObject
             }
         }
     }
+
+    /// <summary>Its sounds are off until then, or null when they aren't.</summary>
+    public DateTimeOffset? SoundsMutedUntil
+    {
+        get => (Window is null ? Config?.SoundsMutedUntil : Window.SoundsMutedUntil) is { } until && until > Network.App.Clock.GetUtcNow() ? until : null;
+        set
+        {
+            if (Window is not null)
+            {
+                Window.SoundsMutedUntil = value;
+            }
+            else if (value is not null || Config is not null)
+            {
+                Remember().SoundsMutedUntil = value;
+            }
+
+            Network.App.SaveSoon();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Its notifications are off until then, or null when they aren't.</summary>
+    public DateTimeOffset? NotificationsMutedUntil
+    {
+        get => (Window is null ? Config?.NotificationsMutedUntil : Window.NotificationsMutedUntil) is { } until && until > Network.App.Clock.GetUtcNow() ? until : null;
+        set
+        {
+            if (Window is not null)
+            {
+                Window.NotificationsMutedUntil = value;
+            }
+            else if (value is not null || Config is not null)
+            {
+                Remember().NotificationsMutedUntil = value;
+            }
+
+            Network.App.SaveSoon();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Texts that hide what others say here, unless it mentions the user.</summary>
+    public IReadOnlyList<string> Filters
+    {
+        get => Config?.Filters ?? [];
+        set
+        {
+            Remember().Filters = [.. value];
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>Whether someone's message is hidden by a filter.</summary>
+    internal bool FiltersOut(string text, bool isMention) =>
+        Model.Filters.Fits(Network.App.Preferences.Filters, text)
+        || (!isMention && Kind == ConversationKind.Channel && Model.Filters.Fits(Filters, text));
 
     /// <summary>It is above the others of its network.</summary>
     public bool IsPinned

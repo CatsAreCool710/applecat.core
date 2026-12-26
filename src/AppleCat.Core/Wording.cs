@@ -325,6 +325,14 @@ public sealed class Wording(Func<Preferences> preferences)
             : Count((int)Math.Round(time.TotalDays), "day", "days");
     }
 
+    /// <summary>When something ends: the time, with the day when that isn't today.</summary>
+    public static string Until(DateTimeOffset time, DateTimeOffset now) =>
+        time.ToLocalTime().ToString(time.ToLocalTime().Date == now.ToLocalTime().Date ? "t" : "f", Culture);
+
+    /// <summary>"on", "off" or "off until 14:30".</summary>
+    public static string Muted(DateTimeOffset? until, DateTimeOffset now) =>
+        until is not { } time ? "on" : time == DoNotDisturb.Always ? "off" : $"off until {Until(time, now)}";
+
     public static string Moment(DateTimeOffset time) => time.ToLocalTime().ToString("f", Culture);
 
     /// <summary>What the server knows about someone, a line for each thing.</summary>

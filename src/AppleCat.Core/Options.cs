@@ -58,10 +58,13 @@ public static class Options
         Switch<Preferences>("speech_own", "Speaks your own messages", p => p.SpeaksOwnMessages, (p, v) => p.SpeaksOwnMessages = v),
         Switch<Preferences>("speech_connection", "Speaks connecting and losing the connection", p => p.SpeaksConnection, (p, v) => p.SpeaksConnection = v),
         Switch<Preferences>("speech_friends", "Speaks friends coming and going", p => p.SpeaksFriends, (p, v) => p.SpeaksFriends = v),
+        Switch<Preferences>("speech_topic_on_join", "Speaks the topic when you join a channel, and who set it", p => p.SpeaksTopicOnJoin, (p, v) => p.SpeaksTopicOnJoin = v),
         Switch<Preferences>("speech_typing", "Speaks who is typing", p => p.SpeaksTyping, (p, v) => p.SpeaksTyping = v),
         Switch<Preferences>("speech_summary", "Counts messages instead of reading them when many come at once", p => p.SumsUpBusyChannels, (p, v) => p.SumsUpBusyChannels = v),
         Switch<Preferences>("speech_text_first", "Reads the message before who wrote it", p => p.TextComesFirst, (p, v) => p.TextComesFirst = v),
         Switch<Preferences>("speech_plain_names", "Speaks channel names as words", p => p.SpeaksPlainNames, (p, v) => p.SpeaksPlainNames = v),
+
+        Switch<Preferences>("speech_windows_voice", "Uses Windows' own voice when no screen reader is running", p => p.UsesWindowsVoice, (p, v) => p.UsesWindowsVoice = v),
 
         // Times.
         Switch<Preferences>("timestamps", "The time in the list", p => p.ListTime != TimePlace.None, (p, v) => p.ListTime = v ? TimePlace.Before : TimePlace.None),
@@ -145,9 +148,17 @@ public static class Options
         Switch<Preferences>("notifications", "Shows notifications", p => p.ShowsNotifications, (p, v) => p.ShowsNotifications = v),
         Switch<Preferences>("flash_taskbar", "Flashes the taskbar button", p => p.FlashesTaskbar, (p, v) => p.FlashesTaskbar = v),
 
+        // What is held back.
+        new("filters", "Texts that hide what others say, with ; between them. One with a * is what the whole message is like", [], p => string.Join("; ", p.Filters),
+            (p, v) => Done(() => p.Filters = Parts(v))),
+        Switch<Preferences>("dnd_away", "Marks you away during Do not disturb", p => p.QuietIsAway, (p, v) => p.QuietIsAway = v),
+        Switch<Preferences>("dnd_private", "Lets private messages through Do not disturb", p => p.QuietAllowsPrivate, (p, v) => p.QuietAllowsPrivate = v),
+        List<Preferences>("dnd_allow", "The nicks that get through Do not disturb", p => p.QuietAllowed, (p, v) => p.QuietAllowed = v),
+
         // Writing.
         Switch<Preferences>("send_typing", "Tells others when you are typing", p => p.SendsTyping, (p, v) => p.SendsTyping = v),
         Switch<Preferences>("spelling", "Checks spelling", p => p.ChecksSpelling, (p, v) => p.ChecksSpelling = v),
+        Switch<Preferences>("sent_history_apart", "The Up key goes through what you sent in that conversation, not everywhere", p => p.KeepsSentApart, (p, v) => p.KeepsSentApart = v),
         Switch<Preferences>("tab_completion", "Tab completes names and commands", p => p.TabCompletes, (p, v) => p.TabCompletes = v),
         Text<Preferences>("quit_message", "What others see when you leave", p => p.QuitMessage, (p, v) => p.QuitMessage = v),
         Switch<Preferences>("answer_version", "Tells people who ask which program you use", p => p.AnswersVersion, (p, v) => p.AnswersVersion = v),
@@ -165,6 +176,13 @@ public static class Options
         Switch<Preferences>("log", "Writes conversations to text files too", p => p.WritesLogs, (p, v) => p.WritesLogs = v),
         new("log_folder", "Where the text files go, or nothing for the usual folder", [], p => p.LogFolder,
             (p, v) => v.Length > 0 && !Path.IsPathFullyQualified(v) ? "Type the whole path of a folder" : Done(() => p.LogFolder = v)),
+        new("file_folder", "Where files from people go, or nothing for the usual folder", [], p => p.FileFolder,
+            (p, v) => v.Length > 0 && !Path.IsPathFullyQualified(v) ? "Type the whole path of a folder" : Done(() => p.FileFolder = v)),
+        Choice<Preferences, FileWay>("file_connection", "For files to people: listen for them to connect, or connect to them", p => p.FileWay, (p, v) => p.FileWay = v),
+        new("file_ports", "The ports to listen on for files, such as 5000-5010, or nothing for any", [], p => p.FilePorts,
+            (p, v) => v.Length > 0 && FileTransfers.Ports(v) is null ? "Type ports from 1024 to 65535, such as 5000-5010" : Done(() => p.FilePorts = v)),
+        new("file_address", "The address that others connect to for files, or nothing for this computer's own", [], p => p.FileAddress,
+            (p, v) => v.Length > 0 && !System.Net.IPAddress.TryParse(v, out _) ? "Type an address in numbers, such as 203.0.113.5" : Done(() => p.FileAddress = v)),
         Choice<Preferences, LogFiles>("log_files", "One text file for each conversation, or one for each month or day", p => p.LogFiles, (p, v) => p.LogFiles = v),
         Switch<Preferences>("keep_running", "Closing the window leaves AppleCat running", p => p.KeepsRunning, (p, v) => p.KeepsRunning = v),
 
@@ -191,6 +209,7 @@ public static class Options
         List<NetworkConfig>("other_nicks", "Nicks to use when it is taken", c => c.OtherNicks, (c, v) => c.OtherNicks = v),
         Text<NetworkConfig>("user_name", "The name before the @ in your address", c => c.UserName, (c, v) => c.UserName = v),
         Text<NetworkConfig>("real_name", "Your real name, or whatever you like there", c => c.RealName, (c, v) => c.RealName = v),
+        Switch<NetworkConfig>("answer_nickserv", "Logs in again when NickServ asks who you are", c => c.AnswersNickServ, (c, v) => c.AnswersNickServ = v),
         Choice<NetworkConfig, LoginKind>("login", "How to log in. Passwords are kept by the network's window", c => c.Login, (c, v) => c.Login = v),
         Text<NetworkConfig>("account", "The account to log in to", c => c.Account, (c, v) => c.Account = v),
         Text<NetworkConfig>("certificate_file", "The certificate to log in with", c => c.CertificateFile, (c, v) => c.CertificateFile = v),
@@ -206,15 +225,21 @@ public static class Options
         Number<NetworkConfig>("proxy_port", "The proxy's port", c => c.ProxyPort, (c, v) => c.ProxyPort = v, 1, 65535),
         Text<NetworkConfig>("proxy_user", "Your user name on the proxy", c => c.ProxyUser, (c, v) => c.ProxyUser = v),
         new("commands", "What to do after connecting, with ; between commands", [], c => string.Join("; ", c.CommandsOnConnect),
-            (c, v) => Done(() => c.CommandsOnConnect = [.. v.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)])),
+            (c, v) => Done(() => c.CommandsOnConnect = Parts(v))),
         Text<NetworkConfig>("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", c => c.OldEncoding, (c, v) => c.OldEncoding = v),
         List<NetworkConfig>("bridges", "Bots that pass on what others say in another chat. Their messages show who said them", c => c.Bridges, (c, v) => c.Bridges = v),
+        List<NetworkConfig>("trusted_senders", "Accounts whose files are taken without asking, up to 1 GB", c => c.TrustedSenders, (c, v) => c.TrustedSenders = v),
         List<NetworkConfig>("upload_hosts", "Other hosts that may have your password when you send a file", c => c.UploadHosts, (c, v) => c.UploadHosts = v),
     ];
 
     public static ImmutableArray<NamedSetting<Conversation>> Here { get; } =
     [
+        Choice<Conversation, SpeechChoice>("speech", "Whether it is spoken: usual is while it is open, on is always", c => c.Speech, (c, v) => c.Speech = v),
         Choice<Conversation, NoticeLevel>("notify", "What you hear from it", c => c.Notices, (c, v) => c.Notices = v),
+        Muted("sounds", "Its sounds", c => c.SoundsMutedUntil, (c, v) => c.SoundsMutedUntil = v),
+        Muted("notifications", "Its notifications", c => c.NotificationsMutedUntil, (c, v) => c.NotificationsMutedUntil = v),
+        new("filters", "Texts that hide what others say there, with ; between them. Mentions still show", [], c => string.Join("; ", c.Filters),
+            (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that" : Done(() => c.Filters = Parts(v))),
         Of<Conversation>("levels", "Lines it takes besides its own", c => c.Levels, (c, v) => c.Levels = v, Levels.None),
         Of<Conversation>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
         Switch<Conversation>("pinned", "Keeps it above the others", c => c.IsPinned, (c, v) => c.IsPinned = v),
@@ -236,6 +261,12 @@ public static class Options
     }
 
     internal static string NameOf<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
+
+    private static List<string> Parts(string text) => [.. text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+    private static NamedSetting<Conversation> Muted(string name, string about, Func<Conversation, DateTimeOffset?> read, Action<Conversation, DateTimeOffset?> write) =>
+        new(name, about, ["on", "off"], c => read(c) is null ? "on" : "off", (c, text) =>
+            Turned(text, read(c) is null) is { } isOn ? Done(() => write(c, isOn ? null : DoNotDisturb.Always)) : $"{name} is on or off");
 
     private static NamedSetting<Conversation> Usual(string name, string about, Func<Conversation, bool?> read, Action<Conversation, bool?> write) =>
         new(name, about, ["on", "off", "usual"], c => read(c) switch { true => "on", false => "off", _ => "usual" }, (c, text) =>

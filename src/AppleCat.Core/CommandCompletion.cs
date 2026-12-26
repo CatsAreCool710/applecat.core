@@ -111,6 +111,14 @@ internal static class CommandCompletion
                     .Concat(here.People.Select(p => p.Nick));
             case "log" when at == 1:
                 return ["on", "off", "usual", "where"];
+            case "dcc" when at == 1:
+                return ["send", "get", "close", "list", "clear"];
+            case "dcc" when Word(1) == "SEND" && at >= 3:
+                return Files(string.Concat(words.Skip(3).Select(w => w + " ")), word);
+            case "dcc" when at == 2 && Word(1) is "GET" or "CLOSE":
+                return app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Nick).Distinct();
+            case "dcc" when Word(1) is "GET" or "CLOSE":
+                return Rest(app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Name), words, 3);
             case "upload":
                 return Files(string.Concat(words.Skip(1).Select(w => w + " ")), word);
             case "timer" when at == 1:

@@ -218,7 +218,7 @@ public sealed class RoutingTests
         Assert.False(await Type(t, "/set sound_flood -1"));
         t.Listener.Take();
         Assert.True(await Type(t, "/set speech_levels"));
-        Assert.StartsWith("! speech_levels: ALL -JOINS", Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
+        Assert.StartsWith("! speech_levels: ALL", Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
     }
 
     [Fact]

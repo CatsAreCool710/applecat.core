@@ -50,6 +50,14 @@ public sealed class WindowConfig
 
     public NoticeLevel Notices { get; set; }
 
+    public SpeechChoice Speech { get; set; }
+
+    /// <summary>Its sounds are off until then, or null when they aren't.</summary>
+    public DateTimeOffset? SoundsMutedUntil { get; set; }
+
+    /// <summary>Its notifications are off until then, or null when they aren't.</summary>
+    public DateTimeOffset? NotificationsMutedUntil { get; set; }
+
     /// <summary>Its number, or 0 for the next free one.</summary>
     public int Number { get; set; }
 }

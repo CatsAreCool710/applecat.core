@@ -121,6 +121,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public Uploads Uploads => field ??= new Uploads(this);
 
+    public FileTransfers Files => field ??= new FileTransfers(this);
+
     /// <summary>Commands that run again and again, until AppleCat closes.</summary>
     public List<CommandTimer> Timers { get; } = [];
 
@@ -148,6 +150,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>Where AppleCat keeps its things, and scripts and plugins are.</summary>
     public string DataFolder { get; init; } = Path.Combine(Path.GetTempPath(), "AppleCat");
+
+    public DoNotDisturb Quiet => field ??= new DoNotDisturb(this);
 
     /// <summary>The scripts and plugins.</summary>
     public ExtensionList Extensions => field ??= new ExtensionList(this);
@@ -590,15 +594,69 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             if (MayOpen())
             {
                 Current = conversation;
+                _entered = conversation;
+                Announcer.Entered(conversation, "You joined");
             }
             else
             {
                 Announcer.Personal($"Joined {conversation.Name}");
             }
         }
+        else
+        {
+            Announcer.JoinedToo(conversation);
+        }
+    }
+
+    /// <summary>The channel that the user just joined, until it is known who is there.</summary>
+    private Conversation? _entered;
+
+    /// <summary>Who is in a channel is known now. One just joined is told about, once.</summary>
+    internal void KnowsPeople(Conversation conversation)
+    {
+        if (_entered == conversation)
+        {
+            _entered = null;
+            Announcer.Entered(conversation, Wording.Count(conversation.People.Count, "person", "people")
+                + (Preferences.SpeaksTopicOnJoin && conversation.Topic is { Length: > 0 } topic ? $". Topic: {topic}" : ""));
+            if (Preferences.SpeaksTopicOnJoin && conversation.TopicSetBy.Length > 0)
+            {
+                Announcer.Entered(conversation, conversation.TopicSetBy);
+            }
+        }
     }
 
     private (ChatNetwork Network, string Channel)? _joining;
+
+    /// <summary>What was sent from the message box anywhere, oldest first.</summary>
+    private readonly List<string> _sent = [];
+
+    /// <summary>What the Up key goes back to in a conversation.</summary>
+    public IReadOnlyList<string> SentFrom(Conversation conversation)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        return Preferences.KeepsSentApart ? conversation.Sent : _sent;
+    }
+
+    /// <summary>Keeps what was sent for the Up key, unless it has a password in it.</summary>
+    public void WasSent(Conversation conversation, string text)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        var isKept = !Commands.HasSecret(this, conversation, text);
+        foreach (var list in new[] { conversation.Sent, _sent })
+        {
+            list.Remove(text);
+            if (isKept)
+            {
+                list.Add(text);
+            }
+
+            if (list.Count > 100)
+            {
+                list.RemoveAt(0);
+            }
+        }
+    }
 
     internal void JoinFailed(ChatNetwork network, string channel)
     {
@@ -691,17 +749,19 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Alert(AlertKind kind, Conversation where, ChatLine line)
     {
-        if (where.Notices != NoticeLevel.Nothing && !IsQuiet)
+        if (where.Notices != NoticeLevel.Nothing && !IsQuiet && where.NotificationsMutedUntil is null
+            && !Quiet.Holds(line.Sender, kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None))
         {
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where)));
         }
     }
 
     /// <summary>Plays the sound for something, if it is on, wanted here and not one too many.</summary>
-    internal void Sound(SoundEvent sound, Conversation? where, TimeSpan age = default)
+    internal void Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false)
     {
         var info = Sounds.Of(sound);
-        if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound)
+        var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
+        if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound) && where?.SoundsMutedUntil is null && (isAboutUs || !Quiet.Holds(from, isPrivate))
             && (IsActive || Preferences.PlaysSoundsInBackground)
             && (where is null || (info.HasPlace ? IsHeard(where) : where.Notices != NoticeLevel.Nothing || IsReading(where)))
             && !IsQuiet && _gate.Lets(sound, age) && Extensions.OnSound(sound))
@@ -749,10 +809,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             network.Tick();
         }
 
+        Quiet.Tick();
         Announcer.Tick();
         RunTimers();
         Extensions.Tick();
         Uploads.Tick();
+        Files.Tick();
         if (_log.TakeProblem() is { } problem && problem != _logProblem)
         {
             _logProblem = problem;
@@ -917,6 +979,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Extensions.UnloadAll();
+        Files.StopAll();
         SaveNow();
 
         try

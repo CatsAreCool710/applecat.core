@@ -1,0 +1,161 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Session;
+using AppleCat.Core;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AppleCat.Tests;
+
+/// <summary>Logging in after connecting, NickServ, and what was missed.</summary>
+public class LoginTests
+{
+    private const string Asks = ":NickServ!NickServ@services.test NOTICE me :This nickname is registered. Please identify via /msg NickServ identify <password>.";
+
+    private static async Task<TestApp> Connect(ScriptedServer server, LoginKind kind, FakeTimeProvider? clock = null)
+    {
+        var config = server.Config();
+        config.Login = kind;
+        var t = new TestApp(config, clock: clock) { Server = server };
+        t.App.Secrets.Keep(Secrets.Account(config.Id), "hunter2");
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Listener.Said.Contains("Net: Connected"), "connected");
+        return t;
+    }
+
+    [Fact]
+    public void Tells_NickServ_the_password_when_it_asks_but_nobody_else() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = await Connect(server, LoginKind.NickServ, clock);
+        Assert.Equal("PRIVMSG NickServ :IDENTIFY hunter2", await server.Expect("PRIVMSG"));
+
+        async Task NothingSent()
+        {
+            var count = server.Received.Count;
+            await Commands.TypedAsync(t.App, t.App.Current!, "/raw END");
+            await server.Expect("END");
+            Assert.DoesNotContain(server.Received.Skip(count), l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+        }
+
+        // It asks while our answer is on its way.
+        await server.Send(Asks);
+        await t.Until(() => t.Listener.Said.Exists(s => s.Contains("Please identify", StringComparison.Ordinal)), "asked");
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await server.Send(Asks);
+        Assert.Equal("PRIVMSG NickServ :IDENTIFY hunter2", await server.Expect("PRIVMSG"));
+        await t.Until(() => t.Listener.Said.Contains("Net: NickServ asked, so logging in again"), "said");
+        Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("hunter2", StringComparison.Ordinal));
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await server.Send(Asks.Replace("services.test", "home.example", StringComparison.Ordinal));
+        await t.Until(() => t.Listener.Said.Exists(s => s.Contains("home.example", StringComparison.Ordinal)), "warned");
+        await NothingSent();
+
+        // Being logged in already, there is no need.
+        await server.Send(":s 900 me me!u@h meow :You are now logged in as meow", Asks);
+        await t.Until(() => t.Network.Account == "meow", "logged in");
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await server.Send(Asks);
+        await NothingSent();
+    });
+
+    [Fact]
+    public void Logs_in_by_command() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, LoginKind.None);
+        await Commands.TypedAsync(t.App, t.App.Current!, "/login");
+        Assert.Contains(t.Listener.Take(), s => s.StartsWith("! No login is set", StringComparison.Ordinal));
+
+        const string Command = "/login acc hunter2";
+        Assert.True(Commands.HasSecret(t.App, t.App.Current!, Command));
+        await Commands.TypedAsync(t.App, t.App.Current!, Command);
+        Assert.Equal("PRIVMSG NickServ :IDENTIFY acc hunter2", await server.Expect("PRIVMSG"));
+
+        // Where the server can do it, that is the better way.
+        await server.Send(":s CAP me NEW :sasl=PLAIN");
+        await server.Send(":s NOTICE me :mark");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text == "mark"), "offered");
+        var login = Commands.TypedAsync(t.App, t.App.Current!, Command);
+        await server.Expect("CAP REQ sasl");
+        await server.Send(":s CAP me ACK :sasl");
+        await server.Expect("AUTHENTICATE PLAIN");
+        await server.Send("AUTHENTICATE +", ":s 900 me me!u@h acc :Logged in", ":s 903 me :Done");
+        Assert.True(await login);
+        await t.Until(() => t.Listener.Said.Contains("Net: logged in as acc"), "said so");
+    });
+
+    [Fact]
+    public void Sums_up_what_was_missed() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var config = server.Config("#a", "#b");
+        config.SeenUpTo = clock.GetUtcNow().AddHours(-1);
+        await using var t = new TestApp(config, clock: clock) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("server-time batch");
+        string Old(int minutes, string text, string where) =>
+            $"@time={clock.GetUtcNow().UtcDateTime.AddMinutes(-minutes):yyyy-MM-ddTHH:mm:ss.fffZ};batch=1 :ann!u@h PRIVMSG {where} :{text}";
+        await server.Send(
+            ":me!u@h JOIN #a", ":me!u@h JOIN #b", ":s BATCH +1 chathistory #a", Old(90, "before", "#a"), Old(30, "one", "#a"), Old(20, "me: two", "#a"), ":s BATCH -1",
+            ":s BATCH +1 chathistory #b", Old(10, "three", "#b"), ":s BATCH -1");
+        await t.Until(() => t.Network.Find("#b")?.Lines.Any(l => l.Text == "three") == true, "history");
+        t.App.Tick();
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("you missed", StringComparison.Ordinal));
+        clock.Advance(TimeSpan.FromSeconds(5));
+        t.App.Tick();
+        t.App.Tick();
+        Assert.Single(t.Listener.Said, "Net: you missed 3 messages in 2 conversations, with 1 mention");
+    });
+
+    [Fact]
+    public void Lists_and_adds_the_networks_of_ZNC() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Bouncer, config.BouncerUser) = (BouncerKind.Znc, "me");
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        async Task Tell(params string[] rows)
+        {
+            await server.Expect("PING applecat-networks");
+            await server.Send([.. rows.Select(r => ":*status!znc@znc.in PRIVMSG me :" + r), ":irc.znc.in PONG irc.znc.in applecat-networks"]);
+        }
+
+        await Tell("| libera | Yes | copper.libera.chat | me!u@h | 12 |");
+        await t.Until(() => t.Network.BouncerNetworks.Count == 1, "listed by itself");
+        var listing = Commands.TypedAsync(t.App, t.App.Current!, "/bouncer");
+        await Tell("| libera | Yes | copper.libera.chat | me!u@h | 12 |", "| oftc | No |  |  |  |");
+        Assert.True(await listing);
+        Assert.Contains("! 2 networks listed", t.Listener.Said);
+        Assert.Contains(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text == "oftc: disconnected");
+
+        const string Command = "/bouncer add name=hack host=irc.hackint.org nickname=meow pass=hunter2";
+        Assert.True(Commands.HasSecret(t.App, t.App.Current!, Command));
+        var adding = Commands.TypedAsync(t.App, t.App.Current!, Command);
+        await Tell();
+        Assert.True(await adding);
+        Assert.Equal("ZNC *status :AddNetwork hack", await server.Expect("ZNC"));
+        Assert.Equal("ZNC *controlpanel :AddServer $me hack irc.hackint.org +6697 hunter2", await server.Expect("ZNC"));
+        Assert.Equal("ZNC *controlpanel :SetNetwork Nick $me hack meow", await server.Expect("ZNC"));
+    });
+}

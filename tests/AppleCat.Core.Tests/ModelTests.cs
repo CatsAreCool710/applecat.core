@@ -27,7 +27,7 @@ public sealed class ModelTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
 
-    private static MessageEvent Said(
+    internal static MessageEvent Said(
         string who, string text, string? where = "#a", string? id = null, double second = 0, bool isHistory = false, bool isOwn = false) => new()
         {
             Sender = new IrcSource(who, "u", "host.test"),
@@ -40,7 +40,7 @@ public sealed class ModelTests
             IsOwn = isOwn,
         };
 
-    private static TestApp InChannel(out Conversation channel, FakeTimeProvider? clock = null)
+    internal static TestApp InChannel(out Conversation channel, FakeTimeProvider? clock = null)
     {
         var t = new TestApp(clock: clock ?? new FakeTimeProvider(Noon));
         channel = t.Network.Open("#a", ConversationKind.Channel);
@@ -205,7 +205,7 @@ public sealed class ModelTests
         await using var t = InChannel(out var a);
         var said = t.Listener;
         var b = t.Network.Open("#b", ConversationKind.Channel);
-        t.App.Preferences.SpokenLevels |= Levels.Topics;
+        t.App.Preferences.SpokenLevels &= ~Levels.Joins;
         t.Network.Handle(Said("ann", "hi"));
         t.Network.Handle(Said("ann", "hi", "#b"));
         t.Network.Handle(Said("ann", "me!", "#b"));
@@ -244,6 +244,7 @@ public sealed class ModelTests
     {
         var clock = new FakeTimeProvider(Noon);
         await using var t = InChannel(out _, clock);
+        t.App.Preferences.SumsUpBusyChannels = true;
         for (var i = 0; i < 20; i++)
         {
             t.Network.Handle(Said("ann", $"m{i}", second: i));
@@ -273,7 +274,7 @@ public sealed class ModelTests
         t.App.Preferences.SoundSwitches[SoundEvent.SendFailed] = true;
         t.Network.Handle(new SendFailedEvent(2, "#a", "two", "You are muted", false));
         Assert.Equal(["me: one", "Not sent: me: two, You are muted"], Texts(a));
-        Assert.Equal(["Not sent: me: two, You are muted"], t.Listener.Take());
+        Assert.Equal(["me: one", "Not sent: me: two, You are muted"], t.Listener.Take());
         Assert.Equal(1, t.Sounds.Count(e => e == SoundEvent.SendFailed));
         Assert.Equal("1", a.Lines[1].MessageId);
 

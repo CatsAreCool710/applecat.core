@@ -1,0 +1,740 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using AppleCat.Irc;
+using AppleCat.Irc.Dcc;
+using AppleCat.Irc.Net;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>Where a file between two people stands.</summary>
+public enum TransferState
+{
+    /// <summary>They offer it, and we haven't said whether we want it.</summary>
+    Offered,
+
+    /// <summary>It is waiting for them.</summary>
+    Waiting,
+
+    /// <summary>It is on its way.</summary>
+    Running,
+
+    Done,
+
+    Failed,
+}
+
+/// <summary>Who connects to whom when a file goes out.</summary>
+public enum FileWay
+{
+    /// <summary>They connect to us when our address can be reached from everywhere, and otherwise we to them.</summary>
+    Automatic,
+
+    /// <summary>They connect to us, which every client can do.</summary>
+    Listen,
+
+    /// <summary>We connect to them.</summary>
+    Connect,
+}
+
+/// <summary>A file that didn't arrive whole, to go on with when it is offered again.</summary>
+public sealed class PartialFile
+{
+    public string Network { get; set; } = "";
+
+    public string Nick { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    public long Size { get; set; }
+
+    public string Path { get; set; } = "";
+}
+
+/// <summary>A file that goes straight from one person to another.</summary>
+public sealed class FileTransfer
+{
+    private long _moved;
+
+    internal FileTransfer(ChatNetwork network, string nick, string name, long? size, bool isSending) =>
+        (Network, Nick, Name, Size, IsSending) = (network, nick, name, size, isSending);
+
+    public ChatNetwork Network { get; }
+
+    public string Nick { get; internal set; }
+
+    public string Name { get; }
+
+    /// <summary>Null when they didn't say.</summary>
+    public long? Size { get; }
+
+    public bool IsSending { get; }
+
+    public TransferState State { get; internal set; }
+
+    /// <summary>Where it is on this computer.</summary>
+    public string Path { get; internal set; } = "";
+
+    public string Problem { get; internal set; } = "";
+
+    public long Moved
+    {
+        get => Interlocked.Read(ref _moved);
+        internal set => Interlocked.Exchange(ref _moved, value);
+    }
+
+    public int? Percent => Size is > 0 and var size ? (int)Math.Clamp(Moved * 100 / size, 0, 100) : null;
+
+    public bool IsOver => State is TransferState.Done or TransferState.Failed;
+
+    internal DccMessage? Offer { get; init; }
+
+    /// <summary>What tells our passive offer apart, and the port that we listen on for the other sort.</summary>
+    internal string? Token { get; set; }
+
+    internal int Port { get; set; }
+
+    /// <summary>Where they want us to go on from.</summary>
+    internal long Start { get; set; }
+
+    internal TaskCompletionSource<long> Resumed { get; } = new();
+
+    internal TaskCompletionSource<DccMessage> Answered { get; } = new();
+
+    internal CancellationTokenSource Stop { get; } = new();
+
+    internal int SaidPercent { get; set; }
+
+    internal long SaidAt { get; set; }
+
+    /// <summary>What it is and who with.</summary>
+    public string Title => $"{Name} {(IsSending ? "to" : "from")} {Nick}";
+
+    public override string ToString() => $"{Title}, " + State switch
+    {
+        TransferState.Offered => "offered, " + SizeText,
+        TransferState.Waiting => "waiting, " + SizeText,
+        TransferState.Running => Percent is { } percent ? $"{percent}% of {SizeText}" : Uploads.Size(Moved),
+        TransferState.Done => (IsSending ? "sent, " : "received, ") + Uploads.Size(Moved),
+        _ => Problem,
+    };
+
+    internal string SizeText => Size is { } size ? Uploads.Size(size) : "of unknown size";
+}
+
+/// <summary>Files that go straight from one person to another, without a server in between.</summary>
+public sealed class FileTransfers(ChatApp app)
+{
+    private const int MostFromOne = 3;
+    private const int MostOffers = 20;
+    private const int MostKept = 100;
+    private const int LongestName = 120;
+    private const string PartEnding = ".part";
+
+    /// <summary>The most to take from those whose files need no asking.</summary>
+    private const long MostUnasked = 1_000_000_000;
+
+    /// <summary>The most to take when they don't say how much it is.</summary>
+    private const long MostUnknown = 8_000_000_000;
+
+    private static readonly TimeSpan AnswerWithin = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ConnectWithin = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan ResumeWithin = TimeSpan.FromSeconds(15);
+    private readonly List<FileTransfer> _all = [];
+
+    /// <summary>The newest last.</summary>
+    public IReadOnlyList<FileTransfer> All => _all;
+
+    /// <summary>One came, went, or got to another state.</summary>
+    public event Action? Changed;
+
+    /// <summary>A file is here, under this path. A system may have to be told that it isn't ours.</summary>
+    public event Action<string>? Received;
+
+    /// <summary>Where files go unless the user chose a folder.</summary>
+    public string UsualFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
+    public string Folder => app.Preferences.FileFolder.Length > 0 ? app.Preferences.FileFolder : UsualFolder;
+
+    /// <summary>For tests, whose other person is on this computer too.</summary>
+    internal bool AllowsThisComputer { get; set; }
+
+    public FileTransfer? Offered(ChatNetwork network, string nick = "", string name = "") => _all.LastOrDefault(t =>
+        t.State == TransferState.Offered && t.Network == network && (nick.Length == 0 || network.Names.Equals(t.Nick, nick))
+        && (name.Length == 0 || t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
+
+    // ---- Receiving.
+
+    /// <summary>Someone's client told ours something about files. Returns what to tell the user, or null for nothing.</summary>
+    internal (string Text, bool IsOffer)? Take(ChatNetwork network, CtcpRequestEvent e)
+    {
+        var nick = e.Sender.Name;
+        if (!DccMessage.TryParse(e.Argument, out var message))
+        {
+            return ($"{nick} sent something about a file that makes no sense", false);
+        }
+
+        switch (message.Kind)
+        {
+            case DccKind.Chat:
+                return ($"{nick} offers a direct chat, which AppleCat can't take", false);
+            case DccKind.Resume:
+                if (Waiting(t => t.IsSending && !t.Answered.Task.IsCompleted) is { } ours && message.Size <= ours.Size)
+                {
+                    ours.Start = message.Size!.Value;
+                    _ = SendAsync(ours, message with { Kind = DccKind.Accept });
+                }
+
+                return null;
+            case DccKind.Accept:
+                Waiting(t => !t.IsSending)?.Resumed.TrySetResult(message.Size!.Value);
+                return null;
+            case DccKind.Send when message is { IsPassive: false, Token: not null } && Waiting(t => t.IsSending && t.Token == message.Token) is { } answered:
+                answered.Answered.TrySetResult(message);
+                return null;
+            default:
+                return Offer(network, nick, message, e.Account);
+        }
+
+        FileTransfer? Waiting(Func<FileTransfer, bool> fits) => _all.LastOrDefault(t => t.State == TransferState.Waiting && t.Network == network
+            && network.Names.Equals(t.Nick, nick) && fits(t) && (message.Token is { } token && t.Token is not null ? t.Token == token : t.Port == message.Port));
+    }
+
+    private (string Text, bool IsOffer)? Offer(ChatNetwork network, string nick, DccMessage message, string? account)
+    {
+        var transfer = new FileTransfer(network, nick, SafeName(message.Name), message.Size, isSending: false)
+        {
+            Offer = message,
+            Token = message.Token,
+            Port = message.Port,
+        };
+        if (message.IsSecure)
+        {
+            return ($"{nick} offers {transfer.Name} over an encrypted connection, which AppleCat can't take", false);
+        }
+
+        // The same again means that the first one is no good any more.
+        _all.RemoveAll(t => t.State == TransferState.Offered && t.Network == network && network.Names.Equals(t.Nick, nick) && t.Name == transfer.Name);
+        var waiting = _all.Where(t => t.State == TransferState.Offered).ToList();
+        if (waiting.Count >= MostOffers || waiting.Count(t => t.Network == network && network.Names.Equals(t.Nick, nick)) >= MostFromOne)
+        {
+            return ($"{nick} offers {transfer.Name} too, but too many files are waiting already", false);
+        }
+
+        Add(transfer);
+        if (account is not null && transfer.Size <= MostUnasked && network.Config.TrustedSenders.Contains(account, StringComparer.OrdinalIgnoreCase))
+        {
+            _ = network.WatchAsync(AcceptAsync(transfer));
+            return ($"{nick} sends you {transfer.Name}, {transfer.SizeText}", true);
+        }
+
+        return ($"{nick} offers you {transfer.Name}, {transfer.SizeText}", true);
+    }
+
+    public async Task<bool> AcceptAsync(FileTransfer transfer)
+    {
+        if (transfer is not { State: TransferState.Offered, Offer: { } offer })
+        {
+            return false;
+        }
+
+        if (!offer.IsPassive && !AllowsThisComputer && DccMessage.WhyNot(offer.Address, offer.Port) is { } why)
+        {
+            return Fail(transfer, why);
+        }
+
+        FileStream? file = null;
+        var partial = Known(transfer);
+        try
+        {
+            var proxy = transfer.Network.Proxy;
+            if (offer.IsPassive && proxy is not null)
+            {
+                return Fail(transfer, "They want to connect to this computer, which can't be done through a proxy.");
+            }
+
+            To(transfer, TransferState.Waiting);
+            Directory.CreateDirectory(Folder);
+            file = partial is not null ? new FileStream(partial.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 65536, useAsync: true) : Create(transfer.Name);
+            transfer.Path = file.Name;
+            if (partial is not null)
+            {
+                var start = await AskForRestAsync(transfer, offer, file.Length);
+                file.SetLength(start);
+                file.Position = start;
+                transfer.Moved = start;
+            }
+
+            await using (var connection = offer.IsPassive
+                ? await ListenAsync(transfer, offer with { Size = transfer.Size }, ConnectWithin)
+                : await DccConnection.OpenAsync(offer.Address!, offer.Port, proxy, transfer.Stop.Token))
+            {
+                To(transfer, TransferState.Running);
+                await DccConnection.ReceiveAsync(connection, file, transfer.Size, MostUnknown, offer.IsTurbo, n => transfer.Moved = n, transfer.Stop.Token);
+            }
+
+            transfer.Moved = file.Length;
+            await file.DisposeAsync();
+            if (transfer.Moved == 0)
+            {
+                throw new IOException("Nothing came.");
+            }
+
+            transfer.Path = Finish(file.Name, transfer.Name);
+            file = null;
+            Forget(partial);
+            Received?.Invoke(transfer.Path);
+            To(transfer, TransferState.Done);
+            Tell(transfer, $"{transfer.Name} from {transfer.Nick} is here", SoundEvent.DccDone);
+            return true;
+        }
+        catch (Exception e) when (IsTrouble(e))
+        {
+            await Keep(transfer, file, partial, isStopped: e is OperationCanceledException);
+            return Fail(transfer, e is OperationCanceledException ? "Stopped" : e.Message, isStopped: e is OperationCanceledException);
+        }
+    }
+
+    /// <summary>Asks for what is still missing. Returns where to go on from: the beginning, when they can't do that.</summary>
+    private async Task<long> AskForRestAsync(FileTransfer transfer, DccMessage offer, long have)
+    {
+        if (!await SendAsync(transfer, offer with { Kind = DccKind.Resume, Size = have }))
+        {
+            return 0;
+        }
+
+        try
+        {
+            var from = await transfer.Resumed.Task.WaitAsync(ResumeWithin, app.Clock, transfer.Stop.Token);
+            return from <= have ? from : 0;
+        }
+        catch (TimeoutException)
+        {
+            return 0;
+        }
+    }
+
+    public void Decline(FileTransfer transfer)
+    {
+        if (transfer.State == TransferState.Offered)
+        {
+            _all.Remove(transfer);
+            _ = transfer.Network.SendAsync("NOTICE", transfer.Nick, $"\u0001DCC REJECT SEND {transfer.Offer!.Name.Replace('\u0001', ' ')}\u0001");
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>They don't want what we offered.</summary>
+    internal bool Declined(ChatNetwork network, string nick)
+    {
+        if (_all.LastOrDefault(t => t is { IsSending: true, State: TransferState.Waiting } && t.Network == network && network.Names.Equals(t.Nick, nick)) is not { } transfer)
+        {
+            return false;
+        }
+
+        transfer.Problem = "They don't want it.";
+        transfer.Stop.Cancel();
+        return true;
+    }
+
+    // ---- Sending.
+
+    /// <summary>Offers a file to someone, and sends it when they want it.</summary>
+    public async Task<bool> OfferAsync(ChatNetwork network, string nick, string path)
+    {
+        if (!network.IsConnected)
+        {
+            app.Announcer.Answer("Not connected");
+            return false;
+        }
+
+        FileTransfer? transfer = null;
+        try
+        {
+            path = Uploads.PathOf(path);
+            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+            if (file.Length == 0)
+            {
+                app.Announcer.Answer("There is nothing in that file");
+                return false;
+            }
+
+            var proxy = network.Proxy;
+            transfer = new FileTransfer(network, nick, Path.GetFileName(path), file.Length, isSending: true) { Path = path, State = TransferState.Waiting };
+            Add(transfer);
+            app.Announcer.Answer($"Offering {transfer.Name}, {transfer.SizeText}, to {nick}");
+            var offer = new DccMessage { Kind = DccKind.Send, Name = transfer.Name, Port = 0, Size = transfer.Size };
+            var listens = proxy is null && app.Preferences.FileWay switch
+            {
+                FileWay.Listen => true,
+                FileWay.Connect => false,
+                _ => app.Preferences.FileAddress.Length > 0 || IsPublic(network.OwnAddress),
+            };
+            NetworkStream connection;
+            if (listens)
+            {
+                connection = await ListenAsync(transfer, offer, AnswerWithin);
+            }
+            else
+            {
+                transfer.Token = RandomNumberGenerator.GetInt32(1, int.MaxValue).ToString(CultureInfo.InvariantCulture);
+                if (!await SendAsync(transfer, offer with { Token = transfer.Token }))
+                {
+                    throw new IOException("The offer didn't go out.");
+                }
+
+                var answer = await transfer.Answered.Task.WaitAsync(AnswerWithin, app.Clock, transfer.Stop.Token);
+                if (!AllowsThisComputer && DccMessage.WhyNot(answer.Address, answer.Port) is { } why)
+                {
+                    throw new IOException(why);
+                }
+
+                connection = await DccConnection.OpenAsync(answer.Address!, answer.Port, proxy, transfer.Stop.Token);
+            }
+
+            await using (connection)
+            {
+                transfer.Moved = file.Position = transfer.Start;
+                To(transfer, TransferState.Running);
+                await DccConnection.SendAsync(connection, file, n => transfer.Moved = n, transfer.Stop.Token);
+            }
+
+            To(transfer, TransferState.Done);
+            Tell(transfer, $"{nick} has {transfer.Name} now", SoundEvent.DccDone);
+            return true;
+        }
+        catch (Exception e) when (IsTrouble(e))
+        {
+            if (transfer is null)
+            {
+                app.Announcer.Answer(e.Message);
+                return false;
+            }
+
+            var isStopped = e is OperationCanceledException && transfer.Problem.Length == 0;
+            return Fail(transfer, transfer.Problem.Length > 0 ? transfer.Problem
+                : isStopped ? "Stopped" : e is TimeoutException ? "They didn't answer." : e.Message, isStopped);
+        }
+    }
+
+    /// <summary>Lets them connect to us, and tells them where.</summary>
+    private async Task<NetworkStream> ListenAsync(FileTransfer transfer, DccMessage offer, TimeSpan patience)
+    {
+        var (lowest, highest) = Ports(app.Preferences.FilePorts) ?? (0, 0);
+        using var listener = DccListener.Open(lowest, highest);
+        if (transfer.IsSending)
+        {
+            transfer.Port = listener.Port;
+        }
+
+        var address = OwnAddress(transfer.Network) ?? throw new IOException("This computer's address isn't known.");
+        if (!await SendAsync(transfer, offer with { Address = address, Port = listener.Port }))
+        {
+            throw new IOException("The offer didn't go out.");
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(transfer.Stop.Token);
+        limit.CancelAfter(patience);
+        try
+        {
+            return await listener.AcceptAsync(limit.Token);
+        }
+        catch (OperationCanceledException) when (!transfer.Stop.IsCancellationRequested)
+        {
+            throw new IOException(transfer.IsSending ? "They didn't come for it." : "They couldn't connect to this computer.");
+        }
+    }
+
+    // ---- For both.
+
+    public void Stop(FileTransfer transfer)
+    {
+        if (transfer.State == TransferState.Offered)
+        {
+            Decline(transfer);
+        }
+        else if (!transfer.IsOver)
+        {
+            transfer.Stop.Cancel();
+        }
+    }
+
+    internal void StopAll()
+    {
+        foreach (var transfer in _all.Where(t => t.State is TransferState.Waiting or TransferState.Running).ToList())
+        {
+            transfer.Stop.Cancel();
+        }
+    }
+
+    /// <summary>Takes those that are over off the list.</summary>
+    public void Clear()
+    {
+        _all.RemoveAll(t => t.IsOver);
+        Changed?.Invoke();
+    }
+
+    internal void Renamed(ChatNetwork network, string old, string now)
+    {
+        foreach (var transfer in _all.Where(t => t.Network == network && !t.IsOver && network.Names.Equals(t.Nick, old)))
+        {
+            transfer.Nick = now;
+        }
+    }
+
+    /// <summary>Says now and then how far a big file is.</summary>
+    internal void Tick()
+    {
+        foreach (var transfer in _all)
+        {
+            if (transfer is { State: TransferState.Running, Percent: < 100 and var percent } && percent / 25 > transfer.SaidPercent / 25
+                && app.Clock.GetElapsedTime(transfer.SaidAt) >= TimeSpan.FromSeconds(10))
+            {
+                (transfer.SaidAt, transfer.SaidPercent) = (app.Clock.GetTimestamp(), percent);
+                if (!app.Quiet.Holds(transfer.Nick, isPrivate: true))
+                {
+                    app.Announcer.Problem($"{transfer.Name}: {percent}%");
+                }
+            }
+        }
+    }
+
+    private static bool IsTrouble(Exception e) => e is IOException or SocketException or UnauthorizedAccessException or ArgumentException
+        or NotSupportedException or OperationCanceledException or TimeoutException or CryptographicException or System.Security.SecurityException;
+
+    private void Add(FileTransfer transfer)
+    {
+        _all.Add(transfer);
+        while (_all.Count > MostKept && _all.Find(t => t.IsOver) is { } old)
+        {
+            _all.Remove(old);
+        }
+
+        Changed?.Invoke();
+    }
+
+    private void To(FileTransfer transfer, TransferState state)
+    {
+        transfer.State = state;
+        (transfer.SaidAt, transfer.SaidPercent) = (app.Clock.GetTimestamp(), transfer.Percent ?? 0);
+        Changed?.Invoke();
+    }
+
+    private bool Fail(FileTransfer transfer, string problem, bool isStopped = false)
+    {
+        transfer.Problem = problem;
+        To(transfer, TransferState.Failed);
+        if (isStopped)
+        {
+            app.Announcer.Answer($"{transfer.Title} stopped");
+        }
+        else
+        {
+            Tell(transfer, $"{transfer.Title} failed. {problem}", SoundEvent.DccFailed);
+        }
+
+        return false;
+    }
+
+    private void Tell(FileTransfer transfer, string text, SoundEvent sound)
+    {
+        transfer.Network.Tell(null, sound == SoundEvent.DccFailed ? LineKind.Error : LineKind.Info, Levels.Dcc, text, isSaid: false, place: RoutePlace.ServerAndCurrent);
+        if (!app.Quiet.Holds(transfer.Nick, isPrivate: true))
+        {
+            app.Announcer.Problem(text);
+        }
+
+        app.Sound(sound, null);
+    }
+
+    private static Task<bool> SendAsync(FileTransfer transfer, DccMessage message) =>
+        transfer.Network.SendAsync("PRIVMSG", transfer.Nick, $"\u0001DCC {message}\u0001");
+
+    /// <summary>A range such as 5000-5010, or one port.</summary>
+    public static (int Lowest, int Highest)? Ports(string text)
+    {
+        var parts = text.Split('-', StringSplitOptions.TrimEntries);
+        return parts.Length is 1 or 2 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var lowest)
+            && int.TryParse(parts[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var highest)
+            && lowest >= 1024 && highest <= 65535 && lowest <= highest ? (lowest, highest) : null;
+    }
+
+    private IPAddress? OwnAddress(ChatNetwork network)
+    {
+        if (IPAddress.TryParse(app.Preferences.FileAddress, out var set))
+        {
+            return set;
+        }
+
+        // Some clients only know addresses of the old sort.
+        var own = network.OwnAddress is { IsIPv4MappedToIPv6: true } mapped ? mapped.MapToIPv4() : network.OwnAddress;
+        return own?.AddressFamily == AddressFamily.InterNetwork ? own : OldAddress() ?? own;
+    }
+
+    /// <summary>The IPv4 address that this computer uses to get out. Finding it sends nothing.</summary>
+    private static IPAddress? OldAddress()
+    {
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            socket.Connect(new IPAddress([192, 0, 2, 1]), 9);
+            return (socket.LocalEndPoint as IPEndPoint)?.Address;
+        }
+        catch (SocketException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether everyone can reach it, as far as that can be told from the address.</summary>
+    internal static bool IsPublic(IPAddress? address)
+    {
+        if (address is { IsIPv4MappedToIPv6: true })
+        {
+            address = address.MapToIPv4();
+        }
+
+        // Even a public IPv6 address is mostly behind a router that lets nobody in.
+        return address?.AddressFamily == AddressFamily.InterNetwork && address.GetAddressBytes() is [var a, var b, ..]
+            && a is not (0 or 10 or 127 or >= 224) && (a, b) is not ((192, 168) or (169, 254) or (172, >= 16 and <= 31) or (100, >= 64 and <= 127));
+    }
+
+    // ---- The files.
+
+    /// <summary>A name that is only a name: no folder, nothing that hides what it is, and nothing that a system refuses.</summary>
+    internal static string SafeName(string offered)
+    {
+        var name = new StringBuilder();
+        foreach (var rune in offered[(offered.LastIndexOfAny(['/', '\\']) + 1)..].EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator))
+            {
+                name.Append(rune.IsAscii && ":*?\"<>|".Contains((char)rune.Value, StringComparison.Ordinal) ? "_" : rune.ToString());
+            }
+        }
+
+        // Windows drops dots and spaces at the end, and has names for devices, whatever their ending.
+        var clean = name.ToString().Trim().TrimEnd('.', ' ');
+        if (clean.Length == 0)
+        {
+            return "file";
+        }
+
+        var stem = clean.Split('.')[0].TrimEnd().ToUpperInvariant();
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" || (stem.Length == 4 && stem[..3] is "COM" or "LPT" && !char.IsAsciiLetter(stem[^1])))
+        {
+            clean = "_" + clean;
+        }
+
+        if (clean.Length <= LongestName)
+        {
+            return clean;
+        }
+
+        var ending = Path.GetExtension(clean) is { Length: <= 17 } found ? found : "";
+        var length = LongestName - ending.Length;
+        return clean[..(char.IsHighSurrogate(clean[length - 1]) ? length - 1 : length)].TrimEnd('.', ' ') + ending;
+    }
+
+    /// <summary>Until all of it is there, it has a name that nothing opens by mistake.</summary>
+    private FileStream Create(string name)
+    {
+        for (var number = 1; ; number++)
+        {
+            try
+            {
+                return new FileStream(Path.Combine(Folder, Numbered(name, number) + PartEnding), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read, 65536, useAsync: true);
+            }
+            catch (IOException) when (number < 1000 && File.Exists(Path.Combine(Folder, Numbered(name, number) + PartEnding)))
+            {
+                // Another one is on its way, or was.
+            }
+        }
+    }
+
+    private static string Finish(string part, string name)
+    {
+        var folder = Path.GetDirectoryName(part)!;
+        for (var number = 1; ; number++)
+        {
+            var path = Path.Combine(folder, Numbered(name, number));
+            try
+            {
+                File.Move(part, path, overwrite: false);
+                return path;
+            }
+            catch (IOException) when (number < 1000 && Path.Exists(path))
+            {
+                // What is there stays.
+            }
+        }
+    }
+
+    private static string Numbered(string name, int number) =>
+        number == 1 ? name : $"{Path.GetFileNameWithoutExtension(name)} ({number.ToString(CultureInfo.InvariantCulture)}){Path.GetExtension(name)}";
+
+    private PartialFile? Known(FileTransfer transfer)
+    {
+        app.Settings.PartialFiles.RemoveAll(p => !File.Exists(p.Path));
+        return transfer.Size is { } size ? app.Settings.PartialFiles.Find(p => p.Network == transfer.Network.Config.Id && p.Size == size && p.Name == transfer.Name
+            && transfer.Network.Names.Equals(p.Nick, transfer.Nick) && new FileInfo(p.Path).Length is > 0 and var have && have < size
+            && !_all.Exists(t => t != transfer && !t.IsOver && t.Path == p.Path)) : null;
+    }
+
+    private void Forget(PartialFile? partial)
+    {
+        if (partial is not null && app.Settings.PartialFiles.Remove(partial))
+        {
+            app.SaveSoon();
+        }
+    }
+
+    /// <summary>Keeps what came of a file that broke off, but not of one that the user stopped.</summary>
+    private async Task Keep(FileTransfer transfer, FileStream? file, PartialFile? partial, bool isStopped)
+    {
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await file.DisposeAsync();
+            var have = new FileInfo(file.Name) is { Exists: true } info ? info.Length : 0;
+            if (isStopped || transfer.Size is not { } size || have == 0 || have >= size)
+            {
+                Forget(partial);
+                File.Delete(file.Name);
+            }
+            else if (partial is null)
+            {
+                app.Settings.PartialFiles.Add(new PartialFile { Network = transfer.Network.Config.Id, Nick = transfer.Nick, Name = transfer.Name, Size = size, Path = file.Name });
+                app.SaveSoon();
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            app.Report(e);
+        }
+    }
+}

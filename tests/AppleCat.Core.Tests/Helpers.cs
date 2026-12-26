@@ -202,7 +202,7 @@ internal sealed class ScriptedServer : IDisposable
         while (await _reader!.ReadLineAsync(limit.Token) is { } line)
         {
             Received.Add(line);
-            if (line.StartsWith("PING ", StringComparison.Ordinal))
+            if (line.StartsWith("PING ", StringComparison.Ordinal) && !start.StartsWith("PING", StringComparison.Ordinal))
             {
                 await Send("PONG s " + line[5..]);
             }

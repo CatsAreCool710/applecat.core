@@ -1,0 +1,200 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Session;
+using AppleCat.Core;
+using Microsoft.Extensions.Time.Testing;
+using static AppleCat.Tests.ModelTests;
+
+namespace AppleCat.Tests;
+
+/// <summary>Filters, muted conversations and Do not disturb.</summary>
+public class QuietTests
+{
+    private static readonly DateTimeOffset Noon = new(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private static async Task<string> Type(TestApp t, string text)
+    {
+        t.Listener.Take();
+        await Commands.TypedAsync(t.App, t.App.Current!, text);
+        return Assert.Single(t.Listener.Take());
+    }
+
+    [Theory]
+    [InlineData("for my list", "Type @bob FOR MY LIST of files", true)]
+    [InlineData("for*list", "Type @bob for my list", false)]
+    [InlineData("*for*list*", "Type @bob for my list of", true)]
+    [InlineData("a?b*", "axb c", false)]
+    [InlineData("a?b*", "a?b c", true)]
+    [InlineData(@"c:\x*", @"c:\x y", true)]
+    [InlineData("", "anything", false)]
+    public void A_filter_fits(string filter, string text, bool fits) => Assert.Equal(fits, Filters.Fits([filter], text));
+
+    [Fact]
+    public async Task Filters_hide_what_others_say_everywhere_or_in_one_channel()
+    {
+        await using var t = InChannel(out var a);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        Assert.Equal("! No filters", await Type(t, "/filter"));
+        Assert.Equal("! Hiding spam", await Type(t, "/filter spam"));
+        Assert.Equal("! Hiding *advert* here", await Type(t, "/filter here *advert*"));
+        Assert.Equal("! Hidden everywhere: spam. Hidden here: *advert*", await Type(t, "/filter"));
+
+        t.Network.Handle(Said("ann", "Spam me"));
+        t.Network.Handle(Said("ann", "spam", "ann"));
+        t.Network.Handle(Said("ann", "an advert"));
+        t.Network.Handle(Said("ann", "an advert for me"));
+        t.Network.Handle(Said("ann", "an advert", "#b"));
+        t.Network.Handle(Said("me", "spam advert", isOwn: true));
+        Assert.Equal(["ann: an advert for me", "me: spam advert"], a.Lines.Where(l => l.IsChat).Select(l => l.Spoken));
+        Assert.Equal(["ann: an advert"], b.Lines.Where(l => l.IsChat).Select(l => l.Spoken));
+        Assert.Null(t.Network.Find("ann"));
+        Assert.Equal(1, b.Unread);
+
+        Assert.Equal("! There is no filter nothing", await Type(t, "/filter -nothing"));
+        Assert.Equal("! No longer hiding SPAM", await Type(t, "/filter -SPAM"));
+        Assert.Equal("! This channel has no filters now", await Type(t, "/filter here clear"));
+        t.Network.Handle(Said("ann", "spam advert"));
+        Assert.Equal("ann: spam advert", a.Lines[^1].Spoken);
+    }
+
+    [Fact]
+    public async Task Sounds_and_notifications_can_be_off_in_one_conversation()
+    {
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = InChannel(out var a, clock);
+        t.App.IsActive = false;
+        void Mention()
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            t.Sounds.Clear();
+            t.Alerts.Clear();
+            t.Network.Handle(Said("ann", "me!"));
+        }
+
+        Mention();
+        Assert.Contains(SoundEvent.Mention, t.Sounds);
+        Assert.Single(t.Alerts);
+
+        Assert.Equal("! #a: sounds off", await Type(t, "/sounds #a off"));
+        Mention();
+        Assert.Empty(t.Sounds);
+        Assert.Single(t.Alerts);
+        Assert.Contains("#a, ann: me!", t.Listener.Take());
+
+        Assert.StartsWith("! #a: notifications off until ", await Type(t, "/notifications off 2h"), StringComparison.Ordinal);
+        Assert.Equal("! #a: sounds on", await Type(t, "/sounds on"));
+        Mention();
+        Assert.Contains(SoundEvent.Mention, t.Sounds);
+        Assert.Empty(t.Alerts);
+        clock.Advance(TimeSpan.FromHours(2));
+        Mention();
+        Assert.Single(t.Alerts);
+        Assert.Null(a.NotificationsMutedUntil);
+        Assert.StartsWith("! /sounds", await Type(t, "/sounds off soon"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Do_not_disturb_holds_back_all_but_what_it_should()
+    {
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = InChannel(out var a, clock);
+        Assert.StartsWith("! Do not disturb is on until ", await Type(t, "/dnd 30"), StringComparison.Ordinal);
+        t.Sounds.Clear();
+        t.Network.Handle(Said("ann", "me!"));
+        t.Network.Handle(Said("bob", "psst", "bob"));
+        t.Network.Handle(new JoinedEvent("#a", new("cy"), false));
+        Assert.Empty(t.Listener.Take());
+        Assert.Empty(t.Sounds);
+        Assert.Empty(t.Alerts);
+        Assert.Equal("ann: me!", a.Lines.Last(l => l.IsChat).Spoken);
+        Assert.Equal(1, t.Conversation("bob").Unread);
+
+        Assert.Equal("! ann gets through Do not disturb", await Type(t, "/dnd allow ann"));
+        Assert.Equal("! ann can get through", await Type(t, "/dnd list"));
+        t.Network.Handle(Said("ann", "me!", second: 1));
+        Assert.Equal(["ann: me!"], t.Listener.Take());
+        Assert.Contains(SoundEvent.Mention, t.Sounds);
+        Assert.Single(t.Alerts);
+        await Type(t, "/dnd deny ann");
+        t.App.Preferences.QuietAllowsPrivate = true;
+        t.Network.Handle(Said("bob", "psst", "bob", second: 2));
+        Assert.Equal(["Private message, bob: psst"], t.Listener.Take());
+
+        clock.Advance(TimeSpan.FromMinutes(31));
+        t.App.Tick();
+        Assert.Equal(["Do not disturb is off"], t.Listener.Take());
+        t.Network.Handle(Said("ann", "hi", second: 3));
+        Assert.Equal(["ann: hi"], t.Listener.Take());
+
+        Assert.Equal("! Do not disturb is on", await Type(t, "/dnd"));
+        Assert.Equal("! Do not disturb is off", await Type(t, "/dnd"));
+        Assert.StartsWith("! /dnd", await Type(t, "/dnd sometime"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Do_not_disturb_can_mark_us_away_and_back() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Listener.Said.Contains("Net: Connected"), "connected");
+        await Commands.TypedAsync(t.App, t.App.Current!, "/dnd 30 -a");
+        await server.Expect("AWAY :Do not disturb");
+        await server.Send(":s 306 me :You are away");
+        await t.Until(() => t.Network.IsAway, "away");
+        await Commands.TypedAsync(t.App, t.App.Current!, "/dnd off");
+        await server.Expect("AWAY");
+        await server.Send(":s 305 me :You are back");
+        await t.Until(() => !t.Network.IsAway, "back");
+
+        // One's own away message is left alone.
+        await Commands.TypedAsync(t.App, t.App.Current!, "/away lunch");
+        await server.Expect("AWAY lunch");
+        await server.Send(":s 306 me :You are away");
+        await t.Until(() => t.Network.IsAway, "away");
+        await Commands.TypedAsync(t.App, t.App.Current!, "/dnd 30 -a");
+        await Commands.TypedAsync(t.App, t.App.Current!, "/dnd off");
+        await Commands.TypedAsync(t.App, t.App.Current!, "/raw END");
+        Assert.Equal("END", await server.Expect(""));
+    });
+
+    [Theory]
+    [InlineData("30", 30)]
+    [InlineData("2h", 120)]
+    [InlineData("1h30m", 90)]
+    [InlineData("1d", 1440)]
+    [InlineData("0", null)]
+    [InlineData("h", null)]
+    [InlineData("1h30", null)]
+    [InlineData("-5", null)]
+    [InlineData("900d", null)]
+    [InlineData("until", null)]
+    public void Reads_lengths(string text, int? minutes) =>
+        Assert.Equal(minutes is { } m ? Noon.AddMinutes(m) : null, DoNotDisturb.Read(text, Noon));
+
+    [Fact]
+    public void Reads_a_time_of_day()
+    {
+        var local = Noon.ToLocalTime();
+        var later = local.AddHours(1);
+        var earlier = local.AddHours(-1);
+        Assert.Equal(later, DoNotDisturb.Read($"until {later:HH:mm}", Noon));
+        Assert.Equal(earlier.AddDays(1), DoNotDisturb.Read($"until {earlier:HH:mm}", Noon));
+    }
+}
