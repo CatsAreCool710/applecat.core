@@ -20,6 +20,12 @@ public sealed class StoreTests : IDisposable
         settings.Networks.Add(new NetworkConfig { Name = "Net", Host = "irc.example.org", Nick = "ann", Channels = [new() { Name = "#cats", HasKey = true }] });
         settings.Preferences.Theme = ThemeChoice.Dark;
         settings.Preferences.Keys["next"] = "Ctrl+N";
+        settings.Preferences.SpokenLevels = Levels.All & ~Levels.Joins;
+        settings.Preferences.SoundSwitches[SoundEvent.Join] = false;
+        settings.Preferences.SoundFiles[SoundEvent.OwnMessage] = "mine.wav";
+        settings.Windows.Add(new WindowConfig { Name = "calls", Levels = Levels.Hilight | Levels.Msgs, Number = 9 });
+        settings.Networks[0].Ignored.Add("bob JOINS PARTS");
+        settings.Aliases["wii"] = "whois $0 $0";
         store.Save(settings);
         store.Save(settings);
         var back = new SettingsStore(_folder).Load();
@@ -27,6 +33,14 @@ public sealed class StoreTests : IDisposable
         Assert.Equal(settings.Networks[0].Id, back.Networks[0].Id);
         Assert.Equal((ThemeChoice.Dark, "Ctrl+N"), (back.Preferences.Theme, back.Preferences.Keys["next"]));
         Assert.True(double.IsNaN(back.Window.Left));
+        Assert.Equal(Levels.All & ~Levels.Joins, back.Preferences.SpokenLevels);
+        Assert.False(back.Preferences.SoundSwitches[SoundEvent.Join]);
+        Assert.Equal("mine.wav", back.Preferences.SoundFiles[SoundEvent.OwnMessage]);
+        Assert.Equal((Levels.Hilight | Levels.Msgs, 9), (back.Windows[0].Levels, back.Windows[0].Number));
+        Assert.Equal("whois $0 $0", back.Aliases["wii"]);
+        var text = File.ReadAllText(Path.Combine(_folder, "settings.json"));
+        Assert.Contains("\"ALL -JOINS\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"MSGS HILIGHT\"", text, StringComparison.Ordinal);
     }
 
     [Fact]

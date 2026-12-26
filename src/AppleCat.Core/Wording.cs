@@ -11,21 +11,61 @@ public sealed class Wording(Func<Preferences> preferences)
 {
     private static CultureInfo Culture => CultureInfo.CurrentCulture;
 
-    /// <summary>A line as one sentence.</summary>
-    public string Line(ChatLine line)
+    /// <summary>A line as one sentence, as it is spoken when it arrives.</summary>
+    public string Line(ChatLine line) => Line(line, preferences().SpokenTime);
+
+    /// <summary>A line as one sentence, as it reads in the list.</summary>
+    public string Listed(ChatLine line) => Line(line, preferences().ListTime);
+
+    /// <summary>A line as one sentence, with its time wherever it is wanted.</summary>
+    public string Line(ChatLine line, TimePlace place)
     {
-        var choice = preferences();
-        var text = Body(line, choice.TextComesFirst);
-        if (choice.SpokenTime == TimePlace.None || line.Kind == LineKind.Day)
+        var text = Body(line, preferences().TextComesFirst);
+        if (line.From.Length > 0)
         {
-            return text;
+            text = $"{line.From}, {text}";
         }
 
-        var time = Time(line.Time);
-        return choice.SpokenTime == TimePlace.Before ? $"{time} {text}" : $"{text}, {time}";
+        return place == TimePlace.None || Time(line) is not { Length: > 0 } time ? text
+            : place == TimePlace.Before ? $"{time} {text}" : $"{text}, {time}";
     }
 
-    public string Time(DateTimeOffset time) => time.ToLocalTime().ToString(preferences().TimeHasSeconds ? "T" : "t", Culture);
+    /// <summary>The time of a line, or empty when lines like it have none.</summary>
+    public string Time(ChatLine line)
+    {
+        var choice = preferences();
+        return line.Kind == LineKind.Day || (line.Level & choice.TimeLevels) == Levels.None
+            ? "" : Time(choice.UsesOwnClock && line.ArrivedAt is { } arrived ? arrived : line.Time);
+    }
+
+    public string Time(DateTimeOffset time)
+    {
+        var choice = preferences();
+        return Time(time, choice.TimeFormat, choice.TimeHasSeconds, choice.TimePattern);
+    }
+
+    /// <summary>A time in some format. A pattern that means nothing gives the time as Windows is set.</summary>
+    public static string Time(DateTimeOffset time, TimeFormat format, bool hasSeconds, string pattern)
+    {
+        var usual = hasSeconds ? "T" : "t";
+        var wanted = format switch
+        {
+            TimeFormat.Hours24 => hasSeconds ? "HH:mm:ss" : "HH:mm",
+            TimeFormat.Hours12 => hasSeconds ? "h:mm:ss tt" : "h:mm tt",
+
+            // One letter alone would mean something else.
+            TimeFormat.Custom => pattern.Trim() is { Length: > 0 } own ? own.Length == 1 ? "%" + own : own : usual,
+            _ => usual,
+        };
+        try
+        {
+            return time.ToLocalTime().ToString(wanted, Culture).Trim();
+        }
+        catch (FormatException)
+        {
+            return time.ToLocalTime().ToString(usual, Culture);
+        }
+    }
 
     public static string Day(DateTimeOffset time) => time.ToLocalTime().ToString("D", Culture);
 

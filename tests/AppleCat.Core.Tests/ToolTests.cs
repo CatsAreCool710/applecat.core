@@ -1,4 +1,3 @@
-using System.Text;
 using AppleCat.Irc.Protocol;
 using AppleCat.Core;
 
@@ -48,18 +47,6 @@ public sealed class ToolTests
     [InlineData("https://example.org")]
     [InlineData("irc://h/a%0d%0aQUIT")]
     public void Refuses_other_links(string text) => Assert.Null(IrcLink.Parse(text));
-
-    [Fact]
-    public void Tones_are_wave_files_that_get_quieter()
-    {
-        var loud = Tones.For(AlertKind.Mention, 100);
-        Assert.Equal("RIFF", Encoding.ASCII.GetString(loud, 0, 4));
-        Assert.Equal(loud.Length - 8, BitConverter.ToInt32(loud, 4));
-        Assert.Equal(loud.Length - 44, BitConverter.ToInt32(loud, 40));
-        Assert.All(Tones.For(AlertKind.Mention, 0)[44..], b => Assert.Equal(0, b));
-        static int Peak(byte[] wave) => Enumerable.Range(22, (wave.Length / 2) - 22).Max(i => Math.Abs((int)BitConverter.ToInt16(wave, i * 2)));
-        Assert.True(Peak(loud) > 2 * Peak(Tones.For(AlertKind.Mention, 50)));
-    }
 
     [Fact]
     public async Task Completes_nicks_channels_and_commands()

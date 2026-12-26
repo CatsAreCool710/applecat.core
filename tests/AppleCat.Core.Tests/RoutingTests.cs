@@ -1,0 +1,505 @@
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+using AppleCat.Core;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AppleCat.Tests;
+
+/// <summary>Levels, windows, times, sounds and the commands for them. No connection.</summary>
+public sealed class RoutingTests
+{
+    private static readonly DateTimeOffset Noon = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeTimeProvider _clock = new(Noon);
+
+    private MessageEvent Said(string who, string text, string? where = "#a", MessageKind kind = MessageKind.Message) => new()
+    {
+        Sender = new IrcSource(who, "u", "host.test"),
+        Text = text,
+        Conversation = where,
+        Kind = kind,
+        Time = _clock.GetUtcNow(),
+    };
+
+    private TestApp InChannel(out Conversation channel, Settings? settings = null)
+    {
+        var t = new TestApp(clock: _clock, settings: settings);
+        channel = t.Network.Open("#a", ConversationKind.Channel);
+        channel.IsIn = true;
+        channel.SetPeople([new(new("me"), ""), new(new("ann", "u", "host.test"), "@")]);
+        t.App.Current = channel;
+        t.Listener.Take();
+        return t;
+    }
+
+    private static string[] Texts(Conversation c) => [.. c.Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
+
+    private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
+
+    [Theory]
+    [InlineData("ALL -JOINS -PARTS", Levels.All & ~Levels.Joins & ~Levels.Parts, "ALL -JOINS -PARTS")]
+    [InlineData("msgs, notice", Levels.Msgs | Levels.Notices, "MSGS NOTICES")]
+    [InlineData("hil", Levels.Hilight, "HILIGHT")]
+    [InlineData("ALL NONE", Levels.None, "NONE")]
+    [InlineData("events -topics ^joins", LevelText.Events & ~Levels.Topics & ~Levels.Joins, "PARTS QUITS KICKS MODES NICKS")]
+    [InlineData("joins no_act", Levels.Joins | Levels.NoAct, "JOINS NO_ACT")]
+    public void Levels_are_written_as_in_terminal(string text, Levels levels, string written)
+    {
+        var read = Levels.None;
+        Assert.Null(LevelText.Change(text, ref read));
+        Assert.Equal((levels, written), (read, LevelText.Write(read)));
+        var again = Levels.None;
+        LevelText.Change(written, ref again);
+        Assert.Equal(levels, again);
+    }
+
+    [Theory]
+    [InlineData("MSGS CATS", "CATS")]
+    [InlineData("-", "-")]
+    [InlineData("P", "P")]
+    public void A_wrong_level_changes_nothing(string text, string wrong)
+    {
+        var levels = Levels.Crap;
+        Assert.Equal(wrong, LevelText.Change(text, ref levels));
+        Assert.Equal(Levels.Crap, levels);
+    }
+
+    [Fact]
+    public async Task A_window_takes_lines_that_have_no_place_of_their_own()
+    {
+        await using var t = InChannel(out var a);
+        var notices = t.App.AddWindow("notices", Levels.SNotes | Levels.Public)!;
+        t.Network.Handle(Said("irc.test", "hello", null, MessageKind.Notice));
+        t.Network.Handle(Said("ann", "hi"));
+        Assert.Equal(["hello"], Texts(notices));
+        Assert.Equal(["hi"], Texts(a));
+        Assert.Empty(Texts(t.Network.Server));
+
+        // With levels first, even those of a channel go there, and say where they are from.
+        t.App.Preferences.ChecksLevelFirst = true;
+        t.Network.Handle(Said("ann", "again"));
+        Assert.Equal(["hello", "again"], Texts(notices));
+        Assert.Equal("#a", notices.Lines[^1].From);
+        a.Levels = Levels.Public;
+        t.Network.Handle(Said("ann", "back"));
+        Assert.Equal(["hi", "back"], Texts(a));
+    }
+
+    [Fact]
+    public async Task A_window_of_one_network_goes_first_and_takes_nothing_of_another()
+    {
+        var settings = new Settings { Networks = [new() { Name = "One", Host = "a.test", Nick = "me" }, new() { Name = "Two", Host = "b.test", Nick = "me" }] };
+        await using var t = InChannel(out _, settings);
+        var all = t.App.AddWindow("all", Levels.SNotes)!;
+        var two = t.App.AddWindow("two", Levels.SNotes, t.App.Networks[1])!;
+        t.App.Networks[0].Handle(Said("x", "from one", null, MessageKind.Notice));
+        t.App.Networks[1].Handle(Said("x", "from two", null, MessageKind.Notice));
+        Assert.Equal(["from one"], Texts(all));
+        Assert.Equal(["from two"], Texts(two));
+        await t.App.RemoveNetworkAsync(t.App.Networks[1], forgetsHistory: true);
+        Assert.Contains(two.Network, t.App.Networks);
+    }
+
+    [Fact]
+    public async Task Hidden_levels_and_errors_go_where_they_are_told()
+    {
+        await using var t = InChannel(out var a);
+        t.App.Preferences.HiddenLevels = Levels.Joins;
+        t.Network.Handle(new JoinedEvent("#a", new("cy"), false));
+        t.Network.Handle(new PartedEvent("#a", new("cy"), "", false));
+        Assert.Single(Texts(a));
+        a.Hidden = Levels.Parts;
+        t.Network.Handle(new PartedEvent("#a", new("ann"), "", false));
+        Assert.Single(Texts(a));
+
+        t.App.Preferences.ErrorsGo = RoutePlace.ServerAndCurrent;
+        t.Network.Handle(new ServerReplyEvent(ReplySeverity.Error, "481", [], "No"));
+        Assert.Equal("No", Texts(a)[^1]);
+        Assert.Equal("No", Texts(t.Network.Server)[^1]);
+    }
+
+    [Fact]
+    public async Task Ignores_by_level_channel_and_text()
+    {
+        await using var t = InChannel(out var a);
+        Assert.True(await Type(t, "/ignore ann JOINS PARTS"));
+        Assert.Equal(["! Ignoring ann, JOINS PARTS"], t.Listener.Take());
+        Assert.True(await Type(t, "/ignore #a PUBLIC -pattern type*for my list"));
+        Assert.True(await Type(t, "/ignore bob NO_ACT"));
+        Assert.False(await Type(t, "/ignore cy CATS"));
+        t.Network.Handle(Said("ann", "Type !go FOR MY LIST now"));
+        t.Network.Handle(Said("ann", "for my list, type"));
+        t.Network.Handle(new JoinedEvent("#a", new("ann"), false));
+        Assert.Equal(["for my list, type"], Texts(a));
+
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        t.Network.Handle(Said("bob", "hi", "#b"));
+        Assert.Equal((1, 0), (Texts(b).Length, b.Unread));
+        Assert.True(await Type(t, "/unignore ann"));
+        Assert.False(t.Network.HasIgnored("ann"));
+    }
+
+    [Fact]
+    public async Task Windows_have_numbers_and_can_be_moved_named_and_closed()
+    {
+        await using var t = InChannel(out var a);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        Assert.Equal([t.Network.Server, a, b], t.App.Numbered);
+        Assert.True(await Type(t, "/window number 5"));
+        Assert.Equal([t.Network.Server, b, null, null, a], t.App.Numbered);
+        Assert.True(await Type(t, "/window new my calls HILIGHT MSGS"));
+        Assert.Equal(("my calls", Levels.Hilight | Levels.Msgs), (t.App.Current!.Name, t.App.Current.Levels));
+        Assert.True(await Type(t, "/win level -MSGS"));
+        Assert.Equal(Levels.Hilight, t.App.Current.Levels);
+        Assert.True(await Type(t, "/window name calls"));
+        Assert.False(await Type(t, "hello"));
+        Assert.True(await Type(t, "/window last"));
+        Assert.Same(a, t.App.Current);
+        Assert.False(await Type(t, "/window 4"));
+        Assert.True(await Type(t, "/window 3"));
+        Assert.Equal("calls", t.App.Current.Name);
+        Assert.True(await Type(t, "/window close"));
+        Assert.Empty(t.App.Windows);
+        Assert.Empty(t.App.Settings.Windows);
+        Assert.NotNull(t.App.Current);
+    }
+
+    [Fact]
+    public async Task The_last_query_goes_round_from_the_newest()
+    {
+        await using var t = InChannel(out _);
+        Assert.Null(t.App.NextQuery());
+        foreach (var nick in new[] { "ann", "bob", "cy" })
+        {
+            _clock.Advance(TimeSpan.FromMinutes(1));
+            t.Network.Handle(Said(nick, "psst", nick));
+        }
+
+        var visited = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            t.App.Current = t.App.NextQuery();
+            visited.Add(t.App.Current!.Name);
+        }
+
+        Assert.Equal(["cy", "bob", "ann", "cy"], visited);
+    }
+
+    [Fact]
+    public async Task Settings_can_be_typed_and_wrong_ones_are_refused()
+    {
+        await using var t = InChannel(out _);
+        Assert.True(await Type(t, "/set hide_levels joins parts"));
+        Assert.Equal(Levels.Joins | Levels.Parts, t.App.Preferences.HiddenLevels);
+        Assert.True(await Type(t, "/set hide_levels -joins"));
+        Assert.Equal(Levels.Parts, t.App.Preferences.HiddenLevels);
+        Assert.False(await Type(t, "/set hide_levels cats"));
+        Assert.Equal(Levels.Parts, t.App.Preferences.HiddenLevels);
+        Assert.False(await Type(t, "/set level all"));
+        Assert.True(await Type(t, "/set window_check_level_first on"));
+        Assert.True(t.App.Preferences.ChecksLevelFirst);
+        Assert.False(await Type(t, "/set sound_flood -1"));
+        t.Listener.Take();
+        Assert.True(await Type(t, "/set speech_levels"));
+        Assert.StartsWith("! speech_levels: ALL -JOINS", Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Times_follow_the_settings()
+    {
+        await using var t = InChannel(out var a);
+        t.Network.Handle(Said("ann", "hi"));
+        t.Network.Handle(new JoinedEvent("#a", new("cy"), false) { Time = _clock.GetUtcNow() });
+        t.App.Preferences.TimeFormat = TimeFormat.Custom;
+        t.App.Preferences.TimePattern = "'at' HH:mm";
+        t.App.Preferences.TimeLevels = Levels.All & ~Levels.Joins;
+        t.App.ApplyPreferences();
+        var time = Noon.ToLocalTime().ToString("'at' HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+        Assert.Equal($"{time} ann: hi", a.Lines[^2].Listed);
+        Assert.Equal("", a.Lines[^1].ShownTime);
+        Assert.Equal(LineKind.Day, a.Lines[0].Kind);
+
+        t.App.Preferences.TimePattern = "\\";
+        t.App.Preferences.ShowsDays = false;
+        t.App.ApplyPreferences();
+        Assert.NotEqual("", a.Lines[^2].ShownTime);
+        Assert.DoesNotContain(a.Lines, l => l.Kind == LineKind.Day);
+        t.App.Preferences.ShowsDays = true;
+        t.App.ApplyPreferences();
+        Assert.Single(a.Lines, l => l.Kind == LineKind.Day);
+    }
+
+    [Fact]
+    public async Task Sounds_follow_what_happens_and_the_switches()
+    {
+        await using var t = InChannel(out var a);
+        void Next() => _clock.Advance(TimeSpan.FromSeconds(20));
+        t.Network.Handle(Said("ann", "hi"));
+        Next();
+        t.Network.Handle(Said("ann", "hi me"));
+        Next();
+        t.Network.Handle(Said("bob", "psst", "bob"));
+        Next();
+        t.Network.Handle(Said("NickServ", "You are now identified.", "NickServ", MessageKind.Notice));
+        Next();
+        t.Network.Handle(new KickedEvent("#a", "me", new IrcSource("ann"), "out", true));
+        Assert.Equal([SoundEvent.Message, SoundEvent.Mention, SoundEvent.Private, SoundEvent.Identified, SoundEvent.Kicked], t.Sounds);
+
+        // Another channel is silent unless all are wanted, but not when it mentions us.
+        t.Sounds.Clear();
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        Next();
+        t.Network.Handle(Said("ann", "hi", "#b"));
+        t.App.Preferences.SoundsFrom = SoundPlace.Every;
+        Next();
+        t.Network.Handle(Said("ann", "hi", "#b", MessageKind.Notice));
+        b.Notices = NoticeLevel.Nothing;
+        Next();
+        t.Network.Handle(Said("ann", "me", "#b"));
+        t.App.Preferences.SoundSwitches[SoundEvent.Message] = false;
+        Next();
+        t.Network.Handle(Said("ann", "hi"));
+        t.App.Preferences.PlaysSounds = false;
+        Next();
+        t.Network.Handle(Said("ann", "me"));
+        Assert.Equal([SoundEvent.Notice], t.Sounds);
+        Assert.NotNull(a);
+    }
+
+    [Fact]
+    public async Task A_netsplit_is_one_sound()
+    {
+        await using var t = InChannel(out var a);
+        a.SetPeople([.. Enumerable.Range(0, 30).Select(i => new ChannelMember(new($"n{i}"), ""))]);
+        for (var i = 0; i < 30; i++)
+        {
+            _clock.Advance(TimeSpan.FromMilliseconds(300));
+            t.Network.Handle(new QuitEvent(new($"n{i}"), "a.net b.net", ["#a"], true));
+        }
+
+        Assert.Equal([SoundEvent.Netsplit], t.Sounds);
+    }
+
+    [Fact]
+    public void A_flood_of_mentions_goes_quiet_until_it_is_over()
+    {
+        var p = new Preferences();
+        var gate = new SoundGate(() => p, _clock);
+        var heard = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            heard += gate.Lets(SoundEvent.Mention) ? 1 : 0;
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.Equal(p.FloodCount, heard);
+        Assert.True(gate.Lets(SoundEvent.OwnMessage));
+        Assert.True(gate.Lets(SoundEvent.Kicked));
+        _clock.Advance(TimeSpan.FromSeconds(p.FloodLull));
+        Assert.True(gate.Lets(SoundEvent.Mention));
+    }
+
+    [Fact]
+    public void Usual_sounds_keep_a_gap_and_missed_ones_are_one()
+    {
+        var p = new Preferences();
+        var gate = new SoundGate(() => p, _clock);
+        Assert.True(gate.Lets(SoundEvent.Join));
+        Assert.False(gate.Lets(SoundEvent.Part));
+        Assert.True(gate.Lets(SoundEvent.Banned));
+        _clock.Advance(TimeSpan.FromMilliseconds(p.SoundGap));
+        Assert.True(gate.Lets(SoundEvent.Part));
+
+        var old = TimeSpan.FromHours(1);
+        Assert.True(gate.Lets(SoundEvent.Private, old));
+        _clock.Advance(TimeSpan.FromSeconds(20));
+        Assert.False(gate.Lets(SoundEvent.Private, old));
+        p.CatchUpSound = CatchUpSound.None;
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.False(gate.Lets(SoundEvent.Private, old));
+        p.LimitsSounds = false;
+        Assert.True(gate.Lets(SoundEvent.Private, old));
+    }
+
+    [Theory]
+    [InlineData("NickServ", "Password accepted - you are now recognized.", SoundEvent.Identified)]
+    [InlineData("nickserv", "This nickname is registered. Please choose another", SoundEvent.Identify)]
+    [InlineData("NickServ", "Invalid password for ann.", SoundEvent.IdentifyFailed)]
+    [InlineData("MemoServ", "You have 1 new memo.", SoundEvent.Memo)]
+    [InlineData("MemoServ", "You have no new memos.", null)]
+    [InlineData("bob", "you are now identified", null)]
+    public void Knows_what_services_mean(string sender, string text, SoundEvent? sound) => Assert.Equal(sound, Remarks.FromService(sender, text));
+
+    [Fact]
+    public async Task Own_commands_do_what_they_stand_for()
+    {
+        await using var t = InChannel(out var a);
+        Assert.True(await Type(t, "/alias hide set hide_levels $*; set activity_levels $1-"));
+        Assert.True(await Type(t, "/HIDE joins parts quits"));
+        Assert.Equal((Levels.Joins | Levels.Parts | Levels.Quits, Levels.Parts | Levels.Quits),
+            (t.App.Preferences.HiddenLevels, t.App.Preferences.ActivityLevels));
+
+        // Inside itself, the name is AppleCat's own command. What is typed can't bring in another command.
+        Assert.True(await Type(t, "/alias topic topic"));
+        a.Topic = "Cats";
+        t.Listener.Take();
+        Assert.True(await Type(t, "/topic"));
+        Assert.Equal(["! Cats"], t.Listener.Take());
+        Assert.True(await Type(t, "/alias see alias $0"));
+        Assert.False(await Type(t, "/see x;window"));
+        Assert.Equal("! You have no command x;window", t.Listener.Take()[^1]);
+        Assert.True(await Type(t, "/unalias see"));
+        Assert.False(await Type(t, "/see x"));
+    }
+
+    [Fact]
+    public async Task A_loop_of_own_commands_ends()
+    {
+        await using var t = InChannel(out _);
+        await Type(t, "/alias one two");
+        await Type(t, "/alias two one");
+        Assert.False(await Type(t, "/one"));
+    }
+
+    [Theory]
+    [InlineData("/msg NickServ identify me", "PRIVMSG NickServ :identify me")]
+    [InlineData("ns identify me", "PRIVMSG NickServ :identify me")]
+    [InlineData("MODE me +x", "MODE me +x")]
+    [InlineData("/raw MODE me +x", "MODE me +x")]
+    [InlineData("/msg NickServ", "")]
+    [InlineData("NOTICE bob :hi there", "NOTICE bob :hi there")]
+    [InlineData("PRIVMSG bob :hi there", "PRIVMSG bob :hi there")]
+    public void Connect_commands_can_be_typed_like_others(string typed, string sent) => Assert.Equal(sent, ChatNetwork.ConnectLine(typed));
+
+    private static Settings TwoNetworks() => new()
+    {
+        Networks = [new() { Name = "One", Host = "one.test", Nick = "me" }, new() { Name = "Two", Host = "two.test", Nick = "me", ConnectAtStart = false }],
+        Preferences = new Preferences { ChecksLevelFirst = true },
+    };
+
+    [Fact]
+    public async Task A_line_in_a_window_is_answered_where_it_is_from()
+    {
+        await using var t = InChannel(out _, TwoNetworks());
+        var two = t.App.Networks[1];
+        var b = two.Open("#b", ConversationKind.Channel);
+        b.IsIn = true;
+        var window = t.App.AddWindow("bob", Levels.Hilight | Levels.Msgs)!;
+        t.App.Preferences.ChatLevels = Levels.None;
+        two.Handle(Said("bob", "me: look", "#b") with { MessageId = "1" });
+        two.Handle(Said("eve", "psst", "eve") with { MessageId = "2" });
+        var lines = window.Lines.Where(l => l.IsChat).ToList();
+        Assert.Equal([b, two.Server], lines.Select(l => ChatApp.HomeOf(window, l)));
+        Assert.Equal(b, ChatApp.ReplyPlace(window, lines[0]));
+        Assert.Equal((two, "eve"), (ChatApp.ReplyPlace(window, lines[1])!.Network, ChatApp.ReplyPlace(window, lines[1])!.Name));
+
+        // It shares its name with a person, whose old messages aren't its own.
+        t.App.History.Add(t.Network.Config.Id, "bob", new StoredLine(Noon.AddDays(-1), LineKind.Message, "bob", "secret"));
+        Assert.Equal(0, await window.Network.LoadOlderAsync(window));
+        Assert.DoesNotContain("secret", Texts(window));
+    }
+
+    [Fact]
+    public async Task What_a_window_took_does_not_come_again_from_history()
+    {
+        var settings = TwoNetworks();
+        await using var t = InChannel(out var a, settings);
+        var window = t.App.AddWindow("mentions", Levels.Hilight)!;
+        t.Network.Handle(Said("ann", "hello") with { MessageId = "1" });
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var mention = Said("ann", "me: hi") with { MessageId = "2" };
+        t.Network.Handle(mention);
+        Assert.Equal("2", a.NewestBefore(_clock.GetUtcNow().AddMinutes(1))?.MessageId);
+        t.Network.Handle(mention with { IsHistory = true });
+        Assert.Equal(["hello"], Texts(a));
+        Assert.Equal(["me: hi"], Texts(window));
+    }
+
+    [Fact]
+    public async Task Ignoring_some_lines_leaves_the_rest_alone()
+    {
+        await using var t = InChannel(out var a);
+        Assert.True(await Type(t, "/ignore ann JOINS PARTS"));
+        t.Network.Handle(new TypingEvent(new IrcSource("ann", "u", "h"), "#a", Irc.Session.TypingState.Active));
+        Assert.NotEmpty(a.TypingText);
+        Assert.True(await Type(t, "/ignore eve PUBLIC -pattern cats"));
+        Assert.True(await Type(t, "/ignore eve PUBLIC -pattern dogs"));
+        Assert.Equal(3, t.Network.Config.Ignored.Count);
+        Assert.False(await Type(t, "/ignore bob -JOINS"));
+        Assert.False(await Type(t, "/ignore bob NONE"));
+        Assert.True(await Type(t, "/unignore eve"));
+        Assert.Equal(["ann JOINS PARTS"], t.Network.Config.Ignored);
+    }
+
+    [Fact]
+    public async Task A_window_outlives_the_network_it_was_for()
+    {
+        await using var t = InChannel(out _, TwoNetworks());
+        var window = t.App.AddWindow("notes", Levels.SNotes, t.App.Networks[1])!;
+        t.App.Current = window;
+        Assert.False(t.App.Networks[1].IsShown);
+        await t.App.RemoveNetworkAsync(t.App.Networks[1], forgetsHistory: false);
+        Assert.Equal(window, t.App.Current);
+        Assert.Equal(t.Network, window.Network);
+        t.Network.Handle(Said("s", "notice", where: null, MessageKind.Notice));
+        Assert.Equal(["notice"], Texts(window));
+    }
+
+    [Fact]
+    public async Task Private_lines_replayed_into_a_window_are_unread_when_new()
+    {
+        await using var t = InChannel(out _);
+        t.App.Preferences.ChatLevels = Levels.None;
+        var window = t.App.AddWindow("private", Levels.Msgs)!;
+        t.App.Current = t.Network.Server;
+        t.Network.SeenBefore = Noon;
+        t.Network.Handle(Said("bob", "old", "bob") with { IsHistory = true, Time = Noon.AddMinutes(-5) });
+        t.Network.Handle(Said("bob", "new", "bob") with { IsHistory = true, Time = Noon.AddMinutes(5) });
+        Assert.Equal(1, window.Unread);
+    }
+
+    [Fact]
+    public void Reads_values_with_and_without_quotes()
+    {
+        var (values, left) = Commands.Values("My net host=irc.example.org name=\"Another net\" pass=a=b error=");
+        Assert.Equal("My net", left);
+        Assert.Equal(["error=", "host=irc.example.org", "name=Another net", "pass=a=b"], values.Select(v => $"{v.Key}={v.Value}").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Lists_bans_where_they_belong()
+    {
+        await using var t = InChannel(out var a);
+        t.Network.Handle(new ChannelListEvent("#a", 'b', [new("*!*@bad.test", "ann!u@h", null), new("eve!*@*", null, null)]));
+        t.Network.Handle(new ChannelListEvent("#a", 'q', []));
+        Assert.Equal(["*!*@bad.test, by ann", "eve!*@*", "#a: 2 bans", "#a: no quiets"], Texts(a));
+        Assert.Equal(["#a: 2 bans", "#a: no quiets"], t.Listener.Take());
+    }
+
+    [Fact]
+    public async Task A_network_renamed_on_the_bouncer_keeps_its_entry()
+    {
+        await using var t = InChannel(out _);
+        t.Network.Config.Bouncer = BouncerKind.Soju;
+        BouncerNetworkEvent Named(string name) => new(new BouncerNetwork("42",
+            System.Collections.Immutable.ImmutableSortedDictionary<string, string>.Empty.Add("name", name)), false);
+        t.Network.Handle(Named("libera"));
+        var entry = t.App.AddBouncerNetwork(t.Network, t.Network.BouncerNetworks["42"]);
+        Assert.Equal("42", entry.Config.BouncerNetworkId);
+        t.Network.Handle(Named("Libera.Chat"));
+        Assert.Equal("Libera.Chat", entry.Config.BouncerNetwork);
+    }
+
+    [Fact]
+    public async Task Says_again_what_was_said_last_and_channel_names_as_words()
+    {
+        await using var t = InChannel(out _);
+        t.App.Preferences.SpeaksPlainNames = true;
+        t.App.Preferences.SpeaksOtherChannels = true;
+        t.Network.Open("#my_cats", ConversationKind.Channel);
+        t.Network.Handle(Said("ann", "hi", "#my_cats"));
+        t.App.Announcer.Repeat();
+        t.App.Announcer.Repeat();
+        Assert.Equal(["my cats, ann: hi", "! my cats, ann: hi", "! my cats, ann: hi"], t.Listener.Take());
+    }
+}

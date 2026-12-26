@@ -8,6 +8,33 @@ namespace AppleCat.Tests;
 public sealed class ConnectedTests
 {
     [Fact]
+    public void Leaving_to_come_back_keeps_the_key() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/join #a pw"));
+        Assert.Equal("JOIN #a pw", await server.Expect("JOIN"));
+        await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "#a");
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/cycle"));
+        await server.Expect("PART #a");
+        Assert.Equal("JOIN #a pw", await server.Expect("JOIN"));
+        await server.Send(":me!u@h PART #a", ":me!u@h JOIN #a", ":s 366 me #a :End");
+        await t.Until(() => t.Conversation("#a").Lines.Count(l => (l.Level & Levels.Joins) != 0) == 2, "back in #a");
+        Assert.True(t.Network.Config.Channels.Single().HasKey);
+        Assert.Equal("pw", t.Secrets.Find(Secrets.ChannelKey(t.Network.Config.Id, "#a")));
+
+        // Leaving for good forgets it.
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/part"));
+        await server.Expect("PART #a");
+        await server.Send(":me!u@h PART #a");
+        await t.Until(() => t.Network.Config.Channels.Count == 0, "forgotten");
+        Assert.Null(t.Secrets.Find(Secrets.ChannelKey(t.Network.Config.Id, "#a")));
+    });
+
+    [Fact]
     public void Connects_joins_talks_and_leaves() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
@@ -253,7 +280,7 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
         var cats = back.Conversation("#cats");
         Assert.Equal(5, cats.Unread);
         Assert.Equal(Enumerable.Range(0, 5).Select(i => $"missed {i}"), cats.Lines.Where(l => l.IsChat).TakeLast(5).Select(l => l.Text));
-        Assert.DoesNotContain(back.Alerts, a => a.Kind is AlertKind.Mention or AlertKind.Message);
+        Assert.DoesNotContain(back.Alerts, a => a.Kind is AlertKind.Mention);
         Assert.DoesNotContain(back.Listener.Said, s => s.Contains("missed", StringComparison.Ordinal));
 
         await Commands.TypedAsync(back.App, cats, "/list");

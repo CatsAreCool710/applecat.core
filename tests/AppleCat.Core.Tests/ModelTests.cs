@@ -43,6 +43,9 @@ public sealed class ModelTests
         t.Network.Handle(Said("ann", "hi \u0002all\u0002", id: "1"));
         var line = a.Lines[^1];
         Assert.Equal("ann: hi all", line.Spoken);
+        Assert.Equal($"{t.App.Wording.Time(Noon)} ann: hi all", line.ToString());
+        t.App.Preferences.ListTime = TimePlace.None;
+        t.App.ApplyPreferences();
         Assert.Equal(line.Spoken, line.ToString());
         t.App.Preferences.TextComesFirst = true;
         t.App.Preferences.SpokenTime = TimePlace.After;
@@ -146,6 +149,7 @@ public sealed class ModelTests
         await using var t = InChannel(out var a);
         var said = t.Listener;
         var b = t.Network.Open("#b", ConversationKind.Channel);
+        t.App.Preferences.SpokenLevels |= Levels.Topics;
         t.Network.Handle(Said("ann", "hi"));
         t.Network.Handle(Said("ann", "hi", "#b"));
         t.Network.Handle(Said("ann", "me!", "#b"));
@@ -193,7 +197,7 @@ public sealed class ModelTests
         Assert.Equal(["ann: m0", "ann: m1", "ann: m2", "ann: m3", "ann: m4", "ann: m5", "ann: me?"], t.Listener.Take());
         clock.Advance(TimeSpan.FromSeconds(4));
         t.App.Tick();
-        Assert.Equal(["14 more messages in #a"], t.Listener.Take());
+        Assert.Equal(["14 more lines in #a"], t.Listener.Take());
         t.App.Tick();
         Assert.Empty(t.Listener.Take());
         clock.Advance(TimeSpan.FromSeconds(10));
@@ -210,10 +214,11 @@ public sealed class ModelTests
         t.Network.Handle(new MessageQueuedEvent(2, "#a", "two", MessageKind.Message) { Time = Noon });
         Assert.Equal(["me: one, sending", "me: two, sending"], Texts(a));
         t.Network.Handle(Said("me", "one", id: "1", isOwn: true) with { SendId = 1 });
+        t.App.Preferences.SoundSwitches[SoundEvent.SendFailed] = true;
         t.Network.Handle(new SendFailedEvent(2, "#a", "two", "You are muted", false));
         Assert.Equal(["me: one", "Not sent: me: two, You are muted"], Texts(a));
         Assert.Equal(["Not sent: me: two, You are muted"], t.Listener.Take());
-        Assert.Equal(1, t.Alerts.Count(e => e.Kind == AlertKind.Failure));
+        Assert.Equal(1, t.Sounds.Count(e => e == SoundEvent.SendFailed));
         Assert.Equal("1", a.Lines[1].MessageId);
 
         // What services are told isn't shown or kept.

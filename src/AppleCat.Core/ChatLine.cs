@@ -41,6 +41,9 @@ public enum SendState
 /// <summary>One reaction, and who gave it.</summary>
 public sealed record Reaction(string Text, ImmutableArray<string> Nicks);
 
+/// <summary>The conversation a line belongs to, by name, since it may not be open.</summary>
+public sealed record LineSource(ChatNetwork Network, string Conversation);
+
 /// <summary>One line in a conversation. What it says can change: it can fail, be deleted or be reacted to.</summary>
 public sealed class ChatLine : ObservableObject
 {
@@ -51,6 +54,18 @@ public sealed class ChatLine : ObservableObject
     public required DateTimeOffset Time { get; set; }
 
     public required LineKind Kind { get; init; }
+
+    /// <summary>What it is about, by its usual name.</summary>
+    public Levels Level { get; init; }
+
+    /// <summary>Where it is from, when it isn't shown there: a channel, or a network.</summary>
+    public string From { get; internal set; } = "";
+
+    /// <summary>The conversation it belongs to, when it was put somewhere else. Answers go there.</summary>
+    public LineSource? Source { get; internal set; }
+
+    /// <summary>When it got here by our own clock. Null for one that is from before.</summary>
+    public DateTimeOffset? ArrivedAt { get; internal set; }
 
     /// <summary>Who sent it, or empty.</summary>
     public string Sender { get; init; } = "";
@@ -72,6 +87,9 @@ public sealed class ChatLine : ObservableObject
     public bool IsHistory { get; init; }
 
     public long? SendId { get; init; }
+
+    /// <summary>The network that <see cref="SendId"/> is from. Others count the same numbers.</summary>
+    internal ChatNetwork? SentBy { get; init; }
 
     /// <summary>The status needed to see it, such as "@".</summary>
     public string OnlyFor { get; init; } = "";
@@ -100,13 +118,21 @@ public sealed class ChatLine : ObservableObject
 
     private string? _plainText;
 
-    /// <summary>The whole line in words: what is spoken, shown in braille, searched and copied.</summary>
+    /// <summary>The whole line in words, as it is spoken when it arrives.</summary>
     public string Spoken => _spoken ??= _wording.Line(this);
 
     private string? _spoken;
 
-    /// <summary>The time as it is shown.</summary>
-    public string ShownTime => _wording.Time(Time);
+    /// <summary>The whole line in words, as it reads in the list.</summary>
+    public string Listed => _listed ??= _wording.Listed(this);
+
+    private string? _listed;
+
+    /// <summary>The line without its time, to find it by its first letters.</summary>
+    public string Searched => _wording.Line(this, TimePlace.None);
+
+    /// <summary>The time as it is shown, or empty.</summary>
+    public string ShownTime => _wording.Time(this);
 
     internal void SetSendState(SendState state, string trouble = "")
     {
@@ -161,9 +187,10 @@ public sealed class ChatLine : ObservableObject
     internal void Changed()
     {
         _spoken = null;
+        _listed = null;
         OnPropertyChanged("");
     }
 
-    /// <summary>What a screen reader gets for a line that isn't on screen, and what first-letter search uses.</summary>
-    public override string ToString() => Spoken;
+    /// <summary>What a screen reader reads for its row.</summary>
+    public override string ToString() => Listed;
 }

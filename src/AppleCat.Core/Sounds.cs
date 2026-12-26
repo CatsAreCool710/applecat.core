@@ -1,0 +1,321 @@
+using System.Collections.Immutable;
+
+namespace AppleCat.Core;
+
+/// <summary>Everything that has a sound. The name is also the name of its file.</summary>
+public enum SoundEvent
+{
+    Message,
+    OwnMessage,
+    Action,
+    OwnAction,
+    Notice,
+    OwnNotice,
+    Private,
+    OwnPrivate,
+    Mention,
+    HighlightWord,
+    Reacted,
+    OwnReaction,
+    Typing,
+    Away,
+    Ctcp,
+    Join,
+    Part,
+    Quit,
+    Netsplit,
+    Kick,
+    OwnKick,
+    Nick,
+    Topic,
+    Knock,
+    Kicked,
+    Banned,
+    Locked,
+    Invite,
+    Op,
+    Deop,
+    Voice,
+    Devoice,
+    Identify,
+    Identified,
+    IdentifyFailed,
+    Memo,
+    Connected,
+    Disconnected,
+    ConnectFailed,
+    SendFailed,
+    LagHigh,
+    LagOk,
+    NotifyOnline,
+    NotifyOffline,
+    DccOffer,
+    SnoteConnect,
+    SnoteExit,
+    SnoteAlert,
+    Snote,
+    Wallops,
+}
+
+/// <summary>The conversations whose messages and events have a sound.</summary>
+public enum SoundPlace
+{
+    /// <summary>The one that is open, while the window is in front.</summary>
+    Open,
+
+    /// <summary>The one that is open, even while another program is in front.</summary>
+    Current,
+    Every,
+}
+
+/// <summary>What catching up on missed mentions and private messages sounds like.</summary>
+public enum CatchUpSound
+{
+    One,
+    None,
+    Every,
+}
+
+/// <summary>How a sound is held back when many come at once.</summary>
+internal enum SoundRule
+{
+    /// <summary>Never held back.</summary>
+    Free,
+    Usual,
+
+    /// <summary>A mention or private message, which has a pace of its own.</summary>
+    Personal,
+    Important,
+}
+
+/// <summary>What is known about a sound. <paramref name="HasPlace"/>: it sounds only for some conversations.</summary>
+public sealed record SoundInfo(SoundEvent Event, string Group, string Name, bool IsUsuallyOn, bool HasPlace)
+{
+    internal SoundRule Rule { get; init; } = SoundRule.Usual;
+
+    /// <summary>The name of its file, without the ending: "own_message" for OwnMessage.</summary>
+    public string File { get; } = string.Concat(Event.ToString().Select((c, i) =>
+        char.IsUpper(c) ? (i > 0 ? "_" : "") + char.ToLowerInvariant(c) : c.ToString()));
+}
+
+/// <summary>All sounds, in the order of the settings.</summary>
+public static class Sounds
+{
+    public static ImmutableArray<SoundInfo> All { get; } =
+    [
+        In(SoundEvent.Message, "Messages", "Channel message"),
+        Free(SoundEvent.OwnMessage, "Messages", "Your message"),
+        In(SoundEvent.Action, "Messages", "Action"),
+        Free(SoundEvent.OwnAction, "Messages", "Your action"),
+        In(SoundEvent.Notice, "Messages", "Notice"),
+        Free(SoundEvent.OwnNotice, "Messages", "Your notice"),
+        new(SoundEvent.Private, "Messages", "Private message", true, false) { Rule = SoundRule.Personal },
+        Free(SoundEvent.OwnPrivate, "Messages", "Your private message"),
+        new(SoundEvent.Mention, "Messages", "Mention", true, false) { Rule = SoundRule.Personal },
+        new(SoundEvent.HighlightWord, "Messages", "One of your words", true, false) { Rule = SoundRule.Personal },
+        Free(SoundEvent.Reacted, "Messages", "Reaction to you"),
+        Free(SoundEvent.OwnReaction, "Messages", "Your reaction"),
+        In(SoundEvent.Typing, "Messages", "Someone starts to type"),
+        Anywhere(SoundEvent.Away, "Messages", "Someone you wrote to is away", isOn: false),
+        Anywhere(SoundEvent.Ctcp, "Messages", "CTCP request", isOn: false),
+        In(SoundEvent.Join, "Channels", "Join"),
+        In(SoundEvent.Part, "Channels", "Part"),
+        In(SoundEvent.Quit, "Channels", "Quit"),
+        In(SoundEvent.Netsplit, "Channels", "Netsplit"),
+        In(SoundEvent.Kick, "Channels", "Kick"),
+        Free(SoundEvent.OwnKick, "Channels", "You kick someone"),
+        In(SoundEvent.Nick, "Channels", "Nick change"),
+        In(SoundEvent.Topic, "Channels", "Topic change"),
+        Anywhere(SoundEvent.Knock, "Channels", "Knock"),
+        Important(SoundEvent.Kicked, "You", "You are kicked"),
+        Important(SoundEvent.Banned, "You", "You are banned from a channel"),
+        Important(SoundEvent.Locked, "You", "You can't join a channel"),
+        Anywhere(SoundEvent.Invite, "You", "Invitation"),
+        Anywhere(SoundEvent.Op, "You", "You become operator"),
+        Anywhere(SoundEvent.Deop, "You", "You lose operator"),
+        Anywhere(SoundEvent.Voice, "You", "You get voice"),
+        Anywhere(SoundEvent.Devoice, "You", "You lose voice"),
+        Anywhere(SoundEvent.Identify, "Account", "Your nick wants its password"),
+        Important(SoundEvent.Identified, "Account", "Logged in"),
+        Important(SoundEvent.IdentifyFailed, "Account", "Login failed"),
+        Anywhere(SoundEvent.Memo, "Account", "Memo"),
+        Free(SoundEvent.Connected, "Connection", "Connected"),
+        Free(SoundEvent.Disconnected, "Connection", "Connection lost"),
+        Important(SoundEvent.ConnectFailed, "Connection", "Couldn't connect", isOn: false),
+        Important(SoundEvent.SendFailed, "Connection", "Message not sent", isOn: false),
+        Anywhere(SoundEvent.LagHigh, "Connection", "The server gets slow", isOn: false),
+        Anywhere(SoundEvent.LagOk, "Connection", "The server is quick again", isOn: false),
+        Anywhere(SoundEvent.NotifyOnline, "Friends and files", "Friend online"),
+        Anywhere(SoundEvent.NotifyOffline, "Friends and files", "Friend offline"),
+        Anywhere(SoundEvent.DccOffer, "Friends and files", "File or chat offer"),
+        Anywhere(SoundEvent.SnoteConnect, "Server notices", "Someone connects to the server"),
+        Anywhere(SoundEvent.SnoteExit, "Server notices", "Someone leaves the server"),
+        Anywhere(SoundEvent.SnoteAlert, "Server notices", "Kill, ban or flood"),
+        Anywhere(SoundEvent.Snote, "Server notices", "Other server notice"),
+        Anywhere(SoundEvent.Wallops, "Server notices", "Wallops", isOn: false),
+    ];
+
+    private static readonly ImmutableDictionary<SoundEvent, SoundInfo> ByEvent = All.ToImmutableDictionary(s => s.Event);
+
+    public static SoundInfo Of(SoundEvent sound) => ByEvent[sound];
+
+    public static bool IsOn(Preferences preferences, SoundEvent sound) =>
+        preferences.SoundSwitches.TryGetValue(sound, out var isOn) ? isOn : Of(sound).IsUsuallyOn;
+
+    /// <summary>Turns a sound on or off, and forgets the choice when it is the usual one.</summary>
+    public static void Switch(IDictionary<SoundEvent, bool> switches, SoundEvent sound, bool isOn)
+    {
+        if (isOn == Of(sound).IsUsuallyOn)
+        {
+            switches.Remove(sound);
+        }
+        else
+        {
+            switches[sound] = isOn;
+        }
+    }
+
+    private static SoundInfo In(SoundEvent sound, string group, string name) => new(sound, group, name, true, true);
+
+    private static SoundInfo Anywhere(SoundEvent sound, string group, string name, bool isOn = true) => new(sound, group, name, isOn, false);
+
+    private static SoundInfo Free(SoundEvent sound, string group, string name) => new(sound, group, name, true, false) { Rule = SoundRule.Free };
+
+    private static SoundInfo Important(SoundEvent sound, string group, string name, bool isOn = true) =>
+        new(sound, group, name, isOn, false) { Rule = SoundRule.Important };
+}
+
+/// <summary>Keeps sounds from piling up. Asked for each one that would play.</summary>
+internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider clock)
+{
+    private static readonly TimeSpan SameGap = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Catching up is over when nothing missed has come for this long.</summary>
+    private static readonly TimeSpan CatchUpEnd = TimeSpan.FromSeconds(30);
+
+    private readonly Dictionary<SoundEvent, long> _lastOf = [];
+    private readonly Queue<long> _personal = new();
+    private long? _lastUsual;
+    private long? _lastPersonal;
+    private long? _lastPersonalSeen;
+    private long? _lastMissed;
+    private bool _isFlooded;
+
+    /// <summary>Whether a sound may play now. <paramref name="age"/> is how old the message is.</summary>
+    public bool Lets(SoundEvent sound, TimeSpan age = default)
+    {
+        var p = preferences();
+        var rule = Sounds.Of(sound).Rule;
+        if (rule == SoundRule.Free)
+        {
+            return true;
+        }
+
+        if (rule == SoundRule.Personal && p.LimitsSounds && !LetsPersonal(p, age))
+        {
+            return false;
+        }
+
+        if (Since(_lastOf.TryGetValue(sound, out var same) ? same : null) < SameGap)
+        {
+            return false;
+        }
+
+        var isImportant = rule == SoundRule.Important && p.AlwaysPlaysImportant;
+        if (rule != SoundRule.Personal && p.LimitsSounds && !isImportant && Since(_lastUsual) < TimeSpan.FromMilliseconds(p.SoundGap))
+        {
+            return false;
+        }
+
+        var now = clock.GetTimestamp();
+        _lastOf[sound] = now;
+        if (rule == SoundRule.Personal)
+        {
+            _lastPersonal = now;
+            _personal.Enqueue(now);
+        }
+        else
+        {
+            _lastUsual = now;
+        }
+
+        return true;
+    }
+
+    private bool LetsPersonal(Preferences p, TimeSpan age)
+    {
+        // Every one counts for the lull, heard or not.
+        var hasLull = Since(_lastPersonalSeen) >= TimeSpan.FromSeconds(p.FloodLull);
+        _lastPersonalSeen = clock.GetTimestamp();
+        if (_isFlooded && hasLull)
+        {
+            _isFlooded = false;
+            _personal.Clear();
+        }
+
+        if (p.CatchUpSound != CatchUpSound.Every && age > TimeSpan.FromMinutes(p.MissedMinutes))
+        {
+            var isFirst = Since(_lastMissed) >= CatchUpEnd;
+            _lastMissed = clock.GetTimestamp();
+            if (!isFirst || p.CatchUpSound == CatchUpSound.None)
+            {
+                return false;
+            }
+        }
+
+        while (_personal.TryPeek(out var oldest) && Since(oldest) >= TimeSpan.FromSeconds(p.FloodSeconds))
+        {
+            _personal.Dequeue();
+        }
+
+        if (p.QuietsFloods && (_isFlooded || _personal.Count >= Math.Max(1, p.FloodCount)))
+        {
+            _isFlooded = true;
+            return false;
+        }
+
+        return Since(_lastPersonal) >= TimeSpan.FromMilliseconds(p.AlertGap);
+    }
+
+    private TimeSpan Since(long? time) => time is { } at ? clock.GetElapsedTime(at) : TimeSpan.MaxValue;
+}
+
+/// <summary>What services and servers mean by what they write.</summary>
+internal static class Remarks
+{
+    private static readonly string[] Failed =
+        ["invalid password", "password incorrect", "incorrect password", "wrong password", "authentication failed", "identify failed", "access denied"];
+
+    private static readonly string[] Identified =
+    [
+        "now identified", "now logged in", "password accepted", "successfully identified", "automatically identified",
+        "authentication successful", "i recognize you", "already identified",
+    ];
+
+    private static readonly string[] Wanted =
+        ["nickname is registered", "nick is registered", "please identify", "identify via", "msg nickserv identify", "seconds to identify", "nick is owned"];
+
+    private static readonly string[] Alarms =
+        ["kill", "k-line", "kline", "g-line", "gline", "z-line", "zline", "d-line", "dline", "akill", "shun", "failed oper", "flood", "override", "banned"];
+
+    private static readonly string[] Arrivals = ["client connecting", "connecting:", "connect:", "connected to the network"];
+
+    private static readonly string[] Exits = ["client exiting", "exiting:", "quit:", "disconnected from the network"];
+
+    /// <summary>What a service tells, or null when it has no sound of its own.</summary>
+    public static SoundEvent? FromService(string sender, string text) => sender.ToUpperInvariant() switch
+    {
+        "MEMOSERV" when Has(text, ["new memo"]) && !Has(text, ["no new memo"]) => SoundEvent.Memo,
+        "NICKSERV" or "X" or "Q" or "AUTHSERV" => Has(text, Failed) ? SoundEvent.IdentifyFailed
+            : Has(text, Identified) && !Has(text, ["not identified", "not logged in"]) ? SoundEvent.Identified
+            : Has(text, Wanted) ? SoundEvent.Identify : null,
+        _ => null,
+    };
+
+    /// <summary>What a server notice for operators is about.</summary>
+    public static SoundEvent FromServer(string text) => Has(text, Exits) ? SoundEvent.SnoteExit
+        : Has(text, Arrivals) ? SoundEvent.SnoteConnect
+        : Has(text, Alarms) ? SoundEvent.SnoteAlert : SoundEvent.Snote;
+
+    private static bool Has(string text, string[] any) => any.Any(a => text.Contains(a, StringComparison.OrdinalIgnoreCase));
+}

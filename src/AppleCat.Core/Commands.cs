@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 
@@ -47,14 +48,14 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
 public sealed record Command(string Name, string Usage, string About, Func<CommandCall, Task<bool>> Run, params string[] Aliases);
 
 /// <summary>Everything that can be typed after a slash.</summary>
-public static class Commands
+public static partial class Commands
 {
     public static ImmutableArray<Command> All { get; } =
     [
         new("help", "", "Lists the commands", c => Ask(c, WindowRequest.Help), "commands"),
 
         new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join, "j"),
-        new("part", "[CHANNEL] [REASON]", "Leaves a channel and closes it", Part, "leave"),
+        new("part", "[CHANNEL] [REASON]", "Leaves a channel and closes it", Part, "leave", "p"),
         new("close", "", "Closes this conversation. A channel is left", async c =>
         {
             await c.Network.CloseAsync(c.Conversation);
@@ -71,14 +72,17 @@ public static class Commands
             c.App.Current = found;
             return Yes;
         }, "g", "switch"),
+        new("window", "[NUMBER, OR WHAT TO DO]", "Goes to a window by number, or: new NAME [LEVELS], close, name NAME, level [LEVELS], "
+            + "hidelevel [LEVELS], server [NETWORK or all], number N, goto NAME, last, next, prev, active, list", Window, "win"),
+        new("set", "[NAME] [VALUE]", "Says or changes a setting, such as speech_levels. Alone, it lists them", Set),
 
         new("msg", "NAME MESSAGE", "Sends a message to a person or channel", c => Send(c, MessageKind.Message), "m", "tell"),
-        new("me", "ACTION", "Says what you do", c => c.Conversation.Kind == ConversationKind.Server || c.Rest.Length == 0
+        new("me", "ACTION", "Says what you do", c => !c.Conversation.IsTalk || c.Rest.Length == 0
             ? Usage(c, "me") : c.Network.SayAsync(c.Conversation, c.Rest, MessageKind.Action)),
         new("notice", "NAME MESSAGE", "Sends a notice", c => Send(c, MessageKind.Notice)),
         new("say", "MESSAGE", "Sends a message as it is, even with a slash in front", c => Say(c.Conversation, c.Rest, null)),
-        new("reply", "MESSAGE", "Replies to the last message that mentions you, or the last one", c => Latest(c) is { MessageId: { } id }
-            ? c.Rest.Length > 0 ? Say(c.Conversation, c.Rest, id) : Usage(c, "reply")
+        new("reply", "MESSAGE", "Replies to the last message that mentions you, or the last one", c => Latest(c) is { MessageId: { } id } line && ChatApp.ReplyPlace(c.Conversation, line) is { } where
+            ? c.Rest.Length > 0 ? Say(where, c.Rest, id) : Usage(c, "reply")
             : Problem(c, "There is nothing here to reply to"), "r"),
         new("react", "EMOJI", "Reacts to the last message", c => c.Rest.Length == 0 ? Usage(c, "react")
             : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null }) is { } line
@@ -88,7 +92,16 @@ public static class Commands
 
         new("topic", "[CHANNEL] [TOPIC]", "Says or changes the topic. A - alone removes it", Topic, "t"),
         new("names", "[CHANNEL]", "Asks again who is in the channel", c => c.TakeChannel().Channel is { } channel
-            ? c.Network.SendAsync("NAMES", channel) : Usage(c, "names")),
+            ? c.Network.SendAsync("NAMES", channel) : Usage(c, "names"), "n"),
+        new("cycle", "[CHANNEL] [REASON]", "Leaves a channel and joins it again", Cycle, "rejoin", "hop"),
+        new("detach", "[CHANNEL]", "Leaves a channel here while your bouncer stays in it. Joining it again shows what you missed", c =>
+            c.TakeChannel().Channel is { } channel ? c.Network.SendAsync(irc => irc.DetachAsync(channel)) : Usage(c, "detach")),
+        new("knock", "CHANNEL [MESSAGE]", "Asks to be let into a channel", c =>
+        {
+            var (channel, text) = CommandCall.Split(c.Rest);
+            return channel.Length == 0 ? Usage(c, "knock")
+                : text.Length == 0 ? c.Network.SendAsync("KNOCK", channel) : c.Network.SendAsync("KNOCK", channel, ChatNetwork.OneLine(text));
+        }),
         new("invite", "NICK [CHANNEL]", "Invites someone to a channel", c => CommandCall.Words(c.Rest) switch
         {
             [var nick, var channel, ..] => c.Network.SendAsync("INVITE", nick, channel),
@@ -97,10 +110,13 @@ public static class Commands
         }),
         new("kick", "[CHANNEL] NICK [REASON]", "Removes someone from the channel", c => Kick(c, bans: false), "k"),
         new("ban", "[CHANNEL] NICK OR MASK", "Bans someone from the channel", c => Ban(c, isAdded: true), "b"),
+        new("bans", "[CHANNEL]", "Lists the bans of a channel", c => ListOf(c, 'b', "bans"), "banlist"),
+        new("quiets", "[CHANNEL]", "Lists those who can't talk in a channel, on servers with quiets", c => ListOf(c, 'q', "quiets")),
+        new("exceptions", "[CHANNEL]", "Lists who can come in despite a ban", c => ListOf(c, 'e', "exceptions")),
         new("unban", "[CHANNEL] NICK OR MASK", "Lifts a ban", c => Ban(c, isAdded: false)),
         new("kickban", "[CHANNEL] NICK [REASON]", "Bans someone and removes them", c => Kick(c, bans: true), "kb"),
         new("op", "[CHANNEL] NICK…", "Makes people operators", c => Status(c, 'o', true)),
-        new("deop", "[CHANNEL] NICK…", "Takes operator away", c => Status(c, 'o', false)),
+        new("deop", "[CHANNEL] NICK…", "Takes operator away", c => Status(c, 'o', false), "dop"),
         new("halfop", "[CHANNEL] NICK…", "Makes people half operators", c => Status(c, 'h', true)),
         new("dehalfop", "[CHANNEL] NICK…", "Takes half operator away", c => Status(c, 'h', false)),
         new("voice", "[CHANNEL] NICK…", "Gives people voice", c => Status(c, 'v', true)),
@@ -120,7 +136,16 @@ public static class Commands
             return command.Length == 0 ? Usage(c, "ctcp")
                 : c.Network.SendAsync("PRIVMSG", nick, $"\u0001{(command.ToUpperInvariant() + " " + ChatNetwork.OneLine(text)).TrimEnd()}\u0001");
         }),
-        new("ignore", "[NICK OR MASK]", "Hides someone's messages, or lists who is ignored", c => Ignore(c, true)),
+        new("ping", "[NICK]", "Says how long someone's program takes to answer", c => Ctcp(c, "ping")),
+        new("version", "[NICK]", "Asks which program someone uses", c => Ctcp(c, "version"), "ver"),
+        new("time", "[NICK]", "Asks someone's program for the time there. Alone, asks the server", c =>
+            c.Rest.Length == 0 && c.Conversation.Kind != ConversationKind.Chat ? c.Network.SendAsync("TIME") : Ctcp(c, "time")),
+        new("who", "[MASK]", "Lists people, those here or by a mask", c => c.Rest.Length > 0
+            ? c.Network.SendAsync("WHO", CommandCall.Words(c.Rest))
+            : c.Conversation.IsTalk ? c.Network.SendAsync("WHO", c.Conversation.Name) : Usage(c, "who")),
+        new("slap", "NICK", "Slaps someone around a bit with a large trout", c => !c.Conversation.IsTalk || c.Rest.Length == 0
+            ? Usage(c, "slap") : c.Network.SayAsync(c.Conversation, $"slaps {c.Rest} around a bit with a large trout", MessageKind.Action)),
+        new("ignore", "[NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]", "Hides someone's lines, or lists who is ignored", c => Ignore(c, true)),
         new("unignore", "NICK OR MASK", "Shows their messages again", c => Ignore(c, false)),
         new("friend", "[NICK]", "Tells you when someone comes and goes, or lists friends", c => Friend(c, true)),
         new("unfriend", "NICK", "Stops telling you", c => Friend(c, false)),
@@ -154,7 +179,18 @@ public static class Commands
                 ? string.Create(CultureInfo.CurrentCulture, $"{lag.TotalMilliseconds:N0} milliseconds") : "Not known yet");
             return Yes;
         }),
+        new("setname", "NAME", "Changes your real name, on servers that allow it", c => c.Rest.Length == 0
+            ? Usage(c, "setname") : c.Network.SendAsync("SETNAME", ChatNetwork.OneLine(c.Rest))),
+        new("lusers", "", "Asks how many people are on the network", c => c.Network.SendAsync("LUSERS")),
         new("motd", "", "Asks for the server's message of the day", c => c.Network.SendAsync("MOTD")),
+        new("alias", "[NAME] [TEXT]", "Makes a command. $0 is the first word after it, $1- the second and all after, $* all, "
+            + "$C the channel and $N your nick; a ; goes between commands. Alone, it lists them", Alias),
+        new("unalias", "NAME", "Removes a command that you made", c =>
+        {
+            var name = c.Rest.TrimStart('/');
+            return c.App.Settings.Aliases.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known
+                && c.App.Settings.Aliases.Remove(known) ? Saved(c, $"/{known} is gone") : Problem(c, $"You have no command {name}");
+        }),
         new("raw", "LINE", "Sends a line of IRC as it is", Raw, "quote"),
 
         new("search", "[WORDS]", "Searches the history on this computer", c => Ask(c, WindowRequest.Search), "find"),
@@ -177,7 +213,7 @@ public static class Commands
             }
 
             c.Conversation.Notices = level;
-            c.App.Announcer.Answer($"{c.Conversation.Name}: {c.Rest.ToLowerInvariant()}");
+            c.App.Announcer.Answer($"{c.Conversation.Title}: {c.Rest.ToLowerInvariant()}");
             return Yes;
         }),
 
@@ -186,6 +222,10 @@ public static class Commands
         Service("ms", "MemoServ"),
         Service("hs", "HostServ"),
         Service("bs", "BotServ"),
+        new("bouncer", "[add host=ADDRESS name=NAME…, change NAME WHAT=VALUE… or remove NAME]",
+            "Lists or changes the networks of soju. Put quotes around a value with spaces", Bouncer),
+        new("bouncerserv", "COMMAND", "Tells soju something", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")
+            : c.Network.SendAsync(irc => irc.SayAsync("BouncerServ", c.Rest)), "soju"),
         new("znc", "COMMAND", "Tells ZNC something", c => c.Rest.Length == 0 ? Usage(c, "znc")
             : c.Network.SendAsync(irc => irc.SayAsync("*status", c.Rest))),
     ];
@@ -202,7 +242,10 @@ public static class Commands
     /// Does what was typed in the message box, and returns false when it couldn't be, so that the
     /// text can stay there.
     /// </summary>
-    public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, string? replyTo = null)
+    public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, string? replyTo = null) =>
+        RunAsync(app, conversation, text, replyTo, []);
+
+    private static Task<bool> RunAsync(ChatApp app, Conversation conversation, string text, string? replyTo, ImmutableHashSet<string> within)
     {
         text = text.TrimEnd();
         if (text.Trim().Length == 0)
@@ -216,6 +259,14 @@ public static class Commands
         }
 
         var (name, rest) = CommandCall.Split(text[1..]);
+
+        // One that the user made goes first. Inside itself, the name means AppleCat's own command.
+        if (!within.Contains(name.ToUpperInvariant())
+            && app.Settings.Aliases.FirstOrDefault(a => a.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Key: not null } alias)
+        {
+            return RunAliasAsync(app, conversation, alias.Value ?? "", rest, within.Add(name.ToUpperInvariant()));
+        }
+
         if (!ByName.TryGetValue(name, out var command))
         {
             app.Announcer.Answer($"There is no command {Wording.Shorten(name, 30)}");
@@ -223,6 +274,162 @@ public static class Commands
         }
 
         return command.Run(new CommandCall(app, conversation, rest));
+    }
+
+    private static async Task<bool> RunAliasAsync(ChatApp app, Conversation conversation, string body, string rest, ImmutableHashSet<string> within)
+    {
+        // What was typed after the name is put in last, so that a ; in it is only text.
+        foreach (var part in SplitCommands(body))
+        {
+            var command = "/" + Fill(part, rest, conversation).Trim().TrimStart('/');
+            if (!await RunAsync(app, conversation, command, null, within))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The commands of an alias. Two ; together are one that is text.</summary>
+    private static IEnumerable<string> SplitCommands(string body) => body.Replace(";;", "\0", StringComparison.Ordinal)
+        .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(p => p.Replace('\0', ';'));
+
+    /// <summary>Puts what was typed into an alias. Without a place for it, it goes at the end.</summary>
+    private static string Fill(string part, string rest, Conversation conversation)
+    {
+        rest = rest.Trim();
+        if (!part.Contains('$', StringComparison.Ordinal))
+        {
+            return rest.Length > 0 ? $"{part} {rest}" : part;
+        }
+
+        var words = CommandCall.Words(rest);
+        return Places().Replace(part, m => m.Value switch
+        {
+            "$$" => "$",
+            "$*" or "$0-" => rest,
+            "$C" => conversation.Name,
+            "$N" => conversation.Network.Nick,
+            var place when place[^1] == '-' => string.Join(' ', words.Skip(int.Parse(place.AsSpan(1..^1), CultureInfo.InvariantCulture))),
+            var place => words.ElementAtOrDefault(int.Parse(place.AsSpan(1), CultureInfo.InvariantCulture)) ?? "",
+        });
+    }
+
+    [GeneratedRegex(@"\$(?:\$|\*|[CN]\b|[0-9]-?)")]
+    private static partial Regex Places();
+
+    private static Task<bool> Alias(CommandCall c)
+    {
+        var (name, body) = CommandCall.Split(c.Rest.TrimStart('/'));
+        var aliases = c.App.Settings.Aliases;
+        if (name.Length == 0)
+        {
+            foreach (var (known, text) in aliases.OrderBy(a => a.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                Show(c, $"/{known}: {text}");
+            }
+
+            return Answer(c, aliases.Count == 0 ? "No commands of your own" : $"{Wording.Count(aliases.Count, "command", "commands")} listed");
+        }
+
+        var old = aliases.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (body.Length == 0)
+        {
+            return old is null ? Problem(c, $"You have no command {name}") : Answer(c, $"/{old}: {aliases[old]}");
+        }
+
+        if (old is not null)
+        {
+            aliases.Remove(old);
+        }
+
+        aliases[name] = body;
+        return Saved(c, $"/{name}: {body}");
+    }
+
+    private static Task<bool> Saved(CommandCall c, string text)
+    {
+        c.App.SaveSoon();
+        return Answer(c, text);
+    }
+
+    /// <summary>Asks someone's program something. In a private chat, the other person's if nobody is named.</summary>
+    private static Task<bool> Ctcp(CommandCall c, string command)
+    {
+        var nick = c.Rest.Length > 0 ? CommandCall.Split(c.Rest).First : c.Conversation.Kind == ConversationKind.Chat ? c.Conversation.Name : null;
+        var text = command == "ping" ? " " + c.App.Clock.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture) : "";
+        return nick is null ? Usage(c, command) : c.Network.SendAsync("PRIVMSG", nick, $"\u0001{command.ToUpperInvariant()}{text}\u0001");
+    }
+
+    private static Task<bool> ListOf(CommandCall c, char mode, string command) => c.TakeChannel().Channel is { } channel
+        ? c.Network.SendAsync("MODE", channel, "+" + mode) : Usage(c, command);
+
+    private static async Task<bool> Bouncer(CommandCall c)
+    {
+        var (what, rest) = CommandCall.Split(c.Rest);
+        var networks = c.Network.BouncerNetworks.Values;
+        if (what.Length == 0 || what.Equals("list", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var network in networks.OrderBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                Show(c, $"{network.Name}: {network.State}{(network.Error is { } error ? ", " + error : "")}");
+            }
+
+            return await Answer(c, networks.Count == 0 ? "No networks from a bouncer here" : $"{Wording.Count(networks.Count, "network", "networks")} listed");
+        }
+
+        if (what.Equals("add", StringComparison.OrdinalIgnoreCase))
+        {
+            var (values, left) = Values(rest);
+            return left.Length == 0 && values.TryGetValue("host", out var host)
+                ? await c.Network.SendAsync(irc => irc.AddBouncerNetworkAsync(values)) && await Answer(c, $"Added {values.GetValueOrDefault("name", host)}")
+                : await Usage(c, "bouncer");
+        }
+
+        // The name is what is left when the values are taken out, since it can have spaces.
+        var (changes, name) = Values(rest);
+        var isRemoval = what.Equals("remove", StringComparison.OrdinalIgnoreCase);
+        if ((!isRemoval && !what.Equals("change", StringComparison.OrdinalIgnoreCase)) || name.Length == 0 || isRemoval == changes.Count > 0)
+        {
+            return await Usage(c, "bouncer");
+        }
+
+        if (networks.FirstOrDefault(n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } found)
+        {
+            return await Problem(c, $"The bouncer has no network {name}");
+        }
+
+        return isRemoval
+            ? await c.Network.SendAsync(irc => irc.RemoveBouncerNetworkAsync(found.Id)) && await Answer(c, $"Removed {found.Name}")
+            : await c.Network.SendAsync(irc => irc.ChangeBouncerNetworkAsync(found.Id, changes)) && await Answer(c, $"Changed {found.Name}");
+    }
+
+    /// <summary>Takes words such as host=irc.example.org or name="My net" out of a text.</summary>
+    internal static (Dictionary<string, string> Values, string Left) Values(string text)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Match match in Value().Matches(text))
+        {
+            values[match.Groups["name"].Value.ToLowerInvariant()] = match.Groups["quoted"].Success ? match.Groups["quoted"].Value : match.Groups["value"].Value;
+        }
+
+        return (values, string.Join(' ', CommandCall.Words(Value().Replace(text, " "))));
+    }
+
+    [GeneratedRegex("""(?<!\S)(?<name>[A-Za-z][A-Za-z0-9-]*)=(?:"(?<quoted>[^"]*)"|(?<value>\S*))""")]
+    private static partial Regex Value();
+
+    private static async Task<bool> Cycle(CommandCall c)
+    {
+        var (channel, reason) = c.TakeChannel();
+        if (channel is null || c.Network.Find(channel) is not { IsIn: true } where)
+        {
+            return await Usage(c, "cycle");
+        }
+
+        return await c.Network.CycleAsync(where.Name, reason);
     }
 
     /// <summary>Gets older messages and says how many came. Gives -1 when that failed.</summary>
@@ -240,7 +447,7 @@ public static class Commands
 
     private static Task<bool> Say(Conversation conversation, string text, string? replyTo)
     {
-        if (conversation.Kind == ConversationKind.Server)
+        if (!conversation.IsTalk)
         {
             conversation.Network.App.Announcer.Answer("Messages go to a channel or a person. Only commands work here");
             return Task.FromResult(false);
@@ -252,6 +459,12 @@ public static class Commands
     private static Command Service(string name, string service) =>
         new(name, "COMMAND", $"Tells {service} something", c => c.Rest.Length == 0
             ? Usage(c, name) : c.Network.SendAsync(irc => irc.SayAsync(service, c.Rest)));
+
+    private static Task<bool> Answer(CommandCall c, string text)
+    {
+        c.App.Announcer.Answer(text);
+        return Yes;
+    }
 
     private static Task<bool> Problem(CommandCall c, string text)
     {
@@ -428,15 +641,33 @@ public static class Commands
 
     private static Task<bool> Ignore(CommandCall c, bool isIgnored)
     {
-        var who = CommandCall.Split(c.Rest).First;
-        if (who.Length > 0)
+        var (who, what) = CommandCall.Split(c.Rest);
+        if (who.Length == 0)
         {
-            c.Network.SetIgnored(who, isIgnored);
-            c.App.Announcer.Answer(isIgnored ? $"Ignoring {who}" : $"No longer ignoring {who}");
-            return Yes;
+            return Tell(c, isIgnored, "unignore", "Ignored", c.Network.Config.Ignored);
         }
 
-        return Tell(c, isIgnored, "unignore", "Ignored", c.Network.Config.Ignored);
+        if (!isIgnored)
+        {
+            var wasThere = c.Network.HasIgnored(who);
+            c.Network.SetIgnored(who, false);
+            return Answer(c, wasThere ? $"No longer ignoring {who}" : $"{who} wasn't ignored");
+        }
+
+        var ignored = IgnoredLines.Read(c.Rest, out var wrong);
+        if (wrong is not null)
+        {
+            return Problem(c, $"There is no level {wrong}");
+        }
+
+        if (ignored.Levels == Levels.None)
+        {
+            return Problem(c, "That leaves nothing to ignore");
+        }
+
+        c.Network.SetIgnored(who, true, what);
+        return Answer(c, $"Ignoring {who}{((ignored.Levels & Levels.All) == Levels.All ? "" : ", " + LevelText.Write(ignored.Levels))}"
+            + (ignored.Pattern.Length > 0 ? $", lines with {ignored.Pattern}" : ""));
     }
 
     private static Task<bool> Friend(CommandCall c, bool isFriend)

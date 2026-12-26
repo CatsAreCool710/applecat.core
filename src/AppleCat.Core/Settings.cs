@@ -31,6 +31,18 @@ public enum TimePlace
     After,
 }
 
+/// <summary>How a time is written.</summary>
+public enum TimeFormat
+{
+    /// <summary>As Windows is set.</summary>
+    System,
+    Hours24,
+    Hours12,
+
+    /// <summary>By a pattern of the user's own.</summary>
+    Custom,
+}
+
 public enum ThemeChoice
 {
     System,
@@ -59,6 +71,17 @@ public sealed class ConversationConfig
 
     /// <summary>How far it was read.</summary>
     public DateTimeOffset? ReadUpTo { get; set; }
+
+    /// <summary>The lines it takes besides its own, or null for the usual.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels? Levels { get; set; }
+
+    /// <summary>Levels that aren't shown there, besides those hidden everywhere.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels Hidden { get; set; }
+
+    /// <summary>Its number, or 0 for the next free one.</summary>
+    public int Number { get; set; }
 }
 
 /// <summary>Everything about a network except its passwords.</summary>
@@ -97,6 +120,9 @@ public sealed class NetworkConfig
 
     public string BouncerNetwork { get; set; } = "";
 
+    /// <summary>soju's own identifier for that network, which stays the same when it is renamed. Empty when not known.</summary>
+    public string BouncerNetworkId { get; set; } = "";
+
     /// <summary>This computer's name, for bouncers and servers that keep track of each device.</summary>
     public string Device { get; set; } = "applecat";
 
@@ -118,6 +144,7 @@ public sealed class NetworkConfig
 
     public List<string> Friends { get; set; } = [];
 
+    /// <summary>Whom to ignore: a nick, mask or channel, and after it the levels when not all.</summary>
     public List<string> Ignored { get; set; } = [];
 
     public List<ConversationConfig> Conversations { get; set; } = [];
@@ -135,6 +162,13 @@ public sealed class NetworkConfig
 /// <summary>Everything the user can choose, apart from networks.</summary>
 public sealed class Preferences
 {
+    internal const Levels UsualSpokenLevels = Levels.All & ~(LevelText.Events | Levels.ClientCrap);
+
+    internal const Levels UsualActivityLevels =
+        Levels.Msgs | Levels.Public | Levels.Notices | Levels.PubNotices | Levels.Actions | Levels.DccMsgs | Levels.Hilight;
+
+    internal const Levels UsualChatLevels = Levels.Msgs | Levels.DccMsgs;
+
     // ---- What is spoken.
 
     public bool Speaks { get; set; } = true;
@@ -154,9 +188,9 @@ public sealed class Preferences
 
     public bool SpeaksOwnMessages { get; set; }
 
-    public bool SpeaksJoins { get; set; }
-
-    public bool SpeaksChannelChanges { get; set; } = true;
+    /// <summary>The lines that are spoken in the conversation that is open. Mentions always are.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels SpokenLevels { get; set; } = UsualSpokenLevels;
 
     public bool SpeaksConnection { get; set; } = true;
 
@@ -171,15 +205,40 @@ public sealed class Preferences
 
     public bool TextComesFirst { get; set; }
 
+    /// <summary>The time of a line that is spoken as it arrives.</summary>
     public TimePlace SpokenTime { get; set; } = TimePlace.None;
 
+    /// <summary>The time of a line that is read in the list or by its keys.</summary>
+    public TimePlace ListTime { get; set; } = TimePlace.Before;
+
+    /// <summary>The time on screen.</summary>
     public TimePlace ShownTime { get; set; } = TimePlace.Before;
+
+    public TimeFormat TimeFormat { get; set; }
+
+    /// <summary>The pattern for <see cref="TimeFormat.Custom"/>, such as "HH:mm:ss".</summary>
+    public string TimePattern { get; set; } = "HH:mm";
 
     public bool TimeHasSeconds { get; set; }
 
+    /// <summary>When it got here by this computer's clock, instead of when the server says it was sent.</summary>
+    public bool UsesOwnClock { get; set; }
+
+    /// <summary>The lines that have a time.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels TimeLevels { get; set; } = Levels.All;
+
+    /// <summary>A line of its own for each new day.</summary>
+    public bool ShowsDays { get; set; } = true;
+
     // ---- What is shown.
 
-    public bool ShowsJoins { get; set; } = true;
+    /// <summary>Lines that aren't shown anywhere.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels HiddenLevels { get; set; }
+
+    /// <summary>The server's message of the day.</summary>
+    public bool ShowsMessageOfTheDay { get; set; } = true;
 
     public ThemeChoice Theme { get; set; }
 
@@ -195,6 +254,32 @@ public sealed class Preferences
 
     public bool ShowsPeople { get; set; } = true;
 
+    // ---- Where lines go.
+
+    /// <summary>The lines that count as unread.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels ActivityLevels { get; set; } = UsualActivityLevels;
+
+    /// <summary>The private lines that open a chat of their own.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels ChatLevels { get; set; } = UsualChatLevels;
+
+    /// <summary>The levels of conversations that weren't given any.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels DefaultLevels { get; set; }
+
+    /// <summary>A window with a line's level goes before the channel or chat that the line is from.</summary>
+    public bool ChecksLevelFirst { get; set; }
+
+    public RoutePlace ErrorsGo { get; set; } = RoutePlace.ServerAndCurrent;
+
+    /// <summary>Errors about a channel. They are always in the channel too, when it is open.</summary>
+    public RoutePlace ChannelErrorsGo { get; set; } = RoutePlace.ServerAndCurrent;
+
+    public RoutePlace WallopsGo { get; set; }
+
+    public RoutePlace InvitesGo { get; set; } = RoutePlace.ServerAndCurrent;
+
     // ---- Alerts.
 
     /// <summary>Words that count as a mention, as well as the nick.</summary>
@@ -204,13 +289,44 @@ public sealed class Preferences
 
     public int SoundVolume { get; set; } = 50;
 
-    public bool SoundsForMentions { get; set; } = true;
+    /// <summary>Sounds that are on or off when they usually aren't.</summary>
+    public Dictionary<SoundEvent, bool> SoundSwitches { get; set; } = [];
 
-    public bool SoundsForPrivateMessages { get; set; } = true;
+    /// <summary>The user's own files, instead of AppleCat's.</summary>
+    public Dictionary<SoundEvent, string> SoundFiles { get; set; } = [];
 
-    public bool SoundsForMessages { get; set; }
+    /// <summary>The conversations whose messages and events have a sound.</summary>
+    public SoundPlace SoundsFrom { get; set; }
 
-    public bool SoundsForConnection { get; set; } = true;
+    public bool PlaysSoundsInBackground { get; set; } = true;
+
+    /// <summary>Keeps sounds from piling up.</summary>
+    public bool LimitsSounds { get; set; } = true;
+
+    /// <summary>Milliseconds between the sounds of messages and events.</summary>
+    public int SoundGap { get; set; } = 250;
+
+    /// <summary>Milliseconds between the sounds of mentions and private messages.</summary>
+    public int AlertGap { get; set; } = 250;
+
+    /// <summary>Being kicked, a failed login and the like sound however soon they come after another.</summary>
+    public bool AlwaysPlaysImportant { get; set; } = true;
+
+    /// <summary>Goes quiet when many mentions and private messages come at once, until there is a lull.</summary>
+    public bool QuietsFloods { get; set; } = true;
+
+    public int FloodCount { get; set; } = 3;
+
+    /// <summary>The seconds that <see cref="FloodCount"/> is counted in.</summary>
+    public int FloodSeconds { get; set; } = 10;
+
+    /// <summary>How many seconds without any end a flood.</summary>
+    public int FloodLull { get; set; } = 5;
+
+    public CatchUpSound CatchUpSound { get; set; }
+
+    /// <summary>How many minutes old a message is when it counts as missed.</summary>
+    public int MissedMinutes { get; set; } = 2;
 
     public bool ShowsNotifications { get; set; } = true;
 
@@ -223,6 +339,9 @@ public sealed class Preferences
     public bool ChecksSpelling { get; set; } = true;
 
     public bool TabCompletes { get; set; } = true;
+
+    /// <summary>Channel names are spoken as words: "my cats" for #my_cats.</summary>
+    public bool SpeaksPlainNames { get; set; }
 
     public string QuitMessage { get; set; } = "";
 
@@ -268,6 +387,12 @@ public sealed class Settings
     public int Version { get; set; } = 1;
 
     public List<NetworkConfig> Networks { get; set; } = [];
+
+    /// <summary>The windows that the user made.</summary>
+    public List<WindowConfig> Windows { get; set; } = [];
+
+    /// <summary>Commands that the user made, by name, with what each stands for.</summary>
+    public Dictionary<string, string> Aliases { get; set; } = [];
 
     public Preferences Preferences { get; set; } = new();
 
@@ -389,7 +514,14 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.MentionWords ??= [];
         settings.Preferences.TextScale = Math.Clamp(settings.Preferences.TextScale, 0.5, 4);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
+        settings.Preferences.SoundSwitches ??= [];
+        settings.Preferences.SoundFiles ??= [];
+        settings.Preferences.TimePattern ??= "";
         settings.Window ??= new WindowPlace();
+        settings.Windows ??= [];
+        settings.Aliases ??= [];
+        settings.Windows.RemoveAll(w => w is null || string.IsNullOrWhiteSpace(w.Name));
+        settings.Windows.ForEach(w => w.Network ??= "");
         settings.Networks.RemoveAll(n => n is null);
         foreach (var network in settings.Networks)
         {
@@ -400,6 +532,7 @@ public sealed class SettingsStore(string folder)
             network.Friends ??= [];
             network.Ignored ??= [];
             network.Conversations ??= [];
+            network.Conversations.RemoveAll(c => c?.Name is null);
             network.AcceptedCertificates ??= [];
         }
 

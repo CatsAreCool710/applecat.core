@@ -180,7 +180,7 @@ public sealed class Completion
         IEnumerable<string> choices;
         if (start == 0 && word[0] == '/' && !word.StartsWith("//", StringComparison.Ordinal))
         {
-            choices = Commands.All.Select(c => "/" + c.Name).Order(StringComparer.Ordinal);
+            choices = Commands.All.Select(c => "/" + c.Name).Concat(conversation.Network.App.Settings.Aliases.Keys.Select(a => "/" + a)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);
         }
         else if (network.Rules.IsChannel(word))
         {
@@ -211,59 +211,5 @@ public sealed class Completion
         var word = Chosen + (_isFirst ? ": " : " ");
         Text = _before + word + (_after.StartsWith(' ') ? _after[1..] : _after);
         Caret = _before.Length + word.Length;
-    }
-}
-
-/// <summary>Short sounds, made rather than recorded, as WAV files in memory.</summary>
-public static class Tones
-{
-    private const int Rate = 44100;
-
-    /// <summary>The sound for something, at a volume from 0 to 100.</summary>
-    public static byte[] For(AlertKind kind, int volume) => Make(volume, kind switch
-    {
-        AlertKind.Mention => [(880, 90), (1175, 90), (1568, 160)],
-        AlertKind.PrivateMessage => [(784, 100), (1175, 170)],
-        AlertKind.Connected => [(523, 90), (784, 140)],
-        AlertKind.Disconnected => [(523, 110), (349, 200)],
-        AlertKind.Failure => [(220, 120), (196, 200)],
-        _ => [(660, 60)],
-    });
-
-    internal static byte[] Make(int volume, (double Hertz, int Milliseconds)[] notes)
-    {
-        var loudness = Math.Pow(Math.Clamp(volume, 0, 100) / 100.0, 2) * 0.6;
-        var samples = new List<short>();
-        foreach (var (hertz, milliseconds) in notes)
-        {
-            var count = Rate * milliseconds / 1000;
-            for (var i = 0; i < count; i++)
-            {
-                // Fades in and out, so that it doesn't click.
-                var edge = Math.Min(1, Math.Min(i, count - i) / (Rate * 0.008));
-                var angle = 2 * Math.PI * hertz * i / Rate;
-                var wave = (Math.Sin(angle) + (0.25 * Math.Sin(2 * angle))) / 1.25;
-                samples.Add((short)(wave * edge * (1 - (0.6 * i / count)) * loudness * short.MaxValue));
-            }
-        }
-
-        using var file = new MemoryStream();
-        using var writer = new BinaryWriter(file);
-        var size = samples.Count * 2;
-        writer.Write("RIFF"u8);
-        writer.Write(36 + size);
-        writer.Write("WAVEfmt "u8);
-        writer.Write(16);
-        writer.Write((short)1);
-        writer.Write((short)1);
-        writer.Write(Rate);
-        writer.Write(Rate * 2);
-        writer.Write((short)2);
-        writer.Write((short)16);
-        writer.Write("data"u8);
-        writer.Write(size);
-        samples.ForEach(writer.Write);
-        writer.Flush();
-        return file.ToArray();
     }
 }

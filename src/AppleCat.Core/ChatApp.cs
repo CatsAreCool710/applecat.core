@@ -5,19 +5,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AppleCat.Core;
 
-/// <summary>Things worth a sound or a notification.</summary>
+/// <summary>Things worth a notification.</summary>
 public enum AlertKind
 {
-    Message,
     Mention,
     PrivateMessage,
-    Connected,
-    Disconnected,
-    Failure,
 }
 
-/// <summary>Something worth a sound or a notification.</summary>
-public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine? Line, bool IsSeen);
+/// <summary>Something worth a notification.</summary>
+public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine Line, bool IsSeen);
 
 /// <summary>A certificate that nobody vouches for, for the user to decide about.</summary>
 public sealed record CertificateQuestion(ChatNetwork Network, CertificateRefusedException Certificate);
@@ -30,6 +26,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 {
     private readonly SettingsStore? _store;
     private long? _saveAt;
+    private readonly SoundGate _gate;
+    private Conversation? _previous;
+    private List<Conversation>? _queries;
 
     public ChatApp(
         Settings settings, SettingsStore? store, ISecretStore secrets, ISecurePromiseStore promises,
@@ -48,7 +47,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Networks.Add(new ChatNetwork(this, network));
         }
 
+        _gate = new SoundGate(() => Preferences, Clock);
         _current = Networks.FirstOrDefault(n => n.IsShown)?.Server;
+        PlaceWindows();
     }
 
     public static string Version { get; } = typeof(ChatApp).Assembly.GetName().Version?.ToString(3) ?? "";
@@ -94,6 +95,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public bool ShowsRawLines { get; private set; }
 
     public event Action<Alert>? Alerted;
+
+    /// <summary>A sound to play now.</summary>
+    public event Action<SoundEvent>? Sounded;
 
     public event Action<ChatNetwork, WhoisEvent>? WhoisArrived;
 
@@ -149,6 +153,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var network = new ChatNetwork(this, config);
         Settings.Networks.Add(config);
         Networks.Add(network);
+        PlaceWindows();
         SaveSoon();
         return network;
     }
@@ -156,13 +161,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
     public async Task RemoveNetworkAsync(ChatNetwork network, bool forgetsHistory)
     {
-        if (Current?.Network == network)
+        // A window of the user's stays, and works with another network.
+        if (Current is { Kind: not ConversationKind.Window } current && current.Network == network)
         {
             Current = Networks.FirstOrDefault(n => n != network && n.IsShown)?.Server;
         }
 
         Networks.Remove(network);
         Settings.Networks.Remove(network.Config);
+        foreach (var window in Settings.Windows.Where(w => w.Network == network.Config.Id))
+        {
+            window.Network = "";
+        }
+
+        PlaceWindows();
         var id = network.Config.Id;
         foreach (var secret in new[]
         {
@@ -190,6 +202,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         config.Id = Guid.NewGuid().ToString("N");
         config.Name = network.Name;
         config.BouncerNetwork = network.Name;
+        config.BouncerNetworkId = network.Id;
         config.Channels = [];
         config.Conversations = [];
         Secrets.Keep(Model.Secrets.Bouncer(config.Id), Secrets.Find(Model.Secrets.Bouncer(bouncer.Config.Id)));
@@ -208,8 +221,186 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     // ---- Moving around.
 
-    /// <summary>Every conversation of the networks in use, in the order of the list.</summary>
-    public IEnumerable<Conversation> Conversations => Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations);
+    /// <summary>The windows that the user made for lines of some levels.</summary>
+    public ObservableCollection<Conversation> Windows { get; } = [];
+
+    /// <summary>Every conversation of the networks in use, in the order of the list, and then the user's windows.</summary>
+    public IEnumerable<Conversation> Conversations => Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations).Concat(Windows);
+
+    /// <summary>The conversations by number: those with a number of their own there, and the others in the places between.</summary>
+    public IReadOnlyList<Conversation?> Numbered
+    {
+        get
+        {
+            var all = Conversations.ToList();
+            var pinned = new Dictionary<int, Conversation>();
+            foreach (var conversation in all.Where(c => c.Number > 0))
+            {
+                pinned.TryAdd(conversation.Number, conversation);
+            }
+
+            var rest = new Queue<Conversation>(all.Where(c => !pinned.ContainsValue(c)));
+            var numbered = new List<Conversation?>();
+            while (rest.Count > 0 || pinned.Count > 0)
+            {
+                numbered.Add(pinned.Remove(numbered.Count + 1, out var fixedOne) ? fixedOne : rest.TryDequeue(out var next) ? next : null);
+            }
+
+            return numbered;
+        }
+    }
+
+    /// <summary>The conversation that was open before this one.</summary>
+    public Conversation? Previous => _previous is { } previous && Conversations.Contains(previous) ? previous : null;
+
+    /// <summary>
+    /// The private chat with the newest message. Asked again while that one is open, the one
+    /// before it, and so on round.
+    /// </summary>
+    public Conversation? NextQuery()
+    {
+        _queries?.RemoveAll(q => !Conversations.Contains(q));
+        if (_queries is { Count: > 0 } round && Current is { } current && round[0] == current)
+        {
+            round.RemoveAt(0);
+            round.Add(current);
+            return round[0];
+        }
+
+        static DateTimeOffset Newest(Conversation c) => c.Lines.LastOrDefault(l => l.IsChat)?.Time ?? DateTimeOffset.MinValue;
+        _queries = [.. Conversations.Where(c => c.Kind == ConversationKind.Chat).OrderBy(c => c == Current).ThenByDescending(Newest)];
+        return _queries.FirstOrDefault();
+    }
+
+    // ---- Windows and where lines go.
+
+    /// <summary>Makes a window for lines of some levels. Null when there is one by that name, or no network yet.</summary>
+    public Conversation? AddWindow(string name, Levels levels, ChatNetwork? network = null)
+    {
+        if (Networks.Count == 0 || Windows.Any(w => w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        Settings.Windows.Add(new WindowConfig { Name = name, Levels = levels, Network = network?.Config.Id ?? "" });
+        PlaceWindows();
+        SaveSoon();
+        return Windows[^1];
+    }
+
+    public void CloseWindow(Conversation window)
+    {
+        if (window.Window is { } config)
+        {
+            Closing(window);
+            Settings.Windows.Remove(config);
+            Windows.Remove(window);
+            SaveSoon();
+        }
+    }
+
+    public bool RenameWindow(Conversation window, string name)
+    {
+        if (window.Window is not { } config || Windows.Any(w => w != window && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        config.Name = window.Name = name;
+        SaveSoon();
+        return true;
+    }
+
+    /// <summary>Lets a window take lines from one network only, or from every one with null.</summary>
+    public void BindWindow(Conversation window, ChatNetwork? network)
+    {
+        if (window.Window is { } config)
+        {
+            config.Network = network?.Config.Id ?? "";
+            window.Network = network ?? window.Network;
+            SaveSoon();
+        }
+    }
+
+    /// <summary>Gives a conversation a number. Whatever had it takes the next free place.</summary>
+    public void SetNumber(Conversation conversation, int number)
+    {
+        foreach (var other in Conversations.Where(c => c.Number == number))
+        {
+            other.Number = 0;
+        }
+
+        conversation.Number = number;
+        SaveSoon();
+    }
+
+    /// <summary>Makes the windows that are in the settings, and gives each a network that exists.</summary>
+    private void PlaceWindows()
+    {
+        if (Networks.Count == 0)
+        {
+            foreach (var window in Windows.ToList())
+            {
+                if (Current == window)
+                {
+                    Current = null;
+                }
+
+                Windows.Remove(window);
+            }
+
+            return;
+        }
+
+        foreach (var config in Settings.Windows)
+        {
+            var bound = Networks.FirstOrDefault(n => n.Config.Id == config.Network);
+            if (Windows.FirstOrDefault(w => w.Window == config) is not { } window)
+            {
+                Windows.Add(new Conversation(bound ?? Networks.FirstOrDefault(n => n.IsShown) ?? Networks[0], config.Name, ConversationKind.Window, config) { IsIn = true });
+            }
+            else if (!Networks.Contains(window.Network))
+            {
+                window.Network = bound ?? Networks[0];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where a line goes, by the usual rule. First its own channel or chat, unless levels go first and
+    /// that doesn't have the level. Then whatever has the level: windows before the rest, and those
+    /// of this network before those of all. Then its own after all, then the network, and when the
+    /// network was told not to take it, what is open.
+    /// </summary>
+    internal Conversation Route(ChatNetwork network, Conversation? own, Levels level, Conversation? usual = null)
+    {
+        bool Has(Conversation c) => (c.Levels & level & Levels.All) != Levels.None;
+        if (own is not null && (!Preferences.ChecksLevelFirst || Has(own)))
+        {
+            return own;
+        }
+
+        // Nothing else is asked for every line, so this stays cheap while no window has levels.
+        var found = Windows
+            .Where(w => Has(w) && (w.Window!.Network.Length == 0 || w.Window.Network == network.Config.Id))
+            .OrderBy(w => w.Window!.Network.Length == 0)
+            .FirstOrDefault()
+            ?? network.Conversations.FirstOrDefault(c => c.IsTalk && Has(c));
+        return found ?? own ?? usual ?? (Has(network.Server) || Current is null ? network.Server : Current);
+    }
+
+    /// <summary>
+    /// The conversation a line belongs to, wherever it is shown. Its network when that
+    /// conversation isn't open.
+    /// </summary>
+    public static Conversation HomeOf(Conversation shown, ChatLine line) =>
+        line.Source is { } source ? source.Network.Find(source.Conversation) ?? source.Network.Server : shown;
+
+    /// <summary>Where a reply to a line goes. Null when it can't be answered.</summary>
+    public static Conversation? ReplyPlace(Conversation shown, ChatLine line) =>
+        HomeOf(shown, line) is { IsTalk: true } home ? home
+        : line.Source is { Conversation.Length: > 0 } source && !source.Network.Rules.IsChannel(source.Conversation)
+            ? source.Network.OpenChat(source.Conversation) : null;
 
     /// <summary>The conversation so many places away, going round at the ends.</summary>
     public Conversation? Neighbor(int step)
@@ -237,7 +428,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public IReadOnlyList<Conversation> Search(string text)
     {
         text = text.Trim();
-        static string Bare(Conversation c) => c.Kind == ConversationKind.Server ? c.Network.Title : c.Name.TrimStart('#', '&', '+', '!');
+        static string Bare(Conversation c) => !c.IsTalk ? c.Title : c.Name.TrimStart('#', '&', '+', '!');
         return [.. Conversations
             .Where(c => Bare(c).Contains(text.TrimStart('#'), StringComparison.CurrentCultureIgnoreCase))
             .OrderBy(c => Bare(c).StartsWith(text.TrimStart('#'), StringComparison.CurrentCultureIgnoreCase) ? 0 : 1)];
@@ -339,12 +530,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     partial void OnCurrentChanged(Conversation? oldValue, Conversation? newValue)
     {
-        if (newValue is not null)
+        if (newValue is { Kind: not ConversationKind.Window })
         {
             newValue.Network.IsShown = true;
         }
 
         oldValue?.ForgetFirstUnread();
+        if (oldValue is not null)
+        {
+            _previous = oldValue;
+        }
+
         Announcer.Forget(newValue);
         if (IsActive)
         {
@@ -370,21 +566,40 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal void Arrived(Conversation where, ChatLine line)
     {
         Announcer.Message(where, line);
-        var kind = line.IsMention ? AlertKind.Mention
-            : where.Kind == ConversationKind.Chat ? AlertKind.PrivateMessage : AlertKind.Message;
-        if (where.Kind != ConversationKind.Server)
+        if (line.IsMention || (line.Level & Levels.Msgs) != Levels.None)
         {
-            Alert(kind, where, line);
+            Alert(line.IsMention ? AlertKind.Mention : AlertKind.PrivateMessage, where, line);
         }
     }
 
-    internal void Alert(AlertKind kind, Conversation where, ChatLine? line)
+    internal void Alert(AlertKind kind, Conversation where, ChatLine line)
     {
         if (where.Notices != NoticeLevel.Nothing)
         {
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where)));
         }
     }
+
+    /// <summary>Plays the sound for something, if it is on, wanted here and not one too many.</summary>
+    internal void Sound(SoundEvent sound, Conversation? where, TimeSpan age = default)
+    {
+        var info = Sounds.Of(sound);
+        if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound)
+            && (IsActive || Preferences.PlaysSoundsInBackground)
+            && (where is null || (info.HasPlace ? IsHeard(where) : where.Notices != NoticeLevel.Nothing || IsReading(where)))
+            && _gate.Lets(sound, age))
+        {
+            Sounded?.Invoke(sound);
+        }
+    }
+
+    /// <summary>The messages and events of a conversation have their sounds.</summary>
+    internal bool IsHeard(Conversation where) => IsReading(where) || where.Notices switch
+    {
+        NoticeLevel.Nothing or NoticeLevel.Mentions => false,
+        NoticeLevel.Everything => true,
+        _ => Preferences.SoundsFrom == SoundPlace.Every || (Preferences.SoundsFrom == SoundPlace.Current && Current == where),
+    };
 
     internal void Trim(Conversation conversation)
     {
@@ -444,9 +659,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Uses changed preferences everywhere.</summary>
     public void ApplyPreferences()
     {
-        foreach (var line in Networks.SelectMany(n => n.Conversations).SelectMany(c => c.Lines))
+        foreach (var conversation in Networks.SelectMany(n => n.Conversations).Concat(Windows))
         {
-            line.Changed();
+            if (conversation.Lines.Count > 0 && conversation.Lines[0].Kind == LineKind.Day != Preferences.ShowsDays)
+            {
+                conversation.RefreshDays();
+            }
+
+            foreach (var line in conversation.Lines)
+            {
+                line.Changed();
+            }
         }
 
         PreferencesChanged?.Invoke();

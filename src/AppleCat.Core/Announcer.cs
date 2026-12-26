@@ -22,7 +22,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     private Preferences Preferences => app.Preferences;
 
     /// <summary>An answer to something the user just did. Always spoken, and at once.</summary>
-    public void Answer(string text) => speaker.Say(text, interrupts: true);
+    public void Answer(string text) => Say(text, interrupts: true);
+
+    /// <summary>What was spoken last, whether an answer or something that happened.</summary>
+    public string Last { get; private set; } = "";
+
+    /// <summary>Says again what was spoken last.</summary>
+    public void Repeat() => speaker.Say(Last.Length > 0 ? Last : "Nothing yet", interrupts: true);
 
     /// <summary>A message arrived.</summary>
     internal void Message(Conversation where, ChatLine line)
@@ -34,13 +40,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
         var isOpen = app.Current == where;
         var isPersonal = (line.IsMention && Preferences.SpeaksMentions)
-            || (where.Kind == ConversationKind.Chat && Preferences.SpeaksPrivateMessages)
+            || ((line.Level & Levels.Msgs) != Levels.None && Preferences.SpeaksPrivateMessages)
             || line.IsPrivateInChannel;
         if (isPersonal && where.Notices != NoticeLevel.Nothing)
         {
             if (app.IsActive || Preferences.SpeaksInBackground)
             {
-                speaker.Say(Whole(where, line, isOpen && app.IsActive), interrupts: false);
+                Say(Whole(where, line, isOpen && app.IsActive), interrupts: false);
             }
 
             return;
@@ -52,18 +58,31 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             NoticeLevel.Mentions => false,
             _ => app.IsActive && (isOpen ? Preferences.SpeaksOpenConversation : Preferences.SpeaksOtherChannels),
         };
-        if (isWanted && !IsTooBusy(where))
+        if (isWanted && IsSpoken(line) && !IsTooBusy(where))
         {
-            speaker.Say(Whole(where, line, isOpen), interrupts: false);
+            Say(Whole(where, line, isOpen), interrupts: false);
         }
     }
+
+    /// <summary>Something happened, or the server said something.</summary>
+    internal void Line(Conversation where, ChatLine line)
+    {
+        if (Preferences.Speaks && Preferences.SpeaksOpenConversation && IsSpoken(line) && app.IsReading(where)
+            && where.Notices is not (NoticeLevel.Nothing or NoticeLevel.Mentions) && !IsTooBusy(where))
+        {
+            Say(line.Spoken, interrupts: false);
+        }
+    }
+
+    /// <summary>Every one of its levels is spoken.</summary>
+    private bool IsSpoken(ChatLine line) => (line.Level & ~Levels.Hilight & ~Preferences.SpokenLevels) == Levels.None;
 
     /// <summary>A message of ours was sent.</summary>
     internal void Own(Conversation where, ChatLine line)
     {
         if (Preferences.Speaks && Preferences.SpeaksOwnMessages && app.IsReading(where))
         {
-            speaker.Say(line.Spoken, interrupts: false);
+            Say(line.Spoken, interrupts: false);
         }
     }
 
@@ -71,7 +90,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         if (Preferences.Speaks && Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
         {
-            speaker.Say(text, interrupts: false);
+            Say(text, interrupts: false);
         }
     }
 
@@ -80,7 +99,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         if (Preferences.Speaks && (app.IsActive || Preferences.SpeaksInBackground))
         {
-            speaker.Say(text, interrupts: false);
+            Say(text, interrupts: false);
         }
     }
 
@@ -88,13 +107,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         if (Preferences.Speaks && Preferences.SpeaksConnection && (app.IsActive || Preferences.SpeaksInBackground))
         {
-            speaker.Say($"{network.Title}: {text}", interrupts: false);
+            Say($"{network.Title}: {text}", interrupts: false);
         }
     }
-
-    internal void Traffic(Conversation where, string text) => InOpen(where, text, Preferences.SpeaksJoins);
-
-    internal void Channel(Conversation where, string text) => InOpen(where, text, Preferences.SpeaksChannelChanges);
 
     internal void Typing(Conversation where, string nick) => InOpen(where, $"{nick} is typing", Preferences.SpeaksTyping);
 
@@ -104,7 +119,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         if (Preferences.Speaks && Preferences.SpeaksFriends && (app.IsActive || Preferences.SpeaksInBackground))
         {
-            speaker.Say(text, interrupts: false);
+            Say(text, interrupts: false);
         }
     }
 
@@ -124,7 +139,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             var quiet = app.Clock.GetElapsedTime(pace.LastAt);
             if (pace.Held > 0 && (quiet > QuietTime || app.Clock.GetElapsedTime(pace.HeldSince) > LongestWait))
             {
-                speaker.Say($"{Wording.Count(pace.Held, "more message", "more messages")} in {where.Name}", interrupts: false);
+                Say($"{Wording.Count(pace.Held, "more line", "more lines")} in {where.SpokenTitle}", interrupts: false);
                 pace.Held = 0;
             }
 
@@ -135,20 +150,24 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
+    private void Say(string text, bool interrupts)
+    {
+        Last = text;
+        speaker.Say(text, interrupts);
+    }
+
     private void InOpen(Conversation where, string text, bool isWanted)
     {
         if (Preferences.Speaks && isWanted && app.IsReading(where) && where.Notices is not (NoticeLevel.Nothing or NoticeLevel.Mentions))
         {
-            speaker.Say(text, interrupts: false);
+            Say(text, interrupts: false);
         }
     }
 
-    private static string Whole(Conversation where, ChatLine line, bool isOpen) => (isOpen, where.Kind) switch
-    {
-        (true, _) or (_, ConversationKind.Server) => line.Spoken,
-        (_, ConversationKind.Chat) => $"Private message, {line.Spoken}",
-        _ => $"{where.Name}, {line.Spoken}",
-    };
+    private static string Whole(Conversation where, ChatLine line, bool isOpen) =>
+        isOpen || where.Kind == ConversationKind.Server ? line.Spoken
+        : (line.Level & Levels.Msgs) != Levels.None ? $"Private message, {line.Spoken}"
+        : $"{where.SpokenTitle}, {line.Spoken}";
 
     private bool IsTooBusy(Conversation where)
     {

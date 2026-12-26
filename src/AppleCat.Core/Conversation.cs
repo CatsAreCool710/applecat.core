@@ -12,6 +12,9 @@ public enum ConversationKind
 
     /// <summary>One other person.</summary>
     Chat,
+
+    /// <summary>A window that the user made, for lines of some levels.</summary>
+    Window,
 }
 
 /// <summary>Someone in a channel.</summary>
@@ -48,20 +51,100 @@ public sealed partial class Conversation : ObservableObject
     private readonly Dictionary<string, ChatLine> _byId = [];
     private readonly Dictionary<long, ChatLine> _bySendId = [];
     private readonly HashSet<ChatLine> _replayed = [];
+
+    /// <summary>The newest of our lines that a window took. The server's history has them too.</summary>
+    private readonly Queue<ChatLine> _elsewhere = [];
     private readonly Dictionary<string, (TypingState State, long At)> _typing;
     private ChatLine? _firstUnread;
 
-    internal Conversation(ChatNetwork network, string name, ConversationKind kind)
+    internal Conversation(ChatNetwork network, string name, ConversationKind kind, WindowConfig? window = null)
     {
-        Network = network;
+        _network = network;
         _name = name;
+        Window = window;
         Kind = kind;
         _typing = new(network.Names);
     }
 
-    public ChatNetwork Network { get; }
+    /// <summary>The network it is on. For a window of the user's, the one that commands there go to.</summary>
+    [ObservableProperty]
+    private ChatNetwork _network;
 
     public ConversationKind Kind { get; }
+
+    /// <summary>What is saved about a window of the user's.</summary>
+    public WindowConfig? Window { get; }
+
+    /// <summary>A channel or a chat: somewhere to say things.</summary>
+    public bool IsTalk => Kind is ConversationKind.Channel or ConversationKind.Chat;
+
+    /// <summary>Its name, or the network's for the network itself.</summary>
+    public string Title => Kind == ConversationKind.Server ? Network.Title : Name;
+
+    /// <summary>Its title to be spoken, as words if the user wants that.</summary>
+    public string SpokenTitle => Kind == ConversationKind.Channel && Network.App.Preferences.SpeaksPlainNames
+        && Title.TrimStart('#', '&', '+', '!').Replace('_', ' ').Trim() is { Length: > 0 } words ? words : Title;
+
+    /// <summary>The lines it takes besides its own.</summary>
+    public Levels Levels
+    {
+        get => Window?.Levels ?? Config?.Levels ?? (Kind == ConversationKind.Server ? Levels.All : Network.App.Preferences.DefaultLevels);
+        set
+        {
+            if (Window is not null)
+            {
+                Window.Levels = value;
+            }
+            else
+            {
+                Remember().Levels = value;
+            }
+
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>Levels that aren't shown here, besides those hidden everywhere.</summary>
+    public Levels Hidden
+    {
+        get => Window?.Hidden ?? Config?.Hidden ?? Levels.None;
+        set
+        {
+            if (Window is not null)
+            {
+                Window.Hidden = value;
+            }
+            else
+            {
+                Remember().Hidden = value;
+            }
+
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>The number that the user gave it, or 0.</summary>
+    public int Number
+    {
+        get => Window?.Number ?? Config?.Number ?? 0;
+        internal set
+        {
+            if (Window is not null)
+            {
+                Window.Number = value;
+            }
+            else if (value != 0 || Config is not null)
+            {
+                Remember().Number = value;
+            }
+        }
+    }
+
+    internal bool Hides(Levels level) => ((Network.App.Preferences.HiddenLevels | Hidden) & level) != Levels.None;
+
+    /// <summary>Whether such a line counts as unread here. A window made for some lines counts all of those.</summary>
+    internal bool HasActivity(Levels level) =>
+        ((Network.App.Preferences.ActivityLevels | (Kind == ConversationKind.Window ? Levels : Levels.None)) & level) != Levels.None;
 
     [ObservableProperty]
     private string _name;
@@ -118,7 +201,7 @@ public sealed partial class Conversation : ObservableObject
     {
         get
         {
-            var text = Kind == ConversationKind.Server ? Network.Title : Name;
+            var text = SpokenTitle;
             text += Kind switch
             {
                 ConversationKind.Server => ", " + Wording.State(Network.State).ToLowerInvariant(),
@@ -137,12 +220,20 @@ public sealed partial class Conversation : ObservableObject
 
     public NoticeLevel Notices
     {
-        get => Config?.Notices ?? NoticeLevel.Usual;
+        get => Window?.Notices ?? Config?.Notices ?? NoticeLevel.Usual;
         set
         {
             if (Notices != value)
             {
-                Remember().Notices = value;
+                if (Window is not null)
+                {
+                    Window.Notices = value;
+                }
+                else
+                {
+                    Remember().Notices = value;
+                }
+
                 Network.App.SaveSoon();
                 OnPropertyChanged();
             }
@@ -164,7 +255,7 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
-    internal ConversationConfig? Config => Network.Config.Conversations.Find(c => Network.Names.Equals(c.Name, Name));
+    internal ConversationConfig? Config => Kind == ConversationKind.Window ? null : Network.Config.Conversations.Find(c => Network.Names.Equals(c.Name, Name));
 
     internal ConversationConfig Remember()
     {
@@ -206,6 +297,7 @@ public sealed partial class Conversation : ObservableObject
             _bySendId[sendId] = line;
         }
 
+        line.ArrivedAt ??= line.IsHistory ? null : Network.App.Clock.GetUtcNow();
         var index = Lines.Count;
         if (line.IsHistory)
         {
@@ -279,24 +371,39 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>The newest message known before a time, to ask the server for what came after it.</summary>
     internal HistoryPoint? NewestBefore(DateTimeOffset time)
     {
+        var elsewhere = _elsewhere.Where(l => l.Time < time).MaxBy(l => l.Time);
         for (var i = Lines.Count - 1; i >= 0; i--)
         {
             var line = Lines[i];
             if (line.IsChat && line.SendState == SendState.Done && line.Time < time && (line.MessageId is not null || !line.IsOwn))
             {
+                line = elsewhere?.Time > line.Time ? elsewhere : line;
                 return new HistoryPoint(line.Time, line.MessageId);
             }
         }
 
-        return null;
+        return elsewhere is null ? null : new HistoryPoint(elsewhere.Time, elsewhere.MessageId);
     }
+
+    internal void WentElsewhere(ChatLine line)
+    {
+        _elsewhere.Enqueue(line);
+        if (_elsewhere.Count > 500)
+        {
+            _elsewhere.Dequeue();
+        }
+    }
+
+    /// <summary>True for a line from the history that a window showed when it was said.</summary>
+    internal bool WasElsewhere(ChatLine line) => _elsewhere.Any(l => line.MessageId is { } id && l.MessageId is not null
+        ? l.MessageId == id : l.Time == line.Time && l.Sender == line.Sender && l.Text == line.Text);
 
     // ---- Reading.
 
     internal void CountUnread(ChatLine line)
     {
         Unread++;
-        if (line.IsMention || Kind == ConversationKind.Chat)
+        if (line.IsMention || (line.IsChat && (line.Level & Levels.Msgs) != Levels.None))
         {
             Mentions++;
         }
@@ -328,6 +435,11 @@ public sealed partial class Conversation : ObservableObject
         Unread = 0;
         Mentions = 0;
         OnPropertyChanged(nameof(Spoken));
+        if (Kind == ConversationKind.Window)
+        {
+            return;
+        }
+
         var newest = Lines.LastOrDefault(l => l.IsChat && l.SendState == SendState.Done);
         if (newest is not null && !(Config?.ReadUpTo >= newest.Time))
         {
@@ -522,10 +634,32 @@ public sealed partial class Conversation : ObservableObject
         return null;
     }
 
+    /// <summary>Puts in the lines for new days, or takes them out, after the setting changed.</summary>
+    internal void RefreshDays()
+    {
+        for (var i = Lines.Count - 1; i >= 0; i--)
+        {
+            if (Lines[i].Kind == LineKind.Day)
+            {
+                Lines.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < Lines.Count; i++)
+        {
+            AddDay(ref i, Lines[i]);
+        }
+    }
+
     private void AddDay(ref int index, ChatLine line)
     {
+        if (!Network.App.Preferences.ShowsDays)
+        {
+            return;
+        }
+
         static DateTime DayOf(ChatLine l) => l.Time.ToLocalTime().Date;
-        ChatLine Day(ChatLine of) => Network.NewLine(LineKind.Day, Wording.Day(of.Time), new DateTimeOffset(DayOf(of)));
+        ChatLine Day(ChatLine of) => Network.NewLine(LineKind.Day, Levels.None, Wording.Day(of.Time), new DateTimeOffset(DayOf(of)));
 
         var before = index > 0 ? Lines[index - 1] : null;
         if (before is null || DayOf(before) != DayOf(line))

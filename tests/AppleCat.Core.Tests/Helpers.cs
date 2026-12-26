@@ -84,6 +84,7 @@ internal sealed class TestApp : IAsyncDisposable
         };
         App.Alerted += Alerts.Add;
         App.Failed += Failures.Add;
+        App.Sounded += Sounds.Add;
     }
 
     /// <summary>A server to hang up on at the end, so that leaving takes no time.</summary>
@@ -96,6 +97,8 @@ internal sealed class TestApp : IAsyncDisposable
     public ChatApp App { get; }
 
     public List<Alert> Alerts { get; } = [];
+
+    public List<SoundEvent> Sounds { get; } = [];
 
     public List<Exception> Failures { get; } = [];
 
