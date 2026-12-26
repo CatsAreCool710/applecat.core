@@ -190,6 +190,7 @@ public static class Options
         new("commands", "What to do after connecting, with ; between commands", [], c => string.Join("; ", c.CommandsOnConnect),
             (c, v) => Done(() => c.CommandsOnConnect = [.. v.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)])),
         Text<NetworkConfig>("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", c => c.OldEncoding, (c, v) => c.OldEncoding = v),
+        List<NetworkConfig>("bridges", "Bots that pass on what others say in another chat. Their messages show who said them", c => c.Bridges, (c, v) => c.Bridges = v),
         List<NetworkConfig>("upload_hosts", "Other hosts that may have your password when you send a file", c => c.UploadHosts, (c, v) => c.UploadHosts = v),
     ];
 

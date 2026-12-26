@@ -56,11 +56,12 @@ internal sealed class TextLog : IAsyncDisposable
     public static string Write(StoredLine line)
     {
         var text = FormattedText.Strip(line.Text);
+        var sender = line.RelayedBy.Length > 0 ? $"{line.Sender} via {line.RelayedBy}" : line.Sender;
         return line.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss ", CultureInfo.InvariantCulture) + line.Kind switch
         {
-            LineKind.Message => $"<{line.OnlyFor}{line.Sender}> {text}",
-            LineKind.Action => $"* {line.Sender} {text}",
-            LineKind.Notice => $"-{line.Sender}- {text}",
+            LineKind.Message => $"<{line.OnlyFor}{sender}> {text}",
+            LineKind.Action => $"* {sender} {text}",
+            LineKind.Notice => $"-{sender}- {text}",
             _ => $"-!- {text}",
         };
     }

@@ -159,6 +159,8 @@ public static partial class Commands
             ? Usage(c, "slap") : c.Network.SayAsync(c.Conversation, $"slaps {c.Rest} around a bit with a large trout", MessageKind.Action)),
         new("ignore", "[NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]", "Hides someone's lines, or lists who is ignored", c => Ignore(c, true)),
         new("unignore", "NICK OR MASK", "Shows their messages again", c => Ignore(c, false)),
+        new("bridge", "[NICK]", "Says that a bot passes on messages from another chat, so they show who said them, or lists such bots", c => Bridge(c, true)),
+        new("unbridge", "NICK", "Says that it doesn't", c => Bridge(c, false)),
         new("friend", "[NICK]", "Tells you when someone comes and goes, or lists friends", c => Friend(c, true)),
         new("unfriend", "NICK", "Stops telling you", c => Friend(c, false)),
 
@@ -740,6 +742,18 @@ public static partial class Commands
         c.Network.SetIgnored(who, true, what);
         return Answer(c, $"Ignoring {who}{((ignored.Levels & Levels.All) == Levels.All ? "" : ", " + LevelText.Write(ignored.Levels))}"
             + (ignored.Pattern.Length > 0 ? $", lines with {ignored.Pattern}" : ""));
+    }
+
+    private static Task<bool> Bridge(CommandCall c, bool isBridge)
+    {
+        var who = CommandCall.Split(c.Rest).First;
+        if (who.Length == 0)
+        {
+            return Tell(c, isBridge, "unbridge", "Bridges", c.Network.Config.Bridges);
+        }
+
+        c.Network.SetBridge(who, isBridge);
+        return Answer(c, isBridge ? $"{who} is a bridge" : $"{who} is no longer a bridge");
     }
 
     private static Task<bool> Friend(CommandCall c, bool isFriend)

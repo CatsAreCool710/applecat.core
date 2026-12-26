@@ -76,14 +76,15 @@ public sealed class Wording(Func<Preferences> preferences)
             return line.PlainText;
         }
 
-        var about = "";
+        // Always said, so that nobody in another chat passes for someone here.
+        var about = line.RelayedBy.Length > 0 ? $" via {line.RelayedBy}" : "";
         if (line.OnlyFor.Length > 0)
         {
-            about = $" to {line.OnlyFor} only";
+            about += $" to {line.OnlyFor} only";
         }
         else if (line.IsPrivateInChannel)
         {
-            about = " to you only";
+            about += " to you only";
         }
 
         if (line.IsNotEncrypted)

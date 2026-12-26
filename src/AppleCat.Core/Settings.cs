@@ -170,6 +170,9 @@ public sealed class NetworkConfig
 
     public List<string> Friends { get; set; } = [];
 
+    /// <summary>Bots that pass on what others say in another chat.</summary>
+    public List<string> Bridges { get; set; } = [];
+
     /// <summary>Whom to ignore: a nick, mask or channel, and after it the levels when not all.</summary>
     public List<string> Ignored { get; set; } = [];
 
@@ -598,6 +601,8 @@ public sealed class SettingsStore(string folder)
             network.Channels ??= [];
             network.CommandsOnConnect ??= [];
             network.Friends ??= [];
+            network.Bridges ??= [];
+            network.UploadHosts ??= [];
             network.Ignored ??= [];
             network.Conversations ??= [];
             network.Conversations.RemoveAll(c => c?.Name is null);

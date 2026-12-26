@@ -36,6 +36,45 @@ public sealed class ModelTests
 
     private static string[] Texts(Conversation c) => [.. c.Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.Spoken)];
 
+    [Theory]
+    [InlineData("<ann> hi there", "ann", "hi there")]
+    [InlineData("[discord] <ann> hi", "ann", "hi")]
+    [InlineData("\u000304<a\u200bnn>\u0003 a > b", "ann", "a > b")]
+    [InlineData("\u0002<Ann Smith>\u0002  hi", "Ann Smith", "hi")]
+    public void A_bridge_says_who_said_it(string line, string sender, string text)
+    {
+        var read = Relays.Read(line);
+        Assert.NotNull(read);
+        Assert.Equal(sender, read.Value.Sender);
+        Assert.Equal(text, Irc.Text.FormattedText.Strip(read.Value.Text).TrimStart());
+    }
+
+    [Theory]
+    [InlineData("hello <ann> there")]
+    [InlineData("ann joined")]
+    [InlineData("<>")]
+    [InlineData("1 < 2 > 1")]
+    public void Other_lines_of_a_bridge_are_its_own(string line) => Assert.Null(Relays.Read(line));
+
+    [Fact]
+    public async Task Whoever_is_behind_a_bridge_is_shown_as_the_sender()
+    {
+        await using var t = new TestApp();
+        t.Network.Handle(Said("relay", "<ann> hi"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/bridge relay"));
+        t.Network.Handle(Said("relay", "<ann> hi me"));
+        t.Network.Handle(Said("relay", "<me> talking about myself"));
+        t.Network.Handle(Said("bob", "<ann> not a bridge"));
+        t.Network.Handle(Said("carl/m", "over") with { RelayedBy = "matrix" });
+        t.Network.SetIgnored("ann", true);
+        t.Network.Handle(Said("relay", "<ann> hidden"));
+        var lines = t.Conversation("#a").Lines.Where(l => l.IsChat).ToList();
+        Assert.Equal(
+            ["relay: <ann> hi", "ann via relay: hi me", "me via relay: talking about myself", "bob: <ann> not a bridge", "carl/m via matrix: over"],
+            lines.Select(l => l.Spoken));
+        Assert.Equal([false, true, false, false, false], lines.Select(l => l.IsMention));
+    }
+
     [Fact]
     public async Task Reads_lines_the_way_the_user_wants()
     {

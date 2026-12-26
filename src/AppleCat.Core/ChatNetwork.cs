@@ -516,6 +516,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 IsOwn = line.IsOwn,
                 IsMention = line.IsMention,
                 OnlyFor = line.OnlyFor,
+                RelayedBy = line.RelayedBy,
                 IsHistory = true,
             };
             if (line.IsDeleted)
@@ -838,7 +839,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.Announcer.Answer(await irc.CancelQueuedMessagesAsync() is > 0 and var count
             ? $"{Wording.Count(count, "message", "messages")} not sent" : "Nothing was waiting"));
 
-    // ---- Friends and ignoring.
+    // ---- Friends, bridges and ignoring.
+
+    /// <summary>The user says that this is a bot that passes on what others say in another chat.</summary>
+    public bool IsBridge(string nick) => Config.Bridges.Contains(nick, Names);
+
+    public void SetBridge(string nick, bool isBridge)
+    {
+        Config.Bridges.RemoveAll(b => Names.Equals(b, nick));
+        if (isBridge)
+        {
+            Config.Bridges.Add(nick);
+        }
+
+        App.SaveSoon();
+    }
 
     public void SetFriend(string nick, bool isFriend)
     {
@@ -1319,6 +1334,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         };
         var level = name is null ? Levels.SNotes : LevelOf(kind, isPrivate, isMention: false);
         var ignoring = e.IsOwn ? default : Ignoring(e.Sender, level, isPrivate ? null : name, Irc.Text.FormattedText.Strip(e.Text));
+        var relayed = e.RelayedBy is null && !e.IsOwn && !isPrivate && IsBridge(e.Sender.Name) ? Relays.Read(e.Text) : null;
+        var sender = relayed?.Sender ?? e.Sender.Name;
+        var text = relayed?.Text ?? e.Text;
+        if (relayed is not null && !ignoring.IsHidden)
+        {
+            ignoring = Ignoring(new IrcSource(sender), level, name, Irc.Text.FormattedText.Strip(text));
+        }
+
         if (ignoring.IsHidden)
         {
             return;
@@ -1357,17 +1380,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         var mentions = !e.IsOwn && name is not null && !ignoring.IsNoMention;
-        var isNickIn = mentions && Mentions.IsIn(e.Text, Nick, [], Rules.CaseMapping);
+        var isNickIn = mentions && Mentions.IsIn(text, Nick, [], Rules.CaseMapping);
         var unreadable = e.IsEncrypted ? null : Fish.Unreadable(name, e.Text);
-        var isMention = isNickIn || (mentions && Mentions.IsIn(e.Text, "", App.Preferences.MentionWords, Rules.CaseMapping));
+        var isMention = isNickIn || (mentions && Mentions.IsIn(text, "", App.Preferences.MentionWords, Rules.CaseMapping));
         level |= isMention ? Levels.Hilight : Levels.None;
         var line = new ChatLine(App.Wording)
         {
             Time = e.Time,
             Kind = kind,
             Level = level,
-            Sender = e.Sender.Name,
-            Text = unreadable ?? (e.IsOwn ? HideSecret(name ?? "", e.Text) : e.Text),
+            Sender = sender,
+            RelayedBy = relayed is not null ? e.Sender.Name : e.RelayedBy ?? "",
+            Text = unreadable ?? (e.IsOwn ? HideSecret(name ?? "", text) : text),
             IsEncrypted = e.IsEncrypted || unreadable is not null,
             IsNotEncrypted = !e.IsEncrypted && unreadable is null && Fish.Has(name),
             MessageId = e.MessageId,

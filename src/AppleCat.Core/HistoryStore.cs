@@ -16,10 +16,11 @@ public sealed record StoredLine(
     bool IsMention = false,
     string OnlyFor = "",
     bool IsDeleted = false,
-    Levels Level = Levels.None)
+    Levels Level = Levels.None,
+    string RelayedBy = "")
 {
     internal static StoredLine Of(ChatLine line) => new(
-        line.Time, line.Kind, line.Sender, line.Text, line.MessageId, line.ReplyTo, line.IsOwn, line.IsMention, line.OnlyFor, line.IsDeleted, line.Level);
+        line.Time, line.Kind, line.Sender, line.Text, line.MessageId, line.ReplyTo, line.IsOwn, line.IsMention, line.OnlyFor, line.IsDeleted, line.Level, line.RelayedBy);
 
     /// <summary>Its number in the store, which grows. 0 when it isn't stored yet.</summary>
     public long Id { get; init; }
@@ -34,7 +35,7 @@ public sealed record FoundLine(string NetworkId, string Conversation, StoredLine
 /// </summary>
 public sealed class HistoryStore : IAsyncDisposable
 {
-    private const string Columns = "id, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level";
+    private const string Columns = "id, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by";
 
     private readonly Channel<Action<SqliteConnection>> _work = Channel.CreateUnbounded<Action<SqliteConnection>>();
     private readonly Task _worker;
@@ -57,13 +58,13 @@ public sealed class HistoryStore : IAsyncDisposable
     {
         using var command = Command(db, """
             INSERT OR IGNORE INTO lines
-                (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level)
-            VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level)
+                (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by)
+            VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level, $relayed)
             """,
             ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()),
             ("$kind", (int)line.Kind), ("$sender", line.Sender), ("$text", line.Text), ("$id", line.MessageId),
             ("$reply", line.ReplyTo), ("$own", line.IsOwn), ("$mention", line.IsMention), ("$only", line.OnlyFor),
-            ("$deleted", line.IsDeleted), ("$level", (int)line.Level));
+            ("$deleted", line.IsDeleted), ("$level", (int)line.Level), ("$relayed", line.RelayedBy));
         command.ExecuteNonQuery();
     });
 
@@ -304,7 +305,7 @@ public sealed class HistoryStore : IAsyncDisposable
     {
         using var version = Command(db, "PRAGMA user_version");
         var made = (long)version.ExecuteScalar()!;
-        if (made > 2)
+        if (made > 3)
         {
             throw new SqliteException("This history was made by a newer AppleCat.", 1);
         }
@@ -313,6 +314,12 @@ public sealed class HistoryStore : IAsyncDisposable
         {
             // The first version kept no events, and so no levels.
             using var change = Command(db, "ALTER TABLE lines ADD COLUMN level INTEGER NOT NULL DEFAULT 0");
+            change.ExecuteNonQuery();
+        }
+
+        if (made is 1 or 2)
+        {
+            using var change = Command(db, "ALTER TABLE lines ADD COLUMN relayed_by TEXT NOT NULL DEFAULT ''");
             change.ExecuteNonQuery();
         }
 
@@ -333,7 +340,8 @@ public sealed class HistoryStore : IAsyncDisposable
                 is_mention INTEGER NOT NULL,
                 only_for TEXT NOT NULL,
                 is_deleted INTEGER NOT NULL,
-                level INTEGER NOT NULL DEFAULT 0
+                level INTEGER NOT NULL DEFAULT 0,
+                relayed_by TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS by_time ON lines (network, conversation, time);
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
@@ -350,7 +358,7 @@ public sealed class HistoryStore : IAsyncDisposable
                 INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
                 INSERT INTO words (rowid, text) VALUES (new.id, new.text);
             END;
-            PRAGMA user_version = 2;
+            PRAGMA user_version = 3;
             """);
         command.ExecuteNonQuery();
     }
@@ -419,7 +427,8 @@ public sealed class HistoryStore : IAsyncDisposable
         reader.GetBoolean(at + 8),
         reader.GetString(at + 9),
         reader.GetBoolean(at + 10),
-        (Levels)reader.GetInt32(at + 11))
+        (Levels)reader.GetInt32(at + 11),
+        reader.GetString(at + 12))
     {
         Id = reader.GetInt64(at),
     };

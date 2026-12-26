@@ -39,8 +39,10 @@ public sealed class ScrollbackTests : IDisposable
         Assert.Equal(Noon.AddMinutes(9), await store.NewestAsync("n"));
     }
 
-    [Fact]
-    public async Task A_history_from_the_first_version_is_carried_over()
+    [Theory]
+    [InlineData(1, "ALTER TABLE lines DROP COLUMN level; ALTER TABLE lines DROP COLUMN relayed_by;")]
+    [InlineData(2, "ALTER TABLE lines DROP COLUMN relayed_by;")]
+    public async Task A_history_from_an_earlier_version_is_carried_over(int version, string change)
     {
         var path = Path.Combine(_folder, "history.db");
         await using (var store = new HistoryStore(path))
@@ -48,12 +50,12 @@ public sealed class ScrollbackTests : IDisposable
             store.Add("n", "#cats", Said(0, "old words"));
         }
 
-        // As the first version left it.
+        // As that version left it.
         using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
         {
             db.Open();
             using var command = db.CreateCommand();
-            command.CommandText = "ALTER TABLE lines DROP COLUMN level; PRAGMA user_version = 1;";
+            command.CommandText = $"{change} PRAGMA user_version = {version};";
             command.ExecuteNonQuery();
         }
 
@@ -61,7 +63,7 @@ public sealed class ScrollbackTests : IDisposable
         again.Add("n", "#cats", Event(1, "bob joined"));
         var lines = await again.LatestAsync("n", "#cats", 10);
         Assert.Null(again.Problem);
-        Assert.Equal([("old words", Levels.None), ("bob joined", Levels.Joins)], lines.Select(l => (l.Text, l.Level)));
+        Assert.Equal([("old words", version == 1 ? Levels.None : Levels.Public), ("bob joined", Levels.Joins)], lines.Select(l => (l.Text, l.Level)));
         Assert.Equal("old words", Assert.Single(await again.SearchAsync("old")).Line.Text);
     }
 

@@ -156,7 +156,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 - `name`, `title`, `kind` (`server`, `channel`, `chat` or `window`), `network`, `topic`, `people`, `unread`, `mentions`, `isCurrent`
 - `draft` is what is in the message box, and can be set.
-- `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `text`, `id`, `isOwn`, `isMention` and `isHistory`.
+- `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `isOwn`, `isMention` and `isHistory`.
 - `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`
 - `print(text, { level, speak, isError })` adds a line that only you see.
 - `run(command)`, `open()`, `close()`, `person(nick)`

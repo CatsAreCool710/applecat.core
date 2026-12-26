@@ -107,6 +107,9 @@ public sealed class ChatLine : ObservableObject
 
     public bool IsFromBot { get; init; }
 
+    /// <summary>The bridge that passed it on from another chat, or empty. The sender isn't on the network then.</summary>
+    public string RelayedBy { get; init; } = "";
+
     public SendState SendState { get; private set; }
 
     /// <summary>Why it failed.</summary>

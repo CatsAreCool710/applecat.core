@@ -414,6 +414,7 @@ internal sealed class ScriptRunner : IDisposable
         made.Set("kind", ScriptValues.Lower(line.Kind.ToString()));
         made.Set("levels", LevelText.Write(line.Level));
         made.Set("sender", line.Sender);
+        made.Set("relayedBy", line.RelayedBy.Length > 0 ? line.RelayedBy : JsValue.Null);
         made.Set("text", line.PlainText);
         made.Set("id", line.MessageId ?? JsValue.Null);
         made.Set("isOwn", line.IsOwn);
