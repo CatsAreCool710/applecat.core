@@ -1,0 +1,194 @@
+# Scripts and plugins
+
+AppleCat can be extended in two ways:
+
+- **Scripts** are JavaScript files, each in one file. They can be loaded and changed while AppleCat runs.
+- **Plugins** are .NET libraries, written in C# for example. They have everything that AppleCat has, and any .NET library.
+
+Both see everything that happens before AppleCat acts on it. They can change it or stop it, and add commands, settings, menu items, keys, timers and choices for Tab.
+
+## Using them
+
+Put a script in AppleCat's `scripts` folder and type `/script load NAME`. It is loaded every time from then on, until you unload it.
+
+- `/script` lists the scripts, with what each does and uses.
+- `/script load NAME`, `/script unload NAME` and `/script reload NAME` do what they say.
+- `/script about NAME` tells you about one of them.
+- `/script folder` makes the folder and says where it is.
+- `/eval 1 + 2` runs a piece of script and shows the result.
+- `/plugin` has the same for plugins. A plugin called `Example` is the file `plugins/Example/Example.dll`.
+
+Everything is also in the Scripts menu.
+
+A script can use the web, files and other programs, as any program on your computer can. AppleCat tells you when it does: in the list, and when you load it. It works that out from the text of the script and from what the script does. That is information, not protection, so only load scripts that you trust.
+
+AppleCat stops and unloads a script that runs for more than 2 seconds at once, or needs too much memory. Time spent waiting for the web, a file or a timer doesn't count.
+
+Scripts don't see your passwords. Logins, channel keys and server passwords that you type go past them, and what they hear about has `[hidden]` in it. Another program that you run, or one that a script starts, can still read what your Windows account can.
+
+## A first script
+
+```js
+// Greets people who greet you.
+const greeting = applecat.setting("greeting", { about: "What to say back", usual: "Hello" });
+
+applecat.on("message", e => {
+  if (!e.isOwn && !e.isHistory && /^hello\b/i.test(e.text) && e.where.kind === "chat") {
+    e.where.say(`${greeting.value}, ${e.sender.name}`);
+  }
+});
+
+applecat.command("shout", {
+  usage: "TEXT",
+  about: "Says something in capitals",
+  run(text, where) {
+    if (!text) return false;
+    where.say(text.toUpperCase());
+  },
+});
+```
+
+The first comment is what the list says about the script. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
+
+## Events
+
+`applecat.on(EVENT, HANDLER, PRIORITY)` calls the handler with an object `e`. To change what happens, change `e`. To stop it, return `false`. Handlers with a higher priority go first, and 0 is usual.
+
+### AppleCat's own
+
+- `typed`: you pressed Enter. `e.text`, `e.where`.
+- `sending`: a message is about to be sent, however it came about. `e.text`, `e.where`.
+- `complete`: Tab was pressed. `e.choices` is the list to change, `e.word` is the word and `e.before` is the text before it.
+- `line`: a line was added to a conversation. `e.line`, `e.where`. It can't be changed any more.
+- `spoken`: something is about to be spoken. `e.text`.
+- `sound`: a sound is about to play. `e.sound`.
+- `switched`: another conversation was opened. `e.where`.
+- `unload`: the script is being unloaded.
+
+### From networks
+
+Each has `e.network`, `e.where` (the conversation it belongs to, or `null` when that isn't open), `e.time` and `e.isHistory`. Stopping a message is as if it never came. Of anything else, only the telling is stopped: someone who quits is still gone from the list of people.
+
+These are the names, each with what it has besides. `any` stands for all of them, and `e.type` is the name.
+
+- `connectionState`: The connection's state changed. `state`.
+- `disconnected`: A connection ended or couldn't be opened. `reason`, `detail`, `retryIn`, `certificate`.
+- `lag`: How long the server took to answer. `lag`.
+- `rawLine`: A line as sent or received, with anything secret hidden. `line`, `isFromServer`.
+- `registered`: The server let us in under this nick. `nick`.
+- `ready`: The server has finished its greeting, so channels can be joined.
+- `capabilitiesChanged`: The capabilities now in use. `enabled`.
+- `serverRulesChanged`: What the server says about itself changed. `rules`.
+- `ownAccountChanged`: Logged in to an account, or out of it when the account is null. `account`.
+- `loginFailed`: Logging in failed. `failure`, `detail`.
+- `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
+- `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`.
+- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`.
+- `sendFailed`: A message of ours didn't get through. `sendId`, `target`, `text`, `detail`, `mayHaveArrived`.
+- `ctcpRequest`: Someone's program asked ours something, such as its version. `sender`, `target`, `command`, `argument`, `wasAnswered`.
+- `ctcpReply`: An answer to a question we asked someone's program. `sender`, `command`, `argument`.
+- `joined`: Someone joined a channel. `channel`, `user`, `isSelf`.
+- `parted`: Someone left a channel. `channel`, `user`, `reason`, `isSelf`.
+- `kicked`: Someone was removed from a channel. `channel`, `nick`, `by`, `reason`, `isSelf`.
+- `quit`: Someone left the network. `user`, `reason`, `channels`, `isNetsplit`.
+- `nickChanged`: Someone changed nick. `oldNick`, `newNick`, `channels`, `isSelf`.
+- `channelModeChanged`: A channel's modes changed. `channel`, `by`, `changes`, `members`.
+- `channelModes`: A channel's modes, as asked for. `channel`, `modes`.
+- `ownModeChanged`: Our own modes changed. `changes`.
+- `topic`: A channel's topic: null when it has none. `channel`, `topic`, `by`, `isNew`.
+- `topicSetBy`: Who set a channel's topic, and when. `channel`, `by`, `setAt`.
+- `members`: Everyone in a channel, sent after joining and whenever the list is asked for. `channel`, `members`.
+- `userChanged`: Someone's details changed: their account, host, real name or being away. `before`, `after`, `awayReason`.
+- `ownAwayChanged`: We became away, or came back. `isAway`.
+- `awayReply`: Someone is away, told when we message them. `nick`, `reason`.
+- `invited`: Someone was invited to a channel: us, or another person when the server tells operators. `channel`, `nick`, `by`, `isSelf`.
+- `whois`: What the server knows about someone, asked for with Whois.
+- `listedChannel`: One channel from the network's list. `channel`, `users`, `topic`.
+- `listEnded`: The end of the network's channel list.
+- `channelList`: A whole list of a channel, asked for with its mode alone. `channel`, `mode`, `entries`.
+- `messageOfTheDay`: The server's message of the day. `lines`.
+- `joinFailed`: A channel couldn't be joined. `channel`, `code`, `detail`.
+- `serverReply`: Anything else the server said. `severity`, `code`, `context`, `text`.
+- `lineSkipped`: A line that made our own code fail. `command`, `detail`.
+- `typing`: Someone started or stopped typing. `sender`, `conversation`, `state`.
+- `reaction`: Someone reacted to a message, or took a reaction back. `sender`, `conversation`, `messageId`, `reaction`, `isAdded`, `isOwn`.
+- `redacted`: A message was deleted. `conversation`, `messageId`, `by`, `reason`.
+- `readMarker`: How far a conversation was read, here or on another device: null when never. `conversation`, `readUpTo`.
+- `channelRenamed`: A channel got another name. `oldName`, `newName`, `by`, `reason`.
+- `presence`: Someone we watch for came or went. `nick`, `isOnline`.
+- `playbackEnded`: A bouncer has finished sending what we missed.
+- `metadata`: Something the server keeps about a person or a channel, or null when it has nothing under that name. `target`, `key`, `value`.
+- `metadataFollowed`: We are told of these names from now on. `keys`.
+- `accountCreated`: An account was made, or needs a code that was sent to its owner first. `account`, `needsVerification`, `text`.
+- `alwaysOn`: Whether the server keeps us connected while no program is. `setting`, `isInEffect`.
+- `bouncerNetwork`: A bouncer's network was listed, changed or removed. `network`, `isRemoved`.
+- `bouncerDone`: A bouncer did what was asked: ADDNETWORK, CHANGENETWORK or DELNETWORK. `command`, `networkId`.
+
+`rawLine` is every line from and to the server, with passwords hidden. It only reports them: to change what happens, use the other events, and to send a line, use `network.raw`.
+
+## Everything a script has
+
+### applecat
+
+- `on(event, handler, priority)`
+- `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` returns `false` when it couldn't be done, and can be `async`. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
+- `action(name, { title, keys, run })` adds an item to the Scripts menu, with keys such as `"Ctrl+Alt+W"`.
+- `setting(name, { about, usual, choices })` returns an object whose `value` is the setting now. With `usual: true` or `false` it is a switch.
+- `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
+- `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
+- `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
+- `run(command)`, `print(text, options)`: in the open conversation.
+- `speak(text)`, `play(sound)`
+- `search(words, { conversation, network, count })`: the history on this computer, as a promise.
+- `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
+- `name`, `folder` (the script's own), `version` (AppleCat's)
+
+### A network
+
+- `name`, `nick`, `account`, `state`, `isConnected`, `isAway`, `capabilities`, `server`, `conversations`
+- `find(name)`, `has(capability)`, `isChannel(name)`, `same(nick, nick)`
+- `say(target, text)`, `notice(target, text)`, `send(command, ...parameters)`, `raw(line)`
+- `print(text, options)`, `run(command)`, `connect()`, `disconnect(reason)`
+
+### A conversation
+
+- `name`, `title`, `kind` (`server`, `channel`, `chat` or `window`), `network`, `topic`, `people`, `unread`, `mentions`, `isCurrent`
+- `draft` is what is in the message box, and can be set.
+- `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `text`, `id`, `isOwn`, `isMention` and `isHistory`.
+- `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`
+- `print(text, { level, speak, isError })` adds a line that only you see.
+- `run(command)`, `open()`, `close()`, `person(nick)`
+
+### Things to keep
+
+- `store.get(key, otherwise)`, `store.set(key, value)`, `store.remove(key)`, `store.keys()`: anything that JSON can hold.
+- `secrets.get(name)`, `secrets.set(name, value)`: for passwords and keys. They are kept as AppleCat keeps your passwords, encrypted for your Windows account.
+
+### Outside AppleCat
+
+All of these return promises.
+
+- `fetch(address, { method, headers, body })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`.
+- `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder.
+- `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
+
+## Plugins
+
+A plugin is a public class that is an `IPlugin`, in a library that refers to `AppleCat.Core`:
+
+```csharp
+public sealed class Example : IPlugin
+{
+    public void Start(Extension applecat)
+    {
+        applecat.OnEvent<MessageEvent>((network, message) => message with { Text = message.Text.Trim() });
+        applecat.AddCommand("example", "", "Says hello", call =>
+        {
+            call.App.Announcer.Answer("Hello");
+            return Task.FromResult(true);
+        });
+    }
+}
+```
+
+`Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.

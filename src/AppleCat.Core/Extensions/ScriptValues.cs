@@ -1,0 +1,110 @@
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Reflection;
+using Jint;
+using Jint.Native;
+
+namespace AppleCat.Core.Extensions;
+
+/// <summary>Turns events into plain objects for a script, and what it changed in them back.</summary>
+internal static class ScriptValues
+{
+    private const int Deepest = 4;
+
+    private static readonly ConcurrentDictionary<Type, ImmutableArray<(PropertyInfo Property, string Name)>> Known = [];
+    private static readonly ConcurrentDictionary<Type, MethodInfo?> Copies = [];
+
+    public static JsValue ToScript(Engine engine, object? value) => ToScript(engine, value, 0);
+
+    public static JsArray List(Engine engine, IEnumerable<JsValue> values) => new(engine, [.. values]);
+
+    public static string Lower(string name) => name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..];
+
+    private static JsValue ToScript(Engine engine, object? value, int depth) => value switch
+    {
+        null => JsValue.Null,
+        string text => text,
+        char sign => sign.ToString(),
+        bool flag => flag ? JsBoolean.True : JsBoolean.False,
+        Enum choice => Lower(choice.ToString()),
+        int or long or short or byte or uint or double or float => new JsNumber(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
+        DateTimeOffset time => JsValue.FromObject(engine, time.UtcDateTime),
+        TimeSpan time => new JsNumber(time.TotalMilliseconds),
+        IDictionary map => Map(engine, map, depth),
+        IEnumerable list => depth >= Deepest ? JsValue.Null : List(engine, list.Cast<object?>().Select(v => ToScript(engine, v, depth + 1))),
+        _ when CopyOf(value.GetType()) is not null => depth >= Deepest ? JsValue.Null : Record(engine, value, depth),
+        _ => value.ToString() ?? "",
+    };
+
+    private static JsObject Map(Engine engine, IDictionary map, int depth)
+    {
+        var made = new JsObject(engine);
+        foreach (DictionaryEntry entry in map)
+        {
+            made.Set(entry.Key.ToString()!, ToScript(engine, entry.Value, depth + 1));
+        }
+
+        return made;
+    }
+
+    private static JsObject Record(Engine engine, object record, int depth)
+    {
+        var made = new JsObject(engine);
+        foreach (var (property, name) in PropertiesOf(record.GetType()))
+        {
+            made.Set(name, ToScript(engine, property.GetValue(record), depth + 1));
+        }
+
+        return made;
+    }
+
+    /// <summary>The same record with the texts, numbers, switches and choices that the script changed.</summary>
+    public static T Changed<T>(T record, JsObject now) where T : class
+    {
+        object? copy = null;
+        foreach (var (property, name) in PropertiesOf(record.GetType()))
+        {
+            var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (!property.CanWrite || !(type == typeof(string) || type == typeof(bool) || type == typeof(int) || type == typeof(long) || type.IsEnum))
+            {
+                continue;
+            }
+
+            var before = property.GetValue(record);
+            var after = FromScript(now.Get(name), type, property, before);
+            if (!Equals(before, after))
+            {
+                copy ??= CopyOf(record.GetType())!.Invoke(record, null)!;
+                property.SetValue(copy, after);
+            }
+        }
+
+        return (T?)copy ?? record;
+    }
+
+    private static object? FromScript(JsValue value, Type type, PropertyInfo property, object? before)
+    {
+        if (value.IsNull() || value.IsUndefined())
+        {
+            var isOptional = Nullable.GetUnderlyingType(property.PropertyType) is not null
+                || (type == typeof(string) && new NullabilityInfoContext().Create(property).ReadState != NullabilityState.NotNull);
+            return isOptional ? null : before;
+        }
+
+        // Only what is of the right kind is taken. A line can't have others in it.
+        return type == typeof(string) ? value.ToString().ReplaceLineEndings(" ").Replace('\0', ' ')
+            : type == typeof(bool) ? value.IsBoolean() ? value.AsBoolean() : before
+            : type.IsEnum ? Enum.TryParse(type, value.ToString(), ignoreCase: true, out var choice) ? choice : before
+            : !value.IsNumber() || !double.IsFinite(value.AsNumber()) ? before
+            : type == typeof(int) ? (int)Math.Clamp(value.AsNumber(), int.MinValue, int.MaxValue)
+            : (long)Math.Clamp(value.AsNumber(), long.MinValue, long.MaxValue);
+    }
+
+    private static ImmutableArray<(PropertyInfo Property, string Name)> PropertiesOf(Type type) => Known.GetOrAdd(type, static t =>
+        [.. t.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanRead && p.GetIndexParameters().Length == 0).Select(p => (p, Lower(p.Name)))]);
+
+    /// <summary>What copies a record, or null for anything else.</summary>
+    private static MethodInfo? CopyOf(Type type) => Copies.GetOrAdd(type, static t => t.GetMethod("<Clone>$", BindingFlags.Public | BindingFlags.Instance));
+}

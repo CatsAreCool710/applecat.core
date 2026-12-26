@@ -1,0 +1,242 @@
+// What scripts see. It is run once for each script, with what AppleCat itself does as "host".
+(function (host) {
+  "use strict";
+
+  const define = (target, getters) => {
+    for (const [name, get] of Object.entries(getters)) {
+      Object.defineProperty(target, name, { get, enumerable: true, configurable: true });
+    }
+  };
+
+  // One object for each network and conversation, so that they can be compared and used as keys.
+  const known = new Map();
+  const thing = (Kind, id) => {
+    if (id === null || id === undefined) {
+      return null;
+    }
+
+    let found = known.get(id);
+    if (!found) {
+      found = new Kind(id);
+      known.set(id, found);
+    }
+
+    return found;
+  };
+
+  class Network {
+    constructor(id) {
+      Object.defineProperty(this, "id", { value: id });
+    }
+
+    find(name) { return conversation(host.networkFind(this.id, String(name))); }
+    has(capability) { return this.capabilities.includes(capability); }
+    raw(line) { host.networkRaw(this.id, String(line)); }
+    send(command, ...parameters) { host.networkSend(this.id, String(command), parameters.map(String)); }
+    say(target, text) { host.networkSay(this.id, String(target), String(text), "message", null); }
+    notice(target, text) { host.networkSay(this.id, String(target), String(text), "notice", null); }
+    print(text, options) { this.server.print(text, options); }
+    run(text) { this.server.run(text); }
+    connect() { host.networkConnect(this.id); }
+    disconnect(reason) { host.networkDisconnect(this.id, reason === undefined ? null : String(reason)); }
+    same(one, other) { return host.networkSame(this.id, String(one), String(other)); }
+    isChannel(name) { return host.networkIsChannel(this.id, String(name)); }
+    toString() { return this.name; }
+    toJSON() { return this.name; }
+  }
+
+  define(Network.prototype, {
+    name() { return host.networkGet(this.id, "name"); },
+    nick() { return host.networkGet(this.id, "nick"); },
+    account() { return host.networkGet(this.id, "account"); },
+    state() { return host.networkGet(this.id, "state"); },
+    isConnected() { return host.networkGet(this.id, "state") === "connected"; },
+    isAway() { return host.networkGet(this.id, "isAway"); },
+    capabilities() { return host.networkGet(this.id, "capabilities"); },
+    server() { return conversation(host.networkGet(this.id, "server")); },
+    conversations() { return host.networkGet(this.id, "conversations").map(conversation); },
+  });
+
+  class Conversation {
+    constructor(id) {
+      Object.defineProperty(this, "id", { value: id });
+    }
+
+    say(text, options = {}) { host.networkSay(this.network.id, this.name, String(text), options.kind ?? "message", options.replyTo ?? null); }
+    action(text) { this.say(text, { kind: "action" }); }
+    notice(text) { this.say(text, { kind: "notice" }); }
+    print(text, options = {}) { host.print(this.id, String(text), options.level ?? "", options.speak === true, options.isError === true); }
+    run(text) { host.run(this.id, String(text)); }
+    open() { host.conversationOpen(this.id); }
+    close() { host.conversationClose(this.id); }
+    person(nick) { return this.people.find(p => this.network.same(p.nick, nick)) ?? null; }
+    lines(count = 100) { return host.conversationLines(this.id, count); }
+    toString() { return this.name; }
+    toJSON() { return this.name; }
+  }
+
+  define(Conversation.prototype, {
+    name() { return host.conversationGet(this.id, "name"); },
+    title() { return host.conversationGet(this.id, "title"); },
+    kind() { return host.conversationGet(this.id, "kind"); },
+    topic() { return host.conversationGet(this.id, "topic"); },
+    unread() { return host.conversationGet(this.id, "unread"); },
+    mentions() { return host.conversationGet(this.id, "mentions"); },
+    isCurrent() { return host.conversationGet(this.id, "isCurrent"); },
+    network() { return network(host.conversationGet(this.id, "network")); },
+    people() { return host.conversationGet(this.id, "people"); },
+  });
+
+  Object.defineProperty(Conversation.prototype, "draft", {
+    get() { return host.conversationGet(this.id, "draft"); },
+    set(text) { host.setDraft(this.id, String(text)); },
+    enumerable: true,
+  });
+
+  const network = id => thing(Network, id);
+  const conversation = id => thing(Conversation, id);
+
+  const functionFor = (what, run) => {
+    if (typeof run !== "function") {
+      throw new TypeError(`${what} needs a function`);
+    }
+
+    return run;
+  };
+
+  // Ends a command when its promise does. Only false means that it couldn't be done.
+  const settle = (run, done, fail) => {
+    try {
+      Promise.resolve(run()).then(result => done(result !== false), fail);
+    } catch (mistake) {
+      fail(mistake);
+    }
+  };
+
+  const timer = (run, milliseconds, isRepeated, args) => host.addTimer(
+    Math.max(0, Number(milliseconds) || 0), () => functionFor("A timer", run)(...args), isRepeated);
+
+  const applecat = {
+    version: host.version,
+    name: host.name,
+    folder: host.folder,
+
+    on(event, handler, priority = 0) {
+      functionFor(`on("${event}")`, handler);
+      host.on(String(event), given => {
+        if (given.network !== undefined && given.network !== null) {
+          given.network = network(given.network);
+        }
+
+        // AppleCat's own events say where they are. The server's name a channel or a person.
+        if (typeof given.where === "number") {
+          given.where = conversation(given.where);
+        } else if (given.network) {
+          const place = given.conversation ?? given.channel;
+          Object.defineProperty(given, "where", {
+            get: () => typeof place === "string" ? given.network.find(place) : given.network.server, configurable: true,
+          });
+        }
+
+        return handler(given) !== false;
+      }, Number(priority) || 0);
+    },
+
+    command(name, options) {
+      const run = functionFor("A command", typeof options === "function" ? options : options?.run);
+      const complete = options.complete;
+      host.addCommand(String(name), options.usage ?? "", options.about ?? "From a script",
+        (text, where, done, fail) => settle(() => run(text, conversation(where)), done, fail),
+        complete ? (words, where) => {
+          const found = typeof complete === "function" ? complete(words, conversation(where)) : complete;
+          return found === null || found === undefined ? null : Array.from(found, String);
+        } : null);
+    },
+
+    action(name, options) {
+      const run = functionFor("An action", options?.run);
+      host.addAction(String(name), String(options.title ?? name), options.keys ?? "", () => { run(); });
+    },
+
+    setting(name, options = {}) {
+      const usual = options.usual ?? "";
+      const isSwitch = typeof usual === "boolean";
+      const choices = isSwitch ? ["on", "off"] : Array.from(options.choices ?? [], String);
+      const read = host.addSetting(String(name), options.about ?? "", isSwitch ? (usual ? "on" : "off") : String(usual), choices);
+      const as = text => isSwitch ? text === "on" : typeof usual === "number" ? Number(text) : text;
+      return Object.freeze({ get value() { return as(read()); } });
+    },
+
+    every: (seconds, run) => timer(run, seconds * 1000, true, []),
+    after: (seconds, run) => timer(run, seconds * 1000, false, []),
+    stop: number => host.stopTimer(Number(number)),
+
+    get: name => host.getOption(String(name)),
+    set: (name, value) => host.setOption(String(name), typeof value === "boolean" ? (value ? "on" : "off") : String(value)),
+
+    network: name => network(host.networkCalled(String(name))),
+    conversation: name => conversation(host.conversationCalled(String(name))),
+    run: text => applecat.current.run(text),
+    print: (text, options) => applecat.current.print(text, options),
+    speak: text => host.speak(String(text)),
+    play: sound => host.play(String(sound)),
+    plain: text => host.plain(String(text)),
+    matches: (mask, text) => host.matches(String(mask), String(text)),
+    search: (words, options = {}) => host.search(String(words), options.conversation?.id ?? null, options.network?.id ?? null, options.count ?? 100),
+  };
+
+  define(applecat, {
+    networks: () => host.networks().map(network),
+    conversations: () => host.conversations().map(conversation),
+    current: () => conversation(host.current()),
+  });
+
+  const store = {
+    get(key, otherwise = null) {
+      const text = host.storeGet(String(key));
+      return text === null ? otherwise : JSON.parse(text);
+    },
+    set(key, value) { host.storeSet(String(key), value === undefined ? null : JSON.stringify(value)); },
+    remove(key) { host.storeSet(String(key), null); },
+    keys: () => host.storeKeys(),
+  };
+
+  const secrets = {
+    get: name => host.secretGet(String(name)),
+    set(name, value) { host.secretSet(String(name), value === null || value === undefined ? null : String(value)); },
+  };
+
+  const files = {
+    read: path => host.fileRead(String(path)),
+    write: (path, text) => host.fileWrite(String(path), String(text), false),
+    append: (path, text) => host.fileWrite(String(path), String(text), true),
+    list: (path = ".") => host.fileList(String(path)),
+    remove: path => host.fileRemove(String(path)),
+    exists: path => host.fileExists(String(path)),
+  };
+
+  const fetch = (address, options = {}) => host.fetch(
+    String(address), options.method ?? "GET", Object.entries(options.headers ?? {}).map(([name, value]) => [name, String(value)]),
+    options.body === undefined ? null : String(options.body)).then(answer => ({
+      ok: answer.status >= 200 && answer.status < 300,
+      status: answer.status,
+      url: answer.url,
+      headers: new Map(answer.headers.map(([name, value]) => [name.toLowerCase(), value])),
+      text: async () => answer.text,
+      json: async () => JSON.parse(answer.text),
+    }));
+
+  const words = values => values.map(v => typeof v === "string" ? v : v instanceof Error ? String(v) : typeof v === "object" ? JSON.stringify(v) : String(v)).join(" ");
+  const log = isError => (...values) => host.log(words(values), isError);
+
+  return {
+    applecat, store, secrets, files, fetch,
+    console: { log: log(false), info: log(false), debug: log(false), warn: log(true), error: log(true) },
+    programs: { run: (program, ...parameters) => host.runProgram(String(program), parameters.map(String)) },
+    setTimeout: (run, time, ...args) => timer(run, time, false, args),
+    setInterval: (run, time, ...args) => timer(run, time, true, args),
+    clearTimeout: applecat.stop,
+    clearInterval: applecat.stop,
+    show: value => value === undefined ? "" : words([value]),
+  };
+})

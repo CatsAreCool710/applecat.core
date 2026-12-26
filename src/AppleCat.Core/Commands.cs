@@ -85,6 +85,7 @@ public static partial class Commands
         new("window", "[NUMBER, OR WHAT TO DO]", "Goes to a window by number, or: new NAME [LEVELS], close, name NAME, level [LEVELS], "
             + "hidelevel [LEVELS], server [NETWORK or all], number N, goto NAME, last, next, prev, active, list", Window, "win"),
         .. SettingCommands(),
+        .. ExtensionCommands(),
 
         new("msg", "NAME MESSAGE", "Sends a message to a person or channel", c => Send(c, MessageKind.Message), "m", "tell"),
         new("me", "ACTION", "Says what you do", c => !c.Conversation.IsTalk || c.Rest.Length == 0
@@ -252,13 +253,17 @@ public static partial class Commands
         .ToImmutableDictionary(c => c.Name, c => c.Command, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A command by its name or another name for it. What the interface can do comes last.</summary>
-    public static Command? Find(ChatApp app, string name) => ByName.GetValueOrDefault(name)
-        ?? (app.Client?.Actions.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
+    public static Command? Find(ChatApp app, string name) => app.Extensions.FindCommand(name) ?? ByName.GetValueOrDefault(name)
+        ?? (ActionsOf(app).FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
             ? new Command(action.Name, "", action.About, c => action.Run() ? Yes : Problem(c, "That can't be done now")) : null);
 
     /// <summary>Everything that can be typed after a slash now, with the user's own commands.</summary>
     public static IEnumerable<string> Names(ChatApp app) => All.Select(c => c.Name).Concat(app.Settings.Aliases.Keys)
-        .Concat(app.Client?.Actions.Select(a => a.Name) ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+        .Concat(app.Extensions.Commands.Select(c => c.Command.Name))
+        .Concat(ActionsOf(app).Select(a => a.Name)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What the interface can do, which has those of scripts in it. Without one, only theirs.</summary>
+    private static IEnumerable<ClientAction> ActionsOf(ChatApp app) => app.Client?.Actions ?? app.Extensions.Actions;
 
     private static readonly SearchValues<char> MaskSigns = SearchValues.Create("!@*?$~:");
 
@@ -269,7 +274,39 @@ public static partial class Commands
     /// text can stay there.
     /// </summary>
     public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, string? replyTo = null) =>
-        RunAsync(app, conversation, text, replyTo, []);
+        text.Trim().Length == 0 ? Task.FromResult(false)
+        : (HasSecret(app, conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
+        : RunAsync(app, conversation, changed, replyTo, []);
+
+    /// <summary>Does something as if it was typed, for a script, a timer or the like.</summary>
+    public static Task<bool> DoAsync(ChatApp app, Conversation conversation, string text) =>
+        RunAsync(app, conversation, text, null, []);
+
+    /// <summary>
+    /// Whether what was typed has a password in it: a login, a server or bouncer command, or a
+    /// channel's key. Scripts don't see it then, and it isn't remembered for the Up key.
+    /// </summary>
+    public static bool HasSecret(ChatApp app, Conversation conversation, string text) => HasSecret(app, conversation, text.Trim(), 0);
+
+    /// <summary>The same for a command of the user's own.</summary>
+    internal static bool HasSecret(string body) =>
+        SplitCommands(body).Any(p => ChatNetwork.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
+
+    private static bool HasSecret(ChatApp app, Conversation conversation, string text, int depth)
+    {
+        if (text.Length == 0 || text[0] != '/' || text.StartsWith("//", StringComparison.Ordinal))
+        {
+            return conversation.IsTalk && ChatNetwork.HideSecret(conversation.Name, text) != text;
+        }
+
+        var (name, rest) = CommandCall.Split(text[1..]);
+        if (depth < 5 && app.Settings.Aliases.FirstOrDefault(a => a.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Key: not null } alias)
+        {
+            return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + Fill(p, rest, conversation).Trim().TrimStart('/'), depth + 1));
+        }
+
+        return ChatNetwork.HasSecret(ChatNetwork.ConnectLine(text));
+    }
 
     private static Task<bool> RunAsync(ChatApp app, Conversation conversation, string text, string? replyTo, ImmutableHashSet<string> within)
     {

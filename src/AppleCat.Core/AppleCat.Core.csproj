@@ -6,8 +6,12 @@
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="MimeMapping" />
+    <PackageReference Include="Jint" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <ProjectReference Include="$(AppleCatIrc)/src/AppleCat.Irc/AppleCat.Irc.csproj" />
     <InternalsVisibleTo Include="AppleCat.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Extensions/Prelude.js" LogicalName="Prelude.js" />
   </ItemGroup>
 </Project>

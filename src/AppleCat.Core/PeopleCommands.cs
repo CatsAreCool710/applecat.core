@@ -140,21 +140,21 @@ public static partial class Commands
             c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: true, IsDeleted: false, MessageId: not null }) is { } line && c.Network.CanDelete
                 ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, "There is nothing of yours here that can be deleted")),
 
-        new("upload", "[FILE, or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", c =>
+        new("upload", "[FILE, or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
         {
             var running = c.App.Uploads.Running;
             if (c.Rest.Length == 0)
             {
-                return Answer(c, running.Count == 0 ? "No files on their way" : string.Join(", ", running.Select(u => $"{u.Name}: {u.Percent}%")));
+                return await Answer(c, running.Count == 0 ? "No files on their way" : string.Join(", ", running.Select(u => $"{u.Name}: {u.Percent}%")));
             }
 
             if (c.Rest.Equals("stop", StringComparison.OrdinalIgnoreCase))
             {
                 running.ToList().ForEach(u => u.Stop());
-                return running.Count == 0 ? Answer(c, "No files on their way") : Yes;
+                return running.Count > 0 || await Answer(c, "No files on their way");
             }
 
-            return c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
+            return await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
         new("pin", "", "Keeps this conversation above the others", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
@@ -227,7 +227,7 @@ public static partial class Commands
         var all = places.ToList();
         foreach (var place in all)
         {
-            if (!await TypedAsync(c.App, place, "/" + c.Rest.TrimStart('/')))
+            if (!await DoAsync(c.App, place, "/" + c.Rest.TrimStart('/')))
             {
                 return false;
             }

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
+using AppleCat.Core.Extensions;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AppleCat.Core;
@@ -44,6 +45,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Clock = clock ?? TimeProvider.System;
         Wording = new Wording(() => Preferences);
         Announcer = new Announcer(this, speaker);
+        FindSecrets();
         foreach (var network in settings.Networks)
         {
             Networks.Add(new ChatNetwork(this, network));
@@ -126,6 +128,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The folder for text logs when the user chose none.</summary>
     public string UsualLogFolder { get; init; } = Path.Combine(Path.GetTempPath(), "AppleCat logs");
 
+    /// <summary>Where AppleCat keeps its things, and scripts and plugins are.</summary>
+    public string DataFolder { get; init; } = Path.Combine(Path.GetTempPath(), "AppleCat");
+
+    /// <summary>The scripts and plugins.</summary>
+    public ExtensionList Extensions => field ??= new ExtensionList(this);
+
     public string LogFolder => Preferences.LogFolder.Length > 0 ? Preferences.LogFolder : UsualLogFolder;
 
     /// <summary>A mistake in AppleCat that was got over, to log.</summary>
@@ -145,6 +153,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         SaveSoon();
+        Extensions.Start();
         foreach (var network in Networks.Where(n => n.Config.ConnectAtStart).ToList())
         {
             _ = network.ConnectAsync();
@@ -227,7 +236,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         foreach (var secret in new[]
         {
             Model.Secrets.Account(id), Model.Secrets.Server(id), Model.Secrets.Bouncer(id),
-            Model.Secrets.Proxy(id), Model.Secrets.Certificate(id),
+            Model.Secrets.Proxy(id), Model.Secrets.Certificate(id), Model.Secrets.Commands(id),
         }
         .Concat(network.Config.Channels.Select(c => Model.Secrets.ChannelKey(id, c.Name))))
         {
@@ -261,11 +270,22 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public void ShowRawLines(bool shows)
     {
         ShowsRawLines = shows;
+        UpdateRawLines();
+    }
+
+    /// <summary>Lines are reported when a window shows them or a script listens to them.</summary>
+    internal void UpdateRawLines()
+    {
         foreach (var network in Networks)
         {
-            network.ReportRawLines(shows);
+            network.ReportRawLines(NeedsRawLines);
         }
     }
+
+    internal bool NeedsRawLines => ShowsRawLines || Extensions.WantsRawLines;
+
+    /// <summary>A script stopped the event that is being worked on: what it changes still counts, but it isn't told.</summary>
+    internal bool IsQuiet { get; set; }
 
     // ---- Moving around.
 
@@ -590,6 +610,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Announcer.Forget(newValue);
+        Extensions.OnSwitched(newValue);
         if (IsActive)
         {
             newValue?.MarkAllRead();
@@ -622,7 +643,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Alert(AlertKind kind, Conversation where, ChatLine line)
     {
-        if (where.Notices != NoticeLevel.Nothing)
+        if (where.Notices != NoticeLevel.Nothing && !IsQuiet)
         {
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where)));
         }
@@ -635,7 +656,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound)
             && (IsActive || Preferences.PlaysSoundsInBackground)
             && (where is null || (info.HasPlace ? IsHeard(where) : where.Notices != NoticeLevel.Nothing || IsReading(where)))
-            && _gate.Lets(sound, age))
+            && !IsQuiet && _gate.Lets(sound, age) && Extensions.OnSound(sound))
         {
             Sounded?.Invoke(sound);
         }
@@ -682,6 +703,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         Announcer.Tick();
         RunTimers();
+        Extensions.Tick();
         Uploads.Tick();
         if (_log.TakeProblem() is { } problem && problem != _logProblem)
         {
@@ -717,7 +739,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 Timers.Remove(timer);
             }
 
-            _ = Commands.TypedAsync(this, timer.Where, timer.Text);
+            _ = Commands.DoAsync(this, timer.Where, timer.Text);
         }
     }
 
@@ -729,12 +751,61 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         _saveAt = null;
         try
         {
-            _store?.Save(Settings);
+            _store?.Save(WithoutSecrets());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Report(e);
             Announcer.Problem("Settings couldn't be saved: " + e.Message);
+        }
+    }
+
+    /// <summary>
+    /// The settings for their file, which anyone can read. What is sent on connecting, and commands
+    /// of the user's own, go where the passwords are when they have any in them.
+    /// </summary>
+    private Settings WithoutSecrets()
+    {
+        var safe = Settings.Copy();
+        foreach (var network in safe.Networks)
+        {
+            var isSecret = network.CommandsOnConnect.Exists(c => ChatNetwork.HasSecret(ChatNetwork.ConnectLine(c)));
+            KeepSecret(Model.Secrets.Commands(network.Id), isSecret ? string.Join('\n', network.CommandsOnConnect) : null);
+            network.CommandsOnConnect = isSecret ? [] : network.CommandsOnConnect;
+        }
+
+        var hidden = safe.Aliases.Where(a => Commands.HasSecret(a.Value)).ToDictionary(a => a.Key, a => a.Value);
+        KeepSecret(Model.Secrets.Aliases, hidden.Count == 0 ? null : string.Join('\n', hidden.Select(a => $"{a.Key} {a.Value}")));
+        foreach (var name in hidden.Keys)
+        {
+            safe.Aliases.Remove(name);
+        }
+
+        return safe;
+    }
+
+    private void KeepSecret(string name, string? value)
+    {
+        if (Secrets.Find(name) != value)
+        {
+            Secrets.Keep(name, value);
+        }
+    }
+
+    private void FindSecrets()
+    {
+        foreach (var network in Settings.Networks)
+        {
+            if (Secrets.Find(Model.Secrets.Commands(network.Id)) is { } commands)
+            {
+                network.CommandsOnConnect = [.. commands.Split('\n')];
+            }
+        }
+
+        foreach (var alias in (Secrets.Find(Model.Secrets.Aliases) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var (name, body) = CommandCall.Split(alias);
+            Settings.Aliases.TryAdd(name, body);
         }
     }
 
@@ -761,6 +832,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Leaves every network and saves everything.</summary>
     public async ValueTask DisposeAsync()
     {
+        Extensions.UnloadAll();
         SaveNow();
         await Task.WhenAll(Networks.Select(n => n.DisconnectAsync()));
         foreach (var network in Networks)

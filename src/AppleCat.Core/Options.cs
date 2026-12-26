@@ -25,6 +25,9 @@ public static class Options
 {
     private static readonly ImmutableArray<string> OnOff = ["on", "off"];
 
+    /// <summary>Those of the program and of the scripts and plugins that are loaded.</summary>
+    public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app) => [.. Program, .. app.Extensions.Settings];
+
     public static ImmutableArray<NamedSetting<Preferences>> Program { get; } =
     [
         // Speech.

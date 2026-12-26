@@ -1,0 +1,641 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+using AppleCat.Irc.Text;
+using Jint;
+using Jint.Native;
+using Jint.Native.Promise;
+using Jint.Runtime;
+using Jint.Runtime.Interop;
+
+namespace AppleCat.Core.Extensions;
+
+/// <summary>
+/// Runs one script. It gets values and functions only, never an object of AppleCat's, so that it
+/// has nothing but what is here. Endless ones are stopped, since the interface waits for them.
+/// </summary>
+internal sealed class ScriptRunner : IDisposable
+{
+    internal static readonly TimeSpan LongestRun = TimeSpan.FromSeconds(2);
+    private const long MostMemory = 256 * 1024 * 1024;
+    private const int LongestAnswer = 10 * 1024 * 1024;
+
+    private static readonly Lazy<Prepared<Acornima.Ast.Script>> Prelude = new(() =>
+    {
+        using var source = typeof(ScriptRunner).Assembly.GetManifestResourceStream("Prelude.js")!;
+        using var reader = new StreamReader(source);
+        return Engine.PrepareScript(reader.ReadToEnd(), "AppleCat");
+    });
+
+    private static readonly Lazy<HttpClient> Web = new(() =>
+    {
+        var web = new HttpClient { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = LongestAnswer };
+        web.DefaultRequestHeaders.UserAgent.ParseAdd($"AppleCat/{ChatApp.Version}");
+        return web;
+    });
+
+    private readonly Extension _extension;
+    private readonly string _source;
+    private readonly Engine _engine;
+    private readonly CancellationTokenSource _ending = new();
+    private readonly ConditionalWeakTable<object, StrongBox<int>> _numbers = [];
+    private readonly Dictionary<int, WeakReference<object>> _things = [];
+    private readonly Dictionary<JsValue, JsValue> _refused = new(ReferenceEqualityComparer.Instance);
+    private Dictionary<string, string>? _store;
+    private JsValue _show = JsValue.Undefined;
+    private bool _isUnloaded;
+
+    public ScriptRunner(Extension extension, string source)
+    {
+        _extension = extension;
+        _source = source;
+        _engine = new Engine(options => options
+            .TimeoutInterval(LongestRun)
+            .LimitMemory(MostMemory)
+            .LimitRecursion(500)
+            .MaxArraySize(5_000_000)
+            .RegexTimeoutInterval(TimeSpan.FromSeconds(1))
+            .CatchClrExceptions(e => e is not (TimeoutException or JintException)));
+        _engine.Advanced.PromiseRejectionTracker += OnRejected;
+    }
+
+    private ChatApp App => _extension.App;
+
+    public void Start()
+    {
+        var api = _engine.Call(_engine.Evaluate(Prelude.Value), Host()).AsObject();
+        foreach (var name in new[] { "applecat", "store", "files", "secrets", "fetch", "console", "programs", "setTimeout", "setInterval", "clearTimeout", "clearInterval" })
+        {
+            _engine.SetValue(name, api.Get(name));
+        }
+
+        _show = api.Get("show");
+        _engine.Execute(_source, _extension.Name + ".js");
+    }
+
+    /// <summary>Runs something else in it, and gives the result as text.</summary>
+    public string Evaluate(string text) => Call(_show, _engine.Evaluate(text, "eval")).ToString();
+
+    public void Dispose()
+    {
+        _isUnloaded = true;
+        _ending.Cancel();
+        _ending.Dispose();
+    }
+
+    /// <summary>What went wrong in a script, with the line, or null when it was something else.</summary>
+    public static string? Words(Exception e) => e switch
+    {
+        JavaScriptException script => $"{script.Error}{(script.Location.Start.Line > 0 ? $" in line {script.Location.Start.Line}" : "")}",
+        Acornima.ParseErrorException wrong => $"{wrong.Description} in line {wrong.LineNumber}",
+        _ when IsRunaway(e) => "It took too long or too much memory, so it was stopped",
+        _ => null,
+    };
+
+    /// <summary>It would do the same again, and the interface would wait for it every time.</summary>
+    public static bool IsRunaway(Exception e) => e is TimeoutException or MemoryLimitExceededException or RecursionDepthOverflowException or StatementsCountOverflowException;
+
+    // ---- What a script can do.
+
+    private JsObject Host()
+    {
+        var host = new JsObject(_engine);
+
+        // The engine uses the list of what is given again, and much here is needed later.
+        void Give(string name, Func<JsValue[], JsValue> run) => host.Set(name, new ClrFunction(_engine, name, (_, given) => run([.. given])));
+        void Do(string name, Action<JsValue[]> run) => Give(name, given =>
+        {
+            run(given);
+            return JsValue.Undefined;
+        });
+
+        host.Set("version", ChatApp.Version);
+        host.Set("name", _extension.Name);
+        host.Set("folder", _extension.DataFolder);
+
+        Do("on", a => Listen(Text(a, 0), a[1], (int)TypeConverter.ToNumber(a[2])));
+        Do("addCommand", a => _extension.AddCommand(Text(a, 0).TrimStart('/'), Text(a, 1), Text(a, 2), call => Command(a[3], call), a[4].IsNull() ? null : (where, words) =>
+            _extension.Guard(() => Call(a[4], List(words.Select(w => (JsValue)w)), Number(where)), JsValue.Null) is JsArray found ? [.. found.Select(f => f.ToString())] : null));
+        Do("addAction", a => _extension.AddAction(Text(a, 0), Text(a, 1), Text(a, 2), () => Call(a[3])));
+        Give("addSetting", a =>
+        {
+            var read = _extension.AddSetting(Text(a, 0), Text(a, 1), Text(a, 2), [.. a[3].AsArray().Select(c => c.ToString())]);
+            return new ClrFunction(_engine, "read", (_, _) => read());
+        });
+        Give("addTimer", a => _extension.AddTimer(TimeSpan.FromMilliseconds(Math.Min(TypeConverter.ToNumber(a[0]), int.MaxValue)), () => Call(a[1]), a[2].AsBoolean()));
+        Do("stopTimer", a => _extension.StopTimer(TypeConverter.ToInt32(a[0])));
+
+        Give("networks", _ => List(App.Networks.Select(Number)));
+        Give("conversations", _ => List(App.Conversations.Select(Number)));
+        Give("current", _ => Number(App.Current));
+        Give("networkCalled", a => Number(App.Networks.FirstOrDefault(n => n.Title.Equals(Text(a, 0), StringComparison.OrdinalIgnoreCase))));
+        Give("conversationCalled", a => Number(App.Conversations.FirstOrDefault(n => n.Title.Equals(Text(a, 0), StringComparison.OrdinalIgnoreCase))));
+
+        Give("networkGet", a => Get(Thing<ChatNetwork>(a[0]), Text(a, 1)));
+        Give("networkFind", a => Number(Thing<ChatNetwork>(a[0]).Find(Text(a, 1))));
+        Do("networkRaw", a => Watch(IrcMessage.TryParse(Text(a, 1), out var message)
+            ? Thing<ChatNetwork>(a[0]).SendAsync(irc => irc.SendAsync(message)) : throw new ArgumentException("That isn't a line of IRC")));
+        Do("networkSend", a => Watch(Thing<ChatNetwork>(a[0]).SendAsync(Text(a, 1), [.. a[2].AsArray().Select(p => p.ToString())])));
+        Do("networkSay", a => Say(Thing<ChatNetwork>(a[0]), Text(a, 1), Text(a, 2), Text(a, 3), a[4].IsNull() ? null : Text(a, 4)));
+        Do("networkConnect", a => Watch(Thing<ChatNetwork>(a[0]).ConnectAsync()));
+        Do("networkDisconnect", a => Watch(Thing<ChatNetwork>(a[0]).DisconnectAsync(a[1].IsNull() ? null : Text(a, 1))));
+        Give("networkSame", a => Thing<ChatNetwork>(a[0]).Names.Equals(Text(a, 1), Text(a, 2)));
+        Give("networkIsChannel", a => Thing<ChatNetwork>(a[0]).Rules.IsChannel(Text(a, 1)));
+
+        Give("conversationGet", a => Get(Thing<Conversation>(a[0]), Text(a, 1)));
+        Give("conversationLines", a => List(Thing<Conversation>(a[0]).Lines.TakeLast(Count(a[1])).Select(Line)));
+        Do("conversationOpen", a => App.Current = Thing<Conversation>(a[0]));
+        Do("conversationClose", a => Watch(Thing<Conversation>(a[0]).Network.CloseAsync(Thing<Conversation>(a[0]))));
+        Do("setDraft", a =>
+        {
+            var where = Thing<Conversation>(a[0]);
+            if (where == App.Current && App.Client is { } client)
+            {
+                client.Input = Text(a, 1);
+            }
+            else
+            {
+                where.Draft = Text(a, 1);
+            }
+        });
+        Do("print", a => Print(Thing<Conversation>(a[0]), Text(a, 1), Text(a, 2), a[3].AsBoolean(), a[4].AsBoolean()));
+        Do("run", a => Watch(Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1))));
+
+        Do("speak", a => App.Announcer.Say(Text(a, 0)));
+        Do("play", a => App.Sound(Enum.TryParse<SoundEvent>(Text(a, 0), ignoreCase: true, out var sound) ? sound : throw new ArgumentException($"There is no sound {Text(a, 0)}"), null));
+        Do("log", a => Log(Text(a, 0), a[1].AsBoolean()));
+        Give("plain", a => FormattedText.Strip(Text(a, 0)));
+        Give("matches", a => IrcMask.IsMatch(Text(a, 0), Text(a, 1), App.Current?.Network.Rules.CaseMapping ?? CaseMapping.Rfc1459));
+        Give("getOption", a => Option(Text(a, 0)).Read(App.Preferences));
+        Do("setOption", a =>
+        {
+            if (Option(Text(a, 0)).Write(App.Preferences, Text(a, 1)) is { } problem)
+            {
+                throw new ArgumentException(problem);
+            }
+
+            App.ApplyPreferences();
+        });
+        Give("search", a =>
+        {
+            var where = a[1].IsNull() ? null : Thing<Conversation>(a[1]);
+            var network = where?.Network ?? (a[2].IsNull() ? null : Thing<ChatNetwork>(a[2]));
+            return Later(App.History.SearchAsync(Text(a, 0), network?.Config.Id, where?.Name, null, Count(a[3])),
+                found => List((IEnumerable<JsValue>)found.Select(Found)));
+        });
+
+        Give("storeGet", a => Store.TryGetValue(Text(a, 0), out var text) ? text : JsValue.Null);
+        Give("storeKeys", _ => List(Store.Keys.Select(k => (JsValue)k)));
+        Give("secretGet", a => App.Secrets.Find(SecretName(Text(a, 0))) ?? JsValue.Null);
+        Do("secretSet", a => App.Secrets.Keep(SecretName(Text(a, 0)), a[1].IsNull() ? null : Text(a, 1)));
+        Do("storeSet", a => Keep(Text(a, 0), a[1].IsNull() ? null : Text(a, 1)));
+
+        Give("fileRead", a => WithFile(Text(a, 0), path => File.ReadAllTextAsync(path, _ending.Token), text => text));
+        Give("fileWrite", a => WithFile(Text(a, 0), async path =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await (a[2].AsBoolean() ? File.AppendAllTextAsync(path, Text(a, 1), _ending.Token) : File.WriteAllTextAsync(path, Text(a, 1), _ending.Token));
+            return true;
+        }, _ => JsValue.Undefined));
+        Give("fileList", a => WithFile(Text(a, 0), path => Task.Run(() => Directory.Exists(path)
+            ? Directory.EnumerateFileSystemEntries(path).Select(e => Directory.Exists(e) ? Path.GetFileName(e) + "/" : Path.GetFileName(e)).ToList() : [], _ending.Token),
+            names => List(names.Select(n => (JsValue)n))));
+        Give("fileRemove", a => WithFile(Text(a, 0), path => Task.Run(() =>
+        {
+            File.Delete(path);
+            return true;
+        }, _ending.Token), _ => JsValue.Undefined));
+        Give("fileExists", a => WithFile(Text(a, 0), path => Task.Run(() => File.Exists(path), _ending.Token), isThere => isThere));
+        Give("fetch", a => Later(FetchAsync(Text(a, 0), Text(a, 1), [.. a[2].AsArray().Select(h => (h.Get("0").ToString(), h.Get("1").ToString()))], a[3].IsNull() ? null : Text(a, 3)), answer =>
+        {
+            var made = new JsObject(_engine);
+            made.Set("status", answer.Status);
+            made.Set("url", answer.Address);
+            made.Set("text", answer.Text);
+            made.Set("headers", List(answer.Headers.Select(h => (JsValue)List(new JsValue[] { h.Name, h.Value }))));
+            return made;
+        }));
+        Give("runProgram", a => Later(RunProgramAsync(Text(a, 0), [.. a[1].AsArray().Select(p => p.ToString())]), done =>
+        {
+            var made = new JsObject(_engine);
+            made.Set("code", done.Code);
+            made.Set("output", done.Output);
+            made.Set("errors", done.Errors);
+            return made;
+        }));
+        return host;
+    }
+
+    // ---- Events.
+
+    private void Listen(string name, JsValue handler, int priority)
+    {
+        _extension.ListensTo.Add(name);
+
+        // Each handler has an object that it can change, and says whether to go on.
+        JsObject? Ask(Conversation? where, Action<JsObject> fill)
+        {
+            var given = new JsObject(_engine);
+            given.Set("type", name);
+            given.Set("where", Number(where));
+            given.Set("network", Number(where?.Network));
+            fill(given);
+            return Call(handler, given).AsBoolean() ? given : null;
+        }
+
+        string? Changed(Conversation? where, string text) => Ask(where, g => g.Set("text", text))?.Get("text").ToString();
+
+        switch (name)
+        {
+            case "typed":
+                _extension.OnTyped(Changed, priority);
+                break;
+            case "sending":
+                _extension.OnSending(Changed, priority);
+                break;
+            case "spoken":
+                _extension.OnSpoken(text => Changed(null, text), priority);
+                break;
+            case "sound":
+                _extension.OnSound(sound => Ask(null, g => g.Set("sound", ScriptValues.Lower(sound.ToString()))) is not null, priority);
+                break;
+            case "line":
+                _extension.OnLine((where, line) => Ask(where, g => g.Set("line", Line(line))), priority);
+                break;
+            case "switched":
+                _extension.OnSwitched(where => Ask(where, _ => { }), priority);
+                break;
+            case "complete":
+                _extension.OnComplete((where, before, word, choices) =>
+                    Ask(where, g =>
+                    {
+                        g.Set("before", before);
+                        g.Set("word", word);
+                        g.Set("choices", List(choices.Select(c => (JsValue)c)));
+                    })?.Get("choices") is JsArray changed ? [.. changed.Select(c => c.ToString())] : [], priority);
+                break;
+            case "unload":
+                _extension.OnUnload(() => Ask(null, _ => { }));
+                break;
+            default:
+                var kind = EventKinds.Find(name) ?? throw new ArgumentException($"There is no event {name}");
+                _extension.OnEvent<IrcEvent>((network, happened) =>
+                {
+                    if (name != EventKinds.Any && !kind.IsInstanceOfType(happened))
+                    {
+                        return happened;
+                    }
+
+                    var given = (JsObject)ScriptValues.ToScript(_engine, happened);
+                    given.Set("type", EventKinds.NameOf(happened));
+                    given.Set("network", Number(network));
+                    return Call(handler, given).AsBoolean() ? ScriptValues.Changed(happened, given) : null;
+                }, priority);
+                _extension.WantsRawLines |= kind.IsAssignableFrom(typeof(Irc.Net.RawLineEvent)) && name != EventKinds.Any;
+                App.UpdateRawLines();
+                break;
+        }
+    }
+
+    /// <summary>Calls something of the script's, and what waits for that.</summary>
+    private JsValue Call(JsValue run, params JsValue[] given)
+    {
+        var result = _engine.Call(run, given);
+        _engine.Advanced.ProcessTasks();
+        return result;
+    }
+
+    private Task<bool> Command(JsValue run, CommandCall call)
+    {
+        var done = new TaskCompletionSource<bool>();
+        Call(run, call.Rest, Number(call.Conversation),
+            new ClrFunction(_engine, "done", (_, given) =>
+            {
+                done.TrySetResult(given[0].AsBoolean());
+                return JsValue.Undefined;
+            }),
+            new ClrFunction(_engine, "fail", (_, given) =>
+            {
+                _extension.Report(new InvalidOperationException(Mistake(given[0])));
+                done.TrySetResult(false);
+                return JsValue.Undefined;
+            }));
+        return done.Task;
+    }
+
+    private void OnRejected(object? sender, PromiseRejectionTrackerEventArgs e)
+    {
+        if (e.Operation == PromiseRejectionOperation.Handle)
+        {
+            _refused.Remove(e.Promise);
+            return;
+        }
+
+        // It may be taken care of in a moment.
+        _refused[e.Promise] = e.Value ?? JsValue.Undefined;
+        _extension.AddTimer(TimeSpan.Zero, () =>
+        {
+            foreach (var reason in _refused.Values.ToList())
+            {
+                _extension.Report(new InvalidOperationException(Mistake(reason)));
+            }
+
+            _refused.Clear();
+        }, isRepeated: false);
+    }
+
+    private static string Mistake(JsValue reason) => reason.IsObject() && reason.Get("stack") is JsString stack && stack.ToString() is { Length: > 0 } where
+        ? $"{reason}, {where.Trim().Split('\n')[0].Trim()}" : reason.ToString();
+
+    // ---- Networks and conversations, which scripts know by numbers.
+
+    private JsValue Number(object? thing)
+    {
+        if (thing is null)
+        {
+            return JsValue.Null;
+        }
+
+        if (!_numbers.TryGetValue(thing, out var number))
+        {
+            number = new StrongBox<int>(_things.Count + 1);
+            _numbers.Add(thing, number);
+            _things[number.Value] = new WeakReference<object>(thing);
+        }
+
+        return number.Value;
+    }
+
+    private T Thing<T>(JsValue number) where T : class =>
+        _things.GetValueOrDefault(TypeConverter.ToInt32(number))?.TryGetTarget(out var thing) == true && thing is T one
+            ? one : throw new InvalidOperationException("It is closed");
+
+    private JsValue Get(ChatNetwork network, string what) => what switch
+    {
+        "name" => network.Title,
+        "nick" => network.Nick,
+        "account" => network.Account ?? JsValue.Null,
+        "state" => ScriptValues.Lower(network.State.ToString()),
+        "isAway" => network.IsAway,
+        "capabilities" => List(network.Capabilities.Select(c => (JsValue)c)),
+        "server" => Number(network.Server),
+        "conversations" => List(network.Conversations.Select(Number)),
+        _ => JsValue.Undefined,
+    };
+
+    private JsValue Get(Conversation where, string what) => what switch
+    {
+        "name" => where.Name,
+        "title" => where.Title,
+        "kind" => ScriptValues.Lower(where.Kind.ToString()),
+        "topic" => where.Topic,
+        "unread" => where.Unread,
+        "mentions" => where.Mentions,
+        "isCurrent" => where == App.Current,
+        "network" => Number(where.Network),
+        "draft" => where == App.Current && App.Client is { } client ? client.Input : where.Draft,
+        "people" => List(where.People.Select(p =>
+        {
+            var person = (JsObject)ScriptValues.ToScript(_engine, p.Member.User);
+            person.Set("status", p.Status);
+            return (JsValue)person;
+        })),
+        _ => JsValue.Undefined,
+    };
+
+    private JsValue Line(ChatLine line)
+    {
+        var made = new JsObject(_engine);
+        made.Set("time", ScriptValues.ToScript(_engine, line.Time));
+        made.Set("kind", ScriptValues.Lower(line.Kind.ToString()));
+        made.Set("levels", LevelText.Write(line.Level));
+        made.Set("sender", line.Sender);
+        made.Set("text", line.PlainText);
+        made.Set("id", line.MessageId ?? JsValue.Null);
+        made.Set("isOwn", line.IsOwn);
+        made.Set("isMention", line.IsMention);
+        made.Set("isHistory", line.IsHistory);
+        return made;
+    }
+
+    private JsObject Found(FoundLine found)
+    {
+        var made = new JsObject(_engine);
+        made.Set("network", App.Networks.FirstOrDefault(n => n.Config.Id == found.NetworkId)?.Title ?? "");
+        made.Set("conversation", found.Conversation);
+        made.Set("time", ScriptValues.ToScript(_engine, found.Line.Time));
+        made.Set("sender", found.Line.Sender);
+        made.Set("text", FormattedText.Strip(found.Line.Text));
+        made.Set("isOwn", found.Line.IsOwn);
+        return made;
+    }
+
+    private void Say(ChatNetwork network, string target, string text, string kind, string? replyTo)
+    {
+        if (!Enum.TryParse<MessageKind>(kind, ignoreCase: true, out var known))
+        {
+            throw new ArgumentException($"A message can't be a {kind}");
+        }
+
+        Watch(network.SayToAsync(target, text, known, replyTo));
+    }
+
+    private void Print(Conversation where, string text, string levels, bool isSpoken, bool isError)
+    {
+        var level = Levels.ClientCrap;
+        if (levels.Length > 0 && LevelText.Change(levels, ref level, replaces: true) is { } wrong)
+        {
+            throw new ArgumentException($"{wrong} isn't a level");
+        }
+
+        where.Network.Print(where, isError ? LineKind.Error : LineKind.Info, level, text);
+        if (isSpoken)
+        {
+            App.Announcer.Say(text);
+        }
+    }
+
+    private void Log(string text, bool isError)
+    {
+        if ((App.Current ?? App.Networks.FirstOrDefault()?.Server) is { } where)
+        {
+            Print(where, $"{_extension.Name}: {text}", "", isSpoken: false, isError);
+        }
+    }
+
+    private NamedSetting<Preferences> Option(string name) =>
+        Options.All(App).FirstOrDefault(o => o.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"There is no setting {name}");
+
+    // ---- What takes time.
+
+    /// <summary>A promise for the script. Everything after waiting is on AppleCat's thread again.</summary>
+    private JsValue Later<T>(Task<T> work, Func<T, JsValue> with)
+    {
+        var promise = _engine.Advanced.RegisterPromise();
+        _ = FinishAsync();
+        return promise.Promise;
+
+        async Task FinishAsync()
+        {
+            T result;
+            string? wrong = null;
+            try
+            {
+                result = await work;
+            }
+#pragma warning disable CA1031 // The script hears what went wrong.
+            catch (Exception e)
+#pragma warning restore CA1031
+            {
+                wrong = e.Message;
+                result = default!;
+            }
+
+            if (_isUnloaded)
+            {
+                return;
+            }
+
+            _extension.Guard(() =>
+            {
+                if (wrong is null)
+                {
+                    promise.Resolve(with(result));
+                }
+                else
+                {
+                    promise.Reject(_engine.Intrinsics.Error.Construct(wrong));
+                }
+
+                _engine.Advanced.ProcessTasks();
+                return true;
+            }, false);
+        }
+    }
+
+    private void Watch(Task task) => _ = Later(Finish(task), _ => JsValue.Undefined);
+
+    private static async Task<bool> Finish(Task task)
+    {
+        await task;
+        return true;
+    }
+
+    /// <summary>A path of a script's. Without a folder, it is in the script's own.</summary>
+    private string PathOf(string path) => Path.GetFullPath(path, Path.GetFullPath(_extension.DataFolder));
+
+    private JsValue WithFile<T>(string path, Func<string, Task<T>> run, Func<T, JsValue> with)
+    {
+        _extension.Uses.Add(ScriptFacts.Files);
+        return Later(run(PathOf(path)), with);
+    }
+
+    private async Task<(int Status, string Address, string Text, List<(string Name, string Value)> Headers)> FetchAsync(
+        string address, string method, List<(string Name, string Value)> headers, string? body)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+        {
+            throw new ArgumentException($"{address} isn't a web address");
+        }
+
+        _extension.Uses.Add(ScriptFacts.Web);
+        using var request = new HttpRequestMessage(HttpMethod.Parse(method), uri);
+        request.Content = body is null ? null : new StringContent(body);
+        foreach (var (name, value) in headers)
+        {
+            if (request.Content is { } content && name.StartsWith("content-", StringComparison.OrdinalIgnoreCase))
+            {
+                content.Headers.Remove(name);
+                content.Headers.TryAddWithoutValidation(name, value);
+            }
+            else
+            {
+                request.Headers.Remove(name);
+                request.Headers.TryAddWithoutValidation(name, value);
+            }
+        }
+
+        using var answer = await Web.Value.SendAsync(request, _ending.Token);
+        return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await answer.Content.ReadAsStringAsync(_ending.Token),
+            [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);
+    }
+
+    private async Task<(int Code, string Output, string Errors)> RunProgramAsync(string program, string[] parameters)
+    {
+        _extension.Uses.Add(ScriptFacts.Programs);
+        using var running = Process.Start(new ProcessStartInfo(program, parameters)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        }) ?? throw new InvalidOperationException($"{program} couldn't be started");
+        var output = running.StandardOutput.ReadToEndAsync(_ending.Token);
+        var errors = running.StandardError.ReadToEndAsync(_ending.Token);
+        await running.WaitForExitAsync(_ending.Token);
+        return (running.ExitCode, await output, await errors);
+    }
+
+    // ---- What it keeps.
+
+    /// <summary>A script's secrets are kept as passwords are, and it gets no others.</summary>
+    private string SecretName(string name)
+    {
+        _extension.Uses.Add(ScriptFacts.Secrets);
+        return $"script/{_extension.Name}/{name}";
+    }
+
+    private string StorePath => Path.Combine(_extension.DataFolder, "store.json");
+
+    private Dictionary<string, string> Store => _store ??= File.Exists(StorePath)
+        ? JsonSerializer.Deserialize(File.ReadAllText(StorePath), StoreJson.Default.DictionaryStringString) ?? [] : [];
+
+    private void Keep(string key, string? text)
+    {
+        if (text is null)
+        {
+            Store.Remove(key);
+        }
+        else
+        {
+            Store[key] = text;
+        }
+
+        Directory.CreateDirectory(_extension.DataFolder);
+        SafeFile.Write(StorePath, JsonSerializer.Serialize(Store, StoreJson.Default.DictionaryStringString));
+    }
+
+    // ---- Small things.
+
+    private static string Text(JsValue[] given, int index) => given[index].ToString();
+
+    private static int Count(JsValue number) => (int)Math.Clamp(TypeConverter.ToNumber(number), 0, 10_000);
+
+    private JsArray List(IEnumerable<JsValue> values) => ScriptValues.List(_engine, values);
+}
+
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal sealed partial class StoreJson : JsonSerializerContext;
+
+/// <summary>The names that scripts have for what happens on a network: "message", "nickChanged", "joined".</summary>
+public static class EventKinds
+{
+    /// <summary>All of them.</summary>
+    public const string Any = "any";
+
+    private static readonly Dictionary<string, Type> ByName = typeof(IrcEvent).Assembly.GetTypes()
+        .Where(t => !t.IsAbstract && t.IsAssignableTo(typeof(IrcEvent)))
+        .ToDictionary(Name, StringComparer.Ordinal);
+
+    public static IReadOnlyCollection<string> All => ByName.Keys;
+
+    internal static Type? Find(string name) => name == Any ? typeof(IrcEvent) : ByName.GetValueOrDefault(name);
+
+    internal static string NameOf(IrcEvent happened) => Name(happened.GetType());
+
+    private static string Name(Type type) => ScriptValues.Lower(type.Name.EndsWith("Event", StringComparison.Ordinal) ? type.Name[..^5] : type.Name);
+}

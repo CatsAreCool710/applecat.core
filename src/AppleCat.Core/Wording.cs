@@ -148,6 +148,13 @@ public sealed class Wording(Func<Preferences> preferences)
         _ => $"{string.Join(", ", names.Take(3))} and {names.Count - 3} others",
     };
 
+    /// <summary>"a", "a and b" or "a, b and c".</summary>
+    internal static string And(IEnumerable<string> things)
+    {
+        var all = things.ToList();
+        return all.Count < 2 ? string.Concat(all) : $"{string.Join(", ", all[..^1])} and {all[^1]}";
+    }
+
     public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{count.ToString("N0", Culture)} {many}";
 
     private static string Because(string reason) =>

@@ -15,6 +15,11 @@ internal static class CommandCompletion
     public static IEnumerable<string>? After(Conversation here, IReadOnlyList<string> words, string word)
     {
         var app = here.Network.App;
+        if (app.Extensions.Commands.FirstOrDefault(c => c.Command.Name.Equals(words[0], StringComparison.OrdinalIgnoreCase)) is { } own)
+        {
+            return own.Complete?.Invoke(here, words);
+        }
+
         var name = Commands.Find(app, words[0])?.Name ?? words[0].ToLowerInvariant();
         var at = words.Count;
         string Word(int index) => index < words.Count ? words[index].ToUpperInvariant() : "";
@@ -28,16 +33,20 @@ internal static class CommandCompletion
             case "unalias" or "alias" when at == 1:
                 return app.Settings.Aliases.Keys;
             case "set" when at == 1:
-                return Options.Program.Select(o => o.Name).Concat(["-default", "-clear"]);
+                return Options.All(app).Select(o => o.Name).Concat(["-default", "-clear"]);
             case "set" when Word(1) is "-DEFAULT" or "-CLEAR":
-                return at == 2 ? Options.Program.Select(o => o.Name) : null;
+                return at == 2 ? Options.All(app).Select(o => o.Name) : null;
             case "set":
-                return Values(Options.Program, words[1], app.Preferences, at == 2);
+                return Values(Options.All(app), words[1], app.Preferences, at == 2);
             case "toggle" when at == 1:
-                return Options.Program.Where(o => o.IsSwitch).Select(o => o.Name);
+                return Options.All(app).Where(o => o.IsSwitch).Select(o => o.Name);
             case "chanset":
                 var skipped = here.Network.Rules.IsChannel(words.ElementAtOrDefault(1) ?? "") ? 1 : 0;
                 return at == 1 + skipped ? Options.Here.Select(o => o.Name) : Values(Options.Here, words[1 + skipped], here, at == 2 + skipped);
+            case "script" or "plugin" when at == 1:
+                return ["list", "load", "unload", "reload", "about", "folder"];
+            case "script" or "plugin" when at == 2:
+                return Word(1) == "UNLOAD" ? app.Extensions.Loaded.Where(e => e.IsPlugin == (name == "plugin")).Select(e => e.Name) : app.Extensions.Available(name == "plugin");
             case "network" when at == 1:
                 return ["list", "add", "remove", "connect", "disconnect", "set"];
             case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT":

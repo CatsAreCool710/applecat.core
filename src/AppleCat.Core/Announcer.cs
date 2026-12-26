@@ -150,8 +150,17 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
+    /// <summary>Speaks something that isn't about any line.</summary>
+    public void Say(string text) => Say(text, interrupts: false);
+
     private void Say(string text, bool interrupts)
     {
+        if (app.IsQuiet || app.Extensions.OnSpoken(text) is not { Length: > 0 } changed)
+        {
+            return;
+        }
+
+        text = changed;
         Last = text;
         speaker.Say(text, interrupts);
     }

@@ -125,6 +125,8 @@ public sealed class CommandTests
 
     private sealed class Client : IClientActions
     {
+        public string Input { get; set; } = "";
+
         private string _keys = "Ctrl++";
 
         public int Count { get; private set; }

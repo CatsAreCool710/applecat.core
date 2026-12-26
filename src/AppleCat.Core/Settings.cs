@@ -431,9 +431,15 @@ public sealed class Settings
     /// <summary>Commands that the user made, by name, with what each stands for.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
 
+    /// <summary>What the user chose for scripts and plugins, by name.</summary>
+    public Dictionary<string, Extensions.ExtensionConfig> Extensions { get; set; } = [];
+
     public Preferences Preferences { get; set; } = new();
 
     public WindowPlace Window { get; set; } = new();
+
+    internal Settings Copy() => JsonSerializer.Deserialize(
+        JsonSerializer.Serialize(this, SettingsJson.Default.Settings), SettingsJson.Default.Settings)!;
 }
 
 [JsonSourceGenerationOptions(
@@ -557,6 +563,12 @@ public sealed class SettingsStore(string folder)
         settings.Window ??= new WindowPlace();
         settings.Windows ??= [];
         settings.Aliases ??= [];
+        settings.Extensions = (settings.Extensions ?? []).Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value);
+        foreach (var extension in settings.Extensions.Values)
+        {
+            extension.Values ??= [];
+        }
+
         settings.Windows.RemoveAll(w => w is null || string.IsNullOrWhiteSpace(w.Name));
         settings.Windows.ForEach(w => w.Network ??= "");
         settings.Networks.RemoveAll(n => n is null);
@@ -599,6 +611,12 @@ public static class Secrets
     public static string Proxy(string networkId) => networkId + "/proxy";
 
     public static string Certificate(string networkId) => networkId + "/certificate";
+
+    /// <summary>What is sent on connecting, when it has passwords in it.</summary>
+    public static string Commands(string networkId) => networkId + "/commands";
+
+    /// <summary>The user's own commands that have passwords in them.</summary>
+    public const string Aliases = "aliases";
 
     public static string ChannelKey(string networkId, string channel) => networkId + "/key/" + channel.ToUpperInvariant();
 }

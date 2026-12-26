@@ -336,6 +336,11 @@ public sealed partial class Conversation : ObservableObject
         AddDay(ref index, line);
         Lines.Insert(index, line);
         line.RepliesTo ??= Find(line.ReplyTo);
+        if (!line.IsHistory)
+        {
+            Network.App.Extensions.OnLine(this, line);
+        }
+
         return true;
     }
 

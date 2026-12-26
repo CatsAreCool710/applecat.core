@@ -118,6 +118,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Friends who are online.</summary>
     public ObservableCollection<string> OnlineFriends { get; } = [];
 
+    /// <summary>What the server and AppleCat agreed on, such as "message-tags".</summary>
+    public IReadOnlyCollection<string> Capabilities => IsConnected ? _capabilities : [];
+
     public bool Can(string capability) => IsConnected && _capabilities.Contains(capability);
 
     public bool CanReact => Can("message-tags") && Rules.AllowsTag("draft/react");
@@ -194,7 +197,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     return;
                 }
 
-                _irc = new IrcNetwork(BuildSettings(seen), App.Promises) { ReportsRawLines = App.ShowsRawLines };
+                _irc = new IrcNetwork(BuildSettings(seen), App.Promises) { ReportsRawLines = App.NeedsRawLines };
                 _pump = PumpAsync(_irc);
             }
             else
@@ -701,7 +704,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     public Task<bool> SayAsync(Conversation conversation, string text, MessageKind kind = MessageKind.Message, string? replyTo = null) =>
-        SendAsync(irc => irc.SayAsync(conversation.Name, text, kind, replyTo));
+        SayToAsync(conversation.Name, text, kind, replyTo, conversation);
+
+    /// <summary>Says something to a channel or a person, whether there is a conversation or not.</summary>
+    internal Task<bool> SayToAsync(string target, string text, MessageKind kind, string? replyTo, Conversation? where = null) =>
+        (HideSecret(target, text) != text ? text : App.Extensions.OnSending(where ?? Find(target) ?? Server, text)) is not { } changed ? Task.FromResult(true)
+        : changed.Length == 0 ? Task.FromResult(false)
+        : SendAsync(irc => irc.SayAsync(target, changed, kind, replyTo));
+
+    /// <summary>Adds a line of the program's own, or a script's.</summary>
+    public void Print(Conversation where, LineKind kind, Levels level, string text)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        where.Add(NewLine(kind, level, text, App.Clock.GetUtcNow()));
+        App.Trim(where);
+    }
 
     public Task<bool> SendAsync(string command, params string[] parameters) =>
         SendAsync(irc => irc.SendAsync(new IrcMessage(command, parameters)));
@@ -901,6 +918,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// </summary>
     internal void Tell(Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about = null, bool isSaid = true, RoutePlace place = RoutePlace.Server)
     {
+        if (App.IsQuiet)
+        {
+            return;
+        }
+
         const Levels Events = Levels.Joins | Levels.Parts | Levels.Quits | Levels.Kicks | Levels.Modes | Levels.Topics | Levels.Nicks | Levels.Invites;
         if (App.Preferences.KeepsEvents && own is { IsTalk: true } && (level & Events) != Levels.None && about is not (null or TopicEvent { IsNew: false }))
         {
@@ -995,7 +1017,38 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.Announcer.Connection(this, text);
     }
 
+    /// <summary>Takes in what happened, after scripts and plugins had their say.</summary>
     internal void Handle(IrcEvent happened)
+    {
+        // Passwords go no further than this: not on screen, into a file, or to a script.
+        happened = happened switch
+        {
+            MessageQueuedEvent e when HideSecret(e.Conversation, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            SendFailedEvent e when HideSecret(e.Target, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            MessageEvent { IsOwn: true, Conversation: { } to } e when HideSecret(to, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            _ => happened,
+        };
+        var filtered = App.Extensions.Filter(this, happened);
+
+        // Our own message has to be known to have arrived, whatever anyone thinks of it.
+        if (filtered is null && happened is MessageEvent { SendId: null })
+        {
+            return;
+        }
+
+        var wasQuiet = App.IsQuiet;
+        App.IsQuiet |= filtered is null;
+        try
+        {
+            TakeIn(filtered ?? happened);
+        }
+        finally
+        {
+            App.IsQuiet = wasQuiet;
+        }
+    }
+
+    private void TakeIn(IrcEvent happened)
     {
         switch (happened)
         {
@@ -1440,7 +1493,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Kind = kind,
             Level = LevelOf(kind, !Rules.IsChannel(name), isMention: false),
             Sender = Nick,
-            Text = HideSecret(name, e.Text),
+            Text = e.Text,
             IsOwn = true,
             SendId = e.SendId,
             SentBy = this,
@@ -2000,6 +2053,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>What we tell a service can hold a password, which has no place on screen or in a file.</summary>
     internal static string HideSecret(string target, string text) =>
         IsService(target) && Secret().Match(text) is { Success: true } match ? match.Groups[1].Value + " [hidden]" : text;
+
+    /// <summary>Whether a line for the server has a password in it.</summary>
+    internal static bool HasSecret(string line)
+    {
+        if (!IrcMessage.TryParse(line, out var message))
+        {
+            return false;
+        }
+
+        // Of what services are told, only some is secret. The rest is as the raw lines have it.
+        return message is { Command: "PRIVMSG" or "NOTICE" or "SQUERY", Parameters.Length: > 1 }
+            ? HideSecret(message.Parameters[0], message.Parameters[^1]) != message.Parameters[^1]
+            : message.Command is "NS" or "NICKSERV" ? Secret().IsMatch(string.Join(' ', message.Parameters))
+            : LineRedactor.Redact(line) != line;
+    }
 
     private static bool IsService(string name) =>
         name.EndsWith("serv", StringComparison.OrdinalIgnoreCase) || name.StartsWith('*') || name is "Q" or "X";

@@ -12,6 +12,9 @@ public interface IClientActions
 {
     IReadOnlyList<ClientAction> Actions { get; }
 
+    /// <summary>What is in the message box now.</summary>
+    string Input { get; set; }
+
     /// <summary>
     /// Gives an action other keys: none when empty, and its usual ones for null. Returns what is
     /// wrong with them, or null.

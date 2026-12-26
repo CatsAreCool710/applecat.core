@@ -9,10 +9,10 @@ public static partial class Commands
     private static IEnumerable<Command> SettingCommands() =>
     [
         new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME", "Says or changes a setting. Alone, or with part of a name, it lists them",
-            c => SetOption(c, Options.Program, c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
+            c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
-            var found = Options.Find([.. Options.Program.Where(o => o.IsSwitch)], CommandCall.Split(c.Rest).First);
+            var found = Options.Find([.. Options.All(c.App).Where(o => o.IsSwitch)], CommandCall.Split(c.Rest).First);
             if (c.Rest.Length == 0 || found.Length != 1)
             {
                 return c.Rest.Length == 0 ? Usage(c, "toggle") : Which(c, found);

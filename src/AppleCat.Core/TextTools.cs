@@ -174,10 +174,12 @@ public sealed class Completion
         var network = conversation.Network;
         IEnumerable<string> choices;
         var isCommand = text.StartsWith('/') && !text.StartsWith("//", StringComparison.Ordinal);
+        IReadOnlyList<string> Offer(IEnumerable<string> found, IEqualityComparer<string> names) =>
+            network.App.Extensions.OnComplete(conversation, text[..start], word, [.. found.Distinct(names)]);
         if (start > 0 && isCommand && CommandCompletion.After(conversation, CommandCall.Words(text[1..start]), word) is { } next)
         {
             // Here an empty word is fine: Tab goes through all that can come.
-            var all = next.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var all = Offer(next.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase).Where(c => c.Length > 0).ToList();
             return all.Count == 0 ? null : new Completion(all, text[..start], text[caret..], isFirst: false);
         }
 
@@ -206,7 +208,7 @@ public sealed class Completion
                 : [conversation.Name, network.Nick];
         }
 
-        var fitting = choices.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)).Distinct(network.Names).ToList();
+        var fitting = Offer(choices.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)), network.Names).Where(c => c.Length > 0).ToList();
         return word.Length == 0 || fitting.Count == 0 ? null
             : new Completion(fitting, text[..start], text[caret..], start == 0 && fitting[0][0] != '/' && !network.Rules.IsChannel(fitting[0]));
     }

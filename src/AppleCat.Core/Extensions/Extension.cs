@@ -1,0 +1,278 @@
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core.Extensions;
+
+/// <summary>
+/// A plugin: a public class with a constructor that takes nothing, in a library of its own in the
+/// plugins folder. It runs with all the rights that AppleCat has. If it is <see cref="IDisposable"/>
+/// too, it is disposed of when it is unloaded.
+/// </summary>
+public interface IPlugin
+{
+    /// <summary>Called once, when it is loaded. What is added here is gone again after unloading.</summary>
+    void Start(Extension applecat);
+}
+
+/// <summary>What the user chose for a script or plugin.</summary>
+public sealed class ExtensionConfig
+{
+    /// <summary>It is loaded when AppleCat starts.</summary>
+    public bool IsOn { get; set; }
+
+    /// <summary>The settings it added, where they aren't as usual.</summary>
+    public Dictionary<string, string> Values { get; set; } = [];
+}
+
+/// <summary>A command of a script or plugin, with what Tab offers for the word after those typed so far.</summary>
+public sealed record ExtensionCommand(Command Command, Func<Conversation, IReadOnlyList<string>, IEnumerable<string>?>? Complete);
+
+/// <summary>
+/// One script or plugin, and everything that it added to AppleCat. All of it runs on the thread of
+/// the interface, so nothing here may take long. For everything else there is <see cref="App"/>.
+/// </summary>
+public sealed class Extension
+{
+    private readonly ExtensionList _all;
+    private readonly List<Action> _unloading = [];
+    private int _lastTimer;
+
+    internal Extension(ExtensionList all, string name, bool isPlugin, string dataFolder)
+    {
+        _all = all;
+        Name = name;
+        IsPlugin = isPlugin;
+        DataFolder = dataFolder;
+    }
+
+    public string Name { get; }
+
+    public bool IsPlugin { get; }
+
+    public ChatApp App => _all.App;
+
+    /// <summary>A folder of its own to keep things in. It may have to be made first.</summary>
+    public string DataFolder { get; }
+
+    public ExtensionConfig Config => _all.ConfigOf(Name);
+
+    internal List<Hook<Func<ChatNetwork, IrcEvent, IrcEvent?>>> Events { get; } = [];
+
+    internal List<Hook<Func<Conversation, string, string?>>> Typed { get; } = [];
+
+    internal List<Hook<Func<Conversation, string, string?>>> Sending { get; } = [];
+
+    internal List<Hook<Func<string, string?>>> Spoken { get; } = [];
+
+    internal List<Hook<Func<SoundEvent, bool>>> Sounds { get; } = [];
+
+    internal List<Hook<Action<Conversation, ChatLine>>> Lines { get; } = [];
+
+    internal List<Hook<Action<Conversation?>>> Switched { get; } = [];
+
+    internal List<Hook<Func<Conversation, string, string, IReadOnlyList<string>, IReadOnlyList<string>>>> Completing { get; } = [];
+
+    internal List<ExtensionCommand> Commands { get; } = [];
+
+    internal List<ClientAction> Actions { get; } = [];
+
+    internal List<NamedSetting<Preferences>> Settings { get; } = [];
+
+    internal List<ExtensionTimer> Timers { get; } = [];
+
+    /// <summary>It listens to every line, so networks have to report them.</summary>
+    internal bool WantsRawLines { get; set; }
+
+    internal bool IsUnloaded { get; private set; }
+
+    /// <summary>The names of the events that a script listens to.</summary>
+    internal List<string> ListensTo { get; } = [];
+
+    /// <summary>What a script uses outside AppleCat: what its text names, and whatever else it turned out to use.</summary>
+    internal SortedSet<string> Uses { get; } = [];
+
+    // ---- Listening. A higher priority goes first.
+
+    /// <summary>
+    /// Sees everything that happens before AppleCat does. Give back the event, changed or not, or
+    /// null to stop it: a message is then as if it never came, and of anything else, such as
+    /// someone leaving, nothing is shown, spoken or played.
+    /// </summary>
+    public void OnEvent<T>(Func<ChatNetwork, T, IrcEvent?> handler, int priority = 0) where T : IrcEvent =>
+        Events.Add(new((network, e) => e is T one ? handler(network, one) : e, priority));
+
+    /// <summary>What the user typed, before it is done or sent. Give back the text, changed or not, or null to stop it.</summary>
+    public void OnTyped(Func<Conversation, string, string?> handler, int priority = 0) => Typed.Add(new(handler, priority));
+
+    /// <summary>A message on its way out, whether it was typed or comes from a command.</summary>
+    public void OnSending(Func<Conversation, string, string?> handler, int priority = 0) => Sending.Add(new(handler, priority));
+
+    /// <summary>What is about to be spoken.</summary>
+    public void OnSpoken(Func<string, string?> handler, int priority = 0) => Spoken.Add(new(handler, priority));
+
+    /// <summary>A sound that is about to play. False stops it.</summary>
+    public void OnSound(Func<SoundEvent, bool> handler, int priority = 0) => Sounds.Add(new(handler, priority));
+
+    /// <summary>A new line in a conversation. Those from the history don't count.</summary>
+    public void OnLine(Action<Conversation, ChatLine> handler, int priority = 0) => Lines.Add(new(handler, priority));
+
+    /// <summary>Another conversation was opened.</summary>
+    public void OnSwitched(Action<Conversation?> handler, int priority = 0) => Switched.Add(new(handler, priority));
+
+    /// <summary>What Tab offers. Given are the text before the word, the word, and the choices, likeliest first.</summary>
+    public void OnComplete(Func<Conversation, string, string, IReadOnlyList<string>, IReadOnlyList<string>> handler, int priority = 0) =>
+        Completing.Add(new(handler, priority));
+
+    public void OnUnload(Action handler) => _unloading.Add(handler);
+
+    // ---- Adding.
+
+    /// <summary>Adds a command, which goes before one of AppleCat's with the same name. Inside it, that name means AppleCat's.</summary>
+    public void AddCommand(
+        string name, string usage, string about, Func<CommandCall, Task<bool>> run, Func<Conversation, IReadOnlyList<string>, IEnumerable<string>?>? complete = null)
+    {
+        CheckName(name);
+        Commands.RemoveAll(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        Commands.Add(new(new Command(name, usage, about, run), complete));
+        _all.Change();
+    }
+
+    /// <summary>Adds something to the menus, with keys if it has any. The user can change those.</summary>
+    public void AddAction(string name, string title, string keys, Action run)
+    {
+        CheckName(name);
+        Actions.RemoveAll(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        Actions.Add(new ClientAction(name, title, keys, () => Guard(() =>
+        {
+            run();
+            return true;
+        }, false)));
+        _all.Change();
+    }
+
+    /// <summary>Adds a setting for /set, named after the extension and this. Returns how to read it.</summary>
+    public Func<string> AddSetting(string name, string about, string usual, params string[] choices)
+    {
+        CheckName(name);
+        var full = $"{Name}.{name}";
+        string Read() => Config.Values.GetValueOrDefault(name, usual);
+        Settings.RemoveAll(s => s.Name == full);
+        Settings.Add(new(full, about, [.. choices],
+
+            // The usual ones are asked for with a fresh set of preferences.
+            p => ReferenceEquals(p, App.Preferences) ? Read() : usual,
+            (_, value) =>
+            {
+                if (choices.Length > 0)
+                {
+                    if (value.Equals("toggle", StringComparison.OrdinalIgnoreCase) && choices is ["on", "off"])
+                    {
+                        value = Read() == "on" ? "off" : "on";
+                    }
+
+                    if (choices.FirstOrDefault(c => c.Equals(value, StringComparison.OrdinalIgnoreCase)) is not { } known)
+                    {
+                        return $"{full} is one of {string.Join(", ", choices)}";
+                    }
+
+                    value = known;
+                }
+
+                if (value == usual)
+                {
+                    Config.Values.Remove(name);
+                }
+                else
+                {
+                    Config.Values[name] = value;
+                }
+
+                App.SaveSoon();
+                return null;
+            })
+        {
+            IsSwitch = choices is ["on", "off"],
+        });
+        return Read;
+    }
+
+    /// <summary>Does something every so often, or once. Returns a number to stop it with.</summary>
+    public int AddTimer(TimeSpan time, Action run, bool isRepeated)
+    {
+        Timers.Add(new ExtensionTimer(++_lastTimer, time < TimeSpan.Zero ? TimeSpan.Zero : time, run, isRepeated) { At = App.Clock.GetTimestamp() });
+        return _lastTimer;
+    }
+
+    public void StopTimer(int number) => Timers.RemoveAll(t => t.Number == number);
+
+    // ---- Mistakes.
+
+    /// <summary>Tells the user about a mistake of the extension.</summary>
+    public void Report(Exception mistake)
+    {
+        ArgumentNullException.ThrowIfNull(mistake);
+        _all.Report(this, mistake);
+    }
+
+    /// <summary>Runs its code, whose mistakes must never be AppleCat's.</summary>
+    internal T Guard<T>(Func<T> run, T otherwise)
+    {
+        if (IsUnloaded)
+        {
+            return otherwise;
+        }
+
+        try
+        {
+            return run();
+        }
+#pragma warning disable CA1031 // Anything can go wrong in there, and AppleCat has to go on.
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            Report(e);
+            return otherwise;
+        }
+    }
+
+    internal void Unload()
+    {
+        foreach (var action in _unloading)
+        {
+            Guard(() =>
+            {
+                action();
+                return true;
+            }, false);
+        }
+
+        IsUnloaded = true;
+        Events.Clear();
+        Typed.Clear();
+        Sending.Clear();
+        Spoken.Clear();
+        Sounds.Clear();
+        Lines.Clear();
+        Switched.Clear();
+        Completing.Clear();
+        Commands.Clear();
+        Actions.Clear();
+        Settings.Clear();
+        Timers.Clear();
+        ListensTo.Clear();
+    }
+
+    private static void CheckName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+        {
+            throw new ArgumentException($"\"{name}\" can't be a name here: only letters, digits, - and _ can be in it.");
+        }
+    }
+}
+
+internal sealed record Hook<T>(T Run, int Priority);
+
+internal sealed record ExtensionTimer(int Number, TimeSpan Time, Action Run, bool IsRepeated)
+{
+    public long At { get; set; }
+}

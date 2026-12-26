@@ -1,0 +1,437 @@
+using System.Reflection;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+using AppleCat.Core;
+using AppleCat.Core.Extensions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AppleCat.Tests;
+
+public sealed class ExtensionTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "applecat-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    private TestApp Start(string? script = null, TimeProvider? clock = null)
+    {
+        var t = new TestApp(clock: clock, folder: _folder);
+        t.Network.OpenChat("ann");
+        t.App.Current = t.Network.Find("ann");
+        if (script is not null)
+        {
+            Assert.Null(Load(t, "own", script));
+        }
+
+        return t;
+    }
+
+    private static string? Load(TestApp t, string name, string script)
+    {
+        Directory.CreateDirectory(t.App.Extensions.ScriptFolder);
+        File.WriteAllText(Path.Combine(t.App.Extensions.ScriptFolder, name + ".js"), script);
+        return t.App.Extensions.Load(name, isPlugin: false);
+    }
+
+    private static MessageEvent From(string nick, string text) => new()
+    {
+        Sender = new IrcSource(nick, "u", "h"),
+        Conversation = nick,
+        Text = text,
+        Kind = MessageKind.Message,
+    };
+
+    private static List<string> Said(TestApp t) => [.. t.Listener.Said.Select(s => s.StartsWith("! ", StringComparison.Ordinal) ? s[2..] : s)];
+
+    private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
+
+    private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
+
+    [Fact]
+    public async Task A_script_changes_and_stops_messages()
+    {
+        await using var t = Start("""
+            applecat.on("message", e => {
+              if (e.text.includes("spam")) return false;
+              e.text = e.text.toUpperCase() + " " + e.sender.name + " " + e.where.name + " " + e.network.name;
+            });
+            """);
+        t.Network.Handle(From("ann", "hello"));
+        t.Network.Handle(From("ann", "buy spam"));
+        Assert.Equal(["HELLO ann ann Net"], Texts(t));
+    }
+
+    [Fact]
+    public async Task Priorities_order_scripts_and_everything_can_be_heard()
+    {
+        await using var t = Start("""
+            applecat.on("message", e => { e.text += "1"; });
+            applecat.on("message", e => { e.text += "2"; }, 5);
+            const seen = [];
+            applecat.on("any", e => { seen.push(e.type); });
+            applecat.command("seen", { run: (text, where) => where.print(seen.join()) });
+            """);
+        t.Network.Handle(From("ann", ""));
+        t.Network.Handle(new AwayReplyEvent("ann", "out"));
+        Assert.True(await Type(t, "/seen"));
+        var lines = Texts(t);
+        Assert.Equal("21", lines[0]);
+        Assert.Equal("message,awayReply", lines[^1]);
+    }
+
+    [Fact]
+    public async Task Stopping_what_someone_did_only_keeps_it_from_being_told()
+    {
+        await using var t = Start("""applecat.on("quit", () => false); applecat.on("joined", () => false);""");
+        t.Network.Handle(new JoinedEvent("#a", new UserInfo("me"), IsSelf: true));
+        t.Network.Handle(new MembersEvent("#a", [new ChannelMember(new UserInfo("me"), ""), new ChannelMember(new UserInfo("bob"), "")]));
+        t.Network.Handle(new QuitEvent(new UserInfo("bob"), "bye", ["#a"], IsNetsplit: false));
+        Assert.Equal(["me"], t.Conversation("#a").People.Select(p => p.Nick));
+        Assert.DoesNotContain(Texts(t, "#a"), l => l.Contains("bob", StringComparison.Ordinal));
+        Assert.False(t.App.IsQuiet);
+    }
+
+    [Fact]
+    public async Task Commands_settings_and_actions_come_and_go_with_the_script()
+    {
+        await using var t = Start("""
+            const loud = applecat.setting("loud", { about: "Shouts", usual: false });
+            const size = applecat.setting("size", { about: "How big", usual: 3 });
+            applecat.command("greet", {
+              usage: "NICK", about: "Greets someone",
+              complete: (words, where) => words.length === 1 ? ["ann", where.name + "2"] : null,
+              run(text, where) {
+                if (!text) return false;
+                where.print((loud.value ? "HI " : "hi ") + text + " " + (size.value + 1));
+              },
+            });
+            applecat.command("clear", (text, where) => { where.print("mine"); where.run("/clear"); where.print("after"); });
+            applecat.action("wave", { title: "Wave", keys: "Ctrl+Alt+W", run: () => applecat.speak("waved") });
+            """);
+        Assert.False(await Type(t, "/greet"));
+        Assert.True(await Type(t, "/greet bob"));
+        Assert.True(await Type(t, "/set own.loud on"));
+        Assert.True(await Type(t, "/toggle own.loud"));
+        Assert.True(await Type(t, "/toggle own.loud"));
+        Assert.True(await Type(t, "/greet bob"));
+        Assert.Equal(["hi bob 4", "HI bob 4"], Texts(t));
+        Assert.Equal(["ann", "ann2"], CommandCompletion.After(t.App.Current!, ["greet"], ""));
+        Assert.Contains("own.loud", CommandCompletion.After(t.App.Current!, ["set"], "")!);
+        Assert.Contains("greet", Commands.Names(t.App));
+
+        // Inside a command, its own name means AppleCat's.
+        Assert.True(await Type(t, "/clear"));
+        Assert.Equal(["after"], Texts(t));
+
+        var wave = Assert.Single(t.App.Extensions.Actions);
+        Assert.Equal("Ctrl+Alt+W", wave.Keys);
+        Assert.True(wave.Run());
+        Assert.Contains("waved", Said(t));
+
+        Assert.True(await Type(t, "/script unload own"));
+        Assert.False(await Type(t, "/greet bob"));
+        Assert.Empty(t.App.Extensions.Actions);
+        Assert.False(t.App.Settings.Extensions["own"].IsOn);
+        Assert.Equal("on", t.App.Settings.Extensions["own"].Values["loud"]);
+    }
+
+    [Fact]
+    public async Task Typed_text_speech_sounds_and_lines_can_be_worked_on()
+    {
+        await using var t = Start("""
+            applecat.on("typed", e => { if (e.text === "/nothing") return false; e.text = e.text.replace("/e ", "/echo "); });
+            applecat.on("spoken", e => { if (e.text === "secret") return false; e.text = e.text.replace("colour", "color"); });
+            applecat.on("sound", e => e.sound !== "private");
+            const lines = [];
+            applecat.on("line", e => { lines.push(e.where.name + ": " + e.line.text); });
+            applecat.command("lines", (text, where) => { applecat.speak(lines.join("|")); });
+            """);
+        Assert.True(await Type(t, "/nothing"));
+        Assert.True(await Type(t, "/e hello"));
+        Assert.Contains("hello", Texts(t));
+        t.App.Announcer.Say("secret");
+        t.App.Announcer.Say("a colour");
+        t.App.Sound(SoundEvent.Private, null);
+        Assert.Empty(t.Sounds);
+        t.Network.Handle(From("ann", "one"));
+        Assert.True(await Type(t, "/lines"));
+        Assert.DoesNotContain("secret", Said(t));
+        Assert.Contains("a color", Said(t));
+        Assert.Contains(Said(t), s => s.Contains("ann: one", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Messages_are_worked_on_before_they_leave()
+    {
+        await using var t = Start("""applecat.on("sending", e => e.text === "no" ? false : undefined);""");
+
+        // Stopped, it is done with. Let through, there is no connection to send it on.
+        Assert.True(await Type(t, "no"));
+        Assert.False(await Type(t, "yes"));
+    }
+
+    [Fact]
+    public async Task Timers_run_with_the_clock_of_the_app()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = Start("""
+            let count = 0;
+            const id = applecat.every(10, () => { applecat.print("tick " + ++count); if (count === 2) applecat.stop(id); });
+            setTimeout((a, b) => applecat.print(a + b), 5000, "la", "ter");
+            """, clock);
+        for (var i = 0; i < 40; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            t.App.Tick();
+        }
+
+        Assert.Equal(["later", "tick 1", "tick 2"], Texts(t));
+    }
+
+    [Fact]
+    public async Task Mistakes_are_told_with_their_line_and_change_nothing()
+    {
+        await using var t = Start("""
+
+            applecat.on("message", e => { e.text = "broken"; missing(); });
+            """);
+        t.Network.Handle(From("ann", "whole"));
+        Assert.Equal(["whole"], Texts(t));
+        Assert.Contains(Said(t), s => s.Contains("own", StringComparison.Ordinal) && s.Contains("missing", StringComparison.Ordinal) && s.Contains("line 2", StringComparison.Ordinal));
+        Assert.Contains("line 1", Load(t, "bad", "let = ;"), StringComparison.Ordinal);
+        Assert.Contains("no event", Load(t, "worse", "applecat.on('nonsense', () => {});"), StringComparison.Ordinal);
+        Assert.Null(t.App.Extensions.Find("bad"));
+        t.Failures.Clear();
+    }
+
+    [Fact]
+    public async Task Forgotten_promises_that_fail_are_told_too()
+    {
+        await using var t = Start("""
+            applecat.command("late", async () => { await null; throw new Error("too late"); });
+            Promise.reject(new Error("nobody listens"));
+            """);
+        Assert.False(await Type(t, "/late"));
+        t.App.Tick();
+        Assert.Contains(Said(t), s => s.Contains("too late", StringComparison.Ordinal));
+        Assert.Contains(Said(t), s => s.Contains("nobody listens", StringComparison.Ordinal));
+        t.Failures.Clear();
+    }
+
+    [Theory]
+    [InlineData("while (true) {}")]
+    [InlineData("const all = []; while (true) all.push('x'.repeat(100000) + all.length);")]
+    [InlineData("const deeper = () => deeper() + 1; deeper();")]
+    public async Task An_endless_script_is_stopped_and_unloaded(string body)
+    {
+        await using var t = Start("applecat.on('message', () => { " + body + " });");
+        t.Network.Handle(From("ann", "one"));
+        t.Network.Handle(From("ann", "two"));
+        Assert.Equal(["one", "two"], Texts(t));
+        Assert.Null(t.App.Extensions.Find("own"));
+        Assert.False(t.App.Settings.Extensions["own"].IsOn);
+        t.Failures.Clear();
+    }
+
+    [Fact]
+    public async Task Nothing_of_dotnet_can_be_reached()
+    {
+        await using var t = Start();
+        foreach (var way in new[] { "System", "importNamespace", "clr", "applecat.current.GetType", "applecat.on.GetType", "applecat.networks[0].Config", "require" })
+        {
+            await Type(t, $"/eval typeof ({way.Split('.')[0]} === undefined ? undefined : {way})");
+            Assert.DoesNotContain(Said(t), s => s is "function" or "object");
+        }
+
+        t.Failures.Clear();
+    }
+
+    [Fact]
+    public async Task Files_are_there_and_what_a_script_does_can_be_read()
+    {
+        const string Script = """
+            // Notes things down, for the test.
+            const other = { files: 1 }; other.files++;
+            applecat.command("own", async text => { await files.write("a/b.txt", text); await files.append("a/b.txt", "!"); applecat.speak(await files.read("a/b.txt")); });
+            applecat.command("sly", () => globalThis["fet" + "ch"]("http://127.0.0.1:9/").catch(() => {}));
+            applecat.command("secret", () => { secrets.set("key", "s3cret"); applecat.speak(secrets.get("key")); });
+            applecat.action("wave", { title: "Wave", keys: "Ctrl+Alt+W", run() {} });
+            applecat.setting("size", { usual: 3 });
+            applecat.on("quit", () => {});
+            """;
+        await using var t = Start();
+        Assert.Null(Load(t, "own", Script));
+        Assert.True(await Type(t, "/own kept"));
+        Assert.Contains("kept!", Said(t));
+        Assert.True(File.Exists(Path.Combine(t.App.Extensions.ScriptFolder, "data", "own", "a", "b.txt")));
+
+        Assert.True(await Type(t, "/script reload own"));
+        Assert.Contains("own loaded. It uses files and secrets of its own", Said(t));
+        Assert.True(await Type(t, "/secret"));
+        Assert.Contains("s3cret", Said(t));
+        Assert.Equal("s3cret", t.Secrets.Find("script/own/key"));
+
+        // What its text didn't show counts once it did it.
+        Assert.True(await Type(t, "/sly"));
+        Assert.Equal(
+            "Notes things down, for the test. Loaded. Uses files, secrets of its own and the web. Commands: /own, /sly, /secret. In the Scripts menu: Wave (Ctrl+Alt+W). "
+            + "Settings: own.size. Listens to: quit.",
+            t.App.Extensions.Describe("own", isPlugin: false));
+        Assert.True(await Type(t, "/script unload own"));
+        Assert.Equal("Notes things down, for the test. Not loaded. Uses files and secrets of its own.", t.App.Extensions.Describe("own", isPlugin: false));
+    }
+
+    [Theory]
+    [InlineData("/msg NickServ identify pa55")]
+    [InlineData("/ns identify me pa55")]
+    [InlineData("/raw PRIVMSG NickServ :IDENTIFY pa55")]
+    [InlineData("/oper me pa55")]
+    [InlineData("/quote PASS pa55")]
+    [InlineData("/join #a pa55")]
+    [InlineData("/login pa55")]
+    [InlineData("/bot")]
+    public async Task Scripts_do_not_see_passwords(string text)
+    {
+        await using var t = Start("""
+            const seen = [];
+            applecat.on("typed", e => { seen.push(e.text); });
+            applecat.on("sending", e => { seen.push(e.text); });
+            applecat.on("any", e => { seen.push(JSON.stringify(e)); });
+            applecat.command("seen", () => applecat.speak("seen " + seen.join()));
+            """);
+        t.App.Settings.Aliases["login"] = "msg NickServ identify $0";
+        t.App.Settings.Aliases["bot"] = "msg Q auth me pa55";
+        await Type(t, text);
+        t.Network.Handle(new MessageQueuedEvent(1, "NickServ", "identify me pa55", MessageKind.Message));
+        t.Network.Handle(From("NickServ", "identify me pa55") with { IsOwn = true });
+        Assert.True(Commands.HasSecret(t.App, t.App.Current!, text));
+        await Type(t, "/seen");
+        var seen = Said(t).Single(s => s.StartsWith("seen ", StringComparison.Ordinal));
+        Assert.DoesNotContain("pa55", seen, StringComparison.Ordinal);
+        Assert.Contains("[hidden]", seen, StringComparison.Ordinal);
+        Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.PlainText.Contains("pa55", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("hello pa55")]
+    [InlineData("/msg ann identify pa55")]
+    [InlineData("/cs op #a ann")]
+    [InlineData("/join #a")]
+    public async Task What_has_no_password_is_not_taken_for_one(string text)
+    {
+        await using var t = Start();
+        Assert.False(Commands.HasSecret(t.App, t.App.Current!, text));
+    }
+
+    [Fact]
+    public async Task Passwords_in_commands_are_not_in_the_settings_file()
+    {
+        Directory.CreateDirectory(_folder);
+        var secrets = new MemorySecretStore();
+        ChatApp Open() => new(new SettingsStore(_folder).Load(), new SettingsStore(_folder), secrets, new Irc.Net.MemorySecurePromiseStore(), new HistoryStore(null), new Listener());
+        string[] commands = ["/msg Q auth me pa55", "/away busy"];
+        await using (var app = Open())
+        {
+            app.Networks[0].Config.CommandsOnConnect = [.. commands];
+            app.Networks[1].Config.CommandsOnConnect = ["/away busy"];
+            app.Settings.Aliases["id"] = "msg NickServ identify pa55";
+            app.Settings.Aliases["id2"] = "msg NickServ identify $0 pa55";
+            app.Settings.Aliases["ask"] = "msg NickServ identify $0";
+            app.Settings.Aliases["hi"] = "me waves";
+            app.SaveNow();
+            Assert.Equal(commands, app.Networks[0].Config.CommandsOnConnect);
+        }
+
+        var saved = await File.ReadAllTextAsync(Path.Combine(_folder, "settings.json"), TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("pa55", saved, StringComparison.Ordinal);
+        Assert.Contains("identify $0", saved, StringComparison.Ordinal);
+        Assert.Contains("me waves", saved, StringComparison.Ordinal);
+        await using var again = Open();
+        Assert.Equal(commands, again.Networks[0].Config.CommandsOnConnect);
+        Assert.Equal(["/away busy"], again.Networks[1].Config.CommandsOnConnect);
+        Assert.Equal("msg NickServ identify pa55", again.Settings.Aliases["id"]);
+    }
+
+    [Fact]
+    public async Task A_script_can_change_what_Tab_offers_and_hears_of_another_conversation()
+    {
+        await using var t = Start("""
+            applecat.on("complete", e => { if (e.word.startsWith("a")) e.choices = ["apple", ...e.choices]; });
+            applecat.on("switched", e => { applecat.speak("now " + e.where); });
+            applecat.on("line", e => { applecat.print("again"); });
+            """);
+        var completion = Completion.Start(t.App.Current!, "an", 2);
+        completion!.Move(1);
+        Assert.Equal("apple: ", completion.Text);
+        t.App.Current = t.Network.Server;
+        Assert.Contains("now ", Said(t));
+        t.App.Current = t.Network.Find("ann");
+        t.Network.Handle(From("ann", "one"));
+        Assert.Equal(["one", "again"], Texts(t));
+    }
+
+    [Fact]
+    public async Task What_a_script_keeps_is_there_the_next_time()
+    {
+        const string Script = """
+            applecat.command("count", () => { const n = store.get("n", 0) + 1; store.set("n", n); applecat.speak("n is " + n); });
+            """;
+        await using (var t = Start(Script))
+        {
+            Assert.True(await Type(t, "/count"));
+        }
+
+        await using var again = Start(Script);
+        Assert.True(await Type(again, "/count"));
+        Assert.Contains("n is 2", again.Listener.Said);
+    }
+
+    [Fact]
+    public async Task Eval_shows_what_comes_of_it_and_goes_on()
+    {
+        await using var t = Start();
+        Assert.True(await Type(t, "/eval let n = 20; n + 1"));
+        Assert.True(await Type(t, "/eval n * 2"));
+        Assert.True(await Type(t, "/eval ({ a: [1, applecat.current] })"));
+        Assert.Equal(["21", "40", """{"a":[1,"ann"]}"""], Texts(t));
+        Assert.False(await Type(t, "/eval nope"));
+        t.Failures.Clear();
+    }
+
+    [Fact]
+    public async Task Every_event_can_be_given_to_a_script_and_back()
+    {
+        await using var t = Start("""applecat.on("any", e => { JSON.stringify(e); });""");
+        foreach (var kind in EventKinds.All)
+        {
+            Assert.Null(Load(t, "each", $"applecat.on('{kind}', () => {{}});"));
+        }
+
+        var message = From("ann", "hi") with { IsHistory = true, MessageId = "7" };
+        Assert.Same(message, t.App.Extensions.Filter(t.Network, message));
+    }
+
+    [Fact]
+    public async Task A_plugin_has_everything_and_can_be_let_go()
+    {
+        await using var t = Start();
+        var folder = Path.Combine(t.App.Extensions.PluginFolder, "AppleCat.TestPlugin");
+        Directory.CreateDirectory(folder);
+        var built = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!, "AppleCat.TestPlugin.dll");
+        File.Copy(built, Path.Combine(folder, "AppleCat.TestPlugin.dll"));
+        Assert.True(await Type(t, "/plugin load applecat.testplugin"));
+        t.Network.Handle(From("ann", "hello"));
+        Assert.Equal(["hello, says a plugin"], Texts(t));
+        Assert.True(await Type(t, "/plugged"));
+        Assert.Contains("plugged in", Said(t));
+        Assert.True(await Type(t, "/plugin unload AppleCat.TestPlugin"));
+        Assert.False(await Type(t, "/plugged"));
+        File.Delete(Path.Combine(folder, "AppleCat.TestPlugin.dll"));
+    }
+}
