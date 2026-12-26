@@ -1,0 +1,315 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using AppleCat.Irc.Net;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>Puts things into words. Everything said about messages and events is written here.</summary>
+public sealed class Wording(Func<Preferences> preferences)
+{
+    private static CultureInfo Culture => CultureInfo.CurrentCulture;
+
+    /// <summary>A line as one sentence.</summary>
+    public string Line(ChatLine line)
+    {
+        var choice = preferences();
+        var text = Body(line, choice.TextComesFirst);
+        if (choice.SpokenTime == TimePlace.None || line.Kind == LineKind.Day)
+        {
+            return text;
+        }
+
+        var time = Time(line.Time);
+        return choice.SpokenTime == TimePlace.Before ? $"{time} {text}" : $"{text}, {time}";
+    }
+
+    public string Time(DateTimeOffset time) => time.ToLocalTime().ToString(preferences().TimeHasSeconds ? "T" : "t", Culture);
+
+    public static string Day(DateTimeOffset time) => time.ToLocalTime().ToString("D", Culture);
+
+    private static string Body(ChatLine line, bool textComesFirst)
+    {
+        if (!line.IsChat)
+        {
+            return line.PlainText;
+        }
+
+        var about = "";
+        if (line.OnlyFor.Length > 0)
+        {
+            about = $" to {line.OnlyFor} only";
+        }
+        else if (line.IsPrivateInChannel)
+        {
+            about = " to you only";
+        }
+
+        if (line.RepliesTo is { } original)
+        {
+            about += original.PlainText.Length > 0 && !textComesFirst
+                ? $" replying to {original.Sender}, {Shorten(original.PlainText)}"
+                : $" replying to {original.Sender}";
+        }
+        else if (line.ReplyTo is not null)
+        {
+            about += " replying";
+        }
+
+        var text = line.IsDeleted ? "deleted message" : line.PlainText;
+        var spoken = line.Kind switch
+        {
+            LineKind.Action => $"{line.Sender} {text}{about}",
+            _ when textComesFirst => $"{text}, {(line.Kind == LineKind.Notice ? "notice from " : "")}{line.Sender}{about}",
+            LineKind.Notice => $"Notice from {line.Sender}{about}: {text}",
+            _ => $"{line.Sender}{about}: {text}",
+        };
+        if (!line.Reactions.IsEmpty)
+        {
+            spoken += ", " + Reactions(line.Reactions);
+        }
+
+        return line.SendState switch
+        {
+            SendState.Failed => $"Not sent: {spoken}{(line.Trouble.Length > 0 ? ", " + line.Trouble : "")}",
+            SendState.Unknown => $"May not have been sent: {spoken}",
+            SendState.Sending => $"{spoken}, sending",
+            _ => spoken,
+        };
+    }
+
+    public static string Reactions(ImmutableArray<Reaction> reactions) =>
+        string.Join(", ", reactions.Select(r => $"{r.Text} from {Names(r.Nicks)}"));
+
+    public static string Shorten(string text, int length = 60)
+    {
+        text = text.ReplaceLineEndings(" ");
+        if (text.Length <= length)
+        {
+            return text;
+        }
+
+        // Not in the middle of an emoji or an accented letter.
+        var end = 0;
+        while (end + StringInfo.GetNextTextElementLength(text, end) is var next && next <= length)
+        {
+            end = next;
+        }
+
+        return text[..end] + "…";
+    }
+
+    public static string Names(IReadOnlyList<string> names) => names.Count switch
+    {
+        0 => "",
+        1 => names[0],
+        <= 4 => string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1],
+        _ => $"{string.Join(", ", names.Take(3))} and {names.Count - 3} others",
+    };
+
+    public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{count.ToString("N0", Culture)} {many}";
+
+    private static string Because(string reason) =>
+        reason.Trim() is { Length: > 0 } text ? ": " + Irc.Text.FormattedText.Strip(text) : "";
+
+    // ---- Events.
+
+    public static string Joined(JoinedEvent e) => e.IsSelf ? $"You joined {e.Channel}" : $"{e.User.Nick} joined";
+
+    public static string Parted(PartedEvent e) => (e.IsSelf ? $"You left {e.Channel}" : $"{e.User.Nick} left") + Because(e.Reason);
+
+    public static string Kicked(KickedEvent e) =>
+        $"{(e.IsSelf ? "You were" : e.Nick + " was")} kicked{(e.By is { } by ? " by " + by.Name : "")}{Because(e.Reason)}";
+
+    public static string Quit(QuitEvent e) => e.IsNetsplit ? $"{e.User.Nick} left: servers lost each other" : $"{e.User.Nick} quit{Because(e.Reason)}";
+
+    public static string NickChanged(NickChangedEvent e) => e.IsSelf ? $"You are now {e.NewNick}" : $"{e.OldNick} is now {e.NewNick}";
+
+    public static string Topic(TopicEvent e) => (e.Topic, e.IsNew) switch
+    {
+        (null, false) => "No topic",
+        (null, true) => $"{e.By ?? "Someone"} removed the topic",
+        ({ } topic, false) => $"Topic: {Irc.Text.FormattedText.Strip(topic)}",
+        ({ } topic, true) => $"{e.By ?? "Someone"} changed the topic: {Irc.Text.FormattedText.Strip(topic)}",
+    };
+
+    public static string Modes(ChannelModeChangedEvent e, ServerRules rules)
+    {
+        var parts = e.Changes.Select(c => Mode(c, rules));
+        return $"{e.By?.Name ?? "Server"} {string.Join(", ", parts)}";
+    }
+
+    private static string Mode(ModeChange change, ServerRules rules)
+    {
+        var value = change.Value ?? "";
+        if (rules.StatusModes.Contains(change.Mode, StringComparison.Ordinal))
+        {
+            var status = StatusName(rules.StatusSymbols[rules.StatusModes.IndexOf(change.Mode, StringComparison.Ordinal)]);
+            return change.IsAdded ? $"made {value} {status}" : $"took {status} from {value}";
+        }
+
+        return (change.Mode, change.IsAdded) switch
+        {
+            ('b', true) => $"banned {value}",
+            ('b', false) => $"unbanned {value}",
+            ('e', true) => $"added a ban exception for {value}",
+            ('e', false) => $"removed the ban exception for {value}",
+            ('I', true) => $"let {value} in without an invitation",
+            ('I', false) => $"stopped letting {value} in without an invitation",
+            ('m', true) => "made the channel moderated",
+            ('m', false) => "made the channel unmoderated",
+            ('i', true) => "made the channel invite only",
+            ('i', false) => "opened the channel to everyone",
+            ('t', true) => "let only operators change the topic",
+            ('t', false) => "let everyone change the topic",
+            ('k', true) => "set a channel key",
+            ('k', false) => "removed the channel key",
+            ('l', true) => $"limited the channel to {value} people",
+            ('l', false) => "removed the limit on people",
+            ('s', true) => "made the channel secret",
+            ('s', false) => "made the channel no longer secret",
+            ('n', true) => "stopped messages from outside",
+            ('n', false) => "allowed messages from outside",
+            _ => $"set {(change.IsAdded ? '+' : '-')}{change.Mode}{(value.Length > 0 ? " " + value : "")}",
+        };
+    }
+
+    public static string StatusName(char symbol) => symbol switch
+    {
+        '~' => "owner",
+        '&' => "admin",
+        '@' => "operator",
+        '%' => "half operator",
+        '+' => "voice",
+        _ => symbol.ToString(),
+    };
+
+    public static string Person(ChannelMember member)
+    {
+        var text = member.User.Nick;
+        if (member.Status.Length > 0)
+        {
+            text += ", " + StatusName(member.Status[0]);
+        }
+
+        return member.User.IsAway ? text + ", away" : text;
+    }
+
+    public static string State(ConnectionState state) => state switch
+    {
+        ConnectionState.Connecting => "Connecting",
+        ConnectionState.LoggingIn => "Logging in",
+        ConnectionState.Connected => "Connected",
+        ConnectionState.WaitingToReconnect => "Waiting to reconnect",
+        ConnectionState.Disconnecting => "Disconnecting",
+        _ => "Not connected",
+    };
+
+    public static string Disconnected(DisconnectedEvent e)
+    {
+        var what = e.Reason switch
+        {
+            DisconnectReason.Requested => "Disconnected",
+            DisconnectReason.Unreachable => "Couldn't reach the server",
+            DisconnectReason.ProxyFailed => "The proxy didn't work",
+            DisconnectReason.CertificateRefused => "The server's certificate can't be trusted",
+            DisconnectReason.EncryptionFailed => "Encryption couldn't be set up",
+            DisconnectReason.Lost => "Connection lost",
+            DisconnectReason.TimedOut => "The server stopped answering",
+            DisconnectReason.LoginFailed => "Login failed",
+            DisconnectReason.LoginUnavailable => "The server has no logins right now",
+            DisconnectReason.ServerPasswordRefused => "The server's password is wrong or missing",
+            DisconnectReason.Banned => "The server doesn't let you in",
+            DisconnectReason.NoNickAccepted => "Every nick was refused",
+            _ => "Something went wrong in AppleCat",
+        };
+        what += Because(e.Detail);
+        return e.RetryIn is { } wait ? $"{what}. Trying again in {Duration(wait)}" : what;
+    }
+
+    public static string LoginFailed(LoginFailedEvent e) => e.Failure switch
+    {
+        LoginFailure.NotOffered => "The server has no logins right now",
+        LoginFailure.NoUsableMethod => "The server offers no way of logging in with these details",
+        LoginFailure.NotSafe => "Not logged in: the password would be sent without encryption",
+        LoginFailure.ServerNotProven => "Not logged in: the server couldn't prove that it knows the password, so it may not be the real one",
+        _ => "The account or password was refused",
+    }
+    + Because(e.Detail);
+
+    public static string Duration(TimeSpan time)
+    {
+        if (time.TotalSeconds < 90)
+        {
+            return Count(Math.Max(1, (int)Math.Round(time.TotalSeconds)), "second", "seconds");
+        }
+
+        if (time.TotalMinutes < 90)
+        {
+            return Count((int)Math.Round(time.TotalMinutes), "minute", "minutes");
+        }
+
+        return time.TotalHours < 48
+            ? Count((int)Math.Round(time.TotalHours), "hour", "hours")
+            : Count((int)Math.Round(time.TotalDays), "day", "days");
+    }
+
+    public static string Moment(DateTimeOffset time) => time.ToLocalTime().ToString("f", Culture);
+
+    /// <summary>What the server knows about someone, a line for each thing.</summary>
+    public static ImmutableArray<string> Whois(WhoisEvent e)
+    {
+        var lines = ImmutableArray.CreateBuilder<string>();
+        var user = e.User;
+        lines.Add($"Nick: {user.Nick}");
+        if (!string.IsNullOrEmpty(user.RealName))
+        {
+            lines.Add($"Name: {Irc.Text.FormattedText.Strip(user.RealName)}");
+        }
+
+        lines.Add(string.IsNullOrEmpty(user.Account) ? "Not logged in to an account" : $"Account: {user.Account}");
+        if (user.Host is not null)
+        {
+            lines.Add($"Address: {user.User}@{user.Host}");
+        }
+
+        if (!e.Channels.IsEmpty)
+        {
+            lines.Add($"Channels: {string.Join(", ", e.Channels)}");
+        }
+
+        if (e.AwayReason is not null || user.IsAway)
+        {
+            lines.Add($"Away{Because(e.AwayReason ?? "")}");
+        }
+
+        if (e.Idle is { } idle)
+        {
+            lines.Add($"Quiet for {Duration(idle)}");
+        }
+
+        if (e.SignedOn is { } since)
+        {
+            lines.Add($"Connected since {Moment(since)}");
+        }
+
+        if (e.Server is { } server)
+        {
+            lines.Add($"Server: {server}");
+        }
+
+        if (e.IsOperator)
+        {
+            lines.Add("Runs the network");
+        }
+
+        if (e.IsSecure)
+        {
+            lines.Add("Connection is encrypted");
+        }
+
+        lines.AddRange(e.Other);
+        return lines.ToImmutable();
+    }
+}

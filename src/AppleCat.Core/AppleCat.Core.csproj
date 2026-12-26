@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything in AppleCat except the window: no interface and no Windows-only code. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <ProjectReference Include="$(AppleCatIrc)/src/AppleCat.Irc/AppleCat.Irc.csproj" />
+    <InternalsVisibleTo Include="AppleCat.Tests" />
+  </ItemGroup>
+</Project>

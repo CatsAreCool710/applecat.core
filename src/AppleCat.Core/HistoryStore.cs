@@ -1,0 +1,342 @@
+using System.Collections.Immutable;
+using System.Threading.Channels;
+using Microsoft.Data.Sqlite;
+
+namespace AppleCat.Core;
+
+/// <summary>A message as it is kept.</summary>
+public sealed record StoredLine(
+    DateTimeOffset Time,
+    LineKind Kind,
+    string Sender,
+    string Text,
+    string? MessageId = null,
+    string? ReplyTo = null,
+    bool IsOwn = false,
+    bool IsMention = false,
+    string OnlyFor = "",
+    bool IsDeleted = false)
+{
+    /// <summary>Its number in the store, which grows. 0 when it isn't stored yet.</summary>
+    public long Id { get; init; }
+}
+
+/// <summary>A message found by searching, and where it was.</summary>
+public sealed record FoundLine(string NetworkId, string Conversation, StoredLine Line);
+
+/// <summary>
+/// Keeps messages in a SQLite file. One thread does all the work, so nothing waits for the disk
+/// and what was added is there for whoever asks next.
+/// </summary>
+public sealed class HistoryStore : IAsyncDisposable
+{
+    private const string Columns = "id, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted";
+
+    private readonly Channel<Action<SqliteConnection>> _work = Channel.CreateUnbounded<Action<SqliteConnection>>();
+    private readonly Task _worker;
+
+    /// <summary>Opens the file, or makes it. With null, keeps everything in memory.</summary>
+    public HistoryStore(string? path)
+    {
+        var source = new SqliteConnectionStringBuilder { DataSource = path ?? ":memory:", Pooling = false }.ToString();
+        _worker = Task.Factory.StartNew(() => Work(source), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
+
+    /// <summary>Set when the file can't be used, to tell the user. History then isn't kept.</summary>
+    public string? Problem { get; private set; }
+
+    /// <summary>Finishes when the file is open, or can't be opened.</summary>
+    public Task ReadyAsync() => Ask(static _ => true, false);
+
+    /// <summary>Keeps a message, unless it is there already.</summary>
+    public void Add(string networkId, string conversation, StoredLine line) => Do(db =>
+    {
+        using var command = Command(db, """
+            INSERT OR IGNORE INTO lines
+                (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted)
+            VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted)
+            """,
+            ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()),
+            ("$kind", (int)line.Kind), ("$sender", line.Sender), ("$text", line.Text), ("$id", line.MessageId),
+            ("$reply", line.ReplyTo), ("$own", line.IsOwn), ("$mention", line.IsMention), ("$only", line.OnlyFor),
+            ("$deleted", line.IsDeleted));
+        command.ExecuteNonQuery();
+    });
+
+    /// <summary>Takes away what a deleted message said.</summary>
+    public void Delete(string networkId, string conversation, string messageId) => Do(db =>
+    {
+        using var command = Command(db, """
+            UPDATE lines SET text = '', is_deleted = 1
+            WHERE network = $network AND conversation = $conversation AND message_id = $id
+            """, ("$network", networkId), ("$conversation", conversation), ("$id", messageId));
+        command.ExecuteNonQuery();
+    });
+
+    /// <summary>The newest messages before a time, oldest first.</summary>
+    public Task<ImmutableArray<StoredLine>> LatestAsync(
+        string networkId, string conversation, int limit, StoredLine? before = null) => Ask(db =>
+    {
+        // By time, and then in the order they came.
+        using var command = Command(db, $"""
+            SELECT {Columns} FROM lines
+            WHERE network = $network AND conversation = $conversation AND (time < $time OR (time = $time AND id < $id))
+            ORDER BY time DESC, id DESC LIMIT $limit
+            """,
+            ("$network", networkId), ("$conversation", conversation), ("$limit", limit),
+            ("$time", before?.Time.ToUnixTimeMilliseconds() ?? long.MaxValue), ("$id", before?.Id ?? long.MaxValue));
+        using var reader = command.ExecuteReader();
+        var lines = new List<StoredLine>();
+        while (reader.Read())
+        {
+            lines.Add(Read(reader, 0));
+        }
+
+        lines.Reverse();
+        return lines.ToImmutableArray();
+    }, []);
+
+    /// <summary>The time of the newest message from a network that wasn't ours, or null.</summary>
+    public Task<DateTimeOffset?> NewestAsync(string networkId) => Ask<DateTimeOffset?>(db =>
+    {
+        using var command = Command(db, "SELECT MAX(time) FROM lines WHERE network = $network AND is_own = 0", ("$network", networkId));
+        return command.ExecuteScalar() is long time ? DateTimeOffset.FromUnixTimeMilliseconds(time) : null;
+    }, null);
+
+    /// <summary>Messages with all of these words, newest first. The last word can be the start of one.</summary>
+    public Task<ImmutableArray<FoundLine>> SearchAsync(
+        string text, string? networkId = null, string? conversation = null, string? sender = null, int limit = 500) => Ask(db =>
+    {
+        var query = Query(text);
+        if (query.Length == 0)
+        {
+            return [];
+        }
+
+        var columns = string.Join(", ", Columns.Split(", ").Select(c => "l." + c));
+        using var command = Command(db, $"""
+            SELECT l.network, l.conversation, {columns}
+            FROM words JOIN lines l ON l.id = words.rowid
+            WHERE words MATCH $query AND l.is_deleted = 0
+                AND ($network IS NULL OR l.network = $network)
+                AND ($conversation IS NULL OR l.conversation = $conversation)
+                AND ($sender IS NULL OR l.sender = $sender COLLATE NOCASE)
+            ORDER BY l.time DESC, l.id DESC LIMIT $limit
+            """, ("$query", query), ("$network", networkId), ("$conversation", conversation), ("$sender", sender), ("$limit", limit));
+        using var reader = command.ExecuteReader();
+        var found = ImmutableArray.CreateBuilder<FoundLine>();
+        while (reader.Read())
+        {
+            found.Add(new FoundLine(reader.GetString(0), reader.GetString(1), Read(reader, 2)));
+        }
+
+        return found.ToImmutable();
+    }, []);
+
+    /// <summary>Gives a conversation's messages to its new name.</summary>
+    public void Rename(string networkId, string from, string to) => Do(db =>
+    {
+        using var command = Command(db,
+            "UPDATE OR IGNORE lines SET conversation = $to WHERE network = $network AND conversation = $from",
+            ("$network", networkId), ("$from", from), ("$to", to));
+        command.ExecuteNonQuery();
+    });
+
+    /// <summary>Forgets a conversation, or a whole network when that is null.</summary>
+    public void Forget(string networkId, string? conversation) => Do(db =>
+    {
+        using var command = Command(db,
+            "DELETE FROM lines WHERE network = $network AND ($conversation IS NULL OR conversation = $conversation)",
+            ("$network", networkId), ("$conversation", conversation));
+        command.ExecuteNonQuery();
+    });
+
+    /// <summary>Forgets everything from before a time.</summary>
+    public void ForgetBefore(DateTimeOffset time) => Do(db =>
+    {
+        using var command = Command(db, "DELETE FROM lines WHERE time < $time", ("$time", time.ToUnixTimeMilliseconds()));
+        command.ExecuteNonQuery();
+    });
+
+    /// <summary>Finishes what was asked for, then closes the file.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        _work.Writer.TryComplete();
+        await _worker.ConfigureAwait(false);
+    }
+
+    /// <summary>What was typed, as FTS5 wants it: every word quoted, so that none is taken for a command.</summary>
+    internal static string Query(string text)
+    {
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.Replace("\"", "", StringComparison.Ordinal))
+            .Where(w => w.Any(char.IsLetterOrDigit))
+            .Select(w => $"\"{w}\"")
+            .ToList();
+        return words.Count == 0 ? "" : string.Join(' ', words) + "*";
+    }
+
+    private void Work(string source)
+    {
+        SqliteConnection? db = null;
+        try
+        {
+            db = new SqliteConnection(source);
+            db.Open();
+            Prepare(db);
+        }
+        catch (SqliteException e)
+        {
+            Problem = e.Message;
+            db?.Dispose();
+            db = null;
+        }
+
+        var reader = _work.Reader;
+        while (reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
+        {
+            if (db is null)
+            {
+                while (reader.TryRead(out var action))
+                {
+                    action(null!);
+                }
+
+                continue;
+            }
+
+            // Everything that is waiting goes to the disk at once, which is far quicker.
+            using var transaction = db.BeginTransaction();
+            for (var i = 0; i < 1000 && reader.TryRead(out var action); i++)
+            {
+                action(db);
+            }
+
+            try
+            {
+                transaction.Commit();
+            }
+            catch (SqliteException e)
+            {
+                Problem = e.Message;
+            }
+        }
+
+        db?.Dispose();
+    }
+
+    private static void Prepare(SqliteConnection db)
+    {
+        using var version = Command(db, "PRAGMA user_version");
+        var made = (long)version.ExecuteScalar()!;
+        if (made > 1)
+        {
+            throw new SqliteException("This history was made by a newer AppleCat.", 1);
+        }
+
+        using var command = Command(db, """
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            CREATE TABLE IF NOT EXISTS lines (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                network TEXT NOT NULL,
+                conversation TEXT NOT NULL,
+                time INTEGER NOT NULL,
+                kind INTEGER NOT NULL,
+                sender TEXT NOT NULL,
+                text TEXT NOT NULL,
+                message_id TEXT,
+                reply_to TEXT,
+                is_own INTEGER NOT NULL,
+                is_mention INTEGER NOT NULL,
+                only_for TEXT NOT NULL,
+                is_deleted INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS by_time ON lines (network, conversation, time);
+            CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS once_by_text ON lines (network, conversation, time, sender, text) WHERE message_id IS NULL;
+            CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (
+                text, content = 'lines', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2');
+            CREATE TRIGGER IF NOT EXISTS line_added AFTER INSERT ON lines BEGIN
+                INSERT INTO words (rowid, text) VALUES (new.id, new.text);
+            END;
+            CREATE TRIGGER IF NOT EXISTS line_removed AFTER DELETE ON lines BEGIN
+                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
+            END;
+            CREATE TRIGGER IF NOT EXISTS line_changed AFTER UPDATE OF text ON lines BEGIN
+                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
+                INSERT INTO words (rowid, text) VALUES (new.id, new.text);
+            END;
+            PRAGMA user_version = 1;
+            """);
+        command.ExecuteNonQuery();
+    }
+
+    private void Do(Action<SqliteConnection> action) => _work.Writer.TryWrite(db =>
+    {
+        if (db is null)
+        {
+            return;
+        }
+
+        try
+        {
+            action(db);
+        }
+        catch (SqliteException e)
+        {
+            Problem = e.Message;
+        }
+    });
+
+    private Task<T> Ask<T>(Func<SqliteConnection, T> question, T otherwise)
+    {
+        var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_work.Writer.TryWrite(db =>
+        {
+            try
+            {
+                answer.TrySetResult(db is null ? otherwise : question(db));
+            }
+            catch (SqliteException e)
+            {
+                Problem = e.Message;
+                answer.TrySetResult(otherwise);
+            }
+        }))
+        {
+            answer.TrySetResult(otherwise);
+        }
+
+        return answer.Task;
+    }
+
+    private static SqliteCommand Command(SqliteConnection db, string text, params (string Name, object? Value)[] values)
+    {
+        var command = db.CreateCommand();
+#pragma warning disable CA2100 // Every text is written here; what users type goes in as values.
+        command.CommandText = text;
+#pragma warning restore CA2100
+        foreach (var (name, value) in values)
+        {
+            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        }
+
+        return command;
+    }
+
+    private static StoredLine Read(SqliteDataReader reader, int at) => new(
+        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(at + 1)),
+        (LineKind)reader.GetInt32(at + 2),
+        reader.GetString(at + 3),
+        reader.GetString(at + 4),
+        reader.IsDBNull(at + 5) ? null : reader.GetString(at + 5),
+        reader.IsDBNull(at + 6) ? null : reader.GetString(at + 6),
+        reader.GetBoolean(at + 7),
+        reader.GetBoolean(at + 8),
+        reader.GetString(at + 9),
+        reader.GetBoolean(at + 10))
+    {
+        Id = reader.GetInt64(at),
+    };
+}

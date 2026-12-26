@@ -1,0 +1,169 @@
+using System.Collections.Immutable;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace AppleCat.Core;
+
+/// <summary>What sort of line one is.</summary>
+public enum LineKind
+{
+    Message,
+    Action,
+    Notice,
+
+    /// <summary>Someone came or went, or changed nick.</summary>
+    Traffic,
+
+    /// <summary>Something about the channel changed.</summary>
+    Channel,
+
+    /// <summary>Information, from the server or from AppleCat.</summary>
+    Info,
+
+    /// <summary>Something went wrong.</summary>
+    Error,
+
+    /// <summary>A new day.</summary>
+    Day,
+}
+
+/// <summary>What became of a message of ours.</summary>
+public enum SendState
+{
+    /// <summary>Sent, or not ours.</summary>
+    Done,
+    Sending,
+    Failed,
+
+    /// <summary>The connection was lost before anyone could tell.</summary>
+    Unknown,
+}
+
+/// <summary>One reaction, and who gave it.</summary>
+public sealed record Reaction(string Text, ImmutableArray<string> Nicks);
+
+/// <summary>One line in a conversation. What it says can change: it can fail, be deleted or be reacted to.</summary>
+public sealed class ChatLine : ObservableObject
+{
+    private readonly Wording _wording;
+
+    internal ChatLine(Wording wording) => _wording = wording;
+
+    public required DateTimeOffset Time { get; set; }
+
+    public required LineKind Kind { get; init; }
+
+    /// <summary>Who sent it, or empty.</summary>
+    public string Sender { get; init; } = "";
+
+    /// <summary>The text, with its formatting characters.</summary>
+    public required string Text { get; init; }
+
+    public string? MessageId { get; set; }
+
+    public string? ReplyTo { get; init; }
+
+    /// <summary>Who and what it replies to, when known.</summary>
+    public ChatLine? RepliesTo { get; set; }
+
+    public bool IsOwn { get; init; }
+
+    public bool IsMention { get; init; }
+
+    public bool IsHistory { get; init; }
+
+    public long? SendId { get; init; }
+
+    /// <summary>The status needed to see it, such as "@".</summary>
+    public string OnlyFor { get; init; } = "";
+
+    public bool IsPrivateInChannel { get; init; }
+
+    public bool IsFromBot { get; init; }
+
+    public SendState SendState { get; private set; }
+
+    /// <summary>Why it failed.</summary>
+    public string Trouble { get; private set; } = "";
+
+    public bool IsDeleted { get; private set; }
+
+    public ImmutableArray<Reaction> Reactions { get; private set; } = [];
+
+    /// <summary>The first line that wasn't read when the conversation was opened.</summary>
+    public bool IsFirstUnread { get; private set; }
+
+    /// <summary>True for something a person said.</summary>
+    public bool IsChat => Kind is LineKind.Message or LineKind.Action or LineKind.Notice;
+
+    /// <summary>The text without formatting.</summary>
+    public string PlainText => _plainText ??= IsDeleted ? "" : Irc.Text.FormattedText.Strip(Text);
+
+    private string? _plainText;
+
+    /// <summary>The whole line in words: what is spoken, shown in braille, searched and copied.</summary>
+    public string Spoken => _spoken ??= _wording.Line(this);
+
+    private string? _spoken;
+
+    /// <summary>The time as it is shown.</summary>
+    public string ShownTime => _wording.Time(Time);
+
+    internal void SetSendState(SendState state, string trouble = "")
+    {
+        SendState = state;
+        Trouble = trouble;
+        Changed();
+    }
+
+    internal void Confirm(DateTimeOffset time, string? messageId)
+    {
+        Time = time;
+        MessageId = messageId;
+        SetSendState(SendState.Done);
+    }
+
+    internal void Delete()
+    {
+        IsDeleted = true;
+        _plainText = null;
+        Changed();
+    }
+
+    internal void React(string nick, string reaction, bool isAdded, IEqualityComparer<string> names)
+    {
+        var index = Reactions.IndexOf(Reactions.FirstOrDefault(r => r.Text == reaction)!);
+        var nicks = index < 0 ? [] : Reactions[index].Nicks;
+        if (nicks.Contains(nick, names) == isAdded)
+        {
+            return;
+        }
+
+        nicks = isAdded ? nicks.Add(nick) : nicks.RemoveAll(n => names.Equals(n, nick));
+        Reactions = (index, nicks.IsEmpty) switch
+        {
+            ( < 0, _) => Reactions.Add(new Reaction(reaction, nicks)),
+            (_, true) => Reactions.RemoveAt(index),
+            _ => Reactions.SetItem(index, new Reaction(reaction, nicks)),
+        };
+        Changed();
+    }
+
+    internal void MarkFirstUnread(bool isFirst)
+    {
+        if (IsFirstUnread != isFirst)
+        {
+            IsFirstUnread = isFirst;
+            OnPropertyChanged(nameof(IsFirstUnread));
+        }
+    }
+
+    /// <summary>Tells the window to read everything again. Also used when the settings change.</summary>
+    internal void Changed()
+    {
+        _spoken = null;
+        OnPropertyChanged("");
+    }
+
+    /// <summary>What a screen reader gets for a line that isn't on screen, and what first-letter search uses.</summary>
+    public override string ToString() => Spoken;
+}
