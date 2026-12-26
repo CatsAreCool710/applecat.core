@@ -190,6 +190,15 @@ public sealed class NetworkConfig
     /// <summary>Bots that pass on what others say in another chat.</summary>
     public List<string> Bridges { get; set; } = [];
 
+    /// <summary>The Off-the-Record keys that others used.</summary>
+    public List<OtrKnownKey> OtrKeys { get; set; } = [];
+
+    /// <summary>The fingerprint of our own, to notice when it is lost.</summary>
+    public string OtrFingerprint { get; set; } = "";
+
+    /// <summary>What tells this program from others of the same person, or 0 for none yet.</summary>
+    public uint OtrInstance { get; set; }
+
     /// <summary>Whom to ignore: a nick, mask or channel, and after it the levels when not all.</summary>
     public List<string> Ignored { get; set; } = [];
 
@@ -402,6 +411,9 @@ public sealed class Preferences
 
     /// <summary>Reads the older form of FiSH too, which shows when parts of messages are the same.</summary>
     public bool ReadsFishEcb { get; set; }
+
+    /// <summary>Who gets an answer when they want an Off-the-Record conversation.</summary>
+    public OtrAnswer OtrAnswer { get; set; }
 
     // ---- Leaving.
 
@@ -619,6 +631,8 @@ public sealed class SettingsStore(string folder)
             network.CommandsOnConnect ??= [];
             network.Friends ??= [];
             network.Bridges ??= [];
+            network.OtrKeys ??= [];
+            network.OtrFingerprint ??= "";
             network.UploadHosts ??= [];
             network.Ignored ??= [];
             network.Conversations ??= [];
@@ -661,6 +675,9 @@ public static class Secrets
 
     /// <summary>What encrypts a conversation.</summary>
     public static string FishKey(string networkId, string conversation) => networkId + "/fish/" + conversation.ToUpperInvariant();
+
+    /// <summary>Our own key for Off-the-Record.</summary>
+    public static string OtrKey(string networkId) => networkId + "/otr";
 
     public static string ChannelKey(string networkId, string channel) => networkId + "/key/" + channel.ToUpperInvariant();
 }

@@ -128,6 +128,15 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
+    /// <summary>Whether others can read a private chat has changed, or could. Always worth knowing.</summary>
+    internal void Encryption(Conversation where, string text)
+    {
+        if (app.IsReading(where) || (Preferences.Speaks && where.Notices != NoticeLevel.Nothing && (app.IsActive || Preferences.SpeaksInBackground)))
+        {
+            Say(text, interrupts: false);
+        }
+    }
+
     internal void Typing(Conversation where, string nick) => InOpen(where, $"{nick} is typing", Preferences.SpeaksTyping);
 
     internal void Reaction(Conversation where, string text) => InOpen(where, text, true);

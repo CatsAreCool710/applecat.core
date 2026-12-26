@@ -1,0 +1,117 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Immutable;
+using AppleCat.Core;
+
+namespace AppleCat.Tests;
+
+public sealed class OtrTests
+{
+    // Making one takes a moment, so the tests share two.
+    private static readonly Lazy<string> AnnKey = new(OtrEngine.MakeKey);
+    private static readonly Lazy<string> BobKey = new(OtrEngine.MakeKey);
+
+    [Fact]
+    public void Talks_verifies_and_ends()
+    {
+        using var ann = new OtrEngine(AnnKey.Value, 0x1234567, _ => 300);
+        using var bob = new OtrEngine(BobKey.Value, 0xfedcba98, _ => 300);
+        Assert.Matches("^([0-9A-F]{8} ){4}[0-9A-F]{8}$", ann.Fingerprint);
+        Assert.NotEqual(ann.Fingerprint, bob.Fingerprint);
+
+        List<OtrHappened> annNews = [], bobNews = [];
+        List<string> annHeard = [], bobHeard = [];
+        void Pass(IEnumerable<string> toBob, IEnumerable<string> toAnn)
+        {
+            Queue<(bool ToBob, string Line)> lines = new([.. toBob.Select(l => (true, l)), .. toAnn.Select(l => (false, l))]);
+            while (lines.TryDequeue(out var line))
+            {
+                Assert.True(line.Line.Length <= 300, line.Line);
+                var (text, answers, news) = line.ToBob ? bob.Receive("1", line.Line) : ann.Receive("1", line.Line);
+                (line.ToBob ? bobNews : annNews).AddRange(news);
+                if (text is not null)
+                {
+                    (line.ToBob ? bobHeard : annHeard).Add(text);
+                }
+
+                foreach (var answer in answers)
+                {
+                    lines.Enqueue((!line.ToBob, answer));
+                }
+            }
+        }
+
+        Assert.Empty(ann.Encrypt("1", "too early"));
+        Pass(["?OTRv23?"], []);
+        Assert.Equal(LibOtr.MessageState.Encrypted, ann.StateOf("1"));
+        Assert.Equal(LibOtr.MessageState.Encrypted, bob.StateOf("1"));
+        Assert.Contains(annNews, n => n.News == OtrNews.Started);
+        Assert.Contains(annNews, n => n.News == OtrNews.NewFingerprint);
+        Assert.Equal(new OtrFingerprint(bob.Fingerprint!, false), ann.Current("1"));
+
+        var text = "Grüße, 猫! " + new string('x', 900);
+        var lines = ann.Encrypt("1", text);
+        Assert.True(lines.Length > 3);
+        Assert.All(lines, l => Assert.StartsWith("?OTR|", l));
+        Pass(lines, []);
+        Assert.Equal([text], bobHeard);
+
+        // Bob's question proves Ann to Bob, and nothing to Ann.
+        Pass([], bob.Verify("1", "Which cat?", "Mog")!.Value.Lines);
+        Assert.Contains(new OtrHappened(OtrNews.AskedForAnswer, "Which cat?"), annNews);
+        Assert.True(ann.IsAsked("1"));
+        var answer = ann.Verify("1", null, "Mog")!.Value;
+        Assert.True(answer.IsAnswer);
+        Pass(answer.Lines, []);
+        Assert.Contains(bobNews, n => n.News == OtrNews.Verified);
+        Assert.Contains(annNews, n => n.News == OtrNews.AnsweredThem);
+        Assert.True(bob.Current("1")!.IsVerified);
+        Assert.False(ann.Current("1")!.IsVerified);
+
+        // A wrong secret.
+        Pass(ann.Verify("1", null, "one")!.Value.Lines, []);
+        Assert.Contains(bobNews, n => n.News == OtrNews.AskedForSecret);
+        Pass([], bob.Verify("1", null, "two")!.Value.Lines);
+        Assert.Contains(annNews, n => n.News == OtrNews.NotVerified);
+        Assert.False(ann.Current("1")!.IsVerified);
+
+        Assert.True(ann.SetVerified("1", true));
+        Assert.True(ann.Known("1").Single().IsVerified);
+        Assert.NotNull(bob.PollEvery);
+        bob.Poll();
+
+        Pass(ann.End("1"), []);
+        Assert.Contains(bobNews, n => n.News == OtrNews.EndedByThem);
+        Assert.Equal(LibOtr.MessageState.Finished, bob.StateOf("1"));
+        Assert.Empty(bob.Encrypt("1", "not in the clear"));
+        Assert.Equal(LibOtr.MessageState.Plain, ann.StateOf("1"));
+    }
+
+    [Fact]
+    public void Knows_keys_from_before()
+    {
+        using var ann = new OtrEngine(AnnKey.Value, 0x100, _ => 400);
+        using var again = new OtrEngine(AnnKey.Value, 0x100, _ => 400);
+        Assert.Equal(ann.Fingerprint, again.Fingerprint);
+        ImmutableArray<OtrFingerprint> known = [new(ann.Fingerprint!, true)];
+        again.Know("bob", known);
+        Assert.Equal(known, again.Known("bob"));
+        Assert.Empty(again.Known("ann"));
+        Assert.Throws<InvalidOperationException>(() => new OtrEngine("(broken", 0x100, _ => 400));
+    }
+}

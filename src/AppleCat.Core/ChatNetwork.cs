@@ -67,6 +67,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Names = new NameComparer(this);
         Shared = new SharedMarks(this);
         Fish = new Fish(this);
+        Otr = new Otr(this);
         _closing = new HashSet<string>(Names);
         _cycling = new HashSet<string>(Names);
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
@@ -153,8 +154,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The keys of encrypted conversations.</summary>
     public Fish Fish { get; }
 
+    /// <summary>Private chats that are Off-the-Record.</summary>
+    public Otr Otr { get; }
+
+    /// <summary>What is said there is encrypted, or isn't sent.</summary>
+    internal bool Encrypts(string? conversation) => Fish.Has(conversation) || Otr.StateOf(conversation) is OtrState.On or OtrState.Ended;
+
     /// <summary>What is said there is no business of scripts.</summary>
-    internal bool IsHiddenFromScripts(string? conversation) => App.HidesFromScripts && Fish.Has(conversation);
+    internal bool IsHiddenFromScripts(string? conversation) => App.HidesFromScripts && Encrypts(conversation);
 
     internal Task<Uri> UploadAsync(Stream content, string name, string type, CancellationToken cancellation) =>
         _irc is { } irc ? irc.UploadAsync(content, name, type, cancellation) : throw new InvalidOperationException("Only while CanUpload is so.");
@@ -256,6 +263,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         // What happened while it was being edited stays.
         config.Conversations = Config.Conversations;
+        config.OtrKeys = Config.OtrKeys;
+        config.OtrFingerprint = Config.OtrFingerprint;
+        config.OtrInstance = Config.OtrInstance;
         config.AcceptedCertificates = config.Host == Config.Host ? Config.AcceptedCertificates : [];
         Config = config;
         if (!IsConnected)
@@ -294,6 +304,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             await irc.DisposeAsync();
             await _pump;
         }
+
+        Otr.Dispose();
     }
 
     internal NetworkSettings BuildSettings(DateTimeOffset? seenUpTo)
@@ -347,7 +359,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
             Channels = [.. c.Channels.Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Model.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
-            CommandsOnConnect = [.. c.CommandsOnConnect.Select(ConnectLine).Where(l => l.Length > 0)],
+            CommandsOnConnect = [.. c.CommandsOnConnect.Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = !c.UseProxy ? null : new ProxySettings
             {
                 Kind = c.ProxyKind,
@@ -357,6 +369,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Password = Secret(Model.Secrets.Proxy(c.Id)),
             },
             Cipher = Fish,
+            Pace = App.Pace,
             FallbackEncoding = Encoding(c.OldEncoding),
             VersionReply = App.Preferences.AnswersVersion ? "AppleCat " + ChatApp.Version : null,
         };
@@ -752,6 +765,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             text = changed;
         }
 
+        if (text.Length > 0 && Otr.StateOf(target) != OtrState.Off)
+        {
+            return await Otr.SayAsync(target, text, kind);
+        }
+
         return text.Length > 0 && await SendAsync(irc => irc.SayAsync(target, text, kind, replyTo));
     }
 
@@ -764,7 +782,38 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     public Task<bool> SendAsync(string command, params string[] parameters) =>
-        SendAsync(irc => irc.SendAsync(new IrcMessage(command, parameters)));
+        SendAsync(new IrcMessage(command, parameters));
+
+    /// <summary>Sends a line as it is, except that nothing goes to an encrypted conversation as plain text.</summary>
+    internal async Task<bool> SendAsync(IrcMessage message)
+    {
+        if (!IsForEncrypted(message))
+        {
+            return await SendAsync(irc => irc.SendAsync(message));
+        }
+
+        const string Action = "\u0001ACTION ";
+        var text = message.Parameters[^1];
+        var isAction = text.StartsWith(Action, StringComparison.Ordinal);
+        var kind = message.Command.Equals("NOTICE", StringComparison.OrdinalIgnoreCase) ? MessageKind.Notice : isAction ? MessageKind.Action : MessageKind.Message;
+        foreach (var target in message.Parameters[0].Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!await SayToAsync(target, isAction ? text[Action.Length..].TrimEnd('\x01') : text, kind, null))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool IsForEncrypted(IrcMessage message) =>
+        message.Parameters.Length > 1 && message.Command.ToUpperInvariant() is "PRIVMSG" or "NOTICE"
+        && message.Parameters[^1] is var text && !text.StartsWith("?OTR", StringComparison.Ordinal)
+        && (text is not ['\x01', ..] || text.StartsWith("\u0001ACTION ", StringComparison.Ordinal))
+        && message.Parameters[0].Split(',').Any(t => t.TrimStart([.. Rules.StatusMessageSymbols]) is var place && (Fish.Has(place) || Otr.StateOf(place) != OtrState.Off));
+
+    private bool IsForEncrypted(string line) => IrcMessage.TryParse(line, out var message) && IsForEncrypted(message);
 
     public Task<bool> JoinAsync(string channel, string? key = null)
     {
@@ -1077,6 +1126,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Takes in what happened, after scripts and plugins had their say.</summary>
     internal void Handle(IrcEvent happened)
     {
+        if (happened is MessageEvent received)
+        {
+            if (Otr.Take(received) is not { } said)
+            {
+                return;
+            }
+
+            happened = said;
+        }
+
         // Passwords go no further than this: not on screen, into a file, or to a script.
         happened = happened switch
         {
@@ -1410,7 +1469,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             RelayedBy = relayed is not null ? e.Sender.Name : e.RelayedBy ?? "",
             Text = unreadable ?? (e.IsOwn ? HideSecret(name ?? "", text) : text),
             IsEncrypted = e.IsEncrypted || unreadable is not null,
-            IsNotEncrypted = !e.IsEncrypted && unreadable is null && Fish.Has(name),
+            IsNotEncrypted = !e.IsEncrypted && unreadable is null && Encrypts(name),
             MessageId = e.MessageId,
             ReplyTo = e.ReplyTo,
             IsOwn = e.IsOwn,
@@ -1535,7 +1594,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // Nobody expects something encrypted to be in a file for all to read, unless they said so.
-        var isWanted = App.Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Fish.Has(conversation)));
+        var isWanted = App.Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Encrypts(conversation)));
         var stored = StoredLine.Of(line);
         var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
         if (its?.KeepsHistory ?? (App.Preferences.KeepsHistory && isWanted))
@@ -1589,6 +1648,28 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.Trim(where);
     }
 
+    /// <summary>Shows a message of ours that went out as something else.</summary>
+    internal void ShowOwn(string nick, string text, MessageKind kind)
+    {
+        var where = Find(nick) ?? OpenChat(nick);
+        var line = new ChatLine(App.Wording)
+        {
+            Time = App.Clock.GetUtcNow(),
+            Kind = kind == MessageKind.Action ? LineKind.Action : LineKind.Message,
+            Level = LevelOf(kind == MessageKind.Action ? LineKind.Action : LineKind.Message, isPrivate: true, isMention: false),
+            Sender = Nick,
+            Text = text,
+            IsOwn = true,
+            IsEncrypted = true,
+        };
+        where.Add(line);
+        Keep(nick, line);
+        Count(where, line);
+        App.Announcer.Own(where, line);
+        OwnSound(line.Kind, isPrivate: true, where);
+        App.Trim(where);
+    }
+
     private void Failed(SendFailedEvent e)
     {
         var line = FindSent(e.SendId)?.Line;
@@ -1605,6 +1686,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             _wasConnected = true;
             Tell(null, LineKind.Info, Levels.ClientNotice, "Connected", isSaid: false);
+
+            // The library sends the others, as they are.
+            foreach (var line in Config.CommandsOnConnect.Select(ConnectLine).Where(IsForEncrypted))
+            {
+                if (IrcMessage.TryParse(line, out var message))
+                {
+                    _ = SendAsync(message);
+                }
+            }
         }
         else
         {
@@ -1828,8 +1918,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Nick = e.NewNick;
             Tell(null, LineKind.Info, Levels.Nicks, Wording.NickChanged(e), e, isSaid: false);
             App.Announcer.Answer(Wording.NickChanged(e));
+            Otr.Renamed(e.NewNick);
             return;
         }
+
+        Otr.Rename(e.OldNick, e.NewNick);
 
         // The chat follows the person, unless there is one under the new name already.
         if (Find(e.OldNick) is { Kind: ConversationKind.Chat } chat)
@@ -2124,6 +2217,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     internal void Tick()
     {
+        Otr.Tick();
         foreach (var conversation in Conversations)
         {
             conversation.Tick();

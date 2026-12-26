@@ -98,6 +98,7 @@ internal sealed class TestApp : IAsyncDisposable
         App = new ChatApp(settings, null, Secrets, new Irc.Net.MemorySecurePromiseStore(), history ?? new HistoryStore(null), Listener, clock)
         {
             IsActive = true,
+            Pace = Irc.Net.SendPace.None,
             DataFolder = folder ?? Path.Combine(Path.GetTempPath(), "applecat-tests-none"),
         };
         App.Alerted += Alerts.Add;

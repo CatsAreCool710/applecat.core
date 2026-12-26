@@ -39,13 +39,69 @@ public static partial class Commands
 
             return where.Length == 0 ? Usage(c, "delkey") : Task.FromResult(SetKey(c.Network, where, null));
         }),
+        new("otr", "[INIT | FINISH | INFO | TRUST | DISTRUST | AUTH SECRET | AUTHQ QUESTION? ANSWER | AUTHABORT | NEWKEY]",
+            "Talks Off-the-Record in this private chat: encrypted, with proof of who is there. INIT starts it or agrees to it, FINISH ends it, AUTH and AUTHQ compare a secret", Otr),
         new("keys", "", "Lists the encrypted conversations, without their keys", c =>
         {
-            var names = c.Network.Fish.Names.Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+            var names = c.Network.Fish.Names.Concat(c.Network.Conversations.Where(o => o.IsEncrypted).Select(o => o.Name)).Distinct(c.Network.Names).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
             c.App.Announcer.Answer(names.Count == 0 ? "Nothing is encrypted here" : "Encrypted: " + Wording.And(names));
             return Yes;
         }),
     ];
+
+    private static async Task<bool> Otr(CommandCall c)
+    {
+        var otr = c.Network.Otr;
+        var nick = c.Conversation.Name;
+        if (c.Conversation.Kind != ConversationKind.Chat)
+        {
+            return await Problem(c, "Off-the-Record is for private chats. Open one first");
+        }
+
+        var (what, rest) = CommandCall.Split(c.Rest);
+        switch (what.ToUpperInvariant())
+        {
+            case "INIT" or "START":
+                return await otr.StartAsync(nick);
+            case "FINISH" or "END":
+                return await otr.EndAsync(nick);
+            case "TRUST":
+                return otr.SetVerified(nick, true);
+            case "DISTRUST":
+                return otr.SetVerified(nick, false);
+            case "AUTH" when rest.Length > 0:
+                return await otr.VerifyAsync(nick, null, rest);
+            case "AUTHQ" when rest.IndexOf('?', StringComparison.Ordinal) is > 0 and var end && rest[(end + 1)..].Trim() is { Length: > 0 } answer:
+                return await otr.VerifyAsync(nick, rest[..(end + 1)], answer);
+            case "AUTHABORT":
+                return await otr.StopVerifyingAsync(nick);
+            case "NEWKEY":
+                return await otr.MakeNewKeyAsync();
+            case "" or "INFO":
+                c.App.Announcer.Answer(OtrInfo(c.Network, nick));
+                return true;
+            default:
+                return await Usage(c, "otr");
+        }
+    }
+
+    /// <summary>How Off-the-Record stands with someone, with the keys to compare.</summary>
+    public static string OtrInfo(ChatNetwork network, string nick)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(nick);
+        var otr = network.Otr;
+        var key = otr.KeyOf(nick);
+        var text = otr.StateOf(nick) switch
+        {
+            OtrState.Waiting => $"Off-the-Record with {nick} hasn't started yet",
+            OtrState.On when key is { IsVerified: true } => $"Off-the-Record with {nick} is on, and verified",
+            OtrState.On => $"Off-the-Record with {nick} is on, but not verified",
+            OtrState.Ended => $"{nick} ended Off-the-Record",
+            _ => $"Off-the-Record with {nick} is off",
+        };
+        return text + (key is null ? "" : $". The key of {nick}: {key.Fingerprint}") + (otr.Fingerprint.Length > 0 ? $". Your key: {otr.Fingerprint}" : "");
+    }
 
     /// <summary>Encrypts a conversation, or stops that when the key is null, and says so.</summary>
     public static bool SetKey(ChatNetwork network, string where, string? key)

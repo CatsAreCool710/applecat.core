@@ -155,7 +155,7 @@ internal sealed class ScriptRunner : IDisposable
         Give("networkGet", a => Get(Thing<ChatNetwork>(a[0]), Text(a, 1)));
         Give("networkFind", a => Number(Thing<ChatNetwork>(a[0]).Find(Text(a, 1))));
         Do("networkRaw", a => Watch(IrcMessage.TryParse(Text(a, 1), out var message)
-            ? Thing<ChatNetwork>(a[0]).SendAsync(irc => irc.SendAsync(message)) : throw new ArgumentException("That isn't a line of IRC")));
+            ? Thing<ChatNetwork>(a[0]).SendAsync(message) : throw new ArgumentException("That isn't a line of IRC")));
         Do("networkSend", a => Watch(Thing<ChatNetwork>(a[0]).SendAsync(Text(a, 1), [.. a[2].AsArray().Select(p => p.ToString())])));
         Do("networkSay", a => Say(Thing<ChatNetwork>(a[0]), Text(a, 1), Text(a, 2), Text(a, 3), a[4].IsNull() ? null : Text(a, 4)));
         Do("networkConnect", a => Watch(Thing<ChatNetwork>(a[0]).ConnectAsync()));

@@ -261,9 +261,9 @@ public static partial class Commands
         new("bouncer", "[add host=ADDRESS name=NAME…, change NAME WHAT=VALUE… or remove NAME]",
             "Lists or changes the networks of soju. Put quotes around a value with spaces", Bouncer),
         new("bouncerserv", "COMMAND", "Tells soju something", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")
-            : c.Network.SendAsync(irc => irc.SayAsync("BouncerServ", c.Rest)), "soju"),
+            : c.Network.SayToAsync("BouncerServ", c.Rest, MessageKind.Message, null), "soju"),
         new("znc", "COMMAND", "Tells ZNC something", c => c.Rest.Length == 0 ? Usage(c, "znc")
-            : c.Network.SendAsync(irc => irc.SayAsync("*status", c.Rest))),
+            : c.Network.SayToAsync("*status", c.Rest, MessageKind.Message, null)),
         .. PeopleCommands(),
         .. ScrollbackCommands(),
     ];
@@ -333,8 +333,9 @@ public static partial class Commands
         return IsKeyCommand(text) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(text));
     }
 
-    private static bool IsKeyCommand(string text) =>
-        CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call && (call.First.Equals("setkey", StringComparison.OrdinalIgnoreCase) || call.First.Equals("key", StringComparison.OrdinalIgnoreCase));
+    private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call
+        && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
+            || (call.First.Equals("otr", StringComparison.OrdinalIgnoreCase) && call.After.StartsWith("auth", StringComparison.OrdinalIgnoreCase)));
 
     private static Task<bool> RunAsync(ChatApp app, Conversation conversation, string text, string? replyTo, ImmutableHashSet<string> within)
     {
@@ -549,7 +550,7 @@ public static partial class Commands
 
     private static Command Service(string name, string service) =>
         new(name, "COMMAND", $"Tells {service} something", c => c.Rest.Length == 0
-            ? Usage(c, name) : c.Network.SendAsync(irc => irc.SayAsync(service, c.Rest)));
+            ? Usage(c, name) : c.Network.SayToAsync(service, c.Rest, MessageKind.Message, null));
 
     private static Task<bool> Answer(CommandCall c, string text)
     {
@@ -625,7 +626,7 @@ public static partial class Commands
     private static Task<bool> Send(CommandCall c, MessageKind kind)
     {
         var (name, text) = CommandCall.Split(c.Rest);
-        return text.Length == 0 ? Usage(c, kind == MessageKind.Notice ? "notice" : "msg") : c.Network.SendAsync(irc => irc.SayAsync(name, text, kind));
+        return text.Length == 0 ? Usage(c, kind == MessageKind.Notice ? "notice" : "msg") : c.Network.SayToAsync(name, text, kind, null);
     }
 
     private static Task<bool> Topic(CommandCall c)
@@ -804,6 +805,6 @@ public static partial class Commands
             return Usage(c, "raw");
         }
 
-        return c.Network.SendAsync(irc => irc.SendAsync(message));
+        return c.Network.SendAsync(message);
     }
 }

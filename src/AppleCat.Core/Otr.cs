@@ -1,0 +1,649 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>Whom to answer when they want an Off-the-Record conversation. An answer shows them our key.</summary>
+public enum OtrAnswer
+{
+    /// <summary>Those whose key was verified. Others ask first.</summary>
+    Verified,
+    Everyone,
+    NoOne,
+}
+
+/// <summary>How far an Off-the-Record conversation is.</summary>
+public enum OtrState
+{
+    Off,
+
+    /// <summary>We asked for one, and nothing is sent until it starts.</summary>
+    Waiting,
+    On,
+
+    /// <summary>The other side ended it. Nothing is sent until we end it too, or start again.</summary>
+    Ended,
+}
+
+/// <summary>A key that somebody used with us on a network.</summary>
+public sealed class OtrKnownKey
+{
+    public string Nick { get; set; } = "";
+
+    public string Fingerprint { get; set; } = "";
+
+    /// <summary>The user made sure that it is theirs.</summary>
+    public bool IsVerified { get; set; }
+}
+
+/// <summary>
+/// Off-the-Record on one network: private chats that only the two programs can read, with proof of
+/// who is there. It is for two people, so channels don't have it. A conversation outlives lost
+/// connections and changed nicks, but not the program.
+/// </summary>
+public sealed class Otr : IDisposable
+{
+    private const string Mark = "?OTR";
+    private const string ErrorMark = "?OTR Error:";
+    private const string Action = "/me ";
+
+    // What some programs hide at the end of ordinary messages, to say that they have OTR.
+    private const string Tag = "\x20\x09\x20\x20\x09\x09\x09\x09\x20\x09\x20\x09\x20\x09\x20\x20";
+
+    private static readonly TimeSpan WaitFor = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan TellEvery = TimeSpan.FromMinutes(1);
+
+    private readonly ChatNetwork _network;
+    private readonly List<Person> _people = [];
+    private readonly List<MessageEvent> _held = [];
+    private OtrEngine? _engine;
+    private Task? _making;
+    private int _lastId;
+    private long _polledAt;
+    private bool _isDisposed;
+
+    internal Otr(ChatNetwork network) => _network = network;
+
+    /// <summary>Someone we talk with, or did since the program started.</summary>
+    private sealed class Person(string id, string nick)
+    {
+        /// <summary>What the engine calls them, whatever their nick becomes.</summary>
+        public string Id { get; } = id;
+
+        public string Nick { get; set; } = nick;
+
+        /// <summary>The nick that their keys are remembered under.</summary>
+        public string FirstNick { get; } = nick;
+
+        /// <summary>We asked them, or agreed to when they asked.</summary>
+        public bool IsWanted { get; set; }
+
+        public long? AskedAt { get; set; }
+
+        /// <summary>What they asked to verify us, empty for only a secret, or null.</summary>
+        public string? Question { get; set; }
+
+        /// <summary>When the user was last told that they want to talk, so that nobody can flood with it.</summary>
+        public long? ToldAt { get; set; }
+    }
+
+    /// <summary>libotr is there. Without it there is no Off-the-Record.</summary>
+    public static bool IsAvailable => LibOtr.IsAvailable;
+
+    /// <summary>The fingerprint of our key on this network, or empty when it has none yet.</summary>
+    public string Fingerprint => _engine?.Fingerprint ?? _network.Config.OtrFingerprint;
+
+    public OtrState StateOf(string? nick) => Find(nick) is not { } person ? OtrState.Off
+        : (_engine?.StateOf(person.Id) ?? LibOtr.MessageState.Plain) switch
+        {
+            LibOtr.MessageState.Encrypted => OtrState.On,
+            _ when person.AskedAt is not null => OtrState.Waiting,
+            LibOtr.MessageState.Finished => OtrState.Ended,
+            _ => OtrState.Off,
+        };
+
+    /// <summary>The key they use in this conversation, and whether it is verified. Null when there is none.</summary>
+    public OtrFingerprint? KeyOf(string nick) => Find(nick) is { } person ? _engine?.Current(person.Id) : null;
+
+    /// <summary>What they asked to verify us: their question, empty when they only want the secret, or null.</summary>
+    public string? QuestionOf(string nick) => Find(nick) is { } person && _engine?.IsAsked(person.Id) == true ? person.Question ?? "" : null;
+
+    /// <summary>Asks someone for an Off-the-Record conversation, or agrees to theirs.</summary>
+    public async Task<bool> StartAsync(string nick)
+    {
+        if (!Can(nick) || !await PrepareAsync())
+        {
+            return false;
+        }
+
+        var person = PersonOf(nick);
+        person.IsWanted = true;
+        person.AskedAt = _network.App.Clock.GetTimestamp();
+        person.ToldAt = null;
+        if (!await _network.SendAsync("PRIVMSG", nick, "?OTRv23?"))
+        {
+            person.AskedAt = null;
+            return false;
+        }
+
+        Tell(person, $"Asked {nick} for Off-the-Record. Nothing you type is sent until it starts");
+        return true;
+    }
+
+    /// <summary>Ends it, so that what is said is ordinary again.</summary>
+    public async Task<bool> EndAsync(string nick)
+    {
+        if (Find(nick) is not { } person || StateOf(nick) == OtrState.Off)
+        {
+            _network.App.Announcer.Answer($"Off-the-Record isn't on with {nick}");
+            return false;
+        }
+
+        var lines = _engine?.End(person.Id) ?? [];
+        person.IsWanted = false;
+        person.AskedAt = null;
+        person.Question = null;
+        Tell(person, $"Off-the-Record with {nick} is off. What you say isn't encrypted any more", SoundEvent.Unencrypted);
+        return lines.IsEmpty || !_network.IsConnected || await SendAsync(nick, lines);
+    }
+
+    /// <summary>Ends them all, as the program closes. Otherwise others would talk to nobody.</summary>
+    internal async Task EndAllAsync()
+    {
+        foreach (var person in _people.Where(p => _engine?.StateOf(p.Id) == LibOtr.MessageState.Encrypted).ToList())
+        {
+            var lines = _engine!.End(person.Id);
+            if (_network.IsConnected)
+            {
+                await SendAsync(person.Nick, lines);
+            }
+        }
+    }
+
+    /// <summary>Remembers that a key is theirs, or that it isn't sure.</summary>
+    public bool SetVerified(string nick, bool isVerified)
+    {
+        if (Find(nick) is not { } person || _engine?.SetVerified(person.Id, isVerified) != true)
+        {
+            _network.App.Announcer.Answer($"Off-the-Record isn't on with {nick}");
+            return false;
+        }
+
+        Save(person);
+        Tell(person, isVerified ? $"The key of {nick} is verified" : $"The key of {nick} isn't verified any more");
+        return true;
+    }
+
+    /// <summary>
+    /// Has both programs compare a secret, without telling it to anyone who doesn't know it.
+    /// Answers them if they asked for it.
+    /// </summary>
+    public async Task<bool> VerifyAsync(string nick, string? question, string secret)
+    {
+        if (Find(nick) is not { } person || _engine?.Verify(person.Id, question, secret) is not { } sent)
+        {
+            _network.App.Announcer.Answer($"Off-the-Record isn't on with {nick}");
+            return false;
+        }
+
+        person.Question = null;
+        _network.App.Announcer.Answer(sent.IsAnswer ? "Answered" : $"Asked {nick}");
+        return await SendAsync(nick, sent.Lines);
+    }
+
+    public Task<bool> StopVerifyingAsync(string nick) =>
+        Find(nick) is { } person && _engine is { } engine ? SendAsync(nick, engine.StopVerifying(person.Id)) : Task.FromResult(false);
+
+    /// <summary>Makes a new key for this network. Everyone has to verify it again.</summary>
+    public async Task<bool> MakeNewKeyAsync()
+    {
+        await EndAllAsync();
+        _engine?.Dispose();
+        _engine = null;
+        _people.Clear();
+        _network.App.Secrets.Keep(Secrets.OtrKey(_network.Config.Id), null);
+        _network.Config.OtrFingerprint = "";
+        if (!await PrepareAsync())
+        {
+            return false;
+        }
+
+        _network.App.Announcer.Answer("Your new key is " + Fingerprint);
+        return true;
+    }
+
+    /// <summary>Says something in a conversation that isn't <see cref="OtrState.Off"/>.</summary>
+    internal async Task<bool> SayAsync(string nick, string text, MessageKind kind)
+    {
+        var state = StateOf(nick);
+        var trouble = state switch
+        {
+            OtrState.Waiting => $"Not sent, because Off-the-Record with {nick} hasn't started yet. To send it without, type /otr finish first",
+            OtrState.Ended => $"Not sent, because {nick} ended Off-the-Record. Type /otr finish to go on without it, or /otr init to start again",
+            _ when kind == MessageKind.Notice => "Not sent, because Off-the-Record has no notices",
+            _ when !_network.IsConnected => "Not connected",
+            _ => null,
+        };
+        text = text.Replace("\0", "", StringComparison.Ordinal).Replace("\x01", "", StringComparison.Ordinal);
+        if (trouble is null)
+        {
+            var lines = _engine!.Encrypt(PersonOf(nick).Id, kind == MessageKind.Action ? Action + text : text);
+            if (lines.IsEmpty)
+            {
+                trouble = "Not sent, because it couldn't be encrypted";
+            }
+            else if (!await SendAsync(nick, lines))
+            {
+                return false;
+            }
+        }
+
+        if (trouble is not null)
+        {
+            _network.App.Announcer.Answer(trouble);
+            return false;
+        }
+
+        _network.ShowOwn(nick, text, kind);
+        return true;
+    }
+
+    /// <summary>
+    /// Takes the lines of OTR out of what arrives. Returns what someone said, or null when it was
+    /// only for the programs.
+    /// </summary>
+    internal MessageEvent? Take(MessageEvent e)
+    {
+        if (e.Kind != MessageKind.Message || e.Conversation is not { } nick || _network.Rules.IsChannel(nick) || e.Sender.IsServer)
+        {
+            return e;
+        }
+
+        // Only at the start: people also write about it.
+        if (!e.Text.StartsWith(Mark, StringComparison.Ordinal))
+        {
+            var tag = e.Text.IndexOf(Tag, StringComparison.Ordinal);
+            return tag < 0 ? e : e with { Text = e.Text[..tag] + WithoutTag(e.Text[(tag + Tag.Length)..]) };
+        }
+
+        // Our own come back from the server, and from other programs of ours that have their own keys.
+        if (e.IsOwn)
+        {
+            return e.SendId is null ? null : e;
+        }
+
+        // The keys for old ones are gone, which is what OTR is for.
+        if (e.IsHistory || _network.IsIgnored(e.Sender, Levels.Msgs))
+        {
+            return null;
+        }
+
+        var person = PersonOf(nick);
+        if (!person.IsWanted && !MayAnswer(person))
+        {
+            Refuse(person, e.Text);
+            return null;
+        }
+
+        if (_engine is null && !Load())
+        {
+            if (IsAvailable)
+            {
+                _held.Add(e);
+                _ = PrepareAsync();
+            }
+
+            return null;
+        }
+
+        var (text, lines, news) = _engine!.Receive(person.Id, e.Text);
+        if (!lines.IsEmpty)
+        {
+            _ = SendAsync(nick, lines);
+        }
+
+        Save(person);
+        foreach (var happened in news)
+        {
+            Handle(person, happened, isNewKey: news.Any(n => n.News == OtrNews.NewFingerprint));
+        }
+
+        return text is null ? null
+            : text.StartsWith(Action, StringComparison.Ordinal) ? e with { Text = text[Action.Length..], Kind = MessageKind.Action, IsEncrypted = true }
+            : e with { Text = text, IsEncrypted = true };
+    }
+
+    /// <summary>The person is still the same, so the conversation goes along.</summary>
+    internal void Rename(string from, string to)
+    {
+        if (Find(from) is not { } person || _network.Names.Equals(from, to))
+        {
+            return;
+        }
+
+        // Whoever had that nick before is someone else.
+        if (Find(to) is { } other)
+        {
+            _people.Remove(other);
+        }
+
+        if (StateOf(from) == OtrState.Off)
+        {
+            _people.Remove(person);
+            return;
+        }
+
+        person.Nick = to;
+    }
+
+    /// <summary>Other programs may not know that we are still the same.</summary>
+    internal void Renamed(string to)
+    {
+        foreach (var person in _people.Where(p => StateOf(p.Nick) == OtrState.On).ToList())
+        {
+            Tell(person, $"The program of {person.Nick} may not know that you are {to} now. If {person.Nick} can't read you, type /otr init");
+        }
+    }
+
+    internal void Tick()
+    {
+        var clock = _network.App.Clock;
+        if (_engine is { PollEvery: { } every } && clock.GetElapsedTime(_polledAt) >= every)
+        {
+            _polledAt = clock.GetTimestamp();
+            _engine.Poll();
+        }
+
+        foreach (var person in _people.Where(p => p.AskedAt is { } at && clock.GetElapsedTime(at) > WaitFor).ToList())
+        {
+            person.AskedAt = null;
+            if (StateOf(person.Nick) != OtrState.On)
+            {
+                Tell(person, StateOf(person.Nick) == OtrState.Ended
+                    ? $"{person.Nick} didn't answer. Off-the-Record is still ended"
+                    : $"{person.Nick} didn't answer, so Off-the-Record isn't on. What you say isn't encrypted", SoundEvent.Unencrypted);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _isDisposed = true;
+        _engine?.Dispose();
+        _engine = null;
+    }
+
+    private Person? Find(string? nick) => _people.Find(p => _network.Names.Equals(p.Nick, nick));
+
+    private Person PersonOf(string nick)
+    {
+        if (Find(nick) is { } known)
+        {
+            return known;
+        }
+
+        var person = new Person((++_lastId).ToString(System.Globalization.CultureInfo.InvariantCulture), nick);
+        _people.Add(person);
+        _engine?.Know(person.Id, KnownKeys(nick));
+        return person;
+    }
+
+    private IEnumerable<OtrFingerprint> KnownKeys(string nick) => _network.Config.OtrKeys
+        .Where(k => _network.Names.Equals(k.Nick, nick)).Select(k => new OtrFingerprint(k.Fingerprint, k.IsVerified));
+
+    private bool Can(string nick)
+    {
+        var trouble = !IsAvailable ? "Off-the-Record needs the library libotr, which isn't there"
+            : _network.Rules.IsChannel(nick) || ChatNetwork.IsService(nick) || _network.Names.Equals(nick, _network.Nick) ? "Off-the-Record is for private chats with one person"
+            : null;
+        if (trouble is not null)
+        {
+            _network.App.Announcer.Answer(trouble);
+        }
+
+        return trouble is null;
+    }
+
+    private bool MayAnswer(Person person) => _network.App.Preferences.OtrAnswer switch
+    {
+        OtrAnswer.Everyone => true,
+        OtrAnswer.Verified => KnownKeys(person.Nick).Any(k => k.IsVerified),
+        _ => false,
+    };
+
+    /// <summary>Someone wants to talk, or thinks we do already. They don't get an answer, as that would show our key.</summary>
+    private void Refuse(Person person, string line)
+    {
+        var clock = _network.App.Clock;
+        if (_network.App.Preferences.OtrAnswer == OtrAnswer.NoOne || (person.ToldAt is { } at && clock.GetElapsedTime(at) < TellEvery))
+        {
+            return;
+        }
+
+        person.ToldAt = clock.GetTimestamp();
+        if (line.StartsWith(ErrorMark, StringComparison.Ordinal))
+        {
+            Tell(person, $"The program of {person.Nick} says: {line[ErrorMark.Length..].Trim()}");
+            return;
+        }
+
+        var type = IsAvailable ? LibOtr.TypeOf(line) : LibOtr.MessageType.Query;
+        var isRequest = type is LibOtr.MessageType.Query or LibOtr.MessageType.DhCommit or LibOtr.MessageType.Unknown;
+        Tell(person, !isRequest ? $"{person.Nick} said something in an Off-the-Record conversation that isn't there any more. To start a new one, type /otr init"
+            : !IsAvailable ? $"{person.Nick} wants to talk Off-the-Record, which needs the library libotr"
+            : $"{person.Nick} wants to talk Off-the-Record. To agree, type /otr init", SoundEvent.Private);
+    }
+
+    private void Handle(Person person, OtrHappened happened, bool isNewKey)
+    {
+        var nick = person.Nick;
+        switch (happened.News)
+        {
+            case OtrNews.Started:
+                person.AskedAt = null;
+                person.IsWanted = true;
+                var isVerified = _engine!.Current(person.Id) is { IsVerified: true };
+                Tell(person, isVerified ? $"Off-the-Record with {nick} is on, and it is verified that it is {nick}"
+                    : isNewKey && _engine.Known(person.Id).Length > 1 ? $"Off-the-Record with {nick} is on, but with another key than before. It may be someone else"
+                    : $"Off-the-Record with {nick} is on. It isn't verified that it is {nick}", SoundEvent.Encrypted);
+                break;
+            case OtrNews.EndedByThem:
+                person.IsWanted = false;
+                person.Question = null;
+                Tell(person, $"{nick} ended Off-the-Record. Nothing you type is sent until you type /otr finish to go on without it, or /otr init to start again", SoundEvent.Unencrypted);
+                break;
+            case OtrNews.Resent:
+                Tell(person, $"Your last message to {nick} was sent again, encrypted");
+                break;
+            case OtrNews.Unreadable:
+                Tell(person, $"An encrypted message of {nick} couldn't be read");
+                break;
+            case OtrNews.Error:
+                var text = happened.Text.StartsWith(ErrorMark, StringComparison.Ordinal) ? happened.Text[ErrorMark.Length..] : happened.Text;
+                Tell(person, text.Trim().Length > 0 ? $"The program of {nick} says: {text.Trim()}" : $"Off-the-Record with {nick} couldn't be started");
+                break;
+            case OtrNews.AskedForAnswer:
+                person.Question = happened.Text;
+                Tell(person, $"{nick} asks, to make sure that it is you: {happened.Text} Answer with /otr auth ANSWER", SoundEvent.Private);
+                break;
+            case OtrNews.AskedForSecret:
+                person.Question = "";
+                Tell(person, $"{nick} wants to make sure that it is you, with a secret that you both know. Type /otr auth SECRET", SoundEvent.Private);
+                break;
+            case OtrNews.Verified:
+                Tell(person, $"{nick} knows the secret, so it is verified that it is {nick}");
+                break;
+            case OtrNews.AnsweredThem:
+                Tell(person, $"{nick} knows now that it is you");
+                break;
+            case OtrNews.NotVerified:
+                Tell(person, $"The secrets were different, so it isn't verified that it is {nick}");
+                break;
+            case OtrNews.VerifyingStopped:
+                person.Question = null;
+                Tell(person, $"Verifying with {nick} was stopped");
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void Tell(Person person, string text, SoundEvent? sound = null)
+    {
+        var chat = _network.OpenChat(person.Nick);
+        _network.Tell(chat, LineKind.Info, Levels.ClientNotice, text, isSaid: false);
+        chat.StateChanged();
+        _network.App.Announcer.Encryption(chat, text);
+        if (sound is { } made)
+        {
+            _network.App.Sound(made, chat);
+        }
+    }
+
+    private async Task<bool> SendAsync(string nick, IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (!await _network.SendAsync("PRIVMSG", nick, line))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>What fits in a line, whatever the server puts before it when it passes it on.</summary>
+    private int LongestTo(string id)
+    {
+        const int LongestUser = 20;
+        const int LongestHost = 64;
+        var nick = _people.Find(p => p.Id == id)?.Nick ?? "";
+        var used = ":!@ PRIVMSG  :\r\n".Length + _network.Nick.Length + LongestUser + LongestHost + System.Text.Encoding.UTF8.GetByteCount(nick);
+        return Math.Max(_network.Rules.LineLength - used, 200);
+    }
+
+    // ---- Keys.
+
+    private static string WithoutTag(string rest)
+    {
+        const int Version = 8;
+        while (rest.Length >= Version && rest.AsSpan(0, Version).IndexOfAnyExcept(' ', '\t') < 0)
+        {
+            rest = rest[Version..];
+        }
+
+        return rest;
+    }
+
+    /// <summary>Gets everything ready, which takes a moment when there is no key yet.</summary>
+    private async Task<bool> PrepareAsync()
+    {
+        if (_engine is not null || Load())
+        {
+            return true;
+        }
+
+        await (_making ??= MakeAsync());
+        return _engine is not null;
+    }
+
+    private async Task MakeAsync()
+    {
+        try
+        {
+            var key = await Task.Run(OtrEngine.MakeKey);
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _network.App.Secrets.Keep(Secrets.OtrKey(_network.Config.Id), key);
+            Load();
+        }
+        catch (InvalidOperationException e)
+        {
+            _network.App.Announcer.Answer(e.Message);
+        }
+        finally
+        {
+            _making = null;
+            var held = _held.ToList();
+            _held.Clear();
+            foreach (var line in held.Where(_ => _engine is not null))
+            {
+                _network.Handle(line);
+            }
+        }
+    }
+
+    private bool Load()
+    {
+        var config = _network.Config;
+        if (!IsAvailable || _isDisposed || _network.App.Secrets.Find(Secrets.OtrKey(config.Id)) is not { } key)
+        {
+            return false;
+        }
+
+        if (config.OtrInstance == 0)
+        {
+            config.OtrInstance = LibOtr.NewInstance();
+        }
+
+        try
+        {
+            _engine = new OtrEngine(key, config.OtrInstance, LongestTo);
+        }
+        catch (InvalidOperationException)
+        {
+            // It is of no use to anyone. The next one gets said below.
+            return false;
+        }
+
+        foreach (var person in _people)
+        {
+            _engine.Know(person.Id, KnownKeys(person.FirstNick));
+        }
+
+        var fingerprint = _engine.Fingerprint ?? "";
+        if (config.OtrFingerprint.Length > 0 && config.OtrFingerprint != fingerprint)
+        {
+            _network.Tell(null, LineKind.Error, Levels.ClientError, "Your Off-the-Record key was lost, so you have a new one. Others have to verify you again");
+        }
+
+        config.OtrFingerprint = fingerprint;
+        _network.App.SaveSoon();
+        return true;
+    }
+
+    private void Save(Person person)
+    {
+        var known = _engine!.Known(person.Id);
+        var saved = _network.Config.OtrKeys;
+        if (KnownKeys(person.FirstNick).ToHashSet().SetEquals(known))
+        {
+            return;
+        }
+
+        saved.RemoveAll(k => _network.Names.Equals(k.Nick, person.FirstNick));
+        saved.AddRange(known.Select(k => new OtrKnownKey { Nick = person.FirstNick, Fingerprint = k.Fingerprint, IsVerified = k.IsVerified }));
+        _network.App.SaveSoon();
+    }
+}

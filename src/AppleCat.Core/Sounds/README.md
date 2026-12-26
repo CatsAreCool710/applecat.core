@@ -5,4 +5,4 @@ These files are from [an Android client](https://github.com/CatsAreCool710), an 
 - Most of them come from [sound-collection](https://git.stormux.org/storm/sound-collection) by Jeremiah Ticket and Storm Dragon, under the WTFPL.
 - The others were made for an Android client, which is under the GNU General Public License, version 3 or later.
 
-`dcc_done`, `dcc_failed`, `encrypted` and `unencrypted` are here for features that AppleCat doesn't have yet.
+`dcc_done` and `dcc_failed` are here for file transfers, which AppleCat doesn't have yet.

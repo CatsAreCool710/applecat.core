@@ -216,7 +216,16 @@ public sealed partial class Conversation : ObservableObject
     internal bool HasAllFromServer { get; set; }
 
     /// <summary>What is said there is encrypted.</summary>
-    public bool IsEncrypted => IsTalk && Network.Fish.Has(Name);
+    public bool IsEncrypted => IsTalk && Network.Encrypts(Name);
+
+    /// <summary>How far it is encrypted, in words, or empty.</summary>
+    public string Encryption => !IsTalk ? "" : Network.Otr.StateOf(Name) switch
+    {
+        OtrState.On when Network.Otr.KeyOf(Name) is { IsVerified: true } => "encrypted and verified",
+        OtrState.On => "encrypted, not verified",
+        OtrState.Ended => "Off-the-Record ended",
+        _ => IsEncrypted ? "encrypted" : "",
+    };
 
     /// <summary>What it is in the conversation list, in words.</summary>
     public string Spoken
@@ -231,9 +240,9 @@ public sealed partial class Conversation : ObservableObject
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 _ => "",
             };
-            if (IsEncrypted)
+            if (Encryption is { Length: > 0 } encryption)
             {
-                text += ", encrypted";
+                text += ", " + encryption;
             }
 
             if (IsPinned)

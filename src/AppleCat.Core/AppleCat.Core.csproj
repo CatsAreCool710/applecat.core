@@ -2,6 +2,8 @@
   <!-- Everything in AppleCat except the window: no interface and no Windows-only code. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
+    <!-- For the generated code that calls libotr. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" />

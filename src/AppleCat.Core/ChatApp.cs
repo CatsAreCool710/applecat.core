@@ -254,6 +254,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             Model.Secrets.Account(id), Model.Secrets.Server(id), Model.Secrets.Bouncer(id),
             Model.Secrets.Proxy(id), Model.Secrets.Certificate(id), Model.Secrets.Commands(id),
+            Model.Secrets.OtrKey(id),
         }
         .Concat(network.Config.Channels.Select(c => Model.Secrets.ChannelKey(id, c.Name)))
         .Concat(network.Fish.Names.Select(n => Model.Secrets.FishKey(id, n))))
@@ -262,6 +263,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         SaveSoon();
+        await network.Otr.EndAllAsync();
         await network.DisconnectAsync();
         await network.DisposeAsync();
         if (forgetsHistory)
@@ -280,6 +282,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         config.BouncerNetworkId = network.Id;
         config.Channels = [];
         config.Conversations = [];
+        config.OtrKeys = [];
+        config.OtrFingerprint = "";
+        config.OtrInstance = 0;
         Secrets.Keep(Model.Secrets.Bouncer(config.Id), Secrets.Find(Model.Secrets.Bouncer(bouncer.Config.Id)));
         Secrets.Keep(Model.Secrets.Proxy(config.Id), Secrets.Find(Model.Secrets.Proxy(bouncer.Config.Id)));
         return AddNetwork(config);
@@ -307,6 +312,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal bool HidesFromScripts => !Preferences.ScriptsReadEncrypted;
 
     internal bool IsQuiet { get; set; }
+
+    /// <summary>How fast lines go out. Tests on a server of their own don't have to wait.</summary>
+    internal Irc.Net.SendPace Pace { get; init; } = Irc.Net.SendPace.Usual;
 
     // ---- Moving around.
 
@@ -855,7 +863,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         Extensions.UnloadAll();
         SaveNow();
-        await Task.WhenAll(Networks.Select(n => n.DisconnectAsync()));
+        await Task.WhenAll(Networks.Select(async n =>
+        {
+            await n.Otr.EndAllAsync();
+            await n.DisconnectAsync();
+        }));
         foreach (var network in Networks)
         {
             await network.DisposeAsync();

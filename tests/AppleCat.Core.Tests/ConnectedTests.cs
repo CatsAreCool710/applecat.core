@@ -294,6 +294,84 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
     });
 
     [Fact(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]
+    public void Two_apps_talk_off_the_record() => OneThread.Run(async () =>
+    {
+        var settings = new Settings { Networks = [Config("otrann", "#otr")] };
+        await using var bob = new TestApp(Config("otrbob", "#otr"));
+        await using (var ann = new TestApp(settings: settings))
+        {
+            foreach (var app in new[] { ann, bob })
+            {
+                await app.App.StartAsync();
+                await app.Until(() => app.Network.Find("#otr") is { People.Count: > 0 }, "is in");
+            }
+
+            await bob.Until(() => bob.Conversation("#otr").People.Count == 2, "both are in");
+            var withBob = ann.Network.OpenChat("otrbob");
+            Task<bool> Ann(string text) => Commands.TypedAsync(ann.App, withBob, text);
+            Assert.True(await Ann("hello"));
+            await bob.Until(() => bob.Network.Find("otrann") is { Lines.Count: > 0 }, "the first message");
+            var withAnn = bob.Conversation("otrann");
+            bob.App.Current = withAnn;
+            Task<bool> Bob(string text) => Commands.TypedAsync(bob.App, withAnn, text);
+            static ChatLine[] Said(Conversation where) => [.. where.Lines.Where(l => l.IsChat)];
+
+            // Bob is asked first, and nothing gets out meanwhile.
+            Assert.True(await Ann("/otr init"));
+            Assert.False(await Ann("too early"));
+            await bob.Until(() => bob.Listener.Said.Exists(l => l.StartsWith("otrann wants to talk Off-the-Record", StringComparison.Ordinal)), "the question");
+            Assert.Equal(OtrState.Off, bob.Network.Otr.StateOf("otrann"));
+            Assert.True(await Bob("/otr init"));
+            await ann.Until(() => ann.Network.Otr.StateOf("otrbob") == OtrState.On, "on for ann");
+            await bob.Until(() => bob.Network.Otr.StateOf("otrann") == OtrState.On, "on for bob");
+            Assert.Contains(SoundEvent.Encrypted, bob.Sounds);
+            Assert.EndsWith("encrypted, not verified", withAnn.Spoken);
+
+            var text = string.Join(' ', Enumerable.Range(0, 200).Select(i => $"wörd{i}"));
+            Assert.True(await Ann(text));
+            Assert.True(await Ann("/me waves"));
+            Assert.False(await Ann("/notice otrbob psst"));
+            await bob.Until(() => Said(withAnn) is [.., { Kind: LineKind.Action, Text: "waves" }], "the action");
+            Assert.Equal(["hello", text, "waves"], Said(withAnn).Select(l => l.Text));
+            Assert.Equal([false, true, true], Said(withAnn).Select(l => l.IsEncrypted));
+            Assert.Equal(["hello", text, "waves"], Said(withBob).Select(l => l.Text));
+
+            // It goes along when a nick changes.
+            Assert.True(await Bob("/nick otrbobby"));
+            await ann.Until(() => withBob.Name == "otrbobby", "the new nick");
+            Assert.True(await Bob("still me"));
+            await ann.Until(() => Said(withBob) is [.., { Text: "still me", IsEncrypted: true }], "after the new nick");
+
+            Assert.True(Commands.HasSecret(ann.App, withBob, "/otr auth Mog"));
+            Assert.True(await Ann("/otr authq Which cat? Mog"));
+            await bob.Until(() => bob.Network.Otr.QuestionOf("otrann") == "Which cat?", "the question to prove it");
+            Assert.True(await Bob("/otr auth Mog"));
+            await ann.Until(() => withBob.Encryption == "encrypted and verified", "verified");
+            Assert.Equal("encrypted, not verified", withAnn.Encryption);
+            Assert.True(await Bob("/otr trust"));
+        }
+
+        // Ann's program closed, and said so.
+        await bob.Until(() => bob.Network.Otr.StateOf("otrann") == OtrState.Ended, "ended");
+        Assert.False(await Commands.TypedAsync(bob.App, bob.Conversation("otrann"), "are you there?"));
+
+        // She has another key by now, but bob is known, so he is answered without being asked about.
+        await using var back = new TestApp(settings: settings);
+        await back.App.StartAsync();
+        await back.Until(() => back.Network.IsConnected, "back");
+        Assert.True(await Commands.TypedAsync(bob.App, bob.Conversation("otrann"), "/nick otrbob"));
+        await bob.Until(() => bob.Network.Nick == "otrbob", "the old nick");
+        Assert.True(await Commands.TypedAsync(bob.App, bob.Conversation("otrann"), "/otr init"));
+        await back.Until(() => back.Network.Otr.StateOf("otrbob") == OtrState.On, "on again");
+        Assert.True(back.Network.Otr.KeyOf("otrbob")!.IsVerified);
+        await bob.Until(() => bob.Listener.Said.Exists(l => l.Contains("another key than before", StringComparison.Ordinal)), "the warning");
+        Assert.True(await Commands.TypedAsync(bob.App, bob.Conversation("otrann"), "/otr finish"));
+        await back.Until(() => back.Network.Otr.StateOf("otrbob") == OtrState.Ended, "ended by bob");
+        Assert.True(await Commands.TypedAsync(bob.App, bob.Conversation("otrann"), "plain"));
+        await back.Until(() => back.Conversation("otrbob").Lines.Any(l => l is { Text: "plain", IsNotEncrypted: true }), "plain text");
+    });
+
+    [Fact(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]
     public void Two_apps_talk_and_one_catches_up_after_being_away() => OneThread.Run(async () =>
     {
         var settings = new Settings { Networks = [Config("ann", "#cats")] };
