@@ -1,0 +1,196 @@
+using System.Collections.Immutable;
+using System.Globalization;
+
+namespace AppleCat.Core;
+
+/// <summary>The commands that change settings: of the program, a network, a conversation and the keys.</summary>
+public static partial class Commands
+{
+    private static IEnumerable<Command> SettingCommands() =>
+    [
+        new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME", "Says or changes a setting. Alone, or with part of a name, it lists them",
+            c => SetOption(c, Options.Program, c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
+        new("toggle", "NAME", "Turns a setting on or off", c =>
+        {
+            var found = Options.Find([.. Options.Program.Where(o => o.IsSwitch)], CommandCall.Split(c.Rest).First);
+            if (c.Rest.Length == 0 || found.Length != 1)
+            {
+                return c.Rest.Length == 0 ? Usage(c, "toggle") : Which(c, found);
+            }
+
+            found[0].Write(c.App.Preferences, "toggle");
+            c.App.ApplyPreferences();
+            return Answer(c, $"{found[0].Name}: {found[0].Read(c.App.Preferences)}");
+        }),
+        new("chanset", "[CHANNEL] [NAME] [VALUE]", "Says or changes a setting of this conversation: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
+        {
+            var (first, rest) = CommandCall.Split(c.Rest);
+            var other = c.Network.Rules.IsChannel(first) ? c.Network.Find(first) : null;
+            if (other is null && c.Network.Rules.IsChannel(first))
+            {
+                return Problem(c, $"{first} isn't open");
+            }
+
+            return SetOption(other is null ? c : c.With(rest), Options.Here, other ?? c.Conversation, null, c.App.SaveSoon);
+        }, "here"),
+        new("network", "[list, add NAME ADDRESS [PORT], remove NAME, connect NAME, disconnect NAME, or set [NAME] [VALUE]]",
+            "Lists or changes your networks. Its set changes the one that is open", Network, "server"),
+        new("bind", "[ACTION] [KEYS, none or usual]", "Says or changes the keys for something. Alone, it lists them", Bind),
+    ];
+
+    private static Task<bool> SetOption<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, T? usual, Action changed) where T : class
+    {
+        var (name, value) = CommandCall.Split(c.Rest);
+        var isDefault = name.Equals("-default", StringComparison.OrdinalIgnoreCase);
+        var isClearing = name.Equals("-clear", StringComparison.OrdinalIgnoreCase);
+        if (isDefault || isClearing)
+        {
+            (name, value) = CommandCall.Split(value);
+            if (name.Length == 0 || value.Length > 0 || (isDefault && usual is null))
+            {
+                return Problem(c, $"/set {(isDefault ? "-default" : "-clear")} needs the name of one setting");
+            }
+        }
+
+        var found = Options.Find(options, name);
+        if (value.Length == 0 && !isDefault && !isClearing)
+        {
+            // Asked about, every setting with that in its name is of interest, not only the one called so.
+            var all = options.Where(o => found.Contains(o) || o.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            foreach (var option in all)
+            {
+                Show(c, $"{option.Name} = {Shown(option.Read(on))}. {option.About}"
+                    + (option.Choices.IsEmpty || option.IsSwitch ? "" : $" ({string.Join(", ", option.Choices)})"));
+            }
+
+            return all.Count switch
+            {
+                0 => Problem(c, $"There is no setting {name}"),
+                1 => Answer(c, $"{all[0].Name}: {Shown(all[0].Read(on))}"),
+                _ => Answer(c, (found.Length == 1 ? $"{found[0].Name}: {Shown(found[0].Read(on))}. " : "") + $"{all.Count} settings listed"),
+            };
+        }
+
+        if (found.Length != 1)
+        {
+            return Which(c, found);
+        }
+
+        var wanted = isClearing ? "" : isDefault ? found[0].Read(usual!) : value;
+        if (found[0].Write(on, wanted) is { } wrong)
+        {
+            return Problem(c, wrong);
+        }
+
+        changed();
+        return Answer(c, $"{found[0].Name}: {Shown(found[0].Read(on))}");
+    }
+
+    private static string Shown(string value) => value.Length > 0 ? value : "nothing";
+
+    private static Task<bool> Which<T>(CommandCall c, ImmutableArray<NamedSetting<T>> found) => Problem(c, found.IsEmpty
+        ? $"There is no setting {CommandCall.Split(c.Rest).First}"
+        : $"Which one: {string.Join(", ", found.Take(10).Select(o => o.Name))}{(found.Length > 10 ? " and more" : "")}?");
+
+    private static async Task<bool> Network(CommandCall c)
+    {
+        var app = c.App;
+        var (what, rest) = CommandCall.Split(c.Rest);
+        ChatNetwork? Named() => app.Networks.FirstOrDefault(n => n.Title.Equals(rest, StringComparison.OrdinalIgnoreCase))
+            ?? (rest.Length > 0 && app.Networks.Where(n => n.Title.StartsWith(rest, StringComparison.OrdinalIgnoreCase)).ToList() is [var only] ? only : null);
+        switch (what.ToUpperInvariant())
+        {
+            case "" or "LIST":
+                foreach (var network in app.Networks)
+                {
+                    Show(c, $"{network.Title}: {Wording.State(network.State).ToLowerInvariant()}, {network.Config.Host} {network.Config.Port}");
+                }
+
+                return await Answer(c, $"{Wording.Count(app.Networks.Count, "network", "networks")} listed");
+            case "ADD":
+                // The name can have spaces: the address is the last word, or the one before a port.
+                var words = CommandCall.Words(rest).ToList();
+                var port = words.Count > 2 && int.TryParse(words[^1].TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+                    && number is > 0 and < 65536 ? number : 0;
+                if (port > 0)
+                {
+                    words.RemoveAt(words.Count - 1);
+                }
+
+                if (words.Count < 2)
+                {
+                    return await Usage(c, "network");
+                }
+
+                var name = string.Join(' ', words.SkipLast(1));
+                if (app.Networks.Any(n => n.Title.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return await Problem(c, $"There is a network {name} already");
+                }
+
+                app.AddNetwork(new NetworkConfig { Name = name, Host = words[^1], Port = port > 0 ? port : 6697, Nick = app.UsualNick, ConnectAtStart = false });
+                return await Answer(c, $"Added {name}. /network connect {name} connects to it");
+            case "REMOVE":
+                if (rest.Length == 0 || app.Networks.FirstOrDefault(n => n.Title.Equals(rest, StringComparison.OrdinalIgnoreCase)) is not { } unwanted)
+                {
+                    return await Problem(c, $"Type the whole name of the network to remove{(rest.Length > 0 ? $". There is no {rest}" : "")}");
+                }
+
+                await app.RemoveNetworkAsync(unwanted, forgetsHistory: false);
+                return await Answer(c, $"Removed {unwanted.Title}. Its history stays");
+            case "CONNECT" when Named() is { } network:
+                await network.ConnectAsync();
+                app.Current = network.Server;
+                return true;
+            case "DISCONNECT" when Named() is { } network:
+                await network.DisconnectAsync();
+                return true;
+            case "CONNECT" or "DISCONNECT":
+                return await Problem(c, $"There is no network {rest}");
+            case "SET":
+                var changed = c.Network.Config.Copy();
+                return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig(), () => app.ChangeNetwork(c.Network, changed));
+            default:
+                return await Usage(c, "network");
+        }
+    }
+
+    private static Task<bool> Bind(CommandCall c)
+    {
+        if (c.App.Client is not { } client)
+        {
+            return Problem(c, "There are no keys to change here");
+        }
+
+        var (name, keys) = CommandCall.Split(c.Rest);
+        if (client.Actions.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } action)
+        {
+            var found = client.Actions.Where(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase)
+                || (name.Length > 0 && a.About.Contains(name, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (found.Count == 0 || keys.Length > 0)
+            {
+                return Problem(c, $"There is nothing called {name} to have keys");
+            }
+
+            foreach (var one in found)
+            {
+                Show(c, $"{one.Name}: {(one.Keys.Length > 0 ? one.Keys : "no keys")}. {one.About}");
+            }
+
+            return Answer(c, $"{found.Count} listed");
+        }
+
+        if (keys.Length > 0)
+        {
+            var wrong = client.Bind(action.Name, keys.ToUpperInvariant() switch { "NONE" => "", "USUAL" => null, _ => keys });
+            if (wrong is not null)
+            {
+                return Problem(c, wrong);
+            }
+
+            action = client.Actions.First(a => a.Name == action.Name);
+        }
+
+        return Answer(c, $"{action.Name}: {(action.Keys.Length > 0 ? action.Keys : "no keys")}");
+    }
+}

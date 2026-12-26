@@ -94,6 +94,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public bool ShowsRawLines { get; private set; }
 
+    /// <summary>What the interface can do by itself, for commands. Null when it has nothing of the sort.</summary>
+    public IClientActions? Client { get; set; }
+
+    /// <summary>Commands that run again and again, until AppleCat closes.</summary>
+    public List<CommandTimer> Timers { get; } = [];
+
     public event Action<Alert>? Alerted;
 
     /// <summary>A sound to play now.</summary>
@@ -156,6 +162,19 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         PlaceWindows();
         SaveSoon();
         return network;
+    }
+
+    /// <summary>Gives a network changed settings. Its passwords are kept elsewhere, and stay.</summary>
+    public void ChangeNetwork(ChatNetwork network, NetworkConfig config)
+    {
+        var at = Settings.Networks.IndexOf(network.Config);
+        network.Reconfigure(config);
+        if (at >= 0)
+        {
+            Settings.Networks[at] = config;
+        }
+
+        SaveSoon();
     }
 
     /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
@@ -633,9 +652,37 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Announcer.Tick();
+        RunTimers();
         if (_saveAt is { } at && Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(2))
         {
             SaveNow();
+        }
+    }
+
+    /// <summary>Runs a command every so often. One by the same name makes way for it.</summary>
+    public void StartTimer(string name, string text, TimeSpan every, int times, Conversation where)
+    {
+        Timers.RemoveAll(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        Timers.Add(new CommandTimer { Name = name, Text = text, Every = every, Left = times, Where = where, At = Clock.GetTimestamp() });
+    }
+
+    private void RunTimers()
+    {
+        // A command can start and stop timers itself.
+        foreach (var timer in Timers.Where(t => Clock.GetElapsedTime(t.At) >= t.Every).ToList())
+        {
+            if (!Timers.Contains(timer))
+            {
+                continue;
+            }
+
+            timer.At = Clock.GetTimestamp();
+            if (timer.Left > 0 && --timer.Left == 0)
+            {
+                Timers.Remove(timer);
+            }
+
+            _ = Commands.TypedAsync(this, timer.Where, timer.Text);
         }
     }
 

@@ -1,0 +1,199 @@
+using AppleCat.Core;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AppleCat.Tests;
+
+/// <summary>Everything can be done by a command, and Tab finishes all of it.</summary>
+public sealed class CommandTests
+{
+    [Fact]
+    public void Every_setting_can_be_read_written_and_reset()
+    {
+        // A setting that is added and forgotten here is one that no command can reach.
+        string[] elsewhere = ["SoundSwitches", "SoundFiles", "Keys", "TimePattern"];
+        var usual = new Preferences();
+        foreach (var option in Options.Program)
+        {
+            Assert.Matches("^[a-z][a-z_.]*$", option.Name);
+            Assert.True(option.Write(new Preferences(), option.Read(usual)) is null, option.Name);
+        }
+
+        Assert.Equal(Options.Program.Length, Options.Program.Select(o => o.Name).Distinct().Count());
+        foreach (var property in typeof(Preferences).GetProperties().Where(p => p.CanWrite && !elsewhere.Contains(p.Name)))
+        {
+            var changed = new Preferences();
+            Assert.True(Options.Program.Any(o => Values(o).Any(v =>
+            {
+                changed = new Preferences();
+                return o.Write(changed, v) is null && !Same(property.GetValue(changed), property.GetValue(usual));
+            })), $"No command changes {property.Name}");
+        }
+
+        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "cat", "JOINS", "0"];
+        static bool Same(object? a, object? b) => a is List<string> x && b is List<string> y ? x.SequenceEqual(y) : Equals(a, b);
+    }
+
+    [Fact]
+    public void Every_network_setting_keeps_what_it_is_given()
+    {
+        foreach (var option in Options.Network)
+        {
+            var config = new NetworkConfig();
+            foreach (var value in option.Choices.IsEmpty ? ["7", ""] : option.Choices)
+            {
+                if (option.Write(config, value) is null)
+                {
+                    Assert.Equal(value, option.Read(config));
+                }
+            }
+
+            Assert.Null(option.Write(config, option.Read(new NetworkConfig())));
+        }
+    }
+
+    [Fact]
+    public void Every_command_has_one_name_and_says_what_it_does()
+    {
+        var names = Commands.All.SelectMany(c => c.Aliases.Prepend(c.Name)).ToList();
+        Assert.Empty(names.GroupBy(n => n.ToUpperInvariant()).Where(g => g.Count() > 1).Select(g => g.Key));
+        Assert.All(Commands.All, c => Assert.True(c.About.Length > 0 && !c.About.EndsWith('.'), c.Name));
+    }
+
+    [Fact]
+    public void Sets_toggles_and_resets() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Networks[0].Server;
+        async Task<string> Type(string text, bool isDone = true)
+        {
+            Assert.Equal(isDone, await Commands.TypedAsync(t.App, here, text));
+            return t.App.Announcer.Last;
+        }
+
+        Assert.Equal("text_size: 120", await Type("/set textsize 120"));
+        Assert.Equal(1.2, t.App.Preferences.TextScale);
+        Assert.Equal("text_size: 100", await Type("/set -default text_size"));
+        Assert.Equal("text_size is a number from 50 to 400", await Type("/set text_size 1", false));
+        Assert.Equal("show_people: off", await Type("/toggle show_people"));
+        Assert.Equal("sound.mention: off", await Type("/set sound.mention off"));
+        Assert.Equal("quit_message: gone fishing", await Type("/set quit_message gone fishing"));
+        Assert.Equal("quit_message: nothing", await Type("/set -clear quit_message"));
+        Assert.StartsWith("Which one: speech_mentions, sound.mention", await Type("/set mention on", false), StringComparison.Ordinal);
+        Assert.Equal("There is no setting cats", await Type("/set cats on", false));
+        Assert.Equal("notify: nothing", await Type("/chanset notify nothing"));
+        Assert.Equal(NoticeLevel.Nothing, here.Notices);
+        Assert.Equal("cat counts as a mention", await Type("/hilight cat"));
+        Assert.Equal("cat no longer counts as a mention", await Type("/dehilight cat"));
+        Assert.StartsWith("/kickban [CHANNEL] NICK [REASON]. Bans", await Type("/help kb"), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Adds_changes_and_removes_networks() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Networks[0].Server;
+        var count = t.App.Networks.Count;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/network add My net irc.example.org 6698"));
+        var made = t.App.Networks[^1];
+        Assert.Equal(("My net", "irc.example.org", 6698), (made.Title, made.Config.Host, made.Config.Port));
+        Assert.False(await Commands.TypedAsync(t.App, here, "/network add my NET irc.example.org"));
+        Assert.True(await Commands.TypedAsync(t.App, made.Server, "/network set playback everything"));
+        Assert.Equal(Irc.Net.PlaybackRange.Everything, made.Config.Playback);
+        Assert.Same(made.Config, t.App.Settings.Networks[^1]);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/network remove My"));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/network remove My net"));
+        Assert.Equal(count, t.App.Networks.Count);
+    });
+
+    [Fact]
+    public void What_the_interface_can_do_is_a_command() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Networks[0].Server;
+        Assert.False(await Commands.TypedAsync(t.App, here, "/larger"));
+        var client = new Client();
+        t.App.Client = client;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/larger"));
+        Assert.Equal(1, client.Count);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/smaller"));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/bind larger F9"));
+        Assert.Equal("larger: F9", t.App.Announcer.Last);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/bind larger none"));
+        Assert.Equal("larger: no keys", t.App.Announcer.Last);
+        Assert.Equal("/larger ", Complete(here, "/larg"));
+    });
+
+    private sealed class Client : IClientActions
+    {
+        private string _keys = "Ctrl++";
+
+        public int Count { get; private set; }
+
+        public IReadOnlyList<ClientAction> Actions =>
+        [
+            new("larger", "Larger text", _keys, () => ++Count > 0), new("smaller", "Smaller text", "", () => false),
+        ];
+
+        public string? Bind(string action, string? keys)
+        {
+            _keys = keys ?? "Ctrl++";
+            return null;
+        }
+    }
+
+    private static string? Complete(Conversation where, string text, int times = 1)
+    {
+        var completion = Completion.Start(where, text, text.Length);
+        for (var i = 0; i < times; i++)
+        {
+            completion?.Move(1);
+        }
+
+        return completion?.Text;
+    }
+
+    [Fact]
+    public void Tab_finishes_commands_and_what_goes_with_them() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Networks[0].Server;
+        Assert.Equal("/toggle ", Complete(here, "/togg"));
+        Assert.Equal("/set speech_levels ", Complete(here, "/set speech_l"));
+        Assert.Equal("/set theme system ", Complete(here, "/set theme "));
+        Assert.Equal("/set theme dark ", Complete(here, "/set theme d"));
+        Assert.Equal("/set hide_levels JOINS ", Complete(here, "/set hide_levels jo"));
+        Assert.Equal("/set hide_levels JOINS PARTS ", Complete(here, "/set hide_levels JOINS pa"));
+        Assert.Equal("/set text_size 100 ", Complete(here, "/set text_size "));
+        Assert.Equal("/window hidelevel ", Complete(here, "/window hi"));
+        Assert.Equal("/notify everything ", Complete(here, "/notify e"));
+        Assert.Equal("/network set playback none ", Complete(here, "/network set playback n"));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/network add My big net irc.example.org"));
+        Assert.Equal("/connect My big net ", Complete(here, "/connect m"));
+        Assert.Equal("/connect My big net ", Complete(here, "/connect My bi"));
+
+        // Nothing to offer means that Tab goes on to the next control.
+        Assert.Null(Complete(here, ""));
+        Assert.Null(Complete(here, "/set nothing_like_it "));
+    });
+
+    [Fact]
+    public void A_timer_runs_as_often_as_it_should() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock);
+        var here = t.App.Networks[0].Server;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/timer tea 2 60 /echo tea time"));
+        int Count() => here.Lines.Count(l => l.Text == "tea time");
+        t.App.Tick();
+        Assert.Equal(0, Count());
+        for (var i = 1; i < 5; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(61));
+            t.App.Tick();
+            Assert.Equal(Math.Min(i, 2), Count());
+        }
+
+        Assert.Empty(t.App.Timers);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/timer tea off"));
+    });
+}

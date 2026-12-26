@@ -1,0 +1,142 @@
+using System.Collections.Immutable;
+
+namespace AppleCat.Core;
+
+/// <summary>What can come next in a command, for Tab.</summary>
+internal static class CommandCompletion
+{
+    private static readonly ImmutableArray<string> LevelNames = ["ALL", "NONE", "EVENTS", .. LevelText.Each.Select(LevelText.Name), "HILIGHT", "NO_ACT", "DEFAULT"];
+
+    /// <summary>
+    /// The choices for the word after <paramref name="words"/>, the first of which is the command
+    /// without its slash. Null when it is an ordinary word, a nick or a channel most likely.
+    /// </summary>
+    public static IEnumerable<string>? After(Conversation here, IReadOnlyList<string> words)
+    {
+        var app = here.Network.App;
+        var name = Commands.Find(app, words[0])?.Name ?? words[0].ToLowerInvariant();
+        var at = words.Count;
+        string Word(int index) => index < words.Count ? words[index].ToUpperInvariant() : "";
+
+        // A channel can go first in many commands, and then all else is one further.
+        IEnumerable<string> networks = app.Networks.Select(n => n.Title);
+        switch (name)
+        {
+            case "help" when at == 1:
+                return Commands.Names(app);
+            case "unalias" or "alias" when at == 1:
+                return app.Settings.Aliases.Keys;
+            case "set" when at == 1:
+                return Options.Program.Select(o => o.Name).Concat(["-default", "-clear"]);
+            case "set" when Word(1) is "-DEFAULT" or "-CLEAR":
+                return at == 2 ? Options.Program.Select(o => o.Name) : null;
+            case "set":
+                return Values(Options.Program, words[1], app.Preferences, at == 2);
+            case "toggle" when at == 1:
+                return Options.Program.Where(o => o.IsSwitch).Select(o => o.Name);
+            case "chanset":
+                var skipped = here.Network.Rules.IsChannel(words.ElementAtOrDefault(1) ?? "") ? 1 : 0;
+                return at == 1 + skipped ? Options.Here.Select(o => o.Name) : Values(Options.Here, words[1 + skipped], here, at == 2 + skipped);
+            case "network" when at == 1:
+                return ["list", "add", "remove", "connect", "disconnect", "set"];
+            case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT":
+                return Rest(networks, words, 2);
+            case "network" when Word(1) == "SET":
+                return at == 2 ? Options.Network.Select(o => o.Name).Concat(["-default", "-clear"]) : Values(Options.Network, words[2], here.Network.Config, at == 3);
+            case "connect" when at >= 1:
+                return Rest(networks, words, 1);
+            case "bind" when at == 1:
+                return app.Client?.Actions.Select(a => a.Name) ?? [];
+            case "bind" when at == 2:
+                return ["none", "usual", "Ctrl+", "Alt+", "Shift+"];
+            case "window" when at == 1:
+                return ["new", "close", "name", "level", "hidelevel", "server", "number", "goto", "last", "next", "previous", "active", "list"];
+            case "window" when Word(1) is "LEVEL" or "LEVELS" or "HIDELEVEL" or "HIDELEVELS" || (Word(1) == "NEW" && at > 2):
+                return LevelNames;
+            case "window" when Word(1) == "SERVER":
+                return Rest(networks.Append("all"), words, 2);
+            case "window" when Word(1) == "GOTO":
+                return Rest(app.Conversations.Select(c => c.Title), words, 2);
+            case "goto":
+                return Rest(app.Conversations.Select(c => c.Title), words, 1);
+            case "ignore" when at >= 2:
+                return LevelNames.Append("-pattern");
+            case "unignore" when at == 1:
+                return here.Network.Config.Ignored.Select(i => CommandCall.Split(i).First);
+            case "unfriend" when at == 1:
+                return here.Network.Config.Friends;
+            case "dehilight" when at == 1:
+                return app.Preferences.MentionWords;
+            case "notify" when at == 1:
+                return Enum.GetValues<NoticeLevel>().Select(Options.NameOf);
+            case "bouncer" when at == 1:
+                return ["list", "add", "change", "remove"];
+            case "bouncer" when at == 2 && Word(1) is "CHANGE" or "REMOVE":
+                return here.Network.BouncerNetworks.Values.Select(n => n.Name);
+            case "bouncer" when Word(1) is "ADD" or "CHANGE":
+                return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass="];
+            case "timer" when at == 1:
+                return app.Timers.Select(t => t.Name).Append("off");
+            case "allchan" or "allserv" when at == 1:
+                return Commands.Names(app);
+            case "playback" when at == 1:
+                return ["PLAY", "LIST", "CLEAR", "HELP"];
+            case "znc" when at == 1:
+                return ["Help", "ListMods", "ListAvailMods", "LoadMod", "UnloadMod", "ListNetworks", "JumpNetwork", "ListChans", "ListNicks", "ListClients",
+                    "ListServers", "Attach", "Detach", "PlayBuffer", "ClearBuffer", "ClearAllBuffers", "SetBuffer", "Connect", "Disconnect", "Jump", "Topics", "Version", "Uptime"];
+            case "controlpanel" when at == 1:
+                return ["Help", "Get", "Set", "GetNetwork", "SetNetwork", "GetChan", "SetChan", "AddChan", "DelChan", "ListUsers", "AddNetwork", "DelNetwork", "ListNetworks",
+                    "AddServer", "DelServer", "Reconnect", "Disconnect", "LoadNetModule", "UnLoadNetModule", "ListMods", "ListNetMods"];
+            case "bouncerserv" when at == 1:
+                return ["help", "network", "channel", "certfp", "sasl", "user", "server"];
+            case "bouncerserv" when at == 2:
+                return Word(1) switch
+                {
+                    "NETWORK" => ["create", "update", "delete", "status", "quote"],
+                    "CHANNEL" => ["status", "create", "update", "delete"],
+                    "CERTFP" => ["generate", "fingerprint"],
+                    "SASL" => ["status", "set-plain", "reset"],
+                    "USER" => ["update", "status", "run"],
+                    _ => null,
+                };
+            case "ns" when at == 1:
+                return ["HELP", "IDENTIFY", "REGISTER", "GHOST", "RECOVER", "RELEASE", "REGAIN", "INFO", "SET", "CERT", "GROUP", "UNGROUP", "LISTCHANS", "STATUS", "LOGOUT", "DROP"];
+            case "cs" when at == 1:
+                return ["HELP", "REGISTER", "INFO", "FLAGS", "ACCESS", "OP", "DEOP", "VOICE", "DEVOICE", "INVITE", "UNBAN", "SET", "AKICK", "QUIET", "UNQUIET", "RECOVER", "STATUS", "DROP"];
+            case "ms" when at == 1:
+                return ["HELP", "SEND", "LIST", "READ", "DELETE", "IGNORE", "FORWARD"];
+            case "ns" or "cs" or "ms" or "hs" or "bs" when at == 1:
+                return ["HELP"];
+            case "ctcp" or "nctcp" when at == 2:
+                return ["VERSION", "TIME", "PING", "CLIENTINFO", "USERINFO", "FINGER", "SOURCE"];
+            case "persistence" when at == 1:
+                return ["GET", "SET"];
+            case "persistence" when at == 2:
+                return ["ON", "OFF", "DEFAULT"];
+            case "whowas" or "query" or "whois" when at == 1:
+                return null;
+            case "join" when at == 1:
+                return here.Network.Config.Channels.Select(c => c.Name)
+                    .Concat(here.Network.Conversations.Where(c => c.Kind == ConversationKind.Channel).Select(c => c.Name));
+            default:
+                return null;
+        }
+    }
+
+    private static IEnumerable<string>? Values<T>(ImmutableArray<NamedSetting<T>> options, string name, T now, bool isFirst) => Options.Find(options, name) switch
+    {
+        [{ TakesLevels: true }] => LevelNames,
+        [{ Choices.IsEmpty: false } option] when isFirst => option.Choices,
+
+        // To change what is there instead of typing it anew.
+        [var option] when isFirst && option.Read(now) is { Length: > 0 } value => [value],
+        _ => null,
+    };
+
+    /// <summary>Names can have spaces. The words typed already must fit, and what is left of each name is a choice.</summary>
+    private static List<string> Rest(IEnumerable<string> names, IReadOnlyList<string> words, int from)
+    {
+        var typed = string.Concat(words.Skip(from).Select(w => w + " "));
+        return [.. names.Where(n => n.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).Select(n => n[typed.Length..]).Where(n => n.Length > 0)];
+    }
+}

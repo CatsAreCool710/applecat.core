@@ -171,16 +171,24 @@ public sealed class Completion
         }
 
         var word = text[start..caret];
+        var network = conversation.Network;
+        IEnumerable<string> choices;
+        var isCommand = text.StartsWith('/') && !text.StartsWith("//", StringComparison.Ordinal);
+        if (start > 0 && isCommand && CommandCompletion.After(conversation, CommandCall.Words(text[1..start])) is { } next)
+        {
+            // Here an empty word is fine: Tab goes through all that can come.
+            var all = next.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return all.Count == 0 ? null : new Completion(all, text[..start], text[caret..], isFirst: false);
+        }
+
         if (word.Length == 0)
         {
             return null;
         }
 
-        var network = conversation.Network;
-        IEnumerable<string> choices;
-        if (start == 0 && word[0] == '/' && !word.StartsWith("//", StringComparison.Ordinal))
+        if (start == 0 && isCommand)
         {
-            choices = Commands.All.Select(c => "/" + c.Name).Concat(conversation.Network.App.Settings.Aliases.Keys.Select(a => "/" + a)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);
+            choices = Commands.Names(network.App).Select(c => "/" + c);
         }
         else if (network.Rules.IsChannel(word))
         {

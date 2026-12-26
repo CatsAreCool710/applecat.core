@@ -123,6 +123,15 @@ public sealed class NetworkConfig
     /// <summary>soju's own identifier for that network, which stays the same when it is renamed. Empty when not known.</summary>
     public string BouncerNetworkId { get; set; } = "";
 
+    /// <summary>How much of what ZNC kept to get on connecting.</summary>
+    public PlaybackRange Playback { get; set; }
+
+    /// <summary>Has ZNC forget what it has played.</summary>
+    public bool ClearsPlayback { get; set; }
+
+    /// <summary>Other hosts that may have the password when a file is sent.</summary>
+    public List<string> UploadHosts { get; set; } = [];
+
     /// <summary>This computer's name, for bouncers and servers that keep track of each device.</summary>
     public string Device { get; set; } = "applecat";
 

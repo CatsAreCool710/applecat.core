@@ -35,6 +35,9 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
             : (conversation.Kind == ConversationKind.Channel ? conversation.Name : null, Rest);
     }
 
+    /// <summary>The same place, with other words.</summary>
+    internal CommandCall With(string text) => new(app, conversation, text);
+
     internal static (string First, string After) Split(string text)
     {
         var space = text.AsSpan().IndexOfAny(" \t\r\n");
@@ -52,7 +55,14 @@ public static partial class Commands
 {
     public static ImmutableArray<Command> All { get; } =
     [
-        new("help", "", "Lists the commands", c => Ask(c, WindowRequest.Help), "commands"),
+        new("help", "[COMMAND]", "Lists the commands, or says how to use one", c =>
+        {
+            var name = CommandCall.Split(c.Rest).First.TrimStart('/');
+            return name.Length == 0 ? Ask(c, WindowRequest.Help)
+                : Find(c.App, name) is { } command ? Answer(c, $"/{command.Name} {command.Usage}".TrimEnd() + $". {command.About}"
+                    + (command.Aliases.Length > 0 ? $". Also /{string.Join(", /", command.Aliases)}" : ""))
+                : Problem(c, $"There is no command {Wording.Shorten(name, 30)}");
+        }, "commands"),
 
         new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join, "j"),
         new("part", "[CHANNEL] [REASON]", "Leaves a channel and closes it", Part, "leave", "p"),
@@ -74,7 +84,7 @@ public static partial class Commands
         }, "g", "switch"),
         new("window", "[NUMBER, OR WHAT TO DO]", "Goes to a window by number, or: new NAME [LEVELS], close, name NAME, level [LEVELS], "
             + "hidelevel [LEVELS], server [NETWORK or all], number N, goto NAME, last, next, prev, active, list", Window, "win"),
-        new("set", "[NAME] [VALUE]", "Says or changes a setting, such as speech_levels. Alone, it lists them", Set),
+        .. SettingCommands(),
 
         new("msg", "NAME MESSAGE", "Sends a message to a person or channel", c => Send(c, MessageKind.Message), "m", "tell"),
         new("me", "ACTION", "Says what you do", c => !c.Conversation.IsTalk || c.Rest.Length == 0
@@ -157,8 +167,13 @@ public static partial class Commands
             : c.Network.SendAsync("AWAY", ChatNetwork.OneLine(c.Rest))),
         new("back", "", "Says you are back", c => c.Network.SendAsync("AWAY")),
 
-        new("connect", "", "Connects to this network", async c =>
+        new("connect", "[NETWORK]", "Connects to this network, or another of yours", async c =>
         {
+            if (c.Rest.Length > 0)
+            {
+                return await Network(c.With("connect " + c.Rest));
+            }
+
             await c.Network.ConnectAsync();
             return true;
         }),
@@ -228,11 +243,21 @@ public static partial class Commands
             : c.Network.SendAsync(irc => irc.SayAsync("BouncerServ", c.Rest)), "soju"),
         new("znc", "COMMAND", "Tells ZNC something", c => c.Rest.Length == 0 ? Usage(c, "znc")
             : c.Network.SendAsync(irc => irc.SayAsync("*status", c.Rest))),
+        .. PeopleCommands(),
     ];
 
     private static readonly ImmutableDictionary<string, Command> ByName = All
         .SelectMany(c => c.Aliases.Prepend(c.Name).Select(n => (Name: n, Command: c)))
         .ToImmutableDictionary(c => c.Name, c => c.Command, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A command by its name or another name for it. What the interface can do comes last.</summary>
+    public static Command? Find(ChatApp app, string name) => ByName.GetValueOrDefault(name)
+        ?? (app.Client?.Actions.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
+            ? new Command(action.Name, "", action.About, c => action.Run() ? Yes : Problem(c, "That can't be done now")) : null);
+
+    /// <summary>Everything that can be typed after a slash now, with the user's own commands.</summary>
+    public static IEnumerable<string> Names(ChatApp app) => All.Select(c => c.Name).Concat(app.Settings.Aliases.Keys)
+        .Concat(app.Client?.Actions.Select(a => a.Name) ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
 
     private static readonly SearchValues<char> MaskSigns = SearchValues.Create("!@*?$~:");
 
@@ -267,7 +292,7 @@ public static partial class Commands
             return RunAliasAsync(app, conversation, alias.Value ?? "", rest, within.Add(name.ToUpperInvariant()));
         }
 
-        if (!ByName.TryGetValue(name, out var command))
+        if (Find(app, name) is not { } command)
         {
             app.Announcer.Answer($"There is no command {Wording.Shorten(name, 30)}");
             return Task.FromResult(false);

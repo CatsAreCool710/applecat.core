@@ -1,0 +1,282 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text.Json;
+using AppleCat.Irc.Net;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>
+/// Something that can be set by name and in words, for /set and any other place without a
+/// window. <paramref name="Write"/> gives what is wrong with a value, or null.
+/// </summary>
+/// <param name="Choices">The values it can have, or some that are likely. Empty when it can be anything.</param>
+public sealed record NamedSetting<T>(
+    string Name, string About, ImmutableArray<string> Choices, Func<T, string> Read, Func<T, string, string?> Write)
+{
+    /// <summary>It is on or off.</summary>
+    public bool IsSwitch { get; init; }
+
+    internal bool TakesLevels { get; init; }
+}
+
+/// <summary>Everything that can be set by name: for the whole program, a network and a conversation.</summary>
+public static class Options
+{
+    private static readonly ImmutableArray<string> OnOff = ["on", "off"];
+
+    public static ImmutableArray<NamedSetting<Preferences>> Program { get; } =
+    [
+        // Speech.
+        Switch<Preferences>("speech", "Speaks what happens", p => p.Speaks, (p, v) => p.Speaks = v),
+        Of("speech_levels", "Lines that are spoken in the open conversation", p => p.SpokenLevels, (p, v) => p.SpokenLevels = v, Preferences.UsualSpokenLevels),
+        Switch<Preferences>("speech_open", "Speaks messages in the open conversation", p => p.SpeaksOpenConversation, (p, v) => p.SpeaksOpenConversation = v),
+        Switch<Preferences>("speech_channels", "Speaks messages in other channels", p => p.SpeaksOtherChannels, (p, v) => p.SpeaksOtherChannels = v),
+        Switch<Preferences>("speech_mentions", "Speaks mentions", p => p.SpeaksMentions, (p, v) => p.SpeaksMentions = v),
+        Switch<Preferences>("speech_private", "Speaks private messages", p => p.SpeaksPrivateMessages, (p, v) => p.SpeaksPrivateMessages = v),
+        Switch<Preferences>("speech_background", "Speaks mentions and private messages while another program is in front", p => p.SpeaksInBackground, (p, v) => p.SpeaksInBackground = v),
+        Switch<Preferences>("speech_own", "Speaks your own messages", p => p.SpeaksOwnMessages, (p, v) => p.SpeaksOwnMessages = v),
+        Switch<Preferences>("speech_connection", "Speaks connecting and losing the connection", p => p.SpeaksConnection, (p, v) => p.SpeaksConnection = v),
+        Switch<Preferences>("speech_friends", "Speaks friends coming and going", p => p.SpeaksFriends, (p, v) => p.SpeaksFriends = v),
+        Switch<Preferences>("speech_typing", "Speaks who is typing", p => p.SpeaksTyping, (p, v) => p.SpeaksTyping = v),
+        Switch<Preferences>("speech_summary", "Counts messages instead of reading them when many come at once", p => p.SumsUpBusyChannels, (p, v) => p.SumsUpBusyChannels = v),
+        Switch<Preferences>("speech_text_first", "Reads the message before who wrote it", p => p.TextComesFirst, (p, v) => p.TextComesFirst = v),
+        Switch<Preferences>("speech_plain_names", "Speaks channel names as words", p => p.SpeaksPlainNames, (p, v) => p.SpeaksPlainNames = v),
+
+        // Times.
+        Switch<Preferences>("timestamps", "The time in the list", p => p.ListTime != TimePlace.None, (p, v) => p.ListTime = v ? TimePlace.Before : TimePlace.None),
+        Choice<Preferences, TimePlace>("timestamp_list", "Where the time is in a line that is read in the list", p => p.ListTime, (p, v) => p.ListTime = v),
+        Choice<Preferences, TimePlace>("timestamp_speech", "Where the time is in a line that is spoken as it comes", p => p.SpokenTime, (p, v) => p.SpokenTime = v),
+        Choice<Preferences, TimePlace>("timestamp_screen", "Where the time is on screen", p => p.ShownTime, (p, v) => p.ShownTime = v),
+        new("timestamp_format", "How the time is written: system, 24, 12 or a pattern such as HH:mm:ss", ["system", "24", "12", "HH:mm:ss"], p => p.TimeFormat switch
+        {
+            TimeFormat.Hours24 => "24",
+            TimeFormat.Hours12 => "12",
+            TimeFormat.Custom => p.TimePattern,
+            _ => "system",
+        }, (p, v) =>
+        {
+            var format = v.ToUpperInvariant() switch
+            {
+                "" or "SYSTEM" => TimeFormat.System,
+                "24" => TimeFormat.Hours24,
+                "12" => TimeFormat.Hours12,
+                _ => TimeFormat.Custom,
+            };
+            if (format == TimeFormat.Custom)
+            {
+                try
+                {
+                    _ = DateTime.UnixEpoch.ToString(v, CultureInfo.CurrentCulture);
+                }
+                catch (FormatException)
+                {
+                    return $"{v} isn't a pattern for a time";
+                }
+
+                p.TimePattern = v;
+            }
+
+            p.TimeFormat = format;
+            return null;
+        }),
+        Switch<Preferences>("timestamp_seconds", "Seconds in the time", p => p.TimeHasSeconds, (p, v) => p.TimeHasSeconds = v),
+        Switch<Preferences>("timestamp_own_clock", "When a line got here, instead of when the server says it was sent", p => p.UsesOwnClock, (p, v) => p.UsesOwnClock = v),
+        Of("timestamp_level", "Lines that have a time", p => p.TimeLevels, (p, v) => p.TimeLevels = v, Levels.All),
+        Switch<Preferences>("show_days", "A line for each new day", p => p.ShowsDays, (p, v) => p.ShowsDays = v),
+
+        // Lines and windows.
+        Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
+        Of("activity_levels", "Lines that count as unread", p => p.ActivityLevels, (p, v) => p.ActivityLevels = v, Preferences.UsualActivityLevels),
+        Of("autocreate_query_level", "Private lines that open a chat", p => p.ChatLevels, (p, v) => p.ChatLevels = v, Preferences.UsualChatLevels),
+        Of("window_default_level", "Levels of windows that have none of their own", p => p.DefaultLevels, (p, v) => p.DefaultLevels = v, Levels.None),
+        Switch<Preferences>("window_check_level_first", "Windows by level go before channels and chats", p => p.ChecksLevelFirst, (p, v) => p.ChecksLevelFirst = v),
+        Choice<Preferences, RoutePlace>("route_errors", "Where errors go", p => p.ErrorsGo, (p, v) => p.ErrorsGo = v),
+        Choice<Preferences, RoutePlace>("route_channel_errors", "Where errors about a channel go, besides the channel", p => p.ChannelErrorsGo, (p, v) => p.ChannelErrorsGo = v),
+        Choice<Preferences, RoutePlace>("route_wallops", "Where wallops go", p => p.WallopsGo, (p, v) => p.WallopsGo = v),
+        Choice<Preferences, RoutePlace>("route_invites", "Where invitations go", p => p.InvitesGo, (p, v) => p.InvitesGo = v),
+        Switch<Preferences>("show_motd", "Shows the server's message of the day", p => p.ShowsMessageOfTheDay, (p, v) => p.ShowsMessageOfTheDay = v),
+        List<Preferences>("highlight_words", "Words that count as a mention, with spaces or commas between them", p => p.MentionWords, (p, v) => p.MentionWords = v),
+
+        // How it looks.
+        Choice<Preferences, ThemeChoice>("theme", "The colors", p => p.Theme, (p, v) => p.Theme = v),
+        Number<Preferences>("text_size", "The size of text in percent", p => (int)Math.Round(p.TextScale * 100), (p, v) => p.TextScale = v / 100d, 50, 400),
+        Text<Preferences>("font", "The font, or nothing for the usual one", p => p.Font, (p, v) => p.Font = v),
+        Switch<Preferences>("compact", "Less space between lines", p => p.IsCompact, (p, v) => p.IsCompact = v),
+        Switch<Preferences>("nick_colors", "A color for each nick", p => p.ColorsNicks, (p, v) => p.ColorsNicks = v),
+        Switch<Preferences>("show_formatting", "Shows bold, colors and the like in messages", p => p.ShowsFormatting, (p, v) => p.ShowsFormatting = v),
+        Switch<Preferences>("show_people", "Shows who is in the channel", p => p.ShowsPeople, (p, v) => p.ShowsPeople = v),
+
+        // Sounds and alerts.
+        Switch<Preferences>("sounds", "Plays sounds", p => p.PlaysSounds, (p, v) => p.PlaysSounds = v),
+        Number<Preferences>("sound_volume", "How loud sounds are, from 0 to 100", p => p.SoundVolume, (p, v) => p.SoundVolume = v, 0, 100),
+        Choice<Preferences, SoundPlace>("sound_conversations", "The conversations whose messages and events have a sound", p => p.SoundsFrom, (p, v) => p.SoundsFrom = v),
+        Switch<Preferences>("sound_background", "Plays sounds while another program is in front", p => p.PlaysSoundsInBackground, (p, v) => p.PlaysSoundsInBackground = v),
+        Switch<Preferences>("sound_limit", "Keeps sounds from piling up", p => p.LimitsSounds, (p, v) => p.LimitsSounds = v),
+        Number<Preferences>("sound_flood", "Milliseconds between sounds", p => p.SoundGap, (p, v) => p.SoundGap = v, 0, 5000),
+        Number<Preferences>("alert_flood", "Milliseconds between sounds of mentions and private messages", p => p.AlertGap, (p, v) => p.AlertGap = v, 0, 5000),
+        Switch<Preferences>("sound_important", "Important sounds play however soon they come", p => p.AlwaysPlaysImportant, (p, v) => p.AlwaysPlaysImportant = v),
+        Switch<Preferences>("sound_quiet_floods", "Goes quiet when many mentions and private messages come at once", p => p.QuietsFloods, (p, v) => p.QuietsFloods = v),
+        Number<Preferences>("sound_flood_count", "How many make a flood", p => p.FloodCount, (p, v) => p.FloodCount = v, 1, 100),
+        Number<Preferences>("sound_flood_seconds", "The seconds they are counted in", p => p.FloodSeconds, (p, v) => p.FloodSeconds = v, 1, 600),
+        Number<Preferences>("sound_flood_lull", "How many quiet seconds end a flood", p => p.FloodLull, (p, v) => p.FloodLull = v, 1, 600),
+        Choice<Preferences, CatchUpSound>("sound_catch_up", "Sounds for messages that were missed", p => p.CatchUpSound, (p, v) => p.CatchUpSound = v),
+        Number<Preferences>("missed_minutes", "How many minutes old a message is when it counts as missed", p => p.MissedMinutes, (p, v) => p.MissedMinutes = v, 0, 1440),
+        Switch<Preferences>("notifications", "Shows notifications", p => p.ShowsNotifications, (p, v) => p.ShowsNotifications = v),
+        Switch<Preferences>("flash_taskbar", "Flashes the taskbar button", p => p.FlashesTaskbar, (p, v) => p.FlashesTaskbar = v),
+
+        // Writing.
+        Switch<Preferences>("send_typing", "Tells others when you are typing", p => p.SendsTyping, (p, v) => p.SendsTyping = v),
+        Switch<Preferences>("spelling", "Checks spelling", p => p.ChecksSpelling, (p, v) => p.ChecksSpelling = v),
+        Switch<Preferences>("tab_completion", "Tab completes names and commands", p => p.TabCompletes, (p, v) => p.TabCompletes = v),
+        Text<Preferences>("quit_message", "What others see when you leave", p => p.QuitMessage, (p, v) => p.QuitMessage = v),
+        Switch<Preferences>("answer_version", "Tells people who ask which program you use", p => p.AnswersVersion, (p, v) => p.AnswersVersion = v),
+
+        // History and the program.
+        Switch<Preferences>("keep_history", "Keeps messages on this computer", p => p.KeepsHistory, (p, v) => p.KeepsHistory = v),
+        Number<Preferences>("history_days", "How many days to keep them, or 0 for always", p => p.HistoryDays, (p, v) => p.HistoryDays = v, 0, 36500),
+        Switch<Preferences>("keep_running", "Closing the window leaves AppleCat running", p => p.KeepsRunning, (p, v) => p.KeepsRunning = v),
+
+        .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound.{s.File}", $"The sound for: {s.Name}", OnOff,
+            p => Sounds.IsOn(p, s.Event) ? "on" : "off",
+            (p, v) => Turned(v, Sounds.IsOn(p, s.Event)) is not { } isOn ? $"sound.{s.File} is on or off" : Done(() => Sounds.Switch(p.SoundSwitches, s.Event, isOn)))
+        {
+            IsSwitch = true,
+        }),
+        .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound_file.{s.File}", $"Your own file for: {s.Name}", [],
+            p => p.SoundFiles.GetValueOrDefault(s.Event, ""),
+            (p, v) => v.Length == 0 ? Done(() => p.SoundFiles.Remove(s.Event))
+                : !File.Exists(v) ? $"There is no file {v}" : Done(() => p.SoundFiles[s.Event] = v))),
+    ];
+
+    public static ImmutableArray<NamedSetting<NetworkConfig>> Network { get; } =
+    [
+        Text<NetworkConfig>("name", "What you call it", c => c.Name, (c, v) => c.Name = v),
+        Text<NetworkConfig>("address", "The server's address", c => c.Host, (c, v) => c.Host = v),
+        Number<NetworkConfig>("port", "The server's port", c => c.Port, (c, v) => c.Port = v, 1, 65535),
+        Switch<NetworkConfig>("tls", "Encrypts the connection", c => c.UseTls, (c, v) => c.UseTls = v),
+        Switch<NetworkConfig>("connect_at_start", "Connects when AppleCat starts", c => c.ConnectAtStart, (c, v) => c.ConnectAtStart = v),
+        Text<NetworkConfig>("nick", "Your nick", c => c.Nick, (c, v) => c.Nick = v),
+        List<NetworkConfig>("other_nicks", "Nicks to use when it is taken", c => c.OtherNicks, (c, v) => c.OtherNicks = v),
+        Text<NetworkConfig>("user_name", "The name before the @ in your address", c => c.UserName, (c, v) => c.UserName = v),
+        Text<NetworkConfig>("real_name", "Your real name, or whatever you like there", c => c.RealName, (c, v) => c.RealName = v),
+        Choice<NetworkConfig, LoginKind>("login", "How to log in. Passwords are kept by the network's window", c => c.Login, (c, v) => c.Login = v),
+        Text<NetworkConfig>("account", "The account to log in to", c => c.Account, (c, v) => c.Account = v),
+        Text<NetworkConfig>("certificate_file", "The certificate to log in with", c => c.CertificateFile, (c, v) => c.CertificateFile = v),
+        Choice<NetworkConfig, BouncerKind>("bouncer", "The bouncer it goes through", c => c.Bouncer, (c, v) => c.Bouncer = v),
+        Text<NetworkConfig>("bouncer_user", "Your user name on the bouncer", c => c.BouncerUser, (c, v) => c.BouncerUser = v),
+        Text<NetworkConfig>("bouncer_network", "The network's name on the bouncer", c => c.BouncerNetwork, (c, v) => (c.BouncerNetwork, c.BouncerNetworkId) = (v, "")),
+        Choice<NetworkConfig, PlaybackRange>("playback", "How much of what ZNC kept to get: what you missed, everything or nothing", c => c.Playback, (c, v) => c.Playback = v),
+        Switch<NetworkConfig>("clear_playback", "Has ZNC forget what it has played. Your other devices then can't get it", c => c.ClearsPlayback, (c, v) => c.ClearsPlayback = v),
+        Text<NetworkConfig>("device", "This computer's name for bouncers", c => c.Device, (c, v) => c.Device = v),
+        Switch<NetworkConfig>("proxy", "Goes through a proxy", c => c.UseProxy, (c, v) => c.UseProxy = v),
+        Choice<NetworkConfig, ProxyKind>("proxy_kind", "What sort of proxy", c => c.ProxyKind, (c, v) => c.ProxyKind = v),
+        Text<NetworkConfig>("proxy_address", "The proxy's address", c => c.ProxyHost, (c, v) => c.ProxyHost = v),
+        Number<NetworkConfig>("proxy_port", "The proxy's port", c => c.ProxyPort, (c, v) => c.ProxyPort = v, 1, 65535),
+        Text<NetworkConfig>("proxy_user", "Your user name on the proxy", c => c.ProxyUser, (c, v) => c.ProxyUser = v),
+        new("commands", "What to do after connecting, with ; between commands", [], c => string.Join("; ", c.CommandsOnConnect),
+            (c, v) => Done(() => c.CommandsOnConnect = [.. v.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)])),
+        Text<NetworkConfig>("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", c => c.OldEncoding, (c, v) => c.OldEncoding = v),
+        List<NetworkConfig>("upload_hosts", "Other hosts that may have your password when you send a file", c => c.UploadHosts, (c, v) => c.UploadHosts = v),
+    ];
+
+    public static ImmutableArray<NamedSetting<Conversation>> Here { get; } =
+    [
+        Choice<Conversation, NoticeLevel>("notify", "What you hear from it", c => c.Notices, (c, v) => c.Notices = v),
+        Of<Conversation>("levels", "Lines it takes besides its own", c => c.Levels, (c, v) => c.Levels = v, Levels.None),
+        Of<Conversation>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
+        Number<Conversation>("number", "Its window number, or 0 for the next free one", c => c.Number, (c, v) => c.Network.App.SetNumber(c, v), 0, 999),
+    ];
+
+    /// <summary>
+    /// The settings that a name means: that one, or all that have it in theirs. The signs between
+    /// words don't matter, so textsize is text_size.
+    /// </summary>
+    public static ImmutableArray<NamedSetting<T>> Find<T>(ImmutableArray<NamedSetting<T>> options, string name)
+    {
+        static string Fold(string text) => text.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
+        name = Fold(name);
+        return options.FirstOrDefault(o => Fold(o.Name) == name) is { } exact ? [exact]
+            : [.. options.Where(o => Fold(o.Name).Contains(name, StringComparison.Ordinal))];
+    }
+
+    internal static string NameOf<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
+
+    private static string? Done(Action action)
+    {
+        action();
+        return null;
+    }
+
+    private static bool? Turned(string text, bool now) => text.ToUpperInvariant() switch
+    {
+        "ON" or "YES" or "TRUE" or "1" => true,
+        "OFF" or "NO" or "FALSE" or "0" => false,
+        "TOGGLE" => !now,
+        _ => null,
+    };
+
+    private static NamedSetting<Preferences> Of(string name, string about, Func<Preferences, Levels> read, Action<Preferences, Levels> write, Levels usual) =>
+        Of<Preferences>(name, about, read, write, usual);
+
+    private static NamedSetting<T> Of<T>(string name, string about, Func<T, Levels> read, Action<T, Levels> write, Levels usual) =>
+        new(name, about, [], t => LevelText.Write(read(t)), (t, text) =>
+        {
+            var levels = read(t);
+            if (LevelText.Change(text, ref levels, replaces: true, usual) is { } wrong)
+            {
+                return $"There is no level {wrong}";
+            }
+
+            write(t, levels);
+            return null;
+        })
+        {
+            TakesLevels = true,
+        };
+
+    private static NamedSetting<T> Switch<T>(string name, string about, Func<T, bool> read, Action<T, bool> write) =>
+        new(name, about, OnOff, t => read(t) ? "on" : "off", (t, text) =>
+            Turned(text, read(t)) is { } isOn ? Done(() => write(t, isOn)) : $"{name} is on or off")
+        {
+            IsSwitch = true,
+        };
+
+    private static NamedSetting<T> Number<T>(string name, string about, Func<T, int> read, Action<T, int> write, int least, int most) =>
+        new(name, about, [], t => read(t).ToString(CultureInfo.InvariantCulture), (t, text) =>
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value >= least && value <= most
+                ? Done(() => write(t, value)) : $"{name} is a number from {least} to {most}");
+
+    private static NamedSetting<T> Choice<T, TValue>(string name, string about, Func<T, TValue> read, Action<T, TValue> write) where TValue : struct, Enum
+    {
+        ImmutableArray<string> names = [.. Enum.GetValues<TValue>().Select(NameOf)];
+        return new(name, about, names, t => NameOf(read(t)), (t, text) =>
+        {
+            var at = names.FindIndex(n => n.Equals(text, StringComparison.OrdinalIgnoreCase));
+            return at >= 0 ? Done(() => write(t, Enum.GetValues<TValue>()[at])) : $"{name} is one of {string.Join(", ", names)}";
+        });
+    }
+
+    private static NamedSetting<T> Text<T>(string name, string about, Func<T, string> read, Action<T, string> write) =>
+        new(name, about, [], read, (t, text) => Done(() => write(t, text)));
+
+    private static NamedSetting<T> List<T>(string name, string about, Func<T, List<string>> read, Action<T, List<string>> write) =>
+        new(name, about, [], t => string.Join(", ", read(t)), (t, text) =>
+            Done(() => write(t, [.. text.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase)])));
+}
+
+file static class Lists
+{
+    public static int FindIndex(this ImmutableArray<string> list, Func<string, bool> where)
+    {
+        for (var i = 0; i < list.Length; i++)
+        {
+            if (where(list[i]))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}

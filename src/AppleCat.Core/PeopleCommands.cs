@@ -1,0 +1,334 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>A command that runs again and again.</summary>
+public sealed class CommandTimer
+{
+    public required string Name { get; init; }
+
+    public required string Text { get; init; }
+
+    public required TimeSpan Every { get; init; }
+
+    public required Conversation Where { get; init; }
+
+    /// <summary>How often it still runs, or 0 for until it is stopped.</summary>
+    public int Left { get; set; }
+
+    internal long At { get; set; }
+}
+
+/// <summary>Tables for the commands. They have a class of their own so that they are there before the commands are.</summary>
+file static class Tables
+{
+    /// <summary>What people's programs can be asked, each a command.</summary>
+    public static readonly string[] Questions = ["finger", "userinfo", "clientinfo", "source"];
+
+    /// <summary>Commands that go to the server as they are: the name, how many words come before a text, and what they do.</summary>
+    public static readonly (string Name, string Usage, int Words, string About)[] ToServer =
+    [
+        ("admin", "[SERVER]", 1, "Asks who runs the server"),
+        ("info", "[SERVER]", 1, "Asks about the server's program"),
+        ("rules", "", 0, "Asks for the server's rules"),
+        ("map", "", 0, "Lists the network's servers"),
+        ("links", "", 1, "Lists how the servers are connected"),
+        ("stats", "LETTER [SERVER]", 2, "Asks the server for figures"),
+        ("uptime", "", 0, "Asks how long the server has been up"),
+        ("userhost", "NICK…", 5, "Asks for people's addresses"),
+        ("ison", "NICK…", 20, "Asks which of these people are online"),
+        ("silence", "[+MASK or -MASK]", 1, "Has the server hold back someone's messages, or lists whose"),
+        ("accept", "[NICK]", 1, "Lets someone write to you while you only take messages from some"),
+        ("monitor", "[+, -, C, L or S] [NICKS]", 2, "Has the server watch for people"),
+        ("register", "ACCOUNT EMAIL PASSWORD", 2, "Makes an account, on servers that do that themselves. * for your nick or no email"),
+        ("verify", "ACCOUNT CODE", 1, "Finishes making an account"),
+        ("persistence", "GET, or SET ON, OFF or DEFAULT", 2, "Stays on the server while you are gone, on Ergo"),
+        ("metadata", "TARGET COMMAND [KEY] [VALUE]", 3, "Asks for or changes facts the server keeps"),
+        ("cap", "LS, LIST or REQ [NAMES]", 1, "Asks for the server's extensions"),
+        ("oper", "NAME PASSWORD", 1, "Becomes a server operator"),
+        ("kill", "NICK REASON", 1, "Disconnects someone from the network"),
+        ("kline", "[TIME] MASK REASON", 2, "Bans an address from the server"),
+        ("gline", "MASK TIME REASON", 2, "Bans an address from the network"),
+        ("zline", "ADDRESS TIME REASON", 2, "Bans an IP address"),
+        ("dline", "[TIME] ADDRESS REASON", 2, "Bans an IP address, on servers with dline"),
+        ("eline", "MASK TIME REASON", 2, "Excepts an address from bans"),
+        ("qline", "NICK TIME REASON", 2, "Forbids a nick"),
+        ("shun", "MASK TIME REASON", 2, "Has the server ignore someone"),
+        ("wallops", "MESSAGE", 0, "Writes to everyone who gets wallops"),
+        ("globops", "MESSAGE", 0, "Writes to all server operators"),
+        ("locops", "MESSAGE", 0, "Writes to this server's operators"),
+        ("operwall", "MESSAGE", 0, "Writes to all server operators"),
+        ("sajoin", "NICK CHANNEL", 2, "Makes someone join a channel"),
+        ("sapart", "NICK CHANNEL [REASON]", 2, "Makes someone leave a channel"),
+        ("sanick", "NICK NEWNICK", 2, "Changes someone's nick"),
+        ("samode", "CHANNEL MODES", 10, "Changes a channel's modes without being in it"),
+        ("rehash", "", 1, "Has the server read its settings again"),
+    ];
+}
+
+/// <summary>More commands: for many places at once, for hearing what is going on, and for channel and server operators.</summary>
+public static partial class Commands
+{
+    private static IEnumerable<Command> PeopleCommands() =>
+    [
+        new("amsg", "MESSAGE", "Says something in every channel you are in on this network", c => Everywhere(c, MessageKind.Message)),
+        new("ame", "ACTION", "Does something in every channel you are in on this network", c => Everywhere(c, MessageKind.Action)),
+        new("allchan", "COMMAND", "Runs a command in every channel you are in on this network", c =>
+            RunIn(c, "allchan", c.Network.Conversations.Where(w => w is { Kind: ConversationKind.Channel, IsIn: true }))),
+        new("allserv", "COMMAND", "Runs a command on every network you are connected to", c =>
+            RunIn(c, "allserv", c.App.Networks.Where(n => n.IsConnected).Select(n => n.Server))),
+        new("timer", "[NAME TIMES SECONDS COMMAND, NAME off, or off]", "Runs a command every so often, that many times, or with 0 until stopped. Alone, it lists them", Timer),
+        new("echo", "TEXT", "Shows a line here that only you see", c =>
+        {
+            Show(c, c.Rest);
+            return Yes;
+        }),
+        new("speak", "TEXT", "Speaks a text", c => c.Rest.Length == 0 ? Usage(c, "speak") : Answer(c, c.Rest)),
+        new("hilight", "[WORD or -WORD]", "Adds a word that counts as a mention, takes one away, or lists them", Highlight, "highlight"),
+        new("dehilight", "WORD", "Takes away a word that counts as a mention", c => c.Rest.Length == 0
+            ? Usage(c, "dehilight") : Highlight(c.With("-" + c.Rest)), "dehighlight"),
+
+        new("last", "[NUMBER]", "Reads the newest message here, or one before it: 2 is the second newest", c =>
+        {
+            var number = c.Rest.Length == 0 ? 1 : int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
+            return number == 0 ? Usage(c, "last")
+                : c.Conversation.Lines.Where(l => l.IsChat).Reverse().ElementAtOrDefault(number - 1) is { } line
+                    ? Answer(c, line.Listed) : Problem(c, "There aren't that many messages here");
+        }),
+        new("catchup", "[NUMBER]", "Reads what you haven't read here, up to 20 messages or as many as you say", c =>
+        {
+            var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 20;
+            var first = c.Conversation.FirstUnread is { } unread ? c.Conversation.Lines.IndexOf(unread) : -1;
+            var lines = first < 0 ? [] : c.Conversation.Lines.Skip(first).Where(l => l.IsChat).ToList();
+            return lines.Count == 0 ? Answer(c, "Nothing unread here")
+                : Answer(c, string.Join(". ", lines.Take(most).Select(l => l.Spoken)) + (lines.Count > most ? $". {lines.Count - most} more" : ""));
+        }),
+        new("unread", "", "Says which conversations have unread messages", c =>
+        {
+            var unread = c.App.Conversations.Where(w => w.Unread > 0).Select(w => w.Spoken).ToList();
+            return Answer(c, unread.Count == 0 ? "Nothing unread" : string.Join(". ", unread));
+        }),
+        new("mentions", "", "Lists the latest mentions of you", c =>
+        {
+            var found = c.App.Conversations.SelectMany(w => w.Lines.Where(l => l is { IsMention: true, IsDeleted: false }).Select(l => (Where: w, Line: l)))
+                .OrderByDescending(m => m.Line.Time).Take(20).Reverse().ToList();
+            foreach (var (where, line) in found)
+            {
+                Show(c, $"{where.Title}: {line.Listed}");
+            }
+
+            return Answer(c, found.Count == 0 ? "No mentions" : $"{Wording.Count(found.Count, "mention", "mentions")} listed");
+        }),
+        new("count", "", "Says how many people are here, and how many can do more", c =>
+        {
+            var people = c.Conversation.People;
+            string Many(char sign, string one, string many) => people.Count(p => p.Status.StartsWith(sign)) is > 0 and var n ? ", " + Wording.Count(n, one, many) : "";
+            return c.Conversation.Kind != ConversationKind.Channel ? Problem(c, "This isn't a channel")
+                : Answer(c, Wording.Count(people.Count, "person", "people") + Many('~', "owner", "owners") + Many('&', "admin", "admins")
+                    + Many('@', "operator", "operators") + Many('%', "half operator", "half operators") + Many('+', "with voice", "with voice"));
+        }),
+        new("unreact", "EMOJI", "Takes back your reaction to the last message that has it", c =>
+        {
+            var reaction = CommandCall.Split(c.Rest).First;
+            return reaction.Length == 0 ? Usage(c, "unreact")
+                : c.Conversation.Lines.LastOrDefault(l => l.Reactions.Any(r => r.Text == reaction && r.Nicks.Contains(ChatApp.HomeOf(c.Conversation, l).Network.Nick, c.Network.Names))) is { } line
+                    ? c.Network.ReactAsync(c.Conversation, line, reaction) : Problem(c, "You haven't reacted with that here");
+        }),
+        new("redact", "", "Deletes your last message, on servers that can", c =>
+            c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: true, IsDeleted: false, MessageId: not null }) is { } line && c.Network.CanDelete
+                ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, "There is nothing of yours here that can be deleted")),
+
+        new("mute", "[CHANNEL] NICK OR MASK", "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
+        new("unmute", "[CHANNEL] NICK OR MASK", "Lets someone talk again", c => Mute(c, isAdded: false), "unquiet"),
+        new("knockout", "[SECONDS] NICK [REASON]", "Bans and removes someone, and lifts the ban after 5 minutes or as many seconds as you say", KnockOut),
+        new("invites", "[CHANNEL]", "Lists who can always come in", c => ListOf(c, 'I', "invites"), "invexlist"),
+        .. Tables.Questions.Select(n => new Command(n, "[NICK]", $"Asks someone's program for its {n.ToUpperInvariant()} answer", c => Ctcp(c, n))),
+        new("nctcp", "NICK COMMAND [TEXT]", "Answers someone's program", c =>
+        {
+            var (nick, rest) = CommandCall.Split(c.Rest);
+            var (command, text) = CommandCall.Split(rest);
+            return command.Length == 0 ? Usage(c, "nctcp")
+                : c.Network.SendAsync("NOTICE", nick, $"\u0001{(command.ToUpperInvariant() + " " + ChatNetwork.OneLine(text)).TrimEnd()}\u0001");
+        }),
+
+        new("playback", "[COMMAND]", "Asks ZNC again for what was said here, or tells its playback module something, such as LIST or CLEAR #channel", c =>
+            c.Rest.Length > 0 ? c.Network.SendAsync("ZNC", "*playback", c.Rest)
+            : c.Conversation.IsTalk ? c.Network.SendAsync(irc => irc.PlayAgainAsync(c.Conversation.Name)) : Usage(c, "playback")),
+        new("controlpanel", "COMMAND", "Tells ZNC's controlpanel module something", c => c.Rest.Length == 0
+            ? Usage(c, "controlpanel") : c.Network.SendAsync(irc => irc.SayAsync("*controlpanel", c.Rest)), "cp"),
+
+        .. Tables.ToServer.Select(s => new Command(s.Name, s.Usage, s.About, c =>
+        {
+            var words = CommandCall.Words(c.Rest);
+            if (words.Length == 0 && s.Usage.Length > 0 && s.Usage[0] != '[')
+            {
+                return Usage(c, s.Name);
+            }
+
+            // What comes after the first words is one text.
+            var rest = c.Rest;
+            var first = new List<string>();
+            while (first.Count < s.Words && rest.Length > 0)
+            {
+                (var word, rest) = CommandCall.Split(rest);
+                first.Add(word);
+            }
+
+            return c.Network.SendAsync(s.Name.ToUpperInvariant(), rest.Length > 0 ? [.. first, ChatNetwork.OneLine(rest)] : [.. first]);
+        })),
+    ];
+
+    private static async Task<bool> Everywhere(CommandCall c, MessageKind kind)
+    {
+        if (c.Rest.Length == 0)
+        {
+            return await Usage(c, kind == MessageKind.Action ? "ame" : "amsg");
+        }
+
+        var channels = c.Network.Conversations.Where(w => w is { Kind: ConversationKind.Channel, IsIn: true }).ToList();
+        foreach (var channel in channels)
+        {
+            if (!await c.Network.SayAsync(channel, c.Rest, kind))
+            {
+                return false;
+            }
+        }
+
+        return channels.Count > 0 || await Problem(c, "You aren't in any channel here");
+    }
+
+    private static async Task<bool> RunIn(CommandCall c, string name, IEnumerable<Conversation> places)
+    {
+        if (c.Rest.Length == 0)
+        {
+            return await Usage(c, name);
+        }
+
+        var all = places.ToList();
+        foreach (var place in all)
+        {
+            if (!await TypedAsync(c.App, place, "/" + c.Rest.TrimStart('/')))
+            {
+                return false;
+            }
+        }
+
+        return all.Count > 0 || await Problem(c, "There is nowhere to run it");
+    }
+
+    private static Task<bool> Timer(CommandCall c)
+    {
+        var timers = c.App.Timers;
+        var (name, rest) = CommandCall.Split(c.Rest);
+        if (name.Length == 0)
+        {
+            foreach (var timer in timers)
+            {
+                Show(c, $"{timer.Name}: every {timer.Every.TotalSeconds:0} seconds, {(timer.Left == 0 ? "until stopped" : $"{timer.Left} more")}, {timer.Text}");
+            }
+
+            return Answer(c, timers.Count == 0 ? "No timers" : $"{Wording.Count(timers.Count, "timer", "timers")} listed");
+        }
+
+        static bool IsOff(string text) => text.Equals("off", StringComparison.OrdinalIgnoreCase);
+        if (IsOff(name) && rest.Length == 0)
+        {
+            timers.Clear();
+            return Answer(c, "No timers now");
+        }
+
+        if (IsOff(rest))
+        {
+            return timers.RemoveAll(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0
+                ? Answer(c, $"{name} is stopped") : Problem(c, $"There is no timer {name}");
+        }
+
+        var (times, after) = CommandCall.Split(rest);
+        var (seconds, text) = CommandCall.Split(after);
+        if (!int.TryParse(times, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+            || !int.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out var every) || every < 1 || text.Length == 0)
+        {
+            return Usage(c, "timer");
+        }
+
+        c.App.StartTimer(name, text, TimeSpan.FromSeconds(every), count, c.Conversation);
+        return Answer(c, $"{name} is started");
+    }
+
+    private static Task<bool> Highlight(CommandCall c)
+    {
+        var words = c.App.Preferences.MentionWords;
+        if (c.Rest.Length == 0)
+        {
+            return Answer(c, words.Count == 0 ? "No words besides your nick" : string.Join(", ", words));
+        }
+
+        var isRemoval = c.Rest[0] == '-';
+        var word = isRemoval ? c.Rest[1..].Trim() : c.Rest;
+        var known = words.Find(w => w.Equals(word, StringComparison.OrdinalIgnoreCase));
+        if (word.Length == 0 || isRemoval == known is null)
+        {
+            return Problem(c, isRemoval ? $"{word} isn't one of your words" : $"{word} is one of your words already");
+        }
+
+        if (isRemoval)
+        {
+            words.Remove(known!);
+        }
+        else
+        {
+            words.Add(word);
+        }
+
+        c.App.ApplyPreferences();
+        return Answer(c, isRemoval ? $"{word} no longer counts as a mention" : $"{word} counts as a mention");
+    }
+
+    private static Task<bool> Mute(CommandCall c, bool isAdded)
+    {
+        var (channel, rest) = c.TakeChannel();
+        var who = CommandCall.Split(rest).First;
+        if (channel is null || who.Length == 0)
+        {
+            return Usage(c, isAdded ? "mute" : "unmute");
+        }
+
+        var tokens = c.Network.Rules.Tokens;
+        var mask = Mask(c.Network, channel, who);
+
+        // Some servers have a list of the quieted, and others a kind of ban that only quiets.
+        // Where q makes someone an owner, it is in the first kind of modes no more.
+        var lists = tokens.GetValueOrDefault("CHANMODES", "").Split(',')[0];
+        var bans = tokens.GetValueOrDefault("EXTBAN", "").Split(',') is [var sign, var kinds, ..] ? (Sign: sign, Kinds: kinds) : (Sign: "", Kinds: "");
+        var (mode, target) = lists.Contains('q', StringComparison.Ordinal) ? ('q', mask)
+            : bans.Kinds.Contains('q', StringComparison.Ordinal) ? ('b', $"{bans.Sign}q:{mask}")
+            : bans.Kinds.Contains('m', StringComparison.Ordinal) ? ('b', $"{bans.Sign}m:{mask}")
+            : (' ', "");
+        return mode == ' ' ? Problem(c, "This server has no way to mute someone")
+            : c.Network.SendAsync("MODE", channel, (isAdded ? "+" : "-") + mode, target);
+    }
+
+    private static async Task<bool> KnockOut(CommandCall c)
+    {
+        var (first, after) = CommandCall.Split(c.Rest);
+        var hasTime = int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds > 0;
+        var rest = hasTime ? after : c.Rest;
+        var nick = CommandCall.Split(rest).First;
+        if (nick.Length == 0 || c.Conversation.Kind != ConversationKind.Channel)
+        {
+            return await Usage(c, "knockout");
+        }
+
+        var channel = c.Conversation.Name;
+        var mask = Mask(c.Network, channel, nick);
+        if (!await Kick(c.With(rest), bans: true))
+        {
+            return false;
+        }
+
+        c.App.StartTimer($"knockout-{nick}", $"/mode {channel} -b {mask}", TimeSpan.FromSeconds(hasTime ? seconds : 300), 1, c.Conversation);
+        return true;
+    }
+}
