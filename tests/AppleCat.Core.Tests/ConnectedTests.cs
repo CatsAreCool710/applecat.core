@@ -1,0 +1,234 @@
+using AppleCat.Irc.Net;
+using AppleCat.Irc.Session;
+using AppleCat.Core;
+
+namespace AppleCat.Tests;
+
+/// <summary>The app with a real connection, to a server that follows a script.</summary>
+public sealed class ConnectedTests
+{
+    [Fact]
+    public void Connects_joins_talks_and_leaves() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 332 me #a :Cats only", ":s 353 me = #a :me @ann", ":s 366 me #a :End");
+        await t.Until(() => t.Conversation("#a").People.Count == 2, "people");
+        var a = t.Conversation("#a");
+        Assert.True(a.IsIn);
+        Assert.Equal("Cats only", a.Topic);
+        Assert.NotEqual(a, t.App.Current);
+
+        // A channel the user asks for opens. One that is joined on connecting doesn't.
+        Assert.True(await Commands.TypedAsync(t.App, a, "/join b"));
+        await server.Expect("JOIN #b");
+        await server.Send(":me!u@h JOIN #b", ":s 366 me #b :End");
+        await t.Until(() => t.App.Current?.Name == "#b", "#b opens");
+        Assert.Equal(["#a", "#b"], t.Network.Config.Channels.Select(c => c.Name));
+
+        t.App.Current = a;
+        Assert.True(await Commands.TypedAsync(t.App, a, "hello\nthere"));
+        Assert.Equal("PRIVMSG #a hello", await server.Expect("PRIVMSG"));
+        Assert.Equal("PRIVMSG #a there", await server.Expect("PRIVMSG"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/me waves"));
+        Assert.Equal("PRIVMSG #a :\u0001ACTION waves\u0001", await server.Expect("PRIVMSG"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "//not a command"));
+        Assert.Equal("PRIVMSG #a :/not a command", await server.Expect("PRIVMSG"));
+
+        Assert.True(await Commands.TypedAsync(t.App, a, "/part"));
+        Assert.Equal("PART #a", (await server.Expect("PART")).Replace(" :", "", StringComparison.Ordinal));
+        await server.Send(":ann!u@h PRIVMSG #a :too late", ":me!u@h PART #a", ":ann!u@h PRIVMSG me :hi");
+        await t.Until(() => t.Network.Find("ann") is not null, "chat");
+        Assert.Null(t.Network.Find("#a"));
+        Assert.Equal(["#b"], t.Network.Config.Channels.Select(c => c.Name));
+
+        server.Hang();
+        await t.Until(() => t.Network.State == ConnectionState.WaitingToReconnect, "notices the loss");
+        Assert.False(t.Conversation("#b").IsIn);
+        Assert.Contains(t.Conversation("#b").Lines, l => l.Spoken.StartsWith("Connection lost", StringComparison.Ordinal));
+        t.Network.CheckNow();
+        await server.Accept();
+        Assert.Equal("JOIN #b", await server.Expect("JOIN"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#b"), "/quit see you"));
+        await server.Expect("QUIT :see you");
+    });
+
+    [Theory]
+    [InlineData("/op ann bob", "MODE #a +oo ann bob")]
+    [InlineData("/devoice #b ann", "MODE #b -v ann")]
+    [InlineData("/ban ann", "MODE #a +b *!*@host.test")]
+    [InlineData("/ban nobody", "MODE #a +b nobody!*@*")]
+    [InlineData("/unban *!*@x", "MODE #a -b *!*@x")]
+    [InlineData("/kick ann go now", "KICK #a ann :go now")]
+    [InlineData("/topic new topic", "TOPIC #a :new topic")]
+    [InlineData("/topic -", "TOPIC #a :")]
+    [InlineData("/mode +m", "MODE #a +m")]
+    [InlineData("/mode me", "MODE me")]
+    [InlineData("/invite bob", "INVITE bob #a")]
+    [InlineData("/msg bob hi there", "PRIVMSG bob :hi there")]
+    [InlineData("/ns help me", "PRIVMSG NickServ :help me")]
+    [InlineData("/ctcp ann version", "PRIVMSG ann \u0001VERSION\u0001")]
+    [InlineData("/raw WHO #a", "WHO #a")]
+    [InlineData("/away lunch time", "AWAY :lunch time")]
+    [InlineData("/nick you", "NICK you")]
+    [InlineData("/WHOIS ann", "WHOIS ann")]
+    public void Sends_what_commands_ask_for(string typed, string sent) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a", ":ann!u@host.test JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("ann") is not null, "ann");
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), typed), string.Join('|', t.Listener.Said));
+        static string Bare(string line) => line.Replace(" :", " ", StringComparison.Ordinal);
+        Assert.Equal(Bare(sent), Bare(await server.Expect(sent.Split(' ')[0])));
+    });
+
+    [Fact]
+    public void Says_why_something_cannot_be_done() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        foreach (var (typed, answer) in new[]
+        {
+            ("/nosuch thing", "! There is no command nosuch"),
+            ("hello", "! Messages go to a channel or a person. Only commands work here"),
+            ("/kick", "! /kick [CHANNEL] NICK [REASON]"),
+            ("/msg ann", "! /msg NAME MESSAGE"),
+            ("/msg ann hi", "! Not connected"),
+            ("/goto zzz", "! No conversation by that name"),
+            ("/reply x", "! There is nothing here to reply to"),
+        })
+        {
+            Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, typed));
+            Assert.Equal([answer], t.Listener.Take());
+        }
+
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "  "));
+        Assert.Empty(t.Listener.Take());
+        foreach (var command in Commands.All)
+        {
+            // With nothing after it, and with odd things after it, each does something or says why not.
+            await Commands.TypedAsync(t.App, t.Network.Server, "/" + command.Name);
+            await Commands.TypedAsync(t.App, t.App.Current!, $"/{command.Name} # , x");
+        }
+    });
+
+    [Fact]
+    public void A_joined_channel_doesnt_open_under_someone_who_is_writing() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.MayOpen = () => false;
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #a");
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "joined");
+        Assert.Equal(t.Network.Server, t.App.Current);
+        Assert.Contains("Joined #a", t.Listener.Said);
+    });
+
+    [Fact]
+    public void A_channel_key_is_kept_with_the_secrets() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #a letmein");
+        Assert.Equal("JOIN #a letmein", await server.Expect("JOIN"));
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Config.Channels.Count == 1, "joined");
+        Assert.True(t.Network.Config.Channels[0].HasKey);
+        Assert.Equal("letmein", t.Network.BuildSettings(null).Channels[0].Key);
+        Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("letmein", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_network_can_be_removed_with_its_secrets() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.Secrets.Keep(Secrets.Account(t.Network.Config.Id), "x");
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var network = t.Network;
+        var removing = t.App.RemoveNetworkAsync(network, forgetsHistory: true);
+        await server.Expect("QUIT");
+        server.Hang();
+        await removing;
+        Assert.Empty(t.App.Networks);
+        Assert.Null(t.App.Current);
+        Assert.Null(t.Secrets.Find(Secrets.Account(network.Config.Id)));
+    });
+}
+
+/// <summary>Two copies of the app on a real server.</summary>
+public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
+{
+    private const string Why = "APPLECAT_ERGO doesn't hold the path of an Ergo server.";
+
+    private NetworkConfig Config(string nick, params string[] channels) => new()
+    {
+        Name = "Ergo",
+        Host = "127.0.0.1",
+        Port = server.SecurePort,
+        AcceptedCertificates = [server.Fingerprint],
+        Nick = nick,
+        Channels = [.. channels.Select(c => new ChannelConfig { Name = c })],
+    };
+
+    [Fact(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]
+    public void Two_apps_talk_and_one_catches_up_after_being_away() => OneThread.Run(async () =>
+    {
+        var settings = new Settings { Networks = [Config("ann", "#cats")] };
+        await using var history = new HistoryStore(null);
+        await using var bob = new TestApp(Config("bob", "#cats"));
+        await using (var ann = new TestApp(history: new HistoryStore(null), settings: settings))
+        {
+            await ann.App.StartAsync();
+            await ann.Until(() => ann.Network.Find("#cats") is { IsIn: true }, "ann is in");
+            await bob.App.StartAsync();
+            await bob.Until(() => bob.Network.Find("#cats")?.People.Count == 2, "bob sees both");
+            ann.App.Current = ann.Conversation("#cats");
+            Assert.True(await Commands.TypedAsync(bob.App, bob.Conversation("#cats"), "hi ann, how are you?"));
+            await ann.Until(() => ann.Conversation("#cats").Lines.Any(l => l.IsMention), "the mention");
+            Assert.Contains("bob: hi ann, how are you?", ann.Listener.Said);
+            var line = ann.Conversation("#cats").Lines.Last(l => l.IsChat);
+            Assert.True(await ann.Network.ReactAsync(ann.Conversation("#cats"), line, "❤"));
+            await bob.Until(() => bob.Conversation("#cats").Lines.Any(l => !l.Reactions.IsEmpty), "the reaction");
+            Assert.Equal("bob: hi ann, how are you?, ❤ from ann", bob.Conversation("#cats").Lines.Last(l => l.IsChat).Spoken);
+            Assert.True(await Commands.TypedAsync(ann.App, ann.Conversation("#cats"), "/reply fine"));
+            await bob.Until(() => bob.Conversation("#cats").Lines.Any(l => l.RepliesTo is not null), "the reply");
+            await ann.Until(() => ann.Conversation("#cats").Lines.All(l => l.SendState == SendState.Done), "confirmed");
+        }
+
+        // Ann is away. The settings know how far they read.
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.True(await Commands.TypedAsync(bob.App, bob.Conversation("#cats"), $"missed {i}"));
+        }
+
+        await bob.Until(() => bob.Conversation("#cats").Lines.Count(l => l.IsOwn && l.SendState == SendState.Done) == 6, "all sent");
+        await using var back = new TestApp(settings: settings);
+        await back.App.StartAsync();
+        await back.Until(() => back.Network.Find("#cats")?.Lines.Count(l => l.Text.StartsWith("missed", StringComparison.Ordinal)) == 5, "what they missed");
+        var cats = back.Conversation("#cats");
+        Assert.Equal(5, cats.Unread);
+        Assert.Equal(Enumerable.Range(0, 5).Select(i => $"missed {i}"), cats.Lines.Where(l => l.IsChat).TakeLast(5).Select(l => l.Text));
+        Assert.DoesNotContain(back.Alerts, a => a.Kind is AlertKind.Mention or AlertKind.Message);
+        Assert.DoesNotContain(back.Listener.Said, s => s.Contains("missed", StringComparison.Ordinal));
+
+        await Commands.TypedAsync(back.App, cats, "/list");
+        await back.Network.ListChannelsAsync();
+        await back.Until(() => back.Network.Channels.Any(c => c.Channel == "#cats"), "the list");
+    });
+}
