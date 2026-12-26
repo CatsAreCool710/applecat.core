@@ -135,6 +135,12 @@ public static class Options
         // History and the program.
         Switch<Preferences>("keep_history", "Keeps messages on this computer", p => p.KeepsHistory, (p, v) => p.KeepsHistory = v),
         Number<Preferences>("history_days", "How many days to keep them, or 0 for always", p => p.HistoryDays, (p, v) => p.HistoryDays = v, 0, 36500),
+        Switch<Preferences>("keep_events", "Keeps joins, parts, modes and the like with the messages", p => p.KeepsEvents, (p, v) => p.KeepsEvents = v),
+        Number<Preferences>("scrollback_lines", "How many lines of a conversation are held at most. The history on this computer has the rest", p => p.ScrollbackLines, (p, v) => p.ScrollbackLines = v, 200, 100000),
+        Switch<Preferences>("log", "Writes conversations to text files too", p => p.WritesLogs, (p, v) => p.WritesLogs = v),
+        new("log_folder", "Where the text files go, or nothing for the usual folder", [], p => p.LogFolder,
+            (p, v) => v.Length > 0 && !Path.IsPathFullyQualified(v) ? "Type the whole path of a folder" : Done(() => p.LogFolder = v)),
+        Choice<Preferences, LogFiles>("log_files", "One text file for each conversation, or one for each month or day", p => p.LogFiles, (p, v) => p.LogFiles = v),
         Switch<Preferences>("keep_running", "Closing the window leaves AppleCat running", p => p.KeepsRunning, (p, v) => p.KeepsRunning = v),
 
         .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound.{s.File}", $"The sound for: {s.Name}", OnOff,
@@ -185,7 +191,10 @@ public static class Options
         Choice<Conversation, NoticeLevel>("notify", "What you hear from it", c => c.Notices, (c, v) => c.Notices = v),
         Of<Conversation>("levels", "Lines it takes besides its own", c => c.Levels, (c, v) => c.Levels = v, Levels.None),
         Of<Conversation>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
+        Switch<Conversation>("pinned", "Keeps it above the others", c => c.IsPinned, (c, v) => c.IsPinned = v),
         Number<Conversation>("number", "Its window number, or 0 for the next free one", c => c.Number, (c, v) => c.Network.App.SetNumber(c, v), 0, 999),
+        Usual("history", "Keeps what is said there on this computer", c => c.Config?.KeepsHistory, (c, v) => c.Remember().KeepsHistory = v),
+        Usual("log", "Writes what is said there to a text file", c => c.Config?.Logs, (c, v) => c.Remember().Logs = v),
     ];
 
     /// <summary>
@@ -201,6 +210,12 @@ public static class Options
     }
 
     internal static string NameOf<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
+
+    private static NamedSetting<Conversation> Usual(string name, string about, Func<Conversation, bool?> read, Action<Conversation, bool?> write) =>
+        new(name, about, ["on", "off", "usual"], c => read(c) switch { true => "on", false => "off", _ => "usual" }, (c, text) =>
+            c.IsTalk is false ? "Only channels and private chats have that"
+                : text.Equals("usual", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
+                : Turned(text, read(c) == true) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or usual");
 
     private static string? Done(Action action)
     {

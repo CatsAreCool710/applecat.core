@@ -48,6 +48,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _nick = config.Nick;
         _isShown = config.ConnectAtStart;
         Names = new NameComparer(this);
+        Shared = new SharedMarks(this);
         _closing = new HashSet<string>(Names);
         _cycling = new HashSet<string>(Names);
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
@@ -122,6 +123,54 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public bool CanReact => Can("message-tags") && Rules.AllowsTag("draft/react");
 
     public bool CanDelete => Can("draft/message-redaction");
+
+    /// <summary>The server takes files, and gives links to them.</summary>
+    public bool CanUpload => IsConnected && Rules.FileHost is not null;
+
+    internal SharedMarks Shared { get; }
+
+    internal Task<Uri> UploadAsync(Stream content, string name, string type, CancellationToken cancellation) =>
+        _irc is { } irc ? irc.UploadAsync(content, name, type, cancellation) : throw new InvalidOperationException("Only while CanUpload is so.");
+
+    /// <summary>What is saved about a conversation, whether it is open or not.</summary>
+    internal ConversationConfig ConfigOf(string name)
+    {
+        var config = Config.Conversations.Find(c => Names.Equals(c.Name, name));
+        if (config is null)
+        {
+            Config.Conversations.Add(config = new ConversationConfig { Name = name });
+        }
+
+        return config;
+    }
+
+    internal void SetNotices(ConversationConfig config, NoticeLevel level)
+    {
+        config.Notices = level;
+        Find(config.Name)?.NoticesChanged();
+    }
+
+    internal void SetPinned(ConversationConfig config, bool isPinned)
+    {
+        config.IsPinned = isPinned;
+        App.SaveSoon();
+        if (Find(config.Name) is not { IsTalk: true } conversation)
+        {
+            return;
+        }
+
+        conversation.PinChanged();
+        var from = Conversations.IndexOf(conversation);
+        var to = 1 + Conversations.Count(c => c != conversation && c.Kind != ConversationKind.Server && Order(c).CompareTo(Order(conversation)) < 0);
+        if (from != to)
+        {
+            Conversations.Move(from, to);
+        }
+    }
+
+    /// <summary>Pinned ones, then channels, then chats, each in the order of the alphabet.</summary>
+    private static (bool, ConversationKind, string) Order(Conversation c) =>
+        (!c.IsPinned, c.Kind, c.Name.TrimStart('#', '&', '+', '!').ToUpperInvariant());
 
     private bool HasServerHistory => Can("draft/chathistory");
 
@@ -264,6 +313,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             SeenUpTo = seenUpTo,
             Playback = c.Playback,
             ClearsPlayback = c.ClearsPlayback,
+
+            // Without a network of its own, soju would mean those of all networks by it.
+            MetadataKeys = c.Bouncer == BouncerKind.Soju && (c.BouncerNetwork.Length > 0 || c.BouncerNetworkId.Length > 0) ? [.. SharedMarks.Keys] : [],
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
@@ -354,6 +406,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             await SendAsync(irc => irc.PartAsync(conversation.Name, OneLine(reason)));
         }
 
+        if (conversation.Kind == ConversationKind.Chat && (Config.ClearsPlayback || Config.Playback == PlaybackRange.Everything) && _irc is { } znc && IsConnected)
+        {
+            // Or it would be back with everything in it the next time.
+            await TryAsync(() => znc.ForgetPlaybackAsync(conversation.Name));
+        }
+
         ForgetChannel(conversation.Name);
         if (conversation.Config is { } config)
         {
@@ -378,7 +436,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             made.IsOnline = OnlineFriends.Contains(name, Names) ? true : null;
         }
 
-        // The network, then channels, then chats, each in the order of the alphabet.
+        // The network itself is always the first.
         var index = 1;
         while (index < Conversations.Count && Order(Conversations[index]).CompareTo(Order(made)) < 0)
         {
@@ -388,8 +446,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Conversations.Insert(index, made);
         made.Loading = LoadStoredAsync(made);
         return made;
-
-        static (ConversationKind, string) Order(Conversation c) => (c.Kind, c.Name.TrimStart('#', '&', '+', '!').ToUpperInvariant());
     }
 
     private string Key(Conversation conversation) => Key(conversation.Name);
@@ -401,18 +457,35 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     // ---- History.
 
-    internal async Task LoadStoredAsync(Conversation conversation) => await ShowStoredAsync(conversation, 200);
+    internal Task<int> LoadStoredAsync(Conversation conversation, int limit = 200) =>
+        conversation.HasAllStored ? Task.FromResult(0) : ShowStoredAsync(conversation, limit);
+
+    /// <summary>Gets what is older until it goes back to a time, from the history file and then the server.</summary>
+    internal async Task LoadBackToAsync(Conversation conversation, DateTimeOffset time)
+    {
+        await conversation.Loading;
+        bool IsThere() => conversation.Lines.FirstOrDefault(l => l.Kind != LineKind.Day)?.Time <= time;
+        while (!IsThere() && conversation.IsTalk && await LoadStoredAsync(conversation, 1000) > 0)
+        {
+        }
+
+        // A server can have years of it, which isn't worth the wait.
+        for (var i = 0; i < 50 && !IsThere() && conversation.IsTalk; i++)
+        {
+            var count = 0;
+            if (!await TryAsync(async () => count = await LoadOlderAsync(conversation)) || count == 0)
+            {
+                return;
+            }
+        }
+    }
 
     private async Task<int> ShowStoredAsync(Conversation conversation, int limit)
     {
         var stored = await App.History.LatestAsync(Config.Id, Key(conversation), limit, conversation.OldestStored);
-        if (stored.Length < limit)
-        {
-            conversation.HasAllStored = true;
-        }
-
         if (stored.IsEmpty)
         {
+            conversation.HasAllStored = true;
             return 0;
         }
 
@@ -424,7 +497,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 Time = line.Time,
                 Kind = line.Kind,
-                Level = LevelOf(line.Kind, conversation.Kind == ConversationKind.Chat, line.IsMention),
+                Level = line.Level != Levels.None ? line.Level : LevelOf(line.Kind, conversation.Kind == ConversationKind.Chat, line.IsMention),
                 Sender = line.Sender,
                 Text = line.Text,
                 MessageId = line.MessageId,
@@ -439,7 +512,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 shown.Delete();
             }
 
-            added += conversation.Add(shown) ? 1 : 0;
+            added += !conversation.Hides(shown.Level) && conversation.Add(shown) ? 1 : 0;
         }
 
         return added;
@@ -828,6 +901,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// </summary>
     internal void Tell(Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about = null, bool isSaid = true, RoutePlace place = RoutePlace.Server)
     {
+        const Levels Events = Levels.Joins | Levels.Parts | Levels.Quits | Levels.Kicks | Levels.Modes | Levels.Topics | Levels.Nicks | Levels.Invites;
+        if (App.Preferences.KeepsEvents && own is { IsTalk: true } && (level & Events) != Levels.None && about is not (null or TopicEvent { IsNew: false }))
+        {
+            Keep(own.Name, NewLine(kind, level, text, about.Time, about.IsHistory));
+        }
+
         // What the history has about a channel belongs there, whatever takes such lines now.
         var first = about?.IsHistory == true && own is not null ? own : App.Route(this, own, level);
         List<Conversation> places = [first];
@@ -1035,6 +1114,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case ReadMarkerEvent { ReadUpTo: { } upTo } e:
                 Find(e.Conversation)?.ReadUpTo(upTo);
+                break;
+            case MetadataEvent e:
+                Shared.Handle(e);
+                break;
+            case MetadataFollowedEvent e:
+                Shared.Handle(e);
                 break;
             case PresenceEvent e:
                 Presence(e);
@@ -1314,10 +1399,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Keep(string conversation, ChatLine line)
     {
-        if (App.Preferences.KeepsHistory && conversation.Length > 0 && line.IsChat)
+        if (conversation.Length == 0)
         {
-            App.History.Add(Config.Id, Key(conversation), new StoredLine(
-                line.Time, line.Kind, line.Sender, line.Text, line.MessageId, line.ReplyTo, line.IsOwn, line.IsMention, line.OnlyFor));
+            return;
+        }
+
+        var stored = StoredLine.Of(line);
+        var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
+        if (its?.KeepsHistory ?? App.Preferences.KeepsHistory)
+        {
+            App.History.Add(Config.Id, Key(conversation), stored);
+        }
+
+        if (its?.Logs ?? App.Preferences.WritesLogs)
+        {
+            App.Log(this, conversation, stored, line.IsHistory);
         }
     }
 
@@ -1409,6 +1505,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             _closing.Clear();
             OnlineFriends.Clear();
             BouncerNetworks.Clear();
+            Shared.Reset();
         }
 
         Server.StateChanged();

@@ -45,9 +45,6 @@ public sealed class Person(ChannelMember member) : ObservableObject
 /// <summary>A channel, a private chat or the network itself, with its messages.</summary>
 public sealed partial class Conversation : ObservableObject
 {
-    /// <summary>How many lines are kept in memory. The rest is in the history file.</summary>
-    public const int MostLines = 5000;
-
     private readonly Dictionary<string, ChatLine> _byId = [];
     private readonly Dictionary<long, ChatLine> _bySendId = [];
     private readonly HashSet<ChatLine> _replayed = [];
@@ -193,6 +190,11 @@ public sealed partial class Conversation : ObservableObject
 
     internal bool HasAllStored { get; set; }
 
+    /// <summary>What was looked for last, and the line it was found in.</summary>
+    internal (string Text, ChatLine? At)? Search { get; set; }
+
+    internal bool IsLogged => IsTalk && (Config?.Logs ?? Network.App.Preferences.WritesLogs);
+
     /// <summary>The server has nothing older.</summary>
     internal bool HasAllFromServer { get; set; }
 
@@ -209,6 +211,11 @@ public sealed partial class Conversation : ObservableObject
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 _ => "",
             };
+            if (IsPinned)
+            {
+                text += ", pinned";
+            }
+
             if (Mentions > 0)
             {
                 text += ", " + Wording.Count(Mentions, "mention", "mentions");
@@ -232,6 +239,7 @@ public sealed partial class Conversation : ObservableObject
                 else
                 {
                     Remember().Notices = value;
+                    Network.Shared.Changed(Remember());
                 }
 
                 Network.App.SaveSoon();
@@ -239,6 +247,24 @@ public sealed partial class Conversation : ObservableObject
             }
         }
     }
+
+    /// <summary>It is above the others of its network.</summary>
+    public bool IsPinned
+    {
+        get => Config?.IsPinned ?? false;
+        set
+        {
+            if (IsTalk && IsPinned != value)
+            {
+                Network.SetPinned(Remember(), value);
+                Network.Shared.Changed(Remember());
+            }
+        }
+    }
+
+    internal void PinChanged() => OnPropertyChanged(nameof(Spoken));
+
+    internal void NoticesChanged() => OnPropertyChanged(nameof(Notices));
 
     /// <summary>The first line that wasn't read when it was opened, or null.</summary>
     public ChatLine? FirstUnread
@@ -286,7 +312,7 @@ public sealed partial class Conversation : ObservableObject
                 return false;
             }
         }
-        else if (line.IsHistory && line.IsChat && FindSame(line) is { } same)
+        else if (line.IsHistory && line.Kind is not (LineKind.Info or LineKind.Error or LineKind.Day) && FindSame(line) is { } same)
         {
             _replayed.Add(same);
             return false;
@@ -329,7 +355,7 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Takes lines off the top when there are too many. Not while someone reads there.</summary>
     internal void Trim()
     {
-        while (Lines.Count > MostLines)
+        while (Lines.Count > Network.App.Preferences.ScrollbackLines)
         {
             var line = Lines[0];
             Lines.RemoveAt(0);
@@ -624,7 +650,7 @@ public sealed partial class Conversation : ObservableObject
         for (var i = Lines.Count - 1; i >= 0 && Lines[i].Time > line.Time.AddSeconds(-5); i--)
         {
             var other = Lines[i];
-            if (other.IsChat && (other.Time - line.Time).Duration() <= TimeSpan.FromSeconds(5) && other.Kind == line.Kind
+            if ((other.Time - line.Time).Duration() <= TimeSpan.FromSeconds(5) && other.Kind == line.Kind
                 && other.Text == line.Text && Network.Names.Equals(other.Sender, line.Sender) && !_replayed.Contains(other))
             {
                 return other;

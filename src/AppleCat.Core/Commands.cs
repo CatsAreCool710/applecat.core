@@ -208,7 +208,7 @@ public static partial class Commands
         }),
         new("raw", "LINE", "Sends a line of IRC as it is", Raw, "quote"),
 
-        new("search", "[WORDS]", "Searches the history on this computer", c => Ask(c, WindowRequest.Search), "find"),
+        new("search", "[WORDS]", "Searches the history on this computer", c => Ask(c, WindowRequest.Search)),
         new("history", "", "Gets older messages", async c =>
         {
             var count = await LoadOlderAsync(c.App, c.Conversation);
@@ -244,6 +244,7 @@ public static partial class Commands
         new("znc", "COMMAND", "Tells ZNC something", c => c.Rest.Length == 0 ? Usage(c, "znc")
             : c.Network.SendAsync(irc => irc.SayAsync("*status", c.Rest))),
         .. PeopleCommands(),
+        .. ScrollbackCommands(),
     ];
 
     private static readonly ImmutableDictionary<string, Command> ByName = All

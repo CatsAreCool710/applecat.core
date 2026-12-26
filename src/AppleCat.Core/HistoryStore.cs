@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace AppleCat.Core;
 
-/// <summary>A message as it is kept.</summary>
+/// <summary>A message or an event as it is kept.</summary>
 public sealed record StoredLine(
     DateTimeOffset Time,
     LineKind Kind,
@@ -15,8 +15,12 @@ public sealed record StoredLine(
     bool IsOwn = false,
     bool IsMention = false,
     string OnlyFor = "",
-    bool IsDeleted = false)
+    bool IsDeleted = false,
+    Levels Level = Levels.None)
 {
+    internal static StoredLine Of(ChatLine line) => new(
+        line.Time, line.Kind, line.Sender, line.Text, line.MessageId, line.ReplyTo, line.IsOwn, line.IsMention, line.OnlyFor, line.IsDeleted, line.Level);
+
     /// <summary>Its number in the store, which grows. 0 when it isn't stored yet.</summary>
     public long Id { get; init; }
 }
@@ -30,7 +34,7 @@ public sealed record FoundLine(string NetworkId, string Conversation, StoredLine
 /// </summary>
 public sealed class HistoryStore : IAsyncDisposable
 {
-    private const string Columns = "id, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted";
+    private const string Columns = "id, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level";
 
     private readonly Channel<Action<SqliteConnection>> _work = Channel.CreateUnbounded<Action<SqliteConnection>>();
     private readonly Task _worker;
@@ -53,13 +57,13 @@ public sealed class HistoryStore : IAsyncDisposable
     {
         using var command = Command(db, """
             INSERT OR IGNORE INTO lines
-                (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted)
-            VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted)
+                (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level)
+            VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level)
             """,
             ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()),
             ("$kind", (int)line.Kind), ("$sender", line.Sender), ("$text", line.Text), ("$id", line.MessageId),
             ("$reply", line.ReplyTo), ("$own", line.IsOwn), ("$mention", line.IsMention), ("$only", line.OnlyFor),
-            ("$deleted", line.IsDeleted));
+            ("$deleted", line.IsDeleted), ("$level", (int)line.Level));
         command.ExecuteNonQuery();
     });
 
@@ -73,17 +77,30 @@ public sealed class HistoryStore : IAsyncDisposable
         command.ExecuteNonQuery();
     });
 
-    /// <summary>The newest messages before a time, oldest first.</summary>
+    /// <summary>
+    /// The newest messages before a line, oldest first, with the events between them. Events don't
+    /// count, up to a point, or a busy channel would show nothing but people coming and going.
+    /// </summary>
     public Task<ImmutableArray<StoredLine>> LatestAsync(
         string networkId, string conversation, int limit, StoredLine? before = null) => Ask(db =>
     {
+        using var start = Command(db, """
+            SELECT time FROM lines
+            WHERE network = $network AND conversation = $conversation AND kind <= 2 AND (time < $time OR (time = $time AND id < $id))
+            ORDER BY time DESC, id DESC LIMIT 1 OFFSET $skipped
+            """,
+            ("$network", networkId), ("$conversation", conversation), ("$skipped", limit - 1),
+            ("$time", before?.Time.ToUnixTimeMilliseconds() ?? long.MaxValue), ("$id", before?.Id ?? long.MaxValue));
+        var from = start.ExecuteScalar() as long? ?? long.MinValue;
+
         // By time, and then in the order they came.
         using var command = Command(db, $"""
             SELECT {Columns} FROM lines
             WHERE network = $network AND conversation = $conversation AND (time < $time OR (time = $time AND id < $id))
+                AND time >= $from
             ORDER BY time DESC, id DESC LIMIT $limit
             """,
-            ("$network", networkId), ("$conversation", conversation), ("$limit", limit),
+            ("$network", networkId), ("$conversation", conversation), ("$limit", limit * 5), ("$from", from),
             ("$time", before?.Time.ToUnixTimeMilliseconds() ?? long.MaxValue), ("$id", before?.Id ?? long.MaxValue));
         using var reader = command.ExecuteReader();
         var lines = new List<StoredLine>();
@@ -99,7 +116,7 @@ public sealed class HistoryStore : IAsyncDisposable
     /// <summary>The time of the newest message from a network that wasn't ours, or null.</summary>
     public Task<DateTimeOffset?> NewestAsync(string networkId) => Ask<DateTimeOffset?>(db =>
     {
-        using var command = Command(db, "SELECT MAX(time) FROM lines WHERE network = $network AND is_own = 0", ("$network", networkId));
+        using var command = Command(db, "SELECT MAX(time) FROM lines WHERE network = $network AND is_own = 0 AND kind <= 2", ("$network", networkId));
         return command.ExecuteScalar() is long time ? DateTimeOffset.FromUnixTimeMilliseconds(time) : null;
     }, null);
 
@@ -117,7 +134,7 @@ public sealed class HistoryStore : IAsyncDisposable
         using var command = Command(db, $"""
             SELECT l.network, l.conversation, {columns}
             FROM words JOIN lines l ON l.id = words.rowid
-            WHERE words MATCH $query AND l.is_deleted = 0
+            WHERE words MATCH $query AND l.is_deleted = 0 AND l.kind <= 2
                 AND ($network IS NULL OR l.network = $network)
                 AND ($conversation IS NULL OR l.conversation = $conversation)
                 AND ($sender IS NULL OR l.sender = $sender COLLATE NOCASE)
@@ -132,6 +149,64 @@ public sealed class HistoryStore : IAsyncDisposable
 
         return found.ToImmutable();
     }, []);
+
+    /// <summary>
+    /// Goes through everything kept from a conversation, or what is before a line, and gives the
+    /// newest lines that fit with those around them, oldest first. Null stands between groups.
+    /// </summary>
+    internal Task<(List<StoredLine?> Lines, int Count)> FindAsync(
+        string networkId, string conversation, Func<StoredLine, bool> fits, StoredLine? before, int linesBefore, int linesAfter, int limit) => Ask(db =>
+    {
+        using var command = Command(db, $"""
+            SELECT {Columns} FROM lines
+            WHERE network = $network AND conversation = $conversation AND (time < $time OR (time = $time AND id < $id))
+            ORDER BY time DESC, id DESC
+            """,
+            ("$network", networkId), ("$conversation", conversation),
+            ("$time", before?.Time.ToUnixTimeMilliseconds() ?? long.MaxValue), ("$id", before?.Id ?? long.MaxValue));
+        using var reader = command.ExecuteReader();
+
+        // Newest first, so what comes after a line was read already. Only that many are held on to.
+        var found = new List<StoredLine?>();
+        var newer = new Queue<StoredLine>();
+        int count = 0, wanted = 0;
+        var isApart = false;
+        while (reader.Read() && (count < limit || wanted > 0))
+        {
+            var line = Read(reader, 0);
+            if (count < limit && fits(line))
+            {
+                if (isApart && found.Count > 0 && linesBefore + linesAfter > 0)
+                {
+                    found.Add(null);
+                }
+
+                found.AddRange(newer);
+                newer.Clear();
+                found.Add(line);
+                count++;
+                wanted = linesBefore;
+                isApart = false;
+            }
+            else if (wanted > 0)
+            {
+                found.Add(line);
+                wanted--;
+            }
+            else
+            {
+                newer.Enqueue(line);
+                if (newer.Count > linesAfter)
+                {
+                    newer.Dequeue();
+                    isApart = true;
+                }
+            }
+        }
+
+        found.Reverse();
+        return (found, count);
+    }, ([], 0));
 
     /// <summary>Gives a conversation's messages to its new name.</summary>
     public void Rename(string networkId, string from, string to) => Do(db =>
@@ -229,9 +304,16 @@ public sealed class HistoryStore : IAsyncDisposable
     {
         using var version = Command(db, "PRAGMA user_version");
         var made = (long)version.ExecuteScalar()!;
-        if (made > 1)
+        if (made > 2)
         {
             throw new SqliteException("This history was made by a newer AppleCat.", 1);
+        }
+
+        if (made == 1)
+        {
+            // The first version kept no events, and so no levels.
+            using var change = Command(db, "ALTER TABLE lines ADD COLUMN level INTEGER NOT NULL DEFAULT 0");
+            change.ExecuteNonQuery();
         }
 
         using var command = Command(db, """
@@ -250,7 +332,8 @@ public sealed class HistoryStore : IAsyncDisposable
                 is_own INTEGER NOT NULL,
                 is_mention INTEGER NOT NULL,
                 only_for TEXT NOT NULL,
-                is_deleted INTEGER NOT NULL
+                is_deleted INTEGER NOT NULL,
+                level INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS by_time ON lines (network, conversation, time);
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
@@ -267,7 +350,7 @@ public sealed class HistoryStore : IAsyncDisposable
                 INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
                 INSERT INTO words (rowid, text) VALUES (new.id, new.text);
             END;
-            PRAGMA user_version = 1;
+            PRAGMA user_version = 2;
             """);
         command.ExecuteNonQuery();
     }
@@ -335,7 +418,8 @@ public sealed class HistoryStore : IAsyncDisposable
         reader.GetBoolean(at + 7),
         reader.GetBoolean(at + 8),
         reader.GetString(at + 9),
-        reader.GetBoolean(at + 10))
+        reader.GetBoolean(at + 10),
+        (Levels)reader.GetInt32(at + 11))
     {
         Id = reader.GetInt64(at),
     };

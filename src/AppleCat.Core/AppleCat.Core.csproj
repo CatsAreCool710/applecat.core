@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="MimeMapping" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <ProjectReference Include="$(AppleCatIrc)/src/AppleCat.Irc/AppleCat.Irc.csproj" />
     <InternalsVisibleTo Include="AppleCat.Tests" />

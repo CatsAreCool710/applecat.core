@@ -1,0 +1,158 @@
+using System.Globalization;
+using AppleCat.Irc;
+using AppleCat.Irc.Net;
+using AppleCat.Irc.Session;
+using MimeMapping;
+
+namespace AppleCat.Core;
+
+/// <summary>A file on its way to the server.</summary>
+public sealed class Upload(Conversation where, string name, long size, Stream content, CancellationTokenSource stop)
+{
+    public Conversation Where { get; } = where;
+
+    public string Name { get; } = name;
+
+    public long Size { get; } = size;
+
+    /// <summary>How much of it went out, in percent.</summary>
+    public int Percent
+    {
+        get
+        {
+            try
+            {
+                return Size == 0 ? 100 : (int)Math.Clamp(content.Position * 100 / Size, 0, 100);
+            }
+            catch (ObjectDisposedException)
+            {
+                return 100;
+            }
+        }
+    }
+
+    internal long SaidAt { get; set; }
+
+    internal int SaidPercent { get; set; }
+
+    public void Stop() => stop.Cancel();
+}
+
+/// <summary>Sends files to where a server keeps them, and hands out the links.</summary>
+public sealed class Uploads(ChatApp app)
+{
+    private readonly List<Upload> _running = [];
+
+    public IReadOnlyList<Upload> Running => _running;
+
+    /// <summary>
+    /// A file is at the server, and this is its link. A window puts it in the message box, so that
+    /// words can go with it. Without anyone here, it is sent as it is.
+    /// </summary>
+    public event Action<Conversation, string>? Finished;
+
+    public Task<bool> SendFileAsync(Conversation where, string path)
+    {
+        Stream content;
+        try
+        {
+            path = PathOf(path);
+            content = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            app.Announcer.Answer(e.Message);
+            return Task.FromResult(false);
+        }
+
+        return SendAsync(where, content, Path.GetFileName(path));
+    }
+
+    /// <summary>Sends what is in a stream, and closes it.</summary>
+    public async Task<bool> SendAsync(Conversation where, Stream content, string name)
+    {
+        await using var _ = content;
+        var network = where.Network;
+        if (!network.CanUpload)
+        {
+            app.Announcer.Answer(network.IsConnected ? "This server doesn't take files" : "Not connected");
+            return false;
+        }
+
+        using var stop = new CancellationTokenSource();
+        var upload = new Upload(where, name, content.Length, content, stop) { SaidAt = app.Clock.GetTimestamp() };
+        _running.Add(upload);
+        app.Announcer.Answer($"Sending {name}, {Size(content.Length)}");
+        Uri link;
+        try
+        {
+            link = await network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            app.Announcer.Answer($"{name} wasn't sent");
+            return false;
+        }
+        catch (NotConnectedException)
+        {
+            app.Announcer.Problem($"{name} wasn't sent: not connected");
+            return false;
+        }
+        catch (RequestFailedException e)
+        {
+            app.Announcer.Problem($"{name} wasn't sent. {e.Message}"
+                + (e.Code == "UNTRUSTED_HOST" ? " If you trust it, add it with /network set upload_hosts" : ""));
+            app.Sound(SoundEvent.SendFailed, null);
+            return false;
+        }
+        catch (IOException e)
+        {
+            app.Announcer.Problem($"{name} wasn't sent. {e.Message}");
+            return false;
+        }
+        finally
+        {
+            _running.Remove(upload);
+        }
+
+        if (Finished is { } finished)
+        {
+            finished(where, link.AbsoluteUri);
+            return true;
+        }
+
+        return where.IsTalk ? await network.SayAsync(where, link.AbsoluteUri) : Told();
+
+        bool Told()
+        {
+            app.Announcer.Answer(link.AbsoluteUri);
+            return true;
+        }
+    }
+
+    /// <summary>Says now and then how far a big file is.</summary>
+    internal void Tick()
+    {
+        foreach (var upload in _running)
+        {
+            var percent = upload.Percent;
+            if (app.Clock.GetElapsedTime(upload.SaidAt) >= TimeSpan.FromSeconds(10) && percent > upload.SaidPercent && percent < 100)
+            {
+                (upload.SaidAt, upload.SaidPercent) = (app.Clock.GetTimestamp(), percent);
+                app.Announcer.Problem($"{upload.Name}: {percent}%");
+            }
+        }
+    }
+
+    /// <summary>A path as it was typed. One that doesn't start at a drive starts at the user's own folder.</summary>
+    internal static string PathOf(string typed) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), typed.StartsWith("~/", StringComparison.Ordinal) || typed.StartsWith("~\\", StringComparison.Ordinal) ? typed[2..] : typed);
+
+    public static string Size(long bytes) => bytes switch
+    {
+        < 1000 => Wording.Count((int)bytes, "byte", "bytes"),
+        < 1_000_000 => string.Create(CultureInfo.CurrentCulture, $"{bytes / 1000d:0.#} KB"),
+        < 1_000_000_000 => string.Create(CultureInfo.CurrentCulture, $"{bytes / 1_000_000d:0.#} MB"),
+        _ => string.Create(CultureInfo.CurrentCulture, $"{bytes / 1_000_000_000d:0.##} GB"),
+    };
+}

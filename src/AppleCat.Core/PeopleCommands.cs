@@ -140,6 +140,24 @@ public static partial class Commands
             c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: true, IsDeleted: false, MessageId: not null }) is { } line && c.Network.CanDelete
                 ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, "There is nothing of yours here that can be deleted")),
 
+        new("upload", "[FILE, or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", c =>
+        {
+            var running = c.App.Uploads.Running;
+            if (c.Rest.Length == 0)
+            {
+                return Answer(c, running.Count == 0 ? "No files on their way" : string.Join(", ", running.Select(u => $"{u.Name}: {u.Percent}%")));
+            }
+
+            if (c.Rest.Equals("stop", StringComparison.OrdinalIgnoreCase))
+            {
+                running.ToList().ForEach(u => u.Stop());
+                return running.Count == 0 ? Answer(c, "No files on their way") : Yes;
+            }
+
+            return c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
+        }),
+        new("pin", "", "Keeps this conversation above the others", c => Pin(c, true)),
+        new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
         new("mute", "[CHANNEL] NICK OR MASK", "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
         new("unmute", "[CHANNEL] NICK OR MASK", "Lets someone talk again", c => Mute(c, isAdded: false), "unquiet"),
         new("knockout", "[SECONDS] NICK [REASON]", "Bans and removes someone, and lifts the ban after 5 minutes or as many seconds as you say", KnockOut),
@@ -216,6 +234,17 @@ public static partial class Commands
         }
 
         return all.Count > 0 || await Problem(c, "There is nowhere to run it");
+    }
+
+    private static Task<bool> Pin(CommandCall c, bool isPinned)
+    {
+        if (!c.Conversation.IsTalk)
+        {
+            return Problem(c, "Only channels and private chats can be pinned");
+        }
+
+        c.Conversation.IsPinned = isPinned;
+        return Answer(c, $"{c.Conversation.Title} is {(isPinned ? "pinned" : "not pinned")}");
     }
 
     private static Task<bool> Timer(CommandCall c)

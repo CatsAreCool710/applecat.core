@@ -174,7 +174,7 @@ public sealed class Completion
         var network = conversation.Network;
         IEnumerable<string> choices;
         var isCommand = text.StartsWith('/') && !text.StartsWith("//", StringComparison.Ordinal);
-        if (start > 0 && isCommand && CommandCompletion.After(conversation, CommandCall.Words(text[1..start])) is { } next)
+        if (start > 0 && isCommand && CommandCompletion.After(conversation, CommandCall.Words(text[1..start]), word) is { } next)
         {
             // Here an empty word is fine: Tab goes through all that can come.
             var all = next.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -216,7 +216,9 @@ public sealed class Completion
     {
         _at = _at < 0 && step < 0 ? _choices.Count - 1 : (_at + step + _choices.Count) % _choices.Count;
         Chosen = _choices[_at];
-        var word = Chosen + (_isFirst ? ": " : " ");
+
+        // After a folder or the first half of something, more comes at once.
+        var word = Chosen + (_isFirst ? ": " : Chosen[^1] is '/' or '\\' or '=' or '+' ? "" : " ");
         Text = _before + word + (_after.StartsWith(' ') ? _after[1..] : _after);
         Caret = _before.Length + word.Length;
     }

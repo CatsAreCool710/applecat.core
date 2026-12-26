@@ -25,6 +25,8 @@ public sealed record CertificateQuestion(ChatNetwork Network, CertificateRefused
 public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 {
     private readonly SettingsStore? _store;
+    private readonly TextLog _log = new();
+    private string? _logProblem;
     private long? _saveAt;
     private readonly SoundGate _gate;
     private Conversation? _previous;
@@ -97,6 +99,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>What the interface can do by itself, for commands. Null when it has nothing of the sort.</summary>
     public IClientActions? Client { get; set; }
 
+    public Uploads Uploads => field ??= new Uploads(this);
+
     /// <summary>Commands that run again and again, until AppleCat closes.</summary>
     public List<CommandTimer> Timers { get; } = [];
 
@@ -115,6 +119,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>A command asked for a window, with what was typed after it.</summary>
     public event Action<WindowRequest, Conversation, string>? WindowAsked;
+
+    /// <summary>A command went to a line of the open conversation, to show it and read it.</summary>
+    public event Action<Conversation, ChatLine>? LineAsked;
+
+    /// <summary>The folder for text logs when the user chose none.</summary>
+    public string UsualLogFolder { get; init; } = Path.Combine(Path.GetTempPath(), "AppleCat logs");
+
+    public string LogFolder => Preferences.LogFolder.Length > 0 ? Preferences.LogFolder : UsualLogFolder;
 
     /// <summary>A mistake in AppleCat that was got over, to log.</summary>
     public event Action<Exception>? Failed;
@@ -175,6 +187,23 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         SaveSoon();
+    }
+
+    internal string LogPath(Conversation conversation) =>
+        TextLog.PathOf(LogFolder, Preferences.LogFiles, conversation.Network.Title, conversation.Name, Clock.GetUtcNow());
+
+    internal void Log(ChatNetwork network, string conversation, StoredLine line, bool isHistory) =>
+        _log.Add(LogFolder, Preferences.LogFiles, network.Title, conversation, line, isHistory);
+
+    internal void GoToLine(Conversation conversation, ChatLine line)
+    {
+        Current = conversation;
+        if (LineAsked is null)
+        {
+            Announcer.Answer(line.Listed);
+        }
+
+        LineAsked?.Invoke(conversation, line);
     }
 
     /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
@@ -622,7 +651,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Trim(Conversation conversation)
     {
-        if (conversation.Lines.Count > Conversation.MostLines && !IsBeingReadAbove(conversation))
+        if (conversation.Lines.Count > Preferences.ScrollbackLines && !IsBeingReadAbove(conversation))
         {
             conversation.Trim();
         }
@@ -653,6 +682,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         Announcer.Tick();
         RunTimers();
+        Uploads.Tick();
+        if (_log.TakeProblem() is { } problem && problem != _logProblem)
+        {
+            _logProblem = problem;
+            Announcer.Problem("The text log can't be written: " + problem);
+        }
         if (_saveAt is { } at && Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(2))
         {
             SaveNow();
@@ -735,5 +770,6 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         SaveNow();
         await History.DisposeAsync();
+        await _log.DisposeAsync();
     }
 }

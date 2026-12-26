@@ -1,0 +1,367 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace AppleCat.Core;
+
+/// <summary>The commands for what was said before: finding, listing, going back and logs.</summary>
+public static partial class Commands
+{
+    private static IEnumerable<Command> ScrollbackCommands() =>
+    [
+        new("find", "[WORDS]", "Goes to the last message here with these words, and further back each time. Alone, to the last that mentions you", FindHere),
+        new("lastlog", "[-before N] [-after N] [-count] [-case] [-regex] [-events] [-server] [-LEVEL] [TEXT] [COUNT]",
+            "Lists what was said here with a text, oldest first, from as far back as is kept. With -server, from what a soju bouncer keeps", LastLog),
+        new("gsearch", "WORDS", "Lists the messages with these words from every conversation, oldest first", async c =>
+        {
+            if (c.Rest.Length == 0)
+            {
+                return await Usage(c, "gsearch");
+            }
+
+            var found = await c.App.History.SearchAsync(c.Rest, limit: 100);
+            foreach (var one in found.Reverse())
+            {
+                var network = c.App.Networks.FirstOrDefault(n => n.Config.Id == one.NetworkId)?.Title;
+                Show(c, $"{(network is null ? "" : network + " ")}{one.Conversation}: {TextLog.Write(one.Line)}");
+            }
+
+            return await Answer(c, found.IsEmpty ? "Nothing found" : $"{(found.Length == 100 ? "The newest " : "")}{Wording.Count(found.Length, "message", "messages")} listed");
+        }),
+        new("scrollback", "goto TIME OR DAY, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first or last line", Scrollback, "sb"),
+        new("log", "[on, off, usual or where]", "Says or changes whether this conversation is written to a text file", c =>
+        {
+            var what = CommandCall.Split(c.Rest).First.ToUpperInvariant();
+            if (!c.Conversation.IsTalk)
+            {
+                return Problem(c, "Only channels and private chats are logged");
+            }
+
+            if (what is "ON" or "OFF" or "USUAL")
+            {
+                c.Conversation.Remember().Logs = what == "USUAL" ? null : what == "ON";
+                c.App.SaveSoon();
+            }
+            else if (what is not ("" or "WHERE"))
+            {
+                return Usage(c, "log");
+            }
+
+            var isOn = c.Conversation.IsLogged;
+            return Answer(c, isOn ? $"Logged to {c.App.LogPath(c.Conversation)}" : "Not logged");
+        }),
+        new("export", "[FILE]", "Writes everything kept from this conversation to a text file", Export),
+        new("urls", "[COUNT]", "Lists the newest links here", c =>
+        {
+            var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 10;
+            var links = c.Conversation.Lines.Where(l => l is { IsChat: true, IsDeleted: false })
+                .SelectMany(l => Links.Find(Irc.Text.FormattedText.Strip(l.Text), c.Network.Rules).Select(k => (Line: l, Link: k))).TakeLast(most).ToList();
+            foreach (var (line, link) in links)
+            {
+                Show(c, $"{line.Sender}: {link.Target}");
+            }
+
+            return Answer(c, links.Count == 0 ? "No links here" : $"{Wording.Count(links.Count, "link", "links")} listed");
+        }),
+        new("wc", "[REASON]", "Closes this conversation, and leaves the channel", async c =>
+        {
+            if (c.Conversation.Kind == ConversationKind.Server)
+            {
+                return await Problem(c, "The network itself can't be closed");
+            }
+
+            await c.Network.CloseAsync(c.Conversation, c.Rest);
+            return true;
+        }),
+    ];
+
+    private static async Task<bool> FindHere(CommandCall c)
+    {
+        var here = c.Conversation;
+        if (here.Search?.Text != c.Rest)
+        {
+            here.Search = (c.Rest, null);
+        }
+
+        bool Fits(ChatLine l) => l is { IsChat: true, IsDeleted: false } && (c.Rest.Length == 0 ? l.IsMention
+            : Irc.Text.FormattedText.Strip(l.Text).Contains(c.Rest, StringComparison.CurrentCultureIgnoreCase));
+        var from = here.Search?.At is { } at && here.Lines.IndexOf(at) is >= 0 and var i ? i : here.Lines.Count;
+        while (true)
+        {
+            for (i = from - 1; i >= 0; i--)
+            {
+                if (Fits(here.Lines[i]))
+                {
+                    here.Search = (c.Rest, here.Lines[i]);
+                    c.App.GoToLine(here, here.Lines[i]);
+                    return true;
+                }
+            }
+
+            // Past the oldest line that is in, the history goes on.
+            var oldest = here.Lines.FirstOrDefault(l => l.Kind != LineKind.Day);
+            if (!here.IsTalk || await c.Network.LoadStoredAsync(here, 1000) == 0)
+            {
+                here.Search = null;
+                return await Problem(c, from < here.Lines.Count ? "No more. The next one starts over" : "Not found");
+            }
+
+            from = oldest is null ? here.Lines.Count : Math.Max(0, here.Lines.IndexOf(oldest));
+        }
+    }
+
+    private static async Task<bool> LastLog(CommandCall c)
+    {
+        int before = 0, after = 0;
+        bool isCount = false, hasCase = false, isPattern = false, hasEvents = false, isServer = false;
+        var levels = Levels.None;
+        var rest = c.Rest;
+        while (rest.StartsWith('-'))
+        {
+            var (flag, next) = CommandCall.Split(rest);
+            switch (flag.ToUpperInvariant())
+            {
+                case "-BEFORE" or "-AFTER":
+                    var (number, more) = CommandCall.Split(next);
+                    if (!int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n > 100)
+                    {
+                        return await Usage(c, "lastlog");
+                    }
+
+                    (before, after, next) = flag.Equals("-BEFORE", StringComparison.OrdinalIgnoreCase) ? (n, after, more) : (before, n, more);
+                    break;
+                case "-COUNT":
+                    isCount = true;
+                    break;
+                case "-CASE":
+                    hasCase = true;
+                    break;
+                case "-REGEX" or "-REGEXP":
+                    isPattern = true;
+                    break;
+                case "-EVENTS":
+                    hasEvents = true;
+                    break;
+                case "-SERVER":
+                    isServer = true;
+                    break;
+                case "--":
+                    rest = next;
+                    goto done;
+                default:
+                    if (LevelText.Find(flag[1..]) is not { } level)
+                    {
+                        return await Problem(c, $"There is no level {flag[1..]}. To look for it, put -- before it");
+                    }
+
+                    levels |= level;
+                    break;
+            }
+
+            rest = next;
+        }
+
+    done:
+        // A number at the end is how many to list, but alone it is a text to look for.
+        var most = 100;
+        if (rest.LastIndexOf(' ') is > 0 and var space && int.TryParse(rest[(space + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var last) && last > 0)
+        {
+            (rest, most) = (rest[..space].TrimEnd(), last);
+        }
+
+        if (rest.Length == 0 && levels == Levels.None && !hasEvents)
+        {
+            return await Usage(c, "lastlog");
+        }
+
+        Regex? pattern = null;
+        if (isPattern)
+        {
+            try
+            {
+                // This kind can't be made to take forever by a clever message.
+                pattern = new Regex(rest, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | (hasCase ? 0 : RegexOptions.IgnoreCase));
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException)
+            {
+                return await Problem(c, "That pattern can't be used: " + e.Message);
+            }
+        }
+
+        var here = c.Conversation;
+        if (isServer)
+        {
+            var answer = ImmutableArray<Irc.Session.MessageEvent>.Empty;
+            if (!await c.Network.SendAsync(async irc => answer = await irc.SearchAsync(rest, here.IsTalk ? here.Name : null, limit: Math.Min(most, 100))))
+            {
+                return false;
+            }
+
+            foreach (var e in answer.OrderBy(e => e.Time))
+            {
+                Show(c, (here.IsTalk ? "" : e.Conversation + " ") + TextLog.Write(new StoredLine(e.Time, LineKind.Message, e.Sender.Name, e.Text)));
+            }
+
+            return await Answer(c, answer.IsEmpty ? "Nothing found" : $"{Wording.Count(answer.Length, "line", "lines")} listed");
+        }
+
+        bool Fits(StoredLine l)
+        {
+            var isEvent = l.Kind > LineKind.Notice;
+            if (l.IsDeleted || (levels != Levels.None ? (l.Level & levels) == Levels.None : isEvent && !hasEvents))
+            {
+                return false;
+            }
+
+            var text = Irc.Text.FormattedText.Strip(l.Text);
+            var whole = isEvent ? text : $"{l.Sender} {text}";
+            return pattern?.IsMatch(whole) ?? whole.Contains(rest, hasCase ? StringComparison.Ordinal : StringComparison.CurrentCultureIgnoreCase);
+        }
+
+        // What is here first, and before that what is kept.
+        var shown = here.Lines.Where(l => l.Kind != LineKind.Day && l.Level != Levels.ClientCrap).Select(StoredLine.Of).ToList();
+        var found = Around(shown, Fits, before, after, isCount ? int.MaxValue : most, out var count);
+        if (here.IsTalk && (isCount || count < most))
+        {
+            var older = await c.App.History.FindAsync(
+                c.Network.Config.Id, c.Network.HistoryKey(here.Name), Fits, here.OldestStored ?? shown.FirstOrDefault(), before, after, isCount ? int.MaxValue : most - count);
+            count += older.Count;
+            found.InsertRange(0, older.Lines);
+        }
+
+        if (!isCount)
+        {
+            foreach (var line in found)
+            {
+                Show(c, line is null ? "--" : TextLog.Write(line));
+            }
+        }
+
+        return await Answer(c, count == 0 ? "Nothing found" : isCount ? $"{Wording.Count(count, "line", "lines")}"
+            : $"{(count >= most ? "The newest " : "")}{Wording.Count(count, "line", "lines")} listed");
+    }
+
+    /// <summary>The newest lines that fit, with those around them, oldest first. Null stands between groups that don't touch.</summary>
+    internal static List<StoredLine?> Around(List<StoredLine> lines, Func<StoredLine, bool> fits, int before, int after, int most, out int count)
+    {
+        var hits = new List<int>();
+        for (var i = lines.Count - 1; i >= 0 && hits.Count < most; i--)
+        {
+            if (fits(lines[i]))
+            {
+                hits.Add(i);
+            }
+        }
+
+        hits.Reverse();
+        count = hits.Count;
+        var found = new List<StoredLine?>();
+        var next = 0;
+        foreach (var hit in hits)
+        {
+            var start = Math.Max(next, hit - before);
+            if (before + after > 0 && found.Count > 0 && start > next)
+            {
+                found.Add(null);
+            }
+
+            next = Math.Max(next, Math.Min(lines.Count, hit + after + 1));
+            for (var i = start; i < next; i++)
+            {
+                found.Add(lines[i]);
+            }
+        }
+
+        return found;
+    }
+
+    private static async Task<bool> Scrollback(CommandCall c)
+    {
+        var (what, rest) = CommandCall.Split(c.Rest);
+        var here = c.Conversation;
+        switch (what.ToUpperInvariant())
+        {
+            case "GOTO" when rest.Length > 0:
+                if (TypedTime.Parse(rest, c.App.Clock.GetUtcNow()) is not { } time)
+                {
+                    return await Problem(c, $"{rest} isn't a time or a day. Type it as in 14:05, 2026-11-30 or 2026-11-30 14:05");
+                }
+
+                await c.Network.LoadBackToAsync(here, time);
+                if (here.Lines.FirstOrDefault(l => l.Time >= time && l.Kind != LineKind.Day) is not { } line)
+                {
+                    return await Problem(c, $"Nothing here since {Wording.Moment(time)}");
+                }
+
+                c.App.GoToLine(here, line);
+                return true;
+            case "HOME":
+                await c.Network.LoadBackToAsync(here, DateTimeOffset.MinValue);
+                if (here.Lines.FirstOrDefault() is not { } first)
+                {
+                    return await Problem(c, "Nothing here");
+                }
+
+                c.App.GoToLine(here, first);
+                return true;
+            case "END":
+                if (here.Lines.LastOrDefault() is not { } last)
+                {
+                    return await Problem(c, "Nothing here");
+                }
+
+                c.App.GoToLine(here, last);
+                return true;
+            case "OLDER":
+                return await LoadOlderAsync(c.App, here) >= 0;
+            case "CLEAR":
+                here.Clear();
+                return await Answer(c, "Cleared");
+            default:
+                return await Usage(c, "scrollback");
+        }
+    }
+
+    private static async Task<bool> Export(CommandCall c)
+    {
+        var here = c.Conversation;
+        if (!here.IsTalk)
+        {
+            return await Problem(c, "Only channels and private chats can be exported");
+        }
+
+        var path = c.Rest.Trim('"', ' ');
+        if (path.Length == 0)
+        {
+            path = Path.Combine(c.App.LogFolder, $"{TextLog.FileName(c.Network.Title)} {TextLog.FileName(here.Name)}.txt");
+        }
+
+        if (File.Exists(path))
+        {
+            return await Problem(c, $"There is a file {path} already");
+        }
+
+        var all = await c.App.History.FindAsync(c.Network.Config.Id, c.Network.HistoryKey(here.Name), l => !l.IsDeleted, null, 0, 0, int.MaxValue);
+        if (all.Count == 0)
+        {
+            return await Problem(c, "Nothing is kept from here");
+        }
+
+        try
+        {
+            if (Path.GetDirectoryName(Path.GetFullPath(path)) is { } folder)
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            await File.WriteAllLinesAsync(path, all.Lines.Select(l => TextLog.Write(l!)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return await Problem(c, e.Message);
+        }
+
+        return await Answer(c, $"{Wording.Count(all.Count, "line", "lines")} written to {path}");
+    }
+}

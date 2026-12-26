@@ -258,7 +258,8 @@ public sealed class ModelTests
         Assert.Equal(["bob: hi", "bob is now rob", "rob: me again"], Texts(t.Conversation("rob")));
         Assert.Equal("rob", t.Network.Config.Conversations.Single(c => c.IsOpenChat).Name);
         var kept = await t.App.History.LatestAsync(t.Network.Config.Id, "rob", 9);
-        Assert.Equal(["hi", "me again"], kept.Select(l => l.Text));
+        Assert.Equal(["hi", "me again"], kept.Where(l => l.Kind == LineKind.Message).Select(l => l.Text));
+        Assert.Equal("bob is now rob", Assert.Single(kept, l => l.Kind == LineKind.Traffic).Text);
     }
 
     [Fact]
@@ -267,15 +268,15 @@ public sealed class ModelTests
         await using var t = InChannel(out var a);
         t.App.Preferences.Speaks = false;
         t.App.IsBeingReadAbove = _ => true;
-        for (var i = 0; i < Conversation.MostLines + 50; i++)
+        for (var i = 0; i < new Preferences().ScrollbackLines + 50; i++)
         {
             t.Network.Handle(Said("ann", $"m{i}", id: $"{i}", second: i / 100.0));
         }
 
-        Assert.True(a.Lines.Count > Conversation.MostLines);
+        Assert.True(a.Lines.Count > new Preferences().ScrollbackLines);
         t.App.IsBeingReadAbove = _ => false;
         t.Network.Handle(Said("ann", "last", id: "last", second: 100));
-        Assert.Equal(Conversation.MostLines, a.Lines.Count);
+        Assert.Equal(new Preferences().ScrollbackLines, a.Lines.Count);
         Assert.Null(a.Find("1"));
 
         // They are still in the history file.

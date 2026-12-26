@@ -6,12 +6,13 @@ namespace AppleCat.Core;
 internal static class CommandCompletion
 {
     private static readonly ImmutableArray<string> LevelNames = ["ALL", "NONE", "EVENTS", .. LevelText.Each.Select(LevelText.Name), "HILIGHT", "NO_ACT", "DEFAULT"];
+    private static readonly ImmutableArray<string> LastLogFlags = ["-before", "-after", "-count", "-case", "-regex", "-events", "-server"];
 
     /// <summary>
     /// The choices for the word after <paramref name="words"/>, the first of which is the command
     /// without its slash. Null when it is an ordinary word, a nick or a channel most likely.
     /// </summary>
-    public static IEnumerable<string>? After(Conversation here, IReadOnlyList<string> words)
+    public static IEnumerable<string>? After(Conversation here, IReadOnlyList<string> words, string word)
     {
         var app = here.Network.App;
         var name = Commands.Find(app, words[0])?.Name ?? words[0].ToLowerInvariant();
@@ -75,6 +76,17 @@ internal static class CommandCompletion
                 return here.Network.BouncerNetworks.Values.Select(n => n.Name);
             case "bouncer" when Word(1) is "ADD" or "CHANGE":
                 return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass="];
+            case "scrollback" when at == 1:
+                return ["goto", "home", "end", "older", "clear"];
+            case "scrollback" when at == 2 && Word(1) == "GOTO":
+                return ["today", "yesterday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+            case "lastlog":
+                return LastLogFlags.Concat(LevelText.Each.Select(l => "-" + LevelText.Name(l)))
+                    .Concat(here.People.Select(p => p.Nick));
+            case "log" when at == 1:
+                return ["on", "off", "usual", "where"];
+            case "upload":
+                return Files(string.Concat(words.Skip(1).Select(w => w + " ")), word);
             case "timer" when at == 1:
                 return app.Timers.Select(t => t.Name).Append("off");
             case "allchan" or "allserv" when at == 1:
@@ -132,6 +144,28 @@ internal static class CommandCompletion
         [var option] when isFirst && option.Read(now) is { Length: > 0 } value => [value],
         _ => null,
     };
+
+    /// <summary>What is in the folder of the path being typed. Paths can have spaces, so only what comes after the last of those is a choice.</summary>
+    private static List<string> Files(string before, string word)
+    {
+        var typed = (before + word).TrimStart('"');
+        var skipped = before.TrimStart('"').Length;
+        var end = typed.LastIndexOfAny(['/', '\\']) + 1;
+        var folder = typed[..end];
+        try
+        {
+            var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+            return [.. new DirectoryInfo(Uploads.PathOf(folder)).EnumerateFileSystemInfos("*", options)
+                .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(i => folder + i.Name + (i is DirectoryInfo ? Path.DirectorySeparatorChar : ""))
+                .Where(f => f.StartsWith(typed, StringComparison.OrdinalIgnoreCase) && f.Length > skipped)
+                .Select(f => f[skipped..])];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>Names can have spaces. The words typed already must fit, and what is left of each name is a choice.</summary>
     private static List<string> Rest(IEnumerable<string> names, IReadOnlyList<string> words, int from)

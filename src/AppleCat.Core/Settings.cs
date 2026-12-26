@@ -82,6 +82,20 @@ public sealed class ConversationConfig
 
     /// <summary>Its number, or 0 for the next free one.</summary>
     public int Number { get; set; }
+
+    /// <summary>It is above the others.</summary>
+    public bool IsPinned { get; set; }
+
+    /// <summary>What soju and we last agreed on, which tells whose change is newer.</summary>
+    public bool WasSharedMuted { get; set; }
+
+    public bool WasSharedPinned { get; set; }
+
+    /// <summary>Whether it is kept, or null for the usual.</summary>
+    public bool? KeepsHistory { get; set; }
+
+    /// <summary>Whether it is written to a text file, or null for the usual.</summary>
+    public bool? Logs { get; set; }
 }
 
 /// <summary>Everything about a network except its passwords.</summary>
@@ -359,6 +373,20 @@ public sealed class Preferences
     // ---- History.
 
     public bool KeepsHistory { get; set; } = true;
+
+    /// <summary>Joins, parts, modes and the like are kept with the messages.</summary>
+    public bool KeepsEvents { get; set; } = true;
+
+    /// <summary>How many lines of a conversation are held at most. The rest is in the history file.</summary>
+    public int ScrollbackLines { get; set; } = 5000;
+
+    /// <summary>Writes conversations to text files too.</summary>
+    public bool WritesLogs { get; set; }
+
+    /// <summary>Where, or empty for the usual folder.</summary>
+    public string LogFolder { get; set; } = "";
+
+    public LogFiles LogFiles { get; set; }
 
     /// <summary>How long to keep it, or 0 for always.</summary>
     public int HistoryDays { get; set; }
