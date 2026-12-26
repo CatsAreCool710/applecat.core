@@ -310,6 +310,37 @@ internal static class SafeFile
     }
 }
 
+/// <summary>The networks that everyone's list starts with, so that they needn't be typed in.</summary>
+public static class CommonNetworks
+{
+    private static readonly (string Name, string Host)[] All =
+    [
+        ("Stormux", "irc.stormux.org"),
+        ("AfterNET", "irc.afternet.org"),
+        ("Libera.Chat", "irc.libera.chat"),
+        ("Rizon", "irc.rizon.net"),
+        ("Undernet", "irc.undernet.org"),
+        ("EFnet", "irc.efnet.org"),
+        ("QuakeNet", "irc.quakenet.org"),
+        ("DALnet", "irc.dal.net"),
+    ];
+
+    /// <summary>Adds those that aren't there, once. Any that the user removes later stay away.</summary>
+    internal static Settings AddTo(Settings settings)
+    {
+        if (settings.Version < 2)
+        {
+            settings.Version = 2;
+            settings.Networks.AddRange(All
+                .Where(c => !settings.Networks.Exists(n => n.Host.Equals(c.Host, StringComparison.OrdinalIgnoreCase)))
+                .Select(c => new NetworkConfig { Name = c.Name, Host = c.Host, ConnectAtStart = false })
+                .ToList());
+        }
+
+        return settings;
+    }
+}
+
 /// <summary>Keeps the settings file.</summary>
 public sealed class SettingsStore(string folder)
 {
@@ -318,7 +349,9 @@ public sealed class SettingsStore(string folder)
     /// <summary>Set when the file couldn't be read, to tell the user.</summary>
     public string? Problem { get; private set; }
 
-    public Settings Load()
+    public Settings Load() => CommonNetworks.AddTo(Read());
+
+    private Settings Read()
     {
         if (!File.Exists(_path))
         {

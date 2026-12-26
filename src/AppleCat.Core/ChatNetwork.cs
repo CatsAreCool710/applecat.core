@@ -37,6 +37,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App = app;
         Config = config;
         _nick = config.Nick;
+        _isShown = config.ConnectAtStart;
         Names = new NameComparer(this);
         _closing = new HashSet<string>(Names);
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
@@ -74,6 +75,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     [ObservableProperty]
     private bool _isAway;
+
+    /// <summary>
+    /// It is among the conversations: it connects by itself, or was connected to since AppleCat
+    /// started. The others are only in the list of networks.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isShown;
 
     /// <summary>How long the server takes to answer, when known.</summary>
     [ObservableProperty]
@@ -116,6 +124,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        IsShown = true;
         try
         {
             if (_irc is null)
@@ -163,6 +172,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         config.Conversations = Config.Conversations;
         config.AcceptedCertificates = config.Host == Config.Host ? Config.AcceptedCertificates : [];
         Config = config;
+        if (!IsConnected)
+        {
+            Nick = config.Nick;
+        }
+
         OnPropertyChanged(nameof(Title));
         Server.StateChanged();
         try
@@ -1169,6 +1183,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         known.HasKey = App.Secrets.Find(Model.Secrets.ChannelKey(Config.Id, channel)) is not null;
         App.SaveSoon();
+    }
+
+    /// <summary>Joins a channel whenever the network connects.</summary>
+    internal void AlwaysJoin(string channel, string? key)
+    {
+        if (key is not null)
+        {
+            App.Secrets.Keep(Model.Secrets.ChannelKey(Config.Id, channel), key);
+        }
+
+        RememberChannel(channel);
     }
 
     private void ForgetChannel(string channel)

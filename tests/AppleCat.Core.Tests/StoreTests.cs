@@ -30,11 +30,34 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void The_common_networks_are_there_once_and_stay_away_when_removed()
+    {
+        var store = new SettingsStore(_folder);
+        var settings = store.Load();
+        Assert.Equal(
+            ["Stormux", "AfterNET", "Libera.Chat", "Rizon", "Undernet", "EFnet", "QuakeNet", "DALnet"], settings.Networks.Select(n => n.Name));
+        Assert.All(settings.Networks, n => Assert.Equal((6697, true, false, ""), (n.Port, n.UseTls, n.ConnectAtStart, n.Nick)));
+        settings.Networks.RemoveRange(1, 7);
+        store.Save(settings);
+        Assert.Equal(["Stormux"], new SettingsStore(_folder).Load().Networks.Select(n => n.Name));
+    }
+
+    [Fact]
+    public void Settings_from_before_the_common_networks_get_them_without_doubles()
+    {
+        var store = new SettingsStore(_folder);
+        store.Save(new Settings { Networks = [new NetworkConfig { Name = "Mine", Host = "IRC.libera.chat", Nick = "ann" }] });
+        var networks = new SettingsStore(_folder).Load().Networks;
+        Assert.Equal((8, "Mine"), (networks.Count, networks[0].Name));
+        Assert.DoesNotContain(networks, n => n.Name == "Libera.Chat");
+    }
+
+    [Fact]
     public void Broken_settings_give_way_to_the_last_good_ones()
     {
         var store = new SettingsStore(_folder);
-        store.Save(new Settings { Networks = [new NetworkConfig { Name = "One" }] });
-        store.Save(new Settings { Networks = [new NetworkConfig { Name = "Two" }] });
+        store.Save(new Settings { Version = 2, Networks = [new NetworkConfig { Name = "One" }] });
+        store.Save(new Settings { Version = 2, Networks = [new NetworkConfig { Name = "Two" }] });
         var path = Path.Combine(_folder, "settings.json");
         File.WriteAllText(path, "{ not json");
         var second = new SettingsStore(_folder);
@@ -42,7 +65,7 @@ public sealed class StoreTests : IDisposable
         Assert.NotNull(second.Problem);
         Assert.True(File.Exists(path + ".broken"));
 
-        File.WriteAllText(path, """{ "Networks": [null, { "Channels": null }], "Preferences": { "TextScale": 1e9 } }""");
+        File.WriteAllText(path, """{ "Version": 2, "Networks": [null, { "Channels": null }], "Preferences": { "TextScale": 1e9 } }""");
         var odd = new SettingsStore(_folder).Load();
         Assert.Empty(Assert.Single(odd.Networks).Channels);
         Assert.Equal(4, odd.Preferences.TextScale);

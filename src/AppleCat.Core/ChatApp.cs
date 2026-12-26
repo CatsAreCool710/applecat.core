@@ -48,7 +48,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Networks.Add(new ChatNetwork(this, network));
         }
 
-        _current = Networks.FirstOrDefault()?.Server;
+        _current = Networks.FirstOrDefault(n => n.IsShown)?.Server;
     }
 
     public static string Version { get; } = typeof(ChatApp).Assembly.GetName().Version?.ToString(3) ?? "";
@@ -71,7 +71,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public ObservableCollection<ChatNetwork> Networks { get; } = [];
 
-    /// <summary>The conversation that is open. Null only when there are no networks.</summary>
+    /// <summary>The conversation that is open. Null while no network is in use.</summary>
     [ObservableProperty]
     private Conversation? _current;
 
@@ -122,18 +122,33 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             History.ForgetBefore(Clock.GetUtcNow().AddDays(-Preferences.HistoryDays));
         }
 
+        SaveSoon();
         foreach (var network in Networks.Where(n => n.Config.ConnectAtStart).ToList())
         {
             _ = network.ConnectAsync();
         }
     }
 
+    /// <summary>The nick that is used already, to start others with. Empty when there is none yet.</summary>
+    public string UsualNick => Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
+
+    /// <summary>Uses a nick on every network that has none yet, so that it is asked for only once.</summary>
+    public void UseNick(string nick)
+    {
+        foreach (var network in Networks.Where(n => n.Config.Nick.Length == 0))
+        {
+            network.Config.Nick = network.Nick = nick;
+        }
+
+        SaveSoon();
+    }
+
+    /// <summary>Adds a network to the list. It isn't connected to yet.</summary>
     public ChatNetwork AddNetwork(NetworkConfig config)
     {
         var network = new ChatNetwork(this, config);
         Settings.Networks.Add(config);
         Networks.Add(network);
-        Current ??= network.Server;
         SaveSoon();
         return network;
     }
@@ -143,7 +158,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (Current?.Network == network)
         {
-            Current = Networks.FirstOrDefault(n => n != network)?.Server;
+            Current = Networks.FirstOrDefault(n => n != network && n.IsShown)?.Server;
         }
 
         Networks.Remove(network);
@@ -193,8 +208,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     // ---- Moving around.
 
-    /// <summary>Every conversation, in the order of the list.</summary>
-    public IEnumerable<Conversation> Conversations => Networks.SelectMany(n => n.Conversations);
+    /// <summary>Every conversation of the networks in use, in the order of the list.</summary>
+    public IEnumerable<Conversation> Conversations => Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations);
 
     /// <summary>The conversation so many places away, going round at the ends.</summary>
     public Conversation? Neighbor(int step)
@@ -304,6 +319,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         await network.JoinAsync(channel, key);
     }
 
+    /// <summary>Connects to a network, and joins a channel there, which opens when we are in.</summary>
+    public Task ConnectToJoinAsync(ChatNetwork network, string channel, string? key = null)
+    {
+        _joining = (network, channel);
+        network.AlwaysJoin(channel, key);
+        return network.ConnectAsync();
+    }
+
     internal void Closing(Conversation conversation)
     {
         if (Current == conversation)
@@ -316,6 +339,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     partial void OnCurrentChanged(Conversation? oldValue, Conversation? newValue)
     {
+        if (newValue is not null)
+        {
+            newValue.Network.IsShown = true;
+        }
+
         oldValue?.ForgetFirstUnread();
         Announcer.Forget(newValue);
         if (IsActive)
@@ -416,7 +444,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Uses changed preferences everywhere.</summary>
     public void ApplyPreferences()
     {
-        foreach (var line in Conversations.SelectMany(c => c.Lines))
+        foreach (var line in Networks.SelectMany(n => n.Conversations).SelectMany(c => c.Lines))
         {
             line.Changed();
         }

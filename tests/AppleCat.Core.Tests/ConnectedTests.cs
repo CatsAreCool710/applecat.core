@@ -135,6 +135,35 @@ public sealed class ConnectedTests
     });
 
     [Fact]
+    public void A_network_comes_up_only_once_it_is_used() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.ConnectAtStart, config.Nick) = (false, "");
+        var settings = new Settings { Networks = [new NetworkConfig { Host = "irc.test", ConnectAtStart = false }, config] };
+        await using var t = new TestApp(settings: settings) { Server = server };
+        await t.App.StartAsync();
+        Assert.Null(t.App.Current);
+        Assert.Empty(t.App.Conversations);
+        Assert.Null(t.App.Neighbor(1));
+        Assert.Equal("", t.App.UsualNick);
+
+        t.App.UseNick("me");
+        Assert.All(t.App.Networks, n => Assert.Equal(("me", "me"), (n.Config.Nick, n.Nick)));
+        t.App.UseNick("other");
+        Assert.Equal("me", t.App.UsualNick);
+
+        // As from a link: connects, joins, and opens the channel.
+        var network = t.App.Networks[1];
+        await t.App.ConnectToJoinAsync(network, "#a", "letmein");
+        await server.Accept();
+        Assert.Equal("JOIN #a letmein", await server.Expect("JOIN"));
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.App.Current?.Name == "#a", "opens");
+        Assert.Equal([network.Server, network.Find("#a")], t.App.Conversations);
+    });
+
+    [Fact]
     public void A_channel_key_is_kept_with_the_secrets() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
