@@ -124,6 +124,15 @@ public class QuietTests
         Assert.Equal("ann: me!", a.Lines.Last(l => l.IsChat).Spoken);
         Assert.Equal(1, t.Conversation("bob").Unread);
 
+        // Notifications can come through while the rest is held back.
+        await Type(t, "/set dnd_notifications off");
+        t.Network.Handle(Said("cy", "me!", second: 0.5));
+        Assert.Single(t.Alerts);
+        Assert.Empty(t.Listener.Take());
+        await Type(t, "/set dnd_notifications on");
+        t.Alerts.Clear();
+        t.Sounds.Clear();
+
         Assert.Equal("! ann gets through Do not disturb", await Type(t, "/dnd allow ann"));
         Assert.Equal("! ann can get through", await Type(t, "/dnd list"));
         t.Network.Handle(Said("ann", "me!", second: 1));

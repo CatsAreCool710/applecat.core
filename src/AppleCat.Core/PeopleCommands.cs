@@ -99,6 +99,11 @@ public static partial class Commands
         new("timer", "[NAME TIMES SECONDS COMMAND, NAME off, or off]", "Runs a command every so often, that many times, or with 0 until stopped. Alone, it lists them", Timer),
         new("echo", "TEXT", "Shows a line here that only you see", c =>
         {
+            if (c.Rest.Length == 0)
+            {
+                return Usage(c, "echo");
+            }
+
             Show(c, c.Rest);
             return Yes;
         }),

@@ -1536,7 +1536,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     gone.Delete();
                     if (!e.IsHistory && Find(e.Conversation) is { } place)
                     {
-                        App.Announcer.Changed(place, gone.IsOwn ? "Your message was deleted" : $"A message from {gone.Sender} was deleted");
+                        App.Announcer.Changed(place, gone.IsOwn ? "Your message was deleted" : $"A message from {gone.Sender} was deleted", gone.IsOwn);
                     }
                 }
 
@@ -2078,7 +2078,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Tell(null, e.Reason == DisconnectReason.Requested ? LineKind.Info : LineKind.Error,
             e.Reason == DisconnectReason.Requested ? Levels.ClientNotice : Levels.ClientError, text, isSaid: false);
         App.Announcer.Connection(this, text);
-        if (e.Reason != DisconnectReason.Requested)
+        if (_wasConnected || e.Reason != DisconnectReason.Requested)
         {
             App.Sound(_wasConnected ? SoundEvent.Disconnected : SoundEvent.ConnectFailed, null);
         }
@@ -2429,7 +2429,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if ((e.IsOwn || line.IsOwn) && Find(e.Conversation) is { } there)
             {
-                App.Announcer.Changed(there, $"{(e.IsOwn ? "You" : e.Sender.Name)} took back {e.Reaction}");
+                App.Announcer.Changed(there, $"{(e.IsOwn ? "You" : e.Sender.Name)} took back {e.Reaction}", e.IsOwn);
             }
 
             return;
@@ -2440,7 +2440,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             App.Sound(SoundEvent.OwnReaction, null);
             if (Find(e.Conversation) is { } there)
             {
-                App.Announcer.Changed(there, $"You reacted {e.Reaction}");
+                App.Announcer.Changed(there, $"You reacted {e.Reaction}", isOwn: true);
             }
         }
         else if (line.IsOwn && Find(e.Conversation) is { } where)
@@ -2514,16 +2514,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         Tell(null, LineKind.Info, Levels.Dcc, text, e, isSaid: false, RoutePlace.ServerAndCurrent);
-        if (App.Quiet.Holds(e.Sender.Name, isPrivate: true))
+        var isHeld = App.Quiet.Holds(e.Sender.Name, isPrivate: true);
+        if (isOffer && !(isHeld && App.Preferences.QuietStopsNotifications))
+        {
+            App.Alert(AlertKind.Mention, Server, NewLine(LineKind.Info, Levels.Dcc, text, e.Time));
+        }
+
+        if (isHeld)
         {
             return;
         }
 
         App.Announcer.Problem(text);
-        if (isOffer)
-        {
-            App.Alert(AlertKind.Mention, Server, NewLine(LineKind.Info, Levels.Dcc, text, e.Time));
-        }
 
         App.Sound(SoundEvent.DccOffer, null, from: e.Sender.Name, isPrivate: true);
     }
@@ -2636,6 +2638,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (e.IsRemoved)
         {
             BouncerNetworks.Remove(e.Network.Id);
+            _toldOfNetworks.Remove(e.Network.Id);
             return;
         }
 
@@ -2648,9 +2651,19 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             entry.Config.BouncerNetwork = e.Network.Name;
         }
 
-        Tell(null, LineKind.Info, Levels.Crap,
-            $"{e.Network.Name}: {(e.Network.State.Length > 0 ? e.Network.State : "known")}{(e.Network.Error is { } error ? ", " + error : "")}", e);
+        // A bouncer lists them all again after each connection.
+        var text = $"{e.Network.Name}: {(e.Network.State.Length > 0 ? e.Network.State : "known")}{(e.Network.Error is { } error ? ", " + error : "")}";
+        if (_toldOfNetworks.TryGetValue(e.Network.Id, out var told) && told == text)
+        {
+            return;
+        }
+
+        _toldOfNetworks[e.Network.Id] = text;
+        Tell(null, LineKind.Info, Levels.Crap, text, e);
     }
+
+    /// <summary>What was said last about each of the bouncer's networks.</summary>
+    private readonly Dictionary<string, string> _toldOfNetworks = new(StringComparer.Ordinal);
 
     internal void Tick()
     {

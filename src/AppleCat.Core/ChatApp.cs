@@ -595,7 +595,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             {
                 Current = conversation;
                 _entered = conversation;
-                Announcer.Entered(conversation, "You joined");
+                Announcer.Entered(conversation, "You joined", isResult: true);
             }
             else
             {
@@ -750,7 +750,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal void Alert(AlertKind kind, Conversation where, ChatLine line)
     {
         if (where.Notices != NoticeLevel.Nothing && !IsQuiet && where.NotificationsMutedUntil is null
-            && !Quiet.Holds(line.Sender, kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None))
+            && !(Preferences.QuietStopsNotifications && Quiet.Holds(line.Sender, kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None)))
         {
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where)));
         }

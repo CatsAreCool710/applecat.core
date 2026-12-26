@@ -152,6 +152,7 @@ public static class Options
         new("filters", "Texts that hide what others say, with ; between them. One with a * is what the whole message is like", [], p => string.Join("; ", p.Filters),
             (p, v) => Done(() => p.Filters = Parts(v))),
         Switch<Preferences>("dnd_away", "Marks you away during Do not disturb", p => p.QuietIsAway, (p, v) => p.QuietIsAway = v),
+        Switch<Preferences>("dnd_notifications", "Do not disturb stops Windows notifications too", p => p.QuietStopsNotifications, (p, v) => p.QuietStopsNotifications = v),
         Switch<Preferences>("dnd_private", "Lets private messages through Do not disturb", p => p.QuietAllowsPrivate, (p, v) => p.QuietAllowsPrivate = v),
         List<Preferences>("dnd_allow", "The nicks that get through Do not disturb", p => p.QuietAllowed, (p, v) => p.QuietAllowed = v),
 

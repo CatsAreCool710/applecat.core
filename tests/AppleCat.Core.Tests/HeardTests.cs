@@ -15,6 +15,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
 using AppleCat.Core;
 using Microsoft.Extensions.Time.Testing;
 
@@ -50,6 +53,7 @@ public class HeardTests
         await Join(t, server, "#a");
         Assert.Equal("#a", t.App.Current?.Name);
         var entering = t.Listener.Take().Where(s => !s.StartsWith("Net:", StringComparison.Ordinal)).ToList();
+        Assert.Equal(0, t.Conversation("#a").Unread);
         Assert.Equal(["You joined", "3 people. Topic: Welcome here"], entering[..2]);
         Assert.StartsWith("Topic set by ann", Assert.Single(entering[2..]), StringComparison.Ordinal);
 
@@ -201,6 +205,92 @@ public class HeardTests
         }
 
         Assert.Equal("", string.Join(", ", silent));
+    });
+
+    [Fact]
+    public void Every_command_says_or_sends_something_when_connected() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        await Join(t, server, "#a");
+        var where = t.Conversation("#a");
+        t.App.WindowAsked += (_, _, _) => t.App.Announcer.Answer("window");
+        var silent = new List<string>();
+        foreach (var command in Commands.All.Where(c => c.Name is not ("close" or "quit" or "exit" or "disconnect" or "reconnect" or "part" or "cycle")))
+        {
+            t.App.Current = where;
+            t.Listener.Take();
+            _ = Commands.TypedAsync(t.App, where, "/" + command.Name);
+            for (var i = 0; i < 30 && t.Listener.Said.Count == 0 && t.App.Current == where; i++)
+            {
+                await Task.Delay(5);
+            }
+
+            if (t.Listener.Said.Count == 0 && t.App.Current == where)
+            {
+                // Then it waits for the server, whose answer is spoken. Our own question marks the end.
+                var mark = "TIME " + command.Name;
+                await Commands.TypedAsync(t.App, where, "/quote " + mark);
+                var before = server.Received.Count;
+                await server.Expect(mark);
+                if (server.Received.Skip(before).All(l => l == mark || l.StartsWith("PING", StringComparison.Ordinal)))
+                {
+                    silent.Add(command.Name);
+                }
+            }
+        }
+
+        Assert.Equal("", string.Join(", ", silent));
+    });
+
+    [Fact]
+    public async Task What_the_user_does_is_heard_even_with_Do_not_disturb()
+    {
+        await using var t = ModelTests.InChannel(out var a);
+        t.Network.Handle(ModelTests.Said("ann", "hello", id: "1"));
+        await Commands.TypedAsync(t.App, a, "/dnd 30");
+        t.Listener.Take();
+        t.Network.Handle(new ReactionEvent(new IrcSource("bob"), "#a", "1", "x", true, false));
+        Assert.Empty(t.Listener.Take());
+        t.Network.Handle(new ReactionEvent(new IrcSource("me"), "#a", "1", "x", true, true));
+        t.Network.Handle(new ReactionEvent(new IrcSource("me"), "#a", "1", "x", false, true));
+        Assert.Equal(["You reacted x", "You took back x"], t.Listener.Take());
+    }
+
+    [Fact]
+    public async Task Networks_of_a_bouncer_are_told_of_only_when_something_changed()
+    {
+        await using var t = new TestApp();
+        BouncerNetworkEvent Libera(string state) => new(new BouncerNetwork("1", ImmutableSortedDictionary<string, string>.Empty.Add("name", "libera").Add("state", state)), IsRemoved: false);
+        t.Network.Handle(Libera("connected"));
+        t.Network.Handle(Libera("connected"));
+        t.Network.Handle(Libera("disconnected"));
+        Assert.Equal(["libera: connected", "libera: disconnected"], t.Network.Server.Lines.Where(l => l.Text.StartsWith("libera", StringComparison.Ordinal)).Select(l => l.Text));
+    }
+
+    [Fact]
+    public void Disconnecting_can_be_heard_and_a_quiet_channel_reads_no_topic() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        t.App.Preferences.SpeaksTopicOnJoin = false;
+        await Join(t, server, "#a");
+        Assert.DoesNotContain(t.Listener.Take(), s => s.Contains("opic", StringComparison.Ordinal));
+        t.Conversation("#a").Speech = SpeechChoice.Off;
+        await server.Send(":me!u@h PART #a");
+        await t.Until(() => !t.Conversation("#a").IsIn, "out");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #a");
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 332 me #a :Welcome here", ":s 353 me = #a :me bob", ":s 366 me #a :End", ":bob!u@h PRIVMSG #a :me!");
+        await t.Until(() => t.Listener.Said.Exists(s => s.Contains("me!", StringComparison.Ordinal)), "the mention");
+        Assert.Contains("You joined", t.Listener.Said);
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("people", StringComparison.Ordinal));
+
+        t.Sounds.Clear();
+        _ = Commands.TypedAsync(t.App, t.App.Current!, "/disconnect");
+        await server.Expect("QUIT");
+        server.Hang();
+        await t.Until(() => t.Sounds.Contains(SoundEvent.Disconnected), "the sound");
     });
 
     [Fact]

@@ -133,10 +133,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
-    /// <summary>About the channel that the user just joined and has open.</summary>
-    internal void Entered(Conversation where, string text)
+    /// <summary>
+    /// About the channel that the user just joined and has open. That it worked is always said,
+    /// what is in it not where the user turned speech off.
+    /// </summary>
+    internal void Entered(Conversation where, string text, bool isResult = false)
     {
-        if (Preferences.Speaks && app.IsReading(where))
+        if (Preferences.Speaks && app.IsReading(where) && (isResult || where.Speech != SpeechChoice.Off))
         {
             Say(text, interrupts: false);
         }
@@ -166,8 +169,21 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
-    /// <summary>What an open conversation shows changed, without a line of its own for it.</summary>
-    internal void Changed(Conversation where, string text) => InOpen(where, text, true);
+    /// <summary>
+    /// What an open conversation shows changed, without a line of its own for it. When the user
+    /// did it, that is an answer, and nothing holds it back.
+    /// </summary>
+    internal void Changed(Conversation where, string text, bool isOwn)
+    {
+        if (!isOwn)
+        {
+            InOpen(where, text, true);
+        }
+        else if (app.IsReading(where))
+        {
+            Say(text, interrupts: false);
+        }
+    }
 
     internal void Connection(ChatNetwork network, string text)
     {

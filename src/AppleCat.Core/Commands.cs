@@ -109,7 +109,7 @@ public static partial class Commands
         new("me", "ACTION", "Says what you do", c => !c.Conversation.IsTalk || c.Rest.Length == 0
             ? Usage(c, "me") : c.Network.SayAsync(c.Conversation, c.Rest, MessageKind.Action)),
         new("notice", "NAME MESSAGE", "Sends a notice", c => Send(c, MessageKind.Notice)),
-        new("say", "MESSAGE", "Sends a message as it is, even with a slash in front", c => Say(c.Conversation, c.Rest, null)),
+        new("say", "MESSAGE", "Sends a message as it is, even with a slash in front", c => c.Rest.Length == 0 && c.Conversation.IsTalk ? Usage(c, "say") : Say(c.Conversation, c.Rest, null)),
         new("reply", "MESSAGE", "Replies to the last message that mentions you, or the last one", c => Latest(c) is { MessageId: { } id } line && ChatApp.ReplyPlace(c.Conversation, line) is { } where
             ? c.Rest.Length > 0 ? Say(where, c.Rest, id) : Usage(c, "reply")
             : Problem(c, "There is nothing here to reply to"), "r"),

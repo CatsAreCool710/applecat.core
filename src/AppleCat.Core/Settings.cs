@@ -295,6 +295,9 @@ public sealed class Preferences
 
     public bool QuietAllowsPrivate { get; set; }
 
+    /// <summary>It holds back Windows notifications too. A screen reader would read them.</summary>
+    public bool QuietStopsNotifications { get; set; } = true;
+
     /// <summary>The nicks that get through it.</summary>
     public List<string> QuietAllowed { get; set; } = [];
 
