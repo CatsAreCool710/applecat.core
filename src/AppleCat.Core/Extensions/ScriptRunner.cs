@@ -164,7 +164,7 @@ internal sealed class ScriptRunner : IDisposable
         Give("networkIsChannel", a => Thing<ChatNetwork>(a[0]).Rules.IsChannel(Text(a, 1)));
 
         Give("conversationGet", a => Get(Thing<Conversation>(a[0]), Text(a, 1)));
-        Give("conversationLines", a => List(Thing<Conversation>(a[0]).Lines.Where(l => !l.IsSecret || !App.HidesFromScripts).TakeLast(Count(a[1])).Select(Line)));
+        Give("conversationLines", a => List(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? [] : where.Lines.Where(l => !l.IsSecret || !App.HidesFromScripts).TakeLast(Count(a[1])).Select(Line)));
         Do("conversationOpen", a => App.Current = Thing<Conversation>(a[0]));
         Do("conversationClose", a => Watch(Thing<Conversation>(a[0]).Network.CloseAsync(Thing<Conversation>(a[0]))));
         Do("setDraft", a =>
@@ -201,8 +201,8 @@ internal sealed class ScriptRunner : IDisposable
         {
             var where = a[1].IsNull() ? null : Thing<Conversation>(a[1]);
             var network = where?.Network ?? (a[2].IsNull() ? null : Thing<ChatNetwork>(a[2]));
-            return Later(App.History.SearchAsync(Text(a, 0), network?.Config.Id, where?.Name, null, Count(a[3])),
-                found => List((IEnumerable<JsValue>)found.Select(Found)));
+            return Later(App.History.SearchAsync(Text(a, 0), network?.Config.Id, where is null ? null : where.Network.HistoryKey(where.Name), null, Count(a[3])),
+                found => List((IEnumerable<JsValue>)found.Where(f => !IsHidden(f)).Select(Found)));
         });
 
         Give("storeGet", a => Store.TryGetValue(Text(a, 0), out var text) ? text : JsValue.Null);
@@ -414,7 +414,7 @@ internal sealed class ScriptRunner : IDisposable
         "mentions" => where.Mentions,
         "isCurrent" => where == App.Current,
         "network" => Number(where.Network),
-        "draft" => where == App.Current && App.Client is { } client ? client.Input : where.Draft,
+        "draft" => IsHidden(where) ? "" : where == App.Current && App.Client is { } client ? client.Input : where.Draft,
         "people" => List(where.People.Select(p =>
         {
             var person = (JsObject)ScriptValues.ToScript(_engine, p.Member.User);
@@ -439,6 +439,11 @@ internal sealed class ScriptRunner : IDisposable
         made.Set("isHistory", line.IsHistory);
         return made;
     }
+
+    private bool IsHidden(Conversation where) => App.HidesFromScripts && where.IsEncrypted;
+
+    private bool IsHidden(FoundLine found) => App.HidesFromScripts && (found.Line.Secrecy != Secrecy.None
+        || App.Networks.FirstOrDefault(n => n.Config.Id == found.NetworkId)?.IsHiddenFromScripts(found.Conversation) == true);
 
     private JsObject Found(FoundLine found)
     {
@@ -520,6 +525,8 @@ internal sealed class ScriptRunner : IDisposable
 
             _extension.Guard(() =>
             {
+                // The time that the script waited isn't time that it took.
+                _engine.Constraints.Reset();
                 if (wrong is null)
                 {
                     promise.Resolve(with(result));

@@ -43,13 +43,13 @@ internal sealed class TextLog : IAsyncDisposable
 
     public TextLog() => _worker = Task.Run(WorkAsync);
 
-    private readonly record struct Entry(string Path, DateTimeOffset Time, string Text, bool IsHistory);
+    private readonly record struct Entry(string Path, string Text);
 
     /// <summary>What went wrong since this was last asked, or null.</summary>
     public string? TakeProblem() => Interlocked.Exchange(ref _problem, null);
 
-    public void Add(string folder, LogFiles files, string network, string conversation, StoredLine line, bool isHistory) =>
-        _work.Writer.TryWrite(new Entry(PathOf(folder, files, network, conversation, line.Time), line.Time, Write(line), isHistory));
+    public void Add(string folder, LogFiles files, string network, string conversation, StoredLine line) =>
+        _work.Writer.TryWrite(new Entry(PathOf(folder, files, network, conversation, line.Time), Write(line)));
 
     public async ValueTask DisposeAsync()
     {
@@ -114,25 +114,11 @@ internal sealed class TextLog : IAsyncDisposable
 
     private async Task WorkAsync()
     {
-        // The time of the newest line in each file. What a server plays again is in there already.
-        var newest = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
         while (await _work.Reader.WaitToReadAsync().ConfigureAwait(false))
         {
             var texts = new Dictionary<string, StringBuilder>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < 1000 && _work.Reader.TryRead(out var entry); i++)
             {
-                if (!newest.TryGetValue(entry.Path, out var last))
-                {
-                    last = File.Exists(entry.Path) ? File.GetLastWriteTimeUtc(entry.Path) : DateTimeOffset.MinValue;
-                }
-
-                if (entry.IsHistory && entry.Time <= last)
-                {
-                    newest[entry.Path] = last;
-                    continue;
-                }
-
-                newest[entry.Path] = entry.Time > last ? entry.Time : last;
                 if (!texts.TryGetValue(entry.Path, out var text))
                 {
                     texts[entry.Path] = text = new StringBuilder();

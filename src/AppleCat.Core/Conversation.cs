@@ -215,8 +215,27 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>The server has nothing older.</summary>
     internal bool HasAllFromServer { get; set; }
 
+    /// <summary>What was said while we were away is here, so new messages come right after it.</summary>
+    internal bool IsCaughtUp { get; set; }
+
+    /// <summary>Everything until a time is here.</summary>
+    internal void CaughtUpTo(DateTimeOffset time)
+    {
+        // A line from the future would hide what is said until then.
+        var now = Network.App.Clock.GetUtcNow();
+        time = time > now.AddMinutes(5) ? now : time;
+        if (IsTalk && Remember() is var config && !(config.CaughtUpTo >= time))
+        {
+            config.CaughtUpTo = time;
+            Network.App.SaveSometime();
+        }
+    }
+
     /// <summary>What is said there is encrypted.</summary>
     public bool IsEncrypted => IsTalk && Network.Encrypts(Name);
+
+    /// <summary>It is encrypted, or shows lines of conversations that are.</summary>
+    internal bool HasSecrets => IsEncrypted || (!IsTalk && Lines.Any(l => l.IsSecret));
 
     /// <summary>How far it is encrypted, in words, or empty.</summary>
     public string Encryption => !IsTalk ? "" : Network.Otr.StateOf(Name) switch
@@ -357,6 +376,12 @@ public sealed partial class Conversation : ObservableObject
             _bySendId[sendId] = line;
         }
 
+        if (line.IsHistory)
+        {
+            // Somebody who says the same twice said it twice.
+            _replayed.Add(line);
+        }
+
         line.ArrivedAt ??= line.IsHistory ? null : Network.App.Clock.GetUtcNow();
         var index = Lines.Count;
         if (line.IsHistory)
@@ -378,17 +403,18 @@ public sealed partial class Conversation : ObservableObject
         return true;
     }
 
-    /// <summary>The server confirmed a message of ours.</summary>
-    internal void Confirm(ChatLine line, DateTimeOffset time, string? messageId)
+    /// <summary>The server confirmed a message of ours. Returns false when it was here already.</summary>
+    internal bool Confirm(ChatLine line, DateTimeOffset time, string? messageId)
     {
         if (messageId is not null && !_byId.TryAdd(messageId, line) && _byId[messageId] != line)
         {
             // It came as history first, after a reconnect.
             Lines.Remove(line);
-            return;
+            return false;
         }
 
         line.Confirm(time, messageId);
+        return true;
     }
 
     /// <summary>Takes lines off the top when there are too many. Not while someone reads there.</summary>
@@ -430,7 +456,7 @@ public sealed partial class Conversation : ObservableObject
         _replayed.Clear();
     }
 
-    /// <summary>After a new connection, what is replayed can match any line again.</summary>
+    /// <summary>Before something is replayed anew, which can match any line again.</summary>
     internal void ForgetReplayed() => _replayed.Clear();
 
     /// <summary>The newest message known before a time, to ask the server for what came after it.</summary>

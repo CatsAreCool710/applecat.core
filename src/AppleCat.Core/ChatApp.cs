@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.ObjectModel;
+using System.Security.Cryptography;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
 using AppleCat.Core.Extensions;
@@ -164,11 +165,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public async Task StartAsync()
     {
         await History.ReadyAsync();
-        if (Preferences.HistoryDays > 0)
-        {
-            History.ForgetBefore(Clock.GetUtcNow().AddDays(-Preferences.HistoryDays));
-        }
-
+        ForgetOld();
         SaveSoon();
         Extensions.Start();
         foreach (var network in Networks.Where(n => n.Config.ConnectAtStart).ToList())
@@ -176,6 +173,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             _ = network.ConnectAsync();
         }
     }
+
+    /// <summary>Forgets messages that are older than the user wants. Now and then, since AppleCat can run for months.</summary>
+    private void ForgetOld()
+    {
+        _forgotAt = Clock.GetTimestamp();
+        _forgotDays = Preferences.HistoryDays;
+        if (_forgotDays > 0)
+        {
+            History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgotDays));
+        }
+    }
+
+    private long _forgotAt;
+    private int _forgotDays;
 
     /// <summary>The nick that is used already, to start others with. Empty when there is none yet.</summary>
     public string UsualNick => Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
@@ -218,15 +229,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal string LogPath(Conversation conversation) =>
         TextLog.PathOf(LogFolder, Preferences.LogFiles, conversation.Network.Title, conversation.Name, Clock.GetUtcNow());
 
-    internal void Log(ChatNetwork network, string conversation, StoredLine line, bool isHistory) =>
-        _log.Add(LogFolder, Preferences.LogFiles, network.Title, conversation, line, isHistory);
+    internal void Log(ChatNetwork network, string conversation, StoredLine line) =>
+        _log.Add(LogFolder, Preferences.LogFiles, network.Title, conversation, line);
 
     internal void GoToLine(Conversation conversation, ChatLine line)
     {
         Current = conversation;
         if (LineAsked is null)
         {
-            Announcer.Answer(line.Listed);
+            Announcer.Answer(line.Listed, line);
         }
 
         LineAsked?.Invoke(conversation, line);
@@ -281,10 +292,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         config.BouncerNetwork = network.Name;
         config.BouncerNetworkId = network.Id;
         config.Channels = [];
-        config.Conversations = [];
-        config.OtrKeys = [];
-        config.OtrFingerprint = "";
-        config.OtrInstance = 0;
+        config.KeepStateOf(new NetworkConfig());
         Secrets.Keep(Model.Secrets.Bouncer(config.Id), Secrets.Find(Model.Secrets.Bouncer(bouncer.Config.Id)));
         Secrets.Keep(Model.Secrets.Proxy(config.Id), Secrets.Find(Model.Secrets.Proxy(bouncer.Config.Id)));
         return AddNetwork(config);
@@ -307,11 +315,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal bool NeedsRawLines => ShowsRawLines || Extensions.WantsRawLines;
 
-    /// <summary>A script stopped the event that is being worked on: what it changes still counts, but it isn't told.</summary>
     /// <summary>Scripts and plugins don't see encrypted conversations.</summary>
     internal bool HidesFromScripts => !Preferences.ScriptsReadEncrypted;
 
+    /// <summary>A script stopped the event that is being worked on: what it changes still counts, but it isn't told.</summary>
     internal bool IsQuiet { get; set; }
+
+    /// <summary>Older messages are coming in at the top, which is where the oldest are taken away.</summary>
+    internal bool IsLoadingOlder { get; set; }
 
     /// <summary>How fast lines go out. Tests on a server of their own don't have to wait.</summary>
     internal Irc.Net.SendPace Pace { get; init; } = Irc.Net.SendPace.Usual;
@@ -589,6 +600,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     private (ChatNetwork Network, string Channel)? _joining;
 
+    internal void JoinFailed(ChatNetwork network, string channel)
+    {
+        if (_joining is { } wanted && wanted.Network == network && network.Names.Equals(wanted.Channel, channel))
+        {
+            _joining = null;
+        }
+    }
+
     /// <summary>Joins a channel, and opens it when we are in.</summary>
     public async Task JoinAsync(ChatNetwork network, string channel, string? key = null)
     {
@@ -701,7 +720,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Trim(Conversation conversation)
     {
-        if (conversation.Lines.Count > Preferences.ScrollbackLines && !IsBeingReadAbove(conversation))
+        if (conversation.Lines.Count > Preferences.ScrollbackLines && !IsLoadingOlder && !IsBeingReadAbove(conversation))
         {
             conversation.Trim();
         }
@@ -739,7 +758,26 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             _logProblem = problem;
             Announcer.Problem("The text log can't be written: " + problem);
         }
-        if (_saveAt is { } at && Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(2))
+
+        if (History.Problem is { } trouble && trouble != _historyProblem)
+        {
+            _historyProblem = trouble;
+            Announcer.Problem("Messages can't be kept: " + trouble);
+        }
+
+        if (Secrets.Problem is { } lost && lost != _secretProblem)
+        {
+            _secretProblem = lost;
+            Announcer.Problem(lost);
+        }
+
+        if (Clock.GetElapsedTime(_forgotAt) > TimeSpan.FromHours(6))
+        {
+            ForgetOld();
+        }
+
+        if ((_saveAt is { } at && Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(2))
+            || (_saveSometimeAt is { } since && Clock.GetElapsedTime(since) > TimeSpan.FromMinutes(1)))
         {
             SaveNow();
         }
@@ -775,14 +813,26 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Saves the settings in a moment, together with whatever else changes until then.</summary>
     public void SaveSoon() => _saveAt ??= Clock.GetTimestamp();
 
+    /// <summary>Saves within a minute, for what changes all the time and is no great loss.</summary>
+    internal void SaveSometime() => _saveSometimeAt ??= Clock.GetTimestamp();
+
+    private long? _saveSometimeAt;
+    private string? _historyProblem;
+    private string? _secretProblem;
+
     public void SaveNow()
     {
-        _saveAt = null;
+        _saveAt = _saveSometimeAt = null;
+        foreach (var network in Networks)
+        {
+            network.Remember();
+        }
+
         try
         {
             _store?.Save(WithoutSecrets());
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         {
             Report(e);
             Announcer.Problem("Settings couldn't be saved: " + e.Message);
@@ -854,6 +904,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
         }
 
+        if (_forgotDays != Preferences.HistoryDays)
+        {
+            ForgetOld();
+        }
+
         PreferencesChanged?.Invoke();
         SaveSoon();
     }
@@ -863,18 +918,39 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         Extensions.UnloadAll();
         SaveNow();
-        await Task.WhenAll(Networks.Select(async n =>
+
+        try
         {
-            await n.Otr.EndAllAsync();
-            await n.DisconnectAsync();
-        }));
-        foreach (var network in Networks)
+            await LeaveAllAsync().WaitAsync(TimeSpan.FromSeconds(7));
+        }
+#pragma warning disable CA1031 // However leaving goes wrong, what was said has to get to the disk.
+        catch (Exception e)
+#pragma warning restore CA1031
         {
-            await network.DisposeAsync();
+            Report(e);
         }
 
         SaveNow();
-        await History.DisposeAsync();
-        await _log.DisposeAsync();
+        try
+        {
+            await History.DisposeAsync();
+        }
+        finally
+        {
+            await _log.DisposeAsync();
+        }
+
+        async Task LeaveAllAsync()
+        {
+            await Task.WhenAll(Networks.Select(async n =>
+            {
+                await n.Otr.EndAllAsync();
+                await n.DisconnectAsync();
+            }));
+            foreach (var network in Networks)
+            {
+                await network.DisposeAsync();
+            }
+        }
     }
 }

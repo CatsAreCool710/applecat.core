@@ -21,6 +21,14 @@ using Microsoft.Data.Sqlite;
 
 namespace AppleCat.Core;
 
+/// <summary>Whether a kept message was encrypted, or should have been.</summary>
+public enum Secrecy
+{
+    None,
+    Encrypted,
+    NotEncrypted,
+}
+
 /// <summary>A message or an event as it is kept.</summary>
 public sealed record StoredLine(
     DateTimeOffset Time,
@@ -34,10 +42,12 @@ public sealed record StoredLine(
     string OnlyFor = "",
     bool IsDeleted = false,
     Levels Level = Levels.None,
-    string RelayedBy = "")
+    string RelayedBy = "",
+    Secrecy Secrecy = Secrecy.None)
 {
     internal static StoredLine Of(ChatLine line) => new(
-        line.Time, line.Kind, line.Sender, line.Text, line.MessageId, line.ReplyTo, line.IsOwn, line.IsMention, line.OnlyFor, line.IsDeleted, line.Level, line.RelayedBy);
+        line.Time, line.Kind, line.Sender, line.Text, line.MessageId, line.ReplyTo, line.IsOwn, line.IsMention, line.OnlyFor, line.IsDeleted, line.Level, line.RelayedBy,
+        line.IsEncrypted ? Secrecy.Encrypted : line.IsNotEncrypted ? Secrecy.NotEncrypted : Secrecy.None);
 
     /// <summary>Its number in the store, which grows. 0 when it isn't stored yet.</summary>
     public long Id { get; init; }
@@ -52,7 +62,7 @@ public sealed record FoundLine(string NetworkId, string Conversation, StoredLine
 /// </summary>
 public sealed class HistoryStore : IAsyncDisposable
 {
-    private const string Columns = "id, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by";
+    private const string Columns = "id, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by, secrecy";
 
     private readonly Channel<Action<SqliteConnection>> _work = Channel.CreateUnbounded<Action<SqliteConnection>>();
     private readonly Task _worker;
@@ -75,13 +85,13 @@ public sealed class HistoryStore : IAsyncDisposable
     {
         using var command = Command(db, """
             INSERT OR IGNORE INTO lines
-                (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by)
-            VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level, $relayed)
+                (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by, secrecy)
+            VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level, $relayed, $secrecy)
             """,
             ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()),
             ("$kind", (int)line.Kind), ("$sender", line.Sender), ("$text", line.Text), ("$id", line.MessageId),
             ("$reply", line.ReplyTo), ("$own", line.IsOwn), ("$mention", line.IsMention), ("$only", line.OnlyFor),
-            ("$deleted", line.IsDeleted), ("$level", (int)line.Level), ("$relayed", line.RelayedBy));
+            ("$deleted", line.IsDeleted), ("$level", (int)line.Level), ("$relayed", line.RelayedBy), ("$secrecy", (int)line.Secrecy));
         command.ExecuteNonQuery();
     });
 
@@ -298,31 +308,44 @@ public sealed class HistoryStore : IAsyncDisposable
                 continue;
             }
 
-            // Everything that is waiting goes to the disk at once, which is far quicker.
-            using var transaction = db.BeginTransaction();
+            // Everything that is waiting goes to the disk at once, which is far quicker. When the
+            // disk doesn't let it, each still gets its turn, as others wait for their answers.
+            SqliteTransaction? transaction = null;
+            Try(() => transaction = db.BeginTransaction());
             for (var i = 0; i < 1000 && reader.TryRead(out var action); i++)
             {
                 action(db);
             }
 
-            try
-            {
-                transaction.Commit();
-            }
-            catch (SqliteException e)
-            {
-                Problem = e.Message;
-            }
+            Try(() => transaction?.Commit());
+            Try(() => transaction?.Dispose());
         }
 
         db?.Dispose();
+    }
+
+    /// <summary>One thread does all of this for as long as AppleCat runs, so nothing may end it.</summary>
+    private bool Try(Action action)
+    {
+        try
+        {
+            action();
+            return true;
+        }
+#pragma warning disable CA1031 // The user is told, and it goes on.
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            Problem = e.Message;
+            return false;
+        }
     }
 
     private static void Prepare(SqliteConnection db)
     {
         using var version = Command(db, "PRAGMA user_version");
         var made = (long)version.ExecuteScalar()!;
-        if (made > 3)
+        if (made > 4)
         {
             throw new SqliteException("This history was made by a newer AppleCat.", 1);
         }
@@ -337,6 +360,12 @@ public sealed class HistoryStore : IAsyncDisposable
         if (made is 1 or 2)
         {
             using var change = Command(db, "ALTER TABLE lines ADD COLUMN relayed_by TEXT NOT NULL DEFAULT ''");
+            change.ExecuteNonQuery();
+        }
+
+        if (made is > 0 and < 4)
+        {
+            using var change = Command(db, "ALTER TABLE lines ADD COLUMN secrecy INTEGER NOT NULL DEFAULT 0");
             change.ExecuteNonQuery();
         }
 
@@ -358,7 +387,8 @@ public sealed class HistoryStore : IAsyncDisposable
                 only_for TEXT NOT NULL,
                 is_deleted INTEGER NOT NULL,
                 level INTEGER NOT NULL DEFAULT 0,
-                relayed_by TEXT NOT NULL DEFAULT ''
+                relayed_by TEXT NOT NULL DEFAULT '',
+                secrecy INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS by_time ON lines (network, conversation, time);
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
@@ -375,25 +405,16 @@ public sealed class HistoryStore : IAsyncDisposable
                 INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
                 INSERT INTO words (rowid, text) VALUES (new.id, new.text);
             END;
-            PRAGMA user_version = 3;
+            PRAGMA user_version = 4;
             """);
         command.ExecuteNonQuery();
     }
 
     private void Do(Action<SqliteConnection> action) => _work.Writer.TryWrite(db =>
     {
-        if (db is null)
+        if (db is not null)
         {
-            return;
-        }
-
-        try
-        {
-            action(db);
-        }
-        catch (SqliteException e)
-        {
-            Problem = e.Message;
+            Try(() => action(db));
         }
     });
 
@@ -402,13 +423,8 @@ public sealed class HistoryStore : IAsyncDisposable
         var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_work.Writer.TryWrite(db =>
         {
-            try
+            if (db is null || !Try(() => answer.TrySetResult(question(db))))
             {
-                answer.TrySetResult(db is null ? otherwise : question(db));
-            }
-            catch (SqliteException e)
-            {
-                Problem = e.Message;
                 answer.TrySetResult(otherwise);
             }
         }))
@@ -445,7 +461,8 @@ public sealed class HistoryStore : IAsyncDisposable
         reader.GetString(at + 9),
         reader.GetBoolean(at + 10),
         (Levels)reader.GetInt32(at + 11),
-        reader.GetString(at + 12))
+        reader.GetString(at + 12),
+        (Secrecy)reader.GetInt32(at + 13))
     {
         Id = reader.GetInt64(at),
     };

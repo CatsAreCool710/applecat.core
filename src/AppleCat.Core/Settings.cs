@@ -89,6 +89,9 @@ public sealed class ConversationConfig
     /// <summary>How far it was read.</summary>
     public DateTimeOffset? ReadUpTo { get; set; }
 
+    /// <summary>Everything said there until then is here, so only what came later has to be asked for.</summary>
+    public DateTimeOffset? CaughtUpTo { get; set; }
+
     /// <summary>The lines it takes besides its own, or null for the usual.</summary>
     [JsonConverter(typeof(LevelsConverter))]
     public Levels? Levels { get; set; }
@@ -186,6 +189,22 @@ public sealed class NetworkConfig
     public List<string> CommandsOnConnect { get; set; } = [];
 
     public List<string> Friends { get; set; } = [];
+
+    /// <summary>How the server compares names, so that the history is found before it says so again.</summary>
+    public string CaseMapping { get; set; } = "";
+
+    /// <summary>When the server was last asked who wrote while we were away, and everything came.</summary>
+    public DateTimeOffset? ChatsSeenUpTo { get; set; }
+
+    /// <summary>How far a bouncer played what it kept.</summary>
+    public DateTimeOffset? SeenUpTo { get; set; }
+
+    /// <summary>Takes what happened with a network, rather than what the user set, from its settings of before.</summary>
+    internal void KeepStateOf(NetworkConfig other)
+    {
+        (Conversations, OtrKeys, OtrFingerprint, OtrInstance) = (other.Conversations, other.OtrKeys, other.OtrFingerprint, other.OtrInstance);
+        (CaseMapping, ChatsSeenUpTo, SeenUpTo) = (other.CaseMapping, other.ChatsSeenUpTo, other.SeenUpTo);
+    }
 
     /// <summary>Bots that pass on what others say in another chat.</summary>
     public List<string> Bridges { get; set; } = [];
@@ -652,6 +671,9 @@ public interface ISecretStore
 
     /// <summary>Keeps a secret, or forgets it when null or empty.</summary>
     void Keep(string name, string? value);
+
+    /// <summary>What to tell the user when secrets couldn't be read or kept, or null.</summary>
+    string? Problem => null;
 }
 
 /// <summary>The names secrets are kept under.</summary>

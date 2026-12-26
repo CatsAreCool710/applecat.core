@@ -190,7 +190,7 @@ public static partial class Commands
 
         new("playback", "[COMMAND]", "Asks ZNC again for what was said here, or tells its playback module something, such as LIST or CLEAR #channel", c =>
             c.Rest.Length > 0 ? c.Network.SendAsync("ZNC", "*playback", c.Rest)
-            : c.Conversation.IsTalk ? c.Network.SendAsync(irc => irc.PlayAgainAsync(c.Conversation.Name)) : Usage(c, "playback")),
+            : c.Conversation.IsTalk ? c.Network.PlayAgainAsync(c.Conversation.Name) : Usage(c, "playback")),
         new("controlpanel", "COMMAND", "Tells ZNC's controlpanel module something", c => c.Rest.Length == 0
             ? Usage(c, "controlpanel") : c.Network.SayToAsync("*controlpanel", c.Rest, MessageKind.Message, null), "cp"),
 
@@ -272,7 +272,7 @@ public static partial class Commands
         {
             foreach (var timer in timers)
             {
-                Show(c, $"{timer.Name}: every {timer.Every.TotalSeconds:0} seconds, {(timer.Left == 0 ? "until stopped" : $"{timer.Left} more")}, {timer.Text}");
+                Show(c, $"{timer.Name}: every {timer.Every.TotalSeconds:0} seconds, {(timer.Left == 0 ? "until stopped" : $"{timer.Left} more")}, {(HasSecret(timer.Text) ? "a command with a password" : timer.Text)}");
             }
 
             return Answer(c, timers.Count == 0 ? "No timers" : $"{Wording.Count(timers.Count, "timer", "timers")} listed");

@@ -41,6 +41,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>An answer to something the user just did. Always spoken, and at once.</summary>
     public void Answer(string text) => Say(text, interrupts: true);
 
+    /// <summary>The same, about a line.</summary>
+    public void Answer(string text, ChatLine? about) => Say(text, interrupts: true, about);
+
     /// <summary>What was spoken last, whether an answer or something that happened.</summary>
     public string Last { get; private set; } = "";
 
@@ -112,11 +115,11 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     }
 
     /// <summary>Something went wrong.</summary>
-    internal void Problem(string text)
+    internal void Problem(string text, ChatLine? about = null)
     {
         if (Preferences.Speaks && (app.IsActive || Preferences.SpeaksInBackground))
         {
-            Say(text, interrupts: false);
+            Say(text, interrupts: false, about);
         }
     }
 
@@ -181,7 +184,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     private void Say(string text, bool interrupts, ChatLine? about = null)
     {
-        if (app.IsQuiet || (about?.IsSecret == true && app.HidesFromScripts ? text : app.Extensions.OnSpoken(text)) is not { Length: > 0 } changed)
+        // Most answers don't say what they are about, and then it can be anything in the open conversation.
+        var isSecret = app.HidesFromScripts && (about?.IsSecret ?? app.Current?.HasSecrets ?? false);
+        if (app.IsQuiet || (isSecret ? text : app.Extensions.OnSpoken(text)) is not { Length: > 0 } changed)
         {
             return;
         }

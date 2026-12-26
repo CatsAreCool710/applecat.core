@@ -313,6 +313,13 @@ public sealed class ExtensionTests : IDisposable
     [InlineData("/join #a pa55")]
     [InlineData("/login pa55")]
     [InlineData("/bot")]
+    [InlineData("/msg NickServ@services.dal.net identify pa55")]
+    [InlineData("/bouncerserv user create -username ann -password pa55")]
+    [InlineData("/controlpanel AddUser ann pa55")]
+    [InlineData("/bouncer add host=irc.test pass=pa55")]
+    [InlineData("/alias in msg NickServ identify pa55")]
+    [InlineData("/timer in 1 9999 /msg NickServ identify pa55")]
+    [InlineData("/allserv ns identify pa55")]
     public async Task Scripts_do_not_see_passwords(string text)
     {
         await using var t = Start("""
@@ -320,6 +327,7 @@ public sealed class ExtensionTests : IDisposable
             applecat.on("typed", e => { seen.push(e.text); });
             applecat.on("sending", e => { seen.push(e.text); });
             applecat.on("any", e => { seen.push(JSON.stringify(e)); });
+            applecat.command("msg", text => { seen.push(text); });
             applecat.command("seen", () => applecat.speak("seen " + seen.join()));
             """);
         t.App.Settings.Aliases["login"] = "msg NickServ identify $0";
@@ -333,6 +341,7 @@ public sealed class ExtensionTests : IDisposable
         Assert.DoesNotContain("pa55", seen, StringComparison.Ordinal);
         Assert.Contains("[hidden]", seen, StringComparison.Ordinal);
         Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.PlainText.Contains("pa55", StringComparison.Ordinal));
+        Assert.DoesNotContain(Said(t), s => s.Contains("pa55", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -385,6 +394,8 @@ public sealed class ExtensionTests : IDisposable
             for (const event of ["typed", "sending", "spoken"]) applecat.on(event, e => { seen.push(e.text); });
             applecat.on("line", e => { seen.push(e.line.text); });
             applecat.on("any", e => { seen.push(JSON.stringify(e)); });
+            applecat.on("complete", e => { seen.push(e.before + e.word); });
+            applecat.command("look", async (text, where) => { seen.push(where.draft); seen.push((await applecat.search("private")).map(f => f.text).join()); });
             applecat.command("seen", (text, where) => applecat.speak("seen " + seen.join() + where.lines(50).map(l => l.text).join()));
             """);
         t.App.Preferences.ScriptsReadEncrypted = mayRead;
@@ -394,6 +405,13 @@ public sealed class ExtensionTests : IDisposable
         await Type(t, "private three");
         await Type(t, "/msg ann private four");
         t.Network.Handle(new MessageQueuedEvent(1, "ann", "private five", MessageKind.Message));
+        t.Network.Handle(new SendFailedEvent(1, "ann", "private five", "No", false));
+        t.App.Current!.Draft = "private six";
+        Completion.Start(t.App.Current, "private an", 10);
+        await Type(t, "/last");
+        await Type(t, "/look");
+        await t.App.History.ReadyAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
         await Type(t, "/seen");
         Assert.Equal(mayRead, Said(t).Single(s => s.StartsWith("seen ", StringComparison.Ordinal)).Contains("private", StringComparison.Ordinal));
     }

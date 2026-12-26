@@ -59,6 +59,7 @@ public sealed class ScrollbackTests : IDisposable
     [Theory]
     [InlineData(1, "ALTER TABLE lines DROP COLUMN level; ALTER TABLE lines DROP COLUMN relayed_by;")]
     [InlineData(2, "ALTER TABLE lines DROP COLUMN relayed_by;")]
+    [InlineData(3, "")]
     public async Task A_history_from_an_earlier_version_is_carried_over(int version, string change)
     {
         var path = Path.Combine(_folder, "history.db");
@@ -72,7 +73,7 @@ public sealed class ScrollbackTests : IDisposable
         {
             db.Open();
             using var command = db.CreateCommand();
-            command.CommandText = $"{change} PRAGMA user_version = {version};";
+            command.CommandText = $"{change} ALTER TABLE lines DROP COLUMN secrecy; PRAGMA user_version = {version};";
             command.ExecuteNonQuery();
         }
 
@@ -130,15 +131,14 @@ public sealed class ScrollbackTests : IDisposable
     public void Names_that_others_choose_stay_in_the_folder(string name, string file) => Assert.Equal(file, TextLog.FileName(name));
 
     [Fact]
-    public async Task Logs_what_is_new_once()
+    public async Task Logs_are_text_in_a_file_for_each_conversation()
     {
         await using (var log = new TextLog())
         {
-            log.Add(_folder, LogFiles.One, "Net", "#cats", Said(0, "\u0002hello\u0002"), isHistory: false);
-            log.Add(_folder, LogFiles.One, "Net", "#cats", Event(1, "bob joined"), isHistory: false);
-            log.Add(_folder, LogFiles.One, "Net", "#cats", Said(0, "hello"), isHistory: true);
-            log.Add(_folder, LogFiles.One, "Net", "#cats", Said(5, "missed"), isHistory: true);
-            log.Add(_folder, LogFiles.Month, "Net", "#cats", Said(5, "monthly"), isHistory: false);
+            log.Add(_folder, LogFiles.One, "Net", "#cats", Said(0, "\u0002hello\u0002"));
+            log.Add(_folder, LogFiles.One, "Net", "#cats", Event(1, "bob joined"));
+            log.Add(_folder, LogFiles.One, "Net", "#cats", Said(5, "missed"));
+            log.Add(_folder, LogFiles.Month, "Net", "#cats", Said(5, "monthly"));
         }
 
         var lines = await File.ReadAllLinesAsync(Path.Combine(_folder, "Net", "#cats.log"), TestContext.Current.CancellationToken);

@@ -120,8 +120,8 @@ public static partial class Commands
         new("cancel", "", "Takes back messages that are still waiting to be sent", c => c.Network.CancelSendingAsync()),
 
         new("topic", "[CHANNEL] [TOPIC]", "Says or changes the topic. A - alone removes it", Topic, "t"),
-        new("names", "[CHANNEL]", "Asks again who is in the channel", c => c.TakeChannel().Channel is { } channel
-            ? c.Network.SendAsync("NAMES", channel) : Usage(c, "names"), "n"),
+        new("names", "[CHANNEL]", "Lists who is in the channel", c => c.TakeChannel().Channel is { } channel
+            ? c.Network.ListPeopleAsync(channel) : Usage(c, "names"), "n"),
         new("cycle", "[CHANNEL] [REASON]", "Leaves a channel and joins it again", Cycle, "rejoin", "hop"),
         new("detach", "[CHANNEL]", "Leaves a channel here while your bouncer stays in it. Joining it again shows what you missed", c =>
             c.TakeChannel().Channel is { } channel ? c.Network.SendAsync(irc => irc.DetachAsync(channel)) : Usage(c, "detach")),
@@ -310,7 +310,7 @@ public static partial class Commands
 
     /// <summary>The same for a command of the user's own.</summary>
     internal static bool HasSecret(string body) =>
-        SplitCommands(body).Any(p => IsKeyCommand(p) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
+        SplitCommands(body).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
 
     /// <summary>It is said in an encrypted conversation, or to one, as with /msg.</summary>
     private static bool IsHiddenFromScripts(Conversation conversation, string text) =>
@@ -330,11 +330,32 @@ public static partial class Commands
             return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + Fill(p, rest, conversation).Trim().TrimStart('/'), depth + 1));
         }
 
-        return IsKeyCommand(text) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(text));
+        return IsKeyCommand(text) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(text))
+            || (Inner(text) is { } inner && (HasSecret(inner) || (depth < 5 && HasSecret(app, conversation, "/" + inner.TrimStart('/'), depth + 1))));
+    }
+
+    /// <summary>What is run by a command that runs others, or null.</summary>
+    private static string? Inner(string text)
+    {
+        var (name, rest) = CommandCall.Split(text.Trim().TrimStart('/'));
+        var skipped = name.ToUpperInvariant() switch
+        {
+            "ALLCHAN" or "ALLSERV" => 0,
+            "ALIAS" => 1,
+            "TIMER" => 3,
+            _ => -1,
+        };
+        for (var i = 0; i < skipped; i++)
+        {
+            rest = CommandCall.Split(rest).After;
+        }
+
+        return skipped >= 0 && rest.Length > 0 ? rest : null;
     }
 
     private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call
         && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
+            || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && Values(call.After).Values.ContainsKey("pass"))
             || (call.First.Equals("otr", StringComparison.OrdinalIgnoreCase) && call.After.StartsWith("auth", StringComparison.OrdinalIgnoreCase)));
 
     private static Task<bool> RunAsync(ChatApp app, Conversation conversation, string text, string? replyTo, ImmutableHashSet<string> within)
@@ -359,7 +380,9 @@ public static partial class Commands
             return RunAliasAsync(app, conversation, alias.Value ?? "", rest, within.Add(name.ToUpperInvariant()));
         }
 
-        if (Find(app, name) is not { } command)
+        // A script's command by the name of one of AppleCat's would get to see passwords.
+        var isHidden = app.HidesFromScripts && (HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text));
+        if (((isHidden ? ByName.GetValueOrDefault(name) : null) ?? Find(app, name)) is not { } command)
         {
             app.Announcer.Answer($"There is no command {Wording.Shorten(name, 30)}");
             return Task.FromResult(false);
@@ -420,7 +443,7 @@ public static partial class Commands
         {
             foreach (var (known, text) in aliases.OrderBy(a => a.Key, StringComparer.OrdinalIgnoreCase))
             {
-                Show(c, $"/{known}: {text}");
+                Show(c, $"/{known}: {Shown(text)}");
             }
 
             return Answer(c, aliases.Count == 0 ? "No commands of your own" : $"{Wording.Count(aliases.Count, "command", "commands")} listed");
@@ -429,7 +452,7 @@ public static partial class Commands
         var old = aliases.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (body.Length == 0)
         {
-            return old is null ? Problem(c, $"You have no command {name}") : Answer(c, $"/{old}: {aliases[old]}");
+            return old is null ? Problem(c, $"You have no command {name}") : Answer(c, $"/{old}: {Shown(aliases[old])}");
         }
 
         if (old is not null)
@@ -438,7 +461,9 @@ public static partial class Commands
         }
 
         aliases[name] = body;
-        return Saved(c, $"/{name}: {body}");
+        return Saved(c, $"/{name}: {Shown(body)}");
+
+        static string Shown(string body) => HasSecret(body) ? "has a password in it" : body;
     }
 
     private static Task<bool> Saved(CommandCall c, string text)
