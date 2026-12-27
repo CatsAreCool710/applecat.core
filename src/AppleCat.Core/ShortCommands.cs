@@ -60,7 +60,7 @@ public static partial class Commands
             return Answer(c, all ? "All marked as read" : $"{wanted!.SpokenTitle} marked as read");
         }),
         new("wii", "NICK", "Looks up a user, with idle time from the server they are on", c =>
-            (c.Rest.Length > 0 ? CommandCall.Split(c.Rest).First : c.Conversation.Kind == ConversationKind.Chat ? c.Conversation.Name : null) is { } nick
+            (c.Rest.Length > 0 ? CommandCall.Split(c.Rest).First : c.Conversation.IsPrivate ? c.Conversation.Nick : null) is { } nick
                 ? c.Network.SendAsync("WHOIS", nick, nick) : Usage(c, "wii")),
         new("describe", "NAME ACTION", "Sends an action to a nick or channel", c =>
         {

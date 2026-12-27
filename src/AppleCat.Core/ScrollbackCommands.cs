@@ -171,7 +171,7 @@ public static partial class Commands
         if (isServer)
         {
             var answer = ImmutableArray<Irc.Session.MessageEvent>.Empty;
-            if (!await c.Network.SendAsync(async irc => answer = await irc.SearchAsync(rest, here.IsTalk ? here.Name : null, limit: Math.Min(most, 100))))
+            if (!await c.Network.SendAsync(async irc => answer = await irc.SearchAsync(rest, here is { IsTalk: true, Kind: not ConversationKind.Direct } ? here.Name : null, limit: Math.Min(most, 100))))
             {
                 return false;
             }

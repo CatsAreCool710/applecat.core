@@ -131,7 +131,7 @@ public static partial class Variables
         return name switch
         {
             "C" or "T" => where.Kind == ConversationKind.Server ? "" : where.Name,
-            "Q" => where.Kind == ConversationKind.Chat ? where.Name : "",
+            "Q" => where.Nick,
             "topic" => isChannel ? FormattedText.Strip(where.Topic) : "",
             "M" => isChannel ? where.ModeText : "",
             "users" => isChannel ? where.People.Count.ToString(CultureInfo.InvariantCulture) : "",

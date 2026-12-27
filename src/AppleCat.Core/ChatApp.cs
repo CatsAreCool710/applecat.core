@@ -205,6 +205,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public FileTransfers Files => field ??= new FileTransfers(this);
 
+    public DirectChats DirectChats => field ??= new DirectChats(this);
+
     /// <summary>Commands that run again and again, until AppleCat closes.</summary>
     public List<CommandTimer> Timers { get; } = [];
 
@@ -474,6 +476,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         SaveSoon();
         await network.Otr.EndAllAsync();
+        DirectChats.StopAll(network);
         await network.DisconnectAsync();
         await network.DisposeAsync();
         if (forgetsHistory)
@@ -581,7 +584,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         static DateTimeOffset Newest(Conversation c) => c.Lines.LastOrDefault(l => l.IsChat)?.Time ?? DateTimeOffset.MinValue;
-        _queries = [.. Conversations.Where(c => c.Kind == ConversationKind.Chat).OrderBy(c => c == Current).ThenByDescending(Newest)];
+        _queries = [.. Conversations.Where(c => c.IsPrivate).OrderBy(c => c == Current).ThenByDescending(Newest)];
         return _queries.FirstOrDefault();
     }
 
@@ -1054,7 +1057,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         var isSpoken = Announcer.Message(where, line);
         LinkPreviews.Arrived(where, line);
-        var isPrivate = (line.Level & Levels.Msgs) != Levels.None;
+        var isPrivate = (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
         if (!(isPrivate && LineRedactor.IsService(line.Sender)))
         {
             Alert(line.IsMention ? AlertKind.Mention : isPrivate ? AlertKind.PrivateMessage : AlertKind.Message, where, line, isSpoken);
@@ -1372,6 +1375,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Extensions.UnloadAll();
         Catalog.Dispose();
         Files.StopAll();
+        DirectChats.StopAll();
         SaveNow();
 
         try

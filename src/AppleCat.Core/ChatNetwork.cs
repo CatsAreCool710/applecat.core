@@ -680,6 +680,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Opens a chat with someone, or gives the one that is open.</summary>
     public Conversation OpenChat(string nick)
     {
+        if (DirectChats.IsName(nick))
+        {
+            return Open(nick, ConversationKind.Direct);
+        }
+
         if (Find(nick) is null)
         {
             TakeBack(nick);
@@ -717,6 +722,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (conversation.Kind == ConversationKind.Server)
         {
             return;
+        }
+
+        if (conversation.Kind == ConversationKind.Direct && App.DirectChats.With(this, conversation.Nick) is { State: not DirectChatState.Offered } direct)
+        {
+            App.DirectChats.Close(direct);
         }
 
         if (conversation is { Kind: ConversationKind.Channel, IsIn: true } && IsConnected)
@@ -833,7 +843,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 Time = line.Time,
                 Kind = line.Kind,
-                Level = line.Level != Levels.None ? line.Level : LevelOf(line.Kind, conversation.Kind == ConversationKind.Chat, line.IsMention),
+                Level = line.Level != Levels.None ? line.Level : LevelOf(line.Kind, conversation.IsPrivate, line.IsMention),
                 Sender = line.Sender,
                 Text = line.Text,
                 MessageId = line.MessageId,
@@ -891,7 +901,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
-        if (!IsConnected || !HasServerHistory || conversation.HasAllFromServer || _irc is not { } irc)
+        if (conversation.Kind == ConversationKind.Direct || !IsConnected || !HasServerHistory || conversation.HasAllFromServer || _irc is not { } irc)
         {
             return 0;
         }
@@ -1373,6 +1383,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             text = changed;
         }
 
+        if (DirectChats.IsName(target))
+        {
+            return await App.DirectChats.SayAsync(this, target, text, kind);
+        }
+
         if (text.Length > 0 && Otr.StateOf(target) != OtrState.Off)
         {
             return await Otr.SayAsync(target, text, kind);
@@ -1553,7 +1568,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Tells others that the user is typing, unless they turned that off.</summary>
     public async Task TypingAsync(Conversation conversation, TypingState state)
     {
-        if (!(Config.SendsTyping ?? App.Preferences.SendsTyping) || !conversation.IsTalk || !IsConnected || _irc is null)
+        if (!(Config.SendsTyping ?? App.Preferences.SendsTyping) || conversation is not { IsTalk: true, Kind: not ConversationKind.Direct } || !IsConnected || _irc is null)
         {
             return;
         }
@@ -1570,7 +1585,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     internal void TellRead(Conversation conversation, DateTimeOffset time)
     {
-        if (conversation.IsTalk)
+        if (conversation is { IsTalk: true, Kind: not ConversationKind.Direct })
         {
             _irc?.MarkRead(conversation.Name, time);
         }
@@ -1806,7 +1821,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private bool IsAnswer(IrcEvent? about, Levels level, Conversation? own) =>
         about is { IsHistory: false } && _readyAt is not null && IsAsking && (level == Levels.Crap || about is TopicEvent { IsNew: false } or TopicSetByEvent) && own?.IsEntering != true;
 
-    private void TellIn(Conversation where, Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about, bool isSaid, bool isAnswer = false, string? laid = null)
+    internal void TellIn(Conversation where, Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about, bool isSaid, bool isAnswer = false, string? laid = null)
     {
         if (where.Hides(level))
         {
@@ -1881,12 +1896,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (happened is MessageEvent received)
         {
-            if (Otr.Take(received) is not { } said)
+            // What came straight is not from the server, so nothing that is done with those is done with it.
+            if (received.Conversation is not { } from || !DirectChats.IsName(from))
             {
-                return;
-            }
+                if (Otr.Take(received) is not { } said)
+                {
+                    return;
+                }
 
-            happened = said;
+                happened = said;
+            }
         }
 
         // Passwords go no further than this: not on screen, into a file, or to a script.
@@ -1934,7 +1953,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case MessageEvent e:
                 Message(e);
-                AnswerNickServ(e);
+                if (e.Conversation is not { } about || !DirectChats.IsName(about))
+                {
+                    AnswerNickServ(e);
+                }
+
                 break;
             case MessageQueuedEvent e:
                 Queued(e);
@@ -2225,6 +2248,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case CtcpReplyEvent { IsHistory: false, Command: "DCC" } e when e.Argument.StartsWith("REJECT SEND", StringComparison.OrdinalIgnoreCase)
                 && App.Files.Declined(this, e.Sender.Name):
                 break;
+            case CtcpReplyEvent { IsHistory: false, Command: "DCC" } e when e.Argument.StartsWith("REJECT CHAT", StringComparison.OrdinalIgnoreCase)
+                && App.DirectChats.Declined(this, e.Sender.Name):
+                break;
             case CtcpReplyEvent { IsHistory: false } e when !IsIgnored(e.Sender, Levels.Ctcps):
                 var answer = $"{e.Sender.Name} answered {e.Command}: {CtcpAnswer(e)}";
 
@@ -2273,6 +2299,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         .Select(c => (Where: c, Line: c.FindSent(sendId)!)).Where(f => f.Line is not null && f.Line.SentBy == this)
         .Select(f => ((Conversation, ChatLine)?)f).FirstOrDefault();
 
+    /// <summary>A message that came or went straight, which the server knows nothing of.</summary>
+    internal void HearDirect(MessageEvent e) => Handle(e);
+
     private void Message(MessageEvent e)
     {
         e = BouncerText.WithoutPassword(e.Sender.Name, e.Text) is var clean && clean != e.Text ? e with { Text = clean } : e;
@@ -2285,7 +2314,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         var isPrivate = name is not null && !Rules.IsChannel(name);
-        if (isPrivate && e is { IsOwn: false, IsHistory: false } && LineRedactor.IsService(e.Sender.Name))
+        var isDirect = name is not null && DirectChats.IsName(name);
+        if (isPrivate && !isDirect && e is { IsOwn: false, IsHistory: false } && LineRedactor.IsService(e.Sender.Name))
         {
             ServiceSpoke?.Invoke(e.Sender.Name, Irc.Text.FormattedText.Strip(e.Text));
         }
@@ -2296,7 +2326,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             MessageKind.Notice => LineKind.Notice,
             _ => LineKind.Message,
         };
-        var level = name is null ? Levels.SNotes : LevelOf(kind, isPrivate, isMention: false);
+        var level = name is null ? Levels.SNotes : isDirect ? Levels.DccMsgs | (kind == LineKind.Action ? Levels.Actions : Levels.None) : LevelOf(kind, isPrivate, isMention: false);
         var ignoring = e.IsOwn ? default : Ignoring(e.Sender, level, isPrivate ? null : name, Irc.Text.FormattedText.Strip(e.Text));
         var relayed = e.RelayedBy is null && !e.IsOwn && !isPrivate && IsBridge(e.Sender.Name) ? RelayedText.Read(e.Text) : null;
         var sender = relayed?.Sender ?? e.Sender.Name;
@@ -2341,7 +2371,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 own = Open(name, ConversationKind.Channel);
             }
-            else if (!LineRedactor.IsService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None))
+            else if (isDirect || (!LineRedactor.IsService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None)))
             {
                 own = OpenChat(name);
             }
@@ -2460,15 +2490,19 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 App.Arrived(where, line);
                 MessageSound(e, where, isPrivate, isMention, isNickIn);
-                if (isPrivate)
+                if (isPrivate && !isDirect)
                 {
                     AwayAnswers.Arrived(e);
                 }
             }
-            else if (App.IsReading(where))
+            else if (isDirect || App.IsReading(where))
             {
-                // From another of our devices.
+                // From another of our devices, or sent without the server.
                 App.Announcer.Own(where, line);
+                if (isDirect)
+                {
+                    OwnSound(kind, isPrivate, where);
+                }
             }
         }
 
@@ -2718,7 +2752,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             conversation.ForgetReplayed();
             conversation.IsCaughtUp = false;
-            if (conversation is { IsIn: true, IsTalk: true })
+            if (conversation is { IsIn: true, IsTalk: true, Kind: not ConversationKind.Direct })
             {
                 TellIn(conversation, conversation, LineKind.Info, Levels.ClientNotice, text, null, isSaid: false);
             }
@@ -3066,6 +3100,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             && (Find(e.NewNick) is not null || (Config.Conversations.Exists(c => Names.Equals(c.Name, e.NewNick)) && !Fish.IsLeftBehind(e.NewNick, e.OldNick)));
         Otr.Rename(e.OldNick, e.NewNick, isTaken);
         App.Files.Renamed(this, e.OldNick, e.NewNick);
+        App.DirectChats.Renamed(this, e.OldNick, e.NewNick);
+        if (Find(DirectChats.Sign + e.OldNick) is { } direct && Find(DirectChats.Sign + e.NewNick) is null)
+        {
+            Tell(direct, LineKind.Traffic, Levels.Nicks, Wording.NickChanged(e), e, isSaid: false);
+            Rename(direct, DirectChats.Sign + e.NewNick);
+        }
+
         AwayAnswers.Renamed(e.OldNick, e.NewNick);
 
         // The chat follows the person, unless there was one under the new name already.

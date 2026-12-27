@@ -1,0 +1,462 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using AppleCat.Irc;
+using AppleCat.Irc.Dcc;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+public enum DirectChatState
+{
+    /// <summary>They ask for one, and we haven't said whether we want it.</summary>
+    Offered,
+
+    /// <summary>We asked, or it is being connected.</summary>
+    Waiting,
+    Open,
+    Over,
+}
+
+/// <summary>A conversation that goes straight to someone's computer, without a server in between.</summary>
+public sealed class DirectChat
+{
+    internal DirectChat(ChatNetwork network, IrcSource source, bool isSecure) => (Network, Source, IsSecure) = (network, source, isSecure);
+
+    public ChatNetwork Network { get; }
+
+    public string Nick => Source.Name;
+
+    /// <summary>Encrypted on its way.</summary>
+    public bool IsSecure { get; }
+
+    public DirectChatState State { get; internal set; }
+
+    /// <summary>When it is encrypted: what both people have to see the same of, to know that nobody is in between.</summary>
+    public string Fingerprint { get; internal set; } = "";
+
+    /// <summary>What its conversation is called.</summary>
+    public string Name => DirectChats.Sign + Nick;
+
+    internal IrcSource Source { get; set; }
+
+    internal DccMessage? Offer { get; init; }
+
+    internal string? Token { get; set; }
+
+    internal bool IsDeclined { get; set; }
+
+    internal DccChat? Line { get; set; }
+
+    internal TaskCompletionSource<DccMessage> Answered { get; } = new();
+
+    internal CancellationTokenSource Stop { get; } = new();
+
+    public override string ToString() => $"{(IsSecure ? "Encrypted direct" : "Direct")} chat with {Nick}, " + State switch
+    {
+        DirectChatState.Offered => "offered",
+        DirectChatState.Waiting => "waiting",
+        DirectChatState.Open => "open",
+        _ => "ended",
+    };
+}
+
+/// <summary>Conversations straight between two people, which is called DCC CHAT.</summary>
+public sealed class DirectChats(ChatApp app)
+{
+    /// <summary>What the names of these conversations start with. No nick or channel can.</summary>
+    public const string Sign = "=";
+
+    private const int MostOffers = 20;
+
+    /// <summary>More than anyone can read. What comes faster has to wait, so that it can't keep the program busy.</summary>
+    private const int MostAtOnce = 60;
+
+    private static readonly TimeSpan AnswerWithin = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ConnectWithin = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan SendWithin = TimeSpan.FromSeconds(20);
+    private readonly List<DirectChat> _all = [];
+
+    /// <summary>Those that are offered, waiting or open.</summary>
+    public IReadOnlyList<DirectChat> All => _all;
+
+    /// <summary>One came, went, or got to another state.</summary>
+    public event Action? Changed;
+
+    public static bool IsName(string name) => name.Length > 1 && name.StartsWith(Sign, StringComparison.Ordinal);
+
+    public DirectChat? With(ChatNetwork network, string nick) => _all.LastOrDefault(c => c.Network == network && network.Names.Equals(c.Nick, nick));
+
+    /// <summary>The newest that someone offers.</summary>
+    public DirectChat? Offered(ChatNetwork network, string nick = "") =>
+        _all.LastOrDefault(c => c.State == DirectChatState.Offered && c.Network == network && (nick.Length == 0 || network.Names.Equals(c.Nick, nick)));
+
+    /// <summary>Someone's client told ours something about a chat. Returns what to tell the user, or null for nothing.</summary>
+    internal (string Text, bool IsOffer)? Take(ChatNetwork network, IrcSource sender, DccMessage message)
+    {
+        var known = With(network, sender.Name);
+        if (message is { IsPassive: false, Token: not null } && known is { State: DirectChatState.Waiting, Token: { } token } && token == message.Token && known.IsSecure == message.IsSecure)
+        {
+            known.Answered.TrySetResult(message);
+            return null;
+        }
+
+        if (!message.Name.Equals("chat", StringComparison.OrdinalIgnoreCase))
+        {
+            return ($"{sender.Name} asked for a direct connection of a kind that AppleCat doesn't have", false);
+        }
+
+        // The same again means that the first one is no good any more.
+        _all.RemoveAll(c => c.State == DirectChatState.Offered && c.Network == network && network.Names.Equals(c.Nick, sender.Name));
+        if (_all.Count(c => c.State == DirectChatState.Offered) >= MostOffers)
+        {
+            return ($"{sender.Name} asked for a direct chat, refused: too many are waiting", false);
+        }
+
+        Add(new DirectChat(network, sender, message.IsSecure) { Offer = message });
+        return ($"{sender.Name} asks for {(message.IsSecure ? "an encrypted" : "a")} direct chat. To accept, type /dcc chat {sender.Name}. You will see each other's address", true);
+    }
+
+    /// <summary>Starts one with someone: accepts theirs if they asked, or else asks them.</summary>
+    public async Task<bool> StartAsync(ChatNetwork network, string nick, bool? isSecure = null)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        var known = With(network, nick);
+        switch (known?.State)
+        {
+            case DirectChatState.Open when network.Find(known.Name) is { } open:
+                app.Current = open;
+                return true;
+            case DirectChatState.Offered:
+                return await AcceptAsync(known);
+            case DirectChatState.Waiting:
+                app.Announcer.Answer($"{nick} hasn't answered yet");
+                return false;
+        }
+
+        if (!network.IsConnected)
+        {
+            app.Announcer.Answer("Not connected");
+            return false;
+        }
+
+        if (network.Names.Equals(nick, network.Nick) || nick.Length == 0 || network.Rules.IsChannel(nick))
+        {
+            app.Announcer.Answer("A direct chat needs the nick of another person");
+            return false;
+        }
+
+        var chat = new DirectChat(network, new IrcSource(nick), isSecure ?? app.Preferences.EncryptsDcc) { State = DirectChatState.Waiting };
+        Add(chat);
+        app.Announcer.Answer($"Asking {nick} for {(chat.IsSecure ? "an encrypted" : "a")} direct chat");
+        return await ConnectAsync(chat, async () =>
+        {
+            var offer = new DccMessage { Kind = DccKind.Chat, Name = "chat", Port = 0, IsSecure = chat.IsSecure };
+            if (app.Files.Listens(network))
+            {
+                return (await ListenAsync(chat, offer, AnswerWithin), true);
+            }
+
+            chat.Token = RandomNumberGenerator.GetInt32(1, int.MaxValue).ToString(CultureInfo.InvariantCulture);
+            if (!await SendAsync(chat, offer with { Token = chat.Token }))
+            {
+                throw new IOException("The question didn't go out.");
+            }
+
+            var answer = await chat.Answered.Task.WaitAsync(AnswerWithin, app.Clock, chat.Stop.Token);
+            return (await OpenAsync(chat, answer), false);
+        }, goesThere: false);
+    }
+
+    public async Task<bool> AcceptAsync(DirectChat chat)
+    {
+        ArgumentNullException.ThrowIfNull(chat);
+        if (chat is not { State: DirectChatState.Offered, Offer: { } offer })
+        {
+            return false;
+        }
+
+        var goesThere = app.IsUserActing;
+        chat.State = DirectChatState.Waiting;
+        Changed?.Invoke();
+        return await ConnectAsync(chat, async () =>
+        {
+            if (!offer.IsPassive)
+            {
+                return (await OpenAsync(chat, offer), false);
+            }
+
+            return chat.Network.Proxy is null ? (await ListenAsync(chat, offer, ConnectWithin), true)
+                : throw new IOException("They want to connect to this computer, which can't be done through a proxy.");
+        }, goesThere);
+    }
+
+    /// <summary>Hangs up, declines what they asked for, or takes back what we did.</summary>
+    public void Close(DirectChat chat)
+    {
+        ArgumentNullException.ThrowIfNull(chat);
+        if (chat.State == DirectChatState.Offered)
+        {
+            chat.State = DirectChatState.Over;
+            _all.Remove(chat);
+            _ = chat.Network.SendAsync("NOTICE", chat.Nick, "\u0001DCC REJECT CHAT chat\u0001");
+            Changed?.Invoke();
+            return;
+        }
+
+        chat.Stop.Cancel();
+    }
+
+    /// <summary>They don't want what we asked for.</summary>
+    internal bool Declined(ChatNetwork network, string nick)
+    {
+        if (With(network, nick) is not { State: DirectChatState.Waiting } chat)
+        {
+            return false;
+        }
+
+        chat.IsDeclined = true;
+        chat.Stop.Cancel();
+        return true;
+    }
+
+    internal async Task<bool> SayAsync(ChatNetwork network, string name, string text, MessageKind kind)
+    {
+        if (With(network, name[Sign.Length..]) is not { State: DirectChatState.Open, Line: { } line } chat)
+        {
+            app.Announcer.Answer($"Not sent, because the direct chat isn't open. Type /dcc chat {name[Sign.Length..]} to start it");
+            return false;
+        }
+
+        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(chat.Stop.Token);
+            limit.CancelAfter(SendWithin);
+            await line.SayAsync(text, kind == MessageKind.Action, limit.Token);
+        }
+        catch (Exception e) when (FileTransfers.IsTrouble(e) || e is ObjectDisposedException)
+        {
+            // Part of it may have gone out, and more after that would make no sense to them.
+            await chat.Stop.CancelAsync();
+            app.Announcer.Answer("Not sent, because the direct chat was cut off");
+            return false;
+        }
+
+        foreach (var one in lines)
+        {
+            Hear(chat, one, kind, isOwn: true);
+        }
+
+        return lines.Length > 0;
+    }
+
+    internal void Renamed(ChatNetwork network, string old, string now)
+    {
+        foreach (var chat in _all.Where(c => c.Network == network && network.Names.Equals(c.Nick, old)))
+        {
+            chat.Source = chat.Source with { Name = now };
+        }
+    }
+
+    internal void StopAll(ChatNetwork? network = null)
+    {
+        foreach (var chat in _all.Where(c => network is null || c.Network == network).ToList())
+        {
+            chat.Stop.Cancel();
+        }
+    }
+
+    private async Task<bool> ConnectAsync(DirectChat chat, Func<Task<(NetworkStream Connection, bool HasListened)>> connect, bool goesThere)
+    {
+        var hasOpened = false;
+        try
+        {
+            var (plain, hasListened) = await connect();
+            Stream connection = plain;
+            if (chat.IsSecure)
+            {
+                (connection, chat.Fingerprint) = await DccConnection.SecureAsync(plain, hasListened, chat.Stop.Token);
+            }
+
+            await using var line = new DccChat(connection);
+            chat.Line = line;
+            hasOpened = true;
+            Opened(chat, goesThere);
+            await ListenAsync(chat, line);
+            Ended(chat, "");
+            return true;
+        }
+        catch (Exception e) when (FileTransfers.IsTrouble(e))
+        {
+            var isStopped = e is OperationCanceledException && !chat.IsDeclined;
+            if (hasOpened)
+            {
+                Ended(chat, isStopped ? "" : e.Message);
+                return true;
+            }
+
+            Forget(chat);
+            var problem = chat.IsDeclined ? "They declined." : e is TimeoutException ? "They didn't answer." : e.Message;
+            if (isStopped)
+            {
+                app.Announcer.Answer($"The direct chat with {chat.Nick} was cancelled");
+            }
+            else
+            {
+                Tell(chat, LineKind.Error, $"No direct chat with {chat.Nick}. {problem}", SoundEvent.DccFailed);
+            }
+
+            return false;
+        }
+        finally
+        {
+            Forget(chat);
+        }
+    }
+
+    private void Opened(DirectChat chat, bool goesThere)
+    {
+        chat.State = DirectChatState.Open;
+        var where = chat.Network.OpenChat(chat.Name);
+        where.IsIn = true;
+        if (goesThere && app.MayOpen())
+        {
+            app.Current = where;
+        }
+
+        chat.Network.TellIn(where, where, LineKind.Info, Levels.Dcc, $"The {(chat.IsSecure ? "encrypted " : "")}direct chat with {chat.Nick} is open", null, isSaid: true);
+        if (chat.IsSecure)
+        {
+            chat.Network.TellIn(where, where, LineKind.Info, Levels.Dcc,
+                $"Nobody is in between if {chat.Nick} sees the same fingerprint: {Grouped(chat.Fingerprint)}", null, isSaid: false);
+        }
+
+        app.Sound(SoundEvent.DccDone, null, from: chat.Nick, isPrivate: true);
+        Changed?.Invoke();
+    }
+
+    private void Ended(DirectChat chat, string problem)
+    {
+        Forget(chat);
+        if (chat.Network.Find(chat.Name) is { } where)
+        {
+            where.IsIn = false;
+            chat.Network.TellIn(where, where, problem.Length > 0 ? LineKind.Error : LineKind.Info, Levels.Dcc,
+                $"The direct chat with {chat.Nick} ended{(problem.Length > 0 ? ". " + problem : "")}", null, isSaid: true);
+        }
+    }
+
+    private async Task ListenAsync(DirectChat chat, DccChat line)
+    {
+        var (since, count) = (app.Clock.GetTimestamp(), 0);
+        while (await line.ReadAsync(chat.Stop.Token) is var (text, isAction))
+        {
+            if (text.Length > 0)
+            {
+                Hear(chat, text, isAction ? MessageKind.Action : MessageKind.Message, isOwn: false);
+            }
+
+            if (app.Clock.GetElapsedTime(since) > TimeSpan.FromSeconds(1))
+            {
+                (since, count) = (app.Clock.GetTimestamp(), 0);
+            }
+            else if (++count >= MostAtOnce)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), chat.Stop.Token);
+                count = 0;
+            }
+        }
+    }
+
+    private void Hear(DirectChat chat, string text, MessageKind kind, bool isOwn) => chat.Network.HearDirect(new MessageEvent
+    {
+        Time = app.Clock.GetUtcNow(),
+        Sender = isOwn ? new IrcSource(chat.Network.Nick) : chat.Source,
+        Conversation = chat.Name,
+        Text = text,
+        Kind = kind == MessageKind.Action ? kind : MessageKind.Message,
+        IsOwn = isOwn,
+        IsEncrypted = chat.IsSecure,
+    });
+
+    private async Task<NetworkStream> OpenAsync(DirectChat chat, DccMessage to) =>
+        !app.Files.AllowsThisComputer && DccMessage.WhyNot(to.Address, to.Port) is { } why ? throw new IOException(why)
+            : await DccConnection.OpenAsync(to.Address!, to.Port, chat.Network.Proxy, chat.Stop.Token);
+
+    /// <summary>Lets them connect to us, and tells them where.</summary>
+    private async Task<NetworkStream> ListenAsync(DirectChat chat, DccMessage offer, TimeSpan patience)
+    {
+        var (lowest, highest) = FileTransfers.Ports(app.Preferences.FilePorts) ?? (0, 0);
+        using var listener = DccListener.Open(lowest, highest);
+        var address = app.Files.OwnAddress(chat.Network) ?? throw new IOException("This computer's address isn't known.");
+        if (!await SendAsync(chat, offer with { Address = address, Port = listener.Port }))
+        {
+            throw new IOException("The question didn't go out.");
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(chat.Stop.Token);
+        limit.CancelAfter(patience);
+        try
+        {
+            // An address inside someone's own network isn't the one that they come from.
+            return await listener.AcceptAsync(FileTransfers.IsPublic(offer.Address) ? offer.Address : null, limit.Token);
+        }
+        catch (OperationCanceledException) when (!chat.Stop.IsCancellationRequested)
+        {
+            throw new IOException("They didn't connect.");
+        }
+    }
+
+    private static Task<bool> SendAsync(DirectChat chat, DccMessage message) =>
+        chat.Network.SendAsync("PRIVMSG", chat.Nick, $"\u0001DCC {message}\u0001");
+
+    private void Tell(DirectChat chat, LineKind kind, string text, SoundEvent sound)
+    {
+        chat.Network.Tell(null, kind, Levels.Dcc, text, isSaid: false, place: RoutePlace.ServerAndCurrent);
+        if (!app.Quiet.Holds(chat.Nick, isPrivate: true))
+        {
+            app.Announcer.Problem(text);
+        }
+
+        app.Sound(sound, null);
+    }
+
+    private void Add(DirectChat chat)
+    {
+        _all.Add(chat);
+        Changed?.Invoke();
+    }
+
+    private void Forget(DirectChat chat)
+    {
+        chat.State = DirectChatState.Over;
+        chat.Line = null;
+        if (_all.Remove(chat))
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>In groups of four, which are easier to compare by ear and by eye.</summary>
+    internal static string Grouped(string fingerprint) => string.Join(' ', fingerprint.Chunk(4).Select(c => new string(c)));
+}

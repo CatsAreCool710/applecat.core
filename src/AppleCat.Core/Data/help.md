@@ -906,8 +906,11 @@ Needs a server or bouncer that takes files.
 See: dcc
 
 ## dcc
-Goes straight to the other person, who sees your address.
-- `/dcc`: lists the transfers
+Goes straight to the other person, without the server. You see each other's address. With `-secure` it is encrypted, if their client can do that. Both of you are then shown a fingerprint: when it is the same, nobody is in between.
+- `/dcc`: lists the transfers and direct chats
+- `/dcc chat ann`: asks ann for a direct chat, or accepts the one that ann asks for
+- `/dcc chat -secure ann`: asks for an encrypted one
+- `/dcc close chat ann`: ends or declines it
 - `/dcc send ann C:\Files\cat.jpg`: offers ann a file
 - `/dcc get ann`: takes the file that ann offers
 See: upload

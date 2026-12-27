@@ -90,7 +90,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>A message arrived. Returns whether it is spoken.</summary>
     internal bool Message(Conversation where, ChatLine line)
     {
-        var isPrivate = (line.Level & Levels.Msgs) != Levels.None;
+        var isPrivate = (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
         if (!Preferences.Speaks || line.IsUnspoken || where.IsMuted || !IsAudible(where)
             || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && LineRedactor.IsService(line.Sender))))
         {
@@ -333,7 +333,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     private string Whole(Conversation where, ChatLine line, bool isAnswer = false)
     {
-        var isPrivate = where.Kind == ConversationKind.Chat || (line.Level & Levels.Msgs) != Levels.None;
+        var isPrivate = where.IsPrivate || (line.Level & Levels.Msgs) != Levels.None;
         var isHere = app.IsReading(where);
 
         // The format for messages of the open conversation is only for those, so a {network} in it is

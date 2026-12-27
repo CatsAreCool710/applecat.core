@@ -47,7 +47,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
 
     public string Title => Kind switch
     {
-        AlertKind.Mention or AlertKind.Message when Line.IsChat && Conversation.Kind != ConversationKind.Chat => $"{Wording.Shorten(Line.Sender)} in {Conversation.Title}",
+        AlertKind.Mention or AlertKind.Message when Line.IsChat && !Conversation.IsPrivate => $"{Wording.Shorten(Line.Sender)} in {Conversation.Title}",
         AlertKind.Mention or AlertKind.PrivateMessage or AlertKind.Message when Line.Sender.Length > 0 => Wording.Shorten(Line.Sender),
         _ => Conversation.Title,
     };
@@ -67,7 +67,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
             return false;
         }
 
-        if (await where.Network.App.AsUserAsync(() => where.Kind == ConversationKind.Chat ? where.Network.SayAsync(where, text)
+        if (await where.Network.App.AsUserAsync(() => where.IsPrivate ? where.Network.SayAsync(where, text)
             : where.Network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId)))
         {
             where.MarkAllRead();
@@ -99,7 +99,7 @@ public sealed partial class ChatApp
             _ => true,
         };
         if (isWanted && !where.IsMuted && !IsQuiet && !where.MutesNotifications
-            && !(p.QuietStopsNotifications && Quiet.Holds(from ?? line.Sender, from is not null || kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None)))
+            && !(p.QuietStopsNotifications && Quiet.Holds(from ?? line.Sender, from is not null || kind == AlertKind.PrivateMessage || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None)))
         {
             _remindedAt = Clock.GetTimestamp();
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where), isSpoken && Announcer.IsHeard));

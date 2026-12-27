@@ -372,7 +372,7 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
             ann.App.Preferences.FileWay = way;
             for (var i = 0; i < 2; i++)
             {
-                var sending = ann.App.Files.OfferAsync(ann.Network, bob.Network.Nick, path);
+                var sending = ann.App.Files.OfferAsync(ann.Network, bob.Network.Nick, path, isSecure: i == 1);
                 await bob.Until(() => bob.App.Files.Offered(bob.Network) is not null, "offered");
                 Assert.True(await Commands.TypedAsync(bob.App, bob.App.Current!, "/dcc get"));
                 Assert.True(await sending);
@@ -388,6 +388,52 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
         {
             Directory.Delete(folder, recursive: true);
         }
+    });
+
+    [Theory(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]
+    [InlineData(FileWay.Listen, false)]
+    [InlineData(FileWay.Connect, true)]
+    public void Two_apps_talk_straight(FileWay way, bool isSecure) => OneThread.Run(async () =>
+    {
+        await using var ann = new TestApp(Config("chatann" + (int)way));
+        await using var bob = new TestApp(Config("chatbob" + (int)way));
+        foreach (var app in new[] { ann, bob })
+        {
+            app.App.Files.AllowsThisComputer = true;
+            await app.App.StartAsync();
+            await app.Until(() => app.Network.IsConnected, "connected");
+        }
+
+        ann.App.Preferences.FileWay = way;
+        var (annIs, bobIs) = (ann.Network.Nick, bob.Network.Nick);
+        Assert.True(await Commands.TypedAsync(ann.App, ann.App.Current!, $"/dcc chat {(isSecure ? "-secure " : "")}{bobIs}"));
+        await bob.Until(() => bob.App.DirectChats.Offered(bob.Network) is not null, "asked");
+        Assert.True(await Commands.TypedAsync(bob.App, bob.App.Current!, "/dcc chat " + annIs));
+        await ann.Until(() => ann.Network.Find("=" + bobIs) is { IsIn: true }, "ann's is open");
+        await bob.Until(() => bob.Network.Find("=" + annIs) is { IsIn: true }, "bob's is open");
+        var (withBob, withAnn) = (ann.Conversation("=" + bobIs), bob.Conversation("=" + annIs));
+        Assert.Same(withAnn, bob.App.Current);
+        Assert.Equal(isSecure, withBob.IsEncrypted);
+        static string Fingerprint(Conversation c) => string.Join("", c.Lines.Where(l => l.Text.Contains("same fingerprint: ", StringComparison.Ordinal)).Select(l => l.Text.Split(": ")[^1]));
+        Assert.Equal(isSecure ? 79 : 0, Fingerprint(withBob).Length);
+        Assert.Equal(Fingerprint(withBob), Fingerprint(withAnn));
+
+        Assert.True(await Commands.TypedAsync(ann.App, withBob, "hello, größe"));
+        Assert.True(await Commands.TypedAsync(bob.App, withAnn, "/me waves"));
+        static ChatLine[] Said(Conversation c) => [.. c.Lines.Where(l => l.IsChat)];
+        await bob.Until(() => Said(withAnn).Length == 2, "bob has both");
+        await ann.Until(() => Said(withBob).Length == 2, "ann has both");
+        Assert.Contains(Said(withAnn), l => l is { Text: "hello, größe", IsOwn: false } && l.Sender == annIs && l.IsEncrypted == isSecure);
+        Assert.Contains(Said(withBob), l => l is { Text: "waves", Kind: LineKind.Action, IsOwn: false });
+
+        // It doesn't need the network.
+        await ann.Network.DisconnectAsync();
+        Assert.True(await Commands.TypedAsync(ann.App, withBob, "still here"));
+        await bob.Until(() => Said(withAnn).Length == 3, "without the network");
+        await ann.Network.CloseAsync(withBob);
+        await bob.Until(() => !withAnn.IsIn, "ended");
+        Assert.False(await Commands.TypedAsync(bob.App, withAnn, "anyone?"));
+        Assert.Empty(bob.App.DirectChats.All);
     });
 
     [Fact(Skip = Why, SkipUnless = nameof(ErgoServer.IsHere), SkipType = typeof(ErgoServer))]

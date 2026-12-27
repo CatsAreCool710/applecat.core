@@ -193,7 +193,7 @@ public static partial class Commands
 
             return await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
-        new("dcc", "[send NICK FILE, get [NICK] [FILE], close [NICK] [FILE], or list]", "Sends and receives files over DCC. Alone, lists transfers", Files),
+        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], or list]", "Talks straight to someone, or sends and receives files, over DCC. Alone, lists them", Files),
         new("pin", "", "Keeps this conversation above the others", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
         new("invites", "[CHANNEL]", "Lists the invite exceptions of a channel (+I)", c => ListOf(c, 'I', "invites"), "invexlist"),
@@ -369,29 +369,71 @@ public static partial class Commands
     private static async Task<bool> Files(CommandCall c)
     {
         var (verb, rest) = CommandCall.Split(c.Rest);
+        bool? isSecure = null;
+        if (verb.ToUpperInvariant() is "SEND" or "CHAT" && CommandCall.Split(rest) is ({ } flag, var after) && flag.Equals("-secure", StringComparison.OrdinalIgnoreCase))
+        {
+            (isSecure, rest) = (true, after);
+        }
+
         var (nick, name) = CommandCall.Split(rest);
         name = name.Trim().Trim('"');
         var files = c.App.Files;
+        var chats = c.App.DirectChats;
         switch (verb.ToUpperInvariant())
         {
             case "" or "LIST":
-                return await Answer(c, files.All.Count == 0 ? "No file transfers" : string.Join(". ", files.All));
+                return await Answer(c, files.All.Count + chats.All.Count == 0 ? "No file transfers or direct chats" : string.Join(". ", chats.All.Cast<object>().Concat(files.All)));
+            case "CHAT":
+                nick = nick.Length > 0 ? nick : c.Conversation.Nick;
+                if (nick.Length == 0)
+                {
+                    return await Usage(c, "dcc");
+                }
+
+                // It lasts as long as they talk.
+                _ = c.Network.WatchAsync(chats.StartAsync(c.Network, nick, isSecure));
+                return true;
             case "CLEAR":
                 files.Clear();
                 return await Answer(c, "Finished transfers cleared");
             case "SEND":
                 // In a private chat, it is clear who gets it.
-                if (c.Conversation.Kind == ConversationKind.Chat && rest.Length > 0 && File.Exists(Uploads.PathOf(rest.Trim('"'))))
+                if (c.Conversation.IsPrivate && rest.Length > 0 && File.Exists(Uploads.PathOf(rest.Trim('"'))))
                 {
-                    (nick, name) = (c.Conversation.Name, rest.Trim('"'));
+                    (nick, name) = (c.Conversation.Nick, rest.Trim('"'));
                 }
 
-                return name.Length == 0 ? await Usage(c, "dcc") : await files.OfferAsync(c.Network, nick, name);
+                return name.Length == 0 ? await Usage(c, "dcc") : await files.OfferAsync(c.Network, nick, name, isSecure);
             case "GET" or "RESUME":
-                return files.Offered(c.Network, nick, name) is { } offered ? await files.AcceptAsync(offered) : await Problem(c, "No such file is offered");
+                if (files.Offered(c.Network, nick, name) is { } offered)
+                {
+                    return await files.AcceptAsync(offered);
+                }
+
+                if (name.Length == 0 && chats.Offered(c.Network, nick) is { } asked)
+                {
+                    _ = c.Network.WatchAsync(chats.AcceptAsync(asked));
+                    return true;
+                }
+
+                return await Problem(c, "No such file is offered");
             case "CLOSE" or "REJECT" or "STOP":
+                var isChat = nick.Equals("chat", StringComparison.OrdinalIgnoreCase);
+                var other = isChat ? name : nick;
+                other = other.Length > 0 || c.Conversation.Kind != ConversationKind.Direct ? other : c.Conversation.Nick;
+                var chat = name.Length > 0 && !isChat ? null : other.Length > 0 ? chats.With(c.Network, other) : chats.All.LastOrDefault(d => d.Network == c.Network);
+                if (isChat)
+                {
+                    return chat is null ? await Problem(c, "No such direct chat") : await CloseChat(c, chat);
+                }
+
                 var meant = files.All.LastOrDefault(t => !t.IsOver && t.Network == c.Network && (nick.Length == 0 || c.Network.Names.Equals(t.Nick, nick))
                     && (name.Length == 0 || t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
+                if (meant is null && chat is not null)
+                {
+                    return await CloseChat(c, chat);
+                }
+
                 if (meant is null)
                 {
                     return await Problem(c, "No such transfer");
@@ -403,5 +445,12 @@ public static partial class Commands
             default:
                 return await Usage(c, "dcc");
         }
+    }
+
+    private static Task<bool> CloseChat(CommandCall c, DirectChat chat)
+    {
+        var wasOffered = chat.State == DirectChatState.Offered;
+        c.App.DirectChats.Close(chat);
+        return wasOffered ? Answer(c, $"Direct chat with {chat.Nick} declined") : Yes;
     }
 }

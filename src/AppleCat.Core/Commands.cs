@@ -209,7 +209,7 @@ public static partial class Commands
         new("list", "[TEXT]", "Lists the network's channels, or those with a text in their name or topic", c => Ask(c, WindowRequest.ChannelList)),
 
         new("whois", "[SERVER OR NICK] NICK", "Looks up a user", c => (c.Rest.Length > 0 ? CommandCall.Words(c.Rest)
-            : c.Conversation.Kind == ConversationKind.Chat ? [c.Conversation.Name] : null) is { } nicks
+            : c.Conversation.IsPrivate ? [c.Conversation.Nick] : null) is { } nicks
                 ? c.Network.SendAsync("WHOIS", [.. nicks.Take(2)]) : Usage(c, "whois")),
         new("whowas", "NICK", "Looks up a user who left", c => c.Rest.Length > 0
             ? c.Network.SendAsync("WHOWAS", CommandCall.Split(c.Rest).First) : Usage(c, "whowas")),
@@ -223,10 +223,10 @@ public static partial class Commands
         new("ping", "[NICK]", "Sends a CTCP PING and shows the reply time", c => Ctcp(c, "ping")),
         new("version", "[NICK]", "Sends a CTCP VERSION request", c => Ctcp(c, "version")),
         new("time", "[NICK]", "Sends a CTCP TIME request. Without a nick, asks the server", c =>
-            c.Rest.Length == 0 && c.Conversation.Kind != ConversationKind.Chat ? c.Network.SendAsync("TIME") : Ctcp(c, "time")),
+            c.Rest.Length == 0 && !c.Conversation.IsPrivate ? c.Network.SendAsync("TIME") : Ctcp(c, "time")),
         new("who", "[MASK]", "Lists users, those here or by a mask", c => c.Rest.Length > 0
             ? c.Network.SendAsync("WHO", CommandCall.Words(c.Rest))
-            : c.Conversation.IsTalk ? c.Network.SendAsync("WHO", c.Conversation.Name) : Usage(c, "who")),
+            : c.Conversation.IsTalk ? c.Network.SendAsync("WHO", c.Conversation.IsPrivate ? c.Conversation.Nick : c.Conversation.Name) : Usage(c, "who")),
         new("slap", "NICK", "Slaps someone around a bit with a large trout", c => !c.Conversation.IsTalk || c.Rest.Length == 0
             ? Usage(c, "slap") : c.Network.SayAsync(c.Conversation, $"slaps {c.Rest} around a bit with a large trout", MessageKind.Action)),
         new("bridge", "[NICK]", "Marks a nick as a relay bot, so its messages show who sent them, or lists relay bots", c => Bridge(c, true)),
@@ -694,7 +694,7 @@ public static partial class Commands
     /// <summary>Asks someone's program something. In a private chat, the other person's if nobody is named.</summary>
     private static Task<bool> Ctcp(CommandCall c, string command)
     {
-        var nick = c.Rest.Length > 0 ? CommandCall.Split(c.Rest).First : c.Conversation.Kind == ConversationKind.Chat ? c.Conversation.Name : null;
+        var nick = c.Rest.Length > 0 ? CommandCall.Split(c.Rest).First : c.Conversation.IsPrivate ? c.Conversation.Nick : null;
         var text = command == "ping" ? " " + c.App.Clock.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture) : "";
         return nick is null ? Usage(c, command) : c.Network.SendAsync("PRIVMSG", nick, $"\u0001{command.ToUpperInvariant()}{text}\u0001");
     }

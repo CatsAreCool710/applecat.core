@@ -32,6 +32,9 @@ public enum ConversationKind
     /// <summary>One other person.</summary>
     Chat,
 
+    /// <summary>One other person, straight to their computer.</summary>
+    Direct,
+
     /// <summary>A window that the user made, for lines of some levels.</summary>
     Window,
 }
@@ -102,10 +105,16 @@ public sealed partial class Conversation : ObservableObject
     public WindowConfig? Window { get; }
 
     /// <summary>A channel or a chat: somewhere to say things.</summary>
-    public bool IsTalk => Kind is ConversationKind.Channel or ConversationKind.Chat;
+    public bool IsTalk => Kind is ConversationKind.Channel or ConversationKind.Chat or ConversationKind.Direct;
+
+    /// <summary>With one other person, through the server or straight.</summary>
+    public bool IsPrivate => Kind is ConversationKind.Chat or ConversationKind.Direct;
+
+    /// <summary>The nick of the other person, when it is with one.</summary>
+    public string Nick => Kind == ConversationKind.Direct ? Name[DirectChats.Sign.Length..] : IsPrivate ? Name : "";
 
     /// <summary>Its name, or the network's for the network itself.</summary>
-    public string Title => Kind == ConversationKind.Server ? Network.Title : Name;
+    public string Title => Kind == ConversationKind.Server ? Network.Title : Kind == ConversationKind.Direct ? $"{Nick} (direct)" : Name;
 
     /// <summary>Its title to be spoken, as words if the user wants that.</summary>
     public string SpokenTitle => Kind == ConversationKind.Server ? Network.SpokenName : Kind == ConversationKind.Channel && Network.App.Preferences.SpeaksPlainNames
@@ -356,7 +365,7 @@ public sealed partial class Conversation : ObservableObject
     }
 
     /// <summary>What is said there is encrypted.</summary>
-    public bool IsEncrypted => IsTalk && Network.Encrypts(Name);
+    public bool IsEncrypted => Kind == ConversationKind.Direct ? Network.App.DirectChats.With(Network, Nick) is { State: DirectChatState.Open, IsSecure: true } : IsTalk && Network.Encrypts(Name);
 
     /// <summary>It is encrypted, or shows lines of conversations that are.</summary>
     internal bool HasSecrets => IsEncrypted || (!IsTalk && Lines.Any(l => l.IsSecret));
@@ -395,6 +404,7 @@ public sealed partial class Conversation : ObservableObject
             {
                 ConversationKind.Server => ", " + Wording.State(Network.State).ToLowerInvariant(),
                 ConversationKind.Channel when !IsIn => ", not joined",
+                ConversationKind.Direct when !IsIn => ", ended",
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 ConversationKind.Chat when Away is not null => ", " + Wording.Away(Away, Network.App.Clock.GetUtcNow()),
                 _ => "",
@@ -897,7 +907,7 @@ public sealed partial class Conversation : ObservableObject
     internal void CountUnread(ChatLine line)
     {
         Unread++;
-        if (line.IsMention || (line.IsChat && (line.Level & Levels.Msgs) != Levels.None))
+        if (line.IsMention || (line.IsChat && (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None))
         {
             Mentions++;
         }
@@ -927,7 +937,7 @@ public sealed partial class Conversation : ObservableObject
         }
 
         Unread = Math.Min(Unread, rest.Count);
-        Mentions = Math.Min(Mentions, Kind == ConversationKind.Chat ? rest.Count : rest.Count(l => l.IsMention));
+        Mentions = Math.Min(Mentions, IsPrivate ? rest.Count : rest.Count(l => l.IsMention));
         OnPropertyChanged(nameof(Spoken));
     }
 

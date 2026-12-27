@@ -135,12 +135,14 @@ public sealed class FileTests : IDisposable
         await using var t = await Connect(server);
         t.App.Files.AllowsThisComputer = false;
         await server.Send(Dcc("SEND a.txt 2130706433 5000 10"), Dcc("SEND b.txt 3232235777 80 10"), Dcc("SEND c.txt 1 5000 10"), Dcc("SEND d.txt 1 5000 10"),
-            Dcc("SSEND e.txt 3232235777 5000 10", "bob"), Dcc("CHAT chat 3232235777 5000", "bob"), Dcc("SEND nonsense", "bob"),
+            Dcc("SSEND e.txt 3232235777 80 10", "bob"), Dcc("CHAT chat 3232235777 80", "bob"), Dcc("SEND nonsense", "bob"),
             ":ann!u@h PRIVMSG me :\u0001VERSION\u0001");
         await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("VERSION", StringComparison.Ordinal)), "all of them");
-        Assert.Equal(["a.txt", "b.txt", "c.txt"], t.App.Files.All.Select(f => f.Name));
+        Assert.Equal(["a.txt", "b.txt", "c.txt", "e.txt"], t.App.Files.All.Select(f => f.Name));
         Assert.False(await t.App.Files.AcceptAsync(t.App.Files.Offered(t.Network, "ann", "a.txt")!));
         Assert.False(await t.App.Files.AcceptAsync(t.App.Files.Offered(t.Network, "ann", "b.txt")!));
+        Assert.False(await t.App.Files.AcceptAsync(t.App.Files.Offered(t.Network, "bob", "e.txt")!));
+        Assert.False(await t.App.DirectChats.AcceptAsync(t.App.DirectChats.Offered(t.Network, "bob")!));
         Assert.Empty(Directory.GetFiles(_folder));
         await Commands.TypedAsync(t.App, t.App.Current!, "/dcc close ann c.txt");
         Assert.Equal("NOTICE ann :\u0001DCC REJECT SEND c.txt\u0001", await server.Expect("NOTICE ann :\u0001DCC"));

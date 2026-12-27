@@ -1045,6 +1045,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The address to give to others for files, when it isn't this computer's own.</summary>
     public string FileAddress { get; set; } = "";
 
+    /// <summary>Files and direct chats that the user starts are encrypted, which not every client can do.</summary>
+    public bool EncryptsDcc { get; set; }
+
     /// <summary>Where the logs go in their folder, such as "{network}/{name}.log".</summary>
     public string LogName { get; set; } = LogStyle.UsualName;
 

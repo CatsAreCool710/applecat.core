@@ -103,6 +103,9 @@ public sealed class FileTransfer
         internal set => Interlocked.Exchange(ref _moved, value);
     }
 
+    /// <summary>Encrypted on its way.</summary>
+    public bool IsSecure { get; init; }
+
     public int? Percent => Size is > 0 and var size ? (int)Math.Clamp(Moved * 100 / size, 0, 100) : null;
 
     public bool IsOver => State is TransferState.Done or TransferState.Failed;
@@ -130,7 +133,7 @@ public sealed class FileTransfer
     /// <summary>What it is and who with.</summary>
     public string Title => $"{Name} {(IsSending ? "to" : "from")} {Nick}";
 
-    public override string ToString() => $"{Title}, " + State switch
+    public override string ToString() => $"{Title}, {(IsSecure ? "encrypted, " : "")}" + State switch
     {
         TransferState.Offered => "offered, " + SizeText,
         TransferState.Waiting => "waiting, " + SizeText,
@@ -179,6 +182,14 @@ public sealed class FileTransfers(ChatApp app)
     /// <summary>For tests, whose other person is on this computer too.</summary>
     internal bool AllowsThisComputer { get; set; }
 
+    /// <summary>Whether they connect to us, when we are the one who starts.</summary>
+    internal bool Listens(ChatNetwork network) => network.Proxy is null && app.Preferences.FileWay switch
+    {
+        FileWay.Listen => true,
+        FileWay.Connect => false,
+        _ => app.Preferences.FileAddress.Length > 0 || IsPublic(network.OwnAddress),
+    };
+
     public FileTransfer? Offered(ChatNetwork network, string nick = "", string name = "") => _all.LastOrDefault(t =>
         t.State == TransferState.Offered && t.Network == network && (nick.Length == 0 || network.Names.Equals(t.Nick, nick))
         && (name.Length == 0 || t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
@@ -197,7 +208,7 @@ public sealed class FileTransfers(ChatApp app)
         switch (message.Kind)
         {
             case DccKind.Chat:
-                return ($"{nick} offered DCC CHAT, which isn't supported", false);
+                return app.DirectChats.Take(network, e.Sender, message);
             case DccKind.Resume:
                 if (Waiting(t => t.IsSending && !t.Answered.Task.IsCompleted) is { } ours && message.Size <= ours.Size)
                 {
@@ -227,12 +238,8 @@ public sealed class FileTransfers(ChatApp app)
             Offer = message,
             Token = message.Token,
             Port = message.Port,
+            IsSecure = message.IsSecure,
         };
-        if (message.IsSecure)
-        {
-            return ($"{nick} offered {transfer.Name} over secure DCC, which isn't supported", false);
-        }
-
         // The same again means that the first one is no good any more.
         _all.RemoveAll(t => t.State == TransferState.Offered && t.Network == network && network.Names.Equals(t.Nick, nick) && t.Name == transfer.Name);
         var waiting = _all.Where(t => t.State == TransferState.Offered).ToList();
@@ -245,10 +252,10 @@ public sealed class FileTransfers(ChatApp app)
         if (account is not null && transfer.Size <= MostUnasked && network.Config.TrustedSenders.Contains(account, StringComparer.OrdinalIgnoreCase))
         {
             _ = network.WatchAsync(AcceptAsync(transfer));
-            return ($"{nick} sends you {transfer.Name}, {transfer.SizeText}", true);
+            return ($"{nick} sends you {transfer.Name}, {transfer.SizeText}{(transfer.IsSecure ? ", encrypted" : "")}", true);
         }
 
-        return ($"{nick} offers you {transfer.Name}, {transfer.SizeText}", true);
+        return ($"{nick} offers you {transfer.Name}, {transfer.SizeText}{(transfer.IsSecure ? ", encrypted" : "")}", true);
     }
 
     public async Task<bool> AcceptAsync(FileTransfer transfer)
@@ -285,9 +292,10 @@ public sealed class FileTransfers(ChatApp app)
                 transfer.Moved = start;
             }
 
-            await using (var connection = offer.IsPassive
+            Stream connection = offer.IsPassive
                 ? await ListenAsync(transfer, offer with { Size = transfer.Size }, ConnectWithin)
-                : await DccConnection.OpenAsync(offer.Address!, offer.Port, proxy, transfer.Stop.Token))
+                : await DccConnection.OpenAsync(offer.Address!, offer.Port, proxy, transfer.Stop.Token);
+            await using (connection = await SecureAsync(transfer, connection, hasListened: offer.IsPassive))
             {
                 To(transfer, TransferState.Running);
                 await DccConnection.ReceiveAsync(connection, file, transfer.Size, MostUnknown, offer.IsTurbo, n => transfer.Moved = n, transfer.Stop.Token);
@@ -360,7 +368,7 @@ public sealed class FileTransfers(ChatApp app)
     // ---- Sending.
 
     /// <summary>Offers a file to someone, and sends it when they want it.</summary>
-    public async Task<bool> OfferAsync(ChatNetwork network, string nick, string path)
+    public async Task<bool> OfferAsync(ChatNetwork network, string nick, string path, bool? isSecure = null)
     {
         if (!network.IsConnected)
         {
@@ -380,17 +388,12 @@ public sealed class FileTransfers(ChatApp app)
             }
 
             var proxy = network.Proxy;
-            transfer = new FileTransfer(network, nick, Path.GetFileName(path), file.Length, isSending: true) { Path = path, State = TransferState.Waiting };
+            transfer = new FileTransfer(network, nick, Path.GetFileName(path), file.Length, isSending: true) { Path = path, State = TransferState.Waiting, IsSecure = isSecure ?? app.Preferences.EncryptsDcc };
             Add(transfer);
-            app.Announcer.Answer($"Offering {transfer.Name}, {transfer.SizeText}, to {nick}");
-            var offer = new DccMessage { Kind = DccKind.Send, Name = transfer.Name, Port = 0, Size = transfer.Size };
-            var listens = proxy is null && app.Preferences.FileWay switch
-            {
-                FileWay.Listen => true,
-                FileWay.Connect => false,
-                _ => app.Preferences.FileAddress.Length > 0 || IsPublic(network.OwnAddress),
-            };
-            NetworkStream connection;
+            app.Announcer.Answer($"Offering {transfer.Name}, {transfer.SizeText}, to {nick}{(transfer.IsSecure ? ", encrypted" : "")}");
+            var offer = new DccMessage { Kind = DccKind.Send, Name = transfer.Name, Port = 0, Size = transfer.Size, IsSecure = transfer.IsSecure };
+            var listens = Listens(network);
+            Stream connection;
             if (listens)
             {
                 connection = await ListenAsync(transfer, offer, AnswerWithin);
@@ -412,7 +415,7 @@ public sealed class FileTransfers(ChatApp app)
                 connection = await DccConnection.OpenAsync(answer.Address!, answer.Port, proxy, transfer.Stop.Token);
             }
 
-            await using (connection)
+            await using (connection = await SecureAsync(transfer, connection, listens))
             {
                 transfer.Moved = file.Position = transfer.Start;
                 To(transfer, TransferState.Running);
@@ -435,6 +438,20 @@ public sealed class FileTransfers(ChatApp app)
             return Fail(transfer, transfer.Problem.Length > 0 ? transfer.Problem
                 : isStopped ? "Stopped" : e is TimeoutException ? "They didn't answer." : e.Message, isStopped);
         }
+    }
+
+    /// <summary>Encrypts the connection when that was agreed on, and tells what both people can compare.</summary>
+    private static async Task<Stream> SecureAsync(FileTransfer transfer, Stream connection, bool hasListened)
+    {
+        if (!transfer.IsSecure)
+        {
+            return connection;
+        }
+
+        var (secure, fingerprint) = await DccConnection.SecureAsync(connection, hasListened, transfer.Stop.Token);
+        transfer.Network.Tell(null, LineKind.Info, Levels.Dcc,
+            $"{transfer.Title}: nobody is in between if {transfer.Nick} sees the same fingerprint: {DirectChats.Grouped(fingerprint)}", isSaid: false);
+        return secure;
     }
 
     /// <summary>Lets them connect to us, and tells them where.</summary>
@@ -521,7 +538,7 @@ public sealed class FileTransfers(ChatApp app)
         }
     }
 
-    private static bool IsTrouble(Exception e) => e is IOException or SocketException or UnauthorizedAccessException or ArgumentException
+    internal static bool IsTrouble(Exception e) => e is IOException or SocketException or UnauthorizedAccessException or ArgumentException
         or NotSupportedException or OperationCanceledException or TimeoutException or CryptographicException or System.Security.SecurityException;
 
     private void Add(FileTransfer transfer)
@@ -581,7 +598,7 @@ public sealed class FileTransfers(ChatApp app)
             && lowest >= 1024 && highest <= 65535 && lowest <= highest ? (lowest, highest) : null;
     }
 
-    private IPAddress? OwnAddress(ChatNetwork network)
+    internal IPAddress? OwnAddress(ChatNetwork network)
     {
         if (IPAddress.TryParse(app.Preferences.FileAddress, out var set))
         {

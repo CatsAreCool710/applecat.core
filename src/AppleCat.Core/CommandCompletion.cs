@@ -151,11 +151,12 @@ internal static class CommandCompletion
             case "speech" when at == 2:
                 return ["on", "off"];
             case "dcc" when at == 1:
-                return ["send", "get", "close", "list", "clear"];
+                return ["send", "chat", "get", "close", "list", "clear"];
             case "dcc" when Word(1) == "SEND" && at >= 3:
                 return Files(string.Concat(words.Skip(3).Select(w => w + " ")), word);
             case "dcc" when at == 2 && Word(1) is "GET" or "CLOSE":
-                return app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Nick).Distinct();
+                return app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Nick)
+                    .Concat(app.DirectChats.All.Where(d => d.Network == here.Network).Select(d => d.Nick)).Distinct(here.Network.Names);
             case "dcc" when Word(1) is "GET" or "CLOSE":
                 return Rest(app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Name), words, 3);
             case "upload":
