@@ -146,6 +146,9 @@ public sealed class DirectChats(ChatApp app)
             case DirectChatState.Open when network.Find(known.Name) is { } open:
                 app.Current = open;
                 return true;
+            case DirectChatState.Offered when isSecure == true && !known.IsSecure:
+                app.Announcer.Problem($"{nick} offers a chat that isn't encrypted. /dcc chat {nick} takes it as it is, /dcc close chat {nick} refuses it");
+                return false;
             case DirectChatState.Offered:
                 return await AcceptAsync(known);
             case DirectChatState.Waiting:

@@ -28,11 +28,16 @@ public sealed partial class ChatNetwork
     /// <summary>Everyone whose private messages are ignored for good or for now, as the masks that servers take.</summary>
     private IEnumerable<string> ToSilence()
     {
+        const Levels Private = Levels.Msgs | Levels.Notices | Levels.Ctcps;
         var now = App.Clock.GetUtcNow();
-        foreach (var entry in IgnoredLines.Current([.. Config.Ignored, .. App.Preferences.Ignored], now).Select(IgnoredLines.Parse))
+        var entries = IgnoredLines.Current([.. Config.Ignored, .. App.Preferences.Ignored], now).Select(IgnoredLines.Parse).ToList();
+        var excepted = entries.Where(e => e.IsExcept).Select(e => e.Mask).ToList();
+        foreach (var entry in entries)
         {
-            // The server can't tell one text or kind of line from another, and has no exceptions here.
-            if (!entry.IsExcept && entry.Pattern.Length == 0 && (entry.Levels & Levels.Msgs) != Levels.None && !Rules.IsChannel(entry.Mask) && !entry.Mask.Contains('$', StringComparison.Ordinal))
+            // The server can't tell one text or kind of line from another, and knows no exceptions.
+            // With one, only a plain nick is sure not to hold back the wrong person.
+            var isSure = excepted.Count == 0 || !(entry.Mask.AsSpan().ContainsAny("!@*?") || excepted.Exists(m => m.StartsWith(entry.Mask, StringComparison.OrdinalIgnoreCase)));
+            if (isSure && !entry.IsExcept && entry.Pattern.Length == 0 && (entry.Levels & Private) == Private && !Rules.IsChannel(entry.Mask) && !entry.Mask.Contains('$', StringComparison.Ordinal))
             {
                 yield return entry.Mask.Contains('!', StringComparison.Ordinal) ? entry.Mask
                     : entry.Mask.Contains('@', StringComparison.Ordinal) ? "*!" + entry.Mask : entry.Mask + "!*@*";

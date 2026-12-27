@@ -94,7 +94,7 @@ public sealed class KeepingTests : IDisposable
         await Commands.TypedAsync(t.App, t.Network.Server, "/network set commands");
         Assert.DoesNotContain(t.Listener.Said.Concat(t.Network.Server.Lines.Select(l => l.Text)), s => s.Contains("hunter", StringComparison.Ordinal));
         Assert.DoesNotContain("F9", t.App.WithoutSecrets().Preferences.CommandKeys.Keys);
-        Assert.Equal("F9 " + Command, t.Secrets.Find(Secrets.CommandKeys));
+        Assert.Equal("F9\t" + Command, t.Secrets.Find(Secrets.CommandKeys));
         Assert.Equal(Command, t.App.Preferences.CommandKeys["F9"]);
     });
 

@@ -190,7 +190,7 @@ public static partial class Commands
                 return fingerprint is not { Length: 64 } ? await Problem(c, isNone ? "On ZNC, take a fingerprint away with /znc DelTrustedServerFingerprint" : "ZNC needs a SHA-256 fingerprint, which has 64 digits")
                     : await OnZnc(c, name, n => n.SendAsync("ZNC", "*status", "AddTrustedServerFingerprint " + string.Join(':', fingerprint.Chunk(2).Select(p => new string(p)))));
             case "commands":
-                var lines = left.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => l.TrimStart('/')).ToList();
+                var lines = left.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(ChatNetwork.ConnectLine).Where(l => l.Length > 0).ToList();
                 return !isZnc ? await Tell(c, SojuCommands.ConnectCommands(name, lines)) : await OnZnc(c, name, async n =>
                 {
                     var works = await n.SendAsync("ZNC", "*status", "LoadMod --type=network perform") && await n.SendAsync("ZNC", "*perform", "Clear");

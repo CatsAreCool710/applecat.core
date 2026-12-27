@@ -49,6 +49,9 @@ public sealed class WindowConfig
     [JsonConverter(typeof(LevelsConverter))]
     public Levels Hidden { get; set; }
 
+    /// <summary>Levels that are shown there although the settings hide them.</summary>
+    public Levels Shown { get; set; }
+
     public bool IsMuted { get; set; }
 
     /// <summary>When that ends, or null for when it is turned off.</summary>

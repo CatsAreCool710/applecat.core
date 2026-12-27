@@ -69,16 +69,8 @@ file static class Tables
         ("verify", "ACCOUNT CODE", 1, "Finishes making an account"),
         ("persistence", "GET, or SET ON, OFF or DEFAULT", 2, "Stays on the server while you are gone, on Ergo"),
         ("metadata", "TARGET COMMAND [KEY] [VALUE]", 3, "Asks for or changes facts the server keeps"),
-        ("cap", "LS, LIST or REQ [NAMES]", 1, "Asks for the server's extensions"),
         ("oper", "NAME PASSWORD", 1, "Becomes a server operator"),
         ("kill", "NICK REASON", 1, "Disconnects someone from the network"),
-        ("kline", "[TIME] MASK REASON", 2, "Bans an address from the server"),
-        ("gline", "MASK TIME REASON", 2, "Bans an address from the network"),
-        ("zline", "ADDRESS TIME REASON", 2, "Bans an IP address"),
-        ("dline", "[TIME] ADDRESS REASON", 2, "Bans an IP address, on servers with dline"),
-        ("eline", "MASK TIME REASON", 2, "Excepts an address from bans"),
-        ("qline", "NICK TIME REASON", 2, "Forbids a nick"),
-        ("shun", "MASK TIME REASON", 2, "Has the server ignore someone"),
         ("wallops", "MESSAGE", 0, "Writes to everyone who gets wallops"),
         ("globops", "MESSAGE", 0, "Writes to all server operators"),
         ("locops", "MESSAGE", 0, "Writes to this server's operators"),
@@ -224,6 +216,14 @@ public static partial class Commands
         new("controlpanel", "COMMAND", "Sends a command to ZNC's controlpanel module", c => c.Rest.Length == 0
             ? Usage(c, "controlpanel") : c.Network.SayToAsync("*controlpanel", c.Rest, MessageKind.Message, null)),
 
+        new("kline", BanLineUsage, "Bans an address from the server", c => BanLine(c, ServerBanKind.KLine)),
+        new("gline", BanLineUsage, "Bans an address from the network", c => BanLine(c, ServerBanKind.GLine)),
+        new("zline", "ADDRESS [TIME] REASON, or -ADDRESS", "Bans an IP address, or lifts the ban", c => BanLine(c, ServerBanKind.ZLine)),
+        new("dline", "ADDRESS [TIME] REASON, or -ADDRESS", "Bans an IP address, on servers with dline, or lifts the ban", c => BanLine(c, ServerBanKind.DLine)),
+        new("eline", BanLineUsage, "Excepts an address from bans", c => BanLine(c, ServerBanKind.ELine)),
+        new("qline", "NICK [TIME] REASON, or -NICK", "Forbids a nick, or allows it again", c => BanLine(c, ServerBanKind.QLine)),
+        new("shun", BanLineUsage, "Has the server ignore someone", c => BanLine(c, ServerBanKind.Shun)),
+
         .. Tables.ToServer.Select(s => new Command(s.Name, s.Usage, s.About, c =>
         {
             var words = CommandCall.Words(c.Rest);
@@ -244,6 +244,36 @@ public static partial class Commands
             return c.Network.SendAsync(s.Name.ToUpperInvariant(), rest.Length > 0 ? [.. first, ChatNetwork.OneLine(rest)] : [.. first]);
         })),
     ];
+
+    private const string BanLineUsage = "MASK [TIME] REASON, or -MASK";
+
+    /// <summary>
+    /// A server ban. The time can be before or after the address, and goes where this kind of server
+    /// wants it: in the wrong place it would be part of the reason, and the ban for good.
+    /// </summary>
+    private static Task<bool> BanLine(CommandCall c, ServerBanKind kind)
+    {
+        static bool IsTime(string word) => word == "0" || (char.IsAsciiDigit(word.FirstOrDefault()) && ServerBans.WhyNotTime(word) is null);
+
+        var name = kind.ToString().ToLowerInvariant();
+        var (first, rest) = CommandCall.Split(c.Rest);
+        if (first.Length == 0)
+        {
+            return Usage(c, name);
+        }
+
+        if (rest.Length == 0)
+        {
+            // Without anything else, servers list one, or take it away.
+            return Send(first.Length > 1 && first[0] == '-' ? ServerBans.Remove(kind, c.Network.ServerProgram, first[1..]) : [name.ToUpperInvariant(), first]);
+        }
+
+        var (second, after) = CommandCall.Split(rest);
+        var (whom, time, reason) = IsTime(first) ? (second, first, after) : IsTime(second) ? (first, second, after) : (first, "", rest);
+        return Send(ServerBans.Add(kind, c.Network.ServerProgram, whom, time == "0" ? "" : time, ChatNetwork.OneLine(reason)));
+
+        Task<bool> Send(ImmutableArray<string> words) => c.Network.SendAsync(words[0], [.. words.Skip(1)]);
+    }
 
     private static async Task<bool> Everywhere(CommandCall c, MessageKind kind)
     {

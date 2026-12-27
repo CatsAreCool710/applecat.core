@@ -371,7 +371,9 @@ internal static class SpokenText
         {
             if (count > 0 && countsRepeats)
             {
-                all.Append(count > 1 ? $"{count} {last}" : last);
+                // "5" and three of a kind would be heard as 53.
+                var isAfterNumber = count > 1 && all.ToString().TrimEnd() is { Length: > 0 } before && char.IsDigit(before[^1]);
+                all.Append(isAfterNumber ? ", " : "").Append(count > 1 ? $"{count} {last}" : last);
             }
 
             (last, count) = ("", 0);

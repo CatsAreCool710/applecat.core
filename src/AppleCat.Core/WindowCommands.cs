@@ -58,7 +58,7 @@ public static partial class Commands
             case "LEVEL" or "LEVELS":
                 return Change(c, rest, here.Levels, v => here.Levels = v, "Levels");
             case "HIDELEVEL" or "HIDELEVELS":
-                return Change(c, rest, here.Hidden, v => here.Hidden = v, "Hidden here");
+                return Change(c, rest, here.AllHidden, v => here.AllHidden = v, "Hidden here");
             case "SERVER":
                 return Bind(c, rest.Trim());
             case "NUMBER":

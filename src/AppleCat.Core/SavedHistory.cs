@@ -74,13 +74,25 @@ public sealed partial class ChatApp
     public async Task<(int Files, string? Problem)> ExportAllAsync(string? networkId, string folder, ExportChoice? choice = null)
     {
         var files = 0;
+        string? trouble = null;
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var saved in (await History.ListAsync()).Where(s => networkId is null || s.NetworkId == networkId))
         {
             var network = Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId)?.Title ?? saved.NetworkId;
             var path = Path.Combine(folder, Path.GetFileName(ExportPath(network, saved.Name)));
+            var (name, ending) = (Path.GetFileNameWithoutExtension(path), Path.GetExtension(path));
+
+            // Two channels can have the same name once it has only what file names can have in them.
+            for (var number = 2; !used.Add(path); number++)
+            {
+                path = Path.Combine(folder, $"{name} ({number}){ending}");
+            }
+
             if (File.Exists(path))
             {
-                return (files, $"There is a file {path} already");
+                // One that is there from before stays, and the others go on.
+                trouble ??= $"There is a file {path} already";
+                continue;
             }
 
             var (count, problem) = await ExportAsync(saved.NetworkId, saved.Name, path, choice);
@@ -90,11 +102,11 @@ public sealed partial class ChatApp
             }
             else if (problem is not null && problem != NothingKept)
             {
-                return (files, problem);
+                trouble ??= problem;
             }
         }
 
-        return (files, files == 0 ? NothingKept : null);
+        return (files, trouble ?? (files == 0 ? NothingKept : null));
     }
 
     private const string NothingKept = "No history for this conversation";

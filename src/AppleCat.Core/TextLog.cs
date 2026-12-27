@@ -73,7 +73,19 @@ internal sealed class TextLog : IAsyncDisposable
             var gone = written.Where(f => !File.Exists(f) || File.GetLastWriteTimeUtc(f) < before.UtcDateTime).ToList();
             foreach (var file in gone)
             {
-                File.Delete(file);
+                try
+                {
+                    if (File.Exists(file))
+                    {
+                        File.Delete(file);
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Something else has it open. The others can go, and this one the next time.
+                    continue;
+                }
+
                 written.Remove(file);
 
                 // The place that a log goes on in is found again.

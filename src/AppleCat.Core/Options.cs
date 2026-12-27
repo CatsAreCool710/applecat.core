@@ -35,6 +35,9 @@ public sealed record NamedSetting<T>(
     /// <summary>It is on or off.</summary>
     public bool IsSwitch { get; init; }
 
+    /// <summary>It is a number, between two others.</summary>
+    internal bool IsNumber { get; init; }
+
     internal bool TakesLevels { get; init; }
 
     /// <summary>What it is among, such as sounds.</summary>
@@ -206,6 +209,8 @@ public static class Options
             Switch<Preferences>("show_topic_on_join", "Shows the topic in a channel when you join it", p => p.ShowsTopicOnJoin, (p, v) => p.ShowsTopicOnJoin = v),
             Switch<Preferences>("away_reply_once", "Shows what someone away says once, and then only when it is another", p => p.ShowsAwayReplyOnce, (p, v) => p.ShowsAwayReplyOnce = v),
             Switch<Preferences>("names_on_join", "Lists who is in a channel after you join it", p => p.ListsNicksOnJoin, (p, v) => p.ListsNicksOnJoin = v),
+            Switch<Preferences>("show_capabilities", "Shows what the server offers besides plain IRC and what of it is used (IRCv3 capabilities), as lines when you connect. /cap tells it at any time", p => p.ShowsCapabilities, (p, v) => p.ShowsCapabilities = v),
+            Switch<Preferences>("show_greeting", "Shows what servers say to everyone who connects, such as their version and how many users they have", p => p.ShowsGreeting, (p, v) => p.ShowsGreeting = v),
             Switch<Preferences>("show_motd", "Shows the server's message of the day", p => p.ShowsMessageOfTheDay, (p, v) => p.ShowsMessageOfTheDay = v),
             Switch<Preferences>("nick_at_start_only", "Your nick counts as a mention only at the start of a message", p => p.IsNickAtStartOnly, (p, v) => p.IsNickAtStartOnly = v),
             Switch<Preferences>("highlight_nick", "Your nick in a message is a mention. Off, only highlight words are", p => p.HighlightsNick, (p, v) => p.HighlightsNick = v),
@@ -450,7 +455,7 @@ public static class Options
     [
         .. new[]
         {
-            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_summary", "speech_topic_on_join",
+            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
             "highlight_nick", "notify_mentions", "notify_private", "notify_login", "notify_reconnect", "invite_ask", "show_topic_on_join", "away_reply_once", "history_fetch", "reconnect_seconds", "smart_filter",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
@@ -523,7 +528,10 @@ public static class Options
         new("filters", "Texts that hide what others say there, with ; between them", [], c => string.Join("; ", c.Filters), (c, v) => Done(() => c.Filters = Parts(v))),
         new("speech_filters", "Texts that keep what others say there from being spoken, with ; between them", [], c => string.Join("; ", c.SpeechFilters),
             (c, v) => Done(() => c.SpeechFilters = Parts(v))),
-        Of<NetworkConfig>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
+        Of<NetworkConfig>("hide_levels", "Lines that aren't shown there, besides those that are hidden everywhere", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
+        Of<NetworkConfig>("show_levels", "Lines that are shown there although they are hidden everywhere else", c => c.Shown, (c, v) => c.Shown = v, Levels.None),
+        Of<NetworkConfig>("speech_levels", "Lines that are spoken there", c => ChatNetwork.LevelsOn(c, c.Usual ?? new()),
+            (c, v) => (c.AlsoSpoken, c.Unspoken) = (v & ~(c.Usual ?? new()).SpokenLevels, (c.Usual ?? new()).SpokenLevels & ~v), Preferences.UsualSpokenLevels),
         Own("history", "Saves message history there", p => p.KeepsHistory, c => c.KeepsHistory, (c, v) => c.KeepsHistory = v),
         new("log_name", "What its text files are called, or nothing for the same as elsewhere", [], c => c.LogName ?? "",
             (c, v) => v.Length == 0 ? Done(() => c.LogName = null) : LogStyle.WhyNotName(v) ?? Done(() => c.LogName = v)),
@@ -565,7 +573,15 @@ public static class Options
 
     public static ImmutableArray<NamedSetting<Conversation>> Here { get; } =
     [
-        Switch<Conversation>("speech", "Speech. Mentions are spoken either way", c => c.Speaks, (c, v) => c.Speaks = v),
+        new("speech", "What is spoken there: all, only mentions, or nothing. Default is as for its network", ["default", "all", "mentions", "nothing"], c => NameOf(c.Speech),
+            (c, v) => v.ToUpperInvariant() switch
+            {
+                "ON" => Done(() => c.Speech = SpokenHere.All),
+                "OFF" => Done(() => c.Speech = SpokenHere.Mentions),
+                _ => Enum.TryParse<SpokenHere>(v, ignoreCase: true, out var part) && !char.IsAsciiDigit(v[0]) ? Done(() => c.Speech = part) : "speech is all, mentions, nothing or default",
+            }),
+        Switch<Conversation>("speech_own", "Speaks your own messages there", c => c.SpeaksOwn, (c, v) => c.SpeaksOwn = v),
+        Switch<Conversation>("speech_summary", "Counts messages there instead of reading them when many come at once", c => c.SumsUp, (c, v) => c.SumsUp = v),
         Switch<Conversation>("speech_background", "Speech while AppleCat is in the background, if it is on in the settings", c => c.SpeaksInBackground, (c, v) => c.SpeaksInBackground = v),
         Switch<Conversation>("speech_not_open", "Speech while another conversation is open", c => c.SpeaksWhenNotOpen, (c, v) => c.SpeaksWhenNotOpen = v),
         Choice<Conversation, TypingNews>("typing", "How it tells that someone is typing there", c => c.Typing, (c, v) => c.Typing = v),
@@ -583,7 +599,7 @@ public static class Options
         Of<Conversation>("speech_levels", "Lines that are spoken there", c => c.SpokenLevels, (c, v) => c.SpokenLevels = v, Levels.All),
         Of<Conversation>("levels", "Lines it takes besides its own", c => c.Levels, (c, v) => c.Levels = v, Levels.None),
         Switch<Conversation>("smart_filter", "Hides joins, parts, quits and nick changes there of those who haven't said anything lately", c => c.HidesIdleTraffic, (c, v) => c.HidesIdleTraffic = v),
-        Of<Conversation>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
+        Of<Conversation>("hide_levels", "Lines that aren't shown there. It can show what is hidden elsewhere", c => c.AllHidden, (c, v) => c.AllHidden = v, Levels.None),
         Switch<Conversation>("pictures", "Shows the pictures of links there", c => c.ShowsPictures, (c, v) => c.ShowsPictures = v),
         Switch<Conversation>("pinned", "Keeps it above the others", c => c.IsPinned, (c, v) => c.IsPinned = v),
         Number<Conversation>("number", "Its window number, or 0 for the next free one", c => c.Number, (c, v) => c.Network.App.SetNumber(c, v), 0, 999),
@@ -674,7 +690,20 @@ public static class Options
     private static NamedSetting<T> Number<T>(string name, string about, Func<T, int> read, Action<T, int> write, int least, int most) =>
         new(name, about, [], t => read(t).ToString(CultureInfo.InvariantCulture), (t, text) =>
             int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value >= least && value <= most
-                ? Done(() => write(t, value)) : $"{name} is a number from {least} to {most}");
+                ? Done(() => write(t, value)) : $"{name} is a number from {least} to {most}")
+        {
+            IsNumber = true,
+        };
+
+    /// <summary>Numbers that were typed into the file and can't be, such as 0 lines to keep, are the usual ones.</summary>
+    internal static void CheckNumbers(Preferences preferences)
+    {
+        var usual = new Preferences();
+        foreach (var number in Program.Where(o => o.IsNumber && o.Write(preferences, o.Read(preferences)) is not null))
+        {
+            number.Write(preferences, number.Read(usual));
+        }
+    }
 
     private static NamedSetting<T> Choice<T, TValue>(string name, string about, Func<T, TValue> read, Action<T, TValue> write) where TValue : struct, Enum
     {

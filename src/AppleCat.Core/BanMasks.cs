@@ -32,9 +32,11 @@ public static partial class BanMasks
     {
         ArgumentNullException.ThrowIfNull(mask);
         ArgumentNullException.ThrowIfNull(user);
-        if (Extended().IsMatch(mask))
+        var isNamed = Named().IsMatch(mask);
+        if (isNamed || Extended().IsMatch(mask))
         {
-            var (kind, value) = mask[1..].Split(':', 2) is [var k, var v] ? (k, v) : (mask[1..], "");
+            var rest = isNamed ? mask : mask[1..];
+            var (kind, value) = rest.Split(':', 2) is [var k, var v] ? (k, v) : (rest, "");
             var isNot = kind.StartsWith('~') || kind.StartsWith('!');
             var fits = kind.TrimStart('~', '!') switch
             {
@@ -43,7 +45,7 @@ public static partial class BanMasks
                 "U" or "unauthed" => user.Account is null && IsAt(value),
 
                 // Of something else, such as not being able to talk, for whoever the rest fits.
-                "q" or "quiet" or "n" or "nickchange" or "j" or "join" or "m" or "msgbypass" or "f" or "forward" => Fits(value, user, mapping),
+                "q" or "quiet" or "n" or "nickchange" or "j" or "join" or "m" or "msgbypass" or "f" or "forward" or "mute" or "blockcolor" or "stripcolor" => Fits(value, user, mapping),
                 "t" or "time" when value.Split(':', 2) is [_, var timed] => Fits(timed, user, mapping),
                 _ => false,
             };
@@ -71,6 +73,10 @@ public static partial class BanMasks
     /// <summary>$a, $~a:ann, ~account:ann and the like, and not a mask such as ~user@host.</summary>
     [GeneratedRegex(@"^(?:\$[~!]?[A-Za-z]+(?::|$)|~!?[A-Za-z]+:)")]
     private static partial Regex Extended();
+
+    /// <summary>The same by name and without a sign, as newer servers write it.</summary>
+    [GeneratedRegex(@"^!?(?:account|realname|unauthed|mute|quiet|nickchange|join|blockcolor|stripcolor):")]
+    private static partial Regex Named();
 
     /// <summary>A mask that leaves parts out, as the server fills it up.</summary>
     private static string Whole(string mask) => (mask.Contains('!', StringComparison.Ordinal), mask.Contains('@', StringComparison.Ordinal)) switch

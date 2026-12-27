@@ -302,6 +302,7 @@ See: window, unread
 - `/window move 5`: moves it to the fifth place, and the others make room
 - `/window new notices NOTICES`: opens a window of its own for all notices. See the levels topic
 - `/window hidelevel JOINS PARTS QUITS`: hides who comes and goes here
+- `/window hidelevel -JOINS`: shows joins here, also when they are hidden everywhere else
 See: goto, close, levels, layout
 
 ## layout
@@ -750,7 +751,8 @@ See: umode, samode, wallops
 See: kline, gline, oper
 
 ## kline
-- `/kline 60 *@spam.example.org Flooding`: bans an address from this server for an hour
+- `/kline *@spam.example.org 1h Flooding`: bans an address from this server for an hour. The time can be before the address too, and none is for good
+- `/kline -*@spam.example.org`: lifts the ban
 See: gline, dline, eline, masks
 
 ## gline
@@ -762,7 +764,7 @@ See: kline, zline, eline, masks
 See: gline, dline
 
 ## dline
-- `/dline 60 192.0.2.7 Flooding`: bans an IP address, on servers with dline
+- `/dline 192.0.2.7 1h Flooding`: bans an IP address, on servers with dline
 See: kline, zline
 
 ## eline
@@ -979,8 +981,13 @@ See: bouncer
 See: setname
 
 ## cap
-- `/cap LS`: lists the extensions that the server has
-See: raw
+What a server offers besides plain IRC, such as message history or typing notices. AppleCat uses all that it knows, unless you turn some off. To see them as lines whenever you connect, type `/set show_capabilities on`.
+- `/cap`: lists what is in use, turned off, refused, and offered but not used
+- `/cap info`: the same as a page that says what each does, and what the server supports
+- `/cap off echo-message`: doesn't use one on this network, now and later
+- `/cap on echo-message`: uses it again
+- `/cap request draft/example`: asks for one until you disconnect
+See: raw, set
 
 ## raw
 - `/raw VERSION`: sends a line to the server as it is
@@ -1172,6 +1179,11 @@ See: script
 - `/eval applecat.version`: shows AppleCat's version
 See: script
 
+## again
+- `/again`: speaks again what was spoken last
+- `/again 3`: what was spoken three back
+See: bind, last
+
 # Commands that run commands
 
 ## allchan
@@ -1221,7 +1233,7 @@ Square brackets leave out a part when its variable is empty: [, $topic]. Write $
 With a colon, you say how to write one: ${time:h:mm tt} for 5:30 PM, ${date:dddd} for the day of the week, ${topic:40} for at most 40 letters, and ${C:upper} or ${C:lower} for capitals or small letters.
 
 /variables lists all of them, with what they are now. Plugins and scripts can add more.
-- `/alias where /say I'm in $C on $T`: tells others where you are
+- `/alias where /say I'm in $C on $network`: tells others where you are
 - `/variables`: lists them
 See: alias, bind, echo
 

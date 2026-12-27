@@ -256,12 +256,12 @@ internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider cloc
             return false;
         }
 
-        if (Since(_lastOf.TryGetValue(sound, out var same) ? same : null) < SameGap)
+        var isImportant = rule == SoundRule.Important && p.AlwaysPlaysImportant;
+        if (p.LimitsSounds && !isImportant && Since(_lastOf.TryGetValue(sound, out var same) ? same : null) < SameGap)
         {
             return false;
         }
 
-        var isImportant = rule == SoundRule.Important && p.AlwaysPlaysImportant;
         if (rule != SoundRule.Personal && p.LimitsSounds && !isImportant && Since(_lastUsual) < TimeSpan.FromMilliseconds(p.SoundGap))
         {
             return false;

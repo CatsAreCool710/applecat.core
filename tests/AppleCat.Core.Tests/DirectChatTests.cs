@@ -125,7 +125,10 @@ public sealed class DirectChatTests
         }
 
         await server.Send(Ctcp("CHAT wboard 2130706433 5000", "zoe"));
-        await t.Until(() => t.Listener.Said.Exists(s => s.Contains("zoe asked for a direct connection of a kind", StringComparison.Ordinal)), "the last");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("zoe asked for a direct connection of a kind", StringComparison.Ordinal)), "the last");
+
+        // So many are a flood, which the list has and nobody needs to hear.
+        Assert.Equal(5, t.Listener.Said.Count(s => s.Contains(" asks for a direct chat", StringComparison.Ordinal)));
         Assert.Equal(20, t.App.DirectChats.All.Count);
 
         // Nobody makes us connect to this computer.

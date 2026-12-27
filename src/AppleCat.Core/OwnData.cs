@@ -21,7 +21,7 @@ namespace AppleCat.Core;
 public static class OwnData
 {
     // Each with what is beside it while it is written, and older copies, which start with the same name.
-    private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip"];
+    private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip", "log-files.txt"];
     private static readonly string[] _folders = ["scripts", "plugins", Backup.Certificates, Backup.Themes, "restore", "restore.new", Backup.Replaced];
 
     /// <summary>

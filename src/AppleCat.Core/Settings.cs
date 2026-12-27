@@ -16,8 +16,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
 
@@ -188,6 +191,25 @@ public sealed class SpeechRules
 
     /// <summary>While another program is in front, if the settings have that on.</summary>
     public bool? InBackground { get; set; }
+
+    /// <summary>Mentions, also where nothing else is spoken.</summary>
+    public bool? Mentions { get; set; }
+
+    /// <summary>What the user writes there.</summary>
+    public bool? Own { get; set; }
+
+    /// <summary>Counting messages instead of reading them when many come at once.</summary>
+    public bool? Summary { get; set; }
+}
+
+/// <summary>What is spoken in one conversation.</summary>
+public enum SpokenHere
+{
+    /// <summary>As for its network, and in the settings.</summary>
+    Default,
+    All,
+    Mentions,
+    Nothing,
 }
 
 /// <summary>Where the time goes in what is said and shown.</summary>
@@ -302,6 +324,9 @@ public sealed class ConversationConfig
     [JsonConverter(typeof(LevelsConverter))]
     public Levels Hidden { get; set; }
 
+    /// <summary>Levels that are shown there all the same when they are hidden more widely.</summary>
+    public Levels Shown { get; set; }
+
     /// <summary>What scripts and plugins keep about it, by names such as NowPlaying.announce.</summary>
     public Dictionary<string, string> Added { get; set; } = [];
 
@@ -409,6 +434,12 @@ public sealed class NetworkConfig
 
     /// <summary>Extensions of the server that aren't used.</summary>
     public List<string> UnwantedCapabilities { get; set; } = [];
+
+    /// <summary>Levels that are spoken on this network besides those in the settings.</summary>
+    public Levels AlsoSpoken { get; set; }
+
+    /// <summary>Levels of the settings that aren't spoken on this network.</summary>
+    public Levels Unspoken { get; set; }
 
     /// <summary>Settings of the program that differ here, by name.</summary>
     public Dictionary<string, string> Own { get; set; } = [];
@@ -535,6 +566,9 @@ public sealed class NetworkConfig
     /// <summary>Levels that aren't shown there, besides those hidden everywhere.</summary>
     [JsonConverter(typeof(LevelsConverter))]
     public Levels Hidden { get; set; }
+
+    /// <summary>Levels that are shown there all the same when they are hidden more widely.</summary>
+    public Levels Shown { get; set; }
 
     /// <summary>Whether its messages are kept, or null for as everywhere.</summary>
     public bool? KeepsHistory { get; set; }
@@ -1082,6 +1116,12 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>Shows the lines in which a server says what it supports.</summary>
     public bool ShowsServerSupport { get; set; }
+
+    /// <summary>What the server offers besides plain IRC, and what of it is used, as lines when connecting.</summary>
+    public bool ShowsCapabilities { get; set; }
+
+    /// <summary>What the server says to everyone who connects: its name and version, and how many users it has.</summary>
+    public bool ShowsGreeting { get; set; } = true;
 
     /// <summary>Shows the modes of channels in the channel list, where the server tells them.</summary>
     public bool ListsChannelModes { get; set; }
@@ -1659,7 +1699,7 @@ public static class CommonNetworks
 }
 
 /// <summary>Keeps the settings file.</summary>
-public sealed class SettingsStore(string folder)
+public sealed partial class SettingsStore(string folder)
 {
     private readonly string _path = Path.Combine(folder, "settings.json");
 
@@ -1671,17 +1711,29 @@ public sealed class SettingsStore(string folder)
 
     public Settings Load() => CommonNetworks.AddTo(Read());
 
+    /// <summary>Settings with a value that this version doesn't know, which have their usual one now.</summary>
+    public IReadOnlyList<string> Skipped { get; private set; } = [];
+
     private Settings Read()
     {
         foreach (var path in new[] { _path, _path + ".old" })
         {
             try
             {
-                if (File.Exists(path) && JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJson.Default.Settings) is { } settings)
+                if (File.Exists(path) && ReadAll(TextOf(path)) is { } settings)
                 {
+                    if (Skipped.Count > 0)
+                    {
+                        File.Copy(path, path + ".broken", overwrite: true);
+                    }
+
                     IsOlder = Problem is not null;
                     return Clean(settings);
                 }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && path == _path && File.Exists(path + ".old"))
+            {
+                Problem = e.Message;
             }
             catch (JsonException e)
             {
@@ -1693,6 +1745,86 @@ public sealed class SettingsStore(string folder)
 
         return new Settings();
     }
+
+    /// <summary>A virus scanner or a backup can have the file for a moment.</summary>
+    private static string TextOf(string path)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 20)
+            {
+                Thread.Sleep(100);
+            }
+        }
+    }
+
+    /// <summary>
+    /// One value that can't be read, such as a choice that only a newer version has, costs that
+    /// value and not all the settings.
+    /// </summary>
+    private Settings? ReadAll(string text)
+    {
+        List<string> skipped = [];
+        JsonNode? all = null;
+        while (true)
+        {
+            try
+            {
+                var settings = all is null ? JsonSerializer.Deserialize(text, SettingsJson.Default.Settings) : all.Deserialize(SettingsJson.Default.Settings);
+                Skipped = skipped;
+                return settings;
+            }
+            catch (JsonException e) when (skipped.Count < 100 && e.Path is { } path)
+            {
+                all ??= JsonNode.Parse(text);
+                if (all is null || !Remove(all, path))
+                {
+                    throw;
+                }
+
+                skipped.Add(path.TrimStart('$', '.'));
+            }
+        }
+    }
+
+    /// <summary>Takes away what is at a path such as $.Networks[0].Kind or $.Keys['a b'].</summary>
+    private static bool Remove(JsonNode root, string path)
+    {
+        var parts = PathPart().Matches(path).Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value).ToList();
+        JsonNode? at = root;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var isLast = i == parts.Count - 1;
+            switch (at)
+            {
+                case JsonObject some when isLast:
+                    return some.Remove(parts[i]);
+                case JsonArray list when int.TryParse(parts[i], CultureInfo.InvariantCulture, out var index) && index < list.Count:
+                    if (isLast)
+                    {
+                        list.RemoveAt(index);
+                        return true;
+                    }
+
+                    at = list[index];
+                    break;
+                case JsonObject some:
+                    at = some[parts[i]];
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        return false;
+    }
+
+    [GeneratedRegex(@"\['((?:[^'])*)'\]|\[(\d+)\]|\.([^.\[]+)")]
+    private static partial Regex PathPart();
 
     private readonly Lock _writing = new();
     private long _asked;
@@ -1740,6 +1872,7 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.NickListSize = Math.Clamp(settings.Preferences.NickListSize, 50, 200);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
         settings.Preferences.SoundSwitches ??= [];
+        Options.CheckNumbers(settings.Preferences);
         settings.Preferences.SoundProfile ??= "";
         settings.Preferences.OwnSoundProfiles = (settings.Preferences.OwnSoundProfiles ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
         settings.Preferences.SoundFiles ??= [];

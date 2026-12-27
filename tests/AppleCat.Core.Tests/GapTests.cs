@@ -91,7 +91,7 @@ public sealed class GapTests
         Assert.True(a.IsMuted);
         Pass(t, 60);
         Assert.False(a.IsMuted);
-        Assert.Contains("! #a no longer muted", t.Listener.Said);
+        Assert.Contains("#a no longer muted", t.Listener.Said);
 
         a.IsMuted = true;
         Pass(t, 1_000_000);

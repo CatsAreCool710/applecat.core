@@ -57,7 +57,7 @@ public sealed class ProfileDetails(ChatNetwork network)
     private readonly Dictionary<string, Dictionary<string, string>> _known = new(StringComparer.Ordinal);
 
     /// <summary>Whether this server keeps such things.</summary>
-    public bool IsOffered => network.IsConnected && network.HasCapability("draft/metadata-2");
+    public bool IsOffered => network.IsConnected && network.KeepsProfiles;
 
     /// <summary>What someone says about themselves, as far as the server told.</summary>
     public IReadOnlyList<(ProfileDetail Detail, string Value)> Of(string nick)

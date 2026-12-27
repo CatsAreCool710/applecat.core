@@ -93,7 +93,7 @@ public sealed partial class Conversation : ObservableObject
         _typing = new(network.Names);
         _spoke = new(network.Names);
         _held = new(network.Names);
-        _isGrouping = network.App.Preferences.GroupsTraffic;
+        _isGrouping = network.Preferences.GroupsTraffic;
         Lines.CollectionChanged += (_, e) => Link(e);
     }
 
@@ -184,8 +184,47 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
-    internal bool Hides(Levels level) =>
-        ((Network.App.Preferences.HiddenLevels | (Window is null ? Network.Config.Hidden : Levels.None) | Hidden) & level) != Levels.None;
+    internal bool Hides(Levels level) => (((HiddenElsewhere & ~Shown) | Hidden) & level) != Levels.None;
+
+    /// <summary>What the settings or the network hide, unless it is shown here all the same.</summary>
+    public Levels HiddenElsewhere
+    {
+        get
+        {
+            var everywhere = Network.App.Preferences.HiddenLevels;
+            return Window is null ? (everywhere & ~Network.Config.Shown) | Network.Config.Hidden : everywhere;
+        }
+    }
+
+    /// <summary>Levels that are shown here although they are hidden elsewhere.</summary>
+    public Levels Shown
+    {
+        get => Window?.Shown ?? Config?.Shown ?? Levels.None;
+        set
+        {
+            if (Window is not null)
+            {
+                Window.Shown = value;
+            }
+            else
+            {
+                Remember().Shown = value;
+            }
+
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>All levels that aren't shown here, wherever that was chosen. What is as elsewhere goes on following it.</summary>
+    public Levels AllHidden
+    {
+        get => (HiddenElsewhere & ~Shown) | Hidden;
+        set
+        {
+            var elsewhere = HiddenElsewhere;
+            (Hidden, Shown) = (value & ~elsewhere, elsewhere & ~value);
+        }
+    }
 
     /// <summary>
     /// The line of the message list that was selected last, also when AppleCat was closed since. Null
@@ -477,7 +516,7 @@ public sealed partial class Conversation : ObservableObject
         get => IsAskedWhenNotOpen ?? Kind switch
         {
             ConversationKind.Channel => Network.App.Preferences.SpeaksOtherChannels,
-            ConversationKind.Server => Network.App.Preferences.SpeaksServerWindows,
+            ConversationKind.Server => Network.Preferences.SpeaksServerWindows,
             _ => false,
         };
         set => Change(r => r.WhenNotOpen = value);
@@ -485,6 +524,45 @@ public sealed partial class Conversation : ObservableObject
 
     /// <summary>The same as far as it was chosen for it or its network, and null when it wasn't.</summary>
     internal bool? IsAskedWhenNotOpen => Rules?.WhenNotOpen ?? (Kind == ConversationKind.Server ? null : NetworkRules?.WhenNotOpen);
+
+    /// <summary>Whether mentions are spoken here.</summary>
+    public bool SpeaksMentions
+    {
+        get => Rules?.Mentions ?? Network.Preferences.SpeaksMentions;
+        set => Change(r => r.Mentions = Own(value, Network.Preferences.SpeaksMentions));
+    }
+
+    /// <summary>Whether what the user writes here is spoken.</summary>
+    public bool SpeaksOwn
+    {
+        get => Rules?.Own ?? Network.Preferences.SpeaksOwnMessages;
+        set => Change(r => r.Own = Own(value, Network.Preferences.SpeaksOwnMessages));
+    }
+
+    /// <summary>Whether messages are counted here instead of read when many come at once.</summary>
+    public bool SumsUp
+    {
+        get => Rules?.Summary ?? Network.Preferences.SumsUpBusyChannels;
+        set => Change(r => r.Summary = Own(value, Network.Preferences.SumsUpBusyChannels));
+    }
+
+    /// <summary>Everything, only mentions, or nothing, when that was chosen here.</summary>
+    public SpokenHere Speech
+    {
+        get => (Rules?.IsOn, Rules?.Mentions) switch
+        {
+            (null, null) => SpokenHere.Default,
+            _ when Speaks => SpokenHere.All,
+            _ => SpeaksMentions ? SpokenHere.Mentions : SpokenHere.Nothing,
+        };
+        set => Change(r => (r.IsOn, r.Mentions) = value switch
+        {
+            SpokenHere.All => (true, true),
+            SpokenHere.Mentions => (false, true),
+            SpokenHere.Nothing => (false, false),
+            _ => ((bool?)null, (bool?)null),
+        });
+    }
 
     /// <summary>Whether it is still spoken while another program is in front, when that is on in the settings.</summary>
     public bool SpeaksInBackground
@@ -594,7 +672,7 @@ public sealed partial class Conversation : ObservableObject
         if (IsMuted && Ending is { } end && end <= Network.App.Clock.GetUtcNow())
         {
             MutedUntil = null;
-            Network.App.Announcer.Answer($"{Title} no longer muted");
+            Network.App.Announcer.Personal($"{Title} no longer muted");
         }
     }
 
@@ -666,10 +744,10 @@ public sealed partial class Conversation : ObservableObject
     /// </summary>
     public Levels SpokenLevels
     {
-        get => (Network.App.Preferences.SpokenLevels | (Config?.AlsoSpoken ?? Levels.None)) & ~(Config?.Unspoken ?? Levels.None);
+        get => (Network.SpokenLevels | (Config?.AlsoSpoken ?? Levels.None)) & ~(Config?.Unspoken ?? Levels.None);
         set
         {
-            var usual = Network.App.Preferences.SpokenLevels;
+            var usual = Network.SpokenLevels;
             var config = Remember();
             (config.AlsoSpoken, config.Unspoken) = (value & ~usual, usual & ~value);
             Network.App.SaveSoon();
@@ -803,7 +881,7 @@ public sealed partial class Conversation : ObservableObject
     /// </summary>
     private bool Gather(ChatLine line, ref int index)
     {
-        if (!Network.App.Preferences.GroupsTraffic || !line.CanGroup || index == 0 || !Lines[index - 1].CanGroup)
+        if (!Network.Preferences.GroupsTraffic || !line.CanGroup || index == 0 || !Lines[index - 1].CanGroup)
         {
             return false;
         }
@@ -865,7 +943,7 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Groups joins, parts and quits, or shows each, after the setting changed.</summary>
     internal void RefreshGroups()
     {
-        if (_isGrouping == Network.App.Preferences.GroupsTraffic)
+        if (_isGrouping == Network.Preferences.GroupsTraffic)
         {
             return;
         }

@@ -114,7 +114,6 @@ public sealed partial class ChatApp
         if (isWanted && !where.IsMuted && !IsQuiet && !where.MutesNotifications
             && !(p.QuietStopsNotifications && Quiet.Holds(from ?? line.Sender, from is not null || kind == AlertKind.PrivateMessage || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None)))
         {
-            (_remindedAt, _reminded) = (Clock.GetTimestamp(), 0);
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where), isSpoken && Announcer.IsHeard));
         }
     }

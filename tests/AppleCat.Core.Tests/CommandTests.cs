@@ -60,7 +60,7 @@ public sealed class CommandTests
             {
                 if (option.Write(config, value) is null)
                 {
-                    Assert.Equal(value.Length == 0 && option.Name.EndsWith("_levels", StringComparison.Ordinal) ? "NONE" : value, option.Read(config));
+                    Assert.Equal(value.Length == 0 && option.Name.EndsWith("_levels", StringComparison.Ordinal) ? option.Name == "speech_levels" ? "ALL" : "NONE" : value, option.Read(config));
                 }
             }
 

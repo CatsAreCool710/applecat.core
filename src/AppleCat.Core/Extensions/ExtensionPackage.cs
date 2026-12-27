@@ -169,28 +169,34 @@ public sealed class ExtensionPackage
         if (!Info.IsPlugin)
         {
             var file = Path.Combine(folder, Main);
-            var beside = Path.Combine(folder, Info.Name);
-            Delete(beside);
-            foreach (var (name, bytes) in _files.Where(f => f.Key.StartsWith(Beside, StringComparison.OrdinalIgnoreCase)))
-            {
-                var other = Path.Combine(beside, name[Beside.Length..]);
-                Directory.CreateDirectory(Path.GetDirectoryName(other)!);
-                File.WriteAllBytes(other, bytes);
-            }
-
             File.WriteAllBytes(file + ".new", _files[Main]);
+            Swap(Path.Combine(folder, Info.Name), _files.Where(f => f.Key.StartsWith(Beside, StringComparison.OrdinalIgnoreCase))
+                .Select(f => new KeyValuePair<string, byte[]>(f.Key[Beside.Length..], f.Value)));
             File.Move(file + ".new", file, overwrite: true);
             return;
         }
 
-        // First everything beside it, so that a full disk leaves the old one as it was.
-        var place = Path.Combine(folder, Info.Name);
+        Swap(Path.Combine(folder, Info.Name), _files.Append(new(ExtensionInfo.FileName, Info.Write())));
+    }
+
+    /// <summary>Puts files in a folder in place of all that is there. A full disk leaves the old ones as they were.</summary>
+    private static void Swap(string place, IEnumerable<KeyValuePair<string, byte[]>> files)
+    {
         var (fresh, old) = (place + ".new", place + ".old");
         Delete(fresh);
-        Delete(old);
         try
         {
-            foreach (var (name, bytes) in _files.Append(new(ExtensionInfo.FileName, Info.Write())))
+            Delete(old);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Something of the one before is still in use, so this one needs another name.
+            old = $"{place}.{Guid.NewGuid():N}.old";
+        }
+
+        try
+        {
+            foreach (var (name, bytes) in files)
             {
                 var file = Path.Combine(fresh, name);
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -204,7 +210,10 @@ public sealed class ExtensionPackage
 
             try
             {
-                Directory.Move(fresh, place);
+                if (Directory.Exists(fresh))
+                {
+                    Directory.Move(fresh, place);
+                }
             }
             catch when (Directory.Exists(old) && !Directory.Exists(place))
             {

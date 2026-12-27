@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- A channel or network can show what is hidden more widely (`Conversation.AllHidden`, `show_levels` for a network), and `/window hidelevel -JOINS` does so. What happens to the user themself is always shown.
+- Speech in one conversation is all, only mentions, or nothing (`Conversation.Speech`). `on` and `off` go on working.
+- Commands for server bans take the time before or after the address, and send it in the order that the server wants. `/unban` lifts every ban that fits.
+- A mention or a flood of invites from elsewhere no longer drowns speech: five a minute are heard.
 - Two uses of the number keys can no longer have the same keys (`NumberKeyUses`).
 - New sounds for kicks, file transfers that fail, and what the user does: each has a tune of its own. A kick sounded nearly like a part, and a failed transfer like a finished one.
 - What a script says with `applecat.speak` is as quiet as the rest when the user wants quiet. While the computer is locked, encrypted messages are only announced, and not read.
@@ -13,6 +17,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/cap` and `ServerCapabilities`: what a server offers besides plain IRC, what is used, refused or turned off, and turning one on or off while connected. `show_capabilities` tells it as lines on connecting, and `show_greeting` hides what servers say to everyone.
+- `/again`: speaks again what was spoken last, or a number of times back (`Announcer.Again`).
+- `speech_own` and `speech_summary` for one conversation, `speech_levels`, `speech_servers`, `speech_busy_count` and `speech_busy_seconds` for one network.
 - `Bookmarks` (`/bookmark`, `/bookmarks`): messages kept for later with a note, even when the history forgets them.
 - `Layouts` (`/layout`, `/window move`): other numbers for windows, and named layouts of numbers, pins and windows of their own. Pins that soju keeps the same everywhere stay as soju has them, unless `share_pins` is off for the network.
 - `Missed` (`/missed`, `speech_missed`): what came while the user was gone, also by itself on coming back.
@@ -136,6 +143,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- A password in a command on two keys, or typed after a space, stays a secret.
+- One setting that can't be read no longer costs all the others, and settings that another program has open are waited for.
+- `/motd` shows the message of the day also when it is hidden on connecting.
+- Many small things that an audit found, each with a test.
 - Short replies to commands, such as how to use `/whois` when it has no nick, or "Not connected", are lines in the message list now, and are read with their time like the longer ones. `timestamp_skip_answers` leaves out the time of all of them.
 - In a busy channel that is summed up, answers to commands such as `/whois` are read in full, and so are errors. They no longer count as messages of the channel. Reported by liseo21.
 - `/export cats.txt` and `/soundtheme add bells.zip` mean a file in the user's own folder, as `/upload` and `/import` do, and not in the folder of the program. `/export` answers with the whole path. Reported by liseo21.

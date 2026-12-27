@@ -41,6 +41,28 @@ public sealed class HeldChat
     internal bool IsRefused { get; set; }
 }
 
+/// <summary>Lets only so many through within a time.</summary>
+internal sealed class Few(TimeProvider clock, int most, TimeSpan within)
+{
+    private readonly Queue<long> _taken = [];
+
+    public bool Take()
+    {
+        while (_taken.TryPeek(out var first) && clock.GetElapsedTime(first) > within)
+        {
+            _taken.Dequeue();
+        }
+
+        if (_taken.Count >= most)
+        {
+            return false;
+        }
+
+        _taken.Enqueue(clock.GetTimestamp());
+        return true;
+    }
+}
+
 /// <summary>
 /// Private messages from people the user doesn't know wait here until the user takes them, when
 /// that is wanted. They make no chat, and no more than one line and sound for each person.
@@ -94,7 +116,7 @@ public sealed class Strangers
     internal bool Hold(MessageEvent e)
     {
         var nick = e.Sender.Name;
-        if (!_network.Preferences.HoldsStrangers || LineRedactor.IsService(nick) || e.IsFromServerOperator || IsKnown(nick))
+        if (!_network.Preferences.HoldsStrangers || LineRedactor.IsKnownService(nick, e.Sender.Host) || e.IsFromServerOperator || IsKnown(nick))
         {
             return false;
         }

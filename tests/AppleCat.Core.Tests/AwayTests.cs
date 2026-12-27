@@ -97,7 +97,7 @@ public class AwayTests
         Assert.Equal("3h 0m", Variables.Fill("$awaytime", t.Network));
         await server.Send(":s 305 me :You are back");
         await t.Until(() => !t.Network.IsAway, "back");
-        Assert.Contains("! You are back, after 3 hours", t.Listener.Said);
+        Assert.Contains("You are back, after 3 hours", t.Listener.Said);
         Assert.Null(t.Network.OwnAway);
     });
 

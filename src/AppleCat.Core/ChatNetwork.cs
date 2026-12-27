@@ -110,6 +110,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _newKeys = new Dictionary<string, string>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
         Strangers = new Strangers(this);
+        _bothers = new(app.Clock, 5, TimeSpan.FromMinutes(1));
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
         Conversations.Add(Server);
         foreach (var chat in config.Conversations.Where(c => c.IsOpenChat && c.Name.Length > 0).ToList())
@@ -278,7 +279,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             LastSpeaker = sender;
         }
-        else if (!LineRedactor.IsService(name))
+        else if (!LineRedactor.IsKnownService(name))
         {
             LastTeller = sender;
         }
@@ -331,6 +332,27 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public ProfileDetails Profiles { get; }
 
     public SpamGuard Spam { get; }
+
+    /// <summary>What the server offers besides plain IRC, with what it says about each.</summary>
+    public IReadOnlyDictionary<string, string> OfferedCapabilities { get; private set; } = ImmutableSortedDictionary<string, string>.Empty;
+
+    /// <summary>What it offered and then refused.</summary>
+    public IReadOnlyCollection<string> RefusedCapabilities { get; private set; } = [];
+
+    /// <summary>What it took back while connected.</summary>
+    public IReadOnlyCollection<string> WithdrawnCapabilities { get; private set; } = [];
+
+    /// <summary>The levels of lines that are spoken on this network.</summary>
+    public Levels SpokenLevels
+    {
+        get => LevelsOn(Config, App.Preferences);
+        set => (Config.AlsoSpoken, Config.Unspoken) = (value & ~App.Preferences.SpokenLevels, App.Preferences.SpokenLevels & ~value);
+    }
+
+    internal static Levels LevelsOn(NetworkConfig config, Preferences preferences) => (preferences.SpokenLevels | config.AlsoSpoken) & ~config.Unspoken;
+
+    /// <summary>People can say something about themselves on this server, such as a display name.</summary>
+    internal bool KeepsProfiles { get; private set; }
 
     internal bool HasCapability(string name) => _capabilities.Contains(name);
 
@@ -799,7 +821,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         App.Closing(conversation);
         Conversations.Remove(conversation);
-        if (conversation.IsTalk && App.Preferences.ClosedHistory == ClosedHistory.Delete)
+        if (conversation.IsTalk && isByUser && App.Preferences.ClosedHistory == ClosedHistory.Delete)
         {
             App.DeleteHistory(Config.Id, HistoryKey(conversation.Name));
         }
@@ -1322,6 +1344,19 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Answers what the user did, where they are if that is on this network.</summary>
     private void Reply(string text) => App.Reply(App.Current is { } here && here.Network == this ? here : Server, text);
 
+    /// <summary>Tells of a change that a command, the server or AppleCat itself can be the reason for.</summary>
+    private void Changed(string text)
+    {
+        if (IsAsking || App.IsUserActing)
+        {
+            Reply(text);
+        }
+        else
+        {
+            App.News(App.Current is { } here && here.Network == this ? here : Server, text);
+        }
+    }
+
     /// <summary>Does something, and says so when the server or the connection doesn't let it.</summary>
     internal async Task<bool> TryAsync(Func<Task> action)
     {
@@ -1340,7 +1375,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         catch (Exception e) when (e is ArgumentException or FormatException)
         {
-            Reply(e.Message);
+            // The name of a parameter is for programmers.
+            var end = e is ArgumentException { ParamName: not null } ? e.Message.LastIndexOf(" (Parameter ", StringComparison.Ordinal) : -1;
+            Reply(end > 0 ? e.Message[..end] : e.Message);
         }
         catch (RequestFailedException e)
         {
@@ -1600,9 +1637,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return SendAsync("WHOIS", nick);
     }
 
-    /// <summary>Asks the server who someone is, for a command that needs to know. Null when it can't say.</summary>
-    internal async Task<UserInfo?> LookUpAsync(string nick)
+    /// <summary>
+    /// Asks the server who someone is, for a command or plugin that needs to know. Nothing is shown.
+    /// Null when they aren't there, or the server doesn't say.
+    /// </summary>
+    public async Task<UserInfo?> LookUpAsync(string nick)
     {
+        ArgumentException.ThrowIfNullOrEmpty(nick);
+        if (_lookUps.TryGetValue(nick, out var asked))
+        {
+            return await asked.Task;
+        }
+
         var answer = new TaskCompletionSource<UserInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _lookUps[nick] = answer;
         try
@@ -1615,6 +1661,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         finally
         {
+            // Whoever asked for the same meanwhile waits for this.
+            answer.TrySetResult(null);
             _lookUps.Remove(nick);
         }
     }
@@ -1930,11 +1978,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>Most likely what a command of the user's asked for, so it has to come to where they are.</summary>
     private bool IsAnswer(IrcEvent? about, Levels level, Conversation? own) =>
-        about is { IsHistory: false } && _readyAt is not null && IsAsking && (level == Levels.Crap || about is TopicEvent { IsNew: false } or TopicSetByEvent) && own?.IsEntering != true;
+        about is { IsHistory: false } && _readyAt is not null && IsAsking && ((level == Levels.Crap && about is not UserChangedEvent) || about is TopicEvent { IsNew: false } or TopicSetByEvent) && own?.IsEntering != true;
 
     internal void TellIn(Conversation where, Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about, bool isSaid, bool isAnswer = false, string? laid = null)
     {
-        if (where.Hides(level))
+        // What happened to the user themself is shown whatever is hidden of others.
+        if (where.Hides(level) && about is not (JoinedEvent { IsSelf: true } or KickedEvent { IsSelf: true } or NickChangedEvent { IsSelf: true }))
         {
             return;
         }
@@ -2090,7 +2139,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Ready(e);
                 break;
             case CapabilitiesChangedEvent e:
+                if (Preferences.ShowsCapabilities)
+                {
+                    foreach (var news in ServerCapabilities.News(_capabilities, e.Enabled, [.. OfferedCapabilities.Keys], [.. e.Offered.Keys], RefusedCapabilities, e.Refused))
+                    {
+                        Tell(null, LineKind.Info, Levels.Crap, news, e);
+                    }
+                }
+
                 _capabilities = e.Enabled;
+                (KeepsProfiles, OfferedCapabilities, RefusedCapabilities, WithdrawnCapabilities) = (e.KeepsProfiles, e.Offered, e.Refused, e.Withdrawn);
                 break;
             case ServerRulesChangedEvent e:
                 UseRules(e.Rules);
@@ -2271,7 +2329,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 IsAway = e.IsAway;
                 var wasAway = OwnAway;
                 OwnAway = e.IsAway ? OwnAway ?? new AwayInfo(AwayText, App.Clock.GetUtcNow(), IsExact: true) : null;
-                Reply(e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "")
+                Changed(e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "")
                     : Wording.IsBack("You are", wasAway, App.Clock.GetUtcNow()));
                 if (e.IsAway)
                 {
@@ -2332,7 +2390,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case ServerSupportEvent e when Preferences.ShowsServerSupport:
                 Tell(null, LineKind.Info, Levels.Crap, $"{string.Join(' ', e.Tokens)} {e.Text}", e);
                 break;
-            case MessageOfTheDayEvent e when Preferences.ShowsMessageOfTheDay || e.IsHistory:
+            case MessageOfTheDayEvent e when Preferences.ShowsMessageOfTheDay || e.IsHistory || WasMotdAsked()
+                // A bouncer that isn't on a network of its own tells there how it is.
+                || (FoundBouncer != BouncerKind.None && Config.BouncerNetwork.Length == 0 && Config.BouncerNetworkId.Length == 0):
                 foreach (var text in e.Lines)
                 {
                     Tell(null, LineKind.Info, Levels.Crap, text, e);
@@ -2457,7 +2517,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         var isPrivate = name is not null && !Rules.IsChannel(name);
         var isDirect = name is not null && DirectChats.IsName(name);
-        if (isPrivate && !isDirect && e is { IsOwn: false, IsHistory: false } && LineRedactor.IsService(e.Sender.Name))
+        if (isPrivate && !isDirect && e is { IsOwn: false, IsHistory: false } && LineRedactor.IsKnownService(e.Sender.Name, e.Sender.Host))
         {
             ServiceSpoke?.Invoke(e.Sender.Name, Irc.Text.FormattedText.Strip(e.Text));
         }
@@ -2525,7 +2585,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 own = Open(name, ConversationKind.Channel);
             }
-            else if (isDirect || (!LineRedactor.IsService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None)))
+            else if (isDirect || (!LineRedactor.IsKnownService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None)))
             {
                 own = OpenChat(name);
             }
@@ -2537,7 +2597,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         own?.Spoke(e.Sender.Name, e.Time);
-        var isSpam = !e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect && !LineRedactor.IsService(sender)
+        var isSpam = !e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect && !LineRedactor.IsKnownService(sender, e.Sender.Host)
             && Spam.Check(sender, isPrivate ? null : own, isPrivate ? sender : name, Irc.Text.FormattedText.Strip(text), e.Time) is not null;
         if (isSpam && App.Preferences.HidesSpam)
         {
@@ -2815,7 +2875,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             MessageKind.Notice => LineKind.Notice,
             _ => LineKind.Message,
         };
-        var where = Find(name) ?? (Rules.IsChannel(name) || e.Kind == MessageKind.Notice || LineRedactor.IsService(name) || !Preferences.OpensOwnChats ? Here() : OpenChat(name));
+        var where = Find(name) ?? (Rules.IsChannel(name) || e.Kind == MessageKind.Notice || LineRedactor.IsKnownService(name) || !Preferences.OpensOwnChats ? Here() : OpenChat(name));
         var line = new ChatLine(App.Wording)
         {
             Time = e.Time,
@@ -2964,7 +3024,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         _wasConnected = false;
-        RefusedCertificate = e.Certificate is { Fingerprint.Length: > 0 } ? e.Certificate.Fingerprint : null;
+        RefusedCertificate = e.Certificate is { Fingerprint.Length: > 0, CanBeAccepted: true } ? e.Certificate.Fingerprint : null;
         if (RefusedCertificate is not null)
         {
             Tell(null, LineKind.Info, Levels.ClientNotice, $"Its SHA-256 fingerprint is {RefusedCertificate}. To trust it from now on, if you know that it is right, type /certificate trust", isSaid: false);
@@ -2972,6 +3032,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         (_readyAt, _askedAt) = (null, null);
         _silenced.Clear();
+        _motdAskedAt = null;
+        _capabilities = [];
+        (OfferedCapabilities, RefusedCapabilities, WithdrawnCapabilities) = (ImmutableSortedDictionary<string, string>.Empty, [], []);
         Profiles.Reset();
         _hasAllChats = false;
         if (_listedAt is not null)
@@ -2993,6 +3056,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void Ready(ReadyEvent e)
     {
         _readyAt = App.Clock.GetTimestamp();
+        TellKicked();
         App.Announcer.Connection(this, "Connected");
         App.Sound(SoundEvent.Connected, null);
         if (_wasLost)
@@ -3072,6 +3136,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         var where = Open(e.Channel, ConversationKind.Channel);
         where.IsIn = true;
+        _kicked.Remove(where.Name);
         (where.EnteredAt, where.KnowsPeople) = (App.Clock.GetTimestamp(), false);
         where.HasAllFromServer = false;
         where.TopicSetBy = "";
@@ -3128,7 +3193,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // Should the connection break before the server answers, we have left all the same.
         _staying.Add(channel.Name);
+        if (Config.Channels.Find(c => Names.Equals(c.Name, channel.Name)) is { } known)
+        {
+            known.IsLeft = true;
+        }
 
         await SendAsync(irc => irc.PartAsync(channel.Name, reason.Length > 0 ? OneLine(reason) : Ours(Config.PartMessage, App.Preferences.PartMessage, channel)));
     }
@@ -3205,8 +3275,44 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             App.Sound(SoundEvent.Kicked, null);
             App.Alert(AlertKind.Kick, where, text);
             RejoinAfter(channel);
+            _kicked.Add(channel);
         }
     }
+
+    /// <summary>Channels we were kicked from and didn't get back in. A new connection doesn't join them.</summary>
+    private readonly HashSet<string> _kicked = new(StringComparer.OrdinalIgnoreCase);
+
+    private void TellKicked()
+    {
+        foreach (var channel in _kicked)
+        {
+            if (Find(channel) is { IsIn: false } where)
+            {
+                Tell(where, LineKind.Info, Levels.ClientNotice, "Not joined again, because you were kicked. /join joins it");
+            }
+        }
+
+        _kicked.Clear();
+    }
+
+    private long? _motdAskedAt;
+
+    /// <summary>Asks for the message of the day, which is shown then even when it isn't on connecting.</summary>
+    internal Task<bool> AskMotdAsync(string server = "")
+    {
+        _motdAskedAt = App.Clock.GetTimestamp();
+        return SendAsync("MOTD", server.Length > 0 ? [server] : []);
+    }
+
+    private bool WasMotdAsked()
+    {
+        var wasAsked = _motdAskedAt is { } at && App.Clock.GetElapsedTime(at) < TimeSpan.FromMinutes(1);
+        _motdAskedAt = null;
+        return wasAsked;
+    }
+
+    /// <summary>Part of what a server says to everyone who connects, and not an answer.</summary>
+    private bool IsGreeting(string code) => code is "002" or "003" or "004" or "020" or "042" or "250" or "251" or "252" or "253" or "254" or "255" or "265" or "266" && !IsSettled && !IsAsking;
 
     private void Quit(QuitEvent e)
     {
@@ -3272,6 +3378,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (!e.IsHistory)
         {
             Strangers.Renamed(e.OldNick, e.NewNick);
+            string? Now(string? nick) => Names.Equals(nick, e.OldNick) ? e.NewNick : nick;
+            (LastSpeaker, LastTeller, LastTold) = (Now(LastSpeaker)!, Now(LastTeller)!, Now(LastTold)!);
         }
 
         foreach (var channel in e.Channels)
@@ -3308,7 +3416,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
             Nick = e.NewNick;
             Tell(null, LineKind.Info, Levels.Nicks, Wording.NickChanged(e), e, isSaid: false);
-            Reply(Wording.NickChanged(e));
+            Changed(Wording.NickChanged(e));
             Otr.Renamed(e.NewNick);
             return;
         }
@@ -3675,7 +3783,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (!e.IsHistory)
         {
             App.Sound(e.IsOnline ? SoundEvent.NotifyOnline : SoundEvent.NotifyOffline, null);
-            if (e.IsOnline ? App.Preferences.NotifiesFriends : App.Preferences.NotifiesFriendsGone)
+            if (e.IsOnline ? Preferences.NotifiesFriends : Preferences.NotifiesFriendsGone)
             {
                 App.Alert(AlertKind.Friend, Server, text);
             }
@@ -3701,6 +3809,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        var isTold = e.IsHistory || _bothers.Take();
+
         Invitations.RemoveAll(i => Names.Equals(i.Channel, e.Channel));
         Invitations.Insert(0, (e.Channel, by, e.Time));
         if (Invitations.Count > 20)
@@ -3710,7 +3820,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         var text = $"{by} invited you to {e.Channel}";
         Tell(null, LineKind.Info, Levels.Invites, text, e, isSaid: false, Preferences.InvitesGo);
-        if (!e.IsHistory)
+        if (!e.IsHistory && isTold)
         {
             if (!App.Quiet.Holds(by, isPrivate: true))
             {
@@ -3729,6 +3839,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
     }
+
+    /// <summary>Invites and offers that are heard. Any more within a minute are only in the list.</summary>
+    private readonly Few _bothers;
 
     /// <summary>One question at a time, however many invite us.</summary>
     private async Task AskToJoinAsync(string channel, string by)
@@ -3768,7 +3881,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         Tell(null, LineKind.Info, Levels.Dcc, text, e, isSaid: false, RoutePlace.ServerAndCurrent);
-        var isHeld = App.Quiet.Holds(e.Sender.Name, isPrivate: true);
+        var isHeld = App.Quiet.Holds(e.Sender.Name, isPrivate: true) || !_bothers.Take();
         if (isOffer && !(isHeld && App.Preferences.QuietStopsNotifications))
         {
             App.Alert(AlertKind.Mention, Server, NewLine(LineKind.Info, Levels.Dcc, text, e.Time), from: e.Sender.Name);
@@ -3825,6 +3938,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (e.Severity == ReplySeverity.Info)
         {
+            if (!Preferences.ShowsGreeting && IsGreeting(e.Code))
+            {
+                return;
+            }
+
             Tell(own, LineKind.Info, Levels.Crap, text, e);
         }
         else
@@ -3844,7 +3962,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>The bans of a channel, or another list of that kind, as they were asked for.</summary>
     /// <summary>Asks for a channel's modes, for a window instead of as lines in the channel.</summary>
     public Task<bool> AskModesAsync(Conversation channel)
     {
@@ -3893,7 +4010,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private static bool IsNick(string text) => text.Length > 0 && !char.IsAsciiDigit(text[0]) && !text.AsSpan().ContainsAny(" ,:.");
 
     /// <summary>One of a channel's lists, asked for now. Null when it doesn't come.</summary>
-    private async Task<IReadOnlyList<ChannelListEntry>?> FetchListAsync(Conversation channel, char mode)
+    internal async Task<IReadOnlyList<ChannelListEntry>?> FetchListAsync(Conversation channel, char mode)
     {
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Came()

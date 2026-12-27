@@ -314,6 +314,11 @@ public static partial class Commands
             network = NetworkEdits.Add(app, config, words.Count > 2 ? new Dictionary<string, string> { [Secrets.Server(config.Id)] = words[2] } : new Dictionary<string, string>());
             app.Announcer.Answer($"Added {words[0]} to your networks");
         }
+        else if (words.Count > 2)
+        {
+            app.Secrets.Keep(Secrets.Server(network.Config.Id), words[2]);
+            app.Announcer.Answer($"{network.Title} has this password from now on");
+        }
 
         app.Current = network.Server;
         if (!network.IsConnected)
@@ -344,6 +349,7 @@ public static partial class Commands
             case "ADD":
                 // The name can have spaces: the address is the last word, or the one before a port.
                 var words = CommandCall.Words(rest).ToList();
+                var isPlain = words.RemoveAll(w => w.Equals("-notls", StringComparison.OrdinalIgnoreCase)) > 0;
                 var port = words.Count > 2 && int.TryParse(words[^1].TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
                     && number is > 0 and < 65536 ? number : 0;
                 if (port > 0)
@@ -362,7 +368,12 @@ public static partial class Commands
                     return await Problem(c, $"There is a network {name} already");
                 }
 
-                app.AddNetwork(new NetworkConfig { Name = name, Host = words[^1], Port = port > 0 ? port : 6697, Nick = app.UsualNick, ConnectAtStart = false });
+                if (port == 6667 && !isPlain)
+                {
+                    return await Problem(c, $"Port 6667 is for connections without encryption. To add it that way, type /network add -notls {name} {words[^1]}");
+                }
+
+                app.AddNetwork(new NetworkConfig { Name = name, Host = words[^1], Port = port > 0 ? port : isPlain ? 6667 : 6697, UseTls = !isPlain, Nick = app.UsualNick, ConnectAtStart = false });
                 return await Answer(c, $"Added {name}. /network connect {name} connects to it");
             case "REMOVE":
                 if (rest.Length == 0 || app.Networks.FirstOrDefault(n => n.Title.Equals(rest, StringComparison.OrdinalIgnoreCase)) is not { } unwanted)

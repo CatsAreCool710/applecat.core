@@ -90,6 +90,6 @@ internal sealed class AwayAnswers(ChatNetwork network)
 
     private bool IsPerson(MessageEvent message) =>
         message is { IsFromBot: false, Sender.Name: var nick } && !nick.Contains('.', StringComparison.Ordinal)
-        && !LineRedactor.IsService(nick) && !network.IsBridge(nick) && !network.Names.Equals(nick, network.Nick)
+        && !LineRedactor.IsKnownService(nick) && !network.IsBridge(nick) && !network.Names.Equals(nick, network.Nick)
         && !network.Conversations.Any(c => c.FindPerson(nick)?.Member.User.IsBot == true);
 }

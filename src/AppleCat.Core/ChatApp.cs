@@ -309,6 +309,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             TellProblem("AppleCat didn't close properly last time");
         }
 
+        if (_store?.Skipped is { Count: > 0 } skipped)
+        {
+            TellProblem($"{Wording.Count(skipped.Count, "setting", "settings")} couldn't be read and {(skipped.Count == 1 ? "has its" : "have their")} usual value: {string.Join(", ", skipped.Take(5))}. The file from before is settings.json.broken");
+        }
+
         if (History.Repaired is { } repaired)
         {
             TellProblem(repaired);
@@ -980,7 +985,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             // Rather one in the same window than one that has its own.
             var all = Conversations.Where(c => c == conversation || !HasOwnWindow(c)).ToList();
             var at = all.IndexOf(conversation);
-            Current = at + 1 < all.Count && all[at + 1].Network == conversation.Network ? all[at + 1] : all[Math.Max(0, at - 1)];
+            all.RemoveAt(at);
+            Current = at < all.Count && all[at].Network == conversation.Network ? all[at]
+                : at > 0 ? all[at - 1] : conversation.Kind == ConversationKind.Server || conversation.Kind == ConversationKind.Window ? all.FirstOrDefault() : conversation.Network.Server;
         }
     }
 
@@ -1114,9 +1121,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var isSpoken = Announcer.Message(where, line);
         LinkPreviews.Arrived(where, line);
         var isPrivate = (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
-        if (isAlert && !(isPrivate && LineRedactor.IsService(line.Sender)))
+        if (isAlert && !(isPrivate && LineRedactor.IsKnownService(line.Sender)))
         {
-            Alert(line.IsMention ? AlertKind.Mention : isPrivate ? AlertKind.PrivateMessage : AlertKind.Message, where, line, isSpoken);
+            if ((line.IsMention || isPrivate) && !line.IsOwn && !where.IsMuted)
+            {
+                (_remindedAt, _reminded) = (Clock.GetTimestamp(), 0);
+            }
+
+            // One who wants no notice of mentions still wants those of what they are in.
+            Alert(line.IsMention && where.Network.Preferences.NotifiesMentions ? AlertKind.Mention : isPrivate ? AlertKind.PrivateMessage : AlertKind.Message, where, line, isSpoken);
         }
     }
 
@@ -1283,6 +1296,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         Trim(here);
         Announcer.Answer(Wording.Sentences(said));
+    }
+
+    /// <summary>The same for something that the user may not have asked for, which is as quiet as the rest.</summary>
+    internal void News(Conversation where, string text)
+    {
+        var line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, Clock.GetUtcNow());
+        where.Add(line);
+        Trim(where);
+        Announcer.Personal(Wording.Answered(line));
     }
 
     /// <summary>
@@ -1466,7 +1488,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var safe = Settings.Copy();
         foreach (var network in safe.Networks)
         {
-            var isSecret = network.CommandsOnConnect.Exists(c => LineRedactor.HasSecret(ChatNetwork.ConnectLine(c)));
+            var isSecret = network.CommandsOnConnect.Exists(Commands.HasSecret);
             KeepSecret(Core.Secrets.Commands(network.Id), isSecret ? string.Join('\n', network.CommandsOnConnect) : null);
             network.CommandsOnConnect = isSecret ? [] : network.CommandsOnConnect;
         }
@@ -1479,7 +1501,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         var keys = safe.Preferences.CommandKeys.Where(k => Commands.HasSecret(k.Value)).ToDictionary(k => k.Key, k => k.Value);
-        KeepSecret(Core.Secrets.CommandKeys, keys.Count == 0 ? null : string.Join('\n', keys.Select(k => $"{k.Key} {k.Value}")));
+        KeepSecret(Core.Secrets.CommandKeys, keys.Count == 0 ? null : string.Join('\n', keys.Select(k => $"{k.Key}\t{k.Value}")));
         foreach (var name in keys.Keys)
         {
             safe.Preferences.CommandKeys.Remove(name);
@@ -1514,7 +1536,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         foreach (var key in (Secrets.Find(Core.Secrets.CommandKeys) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            var (chord, command) = CommandCall.Split(key);
+            var (chord, command) = key.Split('\t', 2) is [var keys, var typed] ? (keys, typed) : CommandCall.Split(key);
+            if (chord.EndsWith(',') && !key.Contains('\t', StringComparison.Ordinal))
+            {
+                // Before there was a tab between them, only the first of two keys was taken for the shortcut.
+                var (second, rest) = CommandCall.Split(command);
+                (chord, command) = ($"{chord} {second}", rest);
+            }
+
             Preferences.CommandKeys.TryAdd(chord, command);
         }
     }

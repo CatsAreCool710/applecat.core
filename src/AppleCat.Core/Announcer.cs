@@ -52,7 +52,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     private Preferences Preferences => app.Preferences;
 
-    private TimeSpan BusyTime => TimeSpan.FromSeconds(Preferences.BusySeconds);
+    private static TimeSpan BusyTime(Conversation where) => TimeSpan.FromSeconds(where.Network.Preferences.BusySeconds);
 
     /// <summary>An answer to something the user just did. Always spoken, and at once.</summary>
     public void Answer(string text) => Answer(text, null);
@@ -82,6 +82,21 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     /// <summary>What was spoken last, whether an answer or something that happened.</summary>
     public string Last { get; private set; } = "";
+
+    private const int MostSaid = 50;
+    private readonly List<string> _said = [];
+
+    /// <summary>Speaks again what was spoken that many back, 1 for the last. False when there wasn't so much.</summary>
+    public bool Again(int back = 1)
+    {
+        if (back < 1 || back > _said.Count)
+        {
+            return false;
+        }
+
+        speaker.Say(_said[^back], interrupts: true, null);
+        return true;
+    }
 
     /// <summary>
     /// What a script or plugin wants spoken. It is as quiet as the rest when the user wants quiet,
@@ -123,13 +138,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         var isPrivate = (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
         if (!Preferences.Speaks || line.IsUnspoken || where.IsMuted || !IsAudible(where)
-            || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && LineRedactor.IsService(line.Sender))))
+            || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && LineRedactor.IsKnownService(line.Sender))))
         {
             return false;
         }
 
         var isOpen = app.Current == where;
-        var isPersonal = (line.IsMention && where.Network.Preferences.SpeaksMentions)
+        var isPersonal = (line.IsMention && where.SpeaksMentions)
             || (isPrivate && where.Network.Preferences.SpeaksPrivateMessages && where.Speaks)
             || line.IsPrivateInChannel;
         if (isPersonal)
@@ -188,7 +203,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>A message of ours was sent. It can be to somewhere else, as with /msg.</summary>
     internal void Own(Conversation where, ChatLine line)
     {
-        if (Preferences.Speaks && where.Network.Preferences.SpeaksOwnMessages && app.IsActive)
+        if (Preferences.Speaks && where.SpeaksOwn && app.IsActive)
         {
             Say(app.IsReading(where) ? Whole(where, line) : $"To {NameOf(where)}, {line.Spoken}", interrupts: false, line);
         }
@@ -321,7 +336,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
                 pace.Held = 0;
             }
 
-            if (quiet > BusyTime)
+            // What is still held has to be told first, however short the time is.
+            if (quiet > BusyTime(where) && pace.Held == 0)
             {
                 _paces.Remove(where);
             }
@@ -346,6 +362,12 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         _saidLine = about;
         text = app.AutoAway.IsLocked && about is { IsSecret: true, IsChat: true } ? $"Encrypted message from {about.Sender}" : changed;
         Last = text;
+        _said.Add(text);
+        if (_said.Count > MostSaid)
+        {
+            _said.RemoveAt(0);
+        }
+
         speaker.Say(text, interrupts, about);
     }
 
@@ -391,7 +413,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     private bool IsTooBusy(Conversation where, bool isTraffic)
     {
-        if (!where.Network.Preferences.SumsUpBusyChannels && !isTraffic)
+        if (!where.SumsUp && !isTraffic)
         {
             return false;
         }
@@ -403,13 +425,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
         var now = app.Clock.GetTimestamp();
         pace.LastAt = now;
-        while (pace.Spoken.TryPeek(out var oldest) && app.Clock.GetElapsedTime(oldest) > BusyTime)
+        while (pace.Spoken.TryPeek(out var oldest) && app.Clock.GetElapsedTime(oldest) > BusyTime(where))
         {
             pace.Spoken.Dequeue();
         }
 
         // Once some are held, the rest are too, until they are summed up. Otherwise the order is lost.
-        if (pace.Held == 0 && pace.Spoken.Count < Preferences.BusyCount)
+        if (pace.Held == 0 && pace.Spoken.Count < where.Network.Preferences.BusyCount)
         {
             pace.Spoken.Enqueue(now);
             return false;

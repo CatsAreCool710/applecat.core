@@ -23,7 +23,7 @@ using AppleCat.Irc.Session;
 namespace AppleCat.Core;
 
 /// <summary>What was typed after /ban and the like, taken apart.</summary>
-internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset? Until, string Rest, string? Wrong)
+internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset? Until, string Rest, string? Wrong, bool IsChosen = false)
 {
     /// <summary>
     /// Reads "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK…". The options
@@ -51,7 +51,7 @@ internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset?
             }
             else if (word[0] == '-' && Enum.TryParse<BanKind>(word[1..], ignoreCase: true, out var kind) && !char.IsAsciiDigit(word[^1]))
             {
-                request = request with { Kind = kind, Rest = after };
+                request = request with { Kind = kind, Rest = after, IsChosen = true };
             }
             else
             {
@@ -100,7 +100,7 @@ public static partial class Commands
     /// What a ban or quiet is for. For a nick that isn't here, the server is asked who that is.
     /// Null when it can't be found out, and then the user knows why.
     /// </summary>
-    private static async Task<string?> MaskAsync(CommandCall c, string channel, string who, BanKind kind)
+    private static async Task<string?> MaskAsync(CommandCall c, string channel, string who, BanKind kind, bool isChosen)
     {
         // A mask already, or one of the server's own kinds, such as $a:account.
         if (who.AsSpan().ContainsAny(MaskSigns))
@@ -118,6 +118,12 @@ public static partial class Commands
         if (c.Network.Rules.BanMask(user ?? new UserInfo(who), kind) is { } mask)
         {
             return mask;
+        }
+
+        // By account is only what the user prefers, and most people have none.
+        if (kind == BanKind.Account && !isChosen && user is { Host.Length: > 0 } && c.Network.Rules.BanMask(user, BanKind.Host) is { } instead)
+        {
+            return instead;
         }
 
         await Problem(c, user is null ? $"The server doesn't know {who}. Ban -nick {who}, or a mask such as *!*@example.org"
@@ -170,7 +176,7 @@ public static partial class Commands
         var values = new List<string>();
         foreach (var name in names)
         {
-            if (await MaskAsync(c, channel, name, request.Kind) is not { } mask)
+            if (await MaskAsync(c, channel, name, request.Kind, request.IsChosen) is not { } mask)
             {
                 return false;
             }
@@ -203,7 +209,9 @@ public static partial class Commands
     private static async Task<bool> TakeBack(CommandCall c, BanRequest request, string channel, char list, string[] names, Func<string, (char Mode, string Value)> form)
     {
         var where = c.Network.Find(channel);
-        string[] known = where is not null && where.Listings.TryGetValue(list, out var listed) ? [.. listed.Select(e => e.Mask)] : [];
+        var entries = where is null || names.All(n => n.AsSpan().ContainsAny(MaskSigns)) ? null
+            : where.Listings.TryGetValue(list, out var listed) ? [.. listed] : await c.Network.FetchListAsync(where, list);
+        string[] known = [.. (entries ?? []).Select(e => e.Mask)];
         var values = new List<string>();
         foreach (var name in names)
         {
@@ -218,16 +226,27 @@ public static partial class Commands
                 continue;
             }
 
-            if (await MaskAsync(c, channel, name, request.Kind) is not { } mask)
+            // However they were banned: every entry that fits them has to go, or they stay out.
+            if (entries is not null && !name.AsSpan().ContainsAny(MaskSigns))
+            {
+                var user = where?.FindPerson(name)?.Member.User ?? where?.FindGone(name);
+                user = user is { Host.Length: > 0 } ? user : await c.Network.LookUpAsync(name) ?? user ?? new UserInfo(name);
+                var fitting = known.Where(k => BanMasks.Fits(k, user, c.Network.Rules.CaseMapping)).ToList();
+                if (fitting.Count == 0)
+                {
+                    return await Problem(c, $"No {(list == 'q' ? "quiet" : "ban")} in {channel} that can be seen fits {name}");
+                }
+
+                values.AddRange(fitting);
+                continue;
+            }
+
+            if (await MaskAsync(c, channel, name, request.Kind, request.IsChosen) is not { } mask)
             {
                 return false;
             }
 
-            // However they were banned, by whatever is known of the bans.
-            var user = where?.FindPerson(name)?.Member.User ?? where?.FindGone(name);
-            var full = user is null ? null : $"{user.Nick}!{user.User ?? "*"}@{user.Host ?? "*"}";
-            var fitting = full is null ? [] : known.Where(k => k == form(mask).Value || IrcMask.IsMatch(k, full, c.Network.Rules.CaseMapping));
-            values.AddRange(fitting.Append(form(mask).Value));
+            values.Add(form(mask).Value);
         }
 
         values = [.. values.Distinct()];
@@ -261,6 +280,11 @@ public static partial class Commands
         if (request.Channel is not { } channel || nick.Length == 0)
         {
             return await Usage(c, "kickban");
+        }
+
+        if (nick.AsSpan().ContainsAny("!@*?$"))
+        {
+            return await Problem(c, "/kickban needs a nick. /ban bans a mask");
         }
 
         return await Add(c, request, channel, 'b', [nick], m => ('b', m)) && await Kick(c.With($"{channel} {nick} {reason}"));

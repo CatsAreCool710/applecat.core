@@ -443,8 +443,8 @@ public sealed class Otr : IDisposable
 
         foreach (var person in _people.Where(p => p.AskedAt is { } at && clock.GetElapsedTime(at) > WaitFor).ToList())
         {
+            // One that was lost stays so, or what is typed next would go out for all to read.
             person.AskedAt = null;
-            person.IsLost = false;
             if (StateOf(person.Nick) != OtrState.On)
             {
                 Tell(person, StateOf(person.Nick) == OtrState.Ended
