@@ -190,9 +190,15 @@ internal sealed class ScriptRunner : IDisposable
                 where.Draft = Text(a, 1);
             }
         });
-        Do("print", a => Print(Thing<Conversation>(a[0]), Text(a, 1), Text(a, 2), a[3].AsBoolean(), a[4].AsBoolean()));
+        Do("print", a => Print(Thing<Conversation>(a[0]), Text(a, 1), Text(a, 2), a[3].AsBoolean(), a[4].AsBoolean(), a[5].AsBoolean()));
         Do("run", a => Watch(Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1))));
 
+        Do("answer", a => App.Announcer.Answer(Text(a, 0)));
+        Give("pickFile", a =>
+        {
+            _extension.Uses.Add(ScriptFacts.Files);
+            return Later(App.Client?.PickFileAsync(Text(a, 0), [.. a[1].AsArray().Select(t => t.ToString())]) ?? Task.FromResult<string?>(null), path => path ?? JsValue.Null);
+        });
         Do("speak", a => App.Announcer.Say(Text(a, 0)));
         Do("play", a => App.Sound(Enum.TryParse<SoundEvent>(Text(a, 0), ignoreCase: true, out var sound) ? sound : throw new ArgumentException($"There is no sound {Text(a, 0)}"), null));
         Do("log", a => Log(Text(a, 0), a[1].AsBoolean()));
@@ -238,7 +244,8 @@ internal sealed class ScriptRunner : IDisposable
             return true;
         }, _ending.Token), _ => JsValue.Undefined));
         Give("fileExists", a => WithFile(Text(a, 0), path => Task.Run(() => File.Exists(path), _ending.Token), isThere => isThere));
-        Give("fetch", a => Later(FetchAsync(Text(a, 0), Text(a, 1), [.. a[2].AsArray().Select(h => (h.Get("0").ToString(), h.Get("1").ToString()))], a[3].IsNull() ? null : Text(a, 3)), answer =>
+        Give("fetch", a => Later(FetchAsync(Text(a, 0), Text(a, 1), [.. a[2].AsArray().Select(h => (h.Get("0").ToString(), h.Get("1").ToString()))], a[3].IsNull() ? null : Text(a, 3),
+            a[4].IsNull() ? null : [.. a[4].AsArray().Select(f => (f.Get("0").ToString(), f.Get("1") is JsString value ? value.ToString() : null, f.Get("2") is JsString path ? path.ToString() : null))]), answer =>
         {
             var made = new JsObject(_engine);
             made.Set("status", answer.Status);
@@ -478,7 +485,7 @@ internal sealed class ScriptRunner : IDisposable
         Watch(network.SayToAsync(target, text, known, replyTo));
     }
 
-    private void Print(Conversation where, string text, string levels, bool isSpoken, bool isError)
+    private void Print(Conversation where, string text, string levels, bool isSpoken, bool isError, bool notifies = false)
     {
         var level = Levels.ClientCrap;
         if (levels.Length > 0 && LevelText.Change(levels, ref level, replaces: true) is { } wrong)
@@ -490,6 +497,11 @@ internal sealed class ScriptRunner : IDisposable
         if (isSpoken)
         {
             App.Announcer.Say(text);
+        }
+
+        if (notifies)
+        {
+            App.Alert(AlertKind.Script, where, text);
         }
     }
 
@@ -571,7 +583,7 @@ internal sealed class ScriptRunner : IDisposable
     }
 
     private async Task<(int Status, string Address, string Text, List<(string Name, string Value)> Headers)> FetchAsync(
-        string address, string method, List<(string Name, string Value)> headers, string? body)
+        string address, string method, List<(string Name, string Value)> headers, string? body, List<(string Name, string? Value, string? Path)>? form)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
         {
@@ -580,7 +592,7 @@ internal sealed class ScriptRunner : IDisposable
 
         _extension.Uses.Add(ScriptFacts.Web);
         using var request = new HttpRequestMessage(HttpMethod.Parse(method), uri);
-        request.Content = body is null ? null : new StringContent(body);
+        request.Content = form is not null ? FormOf(form) : body is null ? null : new StringContent(body);
         foreach (var (name, value) in headers)
         {
             if (request.Content is { } content && name.StartsWith("content-", StringComparison.OrdinalIgnoreCase))
@@ -598,6 +610,35 @@ internal sealed class ScriptRunner : IDisposable
         using var answer = await Web.Value.SendAsync(request, _ending.Token);
         return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await answer.Content.ReadAsStringAsync(_ending.Token),
             [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);
+    }
+
+    /// <summary>What a web page's form would send, files included.</summary>
+    private MultipartFormDataContent FormOf(List<(string Name, string? Value, string? Path)> form)
+    {
+        var content = new MultipartFormDataContent();
+        try
+        {
+            foreach (var (name, value, path) in form)
+            {
+                if (path is null)
+                {
+                    content.Add(new StringContent(value ?? ""), name);
+                    continue;
+                }
+
+                _extension.Uses.Add(ScriptFacts.Files);
+                var file = new StreamContent(new FileStream(PathOf(path), FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true));
+                file.Headers.ContentType = new(MimeMapping.MimeUtility.GetMimeMapping(path));
+                content.Add(file, name, Path.GetFileName(path));
+            }
+
+            return content;
+        }
+        catch
+        {
+            content.Dispose();
+            throw;
+        }
     }
 
     private async Task<(int Code, string Output, string Errors)> RunProgramAsync(string program, string[] parameters)

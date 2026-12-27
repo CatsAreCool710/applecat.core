@@ -23,6 +23,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `/set -section`, and `/set -clear` turns a switch off.
 - Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
 - `ExtensionSetting`: scripts and plugins can have settings of every kind, for a page of their own in the settings.
+- Scripts can `tell` something wherever they are, choose files, send web forms and show notifications, and say why a command couldn't be done. What they print is spoken in the open conversation.
 - `ExtensionPackage`: a script or plugin in one `.applecat` file, with its version, author and license. `/script` and `/plugin` can `install`, `remove` and `pack`, and `tools/AppleCat.Pack` packs many at once.
 - `ServerBans`: the commands that ban from a server, for each kind of server.
 - `SoundPresets`, `SoundThemes` with `/soundtheme`, and `SkinTones` for emoji.

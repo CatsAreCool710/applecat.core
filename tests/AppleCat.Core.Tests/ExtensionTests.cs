@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Reflection;
+using System.Text;
 using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using AppleCat.Irc.Protocol;
@@ -556,5 +557,59 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal("Meow [live]", Filled("$song[ on $album]"));
         Assert.Equal("[now] Meow [live]!", Filled("[now] [$song!]"));
         Assert.Equal("[$nothing] $5", Filled("[$nothing] $5"));
+    });
+
+    [Fact]
+    public void A_script_tells_things_wherever_it_is_and_says_what_went_wrong() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("dance", (text, where) => text ? where.tell(`/me dances the ${text}`) : "Usage: /dance NAME");
+            applecat.command("alarm", (text, where) => where.print("Wake up", { notify: true }));
+            applecat.command("quietly", (text, where) => where.print("Shh", { speak: false }));
+            """);
+        t.App.Current = t.Network.Server;
+        Assert.True(await Type(t, "/dance tango"));
+        Assert.Equal("me dances the tango", t.Network.Server.Lines[^1].Text);
+        Assert.Contains("me dances the tango", Said(t));
+        Assert.False(await Type(t, "/dance"));
+        Assert.Equal("Usage: /dance NAME", Said(t)[^1]);
+        Assert.True(await Type(t, "/quietly"));
+        Assert.DoesNotContain("Shh", Said(t));
+        Assert.True(await Type(t, "/alarm"));
+        Assert.Contains(t.Alerts, a => a.Kind == AlertKind.Script && a.Text == "Wake up");
+    });
+
+    [Fact]
+    public void A_script_sends_a_form_with_a_file() => OneThread.Run(async () =>
+    {
+        using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        server.Start();
+        var got = Task.Run(async () =>
+        {
+            using var client = await server.AcceptTcpClientAsync();
+            var stream = client.GetStream();
+            var all = new StringBuilder();
+            var buffer = new byte[4096];
+            while (!all.ToString().Contains("CAT!", StringComparison.Ordinal) || !all.ToString().EndsWith("--\r\n", StringComparison.Ordinal))
+            {
+                all.Append(Encoding.UTF8.GetString(buffer, 0, await stream.ReadAsync(buffer)));
+            }
+
+            await stream.WriteAsync("HTTP/1.1 201 Created\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"u8.ToArray());
+            return all.ToString();
+        });
+        Directory.CreateDirectory(_folder);
+        var file = Path.Combine(_folder, "cat.png");
+        await File.WriteAllTextAsync(file, "CAT!");
+        await using var t = Start($$"""
+            fetch("http://127.0.0.1:{{((System.Net.IPEndPoint)server.LocalEndpoint).Port}}/", { method: "POST", form: { title: "My cat", file: { path: {{System.Text.Json.JsonSerializer.Serialize(file)}} } } })
+              .then(answer => applecat.print(String(answer.status)));
+            """);
+        await t.Until(() => Texts(t).Contains("201"), "the answer");
+        var sent = await got;
+        Assert.Contains("My cat", sent, StringComparison.Ordinal);
+        Assert.Contains("image/png", sent, StringComparison.Ordinal);
+        Assert.Contains("filename=cat.png", sent, StringComparison.Ordinal);
+        Assert.Contains("files", t.App.Extensions.Describe("own", isPlugin: false), StringComparison.Ordinal);
     });
 }

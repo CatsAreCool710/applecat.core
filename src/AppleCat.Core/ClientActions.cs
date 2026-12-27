@@ -43,4 +43,7 @@ public interface IClientActions
 
     /// <summary>Lets keys run a command, or nothing any more for null. Returns what is wrong, or null.</summary>
     string? BindCommand(string keys, string? command) => "This program has no shortcuts for commands";
+
+    /// <summary>Lets the user choose a file. Gives its path, or null when none was chosen. <paramref name="types"/> are endings such as "png", or nothing for all.</summary>
+    Task<string?> PickFileAsync(string title, IReadOnlyList<string> types) => Task.FromResult<string?>(null);
 }

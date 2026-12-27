@@ -29,6 +29,9 @@ public enum AlertKind
     Friend,
     Kick,
     Connection,
+
+    /// <summary>A script or plugin wants to tell something.</summary>
+    Script,
 }
 
 /// <summary>

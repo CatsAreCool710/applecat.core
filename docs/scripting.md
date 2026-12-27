@@ -133,7 +133,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 ### applecat
 
 - `on(event, handler, priority)`
-- `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` returns `false` when it couldn't be done, and can be `async`. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
+- `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` can be `async`. When it couldn't be done it returns `false`, or a text that tells the user why. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
 - `action(name, { title, keys, run })` adds an item to the Tools menu, with keys such as `"Ctrl+Alt+W"`.
 - `setting(name, { about, default, choices, least, most, lines, tab })` returns an object whose `value` is the setting now. Each script with settings has a page in the settings window, and `/set` has them too. `about` is what the setting is called there.
   - `default: true` or `false` makes it a check box.
@@ -146,6 +146,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
 - `run(command)`, `print(text, options)`: in the open conversation.
 - `speak(text)`, `play(sound)`
+- `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
 - `search(words, { conversation, network, count })`: the history on this computer, as a promise.
 - `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
 - `name`, `folder` (the script's own), `version` (AppleCat's)
@@ -163,7 +164,8 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `draft` is what is in the message box, and can be set.
 - `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `isOwn`, `isMention` and `isHistory`.
 - `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`
-- `print(text, { level, speak, isError })` adds a line that only you see.
+- `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
+- `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the conversation is open, unless `speak` says otherwise. `notify: true` shows a notification too.
 - `run(command)`, `open()`, `close()`, `person(nick)`
 
 ### Things to keep
@@ -175,7 +177,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 All of these return promises.
 
-- `fetch(address, { method, headers, body })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`.
+- `fetch(address, { method, headers, body, form })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
 

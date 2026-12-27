@@ -82,7 +82,20 @@
     say(text, options = {}) { host.networkSay(this.network.id, this.name, String(text), options.kind ?? "message", options.replyTo ?? null); }
     action(text) { this.say(text, { kind: "action" }); }
     notice(text) { this.say(text, { kind: "notice" }); }
-    print(text, options = {}) { host.print(this.id, String(text), options.level ?? "", options.speak === true, options.isError === true); }
+    print(text, options = {}) {
+      host.print(this.id, String(text), options.level ?? "", options.speak ?? this.isCurrent, options.isError === true, options.notify === true);
+    }
+
+    // Says it where there is someone to hear it. In a server's window only the user sees it.
+    tell(text) {
+      const [, isAction, said] = /^(\/me )?(.*)$/is.exec(String(text));
+      if (this.kind === "channel" || this.kind === "chat") {
+        this.say(said, { kind: isAction ? "action" : "message" });
+      } else {
+        this.print(isAction ? `${this.network.nick} ${said}` : said);
+      }
+    }
+
     run(text) { host.run(this.id, String(text)); }
     open() { host.conversationOpen(this.id); }
     close() { host.conversationClose(this.id); }
@@ -121,10 +134,16 @@
     return run;
   };
 
-  // Ends a command when its promise does. Only false means that it couldn't be done.
+  // Ends a command when its promise does. False means that it couldn't be done, and a text says why.
   const settle = (run, done, fail) => {
     try {
-      Promise.resolve(run()).then(result => done(result !== false), fail);
+      Promise.resolve(run()).then(result => {
+        if (typeof result === "string") {
+          host.answer(result);
+        }
+
+        done(result !== false && typeof result !== "string");
+      }, fail);
     } catch (mistake) {
       fail(mistake);
     }
@@ -206,6 +225,7 @@
     run: text => applecat.current.run(text),
     print: (text, options) => applecat.current.print(text, options),
     speak: text => host.speak(String(text)),
+    pickFile: ({ title = "Choose a file", types = [] } = {}) => host.pickFile(String(title), Array.from(types, String)),
     play: sound => host.play(String(sound)),
     plain: text => host.plain(String(text)),
     matches: (mask, text) => host.matches(String(mask), String(text)),
@@ -244,7 +264,8 @@
 
   const fetch = (address, options = {}) => host.fetch(
     String(address), options.method ?? "GET", Object.entries(options.headers ?? {}).map(([name, value]) => [name, String(value)]),
-    options.body === undefined ? null : String(options.body)).then(answer => ({
+    options.body === undefined ? null : String(options.body),
+    options.form ? Object.entries(options.form).map(([name, value]) => [name, typeof value === "object" ? null : String(value), value?.path ?? null]) : null).then(answer => ({
       ok: answer.status >= 200 && answer.status < 300,
       status: answer.status,
       url: answer.url,

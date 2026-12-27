@@ -71,6 +71,11 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
                 return base.VisitMemberExpression(node);
             }
 
+            if (node.Property is Identifier { Name: "pickFile" })
+            {
+                Names.Add("files");
+            }
+
             Visit(node.Object);
             return node;
         }
