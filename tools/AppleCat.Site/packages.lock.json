@@ -63,6 +63,7 @@
           "BouncyCastle.Cryptography": "[2.7.0, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "Jint": "[4.19.0, )",
+          "Markdig": "[1.8.0, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )",
           "MimeMapping": "[4.0.0, )",
           "NuGet.Versioning": "[8.0.1, )",
