@@ -135,7 +135,11 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `on(event, handler, priority)`
 - `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` returns `false` when it couldn't be done, and can be `async`. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
 - `action(name, { title, keys, run })` adds an item to the Tools menu, with keys such as `"Ctrl+Alt+W"`.
-- `setting(name, { about, default, choices })` returns an object whose `value` is the setting now. With `default: true` or `false` it is a switch.
+- `setting(name, { about, default, choices, least, most, lines, tab })` returns an object whose `value` is the setting now. Each script with settings has a page in the settings window, and `/set` has them too. `about` is what the setting is called there.
+  - `default: true` or `false` makes it a check box.
+  - `choices` is a list, or an object with what each value is called, such as `{ short: "Short", long: "With seconds" }`.
+  - `least` and `most` are for a number, and `lines: true` for a text of several lines.
+  - `tab` puts it on a tab with others that have the same one.
 - `variable(name, value, about)` sets a variable such as `$song` for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `fill(text, conversation)` fills in the variables that `/variables` lists.
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
@@ -201,6 +205,17 @@ applecat.AddVariable("cores", "how many threads the processor runs at once", () 
 ```
 
 Any thread may ask for one, so `read` has to be quick and stand that.
+
+Settings of a plugin get a page in the settings window, like AppleCat's own:
+
+```csharp
+applecat.Title = "Dice";
+var sides = applecat.AddSetting(new ExtensionSetting("sides", "Sides", "6") { Kind = ExtensionSettingKind.Number, Least = 2, Most = 100 });
+var format = applecat.AddSetting(new ExtensionSetting("format", "What /roll says", "/me rolls $roll[ for $why]"));
+applecat.AddCommand("roll", "", "Rolls a die", c => c.TellAsync(format()));
+```
+
+`TellAsync` fills in the variables and says the text, as an action when it starts with `/me`. What is in `[brackets]` is left out when a variable in it is empty. With `-me` after the command only the user hears it.
 
 `Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
 

@@ -140,7 +140,15 @@ internal sealed class ScriptRunner : IDisposable
         Do("addAction", a => _extension.AddAction(Text(a, 0), Text(a, 1), Text(a, 2), () => Call(a[3])));
         Give("addSetting", a =>
         {
-            var read = _extension.AddSetting(Text(a, 0), Text(a, 1), Text(a, 2), [.. a[3].AsArray().Select(c => c.ToString())]);
+            var read = _extension.AddSetting(new ExtensionSetting(Text(a, 0), Text(a, 1), Text(a, 2))
+            {
+                Kind = Enum.Parse<ExtensionSettingKind>(Text(a, 3)),
+                Choices = [.. a[4].AsArray().Select(c => c.ToString())],
+                ChoiceLabels = [.. a[5].AsArray().Select(c => c.ToString())],
+                Least = TypeConverter.ToInt32(a[6]),
+                Most = TypeConverter.ToInt32(a[7]),
+                Tab = Text(a, 8),
+            });
             return new ClrFunction(_engine, "read", (_, _) => read());
         });
         Do("setVariable", a => _extension.SetVariable(Text(a, 0), a[1].IsNull() ? null : Text(a, 1), Text(a, 2)));

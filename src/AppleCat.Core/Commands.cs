@@ -62,18 +62,21 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     internal CommandCall With(string text) => new(app, conversation, text);
 
     /// <summary>
-    /// Fills in the variables of a text and says it here. Only the user hears it with -me after the
-    /// command, and where there is nobody to say it to.
+    /// Fills in the variables of a text and says it here, as an action when it starts with /me. What
+    /// is in [brackets] is left out when a variable in it is empty. Only the user hears it with -me
+    /// after the command, and where there is nobody to say it to.
     /// </summary>
-    public async Task<bool> TellAsync(string text, MessageKind kind = MessageKind.Message)
+    public async Task<bool> TellAsync(string text)
     {
-        text = Variables.Fill(text, Network, conversation);
+        ArgumentNullException.ThrowIfNull(text);
+        var isAction = text.StartsWith("/me ", StringComparison.OrdinalIgnoreCase);
+        text = Variables.Fill(Variables.WithoutEmpty(isAction ? text[4..] : text, Network, conversation), Network, conversation);
         if (!Rest.Equals("-me", StringComparison.OrdinalIgnoreCase) && conversation.IsTalk)
         {
-            return await Network.SayAsync(conversation, text, kind);
+            return await Network.SayAsync(conversation, text, isAction ? MessageKind.Action : MessageKind.Message);
         }
 
-        app.Announcer.Answer(text);
+        app.Announcer.Answer(isAction ? $"{Network.Nick} {text}" : text);
         return true;
     }
 

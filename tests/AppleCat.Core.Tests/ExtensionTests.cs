@@ -514,4 +514,47 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal("$asked", Variables.Fill("$asked", t.Network));
         File.Delete(Path.Combine(folder, "AppleCat.TestPlugin.dll"));
     });
+
+    [Fact]
+    public void Settings_of_every_kind_are_checked_and_kept() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        Assert.Null(Load(t, "many", """
+            const on = applecat.setting("on", { about: "It is on", default: true });
+            const count = applecat.setting("count", { about: "How many", default: 3, least: 1, most: 9 });
+            const look = applecat.setting("look", { about: "Look", default: "a", choices: { a: "First", b: "Second" }, tab: "More" });
+            applecat.setting("text", { about: "Text", lines: true });
+            applecat.command("all", () => applecat.print(`${on.value} ${count.value + 1} ${look.value}`));
+            """));
+        var it = t.App.Extensions.Find("many")!;
+        Assert.Equal(
+            [ExtensionSettingKind.Switch, ExtensionSettingKind.Number, ExtensionSettingKind.Choice, ExtensionSettingKind.Lines], it.OwnSettings.Select(s => s.Kind));
+        Assert.Equal(["First", "Second"], it.OwnSettings[2].ChoiceLabels);
+        Assert.Equal("More", it.OwnSettings[2].Tab);
+        Assert.Equal("How many: a number from 1 to 9", it.Change(it.OwnSettings[1], "10"));
+        Assert.Equal("Look: one of a, b", it.WhyNot(it.OwnSettings[2], "c"));
+        Assert.Null(it.Change(it.OwnSettings[1], "7"));
+        Assert.True(await Type(t, "/set many.on toggle"));
+        Assert.True(await Type(t, "/set many.look B"));
+        Assert.True(await Type(t, "/all"));
+        Assert.Contains(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text == "false 8 b");
+
+        // As usual again, so there is nothing to keep. What doesn't fit any more counts as usual too.
+        Assert.Null(it.Change(it.OwnSettings[1], "3"));
+        Assert.False(it.Config.Values.ContainsKey("count"));
+        it.Config.Values["count"] = "many";
+        Assert.Equal("3", it.Read(it.OwnSettings[1]));
+    });
+
+    [Fact]
+    public void Empty_parts_of_a_text_are_left_out() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        t.App.AddVariable("song", "", () => "Meow [live]");
+        t.App.AddVariable("album", "", () => "");
+        string Filled(string text) => Variables.Fill(Variables.WithoutEmpty(text, t.Network, null), t.Network);
+        Assert.Equal("Meow [live]", Filled("$song[ on $album]"));
+        Assert.Equal("[now] Meow [live]!", Filled("[now] [$song!]"));
+        Assert.Equal("[$nothing] $5", Filled("[$nothing] $5"));
+    });
 }

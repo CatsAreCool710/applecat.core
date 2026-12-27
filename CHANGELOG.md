@@ -22,6 +22,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
 - `/set -section`, and `/set -clear` turns a switch off.
 - Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
-- `ExtensionPackage`: a script or plugin in one `.applecat` file, with its version, author and license. `/script` and `/plugin` can `install`, `remove` and `pack`.
+- `ExtensionSetting`: scripts and plugins can have settings of every kind, for a page of their own in the settings.
+- `ExtensionPackage`: a script or plugin in one `.applecat` file, with its version, author and license. `/script` and `/plugin` can `install`, `remove` and `pack`, and `tools/AppleCat.Pack` packs many at once.
 - `ServerBans`: the commands that ban from a server, for each kind of server.
 - `SoundPresets`, `SoundThemes` with `/soundtheme`, and `SkinTones` for emoji.

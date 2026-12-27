@@ -178,8 +178,12 @@
     setting(name, options = {}) {
       const usual = options.default ?? "";
       const isSwitch = typeof usual === "boolean";
-      const choices = isSwitch ? ["on", "off"] : Array.from(options.choices ?? [], String);
-      const read = host.addSetting(String(name), options.about ?? "", isSwitch ? (usual ? "on" : "off") : String(usual), choices);
+      const named = options.choices && !Array.isArray(options.choices);
+      const choices = named ? Object.keys(options.choices) : Array.from(options.choices ?? [], String);
+      const kind = isSwitch ? "Switch" : choices.length > 0 ? "Choice" : options.lines ? "Lines"
+        : typeof usual === "number" && (options.least !== undefined || options.most !== undefined) ? "Number" : "Text";
+      const read = host.addSetting(String(name), String(options.about ?? name), isSwitch ? (usual ? "on" : "off") : String(usual), kind,
+        choices, named ? Object.values(options.choices).map(String) : [], options.least ?? 0, options.most ?? 2147483647, String(options.tab ?? ""));
       const as = text => isSwitch ? text === "on" : typeof usual === "number" ? Number(text) : text;
       return Object.freeze({ get value() { return as(read()); } });
     },

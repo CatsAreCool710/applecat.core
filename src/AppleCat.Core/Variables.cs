@@ -61,6 +61,16 @@ public static partial class Variables
         return Names().Replace(text, m => m.Value == "$$" ? "$" : ValueOf(NameIn(m.Value), network, where) ?? m.Value);
     }
 
+    /// <summary>
+    /// Leaves out what is in [brackets] when a variable in it is empty, and only the brackets when
+    /// none is. The variables stay to be filled in, and so do brackets without any.
+    /// </summary>
+    internal static string WithoutEmpty(string text, ChatNetwork network, Conversation? where) => Groups().Replace(text, group =>
+    {
+        var values = Names().Matches(group.Value).Where(m => m.Value != "$$").Select(m => ValueOf(NameIn(m.Value), network, where)).OfType<string>().ToList();
+        return values.Count == 0 ? group.Value : values.Contains("") ? "" : group.Value[1..^1];
+    });
+
     /// <summary>The name in $name or ${name}.</summary>
     internal static string NameIn(string found) => found.Trim('$', '{', '}');
 
@@ -124,4 +134,7 @@ public static partial class Variables
 
     [GeneratedRegex(@"\$(?:\$|\{[A-Za-z]+\}|[A-Za-z]+\b)")]
     private static partial Regex Names();
+
+    [GeneratedRegex(@"\[[^\[\]]*\]")]
+    private static partial Regex Groups();
 }

@@ -51,12 +51,14 @@ public sealed class Extension
 {
     private readonly ExtensionList _all;
     private readonly List<Action> _unloading = [];
+    private readonly List<ExtensionSetting> _settings = [];
     private int _lastTimer;
 
     internal Extension(ExtensionList all, string name, bool isPlugin, string dataFolder)
     {
         _all = all;
         Name = name;
+        Title = name;
         IsPlugin = isPlugin;
         DataFolder = dataFolder;
     }
@@ -166,50 +168,79 @@ public sealed class Extension
         _all.Change();
     }
 
-    /// <summary>Adds a setting for /set, named after the extension and this. Returns how to read it.</summary>
-    public Func<string> AddSetting(string name, string about, string usual, params string[] choices)
+    /// <summary>What the page with its settings is called. Its name, unless it gives another.</summary>
+    public string Title { get; set; }
+
+    /// <summary>The settings it added, in that order.</summary>
+    public IReadOnlyList<ExtensionSetting> OwnSettings => _settings;
+
+    /// <summary>Adds a setting, for the settings window and /set. Returns how to read it.</summary>
+    public Func<string> AddSetting(ExtensionSetting setting)
     {
-        CheckName(name);
-        var full = $"{Name}.{name}";
-        string Read() => Config.Values.GetValueOrDefault(name, usual);
+        ArgumentNullException.ThrowIfNull(setting);
+        CheckName(setting.Name);
+        if (setting.Kind == ExtensionSettingKind.Choice && setting.Choices.IsEmpty || setting.Take(setting.Usual).Problem is not null)
+        {
+            throw new ArgumentException($"The setting {setting.Name} can't be \"{setting.Usual}\"");
+        }
+
+        var full = $"{Name}.{setting.Name}";
+        _settings.RemoveAll(s => s.Name == setting.Name);
+        _settings.Add(setting);
         Settings.RemoveAll(s => s.Name == full);
-        Settings.Add(new(full, about, [.. choices],
+        var isSwitch = setting.Kind == ExtensionSettingKind.Switch;
+        Settings.Add(new(full, setting.Label, isSwitch ? ["on", "off"] : setting.Choices,
 
             // The usual ones are asked for with a fresh set of preferences.
-            p => ReferenceEquals(p, App.Preferences) ? Read() : usual,
-            (_, value) =>
-            {
-                if (choices.Length > 0)
-                {
-                    if (value.Equals("toggle", StringComparison.OrdinalIgnoreCase) && choices is ["on", "off"])
-                    {
-                        value = Read() == "on" ? "off" : "on";
-                    }
-
-                    if (choices.FirstOrDefault(c => c.Equals(value, StringComparison.OrdinalIgnoreCase)) is not { } known)
-                    {
-                        return $"{full} is one of {string.Join(", ", choices)}";
-                    }
-
-                    value = known;
-                }
-
-                if (value == usual)
-                {
-                    Config.Values.Remove(name);
-                }
-                else
-                {
-                    Config.Values[name] = value;
-                }
-
-                App.SaveSoon();
-                return null;
-            })
+            p => ReferenceEquals(p, App.Preferences) ? Read(setting) : setting.Usual,
+            (_, value) => Change(setting, isSwitch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting) == "on" ? "off" : "on" : value))
         {
-            IsSwitch = choices is ["on", "off"],
+            IsSwitch = isSwitch,
         });
-        return Read;
+        return () => Read(setting);
+    }
+
+    /// <summary>Adds a setting that is a text, or one of some choices.</summary>
+    public Func<string> AddSetting(string name, string label, string usual, params string[] choices) => AddSetting(new ExtensionSetting(name, label, usual)
+    {
+        Kind = choices is ["on", "off"] ? ExtensionSettingKind.Switch : choices.Length > 0 ? ExtensionSettingKind.Choice : ExtensionSettingKind.Text,
+        Choices = [.. choices],
+    });
+
+    /// <summary>What a setting is now. One that was kept by an older version, and isn't right any more, is as usual.</summary>
+    public string Read(ExtensionSetting setting)
+    {
+        ArgumentNullException.ThrowIfNull(setting);
+        return Config.Values.TryGetValue(setting.Name, out var value) && setting.Take(value).Problem is null ? value : setting.Usual;
+    }
+
+    /// <summary>What is wrong with a value for a setting, or null.</summary>
+    public string? WhyNot(ExtensionSetting setting, string value)
+    {
+        ArgumentNullException.ThrowIfNull(setting);
+        return Guard(() => setting.Take(value).Problem, null) is { } problem ? $"{setting.Label}: {problem}" : null;
+    }
+
+    /// <summary>Changes a setting and keeps it. Returns what is wrong, or null.</summary>
+    public string? Change(ExtensionSetting setting, string value)
+    {
+        if (WhyNot(setting, value) is { } problem)
+        {
+            return problem;
+        }
+
+        value = setting.Take(value).Value;
+        if (value == setting.Usual)
+        {
+            Config.Values.Remove(setting.Name);
+        }
+        else
+        {
+            Config.Values[setting.Name] = value;
+        }
+
+        App.SaveSoon();
+        return null;
     }
 
     private readonly HashSet<string> _variables = [];

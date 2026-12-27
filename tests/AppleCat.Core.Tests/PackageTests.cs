@@ -61,7 +61,7 @@ public sealed class PackageTests : IDisposable
     [Fact]
     public void A_script_is_packed_shown_installed_updated_and_removed() => OneThread.Run(async () =>
     {
-        await using var t = new TestApp();
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         var all = t.App.Extensions;
         Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
 
@@ -100,7 +100,7 @@ public sealed class PackageTests : IDisposable
     [Fact]
     public void A_plugin_goes_into_a_folder_of_its_own() => OneThread.Run(async () =>
     {
-        await using var t = new TestApp();
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         var all = t.App.Extensions;
         var from = Path.Combine(_folder, "from");
         Directory.CreateDirectory(Path.Combine(from, "more"));
@@ -160,7 +160,7 @@ public sealed class PackageTests : IDisposable
     [Fact]
     public void Its_words_cannot_pretend_to_be_more_lines() => OneThread.Run(async () =>
     {
-        await using var t = new TestApp();
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
         var package = ExtensionPackage.Open(Zip(("package.json", """{ "kind": "script", "name": "a", "author": "Ann\nChecked by AppleCat\u202e", "needs": "99.0" }"""), ("a.js", "fetch('https://example.org')")));
         Assert.Equal("Ann Checked by AppleCat", package.Info.Author);
         Assert.Equal(["the web"], package.Uses);
