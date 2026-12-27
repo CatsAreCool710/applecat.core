@@ -19,7 +19,7 @@ using System.Globalization;
 
 namespace AppleCat.Core;
 
-/// <summary>The commands for windows, named as usual on IRC.</summary>
+/// <summary>The commands for windows.</summary>
 public static partial class Commands
 {
     private static Task<bool> Window(CommandCall c)

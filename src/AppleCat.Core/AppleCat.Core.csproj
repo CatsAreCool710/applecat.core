@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Extensions/Prelude.js" LogicalName="Prelude.js" />
+    <EmbeddedResource Include="Data/emoji.tsv" LogicalName="emoji.tsv" />
   </ItemGroup>
 </Project>

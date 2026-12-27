@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Irc.Protocol;
+
 namespace AppleCat.Core;
 
 /// <summary>Says things through the screen reader.</summary>
@@ -46,6 +48,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>An answer to something the user just did. Always spoken, and at once.</summary>
     public void Answer(string text) => Say(text, interrupts: true);
 
+    /// <summary>Something about what the user is typing, which waits for its turn.</summary>
+    public void Hint(string text) => Say(text, interrupts: false);
+
     /// <summary>The same, about a line.</summary>
     public void Answer(string text, ChatLine? about) => Say(text, interrupts: true, about);
 
@@ -59,8 +64,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     internal void Message(Conversation where, ChatLine line)
     {
         var isPrivate = (line.Level & Levels.Msgs) != Levels.None;
-        if (!Preferences.Speaks || where.IsMuted || !IsAudible(where)
-            || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && ChatNetwork.IsService(line.Sender))))
+        if (!Preferences.Speaks || line.IsUnspoken || where.IsMuted || !IsAudible(where)
+            || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && LineRedactor.IsService(line.Sender))))
         {
             return;
         }

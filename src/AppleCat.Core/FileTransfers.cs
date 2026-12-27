@@ -457,7 +457,9 @@ public sealed class FileTransfers(ChatApp app)
         limit.CancelAfter(patience);
         try
         {
-            return await listener.AcceptAsync(limit.Token);
+            // An address inside someone's own network isn't the one that they come from.
+            var from = !transfer.IsSending && IsPublic(offer.Address) ? offer.Address : null;
+            return await listener.AcceptAsync(from, limit.Token);
         }
         catch (OperationCanceledException) when (!transfer.Stop.IsCancellationRequested)
         {

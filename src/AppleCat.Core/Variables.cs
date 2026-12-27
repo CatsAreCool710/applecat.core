@@ -23,7 +23,7 @@ namespace AppleCat.Core;
 
 /// <summary>
 /// The variables in CTCP replies, in messages for leaving and the like, and in aliases, such as
-/// $J for AppleCat's version. The short names are those that are common.
+/// $J for AppleCat's version.
 /// </summary>
 public static partial class Variables
 {

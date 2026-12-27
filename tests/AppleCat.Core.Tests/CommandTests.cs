@@ -27,7 +27,7 @@ public sealed class CommandTests
     public void Every_setting_can_be_read_written_and_reset()
     {
         // A setting that is added and forgotten here is one that no command can reach.
-        string[] elsewhere = ["SoundSwitches", "SoundFiles", "Keys", "TimePattern", "QuietUntil", "IsQuietAway"];
+        string[] elsewhere = ["SoundSwitches", "SoundFiles", "Keys", "TimePattern", "QuietUntil", "IsQuietAway", "Ignored", "ExtraLogs"];
         var usual = new Preferences();
         foreach (var option in Options.Program)
         {
@@ -101,7 +101,7 @@ public sealed class CommandTests
         Assert.True(here.IsMuted);
         Assert.Equal("cat counts as a mention", await Type("/hilight cat"));
         Assert.Equal("cat no longer counts as a mention", await Type("/dehilight cat"));
-        Assert.StartsWith("/kickban [CHANNEL] NICK [REASON]. Bans", await Type("/help kb"), StringComparison.Ordinal);
+        Assert.StartsWith("/kickban [-host, -nick, -user, -domain or -account", await Type("/help kb"), StringComparison.Ordinal);
     });
 
     [Fact]

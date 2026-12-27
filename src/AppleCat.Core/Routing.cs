@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using System.Text.Json.Serialization;
 
 namespace AppleCat.Core;
@@ -67,6 +68,45 @@ internal sealed record IgnoredLines(string Mask, Levels Levels, string Pattern)
 {
     private const string PatternWord = "-pattern";
 
+    private const string ExceptWord = "-except";
+
+    private const string UntilWord = "-until";
+
+    /// <summary>What fits this is shown, whatever else says that it is ignored.</summary>
+    public bool IsExcept { get; init; }
+
+    /// <summary>When it ends, or null for never.</summary>
+    public DateTimeOffset? Until { get; init; }
+
+    /// <summary>The list with an entry added, or with <paramref name="what"/> null, without those for a mask.</summary>
+    public static List<string> With(List<string> list, string mask, string? what)
+    {
+        // Each pattern is an entry of its own.
+        var added = Parse($"{mask} {what}");
+        List<string> all = [.. list.Where(entry => Parse(entry) is var known && !(known.Mask.Equals(mask, StringComparison.OrdinalIgnoreCase)
+            && (what is null || known.Pattern.Equals(added.Pattern, StringComparison.OrdinalIgnoreCase))))];
+        if (what is not null)
+        {
+            all.Add(what.Length > 0 ? $"{mask} {what}" : mask);
+        }
+
+        return all;
+    }
+
+    /// <summary>Those that aren't over.</summary>
+    public static List<string> Current(List<string> list, DateTimeOffset now) => [.. list.Where(i => Parse(i).Until is not { } until || until > now)];
+
+    /// <summary>What it says, for reading.</summary>
+    public string Describe(DateTimeOffset now)
+    {
+        var levels = (Levels & Levels.All) == Levels.All ? Levels & Levels.Marks : Levels;
+        return Mask + (levels == Levels.None ? "" : ", " + LevelText.Write(levels)) + (IsExcept ? ", never ignored" : "")
+            + (Pattern.Length > 0 ? $", lines with {Pattern}" : "") + (Until is { } until ? $", until {Wording.Until(until, now)}" : "");
+    }
+
+    /// <summary>The words after the mask that say until when it is.</summary>
+    public static string WriteUntil(DateTimeOffset until) => $"{UntilWord} {until.ToUniversalTime():yyyy-MM-dd'T'HH:mm:ss'Z'}";
+
     public static IgnoredLines Parse(string entry) => Read(entry, out _);
 
     /// <summary>Reads what was typed. <paramref name="wrong"/> is a word that isn't a level, if there is one.</summary>
@@ -80,12 +120,22 @@ internal sealed record IgnoredLines(string Mask, Levels Levels, string Pattern)
             rest = rest[..at];
         }
 
+        var words = CommandCall.Words(rest).ToList();
+        var isExcept = words.RemoveAll(w => w.Equals(ExceptWord, StringComparison.OrdinalIgnoreCase)) > 0;
+        DateTimeOffset? until = null;
+        if (words.FindIndex(w => w.Equals(UntilWord, StringComparison.OrdinalIgnoreCase)) is >= 0 and var place)
+        {
+            until = DateTimeOffset.TryParse(words.ElementAtOrDefault(place + 1), CultureInfo.InvariantCulture, out var time) ? time : null;
+            words.RemoveRange(place, Math.Min(2, words.Count - place));
+        }
+
+        rest = string.Join(' ', words);
         var levels = Levels.None;
         wrong = LevelText.Change(rest, ref levels);
 
         // Without a kind of line, it is about all of them. What was typed can also leave none, such as "-JOINS".
         var isAll = wrong is null && (levels & Levels.All) == Levels.None && (levels != Levels.None || string.IsNullOrWhiteSpace(rest));
-        return new(mask, isAll ? levels | Levels.All : levels, pattern);
+        return new(mask, isAll ? levels | Levels.All : levels, pattern) { IsExcept = isExcept, Until = until };
     }
 
     /// <summary>The pattern is anywhere in the text. A * in it stands for anything.</summary>

@@ -105,14 +105,15 @@ public static partial class Commands
         .. EncryptionCommands(),
         .. ReplyCommands(),
         .. ExtensionCommands(),
+        .. OperatorCommands(),
 
         new("msg", "NAME MESSAGE", "Sends a message to a nick or channel", c => Send(c, MessageKind.Message), "m", "tell"),
         new("me", "ACTION", "Says what you do", c => !c.Conversation.IsTalk || c.Rest.Length == 0
             ? Usage(c, "me") : c.Network.SayAsync(c.Conversation, c.Rest, MessageKind.Action)),
         new("notice", "NAME MESSAGE", "Sends a notice", c => Send(c, MessageKind.Notice)),
         new("say", "MESSAGE", "Sends a message as it is, even with a slash in front", c => c.Rest.Length == 0 && c.Conversation.IsTalk ? Usage(c, "say") : Say(c.Conversation, c.Rest, null)),
-        new("reply", "MESSAGE", "Replies to the last message that mentions you, or the last one", c => Latest(c) is { MessageId: { } id } line && ChatApp.ReplyPlace(c.Conversation, line) is { } where
-            ? c.Rest.Length > 0 ? Say(where, c.Rest, id) : Usage(c, "reply")
+        new("reply", "MESSAGE", "Replies to the last message that mentions you, or the last one", c => Latest(c) is { } line && ChatApp.ReplyPlace(c.Conversation, line) is { } where
+            ? c.Rest.Length > 0 ? Say(where, c.Rest, line) : Usage(c, "reply")
             : Problem(c, "There is nothing here to reply to"), "r"),
         new("react", "EMOJI", "Reacts to the last message", c => c.Rest.Length == 0 ? Usage(c, "react")
             : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null }) is { } line
@@ -138,13 +139,10 @@ public static partial class Commands
             [var nick] when c.Conversation.Kind == ConversationKind.Channel => c.Network.SendAsync("INVITE", nick, c.Conversation.Name),
             _ => Usage(c, "invite"),
         }),
-        new("kick", "[CHANNEL] NICK [REASON]", "Removes someone from the channel", c => Kick(c, bans: false), "k"),
-        new("ban", "[CHANNEL] NICK OR MASK", "Bans someone from the channel", c => Ban(c, isAdded: true), "b"),
+        new("kick", "[CHANNEL] NICK [REASON]", "Removes someone from the channel", Kick, "k"),
         new("bans", "[CHANNEL]", "Lists the bans of a channel", c => ListOf(c, 'b', "bans"), "banlist"),
         new("quiets", "[CHANNEL]", "Lists those who can't talk in a channel, on servers with quiets", c => ListOf(c, 'q', "quiets")),
         new("exceptions", "[CHANNEL]", "Lists who can come in despite a ban", c => ListOf(c, 'e', "exceptions")),
-        new("unban", "[CHANNEL] NICK OR MASK", "Lifts a ban", c => Ban(c, isAdded: false)),
-        new("kickban", "[CHANNEL] NICK [REASON]", "Bans someone and removes them", c => Kick(c, bans: true), "kb"),
         new("op", "[CHANNEL] NICK…", "Gives op (+o)", c => Status(c, 'o', true)),
         new("deop", "[CHANNEL] NICK…", "Takes operator away", c => Status(c, 'o', false), "dop"),
         new("halfop", "[CHANNEL] NICK…", "Gives halfop (+h)", c => Status(c, 'h', true)),
@@ -175,8 +173,6 @@ public static partial class Commands
             : c.Conversation.IsTalk ? c.Network.SendAsync("WHO", c.Conversation.Name) : Usage(c, "who")),
         new("slap", "NICK", "Slaps someone around a bit with a large trout", c => !c.Conversation.IsTalk || c.Rest.Length == 0
             ? Usage(c, "slap") : c.Network.SayAsync(c.Conversation, $"slaps {c.Rest} around a bit with a large trout", MessageKind.Action)),
-        new("ignore", "[NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]", "Hides someone's lines, or lists who is ignored", c => Ignore(c, true)),
-        new("unignore", "NICK OR MASK", "Shows their messages again", c => Ignore(c, false)),
         new("bridge", "[NICK]", "Says that a bot passes on messages from another chat, so they show who said them, or lists such bots", c => Bridge(c, true)),
         new("unbridge", "NICK", "Says that it doesn't", c => Bridge(c, false)),
         new("friend", "[NICK]", "Tells you when someone comes and goes, or lists friends", c => Friend(c, true)),
@@ -337,7 +333,7 @@ public static partial class Commands
     /// Does what was typed in the message box, and returns false when it couldn't be, so that the
     /// text can stay there.
     /// </summary>
-    public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, string? replyTo = null) =>
+    public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo = null) =>
         text.Trim().Length == 0 ? Task.FromResult(false)
         : (Asks(conversation, text) || HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
         : RunAsync(app, conversation, changed, replyTo, []);
@@ -365,7 +361,7 @@ public static partial class Commands
 
     /// <summary>The same for a command of the user's own.</summary>
     internal static bool HasSecret(string body) =>
-        SplitCommands(body).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
+        SplitCommands(body).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
 
     /// <summary>It is said in an encrypted conversation, or to one, as with /msg.</summary>
     private static bool IsHiddenFromScripts(Conversation conversation, string text) =>
@@ -376,7 +372,7 @@ public static partial class Commands
     {
         if (text.Length == 0 || text[0] != '/' || text.StartsWith("//", StringComparison.Ordinal))
         {
-            return conversation.IsTalk && ChatNetwork.HideSecret(conversation.Name, text) != text;
+            return conversation.IsTalk && LineRedactor.RedactMessage(conversation.Name, text) != text;
         }
 
         var (name, rest) = CommandCall.Split(text[1..]);
@@ -385,7 +381,7 @@ public static partial class Commands
             return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + Fill(p, rest, conversation).Trim().TrimStart('/'), depth + 1));
         }
 
-        return IsKeyCommand(text) || ChatNetwork.HasSecret(ChatNetwork.ConnectLine(text))
+        return IsKeyCommand(text) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(text))
             || (Inner(text) is { } inner && (HasSecret(inner) || (depth < 5 && HasSecret(app, conversation, "/" + inner.TrimStart('/'), depth + 1))));
     }
 
@@ -413,7 +409,7 @@ public static partial class Commands
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && Values(call.After).Values.ContainsKey("pass"))
             || (call.First.Equals("otr", StringComparison.OrdinalIgnoreCase) && call.After.StartsWith("auth", StringComparison.OrdinalIgnoreCase)));
 
-    private static Task<bool> RunAsync(ChatApp app, Conversation conversation, string text, string? replyTo, ImmutableHashSet<string> within)
+    private static Task<bool> RunAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo, ImmutableHashSet<string> within)
     {
         text = text.TrimEnd();
         if (text.Trim().Length == 0)
@@ -663,7 +659,7 @@ public static partial class Commands
         return count;
     }
 
-    private static Task<bool> Say(Conversation conversation, string text, string? replyTo)
+    private static Task<bool> Say(Conversation conversation, string text, ChatLine? replyTo)
     {
         if (!conversation.IsTalk)
         {
@@ -671,7 +667,8 @@ public static partial class Commands
             return Task.FromResult(false);
         }
 
-        return text.Length == 0 ? Task.FromResult(false) : conversation.Network.SayAsync(conversation, text, replyTo: replyTo);
+        return text.Length == 0 ? Task.FromResult(false)
+            : conversation.Network.SayAsync(conversation, replyTo is null ? text : Replies.Write(conversation, replyTo, text), replyTo: replyTo?.MessageId);
     }
 
     private static Command Service(string name, string service) =>
@@ -703,8 +700,8 @@ public static partial class Commands
     }
 
     private static ChatLine? Latest(CommandCall c) =>
-        c.Conversation.Lines.LastOrDefault(l => l is { IsMention: true, MessageId: not null })
-        ?? c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null });
+        c.Conversation.Lines.LastOrDefault(l => l is { IsMention: true, IsChat: true })
+        ?? c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false });
 
     private static async Task<bool> Join(CommandCall c)
     {
@@ -777,44 +774,18 @@ public static partial class Commands
         return c.Network.SetTopicAsync(channel, text == "-" ? "" : text);
     }
 
-    private static async Task<bool> Kick(CommandCall c, bool bans)
+    private static async Task<bool> Kick(CommandCall c)
     {
         var (channel, rest) = c.TakeChannel();
         var (nick, reason) = CommandCall.Split(rest);
         if (channel is null || nick.Length == 0)
         {
-            return await Usage(c, bans ? "kickban" : "kick");
-        }
-
-        if (bans && !await c.Network.SendAsync("MODE", channel, "+b", Mask(c.Network, channel, nick)))
-        {
-            return false;
+            return await Usage(c, "kick");
         }
 
         reason = reason.Length > 0 ? reason : c.Network.KickMessage;
         return await (reason.Length == 0
             ? c.Network.SendAsync("KICK", channel, nick) : c.Network.SendAsync("KICK", channel, nick, ChatNetwork.OneLine(reason)));
-    }
-
-    private static Task<bool> Ban(CommandCall c, bool isAdded)
-    {
-        var (channel, rest) = c.TakeChannel();
-        var who = CommandCall.Split(rest).First;
-        return channel is null || who.Length == 0
-            ? Usage(c, isAdded ? "ban" : "unban")
-            : c.Network.SendAsync("MODE", channel, isAdded ? "+b" : "-b", Mask(c.Network, channel, who));
-    }
-
-    /// <summary>The address of someone in the channel, so that another nick doesn't let them back in.</summary>
-    internal static string Mask(ChatNetwork network, string channel, string who)
-    {
-        // A mask already, or one of the server's own kinds, such as $a:account.
-        if (who.AsSpan().ContainsAny(MaskSigns))
-        {
-            return who;
-        }
-
-        return network.Find(channel)?.FindPerson(who)?.Member.User.Host is { Length: > 0 } host ? $"*!*@{host}" : $"{who}!*@*";
     }
 
     private static async Task<bool> Status(CommandCall c, char mode, bool isAdded)
@@ -856,37 +827,6 @@ public static partial class Commands
         }
 
         return c.Network.SendAsync("MODE", words);
-    }
-
-    private static Task<bool> Ignore(CommandCall c, bool isIgnored)
-    {
-        var (who, what) = CommandCall.Split(c.Rest);
-        if (who.Length == 0)
-        {
-            return Tell(c, isIgnored, "unignore", "Ignored", c.Network.Config.Ignored);
-        }
-
-        if (!isIgnored)
-        {
-            var wasThere = c.Network.HasIgnored(who);
-            c.Network.SetIgnored(who, false);
-            return Answer(c, wasThere ? $"No longer ignoring {who}" : $"{who} wasn't ignored");
-        }
-
-        var ignored = IgnoredLines.Read(c.Rest, out var wrong);
-        if (wrong is not null)
-        {
-            return Problem(c, $"There is no level {wrong}");
-        }
-
-        if (ignored.Levels == Levels.None)
-        {
-            return Problem(c, "That leaves nothing to ignore");
-        }
-
-        c.Network.SetIgnored(who, true, what);
-        return Answer(c, $"Ignoring {who}{((ignored.Levels & Levels.All) == Levels.All ? "" : ", " + LevelText.Write(ignored.Levels))}"
-            + (ignored.Pattern.Length > 0 ? $", lines with {ignored.Pattern}" : ""));
     }
 
     private static Task<bool> Bridge(CommandCall c, bool isBridge)

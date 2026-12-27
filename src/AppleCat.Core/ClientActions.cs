@@ -29,6 +29,9 @@ public interface IClientActions
 {
     IReadOnlyList<ClientAction> Actions { get; }
 
+    /// <summary>How long the keyboard and mouse have not been used, or null when that isn't known.</summary>
+    TimeSpan? IdleTime => null;
+
     /// <summary>What is in the message box now.</summary>
     string Input { get; set; }
 

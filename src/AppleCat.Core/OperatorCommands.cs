@@ -1,0 +1,344 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Immutable;
+using System.Globalization;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>What was typed after /ban and the like, taken apart.</summary>
+internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset? Until, string Rest, string? Wrong)
+{
+    /// <summary>
+    /// Reads "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK…". The options
+    /// can be before or after the channel.
+    /// </summary>
+    public static BanRequest Read(CommandCall c)
+    {
+        var request = new BanRequest(null, c.App.Preferences.BanType, null, c.Rest, null);
+        while (request.Rest.Length > 0)
+        {
+            var (word, after) = CommandCall.Split(request.Rest);
+            if (request.Channel is null && c.Network.Rules.IsChannel(word))
+            {
+                request = request with { Channel = word, Rest = after };
+            }
+            else if (word.Equals("-time", StringComparison.OrdinalIgnoreCase))
+            {
+                (word, after) = CommandCall.Split(after);
+                if (DoNotDisturb.Read(word, c.App.Clock.GetUtcNow()) is not { } until)
+                {
+                    return request with { Wrong = $"{(word.Length == 0 ? "That" : word)} isn't a time. Type 30 for minutes, 2h, or 1d" };
+                }
+
+                request = request with { Until = until, Rest = after };
+            }
+            else if (word[0] == '-' && Enum.TryParse<BanKind>(word[1..], ignoreCase: true, out var kind) && !char.IsAsciiDigit(word[^1]))
+            {
+                request = request with { Kind = kind, Rest = after };
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return request with { Channel = request.Channel ?? (c.Conversation.Kind == ConversationKind.Channel ? c.Conversation.Name : null) };
+    }
+}
+
+/// <summary>Commands for those who look after a channel, and for keeping others quiet.</summary>
+public static partial class Commands
+{
+    private const string BanUsage = "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK OR MASK…";
+
+    private static IEnumerable<Command> OperatorCommands() =>
+    [
+        new("ban", BanUsage, "Bans someone from the channel, for good or for a time", c => Ban(c, isAdded: true), "b"),
+        new("unban", "[CHANNEL] NICK, MASK OR NUMBER…", "Lifts a ban. The numbers are those that /bans lists", c => Ban(c, isAdded: false), "ub"),
+        new("kickban", "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK [REASON]", "Bans someone and removes them", KickBan, "kb"),
+        new("mute", BanUsage, "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
+        new("unmute", "[CHANNEL] NICK, MASK OR NUMBER…", "Lets someone talk again. The numbers are those that /quiets lists", c => Mute(c, isAdded: false), "unquiet"),
+        new("knockout", "[TIME] NICK [REASON]", "Bans and removes someone, and lifts the ban after 5 minutes or as long as you say, such as 30 for minutes or 2h", KnockOut),
+        new("umode", "[MODES]", "Shows or changes your own modes on the network, such as +i", c =>
+            c.Rest.Length == 0 ? Answer(c, c.Network.OwnModeText) : c.Network.SendAsync("MODE", [c.Network.Nick, .. CommandCall.Words(c.Rest)])),
+        new("ignore", "[-time 30m] [-all] [-except] [NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]",
+            "Hides someone's messages, or lists who is ignored. -all is for every network, and NO_SPEECH only stops them from being spoken", Ignore),
+        new("unignore", "NICK OR MASK", "Shows their messages again", Unignore),
+        new("speechignore", "[NICK, MASK OR CHANNEL]", "Shows someone's messages without speaking them, or lists for whom that is", c =>
+            c.Rest.Length > 0 ? Ignore(c.With($"{c.Rest} {LevelText.Name(Levels.NoSpeech)}")) : ListIgnored(c, i => i.Levels.HasFlag(Levels.NoSpeech), "Not spoken")),
+        new("speechunignore", "NICK OR MASK", "Speaks their messages again", Unignore),
+        new("wait", "SECONDS", "Waits before the next of the commands on connecting, or in an alias", async c =>
+        {
+            if (!double.TryParse(c.Rest, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds) || seconds is <= 0 or > 300)
+            {
+                return await Usage(c, "wait");
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(seconds), c.App.Clock);
+            return true;
+        }),
+    ];
+
+    /// <summary>
+    /// What a ban or quiet is for. For a nick that isn't here, the server is asked who that is.
+    /// Null when it can't be found out, and then the user knows why.
+    /// </summary>
+    private static async Task<string?> MaskAsync(CommandCall c, string channel, string who, BanKind kind)
+    {
+        // A mask already, or one of the server's own kinds, such as $a:account.
+        if (who.AsSpan().ContainsAny(MaskSigns))
+        {
+            return who;
+        }
+
+        var where = c.Network.Find(channel);
+        var user = where?.FindPerson(who)?.Member.User ?? where?.FindGone(who);
+        if (kind != BanKind.Nick && user is not { Host.Length: > 0 })
+        {
+            user = await c.Network.LookUpAsync(who) ?? user;
+        }
+
+        if (c.Network.Rules.BanMask(user ?? new UserInfo(who), kind) is { } mask)
+        {
+            return mask;
+        }
+
+        await Problem(c, user is null ? $"The server doesn't know {who}. Ban -nick {who}, or a mask such as *!*@example.org"
+            : kind == BanKind.Account ? $"{who} can't be banned by account here" : $"There is nothing to ban {who} by. Try -nick");
+        return null;
+    }
+
+    private static async Task<bool> Ban(CommandCall c, bool isAdded)
+    {
+        var request = BanRequest.Read(c);
+        if (request.Wrong is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
+        var names = CommandCall.Words(request.Rest);
+        if (request.Channel is not { } channel || names.Length == 0)
+        {
+            return await Usage(c, isAdded ? "ban" : "unban");
+        }
+
+        return isAdded ? await Add(c, request, channel, 'b', names, m => ('b', m)) : await TakeBack(c, request, channel, 'b', names, m => ('b', m));
+    }
+
+    private static async Task<bool> Mute(CommandCall c, bool isAdded)
+    {
+        var request = BanRequest.Read(c);
+        if (request.Wrong is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
+        var names = CommandCall.Words(request.Rest);
+        if (request.Channel is not { } channel || names.Length == 0)
+        {
+            return await Usage(c, isAdded ? "mute" : "unmute");
+        }
+
+        if (c.Network.Rules.QuietFor("a!*@*") is not { Mode: var list })
+        {
+            return await Problem(c, "This server has no way to mute someone");
+        }
+
+        (char, string) As(string mask) => c.Network.Rules.QuietFor(mask) ?? ('q', mask);
+        return isAdded ? await Add(c, request, channel, list, names, As) : await TakeBack(c, request, channel, list, names, As);
+    }
+
+    private static async Task<bool> Add(CommandCall c, BanRequest request, string channel, char list, string[] names, Func<string, (char Mode, string Value)> form)
+    {
+        var values = new List<string>();
+        foreach (var name in names)
+        {
+            if (await MaskAsync(c, channel, name, request.Kind) is not { } mask)
+            {
+                return false;
+            }
+
+            values.Add(form(mask).Value);
+        }
+
+        if (!await SetModes(c, channel, '+', list, values))
+        {
+            return false;
+        }
+
+        foreach (var value in values)
+        {
+            if (request.Until is { } until)
+            {
+                c.Network.TakeBackLater(channel, list, value, until);
+            }
+            else
+            {
+                c.Network.Forget(channel, list, value);
+            }
+        }
+
+        return request.Until is not { } end || await Answer(c, $"Ends {When(c, end)}");
+    }
+
+    private static string When(CommandCall c, DateTimeOffset time) => "at " + Wording.Until(time, c.App.Clock.GetUtcNow());
+
+    private static async Task<bool> TakeBack(CommandCall c, BanRequest request, string channel, char list, string[] names, Func<string, (char Mode, string Value)> form)
+    {
+        var where = c.Network.Find(channel);
+        string[] known = where is not null && where.Listings.TryGetValue(list, out var listed) ? [.. listed] : [];
+        var values = new List<string>();
+        foreach (var name in names)
+        {
+            if (int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+            {
+                if (number < 1 || number > known.Length)
+                {
+                    return await Problem(c, $"There is no number {number}. List them first with {(list == 'b' ? "/bans" : "/quiets")}");
+                }
+
+                values.Add(known[number - 1]);
+                continue;
+            }
+
+            if (await MaskAsync(c, channel, name, request.Kind) is not { } mask)
+            {
+                return false;
+            }
+
+            // However they were banned, by whatever is known of the bans.
+            var user = where?.FindPerson(name)?.Member.User ?? where?.FindGone(name);
+            var full = user is null ? null : $"{user.Nick}!{user.User ?? "*"}@{user.Host ?? "*"}";
+            var fitting = full is null ? [] : known.Where(k => k == form(mask).Value || IrcMask.IsMatch(k, full, c.Network.Rules.CaseMapping));
+            values.AddRange(fitting.Append(form(mask).Value));
+        }
+
+        values = [.. values.Distinct()];
+        values.ForEach(v => c.Network.Forget(channel, list, v));
+        return await SetModes(c, channel, '-', list, values);
+    }
+
+    /// <summary>Sets or removes a mode for many, as many at once as the server takes.</summary>
+    private static async Task<bool> SetModes(CommandCall c, string channel, char sign, char mode, List<string> values)
+    {
+        foreach (var some in values.Chunk(Math.Max(1, c.Network.Rules.ModesPerLine)))
+        {
+            if (!await c.Network.SendAsync("MODE", [channel, sign + new string(mode, some.Length), .. some]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static async Task<bool> KickBan(CommandCall c)
+    {
+        var request = BanRequest.Read(c);
+        if (request.Wrong is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
+        var (nick, reason) = CommandCall.Split(request.Rest);
+        if (request.Channel is not { } channel || nick.Length == 0)
+        {
+            return await Usage(c, "kickban");
+        }
+
+        return await Add(c, request, channel, 'b', [nick], m => ('b', m)) && await Kick(c.With($"{channel} {nick} {reason}"));
+    }
+
+    private static async Task<bool> KnockOut(CommandCall c)
+    {
+        var (first, after) = CommandCall.Split(c.Rest);
+        var until = first.Length > 0 && char.IsAsciiDigit(first[0]) ? DoNotDisturb.Read(first, c.App.Clock.GetUtcNow()) : null;
+        var rest = until is null ? c.Rest : after;
+        return rest.Length == 0 || c.Conversation.Kind != ConversationKind.Channel
+            ? await Usage(c, "knockout") : await KickBan(c.With($"-time {(until is null ? "5" : first)} {rest}"));
+    }
+
+    private static async Task<bool> Ignore(CommandCall c)
+    {
+        // Options go anywhere before the pattern, which can hold any words.
+        var at = c.Rest.IndexOf("-pattern", StringComparison.OrdinalIgnoreCase);
+        var words = CommandCall.Words(at < 0 ? c.Rest : c.Rest[..at]).ToList();
+        var isEverywhere = words.RemoveAll(w => w.Equals("-all", StringComparison.OrdinalIgnoreCase)) > 0;
+        var isExcept = words.RemoveAll(w => w.Equals("-except", StringComparison.OrdinalIgnoreCase)) > 0;
+        DateTimeOffset? until = null;
+        if (words.FindIndex(w => w.Equals("-time", StringComparison.OrdinalIgnoreCase)) is >= 0 and var place)
+        {
+            var time = words.ElementAtOrDefault(place + 1) ?? "";
+            until = DoNotDisturb.Read(time, c.App.Clock.GetUtcNow());
+            if (until is null)
+            {
+                return await Problem(c, $"{(time.Length == 0 ? "That" : time)} isn't a time. Type 30 for minutes, 2h, or 1d");
+            }
+
+            words.RemoveRange(place, 2);
+        }
+
+        if (words.Count == 0)
+        {
+            return await ListIgnored(c, _ => true, "Ignored");
+        }
+
+        var who = words[0];
+        var what = string.Join(' ', words.Skip(1)
+            .Concat(isExcept ? ["-except"] : [])
+            .Concat(until is { } end ? [IgnoredLines.WriteUntil(end)] : [])
+            .Concat(at < 0 ? [] : [c.Rest[at..].Trim()]));
+        var ignored = IgnoredLines.Read($"{who} {what}", out var wrong);
+        if (wrong is not null)
+        {
+            return await Problem(c, $"There is no level {wrong}");
+        }
+
+        if ((ignored.Levels & Levels.All) == Levels.None)
+        {
+            return await Problem(c, "That leaves nothing to ignore");
+        }
+
+        c.Network.SetIgnored(who, true, what, isEverywhere);
+        return await Answer(c, (isExcept ? "Never ignoring " : ignored.Levels.HasFlag(Levels.NoSpeech) ? "Not speaking " : "Ignoring ")
+            + ignored.Describe(c.App.Clock.GetUtcNow()) + (isEverywhere ? ", on every network" : ""));
+    }
+
+    private static Task<bool> Unignore(CommandCall c)
+    {
+        var who = CommandCall.Split(c.Rest).First;
+        if (who.Length == 0)
+        {
+            return Usage(c, "unignore");
+        }
+
+        var wasThere = c.Network.HasIgnored(who);
+        c.Network.SetIgnored(who, false);
+        return Answer(c, wasThere ? $"No longer ignoring {who}" : $"{who} wasn't ignored");
+    }
+
+    private static Task<bool> ListIgnored(CommandCall c, Func<IgnoredLines, bool> which, string title)
+    {
+        var now = c.App.Clock.GetUtcNow();
+        var all = c.Network.Config.Ignored.Select(i => IgnoredLines.Parse(i)).Where(which).Select(i => i.Describe(now))
+            .Concat(c.App.Preferences.Ignored.Select(i => IgnoredLines.Parse(i)).Where(which).Select(i => i.Describe(now) + ", on every network")).ToList();
+        return Answer(c, $"{title}: {(all.Count == 0 ? "nobody" : string.Join(". ", all))}");
+    }
+}

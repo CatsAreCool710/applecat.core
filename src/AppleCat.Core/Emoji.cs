@@ -1,0 +1,137 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Immutable;
+using System.Text;
+
+namespace AppleCat.Core;
+
+/// <summary>An emoji and what it is called.</summary>
+public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keywords)
+{
+    private static readonly Lazy<ImmutableArray<Emoji>> List = new(Load);
+
+    /// <summary>The words of the name, and the name as one word: "red heart" and "redheart".</summary>
+    private readonly string[] _words = Words(Name);
+
+    private readonly string _whole = string.Concat(Words(Name));
+
+    public static ImmutableArray<Emoji> All => List.Value;
+
+    /// <summary>
+    /// The emoji that a name can mean, best first: those with just that name, those with it as a
+    /// word of their name, then as a keyword, and then those that only start like it. When there
+    /// are none, those with its letters in order, as "jacol" has for the jack-o-lantern.
+    /// </summary>
+    public static ImmutableArray<Emoji> Find(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name is ['+' or '-', ..])
+        {
+            // Thumbs up and down. The number alone is something else.
+            return [.. All.Where(e => e.Keywords.Contains(name))];
+        }
+
+        var typed = Words(name);
+        var whole = string.Concat(typed);
+        if (whole.Length == 0 && !All.Any(e => e.Keywords.Contains(name)))
+        {
+            return [];
+        }
+
+        var found = All.Select(e => (Emoji: e, Rank: e.Rank(name, whole, typed))).Where(e => e.Rank > 0).ToList();
+        return found.Count > 0 ? [.. found.OrderBy(e => e.Rank).ThenBy(e => e.Rank < 5 ? e.Emoji._whole.Length : 0).Select(e => e.Emoji)]
+            : whole.Length < 2 ? [] : [.. All.Where(e => e._whole[0] == whole[0] && IsInOrder(whole, e._whole)).OrderBy(e => e._whole.Length)];
+    }
+
+    /// <summary>Puts in the emoji for a name between two colons that ends at the caret, as ":heart:". Null when there is none.</summary>
+    public static (string Text, int Caret, Emoji Emoji)? Finish(string text, int caret)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (caret < 3 || text[caret - 1] != ':')
+        {
+            return null;
+        }
+
+        var start = text.LastIndexOf(':', caret - 2);
+        return start >= 0 && NameAt(text, start, caret - 1) is { } name && Find(name) is [var best, ..]
+            ? (text[..start] + best.Text + text[caret..], start + best.Text.Length, best) : null;
+    }
+
+    /// <summary>The name after a colon, or null when that colon is for something else, such as a time or an address.</summary>
+    internal static string? NameAt(string text, int colon, int end)
+    {
+        var name = text[(colon + 1)..end];
+        return (colon == 0 || char.IsWhiteSpace(text[colon - 1]) || text[colon - 1] is '(' or '"')
+            && name.Length >= 2 && name.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '+') && (char.IsLetter(name[0]) || name is "+1" or "-1" or "100")
+            ? name : null;
+    }
+
+    private int Rank(string name, string whole, string[] typed) =>
+        _whole == whole && whole.Length > 0 ? 1
+        : typed.Length > 0 && typed.All(t => _words.Contains(t)) ? 2
+        : typed.Length > 0 && typed.All(t => _words.Any(w => w.StartsWith(t, StringComparison.Ordinal))) ? 4
+        : Keywords.Contains(name, StringComparer.OrdinalIgnoreCase) ? 3
+        : _whole.StartsWith(whole, StringComparison.Ordinal) && whole.Length > 0 ? 4
+        : typed.Length > 0 && typed.All(t => Keywords.Any(k => k.StartsWith(t, StringComparison.OrdinalIgnoreCase))) ? 5 : 0;
+
+    private static bool IsInOrder(string letters, string name)
+    {
+        var at = 0;
+        foreach (var c in name)
+        {
+            at += at < letters.Length && letters[at] == c ? 1 : 0;
+        }
+
+        return at == letters.Length;
+    }
+
+    /// <summary>The words in lower case, without accents and signs.</summary>
+    private static string[] Words(string text)
+    {
+        var plain = new StringBuilder();
+        foreach (var c in text.Normalize(NormalizationForm.FormD))
+        {
+            if (char.IsLetterOrDigit(c))
+            {
+                plain.Append(char.ToLowerInvariant(c));
+            }
+            else if (char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark && c is not ('\'' or '’'))
+            {
+                plain.Append(' ');
+            }
+        }
+
+        return plain.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    private static ImmutableArray<Emoji> Load()
+    {
+        using var reader = new StreamReader(typeof(Emoji).Assembly.GetManifestResourceStream("emoji.tsv")!);
+        var all = ImmutableArray.CreateBuilder<Emoji>();
+        while (reader.ReadLine() is { } line)
+        {
+            // Some have no keywords, and end after the name.
+            if (line.Split('\t') is [var text, var name, .. var keywords])
+            {
+                all.Add(new Emoji(text, name, [.. keywords.SelectMany(k => k.Split('|'))]));
+            }
+        }
+
+        return all.ToImmutable();
+    }
+}

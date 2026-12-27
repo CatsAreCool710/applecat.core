@@ -47,26 +47,8 @@ public static partial class Commands
             return await Answer(c, found.IsEmpty ? "Nothing found" : $"{(found.Length == 100 ? "The newest " : "")}{Wording.Count(found.Length, "message", "messages")} listed");
         }),
         new("scrollback", "goto TIME OR DAY, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first or last line", Scrollback, "sb"),
-        new("log", "[on, off or where]", "Says or changes whether this conversation is written to a text file", c =>
-        {
-            var what = CommandCall.Split(c.Rest).First.ToUpperInvariant();
-            if (!c.Conversation.IsTalk)
-            {
-                return Problem(c, "Only channels and private chats are logged");
-            }
-
-            if (what is "ON" or "OFF")
-            {
-                c.Conversation.IsLogged = what == "ON";
-            }
-            else if (what is not ("" or "WHERE"))
-            {
-                return Usage(c, "log");
-            }
-
-            var isOn = c.Conversation.IsLogged;
-            return Answer(c, isOn ? $"Logged to {c.App.LogPath(c.Conversation)}" : "Not logged");
-        }),
+        new("log", "[on, off, where, file NAME, list, open FILE [LEVELS] or close NUMBER]",
+            "Shows or changes whether this conversation is logged to a text file, or keeps more logs: open [-network NAME] [-targets #a,#b] FILE [LEVELS]", Log),
         new("export", "[FILE]", "Writes everything kept from this conversation to a text file", Export),
         new("urls", "[COUNT]", "Lists the newest links here", c =>
         {
@@ -341,6 +323,59 @@ public static partial class Commands
             default:
                 return await Usage(c, "scrollback");
         }
+    }
+
+    private static async Task<bool> Log(CommandCall c)
+    {
+        var (what, rest) = CommandCall.Split(c.Rest);
+        var logs = c.App.Preferences.ExtraLogs;
+        switch (what.ToUpperInvariant())
+        {
+            case "LIST":
+                foreach (var (index, log) in logs.Index())
+                {
+                    Show(c, $"{index + 1}. {log}");
+                }
+
+                return await Answer(c, logs.Count == 0 ? "No more logs" : Wording.Count(logs.Count, "more log", "more logs") + " listed");
+            case "OPEN":
+                if (ExtraLog.Read(rest, out var problem) is null)
+                {
+                    return await Problem(c, problem!);
+                }
+
+                c.App.Preferences.ExtraLogs = [.. logs.Where(l => l != rest), rest];
+                c.App.SaveSoon();
+                return await Answer(c, $"Logging to {rest}");
+            case "CLOSE":
+                if (!int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number < 1 || number > logs.Count)
+                {
+                    return await Problem(c, "Type the number that /log list has for it");
+                }
+
+                c.App.Preferences.ExtraLogs = [.. logs.Where((_, index) => index != number - 1)];
+                c.App.SaveSoon();
+                return await Answer(c, $"No longer logging to {logs[number - 1]}");
+            case "" or "ON" or "OFF" or "WHERE" or "FILE" when !c.Conversation.IsTalk:
+                return await Problem(c, "Only channels and private chats are logged");
+            case "ON" or "OFF":
+                c.Conversation.IsLogged = what.Equals("on", StringComparison.OrdinalIgnoreCase);
+                break;
+            case "FILE":
+                if (rest.Length > 0 && LogStyle.WhyNotName(rest) is { } wrong)
+                {
+                    return await Problem(c, wrong);
+                }
+
+                (c.Conversation.LogName, c.Conversation.IsLogged) = (rest.Length > 0 ? rest : null, true);
+                break;
+            case "" or "WHERE":
+                break;
+            default:
+                return await Usage(c, "log");
+        }
+
+        return await Answer(c, c.Conversation.IsLogged ? $"Logged to {c.App.LogPath(c.Conversation)}" : "Not logged");
     }
 
     private static async Task<bool> Export(CommandCall c)

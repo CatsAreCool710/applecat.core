@@ -487,7 +487,7 @@ public sealed class Otr : IDisposable
     private bool Can(string nick)
     {
         var trouble = !IsAvailable ? "Off-the-Record needs the library libotr, which isn't there"
-            : _network.Rules.IsChannel(nick) || ChatNetwork.IsService(nick) || _network.Names.Equals(nick, _network.Nick) ? "Off-the-Record is for private chats with one person"
+            : _network.Rules.IsChannel(nick) || LineRedactor.IsService(nick) || _network.Names.Equals(nick, _network.Nick) ? "Off-the-Record is for private chats with one person"
             : null;
         if (trouble is not null)
         {

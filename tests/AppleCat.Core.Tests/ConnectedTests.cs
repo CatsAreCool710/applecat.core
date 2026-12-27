@@ -104,7 +104,7 @@ public sealed class ConnectedTests
     [InlineData("/op ann bob", "MODE #a +oo ann bob")]
     [InlineData("/devoice #b ann", "MODE #b -v ann")]
     [InlineData("/ban ann", "MODE #a +b *!*@host.test")]
-    [InlineData("/ban nobody", "MODE #a +b nobody!*@*")]
+    [InlineData("/ban -nick nobody", "MODE #a +b nobody!*@*")]
     [InlineData("/unban *!*@x", "MODE #a -b *!*@x")]
     [InlineData("/kick ann go now", "KICK #a ann :go now")]
     [InlineData("/topic new topic", "TOPIC #a :new topic")]

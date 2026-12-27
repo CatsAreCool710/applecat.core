@@ -21,7 +21,7 @@ using System.Text.Json.Serialization;
 
 namespace AppleCat.Core;
 
-/// <summary>What a line is about, by its usual name. A line has one or more of these.</summary>
+/// <summary>What a line is about. A line has one or more of these.</summary>
 [Flags]
 public enum Levels
 {
@@ -61,18 +61,24 @@ public enum Levels
 
     /// <summary>Not a kind of line: says that lines of the other levels are never mentions.</summary>
     NoHilight = 1 << 24,
+
+    /// <summary>Not a kind of line: says that lines of the other levels aren't spoken.</summary>
+    NoSpeech = 1 << 25,
+
+    /// <summary>Those that say what isn't done with a line, instead of what it is.</summary>
+    Marks = NoAct | NoHilight | NoSpeech,
 }
 
-/// <summary>Reads and writes levels the usual way: "ALL -JOINS -PARTS".</summary>
+/// <summary>Reads and writes levels: "ALL -JOINS -PARTS".</summary>
 public static class LevelText
 {
     /// <summary>What comes and goes in a channel, and changes there.</summary>
     public const Levels Events = Levels.Joins | Levels.Parts | Levels.Quits | Levels.Nicks | Levels.Kicks | Levels.Modes | Levels.Topics;
 
     private static readonly ImmutableArray<(string Name, Levels Level)> Names =
-        [.. Enum.GetValues<Levels>().Where(l => l is not (Levels.None or Levels.All)).Select(l => (Name(l), l))];
+        [.. Enum.GetValues<Levels>().Where(l => l is not (Levels.None or Levels.All or Levels.Marks)).Select(l => (Name(l), l))];
 
-    /// <summary>Every level a line can have, in the usual order.</summary>
+    /// <summary>Every level a line can have.</summary>
     public static ImmutableArray<Levels> Each { get; } =
         [.. Names.Select(n => n.Level).Where(l => (l & Levels.All) != 0)];
 
@@ -159,10 +165,11 @@ public static class LevelText
         return found.Count == 1 ? found[0].Level : null;
     }
 
-    /// <summary>The level's name, as it is typed.</summary>
+    /// <summary>The level's name.</summary>
     public static string Name(Levels level) => level switch
     {
         Levels.NoAct => "NO_ACT",
+        Levels.NoSpeech => "NO_SPEECH",
         _ => level.ToString().ToUpperInvariant(),
     };
 

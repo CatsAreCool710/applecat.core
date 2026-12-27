@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Irc.Protocol;
+
 namespace AppleCat.Core;
 
 /// <summary>The commands for encrypted conversations.</summary>
@@ -26,7 +28,7 @@ public static partial class Commands
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var (where, key) = rest.Length > 0 ? (first, rest) : (c.Conversation.IsTalk ? c.Conversation.Name : "", first);
-            return where.Length == 0 || key.Length == 0 || ChatNetwork.IsService(where) ? Usage(c, "setkey") : Task.FromResult(SetKey(c.Network, where, key));
+            return where.Length == 0 || key.Length == 0 || LineRedactor.IsService(where) ? Usage(c, "setkey") : Task.FromResult(SetKey(c.Network, where, key));
         }, "key"),
         new("delkey", "[CHANNEL OR NICK]", "Stops encrypting a conversation, and forgets its key", c =>
         {

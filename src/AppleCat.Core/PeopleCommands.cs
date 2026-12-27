@@ -181,9 +181,6 @@ public static partial class Commands
         new("dcc", "[send NICK FILE, get [NICK] [FILE], close [NICK] [FILE], or list]", "Sends files straight to other users, and takes theirs. Alone, it lists them", Files),
         new("pin", "", "Keeps this conversation above the others", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
-        new("mute", "[CHANNEL] NICK OR MASK", "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
-        new("unmute", "[CHANNEL] NICK OR MASK", "Lets someone talk again", c => Mute(c, isAdded: false), "unquiet"),
-        new("knockout", "[SECONDS] NICK [REASON]", "Bans and removes someone, and lifts the ban after 5 minutes or as many seconds as you say", KnockOut),
         new("invites", "[CHANNEL]", "Lists who can always come in", c => ListOf(c, 'I', "invites"), "invexlist"),
         .. Tables.Questions.Select(n => new Command(n, "[NICK]", $"Asks someone's program for its {n.ToUpperInvariant()} answer", c => Ctcp(c, n))),
         new("nctcp", "NICK COMMAND [TEXT]", "Answers someone's program", c =>
@@ -355,52 +352,6 @@ public static partial class Commands
 
         c.App.ApplyPreferences();
         return Answer(c, (isRemoval ? $"{word} no longer counts as a mention" : $"{word} counts as a mention") + place);
-    }
-
-    private static Task<bool> Mute(CommandCall c, bool isAdded)
-    {
-        var (channel, rest) = c.TakeChannel();
-        var who = CommandCall.Split(rest).First;
-        if (channel is null || who.Length == 0)
-        {
-            return Usage(c, isAdded ? "mute" : "unmute");
-        }
-
-        var tokens = c.Network.Rules.Tokens;
-        var mask = Mask(c.Network, channel, who);
-
-        // Some servers have a list of the quieted, and others a kind of ban that only quiets.
-        // Where q makes someone an owner, it is in the first kind of modes no more.
-        var lists = tokens.GetValueOrDefault("CHANMODES", "").Split(',')[0];
-        var bans = tokens.GetValueOrDefault("EXTBAN", "").Split(',') is [var sign, var kinds, ..] ? (Sign: sign, Kinds: kinds) : (Sign: "", Kinds: "");
-        var (mode, target) = lists.Contains('q', StringComparison.Ordinal) ? ('q', mask)
-            : bans.Kinds.Contains('q', StringComparison.Ordinal) ? ('b', $"{bans.Sign}q:{mask}")
-            : bans.Kinds.Contains('m', StringComparison.Ordinal) ? ('b', $"{bans.Sign}m:{mask}")
-            : (' ', "");
-        return mode == ' ' ? Problem(c, "This server has no way to mute someone")
-            : c.Network.SendAsync("MODE", channel, (isAdded ? "+" : "-") + mode, target);
-    }
-
-    private static async Task<bool> KnockOut(CommandCall c)
-    {
-        var (first, after) = CommandCall.Split(c.Rest);
-        var hasTime = int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds > 0;
-        var rest = hasTime ? after : c.Rest;
-        var nick = CommandCall.Split(rest).First;
-        if (nick.Length == 0 || c.Conversation.Kind != ConversationKind.Channel)
-        {
-            return await Usage(c, "knockout");
-        }
-
-        var channel = c.Conversation.Name;
-        var mask = Mask(c.Network, channel, nick);
-        if (!await Kick(c.With(rest), bans: true))
-        {
-            return false;
-        }
-
-        c.App.StartTimer($"knockout-{nick}", $"/mode {channel} -b {mask}", TimeSpan.FromSeconds(hasTime ? seconds : 300), 1, c.Conversation);
-        return true;
     }
 
     private static async Task<bool> Files(CommandCall c)

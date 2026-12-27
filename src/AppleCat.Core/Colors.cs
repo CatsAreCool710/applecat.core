@@ -34,7 +34,7 @@ public static class ReadableColors
     /// <summary>What WCAG asks of ordinary text.</summary>
     public const double Enough = 4.5;
 
-    // The numbered colours, from 0 to 98.
+    // The colors that messages name by number, from 0 to 98.
     private static readonly int[] Numbered =
     [
         0xFFFFFF, 0x000000, 0x00007F, 0x009300, 0xFF0000, 0x7F0000, 0x9C009C, 0xFC7F00,

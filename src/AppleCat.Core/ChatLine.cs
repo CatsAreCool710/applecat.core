@@ -72,7 +72,7 @@ public sealed class ChatLine : ObservableObject
 
     public required LineKind Kind { get; init; }
 
-    /// <summary>What it is about, by its usual name.</summary>
+    /// <summary>What it is about.</summary>
     public Levels Level { get; init; }
 
     /// <summary>Where it is from, when it isn't shown there: a channel, or a network.</summary>
@@ -136,6 +136,9 @@ public sealed class ChatLine : ObservableObject
     internal bool IsCopyOfSecret { get; set; }
 
     public bool IsFromBot { get; init; }
+
+    /// <summary>The user doesn't want to hear who wrote it.</summary>
+    internal bool IsUnspoken { get; init; }
 
     /// <summary>The bridge that passed it on from another chat, or empty. The sender isn't on the network then.</summary>
     public string RelayedBy { get; init; } = "";

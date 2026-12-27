@@ -71,7 +71,7 @@ public sealed class ExtensionTests : IDisposable
     private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
 
     [Fact]
-    public async Task A_script_changes_and_stops_messages()
+    public void A_script_changes_and_stops_messages() => OneThread.Run(async () =>
     {
         await using var t = Start("""
             applecat.on("message", e => {
@@ -82,10 +82,10 @@ public sealed class ExtensionTests : IDisposable
         t.Network.Handle(From("ann", "hello"));
         t.Network.Handle(From("ann", "buy spam"));
         Assert.Equal(["HELLO ann ann Net"], Texts(t));
-    }
+    });
 
     [Fact]
-    public async Task Priorities_order_scripts_and_everything_can_be_heard()
+    public void Priorities_order_scripts_and_everything_can_be_heard() => OneThread.Run(async () =>
     {
         await using var t = Start("""
             applecat.on("message", e => { e.text += "1"; });
@@ -100,10 +100,10 @@ public sealed class ExtensionTests : IDisposable
         var lines = Texts(t);
         Assert.Equal("21", lines[0]);
         Assert.Equal("message,awayReply", lines[^1]);
-    }
+    });
 
     [Fact]
-    public async Task Stopping_what_someone_did_only_keeps_it_from_being_told()
+    public void Stopping_what_someone_did_only_keeps_it_from_being_told() => OneThread.Run(async () =>
     {
         await using var t = Start("""applecat.on("quit", () => false); applecat.on("joined", () => false);""");
         t.Network.Handle(new JoinedEvent("#a", new UserInfo("me"), IsSelf: true));
@@ -112,10 +112,10 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(["me"], t.Conversation("#a").People.Select(p => p.Nick));
         Assert.DoesNotContain(Texts(t, "#a"), l => l.Contains("bob", StringComparison.Ordinal));
         Assert.False(t.App.IsQuiet);
-    }
+    });
 
     [Fact]
-    public async Task Commands_settings_and_actions_come_and_go_with_the_script()
+    public void Commands_settings_and_actions_come_and_go_with_the_script() => OneThread.Run(async () =>
     {
         await using var t = Start("""
             const loud = applecat.setting("loud", { about: "Shouts", default: false });
@@ -156,10 +156,10 @@ public sealed class ExtensionTests : IDisposable
         Assert.Empty(t.App.Extensions.Actions);
         Assert.False(t.App.Settings.Extensions["own"].IsOn);
         Assert.Equal("on", t.App.Settings.Extensions["own"].Values["loud"]);
-    }
+    });
 
     [Fact]
-    public async Task Typed_text_speech_sounds_and_lines_can_be_worked_on()
+    public void Typed_text_speech_sounds_and_lines_can_be_worked_on() => OneThread.Run(async () =>
     {
         await using var t = Start("""
             applecat.on("typed", e => { if (e.text === "/nothing") return false; e.text = e.text.replace("/e ", "/echo "); });
@@ -181,20 +181,20 @@ public sealed class ExtensionTests : IDisposable
         Assert.DoesNotContain("secret", Said(t));
         Assert.Contains("a color", Said(t));
         Assert.Contains(Said(t), s => s.Contains("ann: one", StringComparison.Ordinal));
-    }
+    });
 
     [Fact]
-    public async Task Messages_are_worked_on_before_they_leave()
+    public void Messages_are_worked_on_before_they_leave() => OneThread.Run(async () =>
     {
         await using var t = Start("""applecat.on("sending", e => e.text === "no" ? false : undefined);""");
 
         // Stopped, it is done with. Let through, there is no connection to send it on.
         Assert.True(await Type(t, "no"));
         Assert.False(await Type(t, "yes"));
-    }
+    });
 
     [Fact]
-    public async Task Timers_run_with_the_clock_of_the_app()
+    public void Timers_run_with_the_clock_of_the_app() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var t = Start("""
@@ -209,10 +209,10 @@ public sealed class ExtensionTests : IDisposable
         }
 
         Assert.Equal(["later", "tick 1", "tick 2"], Texts(t));
-    }
+    });
 
     [Fact]
-    public async Task Mistakes_are_told_with_their_line_and_change_nothing()
+    public void Mistakes_are_told_with_their_line_and_change_nothing() => OneThread.Run(async () =>
     {
         await using var t = Start("""
 
@@ -225,10 +225,10 @@ public sealed class ExtensionTests : IDisposable
         Assert.Contains("no event", Load(t, "worse", "applecat.on('nonsense', () => {});"), StringComparison.Ordinal);
         Assert.Null(t.App.Extensions.Find("bad"));
         t.Failures.Clear();
-    }
+    });
 
     [Fact]
-    public async Task Forgotten_promises_that_fail_are_told_too()
+    public void Forgotten_promises_that_fail_are_told_too() => OneThread.Run(async () =>
     {
         await using var t = Start("""
             applecat.command("late", async () => { await null; throw new Error("too late"); });
@@ -239,13 +239,13 @@ public sealed class ExtensionTests : IDisposable
         Assert.Contains(Said(t), s => s.Contains("too late", StringComparison.Ordinal));
         Assert.Contains(Said(t), s => s.Contains("nobody listens", StringComparison.Ordinal));
         t.Failures.Clear();
-    }
+    });
 
     [Theory]
     [InlineData("while (true) {}")]
     [InlineData("const all = []; while (true) all.push('x'.repeat(100000) + all.length);")]
     [InlineData("const deeper = () => deeper() + 1; deeper();")]
-    public async Task An_endless_script_is_stopped_and_unloaded(string body)
+    public void An_endless_script_is_stopped_and_unloaded(string body) => OneThread.Run(async () =>
     {
         await using var t = Start("applecat.on('message', () => { " + body + " });");
         t.Network.Handle(From("ann", "one"));
@@ -254,10 +254,10 @@ public sealed class ExtensionTests : IDisposable
         Assert.Null(t.App.Extensions.Find("own"));
         Assert.False(t.App.Settings.Extensions["own"].IsOn);
         t.Failures.Clear();
-    }
+    });
 
     [Fact]
-    public async Task Nothing_of_dotnet_can_be_reached()
+    public void Nothing_of_dotnet_can_be_reached() => OneThread.Run(async () =>
     {
         await using var t = Start();
         foreach (var way in new[] { "System", "importNamespace", "clr", "applecat.current.GetType", "applecat.on.GetType", "applecat.networks[0].Config", "require" })
@@ -267,10 +267,10 @@ public sealed class ExtensionTests : IDisposable
         }
 
         t.Failures.Clear();
-    }
+    });
 
     [Fact]
-    public async Task Files_are_there_and_what_a_script_does_can_be_read()
+    public void Files_are_there_and_what_a_script_does_can_be_read() => OneThread.Run(async () =>
     {
         const string Script = """
             // Notes things down, for the test.
@@ -302,7 +302,7 @@ public sealed class ExtensionTests : IDisposable
             t.App.Extensions.Describe("own", isPlugin: false));
         Assert.True(await Type(t, "/script unload own"));
         Assert.Equal("Notes things down, for the test. Not loaded. Uses files and secrets of its own.", t.App.Extensions.Describe("own", isPlugin: false));
-    }
+    });
 
     [Theory]
     [InlineData("/msg NickServ identify pa55")]
@@ -320,7 +320,7 @@ public sealed class ExtensionTests : IDisposable
     [InlineData("/alias in msg NickServ identify pa55")]
     [InlineData("/timer in 1 9999 /msg NickServ identify pa55")]
     [InlineData("/allserv ns identify pa55")]
-    public async Task Scripts_do_not_see_passwords(string text)
+    public void Scripts_do_not_see_passwords(string text) => OneThread.Run(async () =>
     {
         await using var t = Start("""
             const seen = [];
@@ -342,21 +342,21 @@ public sealed class ExtensionTests : IDisposable
         Assert.Contains("[hidden]", seen, StringComparison.Ordinal);
         Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.PlainText.Contains("pa55", StringComparison.Ordinal));
         Assert.DoesNotContain(Said(t), s => s.Contains("pa55", StringComparison.Ordinal));
-    }
+    });
 
     [Theory]
     [InlineData("hello pa55")]
     [InlineData("/msg ann identify pa55")]
     [InlineData("/cs op #a ann")]
     [InlineData("/join #a")]
-    public async Task What_has_no_password_is_not_taken_for_one(string text)
+    public void What_has_no_password_is_not_taken_for_one(string text) => OneThread.Run(async () =>
     {
         await using var t = Start();
         Assert.False(Commands.HasSecret(t.App, t.App.Current!, text));
-    }
+    });
 
     [Fact]
-    public async Task Passwords_in_commands_are_not_in_the_settings_file()
+    public void Passwords_in_commands_are_not_in_the_settings_file() => OneThread.Run(async () =>
     {
         Directory.CreateDirectory(_folder);
         var secrets = new MemorySecretStore();
@@ -382,12 +382,12 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(commands, again.Networks[0].Config.CommandsOnConnect);
         Assert.Equal(["/away busy"], again.Networks[1].Config.CommandsOnConnect);
         Assert.Equal("msg NickServ identify pa55", again.Settings.Aliases["id"]);
-    }
+    });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Scripts_only_see_encrypted_conversations_when_allowed(bool mayRead)
+    public void Scripts_only_see_encrypted_conversations_when_allowed(bool mayRead) => OneThread.Run(async () =>
     {
         await using var t = Start("""
             const seen = [];
@@ -414,10 +414,10 @@ public sealed class ExtensionTests : IDisposable
         await Task.Delay(100, TestContext.Current.CancellationToken);
         await Type(t, "/seen");
         Assert.Equal(mayRead, Said(t).Single(s => s.StartsWith("seen ", StringComparison.Ordinal)).Contains("private", StringComparison.Ordinal));
-    }
+    });
 
     [Fact]
-    public async Task A_script_can_change_what_Tab_offers_and_hears_of_another_conversation()
+    public void A_script_can_change_what_Tab_offers_and_hears_of_another_conversation() => OneThread.Run(async () =>
     {
         await using var t = Start("""
             applecat.on("complete", e => { if (e.word.startsWith("a")) e.choices = ["apple", ...e.choices]; });
@@ -432,10 +432,10 @@ public sealed class ExtensionTests : IDisposable
         t.App.Current = t.Network.Find("ann");
         t.Network.Handle(From("ann", "one"));
         Assert.Equal(["one", "again"], Texts(t));
-    }
+    });
 
     [Fact]
-    public async Task What_a_script_keeps_is_there_the_next_time()
+    public void What_a_script_keeps_is_there_the_next_time() => OneThread.Run(async () =>
     {
         const string Script = """
             applecat.command("count", () => { const n = store.get("n", 0) + 1; store.set("n", n); applecat.speak("n is " + n); });
@@ -448,10 +448,10 @@ public sealed class ExtensionTests : IDisposable
         await using var again = Start(Script);
         Assert.True(await Type(again, "/count"));
         Assert.Contains("n is 2", again.Listener.Said);
-    }
+    });
 
     [Fact]
-    public async Task Eval_shows_what_comes_of_it_and_goes_on()
+    public void Eval_shows_what_comes_of_it_and_goes_on() => OneThread.Run(async () =>
     {
         await using var t = Start();
         Assert.True(await Type(t, "/eval let n = 20; n + 1"));
@@ -460,10 +460,10 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(["21", "40", """{"a":[1,"ann"]}"""], Texts(t));
         Assert.False(await Type(t, "/eval nope"));
         t.Failures.Clear();
-    }
+    });
 
     [Fact]
-    public async Task Every_event_can_be_given_to_a_script_and_back()
+    public void Every_event_can_be_given_to_a_script_and_back() => OneThread.Run(async () =>
     {
         await using var t = Start("""applecat.on("any", e => { JSON.stringify(e); });""");
         foreach (var kind in EventKinds.All)
@@ -473,10 +473,10 @@ public sealed class ExtensionTests : IDisposable
 
         var message = From("ann", "hi") with { IsHistory = true, MessageId = "7" };
         Assert.Same(message, t.App.Extensions.Filter(t.Network, message));
-    }
+    });
 
     [Fact]
-    public async Task A_plugin_has_everything_and_can_be_let_go()
+    public void A_plugin_has_everything_and_can_be_let_go() => OneThread.Run(async () =>
     {
         await using var t = Start();
         var folder = Path.Combine(t.App.Extensions.PluginFolder, "AppleCat.TestPlugin");
@@ -491,5 +491,5 @@ public sealed class ExtensionTests : IDisposable
         Assert.True(await Type(t, "/plugin unload AppleCat.TestPlugin"));
         Assert.False(await Type(t, "/plugged"));
         File.Delete(Path.Combine(folder, "AppleCat.TestPlugin.dll"));
-    }
+    });
 }

@@ -26,6 +26,7 @@ using AppleCat.Irc;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
+using AppleCat.Irc.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AppleCat.Core;
@@ -58,6 +59,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>Whose program we asked something, and when.</summary>
     private readonly Dictionary<string, long> _asked;
+    private readonly Dictionary<string, TaskCompletionSource<UserInfo?>> _lookUps;
 
     /// <summary>When the list of channels was asked for, while it hasn't all come.</summary>
     private long? _listedAt;
@@ -89,6 +91,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _cycling = new HashSet<string>(Names);
         _listing = new HashSet<string>(Names);
         _asked = new Dictionary<string, long>(Names);
+        _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
         Conversations.Add(Server);
         foreach (var chat in config.Conversations.Where(c => c.IsOpenChat && c.Name.Length > 0).ToList())
@@ -168,6 +171,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public bool Can(string capability) => IsConnected && _capabilities.Contains(capability);
 
     public bool CanReact => Can("message-tags") && Rules.AllowsTag("draft/react");
+
+    /// <summary>A reply can say which message it answers, for the programs that show it.</summary>
+    public bool CanLinkReplies => Can("message-tags") && Rules.AllowsTag("draft/reply");
 
     public bool CanDelete => Can("draft/message-redaction");
 
@@ -405,7 +411,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
             Channels = [.. c.Channels.Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Model.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
-            CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. c.CommandsOnConnect.Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
+            CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. c.CommandsOnConnect.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = !c.UseProxy ? null : new ProxySettings
             {
                 Kind = c.ProxyKind,
@@ -813,7 +819,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             foreach (var found in await irc.GetConversationsAsync(since, arrivedAt.AddMinutes(1)))
             {
                 if (Rules.IsChannel(found.Conversation) || Names.Equals(found.Conversation, Nick) || Find(found.Conversation) is not null
-                    || IsService(found.Conversation))
+                    || LineRedactor.IsService(found.Conversation))
                 {
                     continue;
                 }
@@ -980,7 +986,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return false;
         }
 
-        if (HideSecret(target, text) == text && !IsHiddenFromScripts(place))
+        if (LineRedactor.RedactMessage(target, text) == text && !IsHiddenFromScripts(place))
         {
             if (App.Extensions.OnSending(where ?? Find(target) ?? Server, text) is not { } changed)
             {
@@ -1087,6 +1093,25 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return SendAsync("WHOIS", nick);
     }
 
+    /// <summary>Asks the server who someone is, for a command that needs to know. Null when it can't say.</summary>
+    internal async Task<UserInfo?> LookUpAsync(string nick)
+    {
+        var answer = new TaskCompletionSource<UserInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _lookUps[nick] = answer;
+        try
+        {
+            return await SendAsync("WHOIS", nick) ? await answer.Task.WaitAsync(TimeSpan.FromSeconds(10), App.Clock) : null;
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            _lookUps.Remove(nick);
+        }
+    }
+
     public Task<bool> ListChannelsAsync()
     {
         // Asked again while the list still comes, there would be two of them in one.
@@ -1187,27 +1212,25 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Ignores someone, or a channel, or stops that. <paramref name="what"/> is what comes after the name: levels, and a pattern.</summary>
-    public void SetIgnored(string mask, bool isIgnored, string what = "")
+    public void SetIgnored(string mask, bool isIgnored, string what = "", bool isEverywhere = false)
     {
-        // Each pattern is an entry of its own.
-        var added = IgnoredLines.Parse($"{mask} {what}");
         // A new list each time, since the connection reads it too, and not on our thread.
-        List<string> all = [.. Config.Ignored];
-        all.RemoveAll(entry => IgnoredLines.Parse(entry) is var known && known.Mask.Equals(mask, StringComparison.OrdinalIgnoreCase)
-            && (!isIgnored || known.Pattern.Equals(added.Pattern, StringComparison.OrdinalIgnoreCase)));
-        if (isIgnored)
+        if (!isIgnored || !isEverywhere)
         {
-            all.Add(what.Length > 0 ? $"{mask} {what}" : mask);
+            Config.Ignored = IgnoredLines.With(Config.Ignored, mask, isIgnored ? what : null);
         }
 
-        Config.Ignored = all;
+        if (!isIgnored || isEverywhere)
+        {
+            App.Preferences.Ignored = IgnoredLines.With(App.Preferences.Ignored, mask, isIgnored ? what : null);
+        }
 
         App.SaveSoon();
     }
 
-    /// <summary>There is something under this name in the list, for all their lines or some.</summary>
+    /// <summary>Whether there is an entry for exactly this, here or for all networks.</summary>
     public bool HasIgnored(string mask) =>
-        Config.Ignored.Exists(entry => CommandCall.Split(entry).First.Equals(mask, StringComparison.OrdinalIgnoreCase));
+        Config.Ignored.Concat(App.Preferences.Ignored).Any(entry => CommandCall.Split(entry).First.Equals(mask, StringComparison.OrdinalIgnoreCase));
 
     public bool IsIgnored(IrcSource who, Levels level = Levels.All, string? channel = null, string text = "") =>
         Ignoring(who, level, channel, text).IsHidden;
@@ -1216,15 +1239,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private bool IgnoresTalk(IrcSource who, string conversation) => Rules.IsChannel(conversation)
         ? IsIgnored(who, Levels.Public, conversation) : IsIgnored(who, Levels.Msgs);
 
-    /// <summary>What the list of ignored people says about a line.</summary>
-    private (bool IsHidden, bool IsNoActivity, bool IsNoMention) Ignoring(IrcSource who, Levels level, string? channel, string text)
+    /// <summary>What the lists of ignored people say about a line, this network's and the one for all.</summary>
+    private Ignored Ignoring(IrcSource who, Levels level, string? channel, string text)
     {
-        var (isHidden, isNoActivity, isNoMention) = (false, false, false);
+        var all = default(Ignored);
         var full = $"{who.Name}!{who.User ?? "*"}@{who.Host ?? "*"}";
-        foreach (var entry in Config.Ignored)
+        var now = App.Clock.GetUtcNow();
+        foreach (var entry in Config.Ignored.Concat(App.Preferences.Ignored))
         {
             var ignored = IgnoredLines.Parse(entry);
-            if ((ignored.Levels & level) == Levels.None
+            if ((ignored.Levels & level) == Levels.None || ignored.Until <= now
                 || !(Rules.IsChannel(ignored.Mask) ? channel is not null && IrcMask.IsMatch(ignored.Mask, channel, Rules.CaseMapping)
                     : IrcMask.IsMatch(ignored.Mask, ignored.Mask.AsSpan().ContainsAny('!', '@') ? full : who.Name, Rules.CaseMapping))
                 || !ignored.Fits(text))
@@ -1232,13 +1256,23 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 continue;
             }
 
-            isNoActivity |= ignored.Levels.HasFlag(Levels.NoAct);
-            isNoMention |= ignored.Levels.HasFlag(Levels.NoHilight);
-            isHidden |= (ignored.Levels & (Levels.NoAct | Levels.NoHilight)) == Levels.None;
+            if (ignored.IsExcept)
+            {
+                return default;
+            }
+
+            all = new(
+                all.IsHidden || (ignored.Levels & Levels.Marks) == Levels.None,
+                all.IsNoActivity || ignored.Levels.HasFlag(Levels.NoAct),
+                all.IsNoMention || ignored.Levels.HasFlag(Levels.NoHilight),
+                all.IsNoSpeech || ignored.Levels.HasFlag(Levels.NoSpeech));
         }
 
-        return (isHidden, isNoActivity, isNoMention);
+        return all;
     }
+
+    /// <summary>What isn't done with a line because of who it is from.</summary>
+    private readonly record struct Ignored(bool IsHidden, bool IsNoActivity, bool IsNoMention, bool IsNoSpeech);
 
     // ---- What happened.
 
@@ -1287,9 +1321,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             Keep(own.Name, NewLine(kind, level, text, about.Time, about.IsHistory), isEvent: true);
         }
-        else if (own is not { IsTalk: true } && about?.IsHistory != true && App.Preferences.LogsNetworks && IsLogging(null, level))
+        else if (own is not { IsTalk: true } && about?.IsHistory != true)
         {
-            App.Log(this, "server", StoredLine.Of(NewLine(kind, level, text, about?.Time ?? App.Clock.GetUtcNow(), false)));
+            var stored = StoredLine.Of(NewLine(kind, level, text, about?.Time ?? App.Clock.GetUtcNow(), false));
+            App.LogExtra(this, "server", level, stored);
+            if (App.Preferences.LogsNetworks && IsLogging(null, level))
+            {
+                App.Log(this, "server", stored, Config.LogName);
+            }
         }
 
         // What the history has about a channel belongs there, whatever takes such lines now.
@@ -1421,15 +1460,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         // Passwords go no further than this: not on screen, into a file, or to a script.
         happened = happened switch
         {
-            MessageQueuedEvent e when HideSecret(e.Conversation, e.Text) is var safe && safe != e.Text => e with { Text = safe },
-            SendFailedEvent e when HideSecret(e.Target, e.Text) is var safe && safe != e.Text => e with { Text = safe },
-            MessageEvent { IsOwn: true, Conversation: { } to } e when HideSecret(to, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            MessageQueuedEvent e when LineRedactor.RedactMessage(e.Conversation, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            SendFailedEvent e when LineRedactor.RedactMessage(e.Target, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            MessageEvent { IsOwn: true, Conversation: { } to } e when LineRedactor.RedactMessage(to, e.Text) is var safe && safe != e.Text => e with { Text = safe },
             _ => happened,
         };
         var about = happened switch
         {
             MessageEvent e => e.Conversation,
-            MessageQueuedEvent e => e.Conversation.TrimStart([.. Rules.StatusMessageSymbols]),
+            MessageQueuedEvent e => e.Conversation,
             SendFailedEvent e => e.Target.TrimStart([.. Rules.StatusMessageSymbols]),
             TopicEvent e => e.Channel,
             _ => null,
@@ -1625,6 +1664,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case InvitedEvent e:
                 Invited(e);
                 break;
+            case WhoisEvent e when _lookUps.Remove(e.User.Nick, out var asked):
+                asked.TrySetResult(e.User);
+                break;
+            case ServerReplyEvent { Code: "401", Context: [var unknown, ..] } when _lookUps.Remove(unknown, out var asked):
+                asked.TrySetResult(null);
+                break;
             case WhoisEvent e:
                 foreach (var text in Wording.Whois(e))
                 {
@@ -1651,6 +1696,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     Tell(null, LineKind.Info, Levels.Crap, text, e);
                 }
 
+                break;
+            case ChannelForwardedEvent e:
+                Tell(Find(e.Channel), LineKind.Info, Levels.ClientNotice, $"{e.Channel} sends you on to {e.To}", e, place: App.Preferences.ChannelErrorsGo);
+                App.JoinsInstead(this, e.Channel, e.To);
+                break;
+            case ChannelKeyChangedEvent { IsHistory: false } e when Config.Channels.Find(c => Names.Equals(c.Name, e.Channel)) is { } known:
+                known.HasKey = e.Key is not null;
+                App.Secrets.Keep(Model.Secrets.ChannelKey(Config.Id, known.Name), e.Key);
+                App.SaveSoon();
+                break;
+            case OwnModeChangedEvent { IsHistory: false } e:
+                OwnModes(e);
                 break;
             case JoinFailedEvent e:
                 Tell(Find(e.Channel), LineKind.Error, Levels.ClientError, $"Couldn't join {e.Channel}: {e.Detail}", e, isSaid: false, App.Preferences.ChannelErrorsGo);
@@ -1738,7 +1795,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         };
         var level = name is null ? Levels.SNotes : LevelOf(kind, isPrivate, isMention: false);
         var ignoring = e.IsOwn ? default : Ignoring(e.Sender, level, isPrivate ? null : name, Irc.Text.FormattedText.Strip(e.Text));
-        var relayed = e.RelayedBy is null && !e.IsOwn && !isPrivate && IsBridge(e.Sender.Name) ? Relays.Read(e.Text) : null;
+        var relayed = e.RelayedBy is null && !e.IsOwn && !isPrivate && IsBridge(e.Sender.Name) ? RelayedText.Read(e.Text) : null;
         var sender = relayed?.Sender ?? e.Sender.Name;
         var text = relayed?.Text ?? e.Text;
         if (relayed is not null && !ignoring.IsHidden)
@@ -1780,7 +1837,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 own = Open(name, ConversationKind.Channel);
             }
-            else if (!IsService(name) && (level & App.Preferences.ChatLevels) != Levels.None)
+            else if (!LineRedactor.IsService(name) && (level & App.Preferences.ChatLevels) != Levels.None)
             {
                 own = OpenChat(name);
             }
@@ -1795,7 +1852,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var mentions = !e.IsOwn && name is not null && !ignoring.IsNoMention;
         var isNickIn = mentions && Mentions.IsIn(text, Nick, [], Rules.CaseMapping);
         var unreadable = e.IsEncrypted ? null : Fish.Unreadable(name, e.Text);
-        var isMention = isNickIn || (mentions && Mentions.IsIn(text, "", [.. App.Preferences.MentionWords, .. Config.MentionWords, .. own?.MentionWords ?? []], Rules.CaseMapping));
+        var answersUs = mentions && own?.Find(e.ReplyTo) is { IsOwn: true };
+        var isMention = isNickIn || answersUs || (mentions && Mentions.IsIn(text, "", [.. App.Preferences.MentionWords, .. Config.MentionWords, .. own?.MentionWords ?? []], Rules.CaseMapping));
         if (!e.IsOwn && own?.FiltersOut(Irc.Text.FormattedText.Strip(text), isMention) == true)
         {
             return;
@@ -1810,7 +1868,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Sender = sender,
             SenderStatus = e.IsHistory || relayed is not null ? "" : StatusOf(own, sender),
             RelayedBy = relayed is not null ? e.Sender.Name : e.RelayedBy ?? "",
-            Text = unreadable ?? (e.IsOwn ? HideSecret(name ?? "", text) : text),
+            Text = unreadable ?? (e.IsOwn ? LineRedactor.RedactMessage(name ?? "", text) : text),
             IsEncrypted = e.IsEncrypted || unreadable is not null,
             IsNotEncrypted = !e.IsEncrypted && unreadable is null && Encrypts(name),
             MessageId = e.MessageId,
@@ -1821,6 +1879,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             OnlyFor = e.OnlyFor,
             IsPrivateInChannel = e.IsPrivateInChannel,
             IsFromBot = e.IsFromBot,
+            IsUnspoken = ignoring.IsNoSpeech,
         };
 
         if (e.IsHistory && own?.WasElsewhere(line) == true)
@@ -1993,29 +2052,26 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // Older messages that were asked for aren't news, and would be out of place in the text.
-        if (isWanted && IsLogging(its, line.Level) && !(line.IsHistory && line.Time <= its?.CaughtUpTo))
+        if (isWanted && !(line.IsHistory && line.Time <= its?.CaughtUpTo))
         {
-            App.Log(this, conversation, stored);
+            App.LogExtra(this, conversation, line.Level, stored);
+            if (IsLogging(its, line.Level))
+            {
+                App.Log(this, conversation, stored, its?.LogName ?? Config.LogName);
+            }
         }
     }
 
     private void Queued(MessageQueuedEvent e)
     {
-        // A message to a channel's operators belongs in the channel.
         var name = e.Conversation;
-        var onlyFor = "";
-        if (name.Length > 1 && Rules.StatusMessageSymbols.Contains(name[0], StringComparison.Ordinal) && Rules.IsChannel(name[1..]))
-        {
-            (onlyFor, name) = (name[..1], name[1..]);
-        }
-
         var kind = e.Kind switch
         {
             MessageKind.Action => LineKind.Action,
             MessageKind.Notice => LineKind.Notice,
             _ => LineKind.Message,
         };
-        var where = Find(name) ?? (Rules.IsChannel(name) || e.Kind == MessageKind.Notice || IsService(name) ? Here() : OpenChat(name));
+        var where = Find(name) ?? (Rules.IsChannel(name) || e.Kind == MessageKind.Notice || LineRedactor.IsService(name) ? Here() : OpenChat(name));
         var line = new ChatLine(App.Wording)
         {
             Time = e.Time,
@@ -2027,7 +2083,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             SenderStatus = StatusOf(where, Nick),
             SendId = e.SendId,
             SentBy = this,
-            OnlyFor = onlyFor,
+            OnlyFor = e.OnlyFor,
             IsEncrypted = Fish.Has(name),
         };
         if (!Names.Equals(where.Name, name))
@@ -2080,7 +2136,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Tell(null, LineKind.Info, Levels.ClientNotice, "Connected", isSaid: false);
 
             // The library sends the others, as they are.
-            foreach (var line in Config.CommandsOnConnect.Select(ConnectLine).Where(IsForEncrypted))
+            foreach (var line in Config.CommandsOnConnect.Take(FirstOwnCommand(App, Config.CommandsOnConnect)).Select(ConnectLine).Where(IsForEncrypted))
             {
                 if (IrcMessage.TryParse(line, out var message))
                 {
@@ -2176,6 +2232,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         WasAway = false;
+        _ownModes.Clear();
+        if (Config.UserModes.Trim() is { Length: > 0 } modes)
+        {
+            _ = SendAsync("MODE", [Nick, .. CommandCall.Words(modes)]);
+        }
+
+        _ = WatchAsync(RunOwnCommandsAsync());
         _ = WatchAsync(FindMissedChatsAsync(e.Time));
         if (Config.Bouncer == BouncerKind.Znc)
         {
@@ -2288,6 +2351,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             App.Announcer.Problem($"{text}, {channel}");
             App.Sound(SoundEvent.Kicked, null);
+            RejoinAfter(channel);
         }
     }
 
@@ -2634,7 +2698,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (e.Code.ToUpperInvariant() is "WALLOPS" or "GLOBOPS" or "LOCOPS" or "OPERWALL" or "CHATOPS")
         {
-            Tell(null, LineKind.Info, Levels.Wallops, $"{e.Code}: {text}", e, place: App.Preferences.WallopsGo);
+            Tell(null, LineKind.Info, Levels.Wallops, $"{e.Code}{(e.Source is { } by ? " from " + by.Name : "")}: {text}", e, place: App.Preferences.WallopsGo);
             if (!e.IsHistory)
             {
                 App.Sound(SoundEvent.Wallops, null);
@@ -2674,9 +2738,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             'q' => ("quiet", "quiets"),
             _ => ($"entry for mode {e.Mode}", $"entries for mode {e.Mode}"),
         };
-        foreach (var entry in e.Entries)
+        Find(e.Channel)?.Listings[e.Mode] = [.. e.Entries.Select(entry => entry.Mask)];
+        foreach (var (index, entry) in e.Entries.Index())
         {
-            Tell(Find(e.Channel), LineKind.Info, Levels.Crap, $"{entry.Mask}"
+            Tell(Find(e.Channel), LineKind.Info, Levels.Crap, $"{index + 1}. {entry.Mask}"
                 + (entry.SetBy is { } by ? $", by {IrcSource.Parse(by).Name}" : "")
                 + (entry.SetAt is { } at ? $", {at.ToLocalTime():g}" : ""), e, isSaid: false);
         }
@@ -2755,6 +2820,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void Tick()
     {
         Otr.Tick();
+        DoLater();
         EndReplay();
         foreach (var conversation in Conversations)
         {
@@ -2762,44 +2828,121 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>What we tell a service can hold a password, which has no place on screen or in a file.</summary>
-    internal static string HideSecret(string target, string text) =>
-        IsService(target) && Secret().Match(text) is { Success: true } match ? match.Groups[1].Value + " [hidden]" : text;
-
-    /// <summary>Whether a line for the server has a password in it.</summary>
-    internal static bool HasSecret(string line)
+    /// <summary>
+    /// The first of the commands on connecting that only AppleCat understands, such as /wait or an
+    /// alias. What is before it goes out before channels are joined. From there on, AppleCat does
+    /// one after the other.
+    /// </summary>
+    internal static int FirstOwnCommand(ChatApp app, IReadOnlyList<string> commands)
     {
-        if (!IrcMessage.TryParse(line, out var message))
+        for (var i = 0; i < commands.Count; i++)
         {
-            return false;
+            var text = commands[i].Trim();
+            if (text.StartsWith('/') && CommandCall.Split(text[1..]).First is var name
+                && (app.Settings.Aliases.Keys.Any(a => a.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    || (Commands.Find(app, name) is not null && !AsTyped.Contains(name) && ConnectLine(text).StartsWith(name, StringComparison.OrdinalIgnoreCase))))
+            {
+                return i;
+            }
         }
 
-        // Of what services are told, only some is secret. The rest is as the raw lines have it.
-        return message is { Command: "PRIVMSG" or "NOTICE" or "SQUERY", Parameters.Length: > 1 }
-            ? HideSecret(message.Parameters[0], message.Parameters[^1]) != message.Parameters[^1]
-            : message.Command is "NS" or "NICKSERV" ? Secret().IsMatch(string.Join(' ', message.Parameters))
-            : LineRedactor.Redact(line) != line;
+        return commands.Count;
     }
 
-    internal static bool IsService(string name)
-    {
-        // Some networks want it with the server's name: NickServ@services.dal.net.
-        var nick = name.Split('@')[0];
-        return nick.EndsWith("serv", StringComparison.OrdinalIgnoreCase) || nick.StartsWith('*') || nick is "Q" or "X";
-    }
+    /// <summary>The commands that servers take just as they are typed.</summary>
+    private static readonly System.Collections.Frozen.FrozenSet<string> AsTyped = System.Collections.Frozen.FrozenSet.Create(
+        StringComparer.OrdinalIgnoreCase, "JOIN", "MODE", "OPER", "NICK", "AWAY", "NS", "CS", "MS", "HS", "BS", "RAW", "QUOTE");
 
-    private static readonly System.Buffers.SearchValues<char> NotInChannels = System.Buffers.SearchValues.Create(" ,\a\r\n\0");
-
-    /// <summary>A channel's name as typed, with its # if that was left out, or null when it can't be one.</summary>
-    public static string? CleanChannel(string text)
+    private async Task RunOwnCommandsAsync()
     {
-        text = text.Trim();
-        if (text.TrimStart('#', '&', '+', '!').Length == 0 || text.AsSpan().ContainsAny(NotInChannels))
+        var at = _readyAt;
+        var commands = Config.CommandsOnConnect.ToList();
+        foreach (var command in commands.Skip(FirstOwnCommand(App, commands)))
         {
-            return null;
+            // It is about this connection only.
+            if (!IsConnected || _readyAt != at)
+            {
+                return;
+            }
+
+            await Commands.DoAsync(App, Server, command.TrimStart().StartsWith('/') ? command.Trim() : "/raw " + ConnectLine(command));
+        }
+    }
+
+    /// <summary>Our own modes on the network, as /umode has them.</summary>
+    private void OwnModes(OwnModeChangedEvent e)
+    {
+        foreach (var change in e.Changes)
+        {
+            _ = change.IsAdded ? _ownModes.Add(change.Mode) : _ownModes.Remove(change.Mode);
         }
 
-        return text[0] is '#' or '&' or '+' or '!' ? text : "#" + text;
+        Tell(null, LineKind.Info, Levels.Modes, OwnModeText, e, isSaid: IsSettled);
+    }
+
+    private readonly SortedSet<char> _ownModes = [];
+
+    public string OwnModeText => _ownModes.Count == 0 ? "You have no modes" : "Your modes: +" + string.Concat(_ownModes);
+
+    // ---- Things that are done later.
+
+    private readonly Dictionary<string, long> _kickedAt = [];
+    private readonly List<(string Channel, long At)> _rejoins = [];
+
+    /// <summary>Comes back after a kick when that is wanted. Not again within a minute, as then someone means it.</summary>
+    private void RejoinAfter(string channel)
+    {
+        var now = App.Clock.GetTimestamp();
+        var isAgain = _kickedAt.TryGetValue(channel, out var last) && App.Clock.GetElapsedTime(last) < TimeSpan.FromMinutes(1);
+        _kickedAt[channel] = now;
+        if (App.Preferences.RejoinsAfterKick && !isAgain)
+        {
+            _rejoins.Add((channel, now));
+        }
+    }
+
+    /// <summary>Takes a mode back at some time, even after AppleCat was closed.</summary>
+    internal void TakeBackLater(string channel, char mode, string mask, DateTimeOffset at)
+    {
+        Config.TimedModes.RemoveAll(m => Names.Equals(m.Channel, channel) && m.Mode == mode && m.Mask == mask);
+        Config.TimedModes.Add(new TimedMode { Channel = channel, Mode = mode, Mask = mask, At = at });
+        App.SaveSoon();
+    }
+
+    /// <summary>Nothing more is to be taken back: the user did it.</summary>
+    internal void Forget(string channel, char mode, string mask)
+    {
+        if (Config.TimedModes.RemoveAll(m => Names.Equals(m.Channel, channel) && m.Mode == mode && m.Mask == mask) > 0)
+        {
+            App.SaveSoon();
+        }
+    }
+
+    private void DoLater()
+    {
+        var now = App.Clock.GetUtcNow();
+        foreach (var (channel, at) in _rejoins.Where(r => App.Clock.GetElapsedTime(r.At) >= TimeSpan.FromSeconds(3)).ToList())
+        {
+            _rejoins.Remove((channel, at));
+            if (IsConnected && Find(channel) is { IsIn: false })
+            {
+                _ = App.JoinAsync(this, channel);
+            }
+        }
+
+        foreach (var due in Config.TimedModes.Where(m => m.At <= now && IsConnected && Find(m.Channel) is { IsIn: true, KnowsPeople: true }).ToList())
+        {
+            Config.TimedModes.Remove(due);
+            App.SaveSoon();
+            App.Announcer.Personal($"The time is over for {due.Mask} in {due.Channel}");
+            _ = SendAsync("MODE", due.Channel, "-" + due.Mode, due.Mask);
+        }
+
+        if (Config.Ignored.Exists(i => IgnoredLines.Parse(i).Until <= now))
+        {
+            Config.Ignored = IgnoredLines.Current(Config.Ignored, now);
+            App.SaveSoon();
+        }
     }
 
     /// <summary>
@@ -2831,9 +2974,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     internal static string OneLine(string text) => text.ReplaceLineEndings(" ").Replace("\0", "", StringComparison.Ordinal);
-
-    [GeneratedRegex(@"^\s*(\w*(?:identify|id|login|auth|register|ghost|regain|recover|release|password|passwd|set\s+\S*pass\w*|setpass|addnetwork|adduser|addserver|network\s+(?:create|update)|sasl\s+set-plain|set)|.*?\s-pass(?:word)?)\s+\S", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Secret();
 
     private sealed class NameComparer(ChatNetwork network) : IEqualityComparer<string>
     {

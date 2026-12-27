@@ -145,39 +145,6 @@ public static partial class Links
     private static partial Regex Channel();
 }
 
-/// <summary>What an irc: or ircs: link asks for.</summary>
-public sealed record IrcLink(string Host, int Port, bool UseTls, string? Channel, string? Key)
-{
-    public static IrcLink? Parse(string text)
-    {
-        // Channels often come with their # as it is, which a web address would end at.
-        var hash = text.IndexOf('#', StringComparison.Ordinal);
-        if (hash >= 0)
-        {
-            text = text[..hash] + "%23" + text[(hash + 1)..].Replace("#", "%23", StringComparison.Ordinal);
-        }
-
-        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("irc" or "ircs") || uri.Host.Length == 0)
-        {
-            return null;
-        }
-
-        // An irc: link may be old. Encryption is tried unless it names the port that never has it.
-        var useTls = uri.Scheme == "ircs" || uri.Port is -1 or 6697;
-        var channel = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')).Split(',')[0];
-        if (channel.AsSpan().ContainsAny("\r\n\0 "))
-        {
-            return null;
-        }
-
-        var key = Uri.UnescapeDataString(uri.Query.TrimStart('?'));
-        return new IrcLink(
-            uri.Host, uri.Port == -1 ? 6697 : uri.Port, useTls,
-            channel.Length == 0 ? null : channel[0] is '#' or '&' or '+' or '!' ? channel : "#" + channel,
-            key.Length == 0 || key.AsSpan().ContainsAny("\r\n\0 ") ? null : key);
-    }
-}
-
 /// <summary>Finishes a nick, channel or command that was begun.</summary>
 public sealed class Completion
 {
@@ -185,6 +152,8 @@ public sealed class Completion
     private readonly string _before;
     private readonly string _after;
     private readonly bool _isFirst;
+    private ChatApp _app = null!;
+    private IReadOnlyList<string> _abouts = [];
     private int _at = -1;
 
     private Completion(IReadOnlyList<string> choices, string before, string after, bool isFirst) =>
@@ -202,15 +171,52 @@ public sealed class Completion
     /// <summary>The latest choice, to say.</summary>
     public string Chosen { get; private set; } = "";
 
+    /// <summary>What there is to choose from, best first.</summary>
+    public IReadOnlyList<string> Choices => _choices;
+
+    /// <summary>What a choice is, beside its text, or nothing.</summary>
+    public string About(int index) => _abouts.Count > 0 ? _abouts[index]
+        : _choices[index] is ['/', .. var command] ? Commands.Find(_app, command)?.About ?? "" : "";
+
+    /// <summary>A choice as it is spoken. Emoji go by their names.</summary>
+    public string Spoken(int index) => _abouts.Count > 0 ? _abouts[index] : _choices[index];
+
+    /// <summary>
+    /// What to offer without being asked, while typing: for commands and what comes in them, and for
+    /// words that start with @, # or a colon.
+    /// </summary>
+    public static Completion? Suggest(Conversation conversation, string text, int caret)
+    {
+        var start = StartOfWord(text, caret);
+        var word = text[start..caret];
+        var isCommand = text.StartsWith('/') && !text.StartsWith("//", StringComparison.Ordinal);
+        return Commands.HasSecret(conversation.Network.App, conversation, text) ? null
+            : (isCommand && word.Length > (start == 0 ? 1 : 0)) || word is ['@' or '#', _, ..] || (word is [':', ..] && Emoji.NameAt(word, 0, word.Length) is not null)
+            ? Start(conversation, text, caret) is { } found && !(found.Count == 1 && found._choices[0].Equals(word, StringComparison.OrdinalIgnoreCase)) ? found : null
+            : null;
+    }
+
+    private static int StartOfWord(string text, int caret)
+    {
+        while (caret > 0 && !char.IsWhiteSpace(text[caret - 1]))
+        {
+            caret--;
+        }
+
+        return caret;
+    }
+
+    /// <summary>Goes straight to a choice.</summary>
+    public void Choose(int index)
+    {
+        _at = index;
+        Move(0);
+    }
+
     /// <summary>Starts on the word before the caret, or gives null when nothing fits.</summary>
     public static Completion? Start(Conversation conversation, string text, int caret)
     {
-        var start = caret;
-        while (start > 0 && !char.IsWhiteSpace(text[start - 1]))
-        {
-            start--;
-        }
-
+        var start = StartOfWord(text, caret);
         var word = text[start..caret];
         var network = conversation.Network;
         IEnumerable<string> choices;
@@ -222,12 +228,19 @@ public sealed class Completion
         {
             // Here an empty word is fine: Tab goes through all that can come.
             var all = Offer(next.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase).Where(c => c.Length > 0).ToList();
-            return all.Count == 0 ? null : new Completion(all, text[..start], text[caret..], isFirst: false);
+            return all.Count == 0 ? null : new Completion(all, text[..start], text[caret..], isFirst: false) { _app = network.App };
         }
 
         if (word.Length == 0)
         {
             return null;
+        }
+
+        if (word[0] == ':' && Emoji.NameAt(word, 0, word.Length) is { } emoji)
+        {
+            var found = Emoji.Find(emoji).Take(20).ToList();
+            return found.Count == 0 ? null
+                : new Completion([.. found.Select(e => e.Text)], text[..start], text[caret..], isFirst: false) { _app = network.App, _abouts = [.. found.Select(e => e.Name)] };
         }
 
         if (start == 0 && isCommand)
@@ -252,17 +265,18 @@ public sealed class Completion
 
         var fitting = Offer(choices.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)), network.Names).Where(c => c.Length > 0).ToList();
         return word.Length == 0 || fitting.Count == 0 ? null
-            : new Completion(fitting, text[..start], text[caret..], start == 0 && fitting[0][0] != '/' && !network.Rules.IsChannel(fitting[0]));
+            : new Completion(fitting, text[..start], text[caret..], start == 0 && fitting[0][0] != '/' && !network.Rules.IsChannel(fitting[0])) { _app = network.App };
     }
 
     /// <summary>Goes to the next choice, or the one before.</summary>
     public void Move(int step)
     {
         _at = _at < 0 && step < 0 ? _choices.Count - 1 : (_at + step + _choices.Count) % _choices.Count;
-        Chosen = _choices[_at];
+        var text = _choices[_at];
+        Chosen = Spoken(_at);
 
         // After a folder or the first half of something, more comes at once.
-        var word = Chosen + (_isFirst ? ": " : Chosen[^1] is '/' or '\\' or '=' or '+' ? "" : " ");
+        var word = text + (_isFirst ? ": " : text[^1] is '/' or '\\' or '=' or '+' ? "" : " ");
         Text = _before + word + (_after.StartsWith(' ') ? _after[1..] : _after);
         Caret = _before.Length + word.Length;
     }

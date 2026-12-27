@@ -22,7 +22,7 @@ namespace AppleCat.Core;
 /// <summary>What can come next in a command, for Tab.</summary>
 internal static class CommandCompletion
 {
-    private static readonly ImmutableArray<string> LevelNames = ["ALL", "NONE", "EVENTS", .. LevelText.Each.Select(LevelText.Name), "HILIGHT", "NO_ACT", "DEFAULT"];
+    private static readonly ImmutableArray<string> LevelNames = ["ALL", "NONE", "EVENTS", .. LevelText.Each.Select(LevelText.Name), "HILIGHT", "NO_ACT", "NO_SPEECH", "DEFAULT"];
     private static readonly ImmutableArray<string> LastLogFlags = ["-before", "-after", "-count", "-case", "-regex", "-events", "-server"];
 
     /// <summary>
@@ -87,9 +87,9 @@ internal static class CommandCompletion
             case "goto":
                 return Rest(app.Conversations.Select(c => c.Title), words, 1);
             case "ignore" when at >= 2:
-                return LevelNames.Append("-pattern");
-            case "unignore" when at == 1:
-                return here.Network.Config.Ignored.Select(i => CommandCall.Split(i).First);
+                return LevelNames.Concat(["-time", "-all", "-except", "-pattern"]);
+            case "unignore" or "speechunignore" when at == 1:
+                return here.Network.Config.Ignored.Concat(app.Preferences.Ignored).Select(i => CommandCall.Split(i).First);
             case "unfriend" when at == 1:
                 return here.Network.Config.Friends;
             case "dehilight" when at == 1:
@@ -108,7 +108,7 @@ internal static class CommandCompletion
                 return LastLogFlags.Concat(LevelText.Each.Select(l => "-" + LevelText.Name(l)))
                     .Concat(here.People.Select(p => p.Nick));
             case "log" when at == 1:
-                return ["on", "off", "where"];
+                return ["on", "off", "where", "file", "list", "open", "close"];
             case "ftts" when at == 1:
                 return ["on", "off", "here", "background"];
             case "speech" when at == 1:

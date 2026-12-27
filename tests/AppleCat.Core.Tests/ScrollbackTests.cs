@@ -138,7 +138,7 @@ public sealed class ScrollbackTests : IDisposable
             log.Add(new(_folder), "Net", "#cats", Said(0, "\u0002hello\u0002"));
             log.Add(new(_folder), "Net", "#cats", Event(1, "bob joined"));
             log.Add(new(_folder), "Net", "#cats", Said(5, "missed"));
-            log.Add(new(_folder, LogFiles.Month), "Net", "#cats", Said(5, "monthly"));
+            log.Add(new(_folder, "{network}/{name}/{year}-{month}.log"), "Net", "#cats", Said(5, "monthly"));
         }
 
         var lines = await File.ReadAllLinesAsync(Path.Combine(_folder, "Net", "#cats.log"), TestContext.Current.CancellationToken);
@@ -149,7 +149,7 @@ public sealed class ScrollbackTests : IDisposable
     [Fact]
     public async Task Logs_of_days_that_are_over_are_closed_and_nobody_can_write_lines_of_others()
     {
-        var style = new LogStyle(_folder, LogFiles.Day) { HasMarks = true };
+        var style = new LogStyle(_folder, "{network}/{name}/{year}-{month}-{day}.log") { HasMarks = true };
         await using (var log = new TextLog())
         {
             log.Add(style, "Net", "#cats", Said(0, "one\n12:00 <bob> two"));

@@ -34,6 +34,18 @@ public enum LoginKind
     NickServ,
 }
 
+/// <summary>A mode of a channel, such as a ban, that is taken back at some time.</summary>
+public sealed class TimedMode
+{
+    public string Channel { get; set; } = "";
+
+    public char Mode { get; set; }
+
+    public string Mask { get; set; } = "";
+
+    public DateTimeOffset At { get; set; }
+}
+
 /// <summary>
 /// What is spoken of a network or conversation. What is null is as in the network or the settings:
 /// the user only ever sees whether something is on or off.
@@ -147,6 +159,9 @@ public sealed class ConversationConfig
     /// <summary>Whether it is written to a text file, or null for the usual.</summary>
     public bool? Logs { get; set; }
 
+    /// <summary>Where they are logged to, or null for as elsewhere.</summary>
+    public string? LogName { get; set; }
+
     /// <summary>It has a FiSH key, which is with the passwords.</summary>
     public bool IsEncrypted { get; set; }
 }
@@ -227,6 +242,12 @@ public sealed class NetworkConfig
 
     public List<string> CommandsOnConnect { get; set; } = [];
 
+    /// <summary>Our own modes to set after connecting, such as +ix.</summary>
+    public string UserModes { get; set; } = "";
+
+    /// <summary>Bans and the like that end at some time.</summary>
+    public List<TimedMode> TimedModes { get; set; } = [];
+
     public List<string> Friends { get; set; } = [];
 
     /// <summary>How the server compares names, so that the history is found before it says so again.</summary>
@@ -293,6 +314,9 @@ public sealed class NetworkConfig
     /// <summary>Whether they are written to text files, or null for as everywhere.</summary>
     public bool? Logs { get; set; }
 
+    /// <summary>Where they are logged to, or null for as elsewhere.</summary>
+    public string? LogName { get; set; }
+
     /// <summary>Whether others see that the user is typing, or null for as everywhere.</summary>
     public bool? SendsTyping { get; set; }
 
@@ -327,6 +351,36 @@ public sealed class Preferences
         Levels.Msgs | Levels.Public | Levels.Notices | Levels.PubNotices | Levels.Actions | Levels.DccMsgs | Levels.Hilight;
 
     internal const Levels UsualChatLevels = Levels.Msgs | Levels.DccMsgs;
+
+    /// <summary>A reply in a channel starts with the nick it is for.</summary>
+    public bool NamesInReplies { get; set; } = true;
+
+    /// <summary>A reply starts with the message it answers, where the server can't pass on which one that is.</summary>
+    public bool QuotesReplies { get; set; }
+
+    /// <summary>Shows what can come next as commands, nicks and emoji are typed.</summary>
+    public bool ShowsSuggestions { get; set; } = true;
+
+    /// <summary>Speaks the first suggestion after a pause in typing.</summary>
+    public bool SpeaksSuggestions { get; set; } = true;
+
+    /// <summary>Turns a name between colons into its emoji, as it is typed.</summary>
+    public bool WritesEmoji { get; set; } = true;
+
+    /// <summary>Who is ignored on every network.</summary>
+    public List<string> Ignored { get; set; } = [];
+
+    /// <summary>Joins a channel again after a kick.</summary>
+    public bool RejoinsAfterKick { get; set; }
+
+    /// <summary>After how many minutes without the keyboard or mouse to be away, or 0 for never.</summary>
+    public int AutoAwayMinutes { get; set; }
+
+    /// <summary>Also on networks that a bouncer stays connected to.</summary>
+    public bool AutoAwayOnBouncers { get; set; }
+
+    /// <summary>What a ban goes by when nothing else is said.</summary>
+    public AppleCat.Irc.Protocol.BanKind BanType { get; set; }
 
     /// <summary>Texts that hide what others say anywhere.</summary>
     public List<string> Filters { get; set; } = [];
@@ -647,10 +701,14 @@ public sealed class Preferences
     /// <summary>The address to give to others for files, when it isn't this computer's own.</summary>
     public string FileAddress { get; set; } = "";
 
-    public LogFiles LogFiles { get; set; }
+    /// <summary>Where the logs go in their folder, such as "{network}/{name}.log".</summary>
+    public string LogName { get; set; } = LogStyle.UsualName;
 
-    /// <summary>What the logs are called when <see cref="LogFiles"/> is a pattern.</summary>
-    public string LogPattern { get; set; } = LogStyle.UsualPattern;
+    /// <summary>How big a log gets before the next file is started, in megabytes, or 0 for no limit.</summary>
+    public int LogMegabytes { get; set; }
+
+    /// <summary>More logs beside these, as <see cref="ExtraLog"/> reads them.</summary>
+    public List<string> ExtraLogs { get; set; } = [];
 
     /// <summary>The time before each line of a log, or nothing for none.</summary>
     public string LogTime { get; set; } = LogStyle.UsualTime;
@@ -882,7 +940,9 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.PartMessage ??= "";
         settings.Preferences.KickMessage ??= "";
         settings.Preferences.AwayMessage ??= "";
-        settings.Preferences.LogPattern = LogStyle.WhyNotPattern(settings.Preferences.LogPattern ?? "") is null ? settings.Preferences.LogPattern! : LogStyle.UsualPattern;
+        settings.Preferences.LogName = LogStyle.WhyNotName(settings.Preferences.LogName ?? "") is null ? settings.Preferences.LogName! : LogStyle.UsualName;
+        settings.Preferences.ExtraLogs ??= [];
+        settings.Preferences.Ignored ??= [];
         settings.Preferences.LogTime = LogStyle.WhyNotTime(settings.Preferences.LogTime ??= "") is null ? settings.Preferences.LogTime : LogStyle.UsualTime;
         settings.Window ??= new WindowPlace();
         settings.Windows ??= [];
@@ -902,6 +962,9 @@ public sealed class SettingsStore(string folder)
             network.OtherNicks ??= [];
             network.Channels ??= [];
             network.CommandsOnConnect ??= [];
+            network.UserModes ??= "";
+            network.LogName = LogStyle.WhyNotName(network.LogName ?? "") is null ? network.LogName : null;
+            network.TimedModes ??= [];
             network.Friends ??= [];
             network.Bridges ??= [];
             network.OtrKeys ??= [];

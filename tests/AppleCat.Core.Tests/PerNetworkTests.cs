@@ -163,8 +163,8 @@ public sealed class PerNetworkTests : IDisposable
         Assert.Contains("PING $N 5", await Ask("PING $N 5"), StringComparison.Ordinal);
 
         // What is changed counts at once, and the network's own goes first.
-        Assert.Equal("ctcp_version_reply: terminal of $N", await Type("/set ctcp_version_reply terminal of $N"));
-        Assert.Contains("VERSION terminal of me", await Ask("VERSION"), StringComparison.Ordinal);
+        Assert.Equal("ctcp_version_reply: cats of $N", await Type("/set ctcp_version_reply cats of $N"));
+        Assert.Contains("VERSION cats of me", await Ask("VERSION"), StringComparison.Ordinal);
         Assert.Equal("CTCP VERSION on Net: cats", await Type("/ctcpreplies -network version cats"));
         Assert.Contains("VERSION cats", await Ask("VERSION"), StringComparison.Ordinal);
         Assert.StartsWith("There is no reply", await Type("/ctcpreplies nothing"), StringComparison.Ordinal);
@@ -188,12 +188,12 @@ public sealed class PerNetworkTests : IDisposable
     [Fact]
     public void Ctcp_replies_read_and_write_as_text_and_come_back_from_a_file()
     {
-        var read = CtcpText.Read("version terminal 1.4\r\n\r\ndcc no\r\nTIME\nx-cat  meow $N ");
-        Assert.Equal("TIME\nVERSION terminal 1.4\nX-CAT meow $N", CtcpText.Write(read).ReplaceLineEndings("\n"));
+        var read = CtcpText.Read("version cats 1.4\r\n\r\ndcc no\r\nTIME\nx-cat  meow $N ");
+        Assert.Equal("TIME\nVERSION cats 1.4\nX-CAT meow $N", CtcpText.Write(read).ReplaceLineEndings("\n"));
         var store = new SettingsStore(_folder);
         store.Save(new Settings { Preferences = new() { CtcpReplies = read }, Networks = [new() { Name = "Net", Host = "h", CtcpReplies = read }] });
         var back = new SettingsStore(_folder).Load();
-        Assert.Equal("terminal 1.4", back.Preferences.CtcpReplies["version"]);
+        Assert.Equal("cats 1.4", back.Preferences.CtcpReplies["version"]);
         Assert.Equal("", back.Networks.First(n => n.Name == "Net").CtcpReplies["Time"]);
     }
 
@@ -201,12 +201,14 @@ public sealed class PerNetworkTests : IDisposable
     [InlineData("{network}/{year}/{name} {month}-{day}.txt", null)]
     [InlineData("{network}/{nick}.log", "There is no {nick}")]
     [InlineData("{name", "has no }")]
-    [InlineData("{network}.log", "needs {name}")]
-    [InlineData("C:/{name}.log", "goes in the log folder")]
+    [InlineData("{network}.log", null)]
+    [InlineData("C:/{name}.log", null)]
+    [InlineData("/{name}.log", "whole path")]
+    [InlineData("", "Type a name")]
     [InlineData("{name}/", "end with a slash")]
     public void Names_for_logs_are_checked(string pattern, string? problem)
     {
-        var got = LogStyle.WhyNotPattern(pattern);
+        var got = LogStyle.WhyNotName(pattern);
         Assert.True(problem is null ? got is null : got?.Contains(problem, StringComparison.Ordinal) == true, got);
     }
 
@@ -214,7 +216,7 @@ public sealed class PerNetworkTests : IDisposable
     public async Task Logs_can_have_names_times_and_marks_of_the_users_choice()
     {
         static StoredLine Said(DateTimeOffset at, string text) => new(at, LineKind.Message, "ann", text);
-        var style = new LogStyle(_folder, LogFiles.Pattern) { Pattern = "{network}/{year}/{name}.txt", Time = "HH:mm", KeepsFormatting = true, HasMarks = true };
+        var style = new LogStyle(_folder, "{network}/{year}/{name}.txt") { Time = "HH:mm", KeepsFormatting = true, HasMarks = true };
         await using (var log = new TextLog())
         {
             log.Add(style, "Net", "#cats/../x", Said(Noon, "\u0002bold\u0002"));

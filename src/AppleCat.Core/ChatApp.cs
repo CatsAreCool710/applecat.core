@@ -18,6 +18,7 @@
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using AppleCat.Irc.Net;
+using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 using AppleCat.Core.Extensions;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -153,6 +154,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public DoNotDisturb Quiet => field ??= new DoNotDisturb(this);
 
+    private AutoAway _autoAway => field ??= new AutoAway(this);
+
     /// <summary>The scripts and plugins.</summary>
     public ExtensionList Extensions => field ??= new ExtensionList(this);
 
@@ -280,10 +283,22 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     internal string LogPath(Conversation conversation) =>
-        LogStyle.Of(Preferences, LogFolder).PathOf(conversation.Network.Title, conversation.Name, Clock.GetUtcNow());
+        LogStyle.Of(Preferences, LogFolder, conversation.LogName).PathOf(conversation.Network.Title, conversation.Name, Clock.GetUtcNow());
 
-    internal void Log(ChatNetwork network, string conversation, StoredLine line) =>
-        _log.Add(LogStyle.Of(Preferences, LogFolder), network.Title, conversation, line);
+    internal void Log(ChatNetwork network, string conversation, StoredLine line, string? name) =>
+        _log.Add(LogStyle.Of(Preferences, LogFolder, name), network.Title, conversation, line);
+
+    /// <summary>Writes a line to the logs beside the usual ones that take it.</summary>
+    internal void LogExtra(ChatNetwork network, string conversation, Levels level, StoredLine line)
+    {
+        foreach (var text in Preferences.ExtraLogs)
+        {
+            if (ExtraLog.Read(text, out _) is { } log && log.Takes(network, conversation, level))
+            {
+                _log.Add(LogStyle.Of(Preferences, LogFolder, log.Name), network.Title, conversation, line);
+            }
+        }
+    }
 
     internal void GoToLine(Conversation conversation, ChatLine line)
     {
@@ -527,7 +542,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// Where a line goes, by the usual rule. First its own channel or chat, unless levels go first and
+    /// Where a line goes, by this rule: first its own channel or chat, unless levels go first and
     /// that doesn't have the level. Then whatever has the level: windows before the rest, and those
     /// of this network before those of all. Then its own after all, then the network, and when the
     /// network was told not to take it, what is open.
@@ -707,6 +722,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>The server sent us from one channel to another.</summary>
+    internal void JoinsInstead(ChatNetwork network, string channel, string to)
+    {
+        if (_joining is { } wanted && wanted.Network == network && network.Names.Equals(wanted.Channel, channel))
+        {
+            _joining = (network, to);
+        }
+    }
+
     internal void JoinFailed(ChatNetwork network, string channel)
     {
         if (_joining is { } wanted && wanted.Network == network && network.Names.Equals(wanted.Channel, channel))
@@ -871,6 +895,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Quiet.Tick();
+        _autoAway.Tick();
+        var now = Clock.GetUtcNow();
+        if (Preferences.Ignored.Exists(i => IgnoredLines.Parse(i).Until <= now))
+        {
+            Preferences.Ignored = IgnoredLines.Current(Preferences.Ignored, now);
+            SaveSoon();
+        }
+
         Announcer.Tick();
         RunTimers();
         Extensions.Tick();
@@ -985,7 +1017,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var safe = Settings.Copy();
         foreach (var network in safe.Networks)
         {
-            var isSecret = network.CommandsOnConnect.Exists(c => ChatNetwork.HasSecret(ChatNetwork.ConnectLine(c)));
+            var isSecret = network.CommandsOnConnect.Exists(c => LineRedactor.HasSecret(ChatNetwork.ConnectLine(c)));
             KeepSecret(Model.Secrets.Commands(network.Id), isSecret ? string.Join('\n', network.CommandsOnConnect) : null);
             network.CommandsOnConnect = isSecret ? [] : network.CommandsOnConnect;
         }

@@ -60,7 +60,7 @@ public sealed class RoutingTests
     [InlineData("ALL NONE", Levels.None, "NONE")]
     [InlineData("events -topics ^joins", LevelText.Events & ~Levels.Topics & ~Levels.Joins, "PARTS QUITS KICKS MODES NICKS")]
     [InlineData("joins no_act", Levels.Joins | Levels.NoAct, "JOINS NO_ACT")]
-    public void Levels_are_written_as_in_terminal(string text, Levels levels, string written)
+    public void Levels_are_written_as_words(string text, Levels levels, string written)
     {
         var read = Levels.None;
         Assert.Null(LevelText.Change(text, ref read));
@@ -489,7 +489,7 @@ public sealed class RoutingTests
         await using var t = InChannel(out var a);
         t.Network.Handle(new ChannelListEvent("#a", 'b', [new("*!*@bad.test", "ann!u@h", null), new("eve!*@*", null, null)]));
         t.Network.Handle(new ChannelListEvent("#a", 'q', []));
-        Assert.Equal(["*!*@bad.test, by ann", "eve!*@*", "#a: 2 bans", "#a: no quiets"], Texts(a));
+        Assert.Equal(["1. *!*@bad.test, by ann", "2. eve!*@*", "#a: 2 bans", "#a: no quiets"], Texts(a));
         Assert.Equal(["#a: 2 bans", "#a: no quiets"], t.Listener.Take());
     }
 

@@ -55,12 +55,12 @@ public sealed class ModelTests
 
     [Theory]
     [InlineData("<ann> hi there", "ann", "hi there")]
-    [InlineData("[discord] <ann> hi", "ann", "hi")]
+    [InlineData("[chat] <ann> hi", "ann", "hi")]
     [InlineData("\u000304<a\u200bnn>\u0003 a > b", "ann", "a > b")]
     [InlineData("\u0002<Ann Smith>\u0002  hi", "Ann Smith", "hi")]
     public void A_bridge_says_who_said_it(string line, string sender, string text)
     {
-        var read = Relays.Read(line);
+        var read = Irc.Text.RelayedText.Read(line);
         Assert.NotNull(read);
         Assert.Equal(sender, read.Value.Sender);
         Assert.Equal(text, Irc.Text.FormattedText.Strip(read.Value.Text).TrimStart());
@@ -71,7 +71,7 @@ public sealed class ModelTests
     [InlineData("ann joined")]
     [InlineData("<>")]
     [InlineData("1 < 2 > 1")]
-    public void Other_lines_of_a_bridge_are_its_own(string line) => Assert.Null(Relays.Read(line));
+    public void Other_lines_of_a_bridge_are_its_own(string line) => Assert.Null(Irc.Text.RelayedText.Read(line));
 
     [Fact]
     public async Task Whoever_is_behind_a_bridge_is_shown_as_the_sender()
@@ -287,7 +287,7 @@ public sealed class ModelTests
         t.Network.Handle(new MessageQueuedEvent(3, "NickServ", "IDENTIFY ann hunter2", MessageKind.Message) { Time = Noon });
         Assert.Equal("me: IDENTIFY [hidden], sending", a.Lines[^1].Spoken);
         Assert.Null(t.Network.Find("NickServ"));
-        Assert.Equal("help set", ChatNetwork.HideSecret("NickServ", "help set"));
+        Assert.Equal("help set", LineRedactor.RedactMessage("NickServ", "help set"));
     }
 
     [Fact]

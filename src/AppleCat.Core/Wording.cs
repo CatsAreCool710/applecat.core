@@ -152,7 +152,14 @@ public sealed class Wording(Func<Preferences> preferences)
             about += " replying";
         }
 
-        var text = line.IsDeleted ? "deleted message" : SpokenText.Clean(line.PlainText, choice);
+        // Who it answers was just said, and is only in the text for programs that don't show that.
+        var said = line.PlainText;
+        if (line.RepliesTo is { } answered && said.StartsWith(answered.Sender + ": ", StringComparison.OrdinalIgnoreCase))
+        {
+            said = said[(answered.Sender.Length + 2)..];
+        }
+
+        var text = line.IsDeleted ? "deleted message" : SpokenText.Clean(said, choice);
         var isAction = line.Kind == LineKind.Action;
 
         // The format for private messages has no words of its own for an action.
@@ -333,6 +340,7 @@ public sealed class Wording(Func<Preferences> preferences)
     {
         LoginFailure.NotOffered => "The server has no logins right now",
         LoginFailure.NoUsableMethod => "The server offers no way of logging in with these details",
+        LoginFailure.Unavailable => "The login service isn't answering",
         LoginFailure.NotSafe => "Not logged in: the password would be sent without encryption",
         LoginFailure.ServerNotProven => "Not logged in: the server couldn't prove that it knows the password, so it may not be the real one",
         _ => "The account or password was refused",

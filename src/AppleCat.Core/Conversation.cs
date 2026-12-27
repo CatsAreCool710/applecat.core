@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using AppleCat.Irc.Session;
@@ -270,6 +271,17 @@ public sealed partial class Conversation : ObservableObject
         set
         {
             Remember().Logs = Own(value, LogsByDefault);
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>The text file it goes to, by the same rules as <see cref="Preferences.LogName"/>, or null for the usual one.</summary>
+    public string? LogName
+    {
+        get => Config?.LogName ?? Network.Config.LogName;
+        set
+        {
+            Remember().LogName = value;
             Network.App.SaveSoon();
         }
     }
@@ -865,10 +877,24 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
+    /// <summary>The last list of bans, quiets and the like that was asked for, by its mode.</summary>
+    internal Dictionary<char, ImmutableArray<string>> Listings { get; } = [];
+
+    /// <summary>Who left lately, so that a ban can still be made or lifted by their address.</summary>
+    internal UserInfo? FindGone(string nick) => _gone.LastOrDefault(u => Network.Names.Equals(u.Nick, nick));
+
+    private readonly Queue<UserInfo> _gone = [];
+
     internal void RemovePerson(string nick)
     {
         if (FindPerson(nick) is { } person)
         {
+            _gone.Enqueue(person.Member.User);
+            if (_gone.Count > 200)
+            {
+                _gone.Dequeue();
+            }
+
             People.Remove(person);
         }
 
