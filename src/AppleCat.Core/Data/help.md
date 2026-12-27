@@ -104,6 +104,12 @@ See: notice, op
 - `/say /join joins a channel`: sends the text as it is, with the / in it
 See: msg, echo
 
+## title
+The site of the link sees that someone at your address, or that of your proxy, asks for the page. The setting link_titles looks up every new link by itself.
+- `/title`: tells what the last link here goes to
+- `/title 3`: the link in the message that Ctrl+3 reads
+See: urls, view
+
 ## reply
 On servers and in programs that show replies, yours is shown with the message it answers. The General page of Settings can quote the message too, for older programs.
 - `/reply Yes, I am`: answers the last message that mentions you

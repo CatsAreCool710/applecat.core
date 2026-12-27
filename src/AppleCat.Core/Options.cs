@@ -136,6 +136,10 @@ public static class Options
         .. In("windows",
         [
             Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
+            Switch<Preferences>("link_titles", "Looks up the titles of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkTitles, (p, v) => p.ShowsLinkTitles = v),
+            Switch<Preferences>("link_pictures", "Shows the pictures of links with their titles", p => p.ShowsLinkPictures, (p, v) => p.ShowsLinkPictures = v),
+            .. ServerNotices.Kinds.Select(k => Choice<Preferences, NoticePlace>($"notices_{k.ToString().ToLowerInvariant()}", $"Where server notices for IRCops go, {ServerNotices.NameOf(k).ToLowerInvariant()}: server, window or hidden",
+                p => p.NoticePlaces.GetValueOrDefault(k), (p, v) => p.NoticePlaces[k] = v)),
             Switch<Preferences>("fold_netsplits", "Tells of a netsplit in one line for each channel, not one for each person", p => p.FoldsNetsplits, (p, v) => p.FoldsNetsplits = v),
             Switch<Preferences>("smart_filter", "Hides joins, parts, quits and nick changes of those who haven't said anything lately", p => p.HidesIdleTraffic, (p, v) => p.HidesIdleTraffic = v),
             Number<Preferences>("smart_filter_minutes", "How many minutes lately is for the smart filter", p => p.IdleMinutes, (p, v) => p.IdleMinutes = v, 1, 1440),
@@ -346,7 +350,7 @@ public static class Options
         {
             "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_summary", "speech_topic_on_join",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
-            "show_hosts", "show_away", "show_motd", "names_on_join", "names_columns", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
+            "link_titles", "show_hosts", "show_away", "show_motd", "names_on_join", "names_columns", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "back_on_message", "away_answer", "away_answer_text",
             "ban_type", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
         }.Select(n => Program.First(o => o.Name == n)),

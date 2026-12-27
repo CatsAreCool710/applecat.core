@@ -1,0 +1,342 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
+using AppleCat.Irc;
+using AppleCat.Irc.Net;
+
+namespace AppleCat.Core;
+
+/// <summary>What is behind a link.</summary>
+/// <param name="Title">What the page calls itself, or empty.</param>
+/// <param name="Site">Its site, or empty.</param>
+/// <param name="Picture">Where its picture is, which is the link itself when that goes to a picture.</param>
+/// <param name="PictureText">What the page says is in the picture, or empty.</param>
+public sealed record LinkPreview(string Target, string Title, string Site = "", Uri? Picture = null, string PictureText = "")
+{
+    /// <summary>The picture as a file, if it was wanted and isn't let go of yet.</summary>
+    public ReadOnlyMemory<byte> Image { get; init; }
+
+    /// <summary>"Title: How to feed cats", with the site when the title doesn't have it.</summary>
+    public string Spoken
+    {
+        get
+        {
+            var site = Site.Length > 0 && !Title.Contains(Site, StringComparison.CurrentCultureIgnoreCase) ? $", {Site}" : "";
+            var picture = Title.Length == 0 || !Image.IsEmpty ? PictureText.Length > 0 ? $"picture: {PictureText}" : Picture is null ? "" : "picture" : "";
+            return string.Join(", ", new[] { Title.Length > 0 ? $"title: {Title}{site}" : "", picture }.Where(p => p.Length > 0));
+        }
+    }
+}
+
+/// <summary>
+/// Asks sites for the titles and pictures of links. A site sees who asks, so this only happens when
+/// the user wants it, through the network's proxy if there is one, and never for encrypted messages.
+/// Addresses in the user's own network are left alone, so that nobody can send a link to have a device there asked.
+/// </summary>
+public sealed class LinkPreviews(ChatApp app)
+{
+    private const int LongestPage = 512 * 1024;
+    private const int BiggestPicture = 5 * 1024 * 1024;
+    private const int MostPictures = 40;
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(15);
+
+    /// <summary>What isn't on the internet.</summary>
+    private static readonly IPNetwork[] Inside =
+    [
+        .. new[]
+        {
+            "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/3",
+            "::/127", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+        }.Select(n => IPNetwork.Parse(n)),
+    ];
+
+    private static readonly SemaphoreSlim AtOnce = new(3);
+    private readonly Dictionary<string, LinkPreview?> _known = [];
+    private readonly Queue<ChatLine> _withPicture = [];
+
+    /// <summary>For tests, which have a site of their own.</summary>
+    internal HttpMessageHandler? Handler { get; init; }
+
+    /// <summary>The first link of a message to a page or picture, or null.</summary>
+    public static string? LinkIn(ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return !line.IsChat || line.IsDeleted ? null
+            : Links.Find(line.PlainText, Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel).Select(l => l.Target).FirstOrDefault(t => PlaceOf(t) is not null);
+    }
+
+    public static bool IsPublic(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        var plain = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return !Array.Exists(Inside, n => n.BaseAddress.AddressFamily == plain.AddressFamily && n.Contains(plain));
+    }
+
+    /// <summary>A new message came. Looks its link up when that is wanted for the network.</summary>
+    internal void Arrived(Conversation where, ChatLine line)
+    {
+        if (line is { IsSecret: false, IsHistory: false } && line.Preview is null && where.Network.Preferences is { ShowsLinkTitles: true } && LinkIn(line) is { } target)
+        {
+            _ = ShowAsync(where, line, target);
+        }
+    }
+
+    /// <summary>Looks up the link of a message for the user and shows what it is with it. Gives what to tell.</summary>
+    public async Task<string> AskAsync(Conversation where, ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        ArgumentNullException.ThrowIfNull(line);
+        if (LinkIn(line) is not { } target)
+        {
+            return "There is no link to a page in this message";
+        }
+
+        var found = await LookAsync(target, where.Network.Proxy, isWithPicture: true);
+        if (found is null)
+        {
+            return $"No title found for {target}";
+        }
+
+        Keep(line, found);
+        return Wording.Capital(found.Spoken);
+    }
+
+    private async Task ShowAsync(Conversation where, ChatLine line, string target)
+    {
+        var found = await LookAsync(target, where.Network.Proxy, app.Preferences.ShowsLinkPictures);
+        if (found is not null && !line.IsDeleted)
+        {
+            Keep(line, found);
+            app.Announcer.Reaction(where, Wording.Capital(found.Spoken));
+        }
+    }
+
+    /// <summary>Only the newest pictures are held on to, since they are large.</summary>
+    private void Keep(ChatLine line, LinkPreview found)
+    {
+        line.Preview = found;
+        if (found.Image.IsEmpty)
+        {
+            return;
+        }
+
+        _withPicture.Enqueue(line);
+        if (_withPicture.Count > MostPictures && _withPicture.Dequeue() is { Preview: { } old } first && !_withPicture.Contains(first))
+        {
+            first.Preview = old with { Image = default };
+        }
+    }
+
+    /// <summary>What a link goes to, or null when it can't be told.</summary>
+    internal async Task<LinkPreview?> LookAsync(string target, ProxySettings? proxy, bool isWithPicture)
+    {
+        if (PlaceOf(target) is not { } place)
+        {
+            return null;
+        }
+
+        // Many people can send the same link at once.
+        if (_known.TryGetValue(target, out var known) && (known is null || !isWithPicture || known.Picture is null))
+        {
+            return known;
+        }
+
+        await AtOnce.WaitAsync();
+        try
+        {
+            using var stop = new CancellationTokenSource(Limit, app.Clock);
+            using var handler = Handler is null ? HandlerFor(proxy) : null;
+            using var web = Download.Client(Handler ?? handler);
+            web.Timeout = Timeout.InfiniteTimeSpan;
+            var found = await PageAsync(web, target, place, proxy, stop.Token);
+            if (found?.Picture is { } picture && isWithPicture && found.Image.IsEmpty)
+            {
+                found = found with { Image = await PictureAsync(web, picture, proxy, stop.Token) };
+            }
+
+            Remember(target, found is null ? null : found with { Image = default });
+            return found is { Spoken.Length: > 0 } ? found : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or SocketException or DomException or InvalidOperationException or UriFormatException)
+        {
+            Remember(target, null);
+            return null;
+        }
+        finally
+        {
+            AtOnce.Release();
+        }
+    }
+
+    private void Remember(string target, LinkPreview? found)
+    {
+        if (_known.Count >= 500)
+        {
+            _known.Clear();
+        }
+
+        _known[target] = found;
+    }
+
+    private static Uri? PlaceOf(string target) =>
+        Uri.TryCreate(target, UriKind.Absolute, out var place) && (place.Scheme == Uri.UriSchemeHttps || place.Scheme == Uri.UriSchemeHttp) && place.UserInfo.Length == 0
+        && (place.HostNameType == UriHostNameType.IPv6 || (place.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 && place.IdnHost.Contains('.', StringComparison.Ordinal)))
+            ? place : null;
+
+    private static async Task<LinkPreview?> PageAsync(HttpClient web, string target, Uri place, ProxySettings? proxy, CancellationToken stop)
+    {
+        using var answer = await GetAsync(web, place, proxy, "text/html, image/*;q=0.9, */*;q=0.1", stop);
+        if (answer is not { IsSuccessStatusCode: true, Content.Headers.ContentType: { MediaType: { } type } kind })
+        {
+            return null;
+        }
+
+        var at = answer.RequestMessage?.RequestUri ?? place;
+        if (type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            return new(target, "", Picture: at) { Image = await ReadAsync(answer, BiggestPicture, mayCut: false, stop) };
+        }
+
+        if (!type.Equals("text/html", StringComparison.OrdinalIgnoreCase) && !type.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        // The parser finds out about the letters itself when the site doesn't say.
+        using var page = new MemoryStream((await ReadAsync(answer, LongestPage, mayCut: true, stop)).ToArray());
+        var context = AngleSharp.BrowsingContext.New();
+        using var document = await AngleSharp.BrowsingContextExtensions.OpenAsync(
+            context, r => r.Content(page).Address(at.AbsoluteUri).Header("Content-Type", kind.ToString()), stop);
+        string Meta(params string[] names) => Clean(names.Select(n => document.QuerySelector($"meta[property='{n}'], meta[name='{n}']")?.GetAttribute("content")).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c)));
+        var title = Meta("og:title", "twitter:title") is { Length: > 0 } own ? own : Clean(document.Title);
+        var picture = Meta("og:image:secure_url", "og:image", "twitter:image") is { Length: > 0 } image && Uri.TryCreate(at, image, out var found) ? PlaceOf(found.AbsoluteUri) : null;
+        return new(target, title, Meta("og:site_name"), picture, picture is null ? "" : Meta("og:image:alt", "twitter:image:alt"));
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> PictureAsync(HttpClient web, Uri place, ProxySettings? proxy, CancellationToken stop)
+    {
+        using var answer = await GetAsync(web, place, proxy, "image/*", stop);
+        return answer is { IsSuccessStatusCode: true, Content.Headers.ContentType.MediaType: { } type } && type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            ? await ReadAsync(answer, BiggestPicture, mayCut: false, stop) : default;
+    }
+
+    /// <summary>Goes where a site sends it, looking each time whether that is still on the internet.</summary>
+    private static async Task<HttpResponseMessage?> GetAsync(HttpClient web, Uri place, ProxySettings? proxy, string takes, CancellationToken stop)
+    {
+        for (var hops = 0; hops < 6; hops++)
+        {
+            // The proxy looks names up itself, so only what is plain to see can be left out here.
+            if ((proxy is not null && (place.IdnHost.EndsWith(".local", StringComparison.OrdinalIgnoreCase) || place.IdnHost.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)))
+                || (IPAddress.TryParse(place.IdnHost, out var address) && !IsPublic(address)))
+            {
+                return null;
+            }
+
+            using var ask = new HttpRequestMessage(HttpMethod.Get, place);
+            foreach (var type in takes.Split(", "))
+            {
+                ask.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse(type));
+            }
+
+            var answer = await web.SendAsync(ask, HttpCompletionOption.ResponseHeadersRead, stop);
+            if ((int)answer.StatusCode is not (301 or 302 or 303 or 307 or 308) || answer.Headers.Location is not { } to)
+            {
+                return answer;
+            }
+
+            answer.Dispose();
+            if (!Uri.TryCreate(place, to, out var next) || PlaceOf(next.AbsoluteUri) is not { } there)
+            {
+                return null;
+            }
+
+            place = there;
+        }
+
+        return null;
+    }
+
+    /// <summary>Up to so many bytes. A page can be cut, since its title is at the top, and a picture can't.</summary>
+    private static async Task<ReadOnlyMemory<byte>> ReadAsync(HttpResponseMessage answer, int most, bool mayCut, CancellationToken stop)
+    {
+        if (!mayCut && answer.Content.Headers.ContentLength > most)
+        {
+            return default;
+        }
+
+        await using var from = await answer.Content.ReadAsStreamAsync(stop);
+        using var all = new MemoryStream();
+        var part = new byte[32 * 1024];
+        while (await from.ReadAsync(part, stop) is > 0 and var read)
+        {
+            if (all.Length + read > most)
+            {
+                return mayCut ? all.ToArray() : default(ReadOnlyMemory<byte>);
+            }
+
+            all.Write(part, 0, read);
+        }
+
+        return all.ToArray();
+    }
+
+    /// <summary>One line without signs that could change how it reads, and not a whole article.</summary>
+    private static string Clean(string? text) => Wording.Shorten(string.Join(' ', new string([.. (text ?? "")
+        .Where(c => !char.IsControl(c) || char.IsWhiteSpace(c)).Where(c => c is not ((>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')))])
+        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), 200);
+
+    private static SocketsHttpHandler HandlerFor(ProxySettings? proxy)
+    {
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = proxy is not null, ConnectTimeout = TimeSpan.FromSeconds(8), AutomaticDecompression = DecompressionMethods.All };
+        if (proxy is not null)
+        {
+            handler.Proxy = new WebProxy(new UriBuilder(proxy.Kind == ProxyKind.Http ? "http" : "socks5", proxy.Host, proxy.Port).Uri)
+            {
+                Credentials = proxy.UserName is null ? null : new NetworkCredential(proxy.UserName, proxy.Password),
+            };
+            return handler;
+        }
+
+        // The address that is looked at has to be the one that is gone to, or a name could change in between.
+        handler.ConnectCallback = async (to, stop) =>
+        {
+            var addresses = (await Dns.GetHostAddressesAsync(to.DnsEndPoint.Host, stop)).Where(IsPublic).ToArray();
+            if (addresses.Length == 0)
+            {
+                throw new HttpRequestException("The address isn't on the internet.");
+            }
+
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(addresses, to.DnsEndPoint.Port, stop);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        };
+        return handler;
+    }
+}

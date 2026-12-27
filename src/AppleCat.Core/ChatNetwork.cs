@@ -2277,6 +2277,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         e = BouncerText.WithoutPassword(e.Sender.Name, e.Text) is var clean && clean != e.Text ? e with { Text = clean } : e;
         var name = e.Conversation;
+        var notice = name is null && !e.IsOwn ? ServerNotices.KindOf(Irc.Text.FormattedText.Strip(e.Text)) : (ServerNoticeKind?)null;
+        var noticePlace = notice is { } sort ? Preferences.NoticePlaces.GetValueOrDefault(sort) : NoticePlace.Server;
+        if (noticePlace == NoticePlace.Hidden)
+        {
+            return;
+        }
+
         var isPrivate = name is not null && !Rules.IsChannel(name);
         if (isPrivate && e is { IsOwn: false, IsHistory: false } && LineRedactor.IsService(e.Sender.Name))
         {
@@ -2387,7 +2394,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // What services, bouncers and bots say has no chat of its own. It answers something, so it goes where the user is.
-        var where = e.IsHistory && own is not null ? own
+        var where = noticePlace == NoticePlace.Window ? NoticeWindow(notice!.Value)
+            : e.IsHistory && own is not null ? own
             : App.Route(this, own, level, usual: own is null && isPrivate && !e.IsHistory && (!e.IsOwn || !Preferences.OpensOwnChats) ? Here() : null);
         if (where != own)
         {
@@ -2465,6 +2473,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         App.Trim(where);
+    }
+
+    /// <summary>The window for one kind of server notices. It is made when the first one comes.</summary>
+    private Conversation NoticeWindow(ServerNoticeKind kind)
+    {
+        var name = ServerNotices.NameOf(kind);
+        return App.Windows.FirstOrDefault(w => w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? App.AddWindow(name, Levels.None) ?? Server;
     }
 
     /// <summary>A new message came, so nothing before it is missing if nothing was.</summary>

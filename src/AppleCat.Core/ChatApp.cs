@@ -195,6 +195,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>What the interface can do by itself, for commands. Null when it has nothing of the sort.</summary>
     public IClientActions? Client { get; set; }
 
+    /// <summary>Titles and pictures of links.</summary>
+    public LinkPreviews LinkPreviews { get => field ??= new LinkPreviews(this); internal set; }
+
     public Uploads Uploads => field ??= new Uploads(this);
 
     /// <summary>Mentions, links, and going from one message with some words to the next.</summary>
@@ -1050,6 +1053,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal void Arrived(Conversation where, ChatLine line)
     {
         var isSpoken = Announcer.Message(where, line);
+        LinkPreviews.Arrived(where, line);
         var isPrivate = (line.Level & Levels.Msgs) != Levels.None;
         if (!(isPrivate && LineRedactor.IsService(line.Sender)))
         {

@@ -53,6 +53,7 @@
       "applecat.core": {
         "type": "Project",
         "dependencies": {
+          "AngleSharp": "[1.11.4, )",
           "AppleCat.Irc": "[0.1.0, )",
           "BouncyCastle.Cryptography": "[2.7.0, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
@@ -66,6 +67,12 @@
       },
       "applecat.irc": {
         "type": "Project"
+      },
+      "AngleSharp": {
+        "type": "CentralTransitive",
+        "requested": "[1.11.4, )",
+        "resolved": "1.11.4",
+        "contentHash": "LYU+UxlKjeKNflWAum3Of3gyhvv5hZW8oXftKZhMlriHQ++7iqBS9vJx3rCVfayJWSyXPc3TqJYT0x79zPdT1w=="
       },
       "BouncyCastle.Cryptography": {
         "type": "CentralTransitive",

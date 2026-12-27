@@ -789,6 +789,15 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The size of the nick list in percent of the rest.</summary>
     public int NickListSize { get; set; } = 100;
 
+    /// <summary>Asks sites for the titles of links that are sent. They see the address of who asks, so this is off at first.</summary>
+    public bool ShowsLinkTitles { get; set; }
+
+    /// <summary>Shows the pictures of links too, small and under their message.</summary>
+    public bool ShowsLinkPictures { get; set; }
+
+    /// <summary>Server notices that have a place of their own. The others go to the server window.</summary>
+    public Dictionary<ServerNoticeKind, NoticePlace> NoticePlaces { get; set; } = [];
+
     /// <summary>Tells of a netsplit in one line for each channel, and the same when they are back.</summary>
     public bool FoldsNetsplits { get; set; } = true;
 

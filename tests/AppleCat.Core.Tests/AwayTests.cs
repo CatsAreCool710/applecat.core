@@ -282,7 +282,7 @@ public class AwayTests
 
         Assert.Equal(["NOTICE bob :I'm away: lunch", "NOTICE ann :I'm away: lunch"], sent.Where(l => l.Contains("away", StringComparison.Ordinal)));
         Assert.True(t.Network.IsAway);
-        Assert.Contains(t.Conversation("ann").Lines, l => l is { IsOwn: true, Text: "I'm away: lunch" });
+        await t.Until(() => t.Conversation("ann").Lines.Any(l => l is { IsOwn: true, Text: "I'm away: lunch" }), "the answer in the chat");
 
         // Everyone is told anew after coming back.
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/back"));

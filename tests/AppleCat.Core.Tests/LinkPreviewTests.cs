@@ -1,0 +1,172 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+
+namespace AppleCat.Core.Tests;
+
+public sealed class LinkPreviewTests
+{
+    /// <summary>A few pages, and what was asked for.</summary>
+    private sealed class Site : HttpMessageHandler
+    {
+        public List<string> Asked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Asked.Add(request.RequestUri!.AbsoluteUri);
+            var answer = request.RequestUri.AbsolutePath switch
+            {
+                "/cats" => Page("<head><title>\n Feeding &amp;  keeping cats</title><meta property='og:site_name' content='Cat Weekly'><meta property='og:image' content='/cat.png'><meta property='og:image:alt' content='A gray cat'></head>"),
+                "/old" => new HttpResponseMessage(HttpStatusCode.Moved) { Headers = { Location = new("/cats", UriKind.Relative) } },
+                "/inside" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new("http://192.168.1.1/restart") } },
+                "/round" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new("/round", UriKind.Relative) } },
+                "/cat.png" => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } } },
+                "/latin" => new HttpResponseMessage { Content = new ByteArrayContent([.. "<title>Caf"u8, 0xE9, .. "</title>"u8]) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=iso-8859-1") } } },
+                "/large" => Page("<title>Long one</title>" + new string('x', 2_000_000)),
+                "/file.zip" => new HttpResponseMessage { Content = new ByteArrayContent([1]) { Headers = { ContentType = new("application/zip") } } },
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+            };
+            answer.RequestMessage = request;
+            return Task.FromResult(answer);
+        }
+
+        private static HttpResponseMessage Page(string html) => new() { Content = new StringContent(html, Encoding.UTF8, "text/html") };
+    }
+
+    [Fact]
+    public void Pages_and_pictures_say_what_they_are() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        async Task<string?> Spoken(string path) => (await links.LookAsync("https://example.org" + path, null, isWithPicture: false))?.Spoken;
+        Assert.Equal("title: Feeding & keeping cats, Cat Weekly", await Spoken("/cats"));
+        Assert.Equal("title: Feeding & keeping cats, Cat Weekly", await Spoken("/old"));
+        Assert.Equal("title: Café", await Spoken("/latin"));
+        Assert.Equal("title: Long one", await Spoken("/large"));
+        Assert.Equal("picture", await Spoken("/cat.png"));
+        Assert.Null(await Spoken("/file.zip"));
+        Assert.Null(await Spoken("/none"));
+        Assert.Null(await Spoken("/round"));
+
+        // Nobody can have a device at home asked for something.
+        Assert.Null(await Spoken("/inside"));
+        Assert.DoesNotContain(site.Asked, a => a.Contains("192.168", StringComparison.Ordinal));
+        site.Asked.Clear();
+        foreach (var inside in new[] { "http://127.0.0.1/cats", "http://[::1]/cats", "http://localhost/cats", "http://printer/cats", "http://[::ffff:10.0.0.1]/cats", "ftp://example.org/cats", "https://ann:pass@example.org/cats" })
+        {
+            Assert.Null(await links.LookAsync(inside, null, isWithPicture: false));
+        }
+
+        Assert.Empty(site.Asked);
+        var found = await links.LookAsync("https://example.org/cats", null, isWithPicture: true);
+        Assert.Equal(3, found!.Image.Length);
+        Assert.Equal("title: Feeding & keeping cats, Cat Weekly, picture: A gray cat", found.Spoken);
+    });
+
+    [Theory]
+    [InlineData("93.184.216.34", true)]
+    [InlineData("2606:2800:220:1::1", true)]
+    [InlineData("172.32.0.1", true)]
+    [InlineData("172.16.0.1", false)]
+    [InlineData("100.64.1.1", false)]
+    [InlineData("169.254.169.254", false)]
+    [InlineData("fd00::1", false)]
+    [InlineData("fe80::1", false)]
+    [InlineData("::ffff:192.168.0.1", false)]
+    [InlineData("64:ff9b::7f00:1", false)]
+    [InlineData("255.255.255.255", false)]
+    public void Only_the_internet_is_asked(string address, bool isPublic) => Assert.Equal(isPublic, LinkPreviews.IsPublic(IPAddress.Parse(address)));
+
+    [Fact]
+    public void New_messages_get_titles_only_when_that_is_wanted() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#cats")) { Server = server };
+        t.App.LinkPreviews = new(t.App) { Handler = site };
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await connecting;
+        await server.Expect("JOIN #cats");
+        await server.Send(":me!u@h JOIN #cats", ":ann!u@h PRIVMSG #cats :see https://example.org/cats");
+        var cats = t.Conversation("#cats");
+        await t.Until(() => cats.Lines.Any(l => l.Sender == "ann"), "the message");
+        t.App.Current = cats;
+        Assert.Empty(site.Asked);
+
+        await Commands.TypedAsync(t.App, cats, "/title");
+        await t.Until(() => cats.Lines.Last(l => l.IsChat).Preview is not null, "the title");
+        Assert.EndsWith("https://example.org/cats, title: Feeding & keeping cats, Cat Weekly, picture: A gray cat", cats.Lines.Last(l => l.IsChat).Listed.Split(", 1")[0], StringComparison.Ordinal);
+
+        t.App.Preferences.ShowsLinkTitles = true;
+        t.Listener.Said.Clear();
+        await server.Send(":ann!u@h PRIVMSG #cats :and https://example.org/latin");
+        await t.Until(() => t.Listener.Said.Any(s => s.Contains("Title: Café", StringComparison.Ordinal)), "the title is spoken");
+
+        // A network can have it off for itself.
+        t.Network.Config.Own["link_titles"] = "off";
+        site.Asked.Clear();
+        await server.Send(":ann!u@h PRIVMSG #cats :and https://example.org/large", ":ann!u@h PRIVMSG #cats :last");
+        await t.Until(() => cats.Lines.Any(l => l.Text == "last"), "the last one");
+        Assert.Empty(site.Asked);
+    });
+}
+
+public sealed class ServerNoticeTests
+{
+    [Theory]
+    [InlineData("*** Notice -- Client connecting: ann (~a@example.org) [192.0.2.1] {users} [Ann]", ServerNoticeKind.Connections)]
+    [InlineData("*** Notice -- Client exiting: ann (~a@example.org) [Quit: bye] [192.0.2.1]", ServerNoticeKind.Connections)]
+    [InlineData("*** CONNECT: Client connecting on port 6697 (class main): ann!a@example.org (192.0.2.1) [Ann]", ServerNoticeKind.Connections)]
+    [InlineData("*** QUIT: Client exiting: ann!a@example.org (192.0.2.1) [bye]", ServerNoticeKind.Connections)]
+    [InlineData("*** Notice -- Nick change: From ann to bob [~a@example.org]", ServerNoticeKind.Nicks)]
+    [InlineData("*** Notice -- Received KILL message for ann!a@h. From bob Path: s (spam)", ServerNoticeKind.Floods)]
+    [InlineData("*** Notice -- Received KILL message for ann!a@h. From bob Path: s (bye)", ServerNoticeKind.Kills)]
+    [InlineData("*** Notice -- bob!b@h{bob} added temporary 60 min. K-Line for [*@192.0.2.1] [no]", ServerNoticeKind.Bans)]
+    [InlineData("*** XLINE: bob added a timed G-line on *@192.0.2.1, expires in 1h: no", ServerNoticeKind.Bans)]
+    [InlineData("*** Notice -- bob (b@h) is now an operator", ServerNoticeKind.Operators)]
+    [InlineData("*** Notice -- Possible Flooder ann[a@h] on s target: #cats", ServerNoticeKind.Floods)]
+    [InlineData("*** Notice -- Rejecting K-Lined user ann [192.0.2.1]", ServerNoticeKind.Refused)]
+    [InlineData("*** Notice -- ann is creating new channel #dogs", ServerNoticeKind.Channels)]
+    [InlineData("*** Notice -- Netjoin a.example <-> b.example (3S 20C)", ServerNoticeKind.Links)]
+    [InlineData("Your host is running a new version", ServerNoticeKind.Other)]
+    public void They_are_told_apart(string text, ServerNoticeKind kind) => Assert.Equal(kind, ServerNotices.KindOf(text));
+
+    [Fact]
+    public void Each_kind_goes_where_it_should() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await connecting;
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set notices_connections window"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set notices_nicks hidden"));
+        await server.Send(
+            ":s NOTICE * :*** Notice -- Client connecting: ann (~a@example.org) [192.0.2.1] {users} [Ann]",
+            ":s NOTICE * :*** Notice -- Nick change: From ann to bob [~a@example.org]",
+            ":s NOTICE * :*** Notice -- Client exiting: bob (~a@example.org) [Quit: bye] [192.0.2.1]",
+            ":s NOTICE * :Lunch");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text == "Lunch"), "the last one");
+        Assert.Equal(2, Assert.Single(t.App.Windows, w => w.Name == "Users connecting").Lines.Count(l => l.IsChat));
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains("Client", StringComparison.Ordinal) || l.Text.Contains("Nick change", StringComparison.Ordinal));
+    });
+}

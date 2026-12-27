@@ -279,6 +279,11 @@ public sealed class Wording(Func<Preferences> preferences)
         var spoken = isAction && isPrivate ? Fill(line.Sender + about, $"{line.Sender} {text}")
             : isAction ? Fill(line.Sender, text) + about
             : Fill(line.Sender + about, text) + (hasNick ? "" : about);
+        if (line is { Preview: { } preview, IsDeleted: false })
+        {
+            spoken += ", " + preview.Spoken;
+        }
+
         if (!line.Reactions.IsEmpty && choice.SpeaksReactions)
         {
             spoken += ", " + Reactions(line.Reactions);
@@ -292,6 +297,8 @@ public sealed class Wording(Func<Preferences> preferences)
             _ => spoken,
         };
     }
+
+    internal static string Capital(string text) => text.Length == 0 ? text : char.ToUpper(text[0], Culture) + text[1..];
 
     public static string Reactions(ImmutableArray<Reaction> reactions) =>
         string.Join(", ", reactions.Select(r => $"{r.Text} from {Names(r.Nicks)}"));
@@ -600,6 +607,11 @@ public sealed class Wording(Func<Preferences> preferences)
         if (line.RepliesTo is { } first)
         {
             parts.Add($"Reply to {first.Sender}: {first.ShownPlainText}");
+        }
+
+        if (line.Preview is { } preview)
+        {
+            parts.Add(Capital(preview.Spoken));
         }
 
         if (!line.Reactions.IsEmpty)

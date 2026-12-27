@@ -187,6 +187,17 @@ public sealed class ChatLine : ObservableObject
 
     public ImmutableArray<Reaction> Reactions { get; private set; } = [];
 
+    /// <summary>What its link goes to, if that was looked up.</summary>
+    public LinkPreview? Preview
+    {
+        get;
+        internal set
+        {
+            field = value;
+            Changed();
+        }
+    }
+
     /// <summary>It only divides the lines around it, such as a new day. It is no message, and doesn't count as one.</summary>
     public bool IsSeparator => Kind is LineKind.Day or LineKind.NewMessages;
 

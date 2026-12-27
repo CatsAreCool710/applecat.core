@@ -65,6 +65,7 @@
       "applecat.core": {
         "type": "Project",
         "dependencies": {
+          "AngleSharp": "[1.11.4, )",
           "AppleCat.Irc": "[0.1.0, )",
           "BouncyCastle.Cryptography": "[2.7.0, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
