@@ -141,6 +141,7 @@ These are the names, each with what it has besides. `any` stands for all of them
   - `least` and `most` are for a number, and `lines: true` for a text of several lines.
   - `secret: true` is for a password or key. It is kept as `secrets` are, and `/set` doesn't show it.
   - `tab` puts it on a tab with others that have the same one.
+- `conversationSetting(name, options)` is one that every channel and private chat has for itself, with the same options but `secret`. It is in Conversation settings, and `/set` changes it for the open conversation. It returns an object with `get(where)` and `set(where, value)`.
 - `variable(name, value, about)` sets a variable such as `$song` for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `fill(text, conversation)` fills in the variables that `/variables` lists.
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
@@ -215,6 +216,7 @@ Settings of a plugin get a page in the settings window, like AppleCat's own:
 applecat.Title = "Dice";
 var sides = applecat.AddSetting(new ExtensionSetting("sides", "Sides", "6") { Kind = ExtensionSettingKind.Number, Least = 2, Most = 100 });
 var format = applecat.AddSetting(new ExtensionSetting("format", "What /roll says", "/me rolls $roll[ for $why]"));
+var isOn = applecat.AddConversationSetting(new ExtensionSetting("rolls", "Roll the dice here", "off") { Kind = ExtensionSettingKind.Switch });
 applecat.AddCommand("roll", "", "Rolls a die", c => c.TellAsync(format()));
 ```
 

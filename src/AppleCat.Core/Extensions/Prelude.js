@@ -153,6 +153,22 @@
   const timer = (run, milliseconds, isRepeated, args) => host.addTimer(
     Math.max(0, Number(milliseconds) || 0), () => functionFor("A timer", run)(...args), isRepeated);
 
+  // What the settings window has to know about a setting, and how its text becomes a value.
+  const settingOf = (name, options) => {
+    const usual = options.default ?? "";
+    const isSwitch = typeof usual === "boolean";
+    const named = options.choices && !Array.isArray(options.choices);
+    const choices = named ? Object.keys(options.choices) : Array.from(options.choices ?? [], String);
+    const kind = options.secret ? "Secret" : isSwitch ? "Switch" : choices.length > 0 ? "Choice" : options.lines ? "Lines"
+      : typeof usual === "number" && (options.least !== undefined || options.most !== undefined) ? "Number" : "Text";
+    return {
+      parts: [String(name), String(options.about ?? name), isSwitch ? (usual ? "on" : "off") : String(usual), kind,
+        choices, named ? Object.values(options.choices).map(String) : [], options.least ?? 0, options.most ?? 2147483647, String(options.tab ?? ""), options.variables === true,
+        Object.keys(options.presets ?? {}), Object.values(options.presets ?? {}).map(String)],
+      as: text => isSwitch ? text === "on" : typeof usual === "number" ? Number(text) : text,
+    };
+  };
+
   const applecat = {
     version: host.version,
     name: host.name,
@@ -196,17 +212,22 @@
     },
 
     setting(name, options = {}) {
-      const usual = options.default ?? "";
-      const isSwitch = typeof usual === "boolean";
-      const named = options.choices && !Array.isArray(options.choices);
-      const choices = named ? Object.keys(options.choices) : Array.from(options.choices ?? [], String);
-      const kind = options.secret ? "Secret" : isSwitch ? "Switch" : choices.length > 0 ? "Choice" : options.lines ? "Lines"
-        : typeof usual === "number" && (options.least !== undefined || options.most !== undefined) ? "Number" : "Text";
-      const read = host.addSetting(String(name), String(options.about ?? name), isSwitch ? (usual ? "on" : "off") : String(usual), kind,
-        choices, named ? Object.values(options.choices).map(String) : [], options.least ?? 0, options.most ?? 2147483647, String(options.tab ?? ""), options.variables === true,
-        Object.keys(options.presets ?? {}), Object.values(options.presets ?? {}).map(String));
-      const as = text => isSwitch ? text === "on" : typeof usual === "number" ? Number(text) : text;
+      const { parts, as } = settingOf(name, options);
+      const read = host.addSetting(...parts);
       return Object.freeze({ get value() { return as(read()); } });
+    },
+
+    // One that every channel and private chat has for itself.
+    conversationSetting(name, options = {}) {
+      const { parts, as } = settingOf(name, options);
+      const [read, change] = host.addConversationSetting(...parts);
+      return Object.freeze({
+        get: (where = applecat.current) => as(read(where.id)),
+        set(where, value) {
+          const problem = change(where.id, typeof value === "boolean" ? (value ? "on" : "off") : String(value));
+          if (problem) throw new Error(problem);
+        },
+      });
     },
 
     // $song in aliases, messages and CTCP replies. Null takes it away.

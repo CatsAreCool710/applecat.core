@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Scripts and plugins can add settings to each channel and private chat: `applecat.conversationSetting` and `AddConversationSetting`.
 - `ExtensionInfo.Systems`, and `@systems` in scripts: which systems something works on. The catalogue offers only what works here, and a plugin can have a library for each system.
 - `Preferences.SpeaksServerWindows` (`speech_servers`), and `SpokenPlaces` for it and other channels as one choice.
 - `SoundProfiles` in place of the sound presets: AppleCat's, the user's own by name, and Custom, with `/soundprofile`.

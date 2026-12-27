@@ -186,18 +186,17 @@ internal sealed class ScriptRunner : IDisposable
         Do("addAction", a => _extension.AddAction(Text(a, 0), Text(a, 1), Text(a, 2), () => Call(a[3])));
         Give("addSetting", a =>
         {
-            var read = _extension.AddSetting(new ExtensionSetting(Text(a, 0), Text(a, 1), Text(a, 2))
-            {
-                Kind = Enum.Parse<ExtensionSettingKind>(Text(a, 3)),
-                Choices = [.. a[4].AsArray().Select(c => c.ToString())],
-                ChoiceLabels = [.. a[5].AsArray().Select(c => c.ToString())],
-                Least = TypeConverter.ToInt32(a[6]),
-                Most = TypeConverter.ToInt32(a[7]),
-                Tab = Text(a, 8),
-                HasVariables = a[9].AsBoolean(),
-                Presets = [.. a[10].AsArray().Zip(a[11].AsArray(), (name, value) => (name.ToString(), value.ToString()))],
-            });
+            var read = _extension.AddSetting(SettingOf(a));
             return new ClrFunction(_engine, "read", (_, _) => read());
+        });
+        Give("addConversationSetting", a =>
+        {
+            var setting = SettingOf(a);
+            var read = _extension.AddConversationSetting(setting);
+            return List([
+                new ClrFunction(_engine, "read", (_, of) => read(Thing<Conversation>(of[0]))),
+                new ClrFunction(_engine, "change", (_, of) => _extension.Change(setting, Thing<Conversation>(of[0]), of[1].ToString()) is { } problem ? problem : JsValue.Null),
+            ]);
         });
         Do("setVariable", a => _extension.SetVariable(Text(a, 0), a[1].IsNull() ? null : Text(a, 1), Text(a, 2)));
         Give("fill", a => Thing<Conversation>(a[1]) is var where && IsHidden(where) ? throw new ArgumentException("That conversation is hidden from scripts")
@@ -453,6 +452,19 @@ internal sealed class ScriptRunner : IDisposable
 
         return number.Value;
     }
+
+    /// <summary>A setting as the prelude hands it over.</summary>
+    private static ExtensionSetting SettingOf(JsValue[] a) => new(Text(a, 0), Text(a, 1), Text(a, 2))
+    {
+        Kind = Enum.Parse<ExtensionSettingKind>(Text(a, 3)),
+        Choices = [.. a[4].AsArray().Select(c => c.ToString())],
+        ChoiceLabels = [.. a[5].AsArray().Select(c => c.ToString())],
+        Least = TypeConverter.ToInt32(a[6]),
+        Most = TypeConverter.ToInt32(a[7]),
+        Tab = Text(a, 8),
+        HasVariables = a[9].AsBoolean(),
+        Presets = [.. a[10].AsArray().Zip(a[11].AsArray(), (name, value) => (name.ToString(), value.ToString()))],
+    };
 
     private T Thing<T>(JsValue number) where T : class =>
         _things.GetValueOrDefault(TypeConverter.ToInt32(number))?.TryGetTarget(out var thing) == true && thing is T one

@@ -52,6 +52,7 @@ public sealed class Extension
     private readonly ExtensionList _all;
     private readonly List<Action> _unloading = [];
     private readonly List<ExtensionSetting> _settings = [];
+    private readonly List<(ExtensionSetting Setting, Func<Conversation, bool>? IsFor)> _conversationSettings = [];
     private ExtensionConfig? _config;
     private int _lastTimer;
 
@@ -273,6 +274,82 @@ public sealed class Extension
 
         Config.Values = values;
         App.SaveSoon();
+        return null;
+    }
+
+    /// <summary>
+    /// Adds a setting that each channel and private chat has for itself. It is in the conversation's own
+    /// settings, and /set changes it for the open one. Returns how to read it.
+    /// </summary>
+    /// <param name="isFor">Which conversations have it, or null for all channels and private chats.</param>
+    public Func<Conversation, string> AddConversationSetting(ExtensionSetting setting, Func<Conversation, bool>? isFor = null)
+    {
+        ArgumentNullException.ThrowIfNull(setting);
+        CheckName(setting.Name);
+        if (setting.Kind == ExtensionSettingKind.Secret || (setting.Kind == ExtensionSettingKind.Choice && setting.Choices.IsEmpty) || setting.Take(setting.Usual).Problem is not null)
+        {
+            throw new ArgumentException($"The setting {setting.Name} can't be \"{setting.Usual}\", or can't be for a conversation");
+        }
+
+        var full = Full(setting);
+        _conversationSettings.RemoveAll(s => s.Setting.Name == setting.Name);
+        _conversationSettings.Add((setting, isFor));
+        Settings.RemoveAll(s => s.Name == full);
+        var isSwitch = setting.Kind == ExtensionSettingKind.Switch;
+        Settings.Add(new(full, setting.Label + " (in the open conversation)", isSwitch ? ["on", "off"] : setting.Choices,
+            p => ReferenceEquals(p, App.Preferences) && App.Current is { } here ? Read(setting, here) : setting.Usual,
+            (_, value) => App.Current is not { } here || !IsFor(setting, here) ? "a channel or private chat has to be open"
+                : Change(setting, here, isSwitch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting, here) == "on" ? "off" : "on" : value))
+        {
+            IsSwitch = isSwitch,
+        });
+        return where => Read(setting, where);
+    }
+
+    /// <summary>The settings that a conversation has from this one, in the order they were added.</summary>
+    public IReadOnlyList<ExtensionSetting> SettingsOf(Conversation where) => [.. _conversationSettings.Select(s => s.Setting).Where(s => IsFor(s, where))];
+
+    private bool IsFor(ExtensionSetting setting, Conversation where) =>
+        where.IsTalk && _conversationSettings.Find(s => s.Setting == setting).IsFor is var isFor && (isFor is null || Guard(() => isFor(where), false));
+
+    private string Full(ExtensionSetting setting) => $"{Name}.{setting.Name}";
+
+    /// <summary>What a setting is for one conversation.</summary>
+    public string Read(ExtensionSetting setting, Conversation where)
+    {
+        ArgumentNullException.ThrowIfNull(setting);
+        ArgumentNullException.ThrowIfNull(where);
+        return where.Config?.Added.GetValueOrDefault(Full(setting)) is { } value && setting.Take(value).Problem is null ? value : setting.Usual;
+    }
+
+    /// <summary>Changes a setting of one conversation and keeps it. Returns what is wrong, or null.</summary>
+    public string? Change(ExtensionSetting setting, Conversation where, string value)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        if (!where.IsTalk)
+        {
+            return "only a channel or private chat has this";
+        }
+
+        if (WhyNot(setting, value) is { } problem)
+        {
+            return problem;
+        }
+
+        // A new list, because another thread may be reading the old one.
+        value = setting.Take(value).Value;
+        var values = new Dictionary<string, string>(where.Config?.Added ?? []);
+        if (value == setting.Usual ? values.Remove(Full(setting)) : values.GetValueOrDefault(Full(setting)) != value)
+        {
+            if (value != setting.Usual)
+            {
+                values[Full(setting)] = value;
+            }
+
+            where.Remember().Added = values;
+            App.SaveSoon();
+        }
+
         return null;
     }
 

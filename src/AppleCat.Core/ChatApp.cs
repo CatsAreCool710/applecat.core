@@ -116,7 +116,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         return true;
     }
 
-    internal string? AddedVariable(string name) => _variables.TryGetValue(name, out var found) ? found.Read() : null;
+    /// <summary>What it is comes from outside, such as the title of a song, so it never breaks a message in two.</summary>
+    internal string? AddedVariable(string name) => _variables.TryGetValue(name, out var found) ? ChatNetwork.OneLine(found.Read()) : null;
 
     public static string Version { get; } = ProgramVersion.Of(typeof(ChatApp).Assembly);
 

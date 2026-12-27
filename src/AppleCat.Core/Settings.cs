@@ -180,6 +180,9 @@ public sealed class ConversationConfig
     [JsonConverter(typeof(LevelsConverter))]
     public Levels Hidden { get; set; }
 
+    /// <summary>What scripts and plugins keep about it, by names such as NowPlaying.announce.</summary>
+    public Dictionary<string, string> Added { get; set; } = [];
+
     /// <summary>Its number, or 0 for the next free one.</summary>
     public int Number { get; set; }
 

@@ -130,6 +130,45 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Each_conversation_has_a_setting_of_its_own() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            const greets = applecat.conversationSetting("greets", { about: "Greet here", default: false });
+            const size = applecat.conversationSetting("size", { default: 3, least: 1, most: 9 });
+            applecat.variable("two", "one\r\ntwo");
+            applecat.command("look", (text, where) => { where.print(greets.get(where) + " " + size.get()); });
+            applecat.command("change", (text, where) => {
+              greets.set(where, true);
+              try { size.set(where, Number(text)); } catch { return false; }
+            });
+            """);
+        var own = t.App.Extensions.Find("own")!;
+        var ann = t.App.Current!;
+        var bob = t.Network.OpenChat("bob");
+        t.App.Current = ann;
+        Assert.True(await Type(t, "/set own.greets on"));
+        Assert.True(await Type(t, "/look"));
+        t.App.Current = bob;
+        Assert.True(await Type(t, "/look"));
+        Assert.True(await Type(t, "/change 7"));
+        Assert.True(await Type(t, "/look"));
+        Assert.False(await Type(t, "/change 12"));
+        Assert.Equal("true 3", ann.Lines[^1].Text);
+        Assert.Contains("true 7", bob.Lines.Select(l => l.Text));
+        Assert.Contains("false 3", bob.Lines.Select(l => l.Text));
+
+        // The server's window has none, and what is as usual isn't kept.
+        var greets = Assert.Single(own.SettingsOf(ann), s => s.Name == "greets");
+        Assert.Empty(own.SettingsOf(t.Network.Server));
+        Assert.NotNull(own.Change(greets, t.Network.Server, "on"));
+        Assert.NotNull(own.Change(greets, ann, "perhaps"));
+        Assert.Null(own.Change(greets, ann, "off"));
+        Assert.DoesNotContain("own.greets", ann.Config!.Added.Keys);
+        Assert.Equal("7", bob.Config!.Added["own.size"]);
+        Assert.Equal("one two", Variables.Fill("$two", t.Network));
+    });
+
+    [Fact]
     public void Commands_settings_and_actions_come_and_go_with_the_script() => OneThread.Run(async () =>
     {
         await using var t = Start("""
