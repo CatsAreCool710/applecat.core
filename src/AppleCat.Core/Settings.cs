@@ -794,6 +794,12 @@ public sealed class Preferences : ISoundChoice
     /// <summary>/names shows the nicks in columns, not one after the other in one line.</summary>
     public bool ListsNicksInColumns { get; set; } = true;
 
+    /// <summary>The most columns for /names, or 0 for as many as fit across the message list.</summary>
+    public int NamesColumns { get; set; }
+
+    /// <summary>The most letters across for /names, or 0 for all that the message list has room for.</summary>
+    public int NamesWidth { get; set; }
+
     /// <summary>Owner, op, bot and the like, beside nicks in the message list.</summary>
     public RoleStyle MessageRoles { get; set; } = RoleStyle.Signs;
 

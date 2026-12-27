@@ -44,7 +44,7 @@ See: join, invites, knock
 See: mode, chanset
 
 ## names
-Lists the nicks in columns, with how many ops, voices and others there are at the end.
+Lists the nicks in as many columns as fit across the message list, with how many ops, voices and others there are at the end. `/set names_max_columns` and `/set names_max_width` keep it narrower.
 - `/names`: lists everyone here
 - `/names -ops`: lists only the ops
 - `/names -count #cats`: only says how many are in #cats

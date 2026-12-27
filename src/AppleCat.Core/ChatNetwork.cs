@@ -1189,7 +1189,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Show($"Users in {channel}:");
             if (Preferences.ListsNicksInColumns)
             {
-                foreach (var row in NickColumns.Lay(shown, App.ListWidth))
+                var width = Preferences.NamesWidth > 0 ? Math.Min(Preferences.NamesWidth, App.ListWidth) : App.ListWidth;
+                foreach (var row in NickColumns.Lay(shown, width, Preferences.NamesColumns))
                 {
                     Show(row.Text, row.Shown);
                 }

@@ -189,6 +189,8 @@ public static class Options
             Switch<Preferences>("message_dividers", "A line between messages", p => p.HasDividers, (p, v) => p.HasDividers = v),
             Switch<Preferences>("message_shading", "A background of its own for every other message", p => p.ShadesRows, (p, v) => p.ShadesRows = v),
             Switch<Preferences>("names_columns", "Shows /names in columns", p => p.ListsNicksInColumns, (p, v) => p.ListsNicksInColumns = v),
+            Number<Preferences>("names_max_columns", "The most columns for /names, or 0 for as many as fit", p => p.NamesColumns, (p, v) => p.NamesColumns = v, 0, 100),
+            Number<Preferences>("names_max_width", "The most letters across for /names, or 0 for the width of the message list", p => p.NamesWidth, (p, v) => p.NamesWidth = v, 0, 1000),
             Switch<Preferences>("nick_colors", "A color for each nick", p => p.ColorsNicks, (p, v) => p.ColorsNicks = v),
             Switch<Preferences>("show_formatting", "Shows bold, italics and the like in messages", p => p.ShowsFormatting, (p, v) => p.ShowsFormatting = v),
             Switch<Preferences>("show_colors", "Shows the colors that others put in their messages", p => p.ShowsColors, (p, v) => p.ShowsColors = v),
@@ -361,7 +363,7 @@ public static class Options
         {
             "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_summary", "speech_topic_on_join",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
-            "link_titles", "show_hosts", "show_away", "show_motd", "names_on_join", "names_columns", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
+            "link_titles", "show_hosts", "show_away", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "back_on_message", "away_answer", "away_answer_text", "away_answer_again",
             "ban_type", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
         }.Select(n => Program.First(o => o.Name == n)),

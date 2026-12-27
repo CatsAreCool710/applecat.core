@@ -43,8 +43,6 @@ public sealed record ColumnRow(string Shown, string Text);
 /// <summary>A channel's nicks in columns, those with the highest status first, and how many of each there are.</summary>
 public static class NickColumns
 {
-    private const int MostColumns = 6;
-
     // The brackets, the sign and the space after them.
     private const int Around = 4;
 
@@ -59,14 +57,16 @@ public static class NickColumns
     /// As many columns as fit in <paramref name="width"/> letters. The nicks go along the rows, so that they
     /// come in order when the rows are read.
     /// </summary>
-    public static ImmutableArray<ColumnRow> Lay(ImmutableArray<ChannelMember> members, int width)
+    /// <param name="most">No more columns than this, or 0 for any number.</param>
+    public static ImmutableArray<ColumnRow> Lay(ImmutableArray<ChannelMember> members, int width, int most = 0)
     {
         if (members.IsEmpty)
         {
             return [];
         }
 
-        var columns = Math.Min(MostColumns, members.Length);
+        // None is narrower than a nick of three letters, so there is no need to try with more.
+        var columns = Math.Clamp((width + 1) / (Around + 3), 1, Math.Min(most > 0 ? most : int.MaxValue, members.Length));
         int[] widths;
         while (true)
         {
