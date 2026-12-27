@@ -207,7 +207,7 @@ public sealed class ScrollbackTests : IDisposable
         await Type("/scrollback clear");
         Assert.Empty(here.Lines);
         await Type("/sb goto " + time);
-        Assert.Equal([Wording.Day(Noon), "hay 599", "hay 150"], asked);
+        Assert.Equal([Wording.Day(Noon), "No older one. The next starts at the newest", "hay 150"], asked);
 
         await Type("/clear");
         Assert.Equal("6 lines", await Type("/lastlog -count needle"));

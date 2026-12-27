@@ -147,7 +147,7 @@ public sealed class RoutingTests
         t.Network.Handle(Said("ann", "Type !go FOR MY LIST now"));
         t.Network.Handle(Said("ann", "for my list, type"));
         t.Network.Handle(new JoinedEvent("#a", new("ann"), false));
-        Assert.Equal(["for my list, type"], Texts(a));
+        Assert.Equal(["for my list, type"], a.Lines.Where(l => l.Level != Levels.ClientCrap && !l.IsSeparator).Select(l => l.Text));
 
         var b = t.Network.Open("#b", ConversationKind.Channel);
         t.Network.Handle(Said("bob", "hi", "#b"));

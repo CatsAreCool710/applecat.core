@@ -73,6 +73,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         Say(text, interrupts: true, about);
     }
 
+    /// <summary>The same, spoken as it stands in the message list, such as with its time.</summary>
+    internal void AnswerAs(string text, string spoken)
+    {
+        Answered?.Invoke(text);
+        Say(spoken, interrupts: true);
+    }
+
     /// <summary>What was spoken last, whether an answer or something that happened.</summary>
     public string Last { get; private set; } = "";
 

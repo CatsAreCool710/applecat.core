@@ -192,6 +192,33 @@ public sealed class KeepingTests : IDisposable
     });
 
     [Fact]
+    public void A_short_reply_is_a_line_and_is_read_with_its_time() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(clock: new FakeTimeProvider(Noon));
+        t.App.Preferences.SkipsAnswerTimes = false;
+        (t.App.Preferences.TimeFormat, t.App.Preferences.TimePattern) = (TimeFormat.Custom, "'at' yyyy");
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        t.App.Current = a;
+        foreach (var (typed, answer) in new[]
+        {
+            ("/whois", "/whois [SERVER OR NICK] NICK"), ("/whois ann", "Not connected"), ("/topic", "No topic"),
+            ("/nonsense", "There is no command nonsense. To send it as a message, start with //"),
+        })
+        {
+            t.Listener.Take();
+            await Commands.TypedAsync(t.App, a, typed);
+            Assert.Equal([$"! at 2026 {answer}"], t.Listener.Take());
+            Assert.Equal(answer, a.Lines[^1].Text);
+            Assert.Equal($"at 2026 {answer}", a.Lines[^1].Listed);
+        }
+
+        // The setting is for all of them.
+        t.App.Preferences.SkipsAnswerTimes = true;
+        await Commands.TypedAsync(t.App, a, "/whois");
+        Assert.Equal(["! /whois [SERVER OR NICK] NICK"], t.Listener.Take());
+    });
+
+    [Fact]
     public void Search_finds_words_that_are_not_set_apart() => OneThread.Run(async () =>
     {
         await using var store = new HistoryStore(null);

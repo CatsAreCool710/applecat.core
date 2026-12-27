@@ -301,7 +301,8 @@ public static partial class Commands
                 return await LoadOlderAsync(c.App, here) >= 0;
             case "CLEAR":
                 here.Clear();
-                return await Answer(c, "Cleared");
+                c.App.Announcer.Answer("Cleared");
+                return true;
             default:
                 return await Usage(c, "scrollback");
         }

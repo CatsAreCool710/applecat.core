@@ -1312,9 +1312,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return TryAsync(() => action(irc));
         }
 
-        App.Announcer.Answer("Not connected");
+        Reply("Not connected");
         return Task.FromResult(false);
     }
+
+    /// <summary>Answers what the user did, where they are if that is on this network.</summary>
+    private void Reply(string text) => App.Reply(App.Current is { } here && here.Network == this ? here : Server, text);
 
     /// <summary>Does something, and says so when the server or the connection doesn't let it.</summary>
     internal async Task<bool> TryAsync(Func<Task> action)
@@ -1326,7 +1329,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         catch (NotConnectedException)
         {
-            App.Announcer.Answer("Not connected");
+            Reply("Not connected");
         }
         catch (ObjectDisposedException)
         {
@@ -1334,11 +1337,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         catch (Exception e) when (e is ArgumentException or FormatException)
         {
-            App.Announcer.Answer(e.Message);
+            Reply(e.Message);
         }
         catch (RequestFailedException e)
         {
-            App.Announcer.Answer(e.Message.Length > 0 ? e.Message : "The server didn't answer");
+            Reply(e.Message.Length > 0 ? e.Message : "The server didn't answer");
         }
 
         return false;
@@ -1443,7 +1446,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var place = target.Length > 1 && Rules.StatusMessageSymbols.Contains(target[0], StringComparison.Ordinal) && Rules.IsChannel(target[1..]) ? target[1..] : target;
         if (Fish.HasLostKey(place))
         {
-            App.Announcer.Answer($"Not sent, because the key of {place} can't be read. Type /setkey with it again, or /delkey");
+            Reply($"Not sent, because the key of {place} can't be read. Type /setkey with it again, or /delkey");
             return false;
         }
 
@@ -1565,7 +1568,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (Fish.Cover(channel, OneLine(text)) is not { } covered)
         {
-            App.Announcer.Answer($"Not changed, because the key of {channel} couldn't be read");
+            Reply($"Not changed, because the key of {channel} couldn't be read");
             return Task.FromResult(false);
         }
 
@@ -1640,7 +1643,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (line.MessageId is not { } id || !CanReact)
         {
-            App.Announcer.Answer("This server doesn't support reactions");
+            Reply("This server doesn't support reactions");
             return Task.FromResult(false);
         }
 
@@ -1690,7 +1693,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     public Task<bool> CancelSendingAsync() => SendAsync(async irc =>
-        App.Announcer.Answer(await irc.CancelQueuedMessagesAsync() is > 0 and var count
+        Reply(await irc.CancelQueuedMessagesAsync() is > 0 and var count
             ? $"{Wording.Count(count, "message", "messages")} not sent" : "No queued messages"));
 
     // ---- Friends, bridges and ignoring.
@@ -2265,7 +2268,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 IsAway = e.IsAway;
                 var wasAway = OwnAway;
                 OwnAway = e.IsAway ? OwnAway ?? new AwayInfo(AwayText, App.Clock.GetUtcNow(), IsExact: true) : null;
-                App.Announcer.Answer(e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "")
+                Reply(e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "")
                     : Wording.IsBack("You are", wasAway, App.Clock.GetUtcNow()));
                 if (e.IsAway)
                 {
@@ -2389,7 +2392,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Tell(null, LineKind.Info, Levels.Ctcps, answer, e, isSaid: !wasAsked, wasAsked ? RoutePlace.ServerAndCurrent : RoutePlace.Server);
                 if (wasAsked)
                 {
-                    App.Announcer.Answer(answer);
+                    Reply(answer);
                 }
 
                 break;
@@ -3293,7 +3296,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
             Nick = e.NewNick;
             Tell(null, LineKind.Info, Levels.Nicks, Wording.NickChanged(e), e, isSaid: false);
-            App.Announcer.Answer(Wording.NickChanged(e));
+            Reply(Wording.NickChanged(e));
             Otr.Renamed(e.NewNick);
             return;
         }
@@ -3960,7 +3963,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if (key == oldKey)
             {
-                App.Announcer.Answer("Nothing changed");
+                Reply("Nothing changed");
                 return true;
             }
 
@@ -4024,13 +4027,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 return false;
             }
 
-            App.Announcer.Answer(e.Message);
+            Reply(e.Message);
             return false;
         }
 
         if (isAsked)
         {
-            App.Announcer.Answer("Not connected");
+            Reply("Not connected");
         }
 
         return false;

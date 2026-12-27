@@ -341,8 +341,7 @@ public static partial class Commands
             if (word == "HERE")
             {
                 c.Conversation.Speaks = !c.Conversation.Speaks;
-                c.App.Announcer.Answer(c.Conversation.SpeechText);
-                return Yes;
+                return Answer(c, c.Conversation.SpeechText);
             }
 
             if (word is not ("" or "ON" or "OFF" or "BACKGROUND"))
@@ -360,8 +359,7 @@ public static partial class Commands
             }
 
             c.App.ApplyPreferences();
-            c.App.Announcer.Answer(word == "BACKGROUND" ? $"Speech in the background {(p.SpeaksInBackground ? "on" : "off")}" : $"Speech {(p.Speaks ? "on" : "off")}");
-            return Yes;
+            return Answer(c, word == "BACKGROUND" ? $"Speech in the background {(p.SpeaksInBackground ? "on" : "off")}" : $"Speech {(p.Speaks ? "on" : "off")}");
         }, "tts"),
         new("speech", "[CHANNEL] [on or off]", "Turns speech on or off for this conversation or another. Mentions are still spoken", c =>
         {
@@ -379,8 +377,7 @@ public static partial class Commands
                 where.Speaks = word.Length == 0 ? !where.Speaks : word == "ON";
             }
 
-            c.App.Announcer.Answer(where.SpeechText);
-            return Yes;
+            return Answer(c, where.SpeechText);
         }),
         new("login", "[ACCOUNT PASSWORD]", "Logs in to your account now, without connecting again. Alone, it uses the login that is set for the network", c =>
         {
@@ -665,7 +662,7 @@ public static partial class Commands
         var isHidden = app.HidesFromScripts && (HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text));
         if (((isHidden ? ByName.GetValueOrDefault(name) : null) ?? Find(app, name)) is not { } command)
         {
-            app.Announcer.Answer($"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
+            app.Reply(conversation, $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
             return Task.FromResult(false);
         }
 
@@ -999,7 +996,7 @@ public static partial class Commands
     {
         if (!conversation.IsTalk)
         {
-            conversation.Network.App.Announcer.Answer("Messages go to a channel or a nick. Only commands work here");
+            conversation.Network.App.Reply(conversation, "Messages go to a channel or a nick. Only commands work here");
             return Task.FromResult(false);
         }
 
@@ -1151,13 +1148,22 @@ public static partial class Commands
 
     private static Task<bool> Answer(CommandCall c, string text)
     {
-        c.App.Announcer.Answer(text);
+        // What was listed is in the message list already.
+        if (c.Listed.Count > 0)
+        {
+            c.App.Announcer.Answer(text);
+        }
+        else
+        {
+            c.App.Reply(c.Conversation, text);
+        }
+
         return Yes;
     }
 
     private static Task<bool> Problem(CommandCall c, string text)
     {
-        c.App.Announcer.Answer(text);
+        c.App.Reply(c.Conversation, text);
         return Task.FromResult(false);
     }
 
@@ -1283,8 +1289,7 @@ public static partial class Commands
                 return c.Network.SendAsync("TOPIC", channel);
             }
 
-            c.App.Announcer.Answer(where.Topic.Length == 0 ? "No topic" : where.TopicSetBy.Length == 0 ? where.Topic : $"{where.Topic}. {where.TopicSetBy}");
-            return Yes;
+            return Answer(c, where.Topic.Length == 0 ? "No topic" : where.TopicSetBy.Length == 0 ? where.Topic : $"{where.Topic}. {where.TopicSetBy}");
         }
 
         return c.Network.SetTopicAsync(channel, text == "-" ? "" : text);
@@ -1368,9 +1373,8 @@ public static partial class Commands
             }
 
             var who = Wording.Names(nicks);
-            c.App.Announcer.Answer(nicks.Length == 1 ? isFriend ? $"{who} is a friend" : $"{who} is no longer a friend"
+            return Answer(c, nicks.Length == 1 ? isFriend ? $"{who} is a friend" : $"{who} is no longer a friend"
                 : isFriend ? $"{who} are friends" : $"{who} are no longer friends");
-            return Yes;
         }
 
         return Tell(c, isFriend, "unfriend", "Friends", c.Network.Config.Friends.ConvertAll(
@@ -1384,8 +1388,7 @@ public static partial class Commands
             return Usage(c, otherwise);
         }
 
-        c.App.Announcer.Answer($"{title}: {(names.Count == 0 ? "none" : string.Join(", ", names))}");
-        return Yes;
+        return Answer(c, $"{title}: {(names.Count == 0 ? "none" : string.Join(", ", names))}");
     }
 
     private static Task<bool> Raw(CommandCall c)

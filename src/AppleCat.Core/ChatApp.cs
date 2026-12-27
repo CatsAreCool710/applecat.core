@@ -1247,6 +1247,24 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Announcer.Answer(Wording.Sentences(said));
     }
 
+    /// <summary>
+    /// Answers a command with one line in the message list, which can be read again there, and speaks
+    /// it as it stands. One that was just added is only spoken.
+    /// </summary>
+    internal void Reply(Conversation where, string text)
+    {
+        var line = where.Lines.TakeLast(3).FirstOrDefault(l => l.Text == text && Clock.GetUtcNow() - (l.ArrivedAt ?? l.Time) < TimeSpan.FromSeconds(2));
+        if (line is null)
+        {
+            line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, Clock.GetUtcNow());
+            line.IsCopyOfSecret = where.HasSecrets;
+            where.Add(line);
+            Trim(where);
+        }
+
+        Announcer.AnswerAs(text, Wording.Answered(line));
+    }
+
     internal void AskWindow(WindowRequest request, Conversation conversation, string text) => WindowAsked?.Invoke(request, conversation, text);
 
     internal void Report(Exception e) => Failed?.Invoke(e);

@@ -502,7 +502,7 @@ public sealed partial class ChatNetwork
         ArgumentException.ThrowIfNullOrEmpty(command);
         if (Config.Bouncer == BouncerKind.None)
         {
-            App.Announcer.Answer("This network doesn't go through a bouncer");
+            Reply("This network doesn't go through a bouncer");
             return false;
         }
 
@@ -527,7 +527,7 @@ public sealed partial class ChatNetwork
         {
             if (isAsked)
             {
-                App.Announcer.Answer("Not connected");
+                Reply("Not connected");
             }
 
             return false;

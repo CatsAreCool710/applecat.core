@@ -225,7 +225,7 @@ public sealed class ExtensionTests : IDisposable
         Assert.True(await Type(t, "/toggle own.loud"));
         Assert.True(await Type(t, "/toggle own.loud"));
         Assert.True(await Type(t, "/greet bob"));
-        Assert.Equal(["hi bob 4", "HI bob 4"], Texts(t));
+        Assert.Equal(["hi bob 4", "HI bob 4"], Texts(t).Where(x => x.Contains("bob", StringComparison.Ordinal)));
         Assert.Equal(["ann", "ann2"], CommandCompletion.After(t.App.Current!, ["greet"], ""));
         Assert.Contains("own.loud", CommandCompletion.After(t.App.Current!, ["set"], "")!);
         Assert.Contains("greet", Commands.Names(t.App));
@@ -593,7 +593,7 @@ public sealed class ExtensionTests : IDisposable
         File.Copy(built, Path.Combine(folder, "AppleCat.TestPlugin.dll"));
         Assert.True(await Type(t, "/plugin load applecat.testplugin"));
         t.Network.Handle(From("ann", "hello"));
-        Assert.Equal(["hello, says a plugin"], Texts(t));
+        Assert.Equal(["AppleCat.TestPlugin loaded", "hello, says a plugin"], Texts(t));
         Assert.True(await Type(t, "/plugged"));
         Assert.Contains("plugged in", Said(t));
 

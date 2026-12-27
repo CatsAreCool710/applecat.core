@@ -297,7 +297,14 @@ internal sealed class ScriptRunner : IDisposable
             }
         });
         Do("print", a => Print(Thing<Conversation>(a[0]), Text(a, 1), Text(a, 2), a[3].AsBoolean(), a[4].AsBoolean(), a[5].AsBoolean()));
-        Do("run", a => Watch(Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1))));
+        Do("run", a =>
+        {
+            // One that was stopped for running on and on may not have noticed yet.
+            if (!_extension.IsUnloaded)
+            {
+                Watch(Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1)));
+            }
+        });
 
         Do("answer", a => App.Announcer.Answer(Text(a, 0)));
         Give("pickFile", a =>
