@@ -218,5 +218,11 @@ public sealed class ScrollbackTests : IDisposable
 
         Assert.Equal($"600 lines written to {Path.Combine(_folder, "out.txt")}", await Type("/export " + Path.Combine(_folder, "out.txt")));
         Assert.Equal(600, (await File.ReadAllLinesAsync(Path.Combine(_folder, "out.txt"))).Length);
+
+        // One that doesn't start at a drive starts at the user's own folder, and not where the program is.
+        var own = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var typed = Path.GetRelativePath(own, Path.Combine(_folder, "own.txt"));
+        Assert.Equal($"600 lines written to {Path.Combine(own, typed)}", await Type("/export " + typed));
+        Assert.True(File.Exists(Path.Combine(_folder, "own.txt")));
     });
 }

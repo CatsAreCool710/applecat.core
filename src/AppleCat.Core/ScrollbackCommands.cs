@@ -374,6 +374,7 @@ public static partial class Commands
             path = c.App.ExportPath(c.Network.Title, here.Name);
         }
 
+        path = Uploads.PathOf(path);
         if (File.Exists(path))
         {
             return await Problem(c, $"There is a file {path} already");

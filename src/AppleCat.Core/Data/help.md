@@ -956,6 +956,7 @@ See: export, lastlog, levels
 ## export
 - `/export`: writes everything kept from here to a text file in the logs folder, and says where
 - `/export C:\Logs\cats.txt`: writes it to that file
+- `/export cats.txt`: writes it to that file in your own user folder
 See: log, search
 
 ## deletehistory
