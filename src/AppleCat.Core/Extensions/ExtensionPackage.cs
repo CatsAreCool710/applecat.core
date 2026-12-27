@@ -54,8 +54,15 @@ public sealed class ExtensionPackage
     /// <summary>Reads a package and changes nothing. An <see cref="InvalidDataException"/> says what is wrong with it.</summary>
     public static ExtensionPackage Open(string path)
     {
+        using var file = File.OpenRead(path);
+        return Open(file);
+    }
+
+    /// <summary>The same with a package that isn't in a file.</summary>
+    public static ExtensionPackage Open(Stream package)
+    {
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        using var zip = ZipFile.OpenRead(path);
+        using var zip = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
         if (zip.Entries.Count > MostFiles)
         {
             throw new InvalidDataException("The package has too many files.");

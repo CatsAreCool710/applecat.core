@@ -105,6 +105,9 @@ public sealed class Otr : IDisposable
         /// </summary>
         public bool IsLost { get; set; }
 
+        /// <summary>That is because we made a new key, and not because of their nick.</summary>
+        public bool HasOldKey { get; set; }
+
         public long? AskedAt { get; set; }
 
         /// <summary>What they asked to verify us, empty for only a secret, or null.</summary>
@@ -227,9 +230,18 @@ public sealed class Otr : IDisposable
     public async Task<bool> MakeNewKeyAsync()
     {
         await EndAllAsync();
+        var before = _people.Where(p => StateOf(p.Nick) != OtrState.Off).Select(p => p.Nick).ToList();
         _engine?.Dispose();
         _engine = null;
         _people.Clear();
+        foreach (var nick in before)
+        {
+            // What is typed there next was meant to be encrypted.
+            var person = PersonOf(nick);
+            (person.IsLost, person.HasOldKey) = (true, true);
+            Tell(person, $"Off-the-Record with {nick} ended, because you have a new key. Nothing you type is sent until you type /otr init to start again, or /otr finish to go on without it", SoundEvent.Unencrypted);
+        }
+
         _network.App.Secrets.Keep(Secrets.OtrKey(_network.Config.Id), null);
         _network.Config.OtrFingerprint = "";
         if (!await PrepareAsync())
@@ -248,6 +260,7 @@ public sealed class Otr : IDisposable
         var trouble = state switch
         {
             OtrState.Waiting => $"Not sent, because Off-the-Record with {nick} hasn't started yet. To send it without, type /otr finish first",
+            OtrState.Ended when Find(nick) is { IsLost: true, HasOldKey: true } => $"Not sent, because Off-the-Record with {nick} ended when you made a new key. Type /otr init to start again, or /otr finish to go on without it",
             OtrState.Ended when Find(nick) is { IsLost: true } => $"Not sent, because the nick {nick} changed hands during Off-the-Record. Type /otr finish to go on without it, or /otr init to start again",
             OtrState.Ended => $"Not sent, because {nick} ended Off-the-Record. Type /otr finish to go on without it, or /otr init to start again",
             _ when kind == MessageKind.Notice => "Not sent, because Off-the-Record has no notices",

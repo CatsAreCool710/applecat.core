@@ -194,6 +194,7 @@ public sealed class Fish : IMessageCipher
         _network.App.Secrets.Keep(Secrets.FishKey(_network.Config.Id, known.Name), key);
         known.IsEncrypted = key is not null;
         Load();
+        _network.RefreshSettings();
         _network.Find(conversation)?.StateChanged();
         _network.App.SaveSoon();
         return null;
@@ -221,13 +222,22 @@ public sealed class Fish : IMessageCipher
 
         if (config.IsEncrypted)
         {
-            _network.Config.Conversations.Add(new ConversationConfig { Name = from, IsEncrypted = true });
+            _network.Config.Conversations.Add(new ConversationConfig { Name = from, IsEncrypted = true, WasRenamed = true });
         }
 
         config.IsEncrypted |= hasOwn;
         _network.Config.Conversations.RemoveAll(others.Contains);
         Load();
+        _network.RefreshSettings();
     }
+
+    /// <summary>
+    /// Nothing but what <see cref="Rename"/> leaves behind: the key under a nick that the same person
+    /// had before, so that they can have it again.
+    /// </summary>
+    internal bool IsLeftBehind(string nick, string by) =>
+        _network.Config.Conversations.Find(c => _network.Names.Equals(c.Name, nick)) is { IsEncrypted: true, WasRenamed: true }
+        && KeyOf(nick) is { Length: > 0 } key && KeyOf(by) is { } its && key.AsSpan().SequenceEqual(its);
 
     /// <summary>It should be encrypted, but its key couldn't be read, on another computer for example.</summary>
     internal bool HasLostKey(string conversation) => KeyOf(conversation) is [];

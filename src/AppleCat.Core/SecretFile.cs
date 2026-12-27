@@ -31,6 +31,9 @@ public abstract class SecretFile : ISecretStore
     private readonly Dictionary<string, string> _secrets;
     private readonly bool _canWrite = true;
 
+    /// <summary>Connections read them too, on threads of their own.</summary>
+    private readonly Lock _lock = new();
+
     protected SecretFile(string folder)
     {
         _path = Path.Combine(folder, "secrets.json");
@@ -50,7 +53,16 @@ public abstract class SecretFile : ISecretStore
 
     public string? Problem { get; private set; }
 
-    public IReadOnlyCollection<string> Names => [.. _secrets.Keys];
+    public IReadOnlyCollection<string> Names
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _secrets.Keys];
+            }
+        }
+    }
 
     protected abstract byte[] Protect(byte[] secret, byte[] name);
 
@@ -73,9 +85,13 @@ public abstract class SecretFile : ISecretStore
 
     public string? Find(string name)
     {
-        if (!_secrets.TryGetValue(name, out var secret))
+        string? secret;
+        lock (_lock)
         {
-            return null;
+            if (!_secrets.TryGetValue(name, out secret))
+            {
+                return null;
+            }
         }
 
         try
@@ -92,6 +108,14 @@ public abstract class SecretFile : ISecretStore
     }
 
     public void Keep(string name, string? value)
+    {
+        lock (_lock)
+        {
+            KeepLocked(name, value);
+        }
+    }
+
+    private void KeepLocked(string name, string? value)
     {
         try
         {

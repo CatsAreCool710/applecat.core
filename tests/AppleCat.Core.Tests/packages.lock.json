@@ -184,6 +184,7 @@
           "Jint": "[4.19.0, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )",
           "MimeMapping": "[4.0.0, )",
+          "NuGet.Versioning": "[8.0.1, )",
           "System.Security.Cryptography.Pkcs": "[11.0.1, )"
         }
       },
@@ -233,6 +234,12 @@
         "requested": "[4.0.0, )",
         "resolved": "4.0.0",
         "contentHash": "5WK3+mjdCeCKg3znVr+sm/sikVnya7UOHWxt4vJeW+Tbp2GgdLiBLRFBJ91oDyL/NcDVd1sEelQ7ixIN68s33g=="
+      },
+      "NuGet.Versioning": {
+        "type": "CentralTransitive",
+        "requested": "[8.0.1, )",
+        "resolved": "8.0.1",
+        "contentHash": "wZgNkIgvMznTQ4LCD9CA8+XjvovmvgoqNzAGpacj8jX5MLRFHnrbtIht87dbecGgQLt/uCZ2FjT4hMSVuFpUcA=="
       },
       "System.Security.Cryptography.Pkcs": {
         "type": "CentralTransitive",

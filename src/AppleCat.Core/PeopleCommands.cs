@@ -226,15 +226,14 @@ public static partial class Commands
         }
 
         var channels = c.Network.Conversations.Where(w => w is { Kind: ConversationKind.Channel, IsIn: true }).ToList();
+        var isDone = true;
         foreach (var channel in channels)
         {
-            if (!await c.Network.SayAsync(channel, c.Rest, kind))
-            {
-                return false;
-            }
+            // One that can't be reached doesn't keep it from the others.
+            isDone &= await c.Network.SayAsync(channel, c.Rest, kind);
         }
 
-        return channels.Count > 0 || await Problem(c, "You aren't in any channel here");
+        return channels.Count > 0 ? isDone : await Problem(c, "You aren't in any channel here");
     }
 
     private static async Task<bool> RunIn(CommandCall c, string name, IEnumerable<Conversation> places)
@@ -245,15 +244,13 @@ public static partial class Commands
         }
 
         var all = places.ToList();
+        var isDone = true;
         foreach (var place in all)
         {
-            if (!await DoAsync(c.App, place, "/" + c.Rest.TrimStart('/')))
-            {
-                return false;
-            }
+            isDone &= await DoAsync(c.App, place, "/" + c.Rest.TrimStart('/'));
         }
 
-        return all.Count > 0 || await Problem(c, "There is nowhere to run it");
+        return all.Count > 0 ? isDone : await Problem(c, "There is nowhere to run it");
     }
 
     private static Task<bool> Pin(CommandCall c, bool isPinned)

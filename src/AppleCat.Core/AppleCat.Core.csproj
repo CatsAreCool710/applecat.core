@@ -11,6 +11,7 @@
     <PackageReference Include="MimeMapping" />
     <PackageReference Include="Jint" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="NuGet.Versioning" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <ProjectReference Include="../../applecat.irc/src/AppleCat.Irc/AppleCat.Irc.csproj" />
     <InternalsVisibleTo Include="AppleCat.Core.Tests" />

@@ -236,6 +236,7 @@ public static partial class Commands
                 return await Problem(c, $"There is no network {rest}");
             case "SET":
                 var changed = c.Network.Config.Copy();
+                changed.Usual = app.Preferences;
                 return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig(), () => app.ChangeNetwork(c.Network, changed));
             default:
                 return await Usage(c, "network");

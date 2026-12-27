@@ -83,8 +83,20 @@ public sealed class ExtensionList(ChatApp app)
         {
             foreach (var name in Available(isPlugin).Where(n => app.Settings.Extensions.GetValueOrDefault(n)?.IsOn == true).ToList())
             {
-                Load(name, isPlugin);
+                if (Load(name, isPlugin) is { } problem)
+                {
+                    app.TellProblem($"{name} couldn't be loaded. {problem}");
+                }
             }
+        }
+
+        var here = Available(isPlugin: true).Concat(Available(isPlugin: false)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in app.Settings.Extensions.Where(e => e.Value.IsOn && !here.Contains(e.Key)).Select(e => e.Key).ToList())
+        {
+            // Once: someone who deleted the file knows from then on.
+            app.Settings.Extensions[name].IsOn = false;
+            app.SaveSoon();
+            app.TellProblem($"{name} couldn't be loaded. Its file isn't there any more");
         }
     }
 
@@ -243,8 +255,12 @@ public sealed class ExtensionList(ChatApp app)
     public string? WhyNot(ExtensionPackage package)
     {
         ArgumentNullException.ThrowIfNull(package);
-        var info = package.Info;
-        return info.Needs.Length > 0 && !(Version.TryParse(info.Needs, out var needs) && needs <= Version.Parse(ChatApp.Version)) ? $"{info.Name} needs AppleCat {info.Needs} or later"
+        return WhyNot(package.Info);
+    }
+
+    internal string? WhyNot(ExtensionInfo info)
+    {
+        return info.Needs.Length > 0 && !ProgramVersion.Meets(info.Needs, ChatApp.Version) ? $"{info.Name} needs AppleCat {info.Needs} or later"
             : Available(!info.IsPlugin).Contains(info.Name, StringComparer.OrdinalIgnoreCase) ? $"There is a {(info.IsPlugin ? "script" : "plugin")} called {info.Name} already"
             : null;
     }

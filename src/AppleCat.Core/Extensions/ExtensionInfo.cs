@@ -56,6 +56,9 @@ public sealed partial record ExtensionInfo
     /// <summary>The oldest version of AppleCat that it works with, or empty.</summary>
     public string Needs { get; init; } = "";
 
+    /// <summary>What it is among on AppleCat's site, such as Games.</summary>
+    public string Group { get; init; } = "";
+
     [JsonIgnore]
     public bool IsPlugin => Kind == "plugin";
 
@@ -95,11 +98,12 @@ public sealed partial record ExtensionInfo
             License = Of("license"),
             Website = Of("website"),
             Needs = Of("needs"),
+            Group = Of("group"),
         });
     }
 
     /// <summary>Each on one line, and none so long that it hides the rest.</summary>
-    private static ExtensionInfo Tidy(ExtensionInfo info)
+    internal static ExtensionInfo Tidy(ExtensionInfo info)
     {
         static string One(string? text, int most = 200)
         {
@@ -117,6 +121,7 @@ public sealed partial record ExtensionInfo
             License = One(info.License),
             Website = One(info.Website, 500),
             Needs = One(info.Needs, 40),
+            Group = One(info.Group, 40),
         };
     }
 

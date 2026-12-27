@@ -735,6 +735,7 @@ public sealed partial class Conversation : ObservableObject
         // Asking for older messages brings them back.
         OldestStored = null;
         HasAllStored = false;
+        HasAllFromServer = false;
         Lines.Clear();
         _byId.Clear();
         _bySendId.Clear();

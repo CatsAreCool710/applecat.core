@@ -1,0 +1,218 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Immutable;
+using System.Text.Json;
+
+namespace AppleCat.Core.Extensions;
+
+/// <summary>A script or plugin that can be had from AppleCat's site.</summary>
+/// <param name="Info">What it says about itself.</param>
+/// <param name="Uses">What a script uses outside AppleCat.</param>
+/// <param name="Size">How many bytes its package has.</param>
+/// <param name="Sha256">The SHA-256 of its package, in hexadecimal.</param>
+public sealed record CatalogItem(ExtensionInfo Info, ImmutableArray<string> Uses, long Size, string Sha256);
+
+/// <summary>The list of one kind, as it is on the site in index.json.</summary>
+public sealed record CatalogIndex(ImmutableArray<CatalogItem> Items)
+{
+    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public string Write() => JsonSerializer.Serialize(this, _json);
+
+    internal static CatalogIndex Read(string json) => JsonSerializer.Deserialize<CatalogIndex>(json, _json) is { Items.IsDefault: false } index ? index
+        : throw new JsonException("There is no list in it.");
+}
+
+/// <summary>
+/// The scripts and plugins on AppleCat's site: finds, installs and updates them. The site is asked when
+/// the user wants to see them, and once a day for newer ones if something is installed and that is on.
+/// </summary>
+public sealed class Catalog(ChatApp app) : IDisposable
+{
+    /// <summary>The site, with a folder for each kind.</summary>
+    public static Uri Site { get; } = new("https://dev.terrible.fail/applecat/");
+
+    private const long MostBytes = 200 << 20;
+    private const int LongestList = 4 << 20;
+
+    private readonly CancellationTokenSource _ending = new();
+    private HttpClient? _web;
+    private string _told = "";
+    private bool _isChecking;
+
+    /// <summary>What was on the site when it was last asked, scripts first, in order of their names.</summary>
+    public ImmutableArray<CatalogItem> Items { get; private set; } = [];
+
+    /// <summary>The list or what is newer in it may have changed.</summary>
+    public event Action? Changed;
+
+    /// <summary>Those that are installed here in an older version.</summary>
+    public IReadOnlyList<CatalogItem> Updates => [.. Items.Where(IsUpdate)];
+
+    /// <summary>The version of it that is installed, empty when it says none, or null when it isn't installed.</summary>
+    public string? VersionHere(CatalogItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var (name, isPlugin) = (item.Info.Name, item.Info.IsPlugin);
+        return app.Extensions.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known
+            ? app.Extensions.InfoOf(known, isPlugin).Version : null;
+    }
+
+    public bool IsUpdate(CatalogItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return VersionHere(item) is { } here && ProgramVersion.IsNewer(item.Info.Version, here) && app.Extensions.WhyNot(item.Info) is null;
+    }
+
+    public CatalogItem? Find(string name, bool isPlugin) =>
+        Items.FirstOrDefault(i => i.Info.IsPlugin == isPlugin && i.Info.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Where the page about one is.</summary>
+    public static Uri PageOf(ExtensionInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return new(Site, $"{info.Kind}s/{info.Name}/");
+    }
+
+    /// <summary>Asks the site what there is. Returns what went wrong, or null.</summary>
+    public async Task<string?> RefreshAsync()
+    {
+        _web ??= Download.Client(app.WebHandler);
+        try
+        {
+            var lists = await Task.WhenAll(ListAsync("script"), ListAsync("plugin"));
+            Items = [.. lists.SelectMany(l => l)];
+            app.Settings.CatalogCheckedAt = app.Clock.GetUtcNow();
+            app.SaveSoon();
+            Changed?.Invoke();
+            return null;
+        }
+        catch (Exception e) when (Download.IsTrouble(e))
+        {
+            return "The list of scripts and plugins can't be had: " + Download.WordsOf(e);
+        }
+    }
+
+    private async Task<IEnumerable<CatalogItem>> ListAsync(string kind)
+    {
+        using var answer = await _web!.GetAsync(new Uri(Site, kind + "s/index.json"), HttpCompletionOption.ResponseHeadersRead, _ending.Token);
+        answer.EnsureSuccessStatusCode();
+        await answer.Content.LoadIntoBufferAsync(LongestList, _ending.Token);
+
+        // Whoever could change the site still can't reach another folder with a name, or hide the rest with a long text.
+        return CatalogIndex.Read(await answer.Content.ReadAsStringAsync(_ending.Token)).Items
+            .Where(i => i is { Info: not null, Sha256: not null, Size: > 0 and <= MostBytes } && i.Info.Kind == kind)
+            .Select(i => i with { Info = ExtensionInfo.Tidy(i.Info), Uses = i.Uses.IsDefault ? [] : i.Uses })
+            .Where(i => ExtensionInfo.IsName(i.Info.Name))
+            .OrderBy(i => i.Info.Name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Gets one from the site and installs it. One that wasn't there is loaded if <paramref name="loads"/>,
+    /// and an update when the old one was. Returns what went wrong, or null.
+    /// </summary>
+    public async Task<string?> InstallAsync(CatalogItem item, bool loads)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (app.Extensions.WhyNot(item.Info) is { } problem)
+        {
+            return problem;
+        }
+
+        _web ??= Download.Client(app.WebHandler);
+        try
+        {
+            using var file = new MemoryStream();
+            await Download.ToAsync(_web, new Uri(Site, $"{item.Info.Kind}s/packages/{item.Info.Name}{ExtensionPackage.Ending}"), file, item.Size, item.Sha256, stop: _ending.Token);
+            file.Position = 0;
+            var package = ExtensionPackage.Open(file);
+            if (package.Info.Name != item.Info.Name || package.Info.Kind != item.Info.Kind || package.Info.Version != item.Info.Version)
+            {
+                return $"The site has something else as {item.Info.Name}";
+            }
+
+            return app.Extensions.Install(package, loads);
+        }
+        catch (Exception e) when (Download.IsTrouble(e))
+        {
+            return $"{item.Info.Name} can't be had: {Download.WordsOf(e)}";
+        }
+        finally
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Now and then, asks for newer ones and tells of them once.</summary>
+    internal void Tick()
+    {
+        if (!app.MayCheckForUpdates || !app.Preferences.ChecksForUpdates || _isChecking
+            || app.Clock.GetUtcNow() - app.Settings.CatalogCheckedAt < TimeSpan.FromDays(1)
+            || !(app.Extensions.Available(isPlugin: false).Count + app.Extensions.Available(isPlugin: true).Count > 0))
+        {
+            return;
+        }
+
+        _isChecking = true;
+        _ = CheckAsync();
+    }
+
+    private async Task CheckAsync()
+    {
+        try
+        {
+            if (await RefreshAsync() is not null)
+            {
+                // Nobody asked, so it isn't worth a word. An hour from now is soon enough.
+                app.Settings.CatalogCheckedAt = app.Clock.GetUtcNow() - TimeSpan.FromHours(23);
+                return;
+            }
+
+            var updates = Updates;
+            var names = string.Join(", ", updates.Select(u => $"{u.Info.Name} {u.Info.Version}"));
+            if (names.Length > 0 && names != _told)
+            {
+                _told = names;
+                var ways = updates.Select(u => $"/{u.Info.Kind} update").Distinct();
+                app.Inform($"{Wording.Count(updates.Count, "script or plugin has an update", "scripts and plugins have updates")}: {names}. To install: {string.Join(" and ", ways)}");
+            }
+        }
+#pragma warning disable CA1031 // Nobody waits for this, so it has to be told here.
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            app.Report(e);
+        }
+        finally
+        {
+            _isChecking = false;
+        }
+    }
+
+    /// <summary>Stops what is being got.</summary>
+    public void Dispose()
+    {
+        _ending.Cancel();
+        _ending.Dispose();
+        _web?.Dispose();
+    }
+}

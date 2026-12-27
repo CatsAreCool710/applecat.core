@@ -288,6 +288,8 @@ public static class Options
             Switch<Preferences>("log_networks", "Writes what the network itself says to a text file too", p => p.LogsNetworks, (p, v) => p.LogsNetworks = v),
             Switch<Preferences>("log_formatting", "Keeps the characters for colors, bold and the like in the text files", p => p.LogsFormatting, (p, v) => p.LogsFormatting = v),
             Switch<Preferences>("log_marks", "A line in the text files when one is opened or closed, and when a new day starts", p => p.LogsMarks, (p, v) => p.LogsMarks = v),
+            Switch<Preferences>("check_updates", "Asks once a day whether there are newer versions of AppleCat, and of the scripts and plugins from its site", p => p.ChecksForUpdates, (p, v) => p.ChecksForUpdates = v),
+            Switch<Preferences>("dev_builds", "Updates AppleCat to development builds too, which are newer and may have bugs", p => p.TakesDevBuilds, (p, v) => p.TakesDevBuilds = v),
             Switch<Preferences>("confirm_exit", "Asks before AppleCat closes while it is connected", p => p.AsksBeforeExit, (p, v) => p.AsksBeforeExit = v),
             Switch<Preferences>("keep_running", "Closing the window leaves AppleCat running", p => p.KeepsRunning, (p, v) => p.KeepsRunning = v),
         ]),
@@ -407,6 +409,11 @@ public static class Options
 
                 // As it would be read, so that toggle and the like are kept as what they came to.
                 var usual = new Preferences();
+                if (c.Usual is { } its)
+                {
+                    o.Write(usual, o.Read(its));
+                }
+
                 if (c.Own.TryGetValue(o.Name, out var now))
                 {
                     o.Write(usual, now);
@@ -470,7 +477,7 @@ public static class Options
         string name, string about, Func<Preferences, bool> usual, Func<NetworkConfig, bool?> read, Action<NetworkConfig, bool?> write) =>
         new(name, about, ["on", "off", "default"], c => read(c) switch { true => "on", false => "off", _ => "default" }, (c, text) =>
             text.Equals("default", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
-                : Turned(text, read(c) ?? usual(new())) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default");
+                : Turned(text, read(c) ?? usual(c.Usual ?? new())) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default");
 
     private static string? Done(Action action)
     {

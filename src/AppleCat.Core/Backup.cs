@@ -82,7 +82,8 @@ public static class Backup
         ArgumentNullException.ThrowIfNull(app);
         ArgumentException.ThrowIfNullOrEmpty(path);
         app.SaveNow();
-        var settings = app.Settings.Copy();
+        // What has passwords in it goes with the passwords, as in the file of the settings.
+        var settings = app.WithoutSecrets();
         settings.IsRunning = false;
         var secrets = string.IsNullOrEmpty(password) ? null
             : app.Secrets.Names.Select(n => (Name: n, Secret: app.Secrets.Find(n))).Where(s => s.Secret is not null).ToDictionary(s => s.Name, s => s.Secret!);

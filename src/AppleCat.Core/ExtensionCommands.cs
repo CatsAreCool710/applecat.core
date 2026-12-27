@@ -24,10 +24,10 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, install FILE, remove NAME, pack NAME, or folder]",
-            "Loads, installs and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, install FILE, remove NAME, pack NAME, or folder]",
-            "Loads, installs and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], remove NAME, pack NAME, or folder]",
+            "Loads, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], remove NAME, pack NAME, or folder]",
+            "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
             if (c.Rest.Length == 0)
@@ -81,6 +81,16 @@ public static partial class Commands
             return Answer(c, folder);
         }
 
+        if (what == "FIND")
+        {
+            return FindInCatalog(c, rest, isPlugin);
+        }
+
+        if (what == "UPDATE")
+        {
+            return Update(c, name, isPlugin);
+        }
+
         if (name.Length == 0)
         {
             return Usage(c, kind);
@@ -89,7 +99,7 @@ public static partial class Commands
         switch (what)
         {
             case "INSTALL":
-                return Install(c, rest);
+                return ExtensionInfo.IsName(rest) && !File.Exists(Uploads.PathOf(rest)) ? InstallFromCatalog(c, rest, isPlugin) : Install(c, rest);
             case "REMOVE":
                 return all.Remove(name, isPlugin) is { } kept ? Problem(c, kept) : Answer(c, $"{name} removed");
             case "PACK":
@@ -116,6 +126,69 @@ public static partial class Commands
             default:
                 return Usage(c, kind);
         }
+    }
+
+    /// <summary>Lists what is on AppleCat's site, all of it or what has a text in its name or what it does.</summary>
+    private static async Task<bool> FindInCatalog(CommandCall c, string text, bool isPlugin)
+    {
+        var catalog = c.App.Catalog;
+        if (await catalog.RefreshAsync() is { } problem)
+        {
+            return await Problem(c, problem);
+        }
+
+        bool Has(string where) => where.Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        var found = catalog.Items.Where(i => i.Info.IsPlugin == isPlugin && (Has(i.Info.Name) || Has(i.Info.About) || Has(i.Info.Group))).ToList();
+        foreach (var item in found)
+        {
+            var state = catalog.IsUpdate(item) ? ", update available" : catalog.VersionHere(item) is not null ? ", installed" : "";
+            Show(c, $"{item.Info.Name} {item.Info.Version}{state}: {item.Info.About}");
+        }
+
+        var (one, many) = isPlugin ? ("plugin", "plugins") : ("script", "scripts");
+        return await Answer(c, found.Count == 0 ? $"No {many} found" : $"{Wording.Count(found.Count, one, many)} listed");
+    }
+
+    private static async Task<bool> InstallFromCatalog(CommandCall c, string name, bool isPlugin)
+    {
+        var catalog = c.App.Catalog;
+        if (await catalog.RefreshAsync() is { } problem)
+        {
+            return await Problem(c, problem);
+        }
+
+        return catalog.Find(name, isPlugin) is not { } item ? await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} on AppleCat's site, and no such file")
+            : await catalog.InstallAsync(item, loads: true) is { } mistake ? await Problem(c, mistake)
+            : await Answer(c, "Installed. " + c.App.Extensions.Greeting(item.Info.Name));
+    }
+
+    /// <summary>Updates one, or all of a kind.</summary>
+    private static async Task<bool> Update(CommandCall c, string name, bool isPlugin)
+    {
+        var catalog = c.App.Catalog;
+        if (await catalog.RefreshAsync() is { } problem)
+        {
+            return await Problem(c, problem);
+        }
+
+        var updates = catalog.Updates.Where(u => u.Info.IsPlugin == isPlugin && (name.Length == 0 || u.Info.Name.Equals(name, StringComparison.OrdinalIgnoreCase))).ToList();
+        var done = new List<string>();
+        var mistakes = new List<string>();
+        foreach (var item in updates)
+        {
+            if (await catalog.InstallAsync(item, loads: false) is { } mistake)
+            {
+                mistakes.Add(mistake);
+            }
+            else
+            {
+                done.Add($"{item.Info.Name} {item.Info.Version}");
+            }
+        }
+
+        var answer = done.Count > 0 ? "Updated " + string.Join(", ", done) : "";
+        return mistakes.Count > 0 ? await Problem(c, string.Join(". ", mistakes.Prepend(answer).Where(m => m.Length > 0)))
+            : await Answer(c, answer.Length > 0 ? answer : name.Length > 0 ? $"There is no update for {name}" : $"No updates for {(isPlugin ? "plugins" : "scripts")}");
     }
 
     private static Task<bool> Install(CommandCall c, string file)

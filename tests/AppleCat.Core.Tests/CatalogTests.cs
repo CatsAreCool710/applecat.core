@@ -1,0 +1,183 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using AppleCat.Core.Extensions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AppleCat.Core.Tests;
+
+public sealed class CatalogTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
+    private readonly Site _site = new();
+
+    public void Dispose()
+    {
+        _site.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    /// <summary>AppleCat's site, without a web server.</summary>
+    private sealed class Site : HttpMessageHandler
+    {
+        public Dictionary<string, byte[]> Files { get; } = new() { ["plugins/index.json"] = """{ "items": [] }"""u8.ToArray() };
+
+        public int Asked { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Asked++;
+            var path = Catalog.Site.MakeRelativeUri(request.RequestUri!).ToString();
+            return Task.FromResult(Files.TryGetValue(path, out var file) ? new HttpResponseMessage { Content = new ByteArrayContent(file) }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    private void Offer(params (string Name, string Version, string Says)[] scripts)
+    {
+        List<CatalogItem> items = [];
+        foreach (var (name, version, says) in scripts)
+        {
+            var file = Path.Combine(_folder, name + ".js");
+            File.WriteAllText(file, $"// Says {says}.\n// @version {version}\n// @author Ann\n// @license MIT\n// @group Games\napplecat.command(\"{name}\", (text, where) => where.print(\"{says}\"));");
+            var package = ExtensionPackage.OfScript(file);
+            package.Save(file + ".zip");
+            var bytes = File.ReadAllBytes(file + ".zip");
+            _site.Files[$"scripts/packages/{name}.applecat"] = bytes;
+            items.Add(new(package.Info, [.. package.Uses], bytes.Length, Convert.ToHexString(SHA256.HashData(bytes))));
+        }
+
+        _site.Files["scripts/index.json"] = Encoding.UTF8.GetBytes(new CatalogIndex([.. items]).Write());
+    }
+
+    private TestApp App(TimeProvider? clock = null, bool checks = false) => new(folder: Path.Combine(_folder, "data"), clock: clock, web: _site, checksForUpdates: checks);
+
+    [Fact]
+    public void Scripts_are_found_installed_and_updated_from_the_site() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        Offer(("purr", "1.0.0", "purr"), ("meow", "1.0.0", "meow"));
+
+        Assert.True(await Type("/script find pur"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "purr 1.0.0: Says purr.");
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.StartsWith("meow", StringComparison.Ordinal));
+        Assert.True(await Type("/script find games"));
+        Assert.Equal("! 2 scripts listed", t.Listener.Said[^1]);
+
+        Assert.True(await Type("/script install purr"));
+        Assert.Equal("! Installed. purr loaded", t.Listener.Said[^1]);
+        Assert.True(await Type("/purr"));
+        Assert.True(await Type("/script update"));
+        Assert.Equal("! No updates for scripts", t.Listener.Said[^1]);
+        Assert.False(await Type("/script install hiss"));
+
+        // An update takes the place of the old one, and stays loaded.
+        Offer(("purr", "1.10.0", "PURR"), ("meow", "2.0.0", "meow"));
+        Assert.True(await Type("/script update"));
+        Assert.Equal("! Updated purr 1.10.0", t.Listener.Said[^1]);
+        Assert.True(await Type("/purr"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "PURR");
+        Assert.Empty(t.App.Catalog.Updates);
+
+        // Never back to an older one.
+        Offer(("purr", "1.9.0", "purr"));
+        Assert.True(await Type("/script update purr"));
+        Assert.Equal("1.10.0", t.App.Extensions.InfoOf("purr", isPlugin: false).Version);
+    });
+
+    [Fact]
+    public void Another_file_than_the_list_says_is_refused() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Offer(("purr", "1.0.0", "purr"));
+        var good = _site.Files["scripts/packages/purr.applecat"];
+        Assert.Null(await t.App.Catalog.RefreshAsync());
+        var item = t.App.Catalog.Items.Single();
+        foreach (var bad in new[] { good[..^1], [.. good, 0], [.. good.Select((b, i) => i == 40 ? (byte)(b ^ 1) : b)] })
+        {
+            _site.Files["scripts/packages/purr.applecat"] = bad;
+            Assert.StartsWith("purr can't be had: The download", await t.App.Catalog.InstallAsync(item, loads: true), StringComparison.Ordinal);
+        }
+
+        _site.Files.Remove("scripts/packages/purr.applecat");
+        Assert.Equal("purr can't be had: the site answered 404", await t.App.Catalog.InstallAsync(item, loads: true));
+        Assert.Empty(t.App.Extensions.Available(isPlugin: false));
+
+        _site.Files["scripts/index.json"] = "nonsense"u8.ToArray();
+        Assert.Equal("The list of scripts and plugins can't be had: the site's answer can't be read", await t.App.Catalog.RefreshAsync());
+    });
+
+    [Fact]
+    public void Names_that_are_paths_are_left_out() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        _site.Files["scripts/index.json"] = """{ "items": [ { "info": { "name": "../../evil", "kind": "script", "version": "1" }, "size": 5, "sha256": "00" }, { "info": null }, { "info": { "name": "a", "kind": "plugin" }, "size": 5, "sha256": "00" } ] }"""u8.ToArray();
+        Assert.Null(await t.App.Catalog.RefreshAsync());
+        Assert.Empty(t.App.Catalog.Items);
+    });
+
+    [Fact]
+    public void The_site_is_asked_once_a_day_when_something_is_installed() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero));
+        await using var t = App(clock, checks: true);
+        Offer(("purr", "1.0.0", "purr"));
+
+        // With nothing installed there is nothing to ask.
+        t.App.Tick();
+        Assert.Equal(0, _site.Asked);
+
+        await t.App.Catalog.RefreshAsync();
+        Assert.Null(await t.App.Catalog.InstallAsync(t.App.Catalog.Items.Single(), loads: true));
+        var asked = _site.Asked;
+        t.App.Tick();
+        Assert.Equal(asked, _site.Asked);
+
+        Offer(("purr", "1.1.0", "purr"));
+        clock.Advance(TimeSpan.FromHours(25));
+        t.App.Tick();
+        await t.Until(() => t.Listener.Said.Contains("1 script or plugin has an update: purr 1.1.0. To install: /script update"), "the update is told");
+
+        // Told once, and not at all when it is off.
+        t.Listener.Said.Clear();
+        clock.Advance(TimeSpan.FromHours(25));
+        asked = _site.Asked;
+        t.App.Tick();
+        await t.Until(() => _site.Asked == asked + 2, "the site is asked again");
+        await Task.Delay(50);
+        t.App.Preferences.ChecksForUpdates = false;
+        clock.Advance(TimeSpan.FromHours(25));
+        t.App.Tick();
+        Assert.Equal(asked + 2, _site.Asked);
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("update", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("1.10.0", "1.9.0", true)]
+    [InlineData("1.0.0", "1.0.0", false)]
+    [InlineData("1.0", "1.0.0", false)]
+    [InlineData("0.2.0", "0.2.0-dev.9", true)]
+    [InlineData("0.2.0-dev.10", "0.2.0-dev.9", true)]
+    [InlineData("0.2.0-dev.1", "0.1.0", true)]
+    [InlineData("0.2.0-dev.1", "0.2.0", false)]
+    [InlineData("newest", "1.0.0", false)]
+    public void Versions_are_compared_by_number(string version, string than, bool isNewer) => Assert.Equal(isNewer, ProgramVersion.IsNewer(version, than));
+}

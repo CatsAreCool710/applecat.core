@@ -36,7 +36,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 {
     private readonly SettingsStore? _store;
     private readonly TextLog _log = new();
-    private string? _logProblem;
+    private (string Text, long At)? _logProblem;
     private long? _saveAt;
     private readonly SoundGate _gate;
     private Conversation? _previous;
@@ -95,7 +95,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal string? AddedVariable(string name) => _variables.TryGetValue(name, out var found) ? found.Read() : null;
 
-    public static string Version { get; } = typeof(ChatApp).Assembly.GetName().Version?.ToString(3) ?? "";
+    public static string Version { get; } = ProgramVersion.Of(typeof(ChatApp).Assembly);
 
     public Settings Settings { get; }
 
@@ -179,6 +179,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     private AutoAway _autoAway => field ??= new AutoAway(this);
 
+    /// <summary>The scripts and plugins on AppleCat's site.</summary>
+    public Catalog Catalog => field ??= new Catalog(this);
+
+    /// <summary>The program lets AppleCat ask its site for updates by itself, if the user wants that too.</summary>
+    public bool MayCheckForUpdates { get; init; }
+
+    /// <summary>What reaches AppleCat's site, in place of the usual way.</summary>
+    internal HttpMessageHandler? WebHandler { get; init; }
+
     /// <summary>The scripts and plugins.</summary>
     public ExtensionList Extensions => field ??= new ExtensionList(this);
 
@@ -217,10 +226,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Says a problem, and shows it with the network.</summary>
-    private void TellProblem(string text)
+    internal void TellProblem(string text)
     {
         Announcer.Problem(text);
         Networks.FirstOrDefault(n => n.IsShown)?.Tell(null, LineKind.Error, Levels.ClientError, text, isSaid: false);
+    }
+
+    /// <summary>Says something that nobody asked for just now, and shows it with the network.</summary>
+    public void Inform(string text)
+    {
+        Announcer.Hint(text);
+        Networks.FirstOrDefault(n => n.IsShown)?.Tell(null, LineKind.Info, Levels.ClientNotice, text, isSaid: false);
     }
 
     /// <summary>Opens what was open when AppleCat closed, if that is still there.</summary>
@@ -988,17 +1004,16 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Remind();
         RunTimers();
         Extensions.Tick();
+        Catalog.Tick();
         Uploads.Tick();
         Files.Tick();
-        if (_log.TakeProblem() is { } problem && problem != _logProblem)
+        if (_log.TakeProblem() is { } problem && IsNews(problem, ref _logProblem))
         {
-            _logProblem = problem;
             Announcer.Problem("The text log can't be written: " + problem);
         }
 
-        if (History.Problem is { } trouble && trouble != _historyProblem)
+        if (History.TakeProblem() is { } trouble && IsNews(trouble, ref _historyProblem))
         {
-            _historyProblem = trouble;
             Announcer.Problem("Messages can't be kept: " + trouble);
         }
 
@@ -1054,7 +1069,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal void SaveSometime() => _saveSometimeAt ??= Clock.GetTimestamp();
 
     private long? _saveSometimeAt;
-    private string? _historyProblem;
+    private (string Text, long At)? _historyProblem;
+
+    /// <summary>What keeps going wrong is said again after a while: messages are being lost.</summary>
+    private bool IsNews(string problem, ref (string Text, long At)? told)
+    {
+        if (told is { } before && before.Text == problem && Clock.GetElapsedTime(before.At) < TimeSpan.FromMinutes(10))
+        {
+            return false;
+        }
+
+        told = (problem, Clock.GetTimestamp());
+        return true;
+    }
+
     private string? _secretProblem;
 
     /// <summary>Saves the settings before going on, for when AppleCat closes.</summary>
@@ -1094,7 +1122,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// The settings for their file, which anyone can read. What is sent on connecting, and commands
     /// of the user's own, go where the passwords are when they have any in them.
     /// </summary>
-    private Settings WithoutSecrets()
+    internal Settings WithoutSecrets()
     {
         var safe = Settings.Copy();
         foreach (var network in safe.Networks)
@@ -1198,6 +1226,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Extensions.UnloadAll();
+        Catalog.Dispose();
         Files.StopAll();
         SaveNow();
 

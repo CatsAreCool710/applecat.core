@@ -427,7 +427,7 @@ internal sealed class ScriptRunner : IDisposable
         "name" => where.Name,
         "title" => where.Title,
         "kind" => ScriptValues.Lower(where.Kind.ToString()),
-        "topic" => where.Topic,
+        "topic" => IsHidden(where) ? "" : where.Topic,
         "unread" => where.Unread,
         "mentions" => where.Mentions,
         "isCurrent" => where == App.Current,

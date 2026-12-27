@@ -95,7 +95,8 @@ internal static class OneThread
 /// <summary>An app with one network, and nobody at the other end unless a server is given.</summary>
 internal sealed class TestApp : IAsyncDisposable
 {
-    public TestApp(NetworkConfig? config = null, HistoryStore? history = null, TimeProvider? clock = null, Settings? settings = null, string? folder = null)
+    public TestApp(NetworkConfig? config = null, HistoryStore? history = null, TimeProvider? clock = null, Settings? settings = null, string? folder = null,
+        HttpMessageHandler? web = null, bool checksForUpdates = false)
     {
         if (!OneThread.IsOn)
         {
@@ -108,6 +109,8 @@ internal sealed class TestApp : IAsyncDisposable
         {
             IsActive = true,
             Pace = Irc.Net.SendPace.None,
+            WebHandler = web,
+            MayCheckForUpdates = checksForUpdates,
             DataFolder = folder ?? Path.Combine(Path.GetTempPath(), "applecat-tests-none"),
         };
         App.Alerted += Alerts.Add;

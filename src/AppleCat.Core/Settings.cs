@@ -193,11 +193,18 @@ public sealed class ConversationConfig
 
     /// <summary>It has a FiSH key, which is with the passwords.</summary>
     public bool IsEncrypted { get; set; }
+
+    /// <summary>The person has another nick now, and this only keeps the key under the one they had.</summary>
+    public bool WasRenamed { get; set; }
 }
 
 /// <summary>Everything about a network except its passwords.</summary>
 public sealed class NetworkConfig
 {
+    /// <summary>The settings for everywhere, while one here is being changed that starts from them.</summary>
+    [JsonIgnore]
+    internal Preferences? Usual { get; set; }
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
     public string Name { get; set; } = "";
@@ -475,6 +482,12 @@ public sealed class Preferences
 
     /// <summary>Writing something ends being away.</summary>
     public bool ReturnsOnWriting { get; set; }
+
+    /// <summary>Asks AppleCat's site and GitHub once a day whether there is something newer.</summary>
+    public bool ChecksForUpdates { get; set; } = true;
+
+    /// <summary>Updates to development builds too, for programs that update themselves.</summary>
+    public bool TakesDevBuilds { get; set; }
 
     /// <summary>Asks before AppleCat closes while it is connected.</summary>
     public bool AsksBeforeExit { get; set; }
@@ -980,6 +993,15 @@ public sealed class Settings
     /// <summary>What the user chose for scripts and plugins, by name.</summary>
     public Dictionary<string, Extensions.ExtensionConfig> Extensions { get; set; } = [];
 
+    /// <summary>When the site was last asked for scripts and plugins.</summary>
+    public DateTimeOffset CatalogCheckedAt { get; set; }
+
+    /// <summary>The version of AppleCat that ran last, or empty the first time.</summary>
+    public string LastVersion { get; set; } = "";
+
+    /// <summary>When a program that updates itself last asked for a newer version.</summary>
+    public DateTimeOffset ProgramCheckedAt { get; set; }
+
     public Preferences Preferences { get; set; } = new();
 
     public WindowPlace Window { get; set; } = new();
@@ -1242,7 +1264,7 @@ public static class Secrets
 /// <summary>Keeps secrets only until the program closes.</summary>
 public sealed class MemorySecretStore : ISecretStore
 {
-    private readonly Dictionary<string, string> _secrets = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _secrets = [];
 
     public string? Find(string name) => _secrets.GetValueOrDefault(name);
 
@@ -1252,7 +1274,7 @@ public sealed class MemorySecretStore : ISecretStore
     {
         if (string.IsNullOrEmpty(value))
         {
-            _secrets.Remove(name);
+            _secrets.TryRemove(name, out _);
         }
         else
         {

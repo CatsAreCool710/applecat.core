@@ -381,6 +381,19 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Takes changed settings. The connection uses them from its next start.</summary>
+    /// <summary>For when something that the connection uses changed.</summary>
+    internal void RefreshSettings()
+    {
+        try
+        {
+            _irc?.UpdateSettings(BuildSettings(null));
+        }
+        catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Trouble(e.Message);
+        }
+    }
+
     public void Reconfigure(NetworkConfig config)
     {
         // What happened while it was being edited stays.
@@ -395,15 +408,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         OnPropertyChanged(nameof(Title));
         Server.StateChanged();
-        try
-        {
-            _irc?.UpdateSettings(BuildSettings(null));
-        }
-        catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            Trouble(e.Message);
-        }
-
+        RefreshSettings();
         _irc?.WatchFor(config.Friends);
         App.SaveSoon();
     }
@@ -1024,7 +1029,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Asks ZNC again for what was said, there or, with *, everywhere.</summary>
     internal Task<bool> PlayAgainAsync(string conversation)
     {
-        foreach (var where in Conversations)
+        foreach (var where in Conversations.ToList())
         {
             where.ForgetReplayed();
         }
@@ -1258,7 +1263,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel), key);
         }
 
-        return SendAsync(irc => irc.JoinAsync(channel, string.IsNullOrEmpty(key) ? null : key));
+        // Without a key, the one that worked before. No server minds one that isn't needed.
+        var known = string.IsNullOrEmpty(key) && !channel.Contains(',', StringComparison.Ordinal) ? App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel)) : key;
+        return SendAsync(irc => irc.JoinAsync(channel, string.IsNullOrEmpty(known) ? null : known));
     }
 
     /// <summary>Changes a topic, or takes it away when the text is empty. In an encrypted channel it is encrypted too.</summary>
@@ -2371,7 +2378,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             IsAway = false;
         }
 
-        foreach (var conversation in Conversations)
+        foreach (var conversation in Conversations.ToList())
         {
             if (state != ConnectionState.Connected)
             {
@@ -2404,7 +2411,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void Disconnected(DisconnectedEvent e)
     {
         var text = Wording.Disconnected(e);
-        foreach (var conversation in Conversations)
+        foreach (var conversation in Conversations.ToList())
         {
             conversation.ForgetReplayed();
             conversation.IsCaughtUp = false;
@@ -2633,7 +2640,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         // Settings or a chat under the new nick are somebody else's, as far as anyone can tell.
         var isTaken = !Names.Equals(e.OldNick, e.NewNick)
-            && (Find(e.NewNick) is not null || Config.Conversations.Exists(c => Names.Equals(c.Name, e.NewNick)));
+            && (Find(e.NewNick) is not null || (Config.Conversations.Exists(c => Names.Equals(c.Name, e.NewNick)) && !Fish.IsLeftBehind(e.NewNick, e.OldNick)));
         Otr.Rename(e.OldNick, e.NewNick, isTaken);
         App.Files.Renamed(this, e.OldNick, e.NewNick);
 
@@ -2699,7 +2706,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void UserChanged(UserChangedEvent e)
     {
-        foreach (var conversation in Conversations)
+        foreach (var conversation in Conversations.ToList())
         {
             if (conversation.FindPerson(e.Before.Nick) is { } person)
             {
@@ -3153,7 +3160,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Otr.Tick();
         DoLater();
         EndReplay();
-        foreach (var conversation in Conversations)
+        foreach (var conversation in Conversations.ToList())
         {
             conversation.Tick();
         }

@@ -82,6 +82,11 @@ public sealed class HistoryStore : IAsyncDisposable
     /// <summary>Set when the file can't be used, to tell the user. History then isn't kept.</summary>
     public string? Problem { get; private set; }
 
+    private string? _news;
+
+    /// <summary>What went wrong since this was asked last, or null.</summary>
+    public string? TakeProblem() => Interlocked.Exchange(ref _news, null);
+
     /// <summary>What to tell the user when the file was damaged and a new one was started, or null.</summary>
     public string? Repaired { get; private set; }
 
@@ -319,7 +324,7 @@ public sealed class HistoryStore : IAsyncDisposable
             Repaired = failure is null ? "The history file was damaged, so a new one was started. The old one is kept as history.db.broken" : null;
         }
 
-        Problem = failure?.Message;
+        Problem = _news = failure?.Message;
 
         var reader = _work.Reader;
         while (reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
@@ -412,7 +417,7 @@ public sealed class HistoryStore : IAsyncDisposable
         catch (Exception e)
 #pragma warning restore CA1031
         {
-            Problem = e.Message;
+            Problem = _news = e.Message;
             return false;
         }
     }
