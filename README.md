@@ -1,6 +1,6 @@
 # AppleCat.Core
 
-What AppleCat does on every system: networks, conversations, commands, settings, history, logs, scripts, encryption, sounds, and what is said to people who use a screen reader. It has no windows of its own. [AppleCat for Windows](../applecat.windows) is built on it, and other programs, with windows or in a terminal, can be too. IRC itself is in [AppleCat.Irc](../applecat.irc), which comes as a submodule.
+What AppleCat does on every system: networks, conversations, commands, settings, history, logs, scripts, encryption, sounds, and what is said to people who use a screen reader. It has no windows of its own. [AppleCat for Windows](https://github.com/CatsAreCool710/applecat.windows) is built on it, and other programs, with windows or in a terminal, can be too. IRC itself is in [AppleCat.Irc](https://github.com/CatsAreCool710/applecat.irc), which comes as a submodule.
 
 Status: written, and tested automatically on Windows, partly against a real Ergo server. Not yet tried on Mac or Linux.
 
@@ -36,6 +36,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how it is put together, and [CHANGELO
 - [Jint](https://github.com/sebastienros/jint) by Sebastien Ros, for scripts: BSD 2-Clause.
 - The [sounds](src/AppleCat.Core/Sounds/README.md) by Jeremiah Ticket and Storm Dragon: WTFPL, and some GPL 3 or later.
 - [Unicode's names for emoji](src/AppleCat.Core/Data/README.md): Unicode License.
+
+## How AppleCat.Core is made
+
+Much of AppleCat.Core's code and text is written with AI coding tools, mainly Claude, directed by its maintainer, a programmer who uses a screen reader every day and decides what goes in and how it works. Changes are built and tested automatically before they are committed, and the maintainer tries them out in AppleCat. Encryption uses established libraries, listed above, and no ciphers of its own. The code has been audited with AI too, which doesn't replace an independent audit by people. There hasn't been one.
+
+Even so, AI can get things wrong in ways that aren't obvious. If something is off, please [report it](https://github.com/CatsAreCool710/applecat.core/issues). If software made with AI isn't for you, that's completely fine, and no hard feelings: there are plenty of other good IRC clients.
 
 ## License
 

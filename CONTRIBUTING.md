@@ -22,6 +22,8 @@ If it can be tested without a window, it belongs in the core. If any IRC program
 
 A change in a library is committed in the library first, on its `dev`. Then the new commit of the submodule is committed in the repository that uses it.
 
+To keep builds from taking the whole processor, `git config applecat.jobs 4` lets the scripts use four at a time.
+
 ## Branches
 
 - **`dev`** is where work happens. Larger changes get a branch from it, named for the change, such as `feat/uploads`.

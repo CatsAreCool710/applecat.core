@@ -40,6 +40,13 @@ public class ChangelogTests
         - One
         """;
 
+    [Theory]
+    [InlineData("## [1.2.0] - 2026-12-31", "2026-12-31")]
+    [InlineData("## [1.2.0] 2026-12-31", "2026-12-31")]
+    [InlineData("## [1.2.0] Unreleased", "Unreleased")]
+    [InlineData("## [1.2.0]", "")]
+    public void A_date_can_have_a_dash_before_it(string head, string date) => Assert.Equal(date, Assert.Single(Changelog.Read(head + "\n\n- a")).Date);
+
     [Fact]
     public void Finds_what_is_new_since_a_version()
     {

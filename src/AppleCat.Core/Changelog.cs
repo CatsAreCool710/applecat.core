@@ -53,6 +53,6 @@ public static partial class Changelog
         return all.Count == 1 ? all[0].Text.Trim() : string.Join("\n\n", all.Select(s => $"## {s.Version}{(s.Date.Length > 0 ? ", " + s.Date.ToLowerInvariant() : "")}\n\n{s.Text.Trim()}"));
     }
 
-    [GeneratedRegex(@"^## \[(?<version>[^\]\n]+)\] ?(?<date>[^\n]*)$", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^## \[(?<version>[^\]\n]+)\](?: - | )?(?<date>[^\n]*)$", RegexOptions.Multiline)]
     private static partial Regex Head();
 }
