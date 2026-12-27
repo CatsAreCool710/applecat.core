@@ -401,7 +401,24 @@ public static partial class Commands
     public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo = null) =>
         text.Trim().Length == 0 ? Task.FromResult(false)
         : (Asks(conversation, text) || HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
+        : app.Preferences.ChecksCapsLock && conversation.IsTalk && IsShouted(text) ? ShoutAsync(app, conversation, changed, replyTo)
         : RunAsync(app, conversation, changed, replyTo, []);
+
+    private static async Task<bool> ShoutAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo)
+    {
+        var isDone = await RunAsync(app, conversation, text, replyTo, []);
+        if (isDone)
+        {
+            app.Announcer.Answer("Sent in capitals. Is Caps Lock on?");
+        }
+
+        return isDone;
+    }
+
+    /// <summary>A message with five letters or more, all of them capitals. Not a command.</summary>
+    internal static bool IsShouted(string text) =>
+        (!text.TrimStart().StartsWith('/') || text.TrimStart().StartsWith("//", StringComparison.Ordinal))
+        && text.Count(char.IsLetter) >= 5 && text.Any(char.IsUpper) && !text.Any(char.IsLower);
 
     /// <summary>Remembers that the user asked for something, so that the answer comes to where they are. Always false.</summary>
     private static bool Asks(Conversation conversation, string text)

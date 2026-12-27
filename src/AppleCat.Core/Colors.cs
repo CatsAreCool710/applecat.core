@@ -34,6 +34,12 @@ public static class ReadableColors
     /// <summary>What WCAG asks of ordinary text.</summary>
     public const double Enough = 4.5;
 
+    /// <summary>What it asks of text for people who see less well.</summary>
+    public const double Strong = 7;
+
+    // In order of how different they look, also when they are small.
+    private const string Shapes = "●▲■◆★▼♥♣♠✚✖◀▶○△□◇☆";
+
     // The colors that messages name by number, from 0 to 98.
     private static readonly int[] Numbered =
     [
@@ -58,13 +64,13 @@ public static class ReadableColors
     }
 
     /// <summary>The same colour, made darker or lighter until it can be read.</summary>
-    public static Rgb On(Rgb background, Rgb color)
+    public static Rgb On(Rgb background, Rgb color, double enough = Enough)
     {
         var towards = Luminance(background) > 0.18 ? Rgb.Black : Rgb.White;
         for (var part = 0.0; part < 1; part += 0.05)
         {
             var mixed = Mix(color, towards, part);
-            if (Contrast(mixed, background) >= Enough)
+            if (Contrast(mixed, background) >= enough)
             {
                 return mixed;
             }
@@ -74,7 +80,12 @@ public static class ReadableColors
     }
 
     /// <summary>A colour for a nick, always the same one.</summary>
-    public static Rgb ForNick(string nick, Rgb background)
+    public static Rgb ForNick(string nick, Rgb background, double enough = Enough) => On(background, FromHue(NumberOf(nick) % 24 * 15), enough);
+
+    /// <summary>A shape for a nick, always the same one. It says nothing about the nick's color.</summary>
+    public static char ShapeOf(string nick) => Shapes[(int)(NumberOf(nick) / 24 % (uint)Shapes.Length)];
+
+    private static uint NumberOf(string nick)
     {
         // Not string.GetHashCode, which differs each time the program runs.
         var hash = 2166136261u;
@@ -83,7 +94,7 @@ public static class ReadableColors
             hash = (hash ^ c) * 16777619;
         }
 
-        return On(background, FromHue(hash % 24 * 15));
+        return hash;
     }
 
     private static Rgb FromHue(double hue)

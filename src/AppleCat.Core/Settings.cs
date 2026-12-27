@@ -575,6 +575,14 @@ public sealed class Preferences
     /// <summary>Windows' own voice speaks while no screen reader is running.</summary>
     public bool UsesWindowsVoice { get; set; }
 
+    /// <summary>The name of the system's voice to use, or empty for its usual one.</summary>
+    public string Voice { get; set; } = "";
+
+    /// <summary>From 0 to 100. In the middle, the voice speaks at its own speed.</summary>
+    public int VoiceSpeed { get; set; } = 50;
+
+    public int VoiceVolume { get; set; } = 100;
+
     /// <summary>Up and Down in the message box go through what was sent in that conversation, not everywhere.</summary>
     public bool KeepsSentApart { get; set; } = true;
 
@@ -796,6 +804,27 @@ public sealed class Preferences
 
     /// <summary>Nothing is in a paler color than the rest.</summary>
     public bool HasFullContrast { get; set; }
+
+    /// <summary>Black and white with strong colors, in light and dark, without a contrast theme of the whole system.</summary>
+    public bool HasHighContrast { get; set; }
+
+    /// <summary>Everyone has a shape before the nick, always the same one, for telling people apart without colors.</summary>
+    public bool ShowsNickShapes { get; set; }
+
+    /// <summary>Buttons, check boxes and rows of lists are taller, so that they are easier to hit.</summary>
+    public bool HasLargeTargets { get; set; }
+
+    /// <summary>A frame shows around the window for a moment when someone mentions or writes to the user.</summary>
+    public bool FlashesWindow { get; set; }
+
+    /// <summary>The taskbar button shows how many mentions and private messages wait.</summary>
+    public bool ShowsWaitingOnTaskbar { get; set; } = true;
+
+    /// <summary>The windows stay in front of other programs.</summary>
+    public bool StaysOnTop { get; set; }
+
+    /// <summary>Asks about Caps Lock after a message that was all in capitals.</summary>
+    public bool ChecksCapsLock { get; set; } = true;
 
     /// <summary>The outline around what has the keyboard is twice as thick.</summary>
     public bool HasThickFocus { get; set; }

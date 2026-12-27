@@ -55,7 +55,7 @@ public static class ChatColors
     {
         ArgumentNullException.ThrowIfNull(preferences);
         ArgumentNullException.ThrowIfNull(color);
-        return ReadableColors.On(background, preferences.Colors.TryGetValue(color.Name, out var text) && Parse(text) is { } own ? own : isDark ? color.Dark : color.Light);
+        return ReadableColors.On(background, preferences.Colors.TryGetValue(color.Name, out var text) && Parse(text) is { } own ? own : isDark ? color.Dark : color.Light, preferences.HasHighContrast ? ReadableColors.Strong : ReadableColors.Enough);
     }
 
     /// <summary>A color from its name, such as orange, or its number, such as #FF8800. Null when it is neither.</summary>

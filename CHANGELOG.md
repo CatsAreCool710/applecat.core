@@ -25,6 +25,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `{mention}` in formats, so that the word can come first, last or not at all.
 - `Preferences.SpokenNetwork`: the network's name in speech always, never, or only while several are connected.
 - `Changelog`, for showing what is new, and settings for how often to look for updates.
+- High contrast for every color, shapes for nicks, a check for Caps Lock, and settings for larger targets, a frame for mentions and the system's own voice.
 - `OwnData.Delete`: deletes everything of AppleCat's from its data folder, and nothing else.
 - `AppleCat.Site`, a tool that makes the guides, the pages of scripts and plugins, and the source of a Windows help file.
 - `ExtensionSetting`: scripts and plugins can have settings of every kind, for a page of their own in the settings.

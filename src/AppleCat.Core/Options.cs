@@ -78,6 +78,9 @@ public static class Options
             Switch<Preferences>("speech_plain_names", "Speaks channel names as words", p => p.SpeaksPlainNames, (p, v) => p.SpeaksPlainNames = v),
 
             Switch<Preferences>("speech_windows_voice", "Uses Windows' own voice when no screen reader is running", p => p.UsesWindowsVoice, (p, v) => p.UsesWindowsVoice = v),
+            Text<Preferences>("voice", "The name of the Windows voice, or nothing for the usual one", p => p.Voice, (p, v) => p.Voice = v),
+            Number<Preferences>("voice_speed", "How fast the Windows voice speaks, from 0 to 100", p => p.VoiceSpeed, (p, v) => p.VoiceSpeed = v, 0, 100),
+            Number<Preferences>("voice_volume", "How loud the Windows voice is, from 0 to 100", p => p.VoiceVolume, (p, v) => p.VoiceVolume = v, 0, 100),
         ]),
 
         .. In("timestamps",
@@ -219,6 +222,13 @@ public static class Options
             Switch<Preferences>("speech_roles", "Says op, bot and the like before nicks in messages that are spoken as they come", p => p.SpeaksRoles, (p, v) => p.SpeaksRoles = v),
             Switch<Preferences>("nick_list_roles_first", "The nick list says op, bot and the like before the nick", p => p.ReadsRolesFirst, (p, v) => p.ReadsRolesFirst = v),
             Switch<Preferences>("full_contrast", "Shows times and other details in the same color as the rest", p => p.HasFullContrast, (p, v) => p.HasFullContrast = v),
+            Switch<Preferences>("high_contrast", "Black and white with strong colors, whatever the system has", p => p.HasHighContrast, (p, v) => p.HasHighContrast = v),
+            Switch<Preferences>("nick_shapes", "A shape before each nick, for telling people apart without colors", p => p.ShowsNickShapes, (p, v) => p.ShowsNickShapes = v),
+            Switch<Preferences>("large_targets", "Taller buttons, check boxes and rows, which are easier to click", p => p.HasLargeTargets, (p, v) => p.HasLargeTargets = v),
+            Switch<Preferences>("flash_window", "Shows a frame around the window for a moment when you are mentioned or written to", p => p.FlashesWindow, (p, v) => p.FlashesWindow = v),
+            Switch<Preferences>("taskbar_count", "The taskbar button shows how many mentions and private messages wait", p => p.ShowsWaitingOnTaskbar, (p, v) => p.ShowsWaitingOnTaskbar = v),
+            Switch<Preferences>("always_on_top", "Keeps the windows in front of other programs", p => p.StaysOnTop, (p, v) => p.StaysOnTop = v),
+            Switch<Preferences>("caps_lock_check", "Asks about Caps Lock after a message that was all in capitals", p => p.ChecksCapsLock, (p, v) => p.ChecksCapsLock = v),
             Switch<Preferences>("thick_focus", "Doubles the outline around what has the keyboard", p => p.HasThickFocus, (p, v) => p.HasThickFocus = v),
             Switch<Preferences>("flash_taskbar", "Flashes the taskbar button", p => p.FlashesTaskbar, (p, v) => p.FlashesTaskbar = v),
         ]),
