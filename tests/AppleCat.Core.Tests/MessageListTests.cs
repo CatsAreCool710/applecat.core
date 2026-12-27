@@ -143,6 +143,8 @@ public sealed class MessageListTests
         var action = Line(wording, LineKind.Action, "waves");
         var joined = Line(wording, LineKind.Traffic, "bob joined");
         Assert.Equal(("ann: first", "* ann waves", "bob joined"), (wording.Copied(line), wording.Copied(action), wording.Copied(joined)));
+        Assert.Equal([("Nick and message", "ann: first"), ("Only the message", "first"), ("Time, nick and message", "[12:00] ann: first"), ("Only the nick", "ann")], wording.CopiesOf(line));
+        Assert.Equal([("Only the text", "bob joined"), ("Time and text", "[12:00] bob joined")], wording.CopiesOf(joined));
         t.App.Preferences.CopyFormat = "{message}";
         Assert.Equal("first", wording.Copied(line));
         t.App.Preferences.CopyFormat = Wording.CopyFormats[2].Format;

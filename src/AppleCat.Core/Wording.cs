@@ -97,12 +97,25 @@ public sealed class Wording(Func<Preferences> preferences)
     }
 
     /// <summary>Usual ways to copy a message, the first of them the default.</summary>
-    public static ImmutableArray<(string Name, string Format)> CopyFormats { get; } =
+    public static ImmutableArray<(string Name, string Format, string Example)> CopyFormats { get; } =
     [
-        ("Nick and message, ann: hello", "{nick}: {message}"),
-        ("Only the message, hello", "{message}"),
-        ("Time, nick and message, [14:05] ann: hello", "[[{time}]] {nick}: {message}"),
+        ("Nick and message", "{nick}: {message}", "ann: hello"),
+        ("Only the message", "{message}", "hello"),
+        ("Time, nick and message", "[[{time}]] {nick}: {message}", "[14:05] ann: hello"),
     ];
+
+    /// <summary>What can be copied of a line, with a name for each. The same text comes only once.</summary>
+    public ImmutableArray<(string Name, string Text)> CopiesOf(ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (!line.IsChat)
+        {
+            // Nobody said it, so there is no nick to have or to leave out.
+            return [.. new[] { ("Only the text", Copied(line, CopyFormats[1].Format)), ("Time and text", Copied(line, CopyFormats[2].Format)) }.DistinctBy(c => c.Item2)];
+        }
+
+        return [.. CopyFormats.Select(f => (f.Name, Copied(line, f.Format))).DistinctBy(c => c.Item2), .. line.Sender.Length > 0 ? [("Only the nick", line.Sender)] : Array.Empty<(string, string)>()];
+    }
 
     private static string Mention(ChatLine line) => line.IsMention ? "mention" : "";
 
