@@ -98,6 +98,9 @@ internal static class OneThread
 /// <summary>An app with one network, and nobody at the other end unless a server is given.</summary>
 internal sealed class TestApp : IAsyncDisposable
 {
+    /// <summary>For logs that a test writes without saying where.</summary>
+    private readonly string _logs = Path.Combine(Path.GetTempPath(), $"applecat-tests-logs-{Guid.NewGuid():N}");
+
     public TestApp(NetworkConfig? config = null, HistoryStore? history = null, TimeProvider? clock = null, Settings? settings = null, string? folder = null,
         HttpMessageHandler? web = null, bool checksForUpdates = false)
     {
@@ -115,6 +118,7 @@ internal sealed class TestApp : IAsyncDisposable
             WebHandler = web,
             MayCheckForUpdates = checksForUpdates,
             DataFolder = folder ?? Path.Combine(Path.GetTempPath(), "applecat-tests-none"),
+            UsualLogFolder = _logs,
         };
         App.Alerted += Alerts.Add;
         App.Failed += Failures.Add;
@@ -159,6 +163,11 @@ internal sealed class TestApp : IAsyncDisposable
     {
         Server?.Hang();
         await App.DisposeAsync();
+        if (Directory.Exists(_logs))
+        {
+            Directory.Delete(_logs, recursive: true);
+        }
+
         Assert.Empty(Failures);
     }
 }
