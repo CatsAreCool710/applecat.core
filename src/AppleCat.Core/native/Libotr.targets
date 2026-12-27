@@ -1,0 +1,7 @@
+<Project>
+  <!-- For programs that use the core and run on Windows, which has no libotr of its own. Mac and Linux
+       have it in their packages. Only the program knows what it is built for, so it imports this. -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))">
+    <None Include="$(MSBuildThisFileDirectory)*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" Visible="false" />
+  </ItemGroup>
+</Project>

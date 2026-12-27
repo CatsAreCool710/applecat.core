@@ -24,7 +24,7 @@ A script can use the web, files and other programs, as any program on your compu
 
 AppleCat stops and unloads a script that runs for more than 2 seconds at once, or needs too much memory. Time spent waiting for the web, a file or a timer doesn't count.
 
-Scripts don't see your passwords. Logins, channel keys and server passwords that you type go past them, and what they hear about has `[hidden]` in it. Another program that you run, or one that a script starts, can still read what your Windows account can.
+Scripts don't see your passwords. Logins, channel keys and server passwords that you type go past them, and what they hear about has `[hidden]` in it. Another program that you run, or one that a script starts, can still read what your account on this computer can.
 
 What is said in encrypted conversations stays out of scripts and plugins too, unless you turn that on with `/set scripts_read_encrypted on`.
 
@@ -172,7 +172,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 ### Things to keep
 
 - `store.get(key, otherwise)`, `store.set(key, value)`, `store.remove(key)`, `store.keys()`: anything that JSON can hold.
-- `secrets.get(name)`, `secrets.set(name, value)`: for passwords and keys. They are kept as AppleCat keeps your passwords, encrypted for your Windows account.
+- `secrets.get(name)`, `secrets.set(name, value)`: for passwords and keys. They are kept as AppleCat keeps your passwords, encrypted for your account on this computer.
 
 ### Outside AppleCat
 

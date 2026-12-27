@@ -11,4 +11,5 @@
     <ProjectReference Include="../AppleCat.TestPlugin/AppleCat.TestPlugin.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <Import Project="../../src/AppleCat.Core/native/Libotr.targets" />
 </Project>

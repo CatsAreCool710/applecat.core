@@ -25,8 +25,4 @@
     <EmbeddedResource Include="Data/help.md" LogicalName="help.md" />
     <None Include="Sounds/*.wav" CopyToOutputDirectory="PreserveNewest" LinkBase="Sounds" />
   </ItemGroup>
-  <!-- Mac and Linux have libotr in their own packages. -->
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
-    <None Include="native/*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
-  </ItemGroup>
 </Project>

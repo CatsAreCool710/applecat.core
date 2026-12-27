@@ -25,6 +25,9 @@ public interface ISpeaker
     /// <summary>Speaks, and shows in braille. Interrupting is only for answers to what the user just did.</summary>
     void Say(string text, bool interrupts);
 
+    /// <summary>The same, with the line that it is about, for programs that show that line some other way already.</summary>
+    void Say(string text, bool interrupts, ChatLine? about) => Say(text, interrupts);
+
     /// <summary>Stops speaking.</summary>
     void Silence()
     {
@@ -279,7 +282,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
         text = changed;
         Last = text;
-        speaker.Say(text, interrupts);
+        speaker.Say(text, interrupts, about);
     }
 
     private void InOpen(Conversation where, string text, bool isWanted)
