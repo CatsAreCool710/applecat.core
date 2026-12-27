@@ -161,3 +161,40 @@ public sealed class FindingTests
     [Fact]
     public void Lines_are_joined_with_single_spaces() => Assert.Equal("a b c", Uploads.JoinLines("a \r\n\n  b\nc\n"));
 }
+
+/// <summary>Lists that the server keeps for the user.</summary>
+public sealed class ServerListTests
+{
+    [Fact]
+    public void They_are_read_without_lines_and_changed() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await connecting;
+        Assert.False(t.Network.Lists.Has(ServerListKind.Silence));
+        await server.Send(":s 005 me SILENCE=15 CALLERID=g :ok");
+        await t.Until(() => t.Network.Lists.Has(ServerListKind.Silence) && t.Network.Lists.Has(ServerListKind.Accept), "both");
+        var lines = t.Network.Server.Lines.Count;
+
+        var asking = t.Network.Lists.AskAsync(ServerListKind.Silence);
+        await server.Expect("SILENCE");
+        await server.Send(":s 271 me me ann!*@*", ":s 271 me *!*@example.org", ":s 272 me :End of Silence List");
+        Assert.Equal(["ann!*@*", "*!*@example.org"], (await asking)!);
+        asking = t.Network.Lists.AskAsync(ServerListKind.Accept);
+        await server.Expect("ACCEPT *");
+        await server.Send(":s 281 me ann bob", ":s 281 me :eve", ":s 282 me :End of /ACCEPT list");
+        Assert.Equal(["ann", "bob", "eve"], (await asking)!);
+        Assert.Equal(lines, t.Network.Server.Lines.Count);
+
+        await t.Network.Lists.ChangeAsync(ServerListKind.Silence, "ann!*@*", isAdded: false);
+        Assert.Equal("SILENCE -ann!*@*", await server.Expect("SILENCE"));
+        await t.Network.Lists.ChangeAsync(ServerListKind.Accept, "ann", isAdded: true);
+        Assert.Equal("ACCEPT ann", await server.Expect("ACCEPT"));
+
+        // What was typed is shown as it always was.
+        await server.Send(":s 271 me me ann!*@*");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("ann!*@*", StringComparison.Ordinal)), "a line");
+    });
+}

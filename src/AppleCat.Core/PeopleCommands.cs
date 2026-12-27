@@ -36,6 +36,12 @@ public sealed class CommandTimer
     public int Left { get; set; }
 
     internal long At { get; set; }
+
+    /// <summary>What it does, without a password that is in it.</summary>
+    public string Shown => Commands.HasSecret(Text) ? "a command with a password" : Text;
+
+    /// <summary>"tea: every 4 minutes, once more, /speak Tea is ready".</summary>
+    public string Spoken => $"{Name}: every {Wording.Duration(Every)}, {(Left == 0 ? "until stopped" : Left == 1 ? "once more" : $"{Left} more times")}, {Shown}";
 }
 
 /// <summary>Tables for the commands. They have a class of their own so that they are there before the commands are.</summary>
@@ -281,7 +287,7 @@ public static partial class Commands
         {
             foreach (var timer in timers)
             {
-                Show(c, $"{timer.Name}: every {timer.Every.TotalSeconds:0} seconds, {(timer.Left == 0 ? "until stopped" : $"{timer.Left} more")}, {(HasSecret(timer.Text) ? "a command with a password" : timer.Text)}");
+                Show(c, timer.Spoken);
             }
 
             return Answer(c, timers.Count == 0 ? "No timers" : Listed(c, Wording.Count(timers.Count, "timer", "timers")));

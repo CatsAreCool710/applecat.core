@@ -307,6 +307,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 e.Sender.Name, e.Text, e.MessageId, IsOwn: e.IsOwn)))];
     }
 
+    /// <summary>Whose messages the server holds back or lets through.</summary>
+    public ServerLists Lists => field ??= new ServerLists(this);
+
     /// <summary>A bouncer that can stay in a channel that is left here.</summary>
     public bool CanDetach => IsConnected && FoundBouncer is BouncerKind.Soju or BouncerKind.Znc;
 
@@ -3425,6 +3428,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void ServerSaid(ServerReplyEvent e)
     {
+        if (Lists.Take(e))
+        {
+            return;
+        }
+
         if (e.Code == "004")
         {
             ServerProgram = string.Join(' ', e.Context.Append(e.Text));

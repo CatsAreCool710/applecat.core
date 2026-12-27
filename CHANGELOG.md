@@ -11,6 +11,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `/server ADDRESS [PORT] [PASSWORD]`: connects to a server and adds it when it is new. A password in it isn't kept.
 - `ChatApp.MoveNetwork` and `/network move`: the order of networks.
 - `ChatNetwork.SearchBouncerAsync`: what a bouncer keeps, in the form of the history. Opening such a message loads as far back as it is.
+- `ChatNetwork.Lists`: the server's own lists of who is silenced and who may write, without lines about them.
 - `ChatNetwork.CanDetach`, `Uploads.SendTextAsync` and `Uploads.JoinLines`, for menus and long pastes.
 - `AddAction` with an `ActionPlace`, and `menu` in scripts: items in the menu of messages, nicks and conversations, with what the menu was opened on.
 - `Preferences.AnswersWhenAway` (`away_answer`): people who write privately while the user is away get one notice each. Notices, bots and services are never answered.
