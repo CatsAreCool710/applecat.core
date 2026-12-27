@@ -148,6 +148,19 @@ public static partial class Commands
             return line is null ? await Problem(c, number > 0 ? $"There is no message {number}" : "There is no link here")
                 : await Answer(c, await c.App.LinkPreviews.AskAsync(ChatApp.HomeOf(c.Conversation, line), line));
         }),
+        new("picture", "[NUMBER]", "Shows the picture of the last link in a window, or of the link in the message that many back", async c =>
+        {
+            var number = 0;
+            if (c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0))
+            {
+                return await Usage(c, "picture");
+            }
+
+            var line = number > 0 ? RecentMessages.At(c.Conversation, number)
+                : c.Conversation.Lines.LastOrDefault(l => l is { IsDeleted: false } && (l.Preview is { Image.IsEmpty: false } || LinkPreviews.LinkIn(l) is not null));
+            return line is null ? await Problem(c, number > 0 ? $"There is no message {number}" : "There is no link here")
+                : await c.App.ShowPictureAsync(ChatApp.HomeOf(c.Conversation, line), line) is not { } problem || await Problem(c, problem);
+        }),
         new("reply", "[-NUMBER] MESSAGE", "Replies to the last message that mentions you, or the last one. With a number, such as -3, to the one that many back", c =>
         {
             var (number, text) = Numbered(c.Rest);

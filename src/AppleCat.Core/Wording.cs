@@ -67,6 +67,9 @@ public sealed class Wording(Func<Preferences> preferences)
     /// <summary>A line as it goes to the clipboard.</summary>
     public string Copied(ChatLine line) => Copied(line, preferences().CopyFormat is { Length: > 0 } own ? own : CopyFormats[0].Format);
 
+    /// <summary>A line as the other way of copying takes it.</summary>
+    public string CopiedOtherwise(ChatLine line) => Copied(line, preferences().OtherCopyFormat is { Length: > 0 } own ? own : CopyFormats[1].Format);
+
     /// <summary>The same in another format.</summary>
     public string Copied(ChatLine line, string format)
     {

@@ -228,6 +228,94 @@ public sealed partial class Extension
         }
     }
 
+    private readonly Queue<long> _played = [];
+
+    /// <summary>The largest picture that a script or plugin can show, in bytes.</summary>
+    private const int BiggestPicture = 20 * 1024 * 1024;
+
+    /// <summary>Where a file of this one is: in its own folder, or among those that came in its package.</summary>
+    public string FileOf(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var own = Path.GetFullPath(path, Path.GetFullPath(DataFolder));
+        var packed = Path.GetFullPath(path, Path.GetFullPath(Path.Combine(IsPlugin ? _all.PluginFolder : _all.ScriptFolder, Name)));
+        return !File.Exists(own) && File.Exists(packed) ? packed : own;
+    }
+
+    /// <summary>
+    /// Plays a sound file, at the user's volume and under the user's settings for sounds. Not more than
+    /// five in ten seconds. False when it stays silent.
+    /// </summary>
+    /// <param name="about">What it means, shown for those who don't hear it.</param>
+    public bool Play(string path, string about = "")
+    {
+        var file = FileOf(path);
+        if (!File.Exists(file))
+        {
+            throw new FileNotFoundException($"There is no file {path}");
+        }
+
+        while (_played.Count > 0 && App.Clock.GetElapsedTime(_played.Peek()) > TimeSpan.FromSeconds(10))
+        {
+            _played.Dequeue();
+        }
+
+        if (_played.Count >= 5 || !App.SoundFile(file, about.Length > 0 ? about : Name))
+        {
+            return false;
+        }
+
+        _played.Enqueue(App.Clock.GetTimestamp());
+        return true;
+    }
+
+    /// <summary>Reads a picture from the web, a file or a data: address.</summary>
+    public async Task<ReadOnlyMemory<byte>> PictureAsync(string source)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(source);
+        if (source.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return source.IndexOf(";base64,", StringComparison.OrdinalIgnoreCase) is > 0 and var at ? Convert.FromBase64String(source[(at + 8)..])
+                : throw new ArgumentException("A picture's data: address has to be base64");
+        }
+
+        if (Uri.TryCreate(source, UriKind.Absolute, out var place) && place.Scheme is "https" or "http")
+        {
+            var found = await App.LinkPreviews.GetAsync(place, App.Current?.Network.Proxy);
+            return found.IsEmpty ? throw new InvalidDataException($"There is no picture at {source}") : found;
+        }
+
+        var file = new FileInfo(FileOf(source));
+        return !file.Exists ? throw new FileNotFoundException($"There is no file {source}")
+            : file.Length > BiggestPicture ? throw new InvalidDataException($"{source} is too large for a picture")
+            : await File.ReadAllBytesAsync(file.FullName);
+    }
+
+    /// <summary>Shows a picture in a window of its own.</summary>
+    /// <param name="text">What is in it, for those who don't see it.</param>
+    /// <returns>False when this program has no such window.</returns>
+    public async Task<bool> ShowPictureAsync(string title, string source, string text)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var image = await PictureAsync(source);
+        return !IsUnloaded && App.Client?.ShowPicture(new(title, text, image)) == true;
+    }
+
+    /// <summary>Prints a line with a picture under it. The line is there at once, and the picture as soon as it has come.</summary>
+    /// <param name="about">What is in the picture, which is read with the line.</param>
+    public async Task PrintPictureAsync(Conversation where, string text, string source, string about, Levels level = Levels.ClientCrap)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        ArgumentException.ThrowIfNullOrWhiteSpace(about);
+        var preview = new LinkPreview("", "", PictureText: about);
+        var line = where.Network.Print(where, LineKind.Info, level, text, preview);
+        var image = await PictureAsync(source);
+        if (!line.IsDeleted)
+        {
+            App.LinkPreviews.Keep(line, preview with { Image = image });
+        }
+    }
+
     /// <summary>The settings it added, in that order.</summary>
     public IReadOnlyList<ExtensionSetting> OwnSettings => _settings;
 

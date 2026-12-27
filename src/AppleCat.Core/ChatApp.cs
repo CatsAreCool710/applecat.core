@@ -215,6 +215,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>A sound to play now.</summary>
     public event Action<SoundEvent>? Sounded;
 
+    /// <summary>A script or plugin plays a sound file. The text says what it is, for those who don't hear it.</summary>
+    public event Action<string, string>? FileSounded;
+
     public event Action<ChatNetwork, WhoisEvent>? WhoisArrived;
 
     public event Action<ChatNetwork>? ChannelsListed;
@@ -1094,6 +1097,46 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             Sounded?.Invoke(sound);
         }
+    }
+
+    /// <summary>
+    /// What to ask before opening a link, since it may be fake, or null. Whatever opens a link asks this
+    /// first, wherever the link came from.
+    /// </summary>
+    public LinkWarning? WarningAbout(string target) => Preferences.GuardsLinks ? LinkGuard.Check(target) : null;
+
+    /// <summary>What to add after "Copied" when a link in the text may be fake: nothing for most.</summary>
+    public string CopyNotice(string text) => Preferences.GuardsLinks && LinkGuard.CheckText(text) is { } warning ? ". " + warning.Notice : "";
+
+    /// <summary>Shows the picture of a message in a window. Returns why it couldn't, or null.</summary>
+    public async Task<string?> ShowPictureAsync(Conversation where, ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (line.Preview is not { Image.IsEmpty: false })
+        {
+            if (LinkPreviews.LinkIn(line) is null)
+            {
+                return "There is no picture in this message";
+            }
+
+            // The site can take its time.
+            Announcer.Answer("Getting the picture");
+        }
+
+        return await LinkPreviews.PictureOfAsync(where, line) is not { } picture ? "No picture found"
+            : Client?.ShowPicture(picture) == true ? null : "This program can't show pictures";
+    }
+
+    /// <summary>Plays the file of a script or plugin, under the same settings as AppleCat's own sounds. False when it stays silent.</summary>
+    internal bool SoundFile(string path, string about)
+    {
+        if (!Preferences.PlaysSounds || (!IsActive && !Preferences.PlaysSoundsInBackground) || IsQuiet)
+        {
+            return false;
+        }
+
+        FileSounded?.Invoke(path, about);
+        return true;
     }
 
     /// <summary>The messages and events of a conversation have their sounds.</summary>

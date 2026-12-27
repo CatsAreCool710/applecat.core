@@ -108,7 +108,13 @@ See: msg, echo
 The site of the link sees that someone at your address, or that of your proxy, asks for the page. The setting link_titles looks up every new link by itself.
 - `/title`: tells what the last link here goes to
 - `/title 3`: the link in the message that Ctrl+3 reads
-See: urls, view
+See: urls, view, picture
+
+## picture
+Works for links to pictures and to pages that have one. The site sees that someone at your address, or that of your proxy, asks for it. The setting link_pictures shows the pictures of new links by themselves.
+- `/picture`: shows the picture of the last link here
+- `/picture 3`: the link in the message that Ctrl+3 reads
+See: title, view
 
 ## reply
 On servers and in programs that show replies, yours is shown with the message it answers. The General page of Settings can quote the message too, for older programs.
@@ -231,6 +237,7 @@ See: url, copy
 - `/url`: opens the newest link here
 - `/url 2`: opens the second newest
 - `/url copy 1`: copies it instead
+A link that may be fake isn't opened at once: AppleCat says where it really goes and what is wrong with it, and asks. That is when the site's name has letters of another alphabet that look like ordinary ones, or another name stands in front of an @. `/set link_guard off` turns this off.
 See: urls, copy
 
 ## copy

@@ -366,6 +366,7 @@ public sealed class ExtensionList(ChatApp app)
             else
             {
                 File.Delete(Path.Combine(ScriptFolder, known + ".js"));
+                ExtensionPackage.Delete(Path.Combine(ScriptFolder, known));
             }
 
             return null;

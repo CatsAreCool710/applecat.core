@@ -150,10 +150,16 @@ public readonly record struct Link(int Start, int Length, string Target, bool Is
 public static partial class Links
 {
     /// <summary>Puts "link", or which site it goes to, where a link is.</summary>
-    internal static string Shorten(string text, bool keepsSite) => Web().Replace(text, match =>
+    internal static string Shorten(string text, bool keepsSite, bool isGuarded = true) => Web().Replace(text, match =>
     {
         var length = Trimmed(match.Value);
         var target = match.Value[..length];
+        if (isGuarded && LinkGuard.Check(target) is { } warning)
+        {
+            // Without the address, nobody would notice.
+            return $"link that may be fake, to {warning.Site}{match.Value[length..]}";
+        }
+
         var site = keepsSite && Uri.TryCreate(target.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + target : target, UriKind.Absolute, out var uri)
             ? " to " + (uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host) : "";
         return $"link{site}{match.Value[length..]}";

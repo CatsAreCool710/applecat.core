@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `ChatApp.WarningAbout` says why a link may be fake: lookalike letters, a name in front of an @, or invisible characters. A program asks it before it opens any link, and adds `CopyNotice` to what it says after copying. The setting is `link_guard`.
+- `RecentMessages.Ask` counts up to three presses, and `Preferences.ActionFor` has what each does (`keys_messages_once` and the like). `copy_format_other` is a second way of copying.
+- `/picture`, and `IClientActions.ShowPicture` for a program that can show one.
+- Scripts and plugins show pictures in a window or under a line, and play sound files (`ChatApp.FileSounded`). A folder beside a script goes into its package.
 - `/names` uses all the width of the message list, with as many columns as fit. `names_max_columns` and `names_max_width` set a limit.
 - Settings for speech (`speech_background_personal`, `speech_locked`, `speech_busy_count`, `speech_busy_seconds`, `voice_pitch`), notifications (`notify_mentions`, `notify_private`, `notify_login`, `notify_reconnect`, `notify_files`, `notify_in_front`, `remind_times`) and sounds (`sound_missed_all`, `sound_reading`).
 - Settings for what is kept (`event_days`, `history_size`, `history_delete_closed`, `history_fetch`), for connecting (`connect_on_start`, `reconnect_seconds`, `services_host`) and for being away (`autoaway_message`, `away_reply_once`).

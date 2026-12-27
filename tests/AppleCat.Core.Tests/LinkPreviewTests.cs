@@ -81,6 +81,36 @@ public sealed class LinkPreviewTests
         Assert.Equal("title: Feeding & keeping cats, Cat Weekly, picture: A gray cat", found.Spoken);
     });
 
+    [Fact]
+    public void Pictures_can_be_had_without_titles() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        t.App.LinkPreviews = new LinkPreviews(t.App) { Handler = site };
+        var a = t.Network.Open("#cats", ConversationKind.Channel);
+        ChatLine Said(string text)
+        {
+            t.Network.Handle(new AppleCat.Irc.Session.MessageEvent { Sender = new("ann", "u", "h"), Conversation = "#cats", Text = text, Kind = AppleCat.Irc.Session.MessageKind.Message });
+            return a.Lines[^1];
+        }
+
+        Said("https://example.org/cats");
+        Assert.Empty(site.Asked);
+        t.App.Preferences.ShowsLinkPictures = true;
+        var line = Said("see https://example.org/cats");
+        await t.Until(() => line.Preview is not null, "the picture");
+        Assert.Equal(("", "picture: A gray cat"), (line.Preview!.Title, line.Preview.Spoken));
+        var shown = await t.App.LinkPreviews.PictureOfAsync(a, line);
+        Assert.Equal(("A gray cat", 3, "https://example.org/cats"), (shown!.Text, shown.Image.Length, shown.Link));
+
+        // A page without a picture has nothing to show then.
+        var plain = Said("https://example.org/latin");
+        await t.Until(() => site.Asked.Contains("https://example.org/latin"), "the page");
+        Assert.Null(plain.Preview);
+        Assert.Null(await t.App.LinkPreviews.PictureOfAsync(a, plain));
+        Assert.Null(await t.App.LinkPreviews.PictureOfAsync(a, Said("no link")));
+    });
+
     [Theory]
     [InlineData("93.184.216.34", true)]
     [InlineData("2606:2800:220:1::1", true)]

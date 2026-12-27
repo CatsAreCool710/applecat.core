@@ -162,7 +162,9 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
 - `run(command)`, `print(text, options)`: in the open conversation.
-- `speak(text)`, `play(sound)`
+- `speak(text)`
+- `play(sound, about)` plays one of AppleCat's sounds, such as `"mention"`, or a sound file, such as `"dice.wav"`. `about` says what it means and is shown for those who don't hear it. Sounds follow the user's settings: volume, Do not disturb, and whether they play in the background. A script can play five of its own files in ten seconds. The answer is `false` when a file stays silent.
+- `picture(source, { title, text })` shows a picture in a window. `source` is a web address, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise, of `false` in a program without windows.
 - `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
 - `pickFolder({ title })` does the same for a folder.
 - `search(words, { conversation, network, count })`: the history on this computer, as a promise.
@@ -183,7 +185,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `isOwn`, `isMention` and `isHistory`.
 - `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`
 - `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
-- `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the conversation is open, unless `speak` says otherwise. `notify: true` shows a notification too.
+- `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the conversation is open, unless `speak` says otherwise. `notify: true` shows a notification too. `picture` and `pictureText` put a picture under it, such as `print("Your card", { picture: "queen.png", pictureText: "Queen of hearts" })`.
 - `run(command)`, `open()`, `close()`, `person(nick)`
 
 ### Things to keep
@@ -246,7 +248,7 @@ list.Set(rolls.Select(r => new ListEntry(r.Id, r.Text) { Tag = r }));
 applecat.Show(list);
 ```
 
-`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `SetStatus` puts a text in the status bar, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a program without windows, lists and pages are written into the open conversation, and questions are answered with `null`.
+`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `ShowPictureAsync` and `PrintPictureAsync` show pictures, `Play` plays a sound file, `SetStatus` puts a text in the status bar, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a program without windows, lists and pages are written into the open conversation, and questions are answered with `null`.
 
 `Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
 
@@ -257,6 +259,8 @@ A package is one file to pass a script or plugin on in. Its name ends in `.apple
 - `/script pack NAME` and `/plugin pack NAME` make one, in the folder `packages` beside the script or plugin.
 - `/script install FILE` installs one of either kind and loads it. A newer version takes the place of the older one and keeps its settings.
 - `/script remove NAME` and `/plugin remove NAME` delete it from this computer. Its settings stay.
+
+Pictures, sounds and other files of a script go in a folder with its name beside it, such as `dice` beside `dice.js`. They are packed too, and the script finds them by their names, as it does files in its own folder.
 
 It is a zip file with `package.json` and the files: `NAME.js` for a script, and `NAME.dll` with whatever else it needs for a plugin. For a script AppleCat writes `package.json` from its comments. A plugin has one in its folder:
 

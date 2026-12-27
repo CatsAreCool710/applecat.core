@@ -49,6 +49,29 @@ public enum NumberKeys
     None,
 }
 
+/// <summary>What a number key does with one of the newest messages.</summary>
+public enum MessageAction
+{
+    Nothing,
+    Read,
+
+    /// <summary>In the format for copying.</summary>
+    Copy,
+
+    /// <summary>In the other format for copying.</summary>
+    CopyOther,
+    CopyLink,
+    OpenLink,
+
+    /// <summary>Selects it in the message list.</summary>
+    GoTo,
+    View,
+    Reply,
+
+    /// <summary>Shows the picture that its link goes to.</summary>
+    Picture,
+}
+
 /// <summary>How one conversation tells that someone is typing in it.</summary>
 public enum TypingNews
 {
@@ -873,6 +896,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>What is copied of a message, or empty for the default.</summary>
     public string CopyFormat { get; set; } = "";
 
+    /// <summary>What is copied in the other way, or empty for the default.</summary>
+    public string OtherCopyFormat { get; set; } = "";
+
     /// <summary>The colors that the user chose, by name.</summary>
     public Dictionary<string, string> Colors { get; set; } = [];
 
@@ -908,6 +934,9 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>Shows the pictures of links too, small and under their message.</summary>
     public bool ShowsLinkPictures { get; set; }
+
+    /// <summary>Asks before it opens a link that may pretend to go somewhere else.</summary>
+    public bool GuardsLinks { get; set; } = true;
 
     /// <summary>Server notices that have a place of their own. The others go to the server window.</summary>
     public Dictionary<ServerNoticeKind, NoticePlace> NoticePlaces { get; set; } = [];
@@ -1180,6 +1209,33 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>What is held with the numbers to read one of the newest messages.</summary>
     public NumberKeys MessageKeys { get; set; } = NumberKeys.Ctrl;
+
+    /// <summary>What those keys do when pressed once, twice and three times.</summary>
+    public MessageAction MessageOnce { get; set; } = MessageAction.Read;
+
+    public MessageAction MessageTwice { get; set; } = MessageAction.Copy;
+
+    public MessageAction MessageThrice { get; set; } = MessageAction.CopyLink;
+
+    /// <summary>What is held with the numbers for more of these.</summary>
+    public NumberKeys OtherMessageKeys { get; set; } = NumberKeys.CtrlShift;
+
+    public MessageAction OtherMessageOnce { get; set; } = MessageAction.CopyOther;
+
+    public MessageAction OtherMessageTwice { get; set; } = MessageAction.GoTo;
+
+    public MessageAction OtherMessageThrice { get; set; } = MessageAction.OpenLink;
+
+    /// <summary>What a number key does after so many presses.</summary>
+    public MessageAction ActionFor(bool isOther, int presses) => (isOther, presses) switch
+    {
+        (false, 1) => MessageOnce,
+        (false, 2) => MessageTwice,
+        (false, _) => MessageThrice,
+        (true, 1) => OtherMessageOnce,
+        (true, 2) => OtherMessageTwice,
+        _ => OtherMessageThrice,
+    };
 
     // ---- History.
 

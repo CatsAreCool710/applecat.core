@@ -117,7 +117,7 @@ public sealed class MessageListTests
     }
 
     [Fact]
-    public void A_number_twice_copies_the_message_that_was_read() => OneThread.Run(async () =>
+    public void A_number_pressed_again_is_for_the_message_that_was_read() => OneThread.Run(async () =>
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Noon);
         await using var t = ModelTests.InChannel(out var a, clock);
@@ -125,19 +125,26 @@ public sealed class MessageListTests
         var recent = new RecentMessages(clock);
         t.App.Preferences.TimeFormat = TimeFormat.Hours24;
         a.Add(Line(t.App.Wording, text: "first"));
-        var (line, isCopied) = recent.Ask(a, 1, twice);
-        Assert.Equal(("first", false), (line!.Text, isCopied));
+        var (line, presses) = recent.Ask(a, 1, false, twice);
+        Assert.Equal(("first", 1), (line!.Text, presses));
 
-        // Another message comes in between, and the one that was read is still the one that is copied.
+        // Another message comes in between, and it is still about the one that was read.
         a.Add(Line(t.App.Wording, text: "second"));
         clock.Advance(TimeSpan.FromMilliseconds(300));
-        Assert.Equal((line, true), recent.Ask(a, 1, twice));
-        Assert.Equal("second", recent.Ask(a, 1, twice).Line!.Text);
+        Assert.Equal((line, 2), recent.Ask(a, 1, false, twice));
+        clock.Advance(TimeSpan.FromMilliseconds(300));
+        Assert.Equal((line, 3), recent.Ask(a, 1, false, twice));
+
+        // The fourth time starts again, and so do a pause, another number and the other keys.
+        var (newer, count) = recent.Ask(a, 1, false, twice);
+        Assert.Equal(("second", 1), (newer!.Text, count));
         clock.Advance(TimeSpan.FromSeconds(1));
-        Assert.False(recent.Ask(a, 1, twice).IsCopied);
-        Assert.Equal((line, false), recent.Ask(a, 2, twice));
-        Assert.Null(recent.Ask(a, 10_000, twice).Line);
-        Assert.False(recent.Ask(a, 10_000, twice).IsCopied);
+        Assert.Equal(1, recent.Ask(a, 1, false, twice).Presses);
+        Assert.Equal((line, 1), recent.Ask(a, 2, false, twice));
+        Assert.Equal((line, 1), recent.Ask(a, 2, true, twice));
+        Assert.Equal((line, 2), recent.Ask(a, 2, true, twice));
+        Assert.Equal((null, 1), recent.Ask(a, 10_000, false, twice));
+        Assert.Equal((null, 1), recent.Ask(a, 10_000, false, twice));
 
         var wording = t.App.Wording;
         var action = Line(wording, LineKind.Action, "waves");
@@ -145,8 +152,10 @@ public sealed class MessageListTests
         Assert.Equal(("ann: first", "* ann waves", "bob joined"), (wording.Copied(line), wording.Copied(action), wording.Copied(joined)));
         Assert.Equal([("Nick and message", "ann: first"), ("Only the message", "first"), ("Time, nick and message", "[12:00] ann: first"), ("Only the nick", "ann")], wording.CopiesOf(line));
         Assert.Equal([("Only the text", "bob joined"), ("Time and text", "[12:00] bob joined")], wording.CopiesOf(joined));
+        Assert.Equal("first", wording.CopiedOtherwise(line));
         t.App.Preferences.CopyFormat = "{message}";
-        Assert.Equal("first", wording.Copied(line));
+        t.App.Preferences.OtherCopyFormat = "{nick}";
+        Assert.Equal(("first", "ann"), (wording.Copied(line), wording.CopiedOtherwise(line)));
         t.App.Preferences.CopyFormat = Wording.CopyFormats[2].Format;
         Assert.Equal(("[12:00] ann: first", "[12:00] * ann waves", "[12:00] bob joined"), (wording.Copied(line), wording.Copied(action), wording.Copied(joined)));
         string? copied = null;

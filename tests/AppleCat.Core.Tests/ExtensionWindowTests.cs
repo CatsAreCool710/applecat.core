@@ -111,6 +111,54 @@ public sealed class ExtensionWindowTests : IDisposable
     });
 
     [Fact]
+    public void Scripts_show_pictures_and_play_their_own_sounds() => OneThread.Run(async () =>
+    {
+        var program = new Program();
+        await using var t = Start("""
+            applecat.command("cat", { run: async () => { await applecat.picture("cat.png", { title: "Cat", text: "A gray cat" }); } });
+            applecat.command("blind", { run: async () => { await applecat.picture("cat.png"); } });
+            applecat.command("card", { run() { applecat.print("Your card", { picture: "data:image/png;base64,AQID", pictureText: "Queen of hearts" }); } });
+            applecat.command("ding", { run: () => String(applecat.play("ding.wav", "Your turn")) });
+            applecat.command("nothing", { run: () => String(applecat.play("nothing.wav")) });
+            """, program);
+        List<(string Path, string About)> played = [];
+        t.App.FileSounded += (path, about) => played.Add((path, about));
+
+        // One came in the script's package, and the other is in its own folder.
+        var packed = Path.Combine(t.App.Extensions.ScriptFolder, "own");
+        var own = t.App.Extensions.Loaded.Single().DataFolder;
+        Directory.CreateDirectory(packed);
+        Directory.CreateDirectory(own);
+        File.WriteAllBytes(Path.Combine(packed, "cat.png"), [1, 2]);
+        File.WriteAllBytes(Path.Combine(own, "ding.wav"), [3]);
+        Assert.True(await Type(t, "/cat"));
+        Assert.Equal(("Cat", "A gray cat", 2), (program.Picture!.Title, program.Picture.Text, program.Picture.Image.Length));
+        Assert.False(await Type(t, "/blind"));
+
+        t.Listener.Take();
+        Assert.True(await Type(t, "/card"));
+        Assert.Contains(t.Listener.Take(), s => s == "Your card, picture: Queen of hearts");
+        var line = t.Conversation("ann").Lines[^1];
+        await t.Until(() => line.Preview!.Image.Length == 3, "the picture");
+        Assert.True(await Type(t, "/picture 1"));
+        Assert.Equal("Queen of hearts", program.Picture.Text);
+
+        // Five in ten seconds, and none when sounds are off.
+        for (var i = 0; i < 6; i++)
+        {
+            await Type(t, "/ding");
+        }
+
+        Assert.Equal(Enumerable.Repeat((Path.Combine(own, "ding.wav"), "Your turn"), 5), played);
+        Assert.Equal("false", t.App.Announcer.Last);
+        t.App.Preferences.PlaysSounds = false;
+        Assert.False(t.App.Extensions.Loaded.Single().Play("ding.wav"));
+        Assert.False(await Type(t, "/nothing"));
+        Assert.Equal(2, t.Failures.Count);
+        t.Failures.Clear();
+    });
+
+    [Fact]
     public void A_script_asks_and_gets_values_of_their_kind() => OneThread.Run(async () =>
     {
         var program = new Program { Answers = ["bob", "on", "7"] };
@@ -208,6 +256,14 @@ public sealed class ExtensionWindowTests : IDisposable
         public IReadOnlyList<string>? Answers { get; set; }
 
         public string? Bind(string action, string? keys) => null;
+
+        public ShownPicture? Picture { get; private set; }
+
+        public bool ShowPicture(ShownPicture picture)
+        {
+            Picture = picture;
+            return true;
+        }
 
         public bool ShowList(ListContent list)
         {

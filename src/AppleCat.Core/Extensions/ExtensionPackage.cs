@@ -46,6 +46,9 @@ public sealed class ExtensionPackage
     /// <summary>The file that has to be there: the library or the script.</summary>
     private string Main => Info.Name + (Info.IsPlugin ? ".dll" : ".js");
 
+    /// <summary>Where a script's package has its pictures, sounds and other files.</summary>
+    private const string Beside = "files/";
+
     /// <summary>What a script uses outside AppleCat. A plugin can use anything.</summary>
     public IReadOnlyCollection<string> Uses => Info.IsPlugin ? [] : ScriptFacts.Of(Source).Uses;
 
@@ -115,12 +118,25 @@ public sealed class ExtensionPackage
         return Checked(new(info, files));
     }
 
-    /// <summary>Packs a script, with what its first comments say about it.</summary>
+    /// <summary>
+    /// Packs a script, with what its first comments say about it. A folder with the script's name beside
+    /// it has its pictures, sounds and other files.
+    /// </summary>
     public static ExtensionPackage OfScript(string file)
     {
         var name = Path.GetFileNameWithoutExtension(file);
         var source = File.ReadAllBytes(file);
-        return Checked(new(ExtensionInfo.OfScript(name, Encoding.UTF8.GetString(source).TrimStart('\uFEFF')), new(StringComparer.OrdinalIgnoreCase) { [name + ".js"] = source }));
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase) { [name + ".js"] = source };
+        var beside = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, name);
+        if (Directory.Exists(beside))
+        {
+            foreach (var other in Directory.EnumerateFiles(beside, "*", SearchOption.AllDirectories))
+            {
+                files[Beside + Path.GetRelativePath(beside, other).Replace('\\', '/')] = File.ReadAllBytes(other);
+            }
+        }
+
+        return Checked(new(ExtensionInfo.OfScript(name, Encoding.UTF8.GetString(source).TrimStart('\uFEFF')), files));
     }
 
     /// <summary>Packs the folder of a plugin, which has package.json in it.</summary>
@@ -153,6 +169,15 @@ public sealed class ExtensionPackage
         if (!Info.IsPlugin)
         {
             var file = Path.Combine(folder, Main);
+            var beside = Path.Combine(folder, Info.Name);
+            Delete(beside);
+            foreach (var (name, bytes) in _files.Where(f => f.Key.StartsWith(Beside, StringComparison.OrdinalIgnoreCase)))
+            {
+                var other = Path.Combine(beside, name[Beside.Length..]);
+                Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+                File.WriteAllBytes(other, bytes);
+            }
+
             File.WriteAllBytes(file + ".new", _files[Main]);
             File.Move(file + ".new", file, overwrite: true);
             return;
@@ -202,7 +227,7 @@ public sealed class ExtensionPackage
         }
     }
 
-    private static void Delete(string folder)
+    internal static void Delete(string folder)
     {
         if (Directory.Exists(folder))
         {

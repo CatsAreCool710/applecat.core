@@ -86,6 +86,58 @@ public sealed class ToolTests
         Assert.Equal(links, string.Join('|', Links.Find(text, ServerRules.Default).Select(l => l.Target)));
 
     [Theory]
+
+    // The site's name in front of an @.
+    [InlineData("https://www.example.org@example.net", "example.net", "\"www.example.org\" in front")]
+    [InlineData("https://www.example.org%2Flogin:x@example.net/", "example.net", "\"www.example.org/login\" in front")]
+
+    // A Cyrillic a and e in a Latin name, also written as xn--, and names that are all Cyrillic, Greek or phonetic.
+    [InlineData("https://ex\u0430mple.org/cats", "xn--exmple-4nf.org", "looks like example.org")]
+    [InlineData("https://xn--exmple-4nf.org/cats", "xn--exmple-4nf.org", "looks like example.org")]
+    [InlineData("https://\u0430\u0440\u0440\u04CF\u0435.example.org", "xn--80ak6aa92e.example.org", "looks like appl")]
+    [InlineData("https://examp\u217Ce.org", null, null)]
+    [InlineData("https://\u0261oogle.example", "xn--oogle-qmc.example", "looks like google.example")]
+    [InlineData("irc://irc.ex\u0430mple.org/cats", "irc.xn--exmple-4nf.org", "looks like irc.example.org")]
+    [InlineData("https://example.org/\u202Egnp.exe", "example.org", "invisible")]
+
+    // Ordinary ones, also in other alphabets.
+    [InlineData("https://example.org/a@b", null, null)]
+    [InlineData("https://m\u00FCnchen.example", null, null)]
+    [InlineData("https://caf\u00E9.example", null, null)]
+    [InlineData("https://\u0442\u0435\u0441\u0442.example", null, null)]
+    [InlineData("https://\u0441\u043E\u0440.\u0440\u0444", null, null)]
+    [InlineData("https://\u4F8B\u3048.example", null, null)]
+    [InlineData("https://example\u4F8B.example", null, null)]
+    [InlineData("https://\u05D3\u05D5\u05D2\u05DE\u05D4.example", null, null)]
+    [InlineData("https://\u0131\u015F\u0131k.example.tr", null, null)]
+    [InlineData("ftp://ann@example.org/", null, null)]
+    [InlineData("mailto:ann@example.org", null, null)]
+    [InlineData("#cats", null, null)]
+    public void Links_that_may_be_fake_are_found(string target, string? site, string? reason)
+    {
+        var warning = LinkGuard.Check(target);
+        Assert.Equal(site, warning?.Site);
+        if (reason is not null)
+        {
+            Assert.Contains(reason, warning!.Reason, StringComparison.Ordinal);
+            Assert.Contains($"It goes to {site}.", warning.Question, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Fake_links_are_told_when_copied_or_read_and_not_looked_up() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.Equal("", t.App.CopyNotice("ann: see https://example.org and #cats"));
+        Assert.StartsWith(". Careful, this link may be fake. It goes to example.net.", t.App.CopyNotice("ann: see https://example.org@example.net"), StringComparison.Ordinal);
+        Assert.Equal("see link that may be fake, to example.net.", Links.Shorten("see https://example.org@example.net.", keepsSite: false));
+        Assert.NotNull(t.App.WarningAbout("https://example.org@example.net"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set link_guard off"));
+        Assert.Null(t.App.WarningAbout("https://example.org@example.net"));
+        Assert.Equal("", t.App.CopyNotice("https://example.org@example.net"));
+    });
+
+    [Theory]
     [InlineData("https://example.org", true)]
     [InlineData("file:///c:/windows/system32/calc.exe", false)]
     [InlineData("ms-settings:", false)]

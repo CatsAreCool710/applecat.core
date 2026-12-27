@@ -36,6 +36,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how it is put together, and [CHANGELO
 - [AngleSharp](https://github.com/AngleSharp/AngleSharp) by its contributors, for the titles of links: MIT.
 - [Markdig](https://github.com/xoofx/markdig) by Alexandre Mutel, for the help: BSD 2-Clause.
 - [NuGet.Versioning](https://github.com/NuGet/NuGet.Client), for comparing versions: Apache 2.0.
+- [Meziantou.Framework.Unicode](https://github.com/meziantou/Meziantou.Framework) by Gérald Barré, with data of the Unicode Consortium, for links with lookalike letters: MIT, and the Unicode License.
 - [Jint](https://github.com/sebastienros/jint) by Sebastien Ros, for scripts: BSD 2-Clause.
 - The [sounds](src/AppleCat.Core/Sounds/README.md) by Jeremiah Ticket and Storm Dragon: WTFPL, and some GPL 3 or later.
 - [Unicode's names for emoji](src/AppleCat.Core/Data/README.md): Unicode License.

@@ -47,6 +47,10 @@ public sealed record LinkPreview(string Target, string Title, string Site = "", 
     }
 }
 
+/// <summary>A picture to show in a window, with what is in it for those who don't see it.</summary>
+/// <param name="Link">The page it belongs to, or null.</param>
+public sealed record ShownPicture(string Title, string Text, ReadOnlyMemory<byte> Image, string? Link = null);
+
 /// <summary>
 /// Asks sites for the titles and pictures of links. A site sees who asks, so this only happens when
 /// the user wants it, through the network's proxy if there is one, and never for encrypted messages.
@@ -94,9 +98,11 @@ public sealed class LinkPreviews(ChatApp app)
     /// <summary>A new message came. Looks its link up when that is wanted for the network.</summary>
     internal void Arrived(Conversation where, ChatLine line)
     {
-        if (line is { IsSecret: false, IsHistory: false } && line.Preview is null && where.Network.Preferences is { ShowsLinkTitles: true } && LinkIn(line) is { } target)
+        if (line is { IsSecret: false, IsHistory: false } && line.Preview is null && where.Network.Preferences is { } wanted && (wanted.ShowsLinkTitles || app.Preferences.ShowsLinkPictures) && LinkIn(line) is { } target
+            && app.WarningAbout(target) is null)
         {
-            _ = ShowAsync(where, line, target);
+            // The title of a fake site would only make it look right.
+            _ = ShowAsync(where, line, target, wanted.ShowsLinkTitles);
         }
     }
 
@@ -120,9 +126,34 @@ public sealed class LinkPreviews(ChatApp app)
         return Wording.Capital(found.Spoken);
     }
 
-    private async Task ShowAsync(Conversation where, ChatLine line, string target)
+    /// <summary>The picture that belongs to a message: its own, or that of its link. Null when there is none.</summary>
+    public async Task<ShownPicture?> PictureOfAsync(Conversation where, ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        ArgumentNullException.ThrowIfNull(line);
+        if (line.IsDeleted)
+        {
+            return null;
+        }
+
+        var target = LinkIn(line);
+        var found = line.Preview is { Image.IsEmpty: false } known ? known : target is null ? null : await LookAsync(target, where.Network.Proxy, isWithPicture: true);
+        return found is null || found.Image.IsEmpty ? null
+            : new(found.Title.Length > 0 ? found.Title : "Picture", found.PictureText, found.Image, target);
+    }
+
+    /// <summary>Gets a picture from the web, or nothing when there is none.</summary>
+    internal async Task<ReadOnlyMemory<byte>> GetAsync(Uri picture, ProxySettings? proxy) =>
+        PlaceOf(picture.AbsoluteUri) is null ? default : (await LookAsync(picture.AbsoluteUri, proxy, isWithPicture: true))?.Image ?? default;
+
+    private async Task ShowAsync(Conversation where, ChatLine line, string target, bool isWithTitle)
     {
         var found = await LookAsync(target, where.Network.Proxy, app.Preferences.ShowsLinkPictures);
+        if (found is not null && !isWithTitle)
+        {
+            found = found.Image.IsEmpty ? null : found with { Title = "", Site = "" };
+        }
+
         if (found is not null && !line.IsDeleted)
         {
             Keep(line, found);
@@ -131,7 +162,7 @@ public sealed class LinkPreviews(ChatApp app)
     }
 
     /// <summary>Only the newest pictures are held on to, since they are large.</summary>
-    private void Keep(ChatLine line, LinkPreview found)
+    internal void Keep(ChatLine line, LinkPreview found)
     {
         line.Preview = found;
         if (found.Image.IsEmpty)

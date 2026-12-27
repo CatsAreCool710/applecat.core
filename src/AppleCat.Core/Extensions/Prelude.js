@@ -41,6 +41,15 @@
     return found;
   };
 
+  // Many who use AppleCat don't see pictures.
+  const described = text => {
+    if (!String(text ?? "").trim()) {
+      throw new TypeError("A picture needs a text that says what is in it");
+    }
+
+    return String(text);
+  };
+
   class Network {
     constructor(id) {
       Object.defineProperty(this, "id", { value: id });
@@ -83,6 +92,11 @@
     action(text) { this.say(text, { kind: "action" }); }
     notice(text) { this.say(text, { kind: "notice" }); }
     print(text, options = {}) {
+      if (options.picture !== undefined) {
+        host.printPicture(this.id, String(text), String(options.picture), described(options.pictureText), options.speak ?? this.isCurrent);
+        return;
+      }
+
       host.print(this.id, String(text), options.level ?? "", options.speak ?? this.isCurrent, options.isError === true, options.notify === true);
     }
 
@@ -255,6 +269,7 @@
       return answers && Object.fromEntries(all.map(([name, field], at) => [name, field.as(answers[at])]));
     },
     confirm: async (title, text = "", yes = "OK") => await host.ask(String(title), String(text), String(yes), []) !== null,
+    picture: (source, { title = "Picture", text = "" } = {}) => host.picture(String(title), String(source), described(text)),
     page: (title, markdown) => host.page(String(title), String(markdown)),
     status: (text, name = "status") => host.status(String(name), text === null || text === undefined ? null : String(text)),
     copy: text => host.copy(String(text)),
@@ -300,7 +315,7 @@
     speak: text => host.speak(String(text)),
     pickFolder: ({ title = "Choose a folder" } = {}) => host.pickFolder(String(title)),
     pickFile: ({ title = "Choose a file", types = [] } = {}) => host.pickFile(String(title), Array.from(types, String)),
-    play: sound => host.play(String(sound)),
+    play: (sound, about = "") => host.play(String(sound), String(about)),
     plain: text => host.plain(String(text)),
     matches: (mask, text) => host.matches(String(mask), String(text)),
     search: (words, options = {}) => host.search(String(words), options.conversation?.id ?? null, options.network?.id ?? null, options.count ?? 100),

@@ -1430,11 +1430,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Adds a line of the program's own, or a script's.</summary>
-    public void Print(Conversation where, LineKind kind, Levels level, string text)
+    public void Print(Conversation where, LineKind kind, Levels level, string text) => Print(where, kind, level, text, null);
+
+    /// <summary>The same with a picture, whose text alone is enough until the picture itself is there. Returns the line.</summary>
+    public ChatLine Print(Conversation where, LineKind kind, Levels level, string text, LinkPreview? picture)
     {
         ArgumentNullException.ThrowIfNull(where);
-        where.Add(NewLine(kind, level, text, App.Clock.GetUtcNow()));
+        var line = NewLine(kind, level, text, App.Clock.GetUtcNow());
+        if (picture is not null)
+        {
+            App.LinkPreviews.Keep(line, picture);
+        }
+
+        where.Add(line);
         App.Trim(where);
+        return line;
     }
 
     public Task<bool> SendAsync(string command, params string[] parameters) =>

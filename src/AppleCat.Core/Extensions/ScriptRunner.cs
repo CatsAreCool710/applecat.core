@@ -201,6 +201,15 @@ internal sealed class ScriptRunner : IDisposable
         Give("ask", a => Later(_extension.AskAsync(new Question(Text(a, 0), Text(a, 1), [.. a[3].AsArray().Select(f => SettingOf([.. f.AsArray()]))]) { Yes = Text(a, 2) }),
             answers => answers is null ? JsValue.Null : List(answers.Select(t => (JsValue)t))));
         Do("page", a => _extension.ShowPage(Text(a, 0), Text(a, 1)));
+        Give("picture", a => Later(_extension.ShowPictureAsync(Text(a, 0), Picture(Text(a, 1)), Text(a, 2)), isShown => isShown));
+        Do("printPicture", a =>
+        {
+            Watch(_extension.PrintPictureAsync(Thing<Conversation>(a[0]), Text(a, 1), Picture(Text(a, 2)), Text(a, 3)));
+            if (a[4].AsBoolean())
+            {
+                App.Announcer.Say($"{FormattedText.Strip(Text(a, 1))}, picture: {Text(a, 3)}");
+            }
+        });
         Do("status", a => _extension.SetStatus(Text(a, 0), a[1].IsNull() ? null : Text(a, 1)));
         Do("copy", a => _extension.Copy(Text(a, 0)));
         Do("browse", a => _extension.Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var page) && page.Scheme is "https" or "http" ? page
@@ -292,7 +301,22 @@ internal sealed class ScriptRunner : IDisposable
             return Later(App.Client?.PickFolderAsync(Text(a, 0)) ?? Task.FromResult<string?>(null), path => path ?? JsValue.Null);
         });
         Do("speak", a => App.Announcer.Say(Text(a, 0)));
-        Do("play", a => App.Sound(Enum.TryParse<SoundEvent>(Text(a, 0), ignoreCase: true, out var sound) ? sound : throw new ArgumentException($"There is no sound {Text(a, 0)}"), null));
+        Give("play", a =>
+        {
+            if (Enum.TryParse<SoundEvent>(Text(a, 0), ignoreCase: true, out var sound))
+            {
+                App.Sound(sound, null);
+                return true;
+            }
+
+            if (!Path.HasExtension(Text(a, 0)))
+            {
+                throw new ArgumentException($"There is no sound {Text(a, 0)}");
+            }
+
+            _extension.Uses.Add(ScriptFacts.Files);
+            return _extension.Play(Text(a, 0), Text(a, 1));
+        });
         Do("log", a => Log(Text(a, 0), a[1].AsBoolean()));
         Give("plain", a => FormattedText.Strip(Text(a, 0)));
         Give("matches", a => IrcMask.IsMatch(Text(a, 0), Text(a, 1), App.Current?.Network.Rules.CaseMapping ?? CaseMapping.Rfc1459));
@@ -320,7 +344,7 @@ internal sealed class ScriptRunner : IDisposable
         Do("secretSet", a => App.Secrets.Keep(SecretName(Text(a, 0)), a[1].IsNull() ? null : Text(a, 1)));
         Do("storeSet", a => Keep(Text(a, 0), a[1].IsNull() ? null : Text(a, 1)));
 
-        Give("fileRead", a => WithFile(Text(a, 0), path => File.ReadAllTextAsync(path, _ending.Token), text => text));
+        Give("fileRead", a => WithFile(_extension.FileOf(Text(a, 0)), path => File.ReadAllTextAsync(path, _ending.Token), text => text));
         Give("fileWrite", a => WithFile(Text(a, 0), async path =>
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -335,7 +359,7 @@ internal sealed class ScriptRunner : IDisposable
             File.Delete(path);
             return true;
         }, _ending.Token), _ => JsValue.Undefined));
-        Give("fileExists", a => WithFile(Text(a, 0), path => Task.Run(() => File.Exists(path), _ending.Token), isThere => isThere));
+        Give("fileExists", a => WithFile(_extension.FileOf(Text(a, 0)), path => Task.Run(() => File.Exists(path), _ending.Token), isThere => isThere));
         Give("fetch", a => Later(FetchAsync(Text(a, 0), Text(a, 1), [.. a[2].AsArray().Select(h => (h.Get("0").ToString(), h.Get("1").ToString()))], a[3].IsNull() ? null : Text(a, 3),
             a[4].IsNull() ? null : [.. a[4].AsArray().Select(f => (f.Get("0").ToString(), f.Get("1") is JsString value ? value.ToString() : null, f.Get("2") is JsString path ? path.ToString() : null))]), answer =>
         {
@@ -770,6 +794,17 @@ internal sealed class ScriptRunner : IDisposable
 
     /// <summary>A path of a script's. Without a folder, it is in the script's own.</summary>
     private string PathOf(string path) => Path.GetFullPath(path, Path.GetFullPath(_extension.DataFolder));
+
+    /// <summary>Notes what a script needs for a picture: the web, a file or neither.</summary>
+    private string Picture(string source)
+    {
+        if (!source.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            _extension.Uses.Add(source.StartsWith("http", StringComparison.OrdinalIgnoreCase) && source.Contains("://", StringComparison.Ordinal) ? ScriptFacts.Web : ScriptFacts.Files);
+        }
+
+        return source;
+    }
 
     private JsValue WithFile<T>(string path, Func<string, Task<T>> run, Func<T, JsValue> with)
     {

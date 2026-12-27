@@ -111,6 +111,9 @@ public interface IClientActions
     /// <summary>Asks something. Gives what was filled in, in the order of the fields, or null when it was canceled.</summary>
     Task<IReadOnlyList<string>?> AskAsync(Question question) => Task.FromResult<IReadOnlyList<string>?>(null);
 
+    /// <summary>Shows a picture in a window of its own. False when the program has none.</summary>
+    bool ShowPicture(ShownPicture picture) => false;
+
     /// <summary>Shows a text in Markdown as a page with headings. False when the program has none.</summary>
     bool ShowPage(string title, string markdown) => false;
 }

@@ -22,25 +22,29 @@ public sealed class RecentMessages(TimeProvider clock)
 {
     private Conversation? _where;
     private int _number;
+    private bool _isOther;
+    private int _presses;
     private ChatLine? _line;
     private long _at;
 
     /// <summary>
-    /// The message with a number, 1 for the newest, and whether to copy it. The second time it is the one
-    /// that was read the first time, whatever has come since.
+    /// The message with a number, 1 for the newest, and how often it was asked for quickly: once, twice or
+    /// three times. After the first time it is still the same message, whatever has come since.
     /// </summary>
-    public (ChatLine? Line, bool IsCopied) Ask(Conversation where, int number, TimeSpan twice)
+    /// <param name="isOther">Asked for with the other keys, which have actions of their own.</param>
+    /// <param name="quickly">How long two presses can be apart.</param>
+    public (ChatLine? Line, int Presses) Ask(Conversation where, int number, bool isOther, TimeSpan quickly)
     {
         ArgumentNullException.ThrowIfNull(where);
-        if (_line is { } read && where == _where && number == _number && clock.GetElapsedTime(_at) <= twice)
+        var isAgain = _line is not null && _presses < 3 && where == _where && number == _number && isOther == _isOther && clock.GetElapsedTime(_at) <= quickly;
+        if (!isAgain)
         {
-            _line = null;
-            return (read, true);
+            (_where, _number, _isOther, _presses) = (where, number, isOther, 0);
+            _line = At(where, number);
         }
 
-        (_where, _number, _at) = (where, number, clock.GetTimestamp());
-        _line = At(where, number);
-        return (_line, false);
+        _at = clock.GetTimestamp();
+        return (_line, ++_presses);
     }
 
     public static ChatLine? At(Conversation where, int number)
