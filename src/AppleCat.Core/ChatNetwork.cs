@@ -3543,6 +3543,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!e.IsHistory)
         {
+            where.FormattedTopic = e.Topic ?? "";
             where.Topic = Irc.Text.FormattedText.Strip(e.Topic ?? "");
             if (e.IsNew)
             {

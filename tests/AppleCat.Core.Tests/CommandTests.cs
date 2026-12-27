@@ -275,6 +275,30 @@ public sealed class CommandTests
     }
 
     [Fact]
+    public void Tab_puts_the_topic_after_its_command() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        Assert.Null(Complete(a, "/topic "));
+        a.Topic = "Cats  and naps";
+        a.FormattedTopic = "\u0002Cats\u0002  and naps";
+        Assert.Equal("/topic \u0002Cats\u0002  and naps", Complete(a, "/topic "));
+        Assert.Equal("/topic #A \u0002Cats\u0002  and naps", Complete(t.Network.Server, "/topic #A "));
+        Assert.Null(Complete(t.Network.Server, "/topic "));
+        Assert.Null(Completion.Start(a, "/topic new", 7));
+
+        // The colors are left out of what is said, and are gone when the topic has changed since.
+        var completion = Completion.Start(a, "/topic ", 7)!;
+        completion.Move(1);
+        Assert.Equal(("Cats  and naps", false), (completion.Chosen, completion.HasNext));
+        a.Topic = "Dogs";
+        Assert.Equal("/topic Dogs", Complete(a, "/topic "));
+
+        // Tab after the name alone finishes it, and then goes on.
+        Assert.True(Completion.Start(a, "/cycl", 5)!.HasNext);
+    });
+
+    [Fact]
     public void Tab_finishes_commands_and_what_goes_with_them() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

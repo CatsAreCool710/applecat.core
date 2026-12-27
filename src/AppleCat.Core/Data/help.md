@@ -40,6 +40,7 @@ See: join, invites, knock
 ## topic
 - `/topic`: shows the topic, who set it and when
 - `/topic Welcome to the cats`: changes it
+- `/topic ` and then Tab: puts the topic there is in the line, to change a part of it
 - `/topic -`: removes it
 See: mode, chanset
 

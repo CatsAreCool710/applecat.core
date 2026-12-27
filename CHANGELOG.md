@@ -11,6 +11,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Tab after `/topic ` puts the topic in the line, with its colors, to change a part of it (`Conversation.FormattedTopic`). `Completion.HasNext` tells when another Tab goes on with what comes next.
 - `ScreenContent` and `applecat.screen`: windows of scripts and plugins with texts and buttons that change while they are open. `IClientActions.ShowScreen` shows them.
 - `ActionPlace.Extras`: a menu that is only there when a script or plugin has something in it.
 - `Commands.WorthKeys`: commands of scripts, plugins and AppleCat that a key is handy for, to list with the shortcuts.

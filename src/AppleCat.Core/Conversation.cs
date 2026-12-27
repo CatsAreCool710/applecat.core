@@ -518,6 +518,13 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Who set the topic and when, in words, as told on coming in.</summary>
     internal string TopicSetBy { get; set; } = "";
 
+    /// <summary>The topic with its colors and the like, to change only a part of it.</summary>
+    public string FormattedTopic
+    {
+        get => Irc.Text.FormattedText.Strip(field) == Topic ? field : Topic;
+        internal set;
+    } = "";
+
     /// <summary>Nothing of it is heard, mentions included.</summary>
     public bool IsMuted
     {

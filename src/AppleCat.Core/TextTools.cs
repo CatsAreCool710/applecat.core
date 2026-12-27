@@ -247,6 +247,7 @@ public sealed class Completion
     private readonly string _before;
     private readonly string _after;
     private readonly bool _isFirst;
+    private bool _isWhole;
     private ChatApp _app = null!;
     private IReadOnlyList<string> _abouts = [];
     private int _at = -1;
@@ -259,6 +260,12 @@ public sealed class Completion
 
     /// <summary>The text after the latest choice.</summary>
     public string Text { get; private set; } = "";
+
+    /// <summary>
+    /// It was the only choice, and after it something else can be finished, such as the value of a
+    /// setting. Another Tab begins with that.
+    /// </summary>
+    public bool HasNext => Count == 1 && !_isWhole;
 
     /// <summary>Where the caret goes.</summary>
     public int Caret { get; private set; }
@@ -326,6 +333,12 @@ public sealed class Completion
             return variables.Count == 0 ? null : new Completion(variables, text[..start], text[caret..], isFirst: false) { _app = network.App };
         }
 
+        if (word.Length == 0 && isCommand && Topic(conversation, CommandCall.Words(text[1..caret])) is { Length: > 0 } topic)
+        {
+            return text[caret..].Trim().Length > 0 ? null
+                : new Completion([topic], text[..caret], "", isFirst: false) { _app = network.App, _abouts = [Irc.Text.FormattedText.Strip(topic)], _isWhole = true };
+        }
+
         if (start > 0 && isCommand && CommandCompletion.After(conversation, CommandCall.Words(text[1..start]), word) is { } next)
         {
             // Here an empty word is fine: Tab goes through all that can come.
@@ -370,6 +383,19 @@ public sealed class Completion
             : new Completion(fitting, text[..start], text[caret..], start == 0 && fitting[0][0] != '/' && !network.Rules.IsChannel(fitting[0])) { _app = network.App };
     }
 
+    /// <summary>What /topic would change, to change only a part of it.</summary>
+    private static string? Topic(Conversation here, string[] words)
+    {
+        var app = here.Network.App;
+        var name = words.Length == 0 ? null : DefaultAliases.NamedBy(app.Settings, words[0]) ?? words[0];
+        return name is null || Commands.Find(app, name)?.Name != "topic" ? null : words.Length switch
+        {
+            1 when here.Kind == ConversationKind.Channel => here.FormattedTopic,
+            2 when here.Network.Rules.IsChannel(words[1]) => here.Network.Find(words[1])?.FormattedTopic,
+            _ => null,
+        };
+    }
+
     /// <summary>Goes to the next choice, or the one before.</summary>
     public void Move(int step)
     {
@@ -378,7 +404,7 @@ public sealed class Completion
         Chosen = Spoken(_at);
 
         // After a folder or the first half of something, more comes at once.
-        var word = text + (_isFirst ? (_app?.Preferences.NickSuffix ?? ":") + " " : text[^1] is '/' or '\\' or '=' or '+' ? "" : " ");
+        var word = text + (_isWhole ? "" : _isFirst ? (_app?.Preferences.NickSuffix ?? ":") + " " : text[^1] is '/' or '\\' or '=' or '+' ? "" : " ");
         Text = _before + word + (_after.StartsWith(' ') ? _after[1..] : _after);
         Caret = _before.Length + word.Length;
     }
