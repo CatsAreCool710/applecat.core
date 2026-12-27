@@ -45,6 +45,83 @@ public sealed class OperatorTests
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
 
     [Fact]
+    public void A_window_can_show_and_change_modes_and_bans() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                var a = t.App.Current!;
+                Assert.True(a.IsOperator);
+                await t.Network.AskModesAsync(a);
+                await server.Expect("MODE #a");
+                await server.Send(":s 324 me #a +ntk old");
+                await t.Until(() => a.HasMode('n'), "modes");
+                Assert.Equal((true, false, "old"), (a.HasMode('t'), a.HasMode('i'), a.ModeValue('k')));
+                Assert.DoesNotContain(a.Lines, l => l.Text.StartsWith("Modes", StringComparison.Ordinal));
+
+                await t.Network.SetModesAsync(a, new Dictionary<char, bool> { ['n'] = true, ['t'] = false, ['i'] = true }, "new", "50");
+                await server.Expect("MODE #a -k old");
+                await server.Expect("MODE #a +ilk-t 50 new");
+                await server.Expect("MODE #a");
+
+                await t.Network.ChangeListAsync(a, 'b', "bad!*@*", isAdded: true);
+                await server.Expect("MODE #a +b bad!*@*");
+                await server.Expect("MODE #a +b");
+                var changes = 0;
+                a.RulesChanged += () => changes++;
+                await server.Send(":s 367 me #a bad!*@* me 1", ":s 368 me #a :End");
+                await t.Until(() => changes > 0, "bans");
+                Assert.Equal(["bad!*@*"], a.ListOf('b'));
+                Assert.DoesNotContain(a.Lines, l => l.Text.Contains("bad!", StringComparison.Ordinal));
+
+                // Typed, they are lines as before.
+                await Type(t, "/bans");
+                await server.Expect("MODE #a +b");
+                await server.Send(":s 367 me #a bad!*@* me 1", ":s 368 me #a :End");
+                await t.Until(() => a.Lines.Any(l => l.Text.Contains("bad!", StringComparison.Ordinal)), "lines");
+            }
+        }
+    });
+
+    [Fact]
+    public void Short_commands_send_what_they_stand_for() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In(prefer: p => p.ShowsHosts = true);
+        using (server)
+        {
+            await using (t)
+            {
+                Assert.Contains(t.App.Current!.Lines, l => l.Text == "ann (a@home.example.org) joined");
+                await Type(t, "/wii ann");
+                await server.Expect("WHOIS ann ann");
+                await Type(t, "/wi ann");
+                await server.Expect("WHOIS ann");
+                await Type(t, "/onotice psst");
+                await server.Expect("NOTICE @#a");
+                await Type(t, "/describe ann waves");
+                await server.Expect("PRIVMSG ann :\u0001ACTION waves\u0001");
+                await Type(t, "/aaway lunch");
+                await server.Expect("AWAY lunch");
+                await Type(t, "/anick you");
+                await server.Expect("NICK you");
+
+                var asked = new List<(WindowRequest, string)>();
+                t.App.WindowAsked += (request, _, text) => asked.Add((request, text));
+                await server.Send(":ann!a@home.example.org PRIVMSG #a :see https://a.example/1 and https://a.example/2");
+                await t.Until(() => t.App.Current!.Lines.Any(l => l.Text.StartsWith("see", StringComparison.Ordinal)), "links");
+                await Type(t, "/url");
+                await Type(t, "/url copy 2");
+                await Type(t, "/list cats");
+                Assert.Equal([(WindowRequest.Browse, "https://a.example/2"), (WindowRequest.Copy, "https://a.example/1"), (WindowRequest.ChannelList, "cats")], asked);
+                await Type(t, "/url 3");
+                Assert.Equal("No links here", t.App.Announcer.Last);
+            }
+        }
+    });
+
+    [Fact]
     public void Bans_go_by_what_was_asked_and_can_be_lifted_after_someone_left() => OneThread.Run(async () =>
     {
         var (server, t) = await In();

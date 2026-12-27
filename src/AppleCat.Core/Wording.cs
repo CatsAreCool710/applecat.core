@@ -224,14 +224,17 @@ public sealed class Wording(Func<Preferences> preferences)
 
     // ---- Events.
 
-    public static string Joined(JoinedEvent e) => e.IsSelf ? $"You joined {e.Channel}" : $"{e.User.Nick} joined";
+    /// <summary>Someone's nick, and where they connect from if that is wanted and known.</summary>
+    private static string Who(UserInfo user, bool hasHost) => hasHost && user.Host is { Length: > 0 } host ? $"{user.Nick} ({user.User}@{host})" : user.Nick;
 
-    public static string Parted(PartedEvent e) => (e.IsSelf ? $"You left {e.Channel}" : $"{e.User.Nick} left") + Because(e.Reason);
+    public static string Joined(JoinedEvent e, bool hasHost = false) => e.IsSelf ? $"You joined {e.Channel}" : $"{Who(e.User, hasHost)} joined";
+
+    public static string Parted(PartedEvent e, bool hasHost = false) => (e.IsSelf ? $"You left {e.Channel}" : $"{Who(e.User, hasHost)} left") + Because(e.Reason);
 
     public static string Kicked(KickedEvent e) =>
         $"{(e.IsSelf ? "You were" : e.Nick + " was")} kicked{(e.By is { } by ? " by " + by.Name : "")}{Because(e.Reason)}";
 
-    public static string Quit(QuitEvent e) => e.IsNetsplit ? $"{e.User.Nick} left: servers lost each other" : $"{e.User.Nick} quit{Because(e.Reason)}";
+    public static string Quit(QuitEvent e, bool hasHost = false) => $"{Who(e.User, hasHost)} quit{(e.IsNetsplit ? " (netsplit)" : Because(e.Reason))}";
 
     public static string NickChanged(NickChangedEvent e) => e.IsSelf ? $"You are now {e.NewNick}" : $"{e.OldNick} is now {e.NewNick}";
 
@@ -347,17 +350,17 @@ public sealed class Wording(Func<Preferences> preferences)
         {
             DisconnectReason.Requested => "Disconnected",
             DisconnectReason.Unreachable => "Couldn't reach the server",
-            DisconnectReason.ProxyFailed => "The proxy didn't work",
+            DisconnectReason.ProxyFailed => "Proxy connection failed",
             DisconnectReason.CertificateRefused => "The server's certificate can't be trusted",
             DisconnectReason.EncryptionFailed => "Encryption couldn't be set up",
             DisconnectReason.Lost => "Connection lost",
             DisconnectReason.TimedOut => "The server stopped answering",
             DisconnectReason.LoginFailed => "Login failed",
-            DisconnectReason.LoginUnavailable => "The server has no logins right now",
+            DisconnectReason.LoginUnavailable => "SASL login isn't available",
             DisconnectReason.ServerPasswordRefused => "The server's password is wrong or missing",
-            DisconnectReason.Banned => "The server doesn't let you in",
+            DisconnectReason.Banned => "You are banned from this server",
             DisconnectReason.NoNickAccepted => "Every nick was refused",
-            _ => "Something went wrong in AppleCat",
+            _ => "AppleCat error",
         };
         what += Because(e.Detail);
         return e.RetryIn is { } wait ? $"{what}. Trying again in {Duration(wait)}" : what;
@@ -365,7 +368,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
     public static string LoginFailed(LoginFailedEvent e) => e.Failure switch
     {
-        LoginFailure.NotOffered => "The server has no logins right now",
+        LoginFailure.NotOffered => "SASL login isn't available",
         LoginFailure.NoUsableMethod => "The server offers no way of logging in with these details",
         LoginFailure.Unavailable => "The login service isn't answering",
         LoginFailure.NotSafe => "Not logged in: the password would be sent without encryption",
@@ -430,12 +433,12 @@ public sealed class Wording(Func<Preferences> preferences)
 
         if (e.Idle is { } idle)
         {
-            lines.Add($"Quiet for {Duration(idle)}");
+            lines.Add($"Idle for {Duration(idle)}");
         }
 
         if (e.SignedOn is { } since)
         {
-            lines.Add($"Connected since {Moment(since)}");
+            lines.Add($"Signed on {Moment(since)}");
         }
 
         if (e.Server is { } server)
@@ -445,7 +448,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
         if (e.IsOperator)
         {
-            lines.Add("Runs the network");
+            lines.Add("IRC operator");
         }
 
         if (e.IsSecure)

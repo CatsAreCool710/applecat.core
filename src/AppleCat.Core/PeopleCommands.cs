@@ -167,23 +167,23 @@ public static partial class Commands
             var running = c.App.Uploads.Running;
             if (c.Rest.Length == 0)
             {
-                return await Answer(c, running.Count == 0 ? "No files on their way" : string.Join(", ", running.Select(u => $"{u.Name}: {u.Percent}%")));
+                return await Answer(c, running.Count == 0 ? "No uploads" : string.Join(", ", running.Select(u => $"{u.Name}: {u.Percent}%")));
             }
 
             if (c.Rest.Equals("stop", StringComparison.OrdinalIgnoreCase))
             {
                 running.ToList().ForEach(u => u.Stop());
-                return running.Count > 0 || await Answer(c, "No files on their way");
+                return running.Count > 0 || await Answer(c, "No uploads");
             }
 
             return await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
-        new("dcc", "[send NICK FILE, get [NICK] [FILE], close [NICK] [FILE], or list]", "Sends files straight to other users, and takes theirs. Alone, it lists them", Files),
+        new("dcc", "[send NICK FILE, get [NICK] [FILE], close [NICK] [FILE], or list]", "Sends and receives files over DCC. Alone, lists transfers", Files),
         new("pin", "", "Keeps this conversation above the others", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
-        new("invites", "[CHANNEL]", "Lists who can always come in", c => ListOf(c, 'I', "invites"), "invexlist"),
+        new("invites", "[CHANNEL]", "Lists the invite exceptions of a channel (+I)", c => ListOf(c, 'I', "invites"), "invexlist"),
         .. Tables.Questions.Select(n => new Command(n, "[NICK]", $"Asks someone's program for its {n.ToUpperInvariant()} answer", c => Ctcp(c, n))),
-        new("nctcp", "NICK COMMAND [TEXT]", "Answers someone's program", c =>
+        new("nctcp", "NICK COMMAND [TEXT]", "Sends a CTCP reply", c =>
         {
             var (nick, rest) = CommandCall.Split(c.Rest);
             var (command, text) = CommandCall.Split(rest);
@@ -194,7 +194,7 @@ public static partial class Commands
         new("playback", "[COMMAND]", "Asks ZNC again for what was said here, or tells its playback module something, such as LIST or CLEAR #channel", c =>
             c.Rest.Length > 0 ? c.Network.SendAsync("ZNC", "*playback", c.Rest)
             : c.Conversation.IsTalk ? c.Network.PlayAgainAsync(c.Conversation.Name) : Usage(c, "playback")),
-        new("controlpanel", "COMMAND", "Tells ZNC's controlpanel module something", c => c.Rest.Length == 0
+        new("controlpanel", "COMMAND", "Sends a command to ZNC's controlpanel module", c => c.Rest.Length == 0
             ? Usage(c, "controlpanel") : c.Network.SayToAsync("*controlpanel", c.Rest, MessageKind.Message, null), "cp"),
 
         .. Tables.ToServer.Select(s => new Command(s.Name, s.Usage, s.About, c =>
@@ -363,10 +363,10 @@ public static partial class Commands
         switch (verb.ToUpperInvariant())
         {
             case "" or "LIST":
-                return await Answer(c, files.All.Count == 0 ? "No files" : string.Join(". ", files.All));
+                return await Answer(c, files.All.Count == 0 ? "No file transfers" : string.Join(". ", files.All));
             case "CLEAR":
                 files.Clear();
-                return await Answer(c, "Only files that aren't over are left");
+                return await Answer(c, "Finished transfers cleared");
             case "SEND":
                 // In a private chat, it is clear who gets it.
                 if (c.Conversation.Kind == ConversationKind.Chat && rest.Length > 0 && File.Exists(Uploads.PathOf(rest.Trim('"'))))
@@ -382,7 +382,7 @@ public static partial class Commands
                     && (name.Length == 0 || t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
                 if (meant is null)
                 {
-                    return await Problem(c, "There is no such file on its way");
+                    return await Problem(c, "No such transfer");
                 }
 
                 var wasOffered = meant.State == TransferState.Offered;

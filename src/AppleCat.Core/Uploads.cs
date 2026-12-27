@@ -92,7 +92,7 @@ public sealed class Uploads(ChatApp app)
         var network = where.Network;
         if (!network.CanUpload)
         {
-            app.Announcer.Answer(network.IsConnected ? "This server doesn't take files" : "Not connected");
+            app.Announcer.Answer(network.IsConnected ? "This server doesn't support file uploads" : "Not connected");
             return false;
         }
 

@@ -150,7 +150,7 @@ public static partial class Commands
                 break;
             case ("LIST", 1):
                 var allowed = c.App.Preferences.QuietAllowed;
-                return Answer(c, allowed.Count == 0 ? "No one gets through" : string.Join(", ", allowed) + " can get through");
+                return Answer(c, allowed.Count == 0 ? "No allowed nicks" : string.Join(", ", allowed) + " can get through");
             case ("ALLOW" or "DENY", 2):
                 quiet.Let(words[1], what == "ALLOW");
                 return Answer(c, $"{words[1]} {(what == "ALLOW" ? "gets" : "no longer gets")} through Do not disturb");

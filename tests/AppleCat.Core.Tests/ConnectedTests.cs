@@ -362,7 +362,7 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
             // Bob is asked first, and nothing gets out meanwhile.
             Assert.True(await Ann("/otr init"));
             Assert.False(await Ann("too early"));
-            await bob.Until(() => bob.Listener.Said.Exists(l => l.StartsWith("otrann wants to talk Off-the-Record", StringComparison.Ordinal)), "the question");
+            await bob.Until(() => bob.Listener.Said.Exists(l => l.StartsWith("otrann wants to start OTR", StringComparison.Ordinal)), "the question");
             Assert.Equal(OtrState.Off, bob.Network.Otr.StateOf("otrann"));
             Assert.True(await Bob("/otr init"));
             await ann.Until(() => ann.Network.Otr.StateOf("otrbob") == OtrState.On, "on for ann");

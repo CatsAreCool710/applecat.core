@@ -230,7 +230,7 @@ public class HeardTests
         Assert.Empty(t.Listener.Take());
         t.Network.Handle(new ReactionEvent(new IrcSource("me"), "#a", "1", "x", true, true));
         t.Network.Handle(new ReactionEvent(new IrcSource("me"), "#a", "1", "x", false, true));
-        Assert.Equal(["You reacted x", "You took back x"], t.Listener.Take());
+        Assert.Equal(["You reacted x", "You removed the reaction x"], t.Listener.Take());
     }
 
     [Fact]

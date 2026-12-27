@@ -25,7 +25,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> SettingCommands() =>
     [
-        new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME", "Says or changes a setting. Alone, or with part of a name, it lists them",
+        new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME", "Shows or changes a setting. Alone, or with part of a name, it lists them",
             c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
@@ -39,7 +39,7 @@ public static partial class Commands
             c.App.ApplyPreferences();
             return Answer(c, $"{found[0].Name}: {found[0].Read(c.App.Preferences)}");
         }),
-        new("chanset", "[CHANNEL] [NAME] [VALUE]", "Says or changes a setting of this conversation: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
+        new("chanset", "[CHANNEL] [NAME] [VALUE]", "Shows or changes a setting of this conversation: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var other = c.Network.Rules.IsChannel(first) ? c.Network.Find(first) : null;
@@ -52,7 +52,7 @@ public static partial class Commands
         }, "here"),
         new("network", "[list, add NAME ADDRESS [PORT], remove NAME, connect NAME, disconnect NAME, or set [NAME] [VALUE]]",
             "Lists or changes your networks. Its set changes the one that is open", Network, "server"),
-        new("bind", "[ACTION] [KEYS, none or default]", "Says or changes a keyboard shortcut. Alone, it lists them", Bind),
+        new("bind", "[ACTION] [KEYS, none or default], or KEYS /COMMAND", "Shows or changes a keyboard shortcut. Alone, it lists them", Bind),
     ];
 
     private static Task<bool> SetOption<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, T? usual, Action changed) where T : class
@@ -180,11 +180,20 @@ public static partial class Commands
         }
 
         var (name, keys) = CommandCall.Split(c.Rest);
+        var ofCommands = c.App.Preferences.CommandKeys;
+        if (keys.StartsWith('/') || (keys.Equals("none", StringComparison.OrdinalIgnoreCase) && ofCommands.Keys.Any(k => k.Equals(name, StringComparison.OrdinalIgnoreCase))))
+        {
+            var command = keys.StartsWith('/') ? keys : null;
+            return client.BindCommand(name, command) is { } problem ? Problem(c, problem)
+                : Answer(c, command is null ? $"{name}: no command" : $"{name}: {command}");
+        }
+
         if (client.Actions.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } action)
         {
             var found = client.Actions.Where(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase)
                 || (name.Length > 0 && a.About.Contains(name, StringComparison.OrdinalIgnoreCase))).ToList();
-            if (found.Count == 0 || keys.Length > 0)
+            var commands = ofCommands.Where(k => name.Length == 0 || k.Key.Contains(name, StringComparison.OrdinalIgnoreCase) || k.Value.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (found.Count + commands.Count == 0 || keys.Length > 0)
             {
                 return Problem(c, $"There is nothing called {name} to give a shortcut");
             }
@@ -194,11 +203,17 @@ public static partial class Commands
                 Show(c, $"{one.Name}: {(one.Keys.Length > 0 ? one.Keys : "no shortcut")}. {one.About}");
             }
 
-            return Answer(c, $"{found.Count} listed");
+            foreach (var (chord, command) in commands)
+            {
+                Show(c, $"{chord}: {command}");
+            }
+
+            return Answer(c, $"{found.Count + commands.Count} listed");
         }
 
         if (keys.Length > 0)
         {
+            var before = client.Actions;
             var wrong = client.Bind(action.Name, keys.ToUpperInvariant() switch { "NONE" => "", "DEFAULT" => null, _ => keys });
             if (wrong is not null)
             {
@@ -206,6 +221,10 @@ public static partial class Commands
             }
 
             action = client.Actions.First(a => a.Name == action.Name);
+            if (action.Keys.Length > 0 && before.FirstOrDefault(a => a.Keys == action.Keys && a.Name != action.Name) is { } other)
+            {
+                return Answer(c, $"{action.Keys} moved from {other.Name} to {action.Name}");
+            }
         }
 
         return Answer(c, $"{action.Name}: {(action.Keys.Length > 0 ? action.Keys : "no shortcut")}");

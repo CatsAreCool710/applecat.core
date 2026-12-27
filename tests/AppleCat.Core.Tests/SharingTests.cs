@@ -52,7 +52,7 @@ public sealed class SharingTests : IDisposable
         await File.WriteAllTextAsync(file, "meow");
 
         Assert.False(await Commands.TypedAsync(t.App, here, "/upload " + file));
-        Assert.Equal("This server doesn't take files", t.App.Announcer.Last);
+        Assert.Equal("This server doesn't support file uploads", t.App.Announcer.Last);
         await server.Send($":s 005 me soju.im/FILEHOST={place} :ok");
         await t.Until(() => t.Network.CanUpload, "taking files");
         Assert.False(await Commands.TypedAsync(t.App, here, "/upload " + file + "x"));

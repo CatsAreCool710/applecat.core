@@ -71,16 +71,16 @@ public static partial class Commands
     private static IEnumerable<Command> OperatorCommands() =>
     [
         new("ban", BanUsage, "Bans someone from the channel, for good or for a time", c => Ban(c, isAdded: true), "b"),
-        new("unban", "[CHANNEL] NICK, MASK OR NUMBER…", "Lifts a ban. The numbers are those that /bans lists", c => Ban(c, isAdded: false), "ub"),
-        new("kickban", "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK [REASON]", "Bans someone and removes them", KickBan, "kb"),
+        new("unban", "[CHANNEL] NICK, MASK OR NUMBER…", "Removes bans. The numbers are those that /bans lists", c => Ban(c, isAdded: false), "ub"),
+        new("kickban", "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK [REASON]", "Kicks and bans someone", KickBan, "kb"),
         new("mute", BanUsage, "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
-        new("unmute", "[CHANNEL] NICK, MASK OR NUMBER…", "Lets someone talk again. The numbers are those that /quiets lists", c => Mute(c, isAdded: false), "unquiet"),
+        new("unmute", "[CHANNEL] NICK, MASK OR NUMBER…", "Removes a mute. The numbers are those that /quiets lists", c => Mute(c, isAdded: false), "unquiet"),
         new("knockout", "[TIME] NICK [REASON]", "Bans and removes someone, and lifts the ban after 5 minutes or as long as you say, such as 30 for minutes or 2h", KnockOut),
         new("umode", "[MODES]", "Shows or changes your own modes on the network, such as +i", c =>
             c.Rest.Length == 0 ? Answer(c, c.Network.OwnModeText) : c.Network.SendAsync("MODE", [c.Network.Nick, .. CommandCall.Words(c.Rest)])),
         new("ignore", "[-time 30m] [-all] [-except] [NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]",
             "Hides someone's messages, or lists who is ignored. -all is for every network, and NO_SPEECH only stops them from being spoken", Ignore),
-        new("unignore", "NICK OR MASK", "Shows their messages again", Unignore),
+        new("unignore", "NICK OR MASK", "Removes an ignore", Unignore),
         new("speechignore", "[NICK, MASK OR CHANNEL]", "Shows someone's messages without speaking them, or lists for whom that is", c =>
             c.Rest.Length > 0 ? Ignore(c.With($"{c.Rest} {LevelText.Name(Levels.NoSpeech)}")) : ListIgnored(c, i => i.Levels.HasFlag(Levels.NoSpeech), "Not spoken")),
         new("speechunignore", "NICK OR MASK", "Speaks their messages again", Unignore),
@@ -339,6 +339,6 @@ public static partial class Commands
         var now = c.App.Clock.GetUtcNow();
         var all = c.Network.Config.Ignored.Select(i => IgnoredLines.Parse(i)).Where(which).Select(i => i.Describe(now))
             .Concat(c.App.Preferences.Ignored.Select(i => IgnoredLines.Parse(i)).Where(which).Select(i => i.Describe(now) + ", on every network")).ToList();
-        return Answer(c, $"{title}: {(all.Count == 0 ? "nobody" : string.Join(". ", all))}");
+        return Answer(c, $"{title}: {(all.Count == 0 ? "none" : string.Join(". ", all))}");
     }
 }

@@ -358,7 +358,7 @@ public sealed partial class Conversation : ObservableObject
             text += Kind switch
             {
                 ConversationKind.Server => ", " + Wording.State(Network.State).ToLowerInvariant(),
-                ConversationKind.Channel when !IsIn => ", not in it",
+                ConversationKind.Channel when !IsIn => ", not joined",
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 _ => "",
             };
@@ -893,6 +893,40 @@ public sealed partial class Conversation : ObservableObject
 
     /// <summary>The last list of bans, quiets and the like that was asked for, by its mode.</summary>
     internal Dictionary<char, ImmutableArray<string>> Listings { get; } = [];
+
+    /// <summary>What a window asked for and waits for: a list by its mode, or \0 for the modes.</summary>
+    internal HashSet<char> Asked { get; } = [];
+
+    private ImmutableArray<Irc.Protocol.ModeChange> _modes = [];
+
+    /// <summary>The channel's modes or one of its lists arrived.</summary>
+    public event Action? RulesChanged;
+
+    public bool HasMode(char mode) => _modes.Any(m => m.Mode == mode);
+
+    /// <summary>What goes with a mode, such as the key for 'k', or null.</summary>
+    public string? ModeValue(char mode) => _modes.FirstOrDefault(m => m.Mode == mode)?.Value;
+
+    /// <summary>One of the channel's lists as it was last told, such as 'b' for the bans.</summary>
+    public IReadOnlyList<string> ListOf(char mode) => Listings.TryGetValue(mode, out var masks) ? masks : [];
+
+    /// <summary>The user can change things in this channel.</summary>
+    public bool IsOperator => FindPerson(Network.Nick)?.Status.AsSpan().ContainsAny("~&!@%") == true;
+
+    /// <summary>Returns whether a window had asked.</summary>
+    internal bool TakeModes(ImmutableArray<Irc.Protocol.ModeChange> modes)
+    {
+        _modes = modes;
+        RulesChanged?.Invoke();
+        return Asked.Remove('\0');
+    }
+
+    internal bool TakeList(char mode, ImmutableArray<string> masks)
+    {
+        Listings[mode] = masks;
+        RulesChanged?.Invoke();
+        return Asked.Remove(mode);
+    }
 
     /// <summary>Who left lately, so that a ban can still be made or lifted by their address.</summary>
     internal UserInfo? FindGone(string nick) => _gone.LastOrDefault(u => Network.Names.Equals(u.Nick, nick));

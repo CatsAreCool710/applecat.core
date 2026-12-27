@@ -191,13 +191,13 @@ public sealed class FileTransfers(ChatApp app)
         var nick = e.Sender.Name;
         if (!DccMessage.TryParse(e.Argument, out var message))
         {
-            return ($"{nick} sent something about a file that makes no sense", false);
+            return ($"{nick} sent an invalid DCC request", false);
         }
 
         switch (message.Kind)
         {
             case DccKind.Chat:
-                return ($"{nick} offers a direct chat, which AppleCat can't take", false);
+                return ($"{nick} offered DCC CHAT, which isn't supported", false);
             case DccKind.Resume:
                 if (Waiting(t => t.IsSending && !t.Answered.Task.IsCompleted) is { } ours && message.Size <= ours.Size)
                 {
@@ -230,7 +230,7 @@ public sealed class FileTransfers(ChatApp app)
         };
         if (message.IsSecure)
         {
-            return ($"{nick} offers {transfer.Name} over an encrypted connection, which AppleCat can't take", false);
+            return ($"{nick} offered {transfer.Name} over secure DCC, which isn't supported", false);
         }
 
         // The same again means that the first one is no good any more.
@@ -238,7 +238,7 @@ public sealed class FileTransfers(ChatApp app)
         var waiting = _all.Where(t => t.State == TransferState.Offered).ToList();
         if (waiting.Count >= MostOffers || waiting.Count(t => t.Network == network && network.Names.Equals(t.Nick, nick)) >= MostFromOne)
         {
-            return ($"{nick} offers {transfer.Name} too, but too many files are waiting already", false);
+            return ($"{nick} offered {transfer.Name}, refused: too many pending files", false);
         }
 
         Add(transfer);
@@ -297,7 +297,7 @@ public sealed class FileTransfers(ChatApp app)
             await file.DisposeAsync();
             if (transfer.Moved == 0)
             {
-                throw new IOException("Nothing came.");
+                throw new IOException("No data received.");
             }
 
             transfer.Path = Finish(file.Name, transfer.Name);
@@ -305,7 +305,7 @@ public sealed class FileTransfers(ChatApp app)
             Forget(partial);
             Received?.Invoke(transfer.Path);
             To(transfer, TransferState.Done);
-            Tell(transfer, $"{transfer.Name} from {transfer.Nick} is here", SoundEvent.DccDone);
+            Tell(transfer, $"Received {transfer.Name} from {transfer.Nick}", SoundEvent.DccDone);
             return true;
         }
         catch (Exception e) when (IsTrouble(e))
@@ -352,7 +352,7 @@ public sealed class FileTransfers(ChatApp app)
             return false;
         }
 
-        transfer.Problem = "They don't want it.";
+        transfer.Problem = "Declined.";
         transfer.Stop.Cancel();
         return true;
     }
@@ -420,7 +420,7 @@ public sealed class FileTransfers(ChatApp app)
             }
 
             To(transfer, TransferState.Done);
-            Tell(transfer, $"{nick} has {transfer.Name} now", SoundEvent.DccDone);
+            Tell(transfer, $"Sent {transfer.Name} to {nick}", SoundEvent.DccDone);
             return true;
         }
         catch (Exception e) when (IsTrouble(e))
@@ -463,7 +463,7 @@ public sealed class FileTransfers(ChatApp app)
         }
         catch (OperationCanceledException) when (!transfer.Stop.IsCancellationRequested)
         {
-            throw new IOException(transfer.IsSending ? "They didn't come for it." : "They couldn't connect to this computer.");
+            throw new IOException(transfer.IsSending ? "They didn't connect." : "They couldn't connect to this computer.");
         }
     }
 

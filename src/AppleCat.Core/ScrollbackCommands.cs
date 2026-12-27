@@ -400,7 +400,7 @@ public static partial class Commands
         var all = await c.App.History.FindAsync(c.Network.Config.Id, c.Network.HistoryKey(here.Name), l => !l.IsDeleted, null, 0, 0, int.MaxValue);
         if (all.Count == 0)
         {
-            return await Problem(c, "Nothing is kept from here");
+            return await Problem(c, "No history for this conversation");
         }
 
         try

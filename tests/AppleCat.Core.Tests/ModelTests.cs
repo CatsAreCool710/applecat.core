@@ -172,7 +172,7 @@ public sealed class ModelTests
         t.Network.Handle(Said("ann", "hi me", "#b", second: 2));
         t.Network.Handle(Said("bob", "psst", "bob", second: 3));
         Assert.Equal((2, 1), (b.Unread, b.Mentions));
-        Assert.Equal("#b, not in it, 1 mention, 2 unread", b.Spoken);
+        Assert.Equal("#b, not joined, 1 mention, 2 unread", b.Spoken);
         Assert.Equal(b, t.App.NextWithActivity());
         t.App.Current = b;
         Assert.Equal((0, 0), (b.Unread, b.Mentions));

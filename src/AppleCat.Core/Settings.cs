@@ -588,6 +588,23 @@ public sealed class Preferences
     /// <summary>Words that count as a mention, as well as the nick.</summary>
     public List<string> MentionWords { get; set; } = [];
 
+    /// <summary>Commands that keys run, such as "Ctrl+F2" for "/away lunch".</summary>
+    public Dictionary<string, string> CommandKeys { get; set; } = [];
+
+    /// <summary>Joins, parts and quits say where someone connects from.</summary>
+    public bool ShowsHosts { get; set; }
+
+    /// <summary>The language to check spelling in, such as "de-DE", or empty for that of Windows.</summary>
+    public string SpellingLanguage { get; set; } = "";
+
+    /// <summary>Words that are spelled right, whatever the dictionary says.</summary>
+    public List<string> SpellingWords { get; set; } = [];
+
+    /// <summary>How wide the lists beside the messages are.</summary>
+    public int TreeWidth { get; set; } = 220;
+
+    public int NickListWidth { get; set; } = 180;
+
     /// <summary>Notifications pop up also for what a screen reader has just read.</summary>
     public bool PopsUpSpoken { get; set; }
 
@@ -782,10 +799,6 @@ public sealed class WindowPlace
 
     public bool IsMaximized { get; set; }
 
-    public double ConversationsWidth { get; set; } = 220;
-
-    public double PeopleWidth { get; set; } = 180;
-
     /// <summary>The network of the conversation that was open last, or empty for a window of the user's.</summary>
     public string OpenNetwork { get; set; } = "";
 
@@ -959,6 +972,9 @@ public sealed class SettingsStore(string folder)
         settings.Networks ??= [];
         settings.Preferences ??= new Preferences();
         settings.Preferences.Keys ??= [];
+        settings.Preferences.CommandKeys ??= [];
+        settings.Preferences.SpellingWords ??= [];
+        settings.Preferences.SpellingLanguage ??= "";
         settings.Preferences.MentionWords ??= [];
         settings.Preferences.TextScale = Math.Clamp(settings.Preferences.TextScale, 0.5, 4);
         settings.Preferences.LineHeight = Math.Clamp(settings.Preferences.LineHeight, 100, 250);

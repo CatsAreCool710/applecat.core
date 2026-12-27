@@ -82,6 +82,12 @@ public static class NetworkEdits
             Secrets.Server(old.Id), Secrets.Bouncer(old.Id), Secrets.Proxy(old.Id), Secrets.Certificate(old.Id),
         }.Any(IsNew);
         Keep(app, secrets);
+        if (!config.Host.Equals(old.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            // Another server has another NickServ.
+            config.NickServAddress = "";
+        }
+
         app.ChangeNetwork(network, config);
         if (forgetsCertificates)
         {

@@ -523,8 +523,8 @@ public sealed class Otr : IDisposable
         var type = IsAvailable ? LibOtr.TypeOf(line) : LibOtr.MessageType.Query;
         var isRequest = type is LibOtr.MessageType.Query or LibOtr.MessageType.DhCommit or LibOtr.MessageType.Unknown;
         Tell(person, !isRequest ? $"{person.Nick} said something in an Off-the-Record conversation that isn't there any more. To start a new one, type /otr init"
-            : !IsAvailable ? $"{person.Nick} wants to talk Off-the-Record, which needs the library libotr"
-            : $"{person.Nick} wants to talk Off-the-Record. To agree, type /otr init", SoundEvent.Private);
+            : !IsAvailable ? $"{person.Nick} wants to start OTR, which needs libotr"
+            : $"{person.Nick} wants to start OTR. Accept with /otr init", SoundEvent.Private);
     }
 
     private void Handle(Person person, OtrHappened happened, bool isNewKey)
@@ -571,7 +571,7 @@ public sealed class Otr : IDisposable
                 Tell(person, $"{nick} knows the secret, so it is verified that it is {nick}");
                 break;
             case OtrNews.AnsweredThem:
-                Tell(person, $"{nick} knows now that it is you");
+                Tell(person, $"{nick} verified you");
                 break;
             case OtrNews.NotVerified:
                 Tell(person, $"The secrets were different, so it isn't verified that it is {nick}");

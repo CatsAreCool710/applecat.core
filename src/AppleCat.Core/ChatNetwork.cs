@@ -1133,7 +1133,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (line.MessageId is not { } id || !CanReact)
         {
-            App.Announcer.Answer("This server has no reactions");
+            App.Announcer.Answer("This server doesn't support reactions");
             return Task.FromResult(false);
         }
 
@@ -1177,7 +1177,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     public Task<bool> CancelSendingAsync() => SendAsync(async irc =>
         App.Announcer.Answer(await irc.CancelQueuedMessagesAsync() is > 0 and var count
-            ? $"{Wording.Count(count, "message", "messages")} not sent" : "Nothing was waiting"));
+            ? $"{Wording.Count(count, "message", "messages")} not sent" : "No queued messages"));
 
     // ---- Friends, bridges and ignoring.
 
@@ -1561,13 +1561,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 {
                     _isSlow = true;
                     App.Sound(SoundEvent.LagHigh, null);
-                    App.Announcer.Connection(this, $"slow, {(int)e.Lag.TotalSeconds} seconds behind");
+                    App.Announcer.Connection(this, $"lag {(int)e.Lag.TotalSeconds} seconds");
                 }
                 else if (e.Lag < TimeSpan.FromSeconds(2) && _isSlow)
                 {
                     _isSlow = false;
                     App.Sound(SoundEvent.LagOk, null);
-                    App.Announcer.Connection(this, "no longer slow");
+                    App.Announcer.Connection(this, "lag back to normal");
                 }
 
                 break;
@@ -1575,7 +1575,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Joined(e);
                 break;
             case PartedEvent e:
-                Left(e.Channel, e.User, Wording.Parted(e), e, e.IsSelf);
+                Left(e.Channel, e.User, Wording.Parted(e, App.Preferences.ShowsHosts), e, e.IsSelf);
                 break;
             case KickedEvent e:
                 Left(e.Channel, new UserInfo(e.Nick), Wording.Kicked(e), e, e.IsSelf);
@@ -1594,6 +1594,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case ChannelModeChangedEvent e:
                 ModeChanged(e);
+                break;
+            case ChannelModesEvent e when Find(e.Channel) is { } modesOf && modesOf.TakeModes(e.Modes):
                 break;
             case ChannelModesEvent e:
                 Tell(Find(e.Channel), LineKind.Channel, Levels.Crap, "Modes: " + (e.Modes.IsEmpty ? "none" : string.Join(' ',
@@ -2271,7 +2273,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Find(e.Channel)?.SetPerson(new ChannelMember(e.User, ""));
             }
 
-            Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e), e, SoundEvent.Join);
+            Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e, App.Preferences.ShowsHosts), e, SoundEvent.Join);
             return;
         }
 
@@ -2281,7 +2283,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         (where.EnteredAt, where.KnowsPeople) = (App.Clock.GetTimestamp(), false);
         where.HasAllFromServer = false;
         where.TopicSetBy = "";
-        Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e), e, isSaid: false);
+        Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e, App.Preferences.ShowsHosts), e, isSaid: false);
         RememberChannel(e.Channel);
         App.JoinedChannel(where);
         _ = WatchAsync(CatchUpAsync(where, e.Time));
@@ -2371,13 +2373,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Find(channel)?.RemovePerson(e.User.Nick);
             }
 
-            Traffic(channel, e.User, Levels.Quits, Wording.Quit(e), e, e.IsNetsplit ? SoundEvent.Netsplit : SoundEvent.Quit);
+            Traffic(channel, e.User, Levels.Quits, Wording.Quit(e, App.Preferences.ShowsHosts), e, e.IsNetsplit ? SoundEvent.Netsplit : SoundEvent.Quit);
         }
 
         if (!e.IsHistory && Find(e.User.Nick) is { } chat)
         {
             chat.StopTyping(null);
-            Traffic(chat.Name, e.User, Levels.Quits, Wording.Quit(e), e, null);
+            Traffic(chat.Name, e.User, Levels.Quits, Wording.Quit(e, App.Preferences.ShowsHosts), e, null);
         }
     }
 
@@ -2587,7 +2589,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if ((e.IsOwn || line.IsOwn) && Find(e.Conversation) is { } there)
             {
-                App.Announcer.Changed(there, $"{(e.IsOwn ? "You" : e.Sender.Name)} took back {e.Reaction}", e.IsOwn);
+                App.Announcer.Changed(there, $"{(e.IsOwn ? "You" : e.Sender.Name)} removed the reaction {e.Reaction}", e.IsOwn);
             }
 
             return;
@@ -2744,6 +2746,81 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The bans of a channel, or another list of that kind, as they were asked for.</summary>
+    /// <summary>Asks for a channel's modes, for a window instead of as lines in the channel.</summary>
+    public Task<bool> AskModesAsync(Conversation channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        channel.Asked.Add('\0');
+        return SendAsync("MODE", channel.Name);
+    }
+
+    /// <summary>Asks for one of a channel's lists, such as 'b' for the bans, for a window.</summary>
+    public Task<bool> AskListAsync(Conversation channel, char mode)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        channel.Asked.Add(mode);
+        return SendAsync("MODE", channel.Name, "+" + mode);
+    }
+
+    public async Task<bool> ChangeListAsync(Conversation channel, char mode, string mask, bool isAdded)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return await SendAsync("MODE", channel.Name, (isAdded ? "+" : "-") + mode, mask) && await AskListAsync(channel, mode);
+    }
+
+    /// <summary>Sends what is different from the modes the channel has.</summary>
+    public async Task<bool> SetModesAsync(Conversation channel, IReadOnlyDictionary<char, bool> switches, string key, string limit)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        ArgumentNullException.ThrowIfNull(switches);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(limit);
+        var (on, off, values) = ("", "", new List<string>());
+        foreach (var (mode, isOn) in switches.Where(s => s.Value != channel.HasMode(s.Key)))
+        {
+            (on, off) = isOn ? (on + mode, off) : (on, off + mode);
+        }
+
+        var (oldKey, oldLimit) = (channel.ModeValue('k') ?? "", channel.ModeValue('l') ?? "");
+        if (limit != oldLimit)
+        {
+            (on, off) = limit.Length > 0 ? (on + 'l', off) : (on, off + 'l');
+            if (limit.Length > 0)
+            {
+                values.Add(limit);
+            }
+        }
+
+        if (key != oldKey)
+        {
+            // Another key can't be set over the one there is.
+            if (oldKey.Length > 0 && !await SendAsync("MODE", channel.Name, "-k", oldKey))
+            {
+                return false;
+            }
+
+            if (key.Length > 0)
+            {
+                on += 'k';
+                values.Add(key);
+            }
+        }
+
+        var text = (on.Length > 0 ? "+" + on : "") + (off.Length > 0 ? "-" + off : "");
+        if (text.Length == 0)
+        {
+            if (key == oldKey)
+            {
+                App.Announcer.Answer("Nothing changed");
+                return true;
+            }
+
+            return await AskModesAsync(channel);
+        }
+
+        return await SendAsync("MODE", [channel.Name, text, .. values]) && await AskModesAsync(channel);
+    }
+
     private void Listed(ChannelListEvent e)
     {
         var (one, many) = e.Mode switch
@@ -2754,7 +2831,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             'q' => ("quiet", "quiets"),
             _ => ($"entry for mode {e.Mode}", $"entries for mode {e.Mode}"),
         };
-        Find(e.Channel)?.Listings[e.Mode] = [.. e.Entries.Select(entry => entry.Mask)];
+        if (Find(e.Channel)?.TakeList(e.Mode, [.. e.Entries.Select(entry => entry.Mask)]) == true)
+        {
+            return;
+        }
+
         foreach (var (index, entry) in e.Entries.Index())
         {
             Tell(Find(e.Channel), LineKind.Info, Levels.Crap, $"{index + 1}. {entry.Mask}"

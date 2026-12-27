@@ -40,4 +40,7 @@ public interface IClientActions
     /// wrong with them, or null.
     /// </summary>
     string? Bind(string action, string? keys);
+
+    /// <summary>Lets keys run a command, or nothing any more for null. Returns what is wrong, or null.</summary>
+    string? BindCommand(string keys, string? command) => "This program has no shortcuts for commands";
 }

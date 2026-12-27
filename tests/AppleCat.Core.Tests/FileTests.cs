@@ -124,7 +124,7 @@ public sealed class FileTests : IDisposable
         Assert.Equal([Path.Combine(_folder, "my cat.png")], Directory.GetFiles(_folder));
         Assert.Equal(content, await File.ReadAllBytesAsync(Path.Combine(_folder, "my cat.png"), Stop));
         Assert.Empty(t.App.Settings.PartialFiles);
-        Assert.Contains("my cat.png from ann is here", t.Listener.Said);
+        Assert.Contains("Received my cat.png from ann", t.Listener.Said);
         Assert.Contains(SoundEvent.DccDone, t.Sounds);
     });
 
@@ -176,7 +176,7 @@ public sealed class FileTests : IDisposable
         Assert.StartsWith("PRIVMSG ann :\u0001DCC SEND \"a b.txt\" 199 0 10 ", await server.Expect("PRIVMSG ann"), StringComparison.Ordinal);
         await server.Send(":ann!u@h NICK anna", ":anna!u@h NOTICE me :\u0001DCC REJECT SEND a b.txt\u0001");
         Assert.False(await sending);
-        Assert.Equal("They don't want it.", t.App.Files.All[^1].Problem);
+        Assert.Equal("Declined.", t.App.Files.All[^1].Problem);
 
         sending = t.App.Files.OfferAsync(t.Network, "ann", path);
         await server.Expect("PRIVMSG ann");
