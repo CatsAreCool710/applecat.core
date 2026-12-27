@@ -77,7 +77,7 @@ public static partial class Commands
             case "LAST":
                 return GoTo(c, app.Previous, "There is no last window");
             case "ACTIVE":
-                return GoTo(c, app.NextWithActivity(), "Nothing unread");
+                return GoTo(c, app.NextWithActivity(rest.Trim().Equals("back", StringComparison.OrdinalIgnoreCase)), "Nothing unread");
             case "NEXT":
                 return GoTo(c, app.Neighbor(1), "There is no other window");
             case "PREV" or "PREVIOUS":

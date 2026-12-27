@@ -59,6 +59,9 @@ public enum ActionPlace
     Go,
     Speech,
     Help,
+
+    /// <summary>A menu that is only there when something is in it. What plugins add for themselves, such as media, belongs here.</summary>
+    Extras,
 }
 
 /// <summary>What the menu was opened on. The nick is that of the message's sender too.</summary>
@@ -107,6 +110,9 @@ public interface IClientActions
 
     /// <summary>Shows a list in a window of its own, or brings the window up. False when the program has none.</summary>
     bool ShowList(ListContent list) => false;
+
+    /// <summary>Shows a window with texts and buttons, or brings it up. False when the program has none.</summary>
+    bool ShowScreen(ScreenContent screen) => false;
 
     /// <summary>Asks something. Gives what was filled in, in the order of the fields, or null when it was canceled.</summary>
     Task<IReadOnlyList<string>?> AskAsync(Question question) => Task.FromResult<IReadOnlyList<string>?>(null);

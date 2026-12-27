@@ -113,6 +113,16 @@ public sealed class ToolTests
     [InlineData("https://\u0131\u015F\u0131k.example.tr", null, null)]
     [InlineData("ftp://ann@example.org/", null, null)]
     [InlineData("mailto:ann@example.org", null, null)]
+    [InlineData("mailto:ann.lee@example.org", null, null)]
+    [InlineData("mailto:ann@ex\u0430mple.org", "xn--exmple-4nf.org", "letters of another alphabet")]
+    [InlineData("https://3221225985/cats", "192.0.2.1", "written as a number")]
+    [InlineData("https://192.0.2.1:8080/cats", null, null)]
+    [InlineData("https://example.org.sign-in.example/", "example.org.sign-in.example", "is a part of sign-in.example")]
+    [InlineData("https://www.example.com.sign-in.example.net/", "www.example.com.sign-in.example.net", "It starts with www.example.com, but is a part of example.net")]
+    [InlineData("https://example.com.br/", null, null)]
+    [InlineData("https://example.org/cat.jpg.exe", "example.org", "It passes for a jpg file")]
+    [InlineData("https://example.org/cat.scr?x=1", "example.org", "can do anything")]
+    [InlineData("https://example.org/setup-1.2.exe", null, null)]
     [InlineData("#cats", null, null)]
     public void Links_that_may_be_fake_are_found(string target, string? site, string? reason)
     {
@@ -178,7 +188,7 @@ public sealed class ToolTests
         await using var t = new TestApp();
         Assert.Equal("", t.App.CopyNotice("ann: see https://example.org and #cats"));
         Assert.StartsWith(". Careful, this link may be fake. It goes to example.net.", t.App.CopyNotice("ann: see https://example.org@example.net"), StringComparison.Ordinal);
-        Assert.Equal("see link that may be fake, to example.net.", Links.Shorten("see https://example.org@example.net.", keepsSite: false));
+        Assert.Equal("see link that may be fake, to example.net.", Links.Shorten("see https://example.org@example.net.", keepsSite: false, t.App.WarningAbout));
         Assert.NotNull(t.App.WarningAbout("https://example.org@example.net"));
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set link_guard off"));
         Assert.Null(t.App.WarningAbout("https://example.org@example.net"));

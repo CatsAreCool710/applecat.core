@@ -137,13 +137,16 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 - `on(event, handler, priority)`
 - `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` can be `async`. When it couldn't be done it returns `false`, or a text that tells the user why. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
-- `action(name, { title, keys, menu, group, isOn, isFor, run({ conversation, nick, message }) })` adds an item to a menu, with keys such as `"Ctrl+Shift+F9"`. It is a command and can have a shortcut from `/bind` too.
-  - `menu` is `"tools"`, or `"applecat"`, `"edit"`, `"view"`, `"go"`, `"speech"` or `"help"` for the others in the menu bar. With `"message"`, `"nick"` or `"conversation"` it is in the menu of those, and `run` gets what that menu was opened on. In the menu of a message, `nick` is who sent it.
+- `action(name, { title, keys, menu, group, isOn, isFor, run({ conversation, nick, message }) })` adds an item to a menu, with keys such as `"Ctrl+Shift+F9"`. It is a command and can have a shortcut from `/bind` too. For a name of several words, put `_` between them, as in `edit_note`.
+  - `menu` is `"tools"`, or `"applecat"`, `"edit"`, `"view"`, `"go"`, `"speech"` or `"help"` for the others in the menu bar. `"extras"` is a menu that is only there when a script or plugin has something in it. With `"message"`, `"nick"` or `"conversation"` it is in the menu of those, and `run` gets what that menu was opened on. In the menu of a message, `nick` is who sent it.
   - `group` puts it in a menu within that menu, with all that have the same one.
   - `isOn({ conversation, nick, message })` is for something that is on or off. The menu shows a check mark when it returns `true`.
   - `isFor({ conversation, nick, message })` says whether it is in the menu for this.
   - `removeAction(name)` takes it out again.
 - `list(title, { about, empty, filter, several, buttons, rows, closed })` makes a window with a list. `show(rows)` opens it, `rows` can be set at any time while the user stays where they are, and there are `isOpen` and `close()`. A row is a text, or an object with a `text`, and a `key` if the text can change. `filter: true` adds a box to search the rows, and `several: true` lets the user choose more than one. `buttons` is an object such as `{ "Get": row => …, "Clear": { needsRow: false, run() {…} } }`. The first button is for Enter too, and all of them are in the row's menu. A button can also have `closes: true` and `isFor(row)`. With `several`, `run` gets a list of rows.
+- `screen(title, { parts, closed })` makes a window with texts and buttons, for a game or a small tool. `show(parts)` opens it, and `parts` can be set at any time, while the user stays on the button they are at.
+  - A part is a text, or `{ key, heading, text, live, buttons }`. Parts with the same `key` are the same one, changed. With `live: true` its text is spoken when it changes.
+  - `buttons` is `{ "_Roll": () => {…} }`, or `{ run, enabled: false }` for one that can't be used just now. Set the parts again to change them.
 - `ask(title, fields, { text, yes })` asks the user to fill in a few things. `fields` is an object with the same options as for `setting`, such as `{ nick: { about: "Nick" }, isLoud: { about: "In capitals", default: false } }`. It is a promise of an object with the values, or `null` when it was canceled.
 - `confirm(title, text, yes)` is a promise of `true` or `false`. `yes` is what the button says.
 - `page(title, markdown)` shows a text in Markdown in a window, with its headings.

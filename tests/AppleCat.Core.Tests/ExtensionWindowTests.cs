@@ -242,6 +242,52 @@ public sealed class ExtensionWindowTests : IDisposable
         Assert.Equal(2, changes);
     });
 
+    private const string Counter = """
+        let count = 0, closed = 0;
+        const screen = applecat.screen("Counter", { closed: () => closed++ });
+        const draw = () => screen.parts = [
+          "Press the button",
+          { key: "count", heading: "Count", text: `${count}`, live: true, buttons: { _More: () => { count++; draw(); }, Less: { run: () => {}, enabled: count > 1 }, Fail: () => { throw new Error("no"); } } },
+        ];
+        draw();
+        applecat.command("counter", () => { screen.show(); });
+        applecat.command("closed", (text, where) => where.print(`closed ${closed}`));
+        applecat.action("count", { title: "Count", menu: "extras", run() {} });
+        """;
+
+    [Fact]
+    public void Scripts_show_screens_with_buttons_that_change() => OneThread.Run(async () =>
+    {
+        var program = new Program();
+        await using var t = Start(Counter, program);
+        await Type(t, "/counter");
+        var screen = program.Screen!;
+        Assert.Equal(["Press the button", "Count\n0"], screen.Parts.Select(p => p.Whole));
+        Assert.False(screen.Parts[1].Buttons[1].IsEnabled);
+        t.Listener.Take();
+        screen.Use(screen.Parts[1].Buttons[0]);
+        screen.Use(screen.Parts[1].Buttons[0]);
+        Assert.Equal(["1", "2"], t.Listener.Take());
+        Assert.True(screen.Parts[1].Buttons[1].IsEnabled);
+        screen.Use(screen.Parts[1].Buttons[2]);
+        Assert.Contains(t.Listener.Take(), s => s.Contains("no", StringComparison.Ordinal));
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        screen.Close();
+        await Type(t, "/closed");
+        Assert.Equal("closed 1", Last(t));
+        Assert.Equal(ActionPlace.Extras, t.App.Extensions.Actions.Single().Place);
+        Assert.Contains(Commands.WorthKeys(t.App), c => c.Command == "/counter" && c.About.StartsWith("own: ", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Without_windows_a_screen_is_text() => OneThread.Run(async () =>
+    {
+        await using var t = Start(Counter);
+        await Type(t, "/counter");
+        Assert.Equal("0", Last(t));
+    });
+
     /// <summary>A program that has windows, as far as the core can tell.</summary>
     private sealed class Program : IClientActions
     {
@@ -250,6 +296,20 @@ public sealed class ExtensionWindowTests : IDisposable
         public string Input { get; set; } = "";
 
         public ListContent? Shown { get; private set; }
+
+        public ScreenContent? Screen { get; private set; }
+
+        public bool ShowScreen(ScreenContent screen)
+        {
+            if (Screen != screen)
+            {
+                Screen = screen;
+                screen.Closing += screen.WasClosed;
+            }
+
+            screen.Opened();
+            return true;
+        }
 
         public Question? Asked { get; private set; }
 

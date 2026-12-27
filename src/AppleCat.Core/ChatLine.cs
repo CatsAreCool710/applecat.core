@@ -96,12 +96,50 @@ public sealed class ChatLine : ObservableObject
     /// <summary>The text, with its formatting characters.</summary>
     public required string Text
     {
-        get;
+        get => _groupText ?? _text;
 
         // Characters that turn the direction around can make a link look like it goes somewhere else.
-        init => field = value.AsSpan().ContainsAny('\u202D', '\u202E')
+        init => _text = value.AsSpan().ContainsAny('\u202D', '\u202E')
             ? value.Replace("\u202D", "", StringComparison.Ordinal).Replace("\u202E", "", StringComparison.Ordinal) : value;
     }
+
+    private string _text = "";
+    private string? _groupText;
+
+    /// <summary>The joins, parts and quits that are shown as this one line, itself among them, or none.</summary>
+    public ImmutableArray<ChatLine> Group { get; private set; } = [];
+
+    /// <summary>The line that this one is shown in, when it isn't one of its own.</summary>
+    internal ChatLine? ShownIn { get; private set; }
+
+    /// <summary>The user wanted to see it by itself.</summary>
+    internal bool IsApart { get; set; }
+
+    /// <summary>It is one of the lines that many of come together, and that few read one by one.</summary>
+    internal bool CanGroup => Kind == LineKind.Traffic && Level is Levels.Joins or Levels.Parts or Levels.Quits && !IsApart
+        && !_text.StartsWith("Netsplit", StringComparison.Ordinal) && !_text.StartsWith("You ", StringComparison.Ordinal);
+
+    /// <summary>Shows these as this one line, or this one by itself again when there are none.</summary>
+    internal void ShowGroup(ImmutableArray<ChatLine> lines)
+    {
+        foreach (var line in Group)
+        {
+            line.ShownIn = null;
+        }
+
+        Group = lines;
+        foreach (var line in lines)
+        {
+            line.ShownIn = line == this ? null : this;
+        }
+
+        _groupText = lines.IsEmpty ? null : Wording.Grouped(lines.Select(l => l.Level));
+        _plainText = null;
+        Changed();
+    }
+
+    /// <summary>What it says by itself, also while it stands for others too.</summary>
+    internal string OwnText => _text;
 
     /// <summary>The text in columns, for a font whose letters are all as wide, or null for one without columns.</summary>
     public string? LaidText { get; init; }
@@ -126,6 +164,24 @@ public sealed class ChatLine : ObservableObject
 
     /// <summary>The text with its formatting, without a quote of the message it answers when that is known.</summary>
     public string ShownText => _shownText ?? Text;
+
+    /// <summary>Only the start of it is in the list, because it is long.</summary>
+    public bool IsFolded => !_isUnfolded && IsChat && !IsDeleted && _wording.FoldsAt is > 0 and var most && ShownPlainText.Length > most;
+
+    /// <summary>What the list has of the text now, with its formatting.</summary>
+    public string VisibleText => IsFolded ? Wording.StartOf(ShownText, _wording.FoldsAt) : ShownText;
+
+    private bool _isUnfolded;
+
+    /// <summary>Shows all of a long message.</summary>
+    public void Unfold()
+    {
+        if (IsFolded)
+        {
+            _isUnfolded = true;
+            Changed();
+        }
+    }
 
     /// <summary>The same without formatting.</summary>
     public string ShownPlainText => IsDeleted ? "" : _shownText is null ? PlainText : Irc.Text.FormattedText.Strip(_shownText);
@@ -179,6 +235,20 @@ public sealed class ChatLine : ObservableObject
     public string RelayedBy { get; init; } = "";
 
     public SendState SendState { get; private set; }
+
+    /// <summary>It is the newest message of ours that the other one in a private chat has read.</summary>
+    public bool IsRead
+    {
+        get;
+        internal set
+        {
+            if (field != value)
+            {
+                field = value;
+                Changed();
+            }
+        }
+    }
 
     /// <summary>Why it failed.</summary>
     public string Trouble { get; private set; } = "";

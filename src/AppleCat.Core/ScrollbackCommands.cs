@@ -49,13 +49,13 @@ public static partial class Commands
         new("scrollback", "goto TIME OR DAY, unread, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first unread, first or last line", Scrollback),
         new("log", "[on, off, where, file NAME, list, open FILE [LEVELS] or close NUMBER]",
             "Shows or changes whether this conversation is logged to a text file, or keeps more logs: open [-network NAME] [-targets #a,#b] FILE [LEVELS]", Log),
-        new("export", "[FILE]", "Writes everything kept from this conversation to a text file", Export),
+        new("export", "[-days NUMBER] [-messages] [-nohosts] [-all] [FILE or FOLDER]", "Writes everything kept from this conversation to a text file", Export),
         new("deletehistory", "[CONVERSATION] [-yes]", "Deletes everything kept from a conversation on this computer. Without -yes it only says how much there is", DeleteHistory),
         new("urls", "[COUNT]", "Lists the newest links here", c =>
         {
             var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 10;
             var links = c.Conversation.Lines.Where(l => l is { IsChat: true, IsDeleted: false })
-                .SelectMany(l => Links.Find(Irc.Text.FormattedText.Strip(l.Text), c.Network.Rules).Select(k => (Line: l, Link: k))).TakeLast(most).ToList();
+                .SelectMany(l => c.App.LinksOf(l, c.Network.Rules).Select(k => (Line: l, Link: k))).TakeLast(most).ToList();
             foreach (var (line, link) in links)
             {
                 Show(c, $"{line.Sender}: {link.Target}", line.IsSecret);
@@ -363,12 +363,44 @@ public static partial class Commands
     private static async Task<bool> Export(CommandCall c)
     {
         var here = c.Conversation;
-        if (!here.IsTalk)
+        var rest = c.Rest;
+        var (choice, isAll) = (new ExportChoice(), false);
+        while (rest.StartsWith('-'))
+        {
+            var (option, after) = CommandCall.Split(rest);
+            rest = after;
+            switch (option.ToUpperInvariant())
+            {
+                case "-ALL":
+                    isAll = true;
+                    break;
+                case "-MESSAGES":
+                    choice = choice with { IsOnlyMessages = true };
+                    break;
+                case "-NOHOSTS":
+                    choice = choice with { HidesAddresses = true };
+                    break;
+                case "-DAYS" when CommandCall.Split(rest) is var (number, left) && int.TryParse(number, out var days) && days is > 0 and < 100_000:
+                    (choice, rest) = (choice with { Since = c.App.Clock.GetUtcNow().AddDays(-days) }, left);
+                    break;
+                default:
+                    return await Usage(c, "export");
+            }
+        }
+
+        if (!isAll && !here.IsTalk)
         {
             return await Problem(c, "Only channels and private chats can be exported");
         }
 
-        var path = c.Rest.Trim('"', ' ');
+        var path = rest.Trim('"', ' ');
+        if (isAll)
+        {
+            path = path.Length > 0 ? path : Path.Combine(c.App.LogFolder, $"Export {c.App.Clock.GetLocalNow():yyyy-MM-dd HH.mm}");
+            var (files, wrong) = await c.App.ExportAllAsync(c.Network.Config.Id, path, choice);
+            return wrong is null ? await Answer(c, $"{Wording.Count(files, "conversation", "conversations")} written to {path}") : await Problem(c, wrong);
+        }
+
         if (path.Length == 0)
         {
             path = c.App.ExportPath(c.Network.Title, here.Name);
@@ -379,7 +411,7 @@ public static partial class Commands
             return await Problem(c, $"There is a file {path} already");
         }
 
-        var (count, problem) = await c.App.ExportAsync(c.Network.Config.Id, c.Network.HistoryKey(here.Name), path);
+        var (count, problem) = await c.App.ExportAsync(c.Network.Config.Id, c.Network.HistoryKey(here.Name), path, choice);
         return problem is null ? await Answer(c, $"{Wording.Count(count, "line", "lines")} written to {path}") : await Problem(c, problem);
     }
 

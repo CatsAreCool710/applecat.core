@@ -187,6 +187,19 @@ public static partial class Commands
                 : RecentMessages.At(c.Conversation, back) is null ? Problem(c, "No message")
                 : Ask(c.With(back.ToString(System.Globalization.CultureInfo.InvariantCulture)), WindowRequest.View);
         }),
+        new("unfold", "", "Shows each of the newest joins, parts and quits here that are in one line, or all of the newest long message", c =>
+        {
+            switch (c.Conversation.Lines.LastOrDefault(l => !l.Group.IsEmpty || l.IsFolded))
+            {
+                case { IsFolded: true } folded:
+                    folded.Unfold();
+                    return Answer(c, folded.Listed);
+                case { } group:
+                    return Answer(c, $"{c.Conversation.ShowEach(group)} lines");
+                default:
+                    return Problem(c, "Nothing here is in a group or folded");
+            }
+        }),
         new("cancel", "", "Cancels queued messages", c => c.Network.CancelSendingAsync()),
 
         new("topic", "[CHANNEL] [TOPIC]", "Shows or changes the topic. A - alone removes it", Topic),
@@ -375,6 +388,32 @@ public static partial class Commands
             return account.Length == 0 ? c.Network.LogInAsync()
                 : password.Length == 0 ? Usage(c, "login") : c.Network.LogInAsync(account, password);
         }),
+        new("profile", "[DETAIL TEXT, -clear DETAIL, or NICK]", "Changes what others can read about you, such as your pronouns, or shows what someone says about themselves", Profile),
+        new("spam", "[on, off or clear]", "Turns spam protection on or off, or lists what it caught last", c =>
+        {
+            var word = c.Rest.ToUpperInvariant();
+            if (word is "ON" or "OFF")
+            {
+                c.App.Preferences.GuardsSpam = word == "ON";
+                c.App.ApplyPreferences();
+                return Answer(c, $"Spam protection {word.ToLowerInvariant()}");
+            }
+
+            if (word == "CLEAR")
+            {
+                c.Network.Spam.Forget();
+                return Answer(c, "Forgotten");
+            }
+
+            return word.Length > 0 ? Usage(c, "spam")
+                : Answer(c, $"Spam protection {(c.App.Preferences.GuardsSpam ? "on" : "off")}. " + (c.Network.Spam.Caught is { Count: > 0 } caught
+                    ? string.Join(". ", caught.TakeLast(20).Select(m => $"{m.Time.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)} {m.Nick}{(m.Conversation == m.Nick ? "" : " on " + m.Conversation)}: {Wording.Shorten(m.Text, 100)}, {char.ToLowerInvariant(m.Reason[0])}{m.Reason[1..]}"))
+                    : "Nothing caught"));
+        }),
+        new("typing", "[on or off]", "Turns telling others that you are typing on or off", c => Turn(c, "Typing notifications", p => p.SendsTyping, (p, v) => p.SendsTyping = v)),
+        new("bitlbee", "COMMAND", "Sends a command to BitlBee, which connects other chats to IRC", c => c.Rest.Length == 0 ? Usage(c, "bitlbee")
+            : c.Network.SayToAsync("root", c.Rest, MessageKind.Message, null)),
+        new("bot", "[on or off]", "Marks you as a bot on this network, or no longer", MarkAsBot),
         Service("ns", "NickServ"),
         Service("cs", "ChanServ"),
         Service("ms", "MemoServ"),
@@ -443,6 +482,28 @@ public static partial class Commands
     public static IEnumerable<string> Names(ChatApp app) => All.Select(c => c.Name).Concat(app.Settings.Aliases.Keys)
         .Concat(app.Extensions.Commands.Select(c => c.Command.Name))
         .Concat(ActionsOf(app).Select(a => a.Name)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly string[] _handy = ["lag", "topic", "names", "names -count", "unfold", "cycle", "away", "dnd", "typing", "motd", "uptime"];
+
+    /// <summary>
+    /// Commands that work as they are and that a key is handy for, with what they do: those of plugins
+    /// and scripts, and some of AppleCat's own. What the interface has in its menus isn't among them.
+    /// </summary>
+    public static IReadOnlyList<(string Command, string About)> WorthKeys(ChatApp app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var known = ActionsOf(app).Select(a => a.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var own = _handy
+            .Select(text => (Text: text, Command: All.FirstOrDefault(c => c.Name.Equals(CommandCall.Split(text).First, StringComparison.OrdinalIgnoreCase))))
+            .Where(c => c.Command is not null && !known.Contains(c.Text))
+            .Select(c => ("/" + c.Text, c.Command!.About));
+        return
+        [
+            .. app.Extensions.Loaded.SelectMany(e => e.Commands.Where(c => (c.Command.Usage.Length == 0 || c.Command.Usage[0] == '[') && !known.Contains(c.Command.Name))
+                .Select(c => ("/" + c.Command.Name, $"{e.Name}: {c.Command.About}"))),
+            .. own,
+        ];
+    }
 
     /// <summary>What the interface can do, which has those of scripts in it. Without one, only theirs.</summary>
     private static IEnumerable<ClientAction> ActionsOf(ChatApp app) => app.Client?.Actions ?? app.Extensions.Actions;
@@ -997,6 +1058,96 @@ public static partial class Commands
 
     /// <summary>More lines than this are listed without being read.</summary>
     private const int MostRead = 20;
+
+    private static Task<bool> Turn(CommandCall c, string what, Func<Preferences, bool> read, Action<Preferences, bool> write)
+    {
+        var word = c.Rest.ToUpperInvariant();
+        if (word is not ("" or "ON" or "OFF"))
+        {
+            return Usage(c, "typing");
+        }
+
+        var isOn = word.Length == 0 ? !read(c.App.Preferences) : word == "ON";
+        write(c.App.Preferences, isOn);
+        c.App.ApplyPreferences();
+        return Answer(c, $"{what} {(isOn ? "on" : "off")}");
+    }
+
+    private static async Task<bool> MarkAsBot(CommandCall c)
+    {
+        var word = c.Rest.ToUpperInvariant();
+        if (word is not ("" or "ON" or "OFF"))
+        {
+            return await Usage(c, "bot");
+        }
+
+        if (c.Network.Rules.BotMode is not { } mode)
+        {
+            return await Problem(c, "This server has no mark for bots");
+        }
+
+        var isOn = word.Length == 0 ? !c.Network.OwnModes.Contains(mode, StringComparison.Ordinal) : word == "ON";
+        return await c.Network.SendAsync("MODE", c.Network.Nick, (isOn ? "+" : "-") + mode);
+    }
+
+    private static async Task<bool> Profile(CommandCall c)
+    {
+        var profiles = c.Network.Profiles;
+        var (first, rest) = CommandCall.Split(c.Rest);
+        var isClear = first.Equals("-clear", StringComparison.OrdinalIgnoreCase);
+        var name = isClear ? rest : first;
+        var detail = ProfileDetail.All.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (isClear && detail is null)
+        {
+            return await Usage(c, "profile");
+        }
+
+        if (!profiles.IsOffered)
+        {
+            return await Problem(c, "This server doesn't keep profiles");
+        }
+
+        if (detail is not null)
+        {
+            if (!isClear && rest.Length == 0)
+            {
+                return await Answer(c, $"{detail.Title}: {(profiles.Own(detail) is { Length: > 0 } own ? own : "nothing")}");
+            }
+
+            if (!isClear && detail.WhyNot(rest) is { } wrong)
+            {
+                return await Problem(c, wrong);
+            }
+
+            return await profiles.SetAsync(detail, isClear ? "" : rest)
+                && await Answer(c, isClear ? $"{detail.Title} removed" : $"{detail.Title}: {rest.Trim()}");
+        }
+
+        if (first.Length > 0)
+        {
+            var known = profiles.Of(first);
+            return await Answer(c, known.Count == 0 ? $"{first} says nothing about themselves" : $"{first}. " + string.Join(". ", known.Select(p => $"{p.Detail.Title}: {p.Value}")));
+        }
+
+        var before = ProfileDetail.All.Select(profiles.Own).ToList();
+        var answers = c.App.Client is not { } client ? null : await client.AskAsync(new Question("Your profile", $"Others on {c.Network.Title} can read this. Leave out what you don't want to say.",
+            [.. ProfileDetail.All.Select((d, i) => new Extensions.ExtensionSetting(d.Name, d.Title) { Usual = before[i], WhyNot = d.WhyNot })])
+        { Yes = "Save" });
+        if (answers is null)
+        {
+            return c.App.Client is not null || await Answer(c, string.Join(". ", ProfileDetail.All.Select((d, i) => $"{d.Title}: {(before[i].Length > 0 ? before[i] : "nothing")}")));
+        }
+
+        for (var i = 0; i < before.Count; i++)
+        {
+            if (answers[i].Trim() != before[i] && !await profiles.SetAsync(ProfileDetail.All[i], answers[i]))
+            {
+                return false;
+            }
+        }
+
+        return await Answer(c, "Profile saved");
+    }
 
     private static Task<bool> Answer(CommandCall c, string text)
     {

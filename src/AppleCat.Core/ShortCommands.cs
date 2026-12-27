@@ -157,7 +157,7 @@ public static partial class Commands
     {
         static IEnumerable<(Conversation Where, ChatLine Line, string Link)> Of(Conversation where) => where.Lines
             .Where(l => l is { IsChat: true, IsDeleted: false })
-            .SelectMany(l => Links.Find(l.PlainText, where.Network.Rules).Select(k => (where, l, k.Target)))
+            .SelectMany(l => where.Network.App.LinksOf(l, where.Network.Rules).Select(k => (where, l, k.Target)))
             .Where(l => !where.Network.Rules.IsChannel(l.Target));
         var (word, after) = CommandCall.Split(c.Rest);
         if (word.Equals("all", StringComparison.OrdinalIgnoreCase))

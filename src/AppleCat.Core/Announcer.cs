@@ -76,6 +76,32 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>What was spoken last, whether an answer or something that happened.</summary>
     public string Last { get; private set; } = "";
 
+    /// <summary>
+    /// What a script or plugin wants spoken. It is as quiet as the rest when the user wants quiet,
+    /// and can't go on and on.
+    /// </summary>
+    public void FromScript(string text)
+    {
+        if (!Preferences.Speaks || !Preferences.SpeaksScripts || app.Quiet.IsOn || !(app.IsActive || Preferences.SpeaksInBackground))
+        {
+            return;
+        }
+
+        var now = app.Clock.GetTimestamp();
+        while (_scripts.TryPeek(out var first) && app.Clock.GetElapsedTime(first, now) > TimeSpan.FromSeconds(10))
+        {
+            _scripts.Dequeue();
+        }
+
+        if (Preferences.ScriptSpeechLimit == 0 || _scripts.Count < Preferences.ScriptSpeechLimit)
+        {
+            _scripts.Enqueue(now);
+            Say(text, interrupts: false);
+        }
+    }
+
+    private readonly Queue<long> _scripts = [];
+
     /// <summary>Stops what is being spoken, and says nothing itself.</summary>
     public void Silence() => speaker.Silence();
 
@@ -306,7 +332,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return;
         }
 
-        text = changed;
+        text = app.AutoAway.IsLocked && about is { IsSecret: true, IsChat: true } ? $"Encrypted message from {about.Sender}" : changed;
         Last = text;
         speaker.Say(text, interrupts, about);
     }

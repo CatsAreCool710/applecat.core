@@ -83,6 +83,9 @@ public sealed class Strangers
         }
     }
 
+    /// <summary>The user has talked with them, or said that they are known.</summary>
+    internal bool IsFamiliar(string nick) => _met.Contains(nick) || _network.Config.Known.Contains(nick, _network.Names) || _network.Config.Friends.Contains(nick, _network.Names);
+
     public bool IsKnown(string nick) => _met.Contains(nick) || _network.Find(nick) is not null
         || _network.Config.Known.Contains(nick, _network.Names) || _network.Config.Friends.Contains(nick, _network.Names)
         || (_network.Preferences.KnowsChannels && _network.Conversations.Any(c => c.Kind == ConversationKind.Channel && c.FindPerson(nick) is not null));

@@ -250,6 +250,11 @@ See: last, urls, view
 - `/view 3`: opens the third last
 See: copy, last
 
+## unfold
+For joins, parts and quits that `/set group_traffic on` puts in one line, such as "3 joined, 1 left", and for long messages of which `/set fold_messages 500` shows only the start.
+- `/unfold`: shows each line of the newest group here, or all of the newest long message
+See: set, levels
+
 ## clear
 What is cleared stays in the history. Going up from the first message loads it again.
 - `/clear`: clears this conversation
@@ -268,7 +273,8 @@ See: window, unread
 ## window
 - `/window 3`: opens the third conversation
 - `/window last`: goes back to where you were
-- `/window active`: goes to the one where most is waiting for you
+- `/window active`: goes to the next one with something unread, mentions and private messages first
+- `/window active back`: the same, the other way through the list
 - `/window number 1`: makes this the first
 - `/window new notices NOTICES`: opens a window of its own for all notices. See the levels topic
 - `/window hidelevel JOINS PARTS QUITS`: hides who comes and goes here
@@ -284,6 +290,8 @@ See: close, part
 
 ## pin
 - `/pin`: keeps this conversation above the others
+- `/pin up`: moves it above the pinned one before it
+- `/pin down`: moves it below the next one
 See: unpin, goto
 
 ## unpin
@@ -424,6 +432,15 @@ A mask is NICK!USER@HOST, with * for anything. Levels say what to ignore; withou
 - `/ignore #cats JOINS PARTS QUITS`: hides who comes and goes in #cats
 - `/ignore`: lists who is ignored
 See: unignore, speechignore, filter, levels, masks
+
+## spam
+Spam is the same text again and again, from one person or several, or a message that names many people at once. It is shown, but not spoken, and makes no sound. People you know, friends, and those with a status in the channel are never taken for it.
+- `/spam on`: turns the protection on
+- `/spam`: lists what it caught last
+- `/spam clear`: forgets that list
+
+The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come.
+See: ignore, filter, requests, set
 
 ## unignore
 - `/unignore ann`: shows ann's messages again
@@ -819,6 +836,31 @@ See: verify, login, ns
 - `/verify ann CODE`: finishes making the account, with the code from the email
 See: register
 
+## profile
+On servers that keep profiles. The details are name, pronouns, status, bio, homepage, color and avatar, which is a link to a picture. What others say about themselves is also in `/whois`.
+- `/profile`: asks for all of yours at once
+- `/profile pronouns they/them`: changes one of them
+- `/profile color 33AA55`: the color that you would like your nick to have for others
+- `/profile -clear status`: takes one away
+- `/profile ann`: says what ann says about themselves
+See: whois, setname, metadata
+
+## typing
+- `/typing off`: no longer tells others that you are typing
+- `/typing`: turns it off or on
+See: set, dnd
+
+## bitlbee
+BitlBee is a server that brings other chats to IRC. It is told what to do in private messages to root.
+- `/bitlbee account list`: lists the accounts that it connects to
+- `/bitlbee help`: says what it can do
+See: ns, set
+
+## bot
+- `/bot on`: marks you as a bot, for a script that answers by itself
+- `/bot off`: you are a person again
+See: umode, script
+
 ## ns
 NickServ keeps nicks and accounts. The other services are asked in the same way.
 - `/ns help`: lists what NickServ can do
@@ -956,6 +998,9 @@ See: export, lastlog, levels
 ## export
 - `/export`: writes everything kept from here to a text file in the logs folder, and says where
 - `/export C:\Logs\cats.txt`: writes it to that file
+- `/export -days 7 -messages`: only what people said in the last week
+- `/export -nohosts`: leaves out where people connect from
+- `/export -all C:\Logs\Cats`: each conversation of this network, in a folder
 See: log, search
 
 ## deletehistory

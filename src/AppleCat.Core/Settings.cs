@@ -37,6 +37,16 @@ public enum LoginKind
     Key,
 }
 
+/// <summary>What becomes of the history of a conversation that is closed.</summary>
+public enum ClosedHistory
+{
+    Keep,
+    Delete,
+
+    /// <summary>The user is asked each time.</summary>
+    Ask,
+}
+
 /// <summary>The keys that go with the numbers.</summary>
 public enum NumberKeys
 {
@@ -259,6 +269,9 @@ public sealed class ConversationConfig
     public bool WasSharedMuted { get; set; }
 
     public bool WasSharedPinned { get; set; }
+
+    /// <summary>Its place among the pinned ones, the lowest first.</summary>
+    public int PinPlace { get; set; }
 
     /// <summary>Whether it is kept, or null for the usual.</summary>
     public bool? KeepsHistory { get; set; }
@@ -744,6 +757,15 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Speech goes on while the computer is locked.</summary>
     public bool SpeaksWhenLocked { get; set; } = true;
 
+    /// <summary>Says of each encrypted message that it is.</summary>
+    public bool SpeaksEncrypted { get; set; }
+
+    /// <summary>Scripts and plugins can speak.</summary>
+    public bool SpeaksScripts { get; set; } = true;
+
+    /// <summary>How much they can say in ten seconds, or 0 for any number.</summary>
+    public int ScriptSpeechLimit { get; set; } = 10;
+
     /// <summary>With more messages than this from one channel in <see cref="BusySeconds"/>, the rest are counted and not read.</summary>
     public int BusyCount { get; set; } = 6;
 
@@ -862,6 +884,15 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The height of each line of text, in percent of what the font asks for.</summary>
     public int LineHeight { get; set; } = 100;
 
+    /// <summary>Lists, the topic and the status bar take less room.</summary>
+    public bool IsCompact { get; set; }
+
+    /// <summary>Messages with more characters than this show only their start, until they are opened. 0 for never.</summary>
+    public int FoldsMessagesAt { get; set; }
+
+    /// <summary>Lines of text art are never broken, and shrink to fit.</summary>
+    public bool FitsArt { get; set; } = true;
+
     public bool HasBoldText { get; set; }
 
     /// <summary>What is around a nick before its message.</summary>
@@ -938,11 +969,49 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Asks before it opens a link that may pretend to go somewhere else.</summary>
     public bool GuardsLinks { get; set; } = true;
 
+    /// <summary>Sites that <see cref="GuardsLinks"/> never asks about, and those it always does.</summary>
+    public List<string> TrustedSites { get; set; } = [];
+
+    public List<string> UnwantedSites { get; set; } = [];
+
+    /// <summary>E-mail addresses in messages are links too.</summary>
+    public bool LinksMail { get; set; } = true;
+
+    /// <summary>Keeps messages quiet that go on and on.</summary>
+    public bool GuardsSpam { get; set; }
+
+    /// <summary>Doesn't show them at all.</summary>
+    public bool HidesSpam { get; set; }
+
+    /// <summary>How often the same text makes it spam.</summary>
+    public int SpamRepeats { get; set; } = 3;
+
+    /// <summary>The seconds in which that counts.</summary>
+    public int SpamSeconds { get; set; } = 60;
+
+    /// <summary>How many people in a channel a message names to be spam, or 0 for any number.</summary>
+    public int SpamNames { get; set; } = 6;
+
+    /// <summary>Warns of private messages that try to trick the user.</summary>
+    public bool WarnsOfScams { get; set; } = true;
+
     /// <summary>Server notices that have a place of their own. The others go to the server window.</summary>
     public Dictionary<ServerNoticeKind, NoticePlace> NoticePlaces { get; set; } = [];
 
     /// <summary>Tells of a netsplit in one line for each channel, and the same when they are back.</summary>
     public bool FoldsNetsplits { get; set; } = true;
+
+    /// <summary>Shows three or more joins, parts and quits in a row as one line.</summary>
+    public bool GroupsTraffic { get; set; }
+
+    /// <summary>Plays the sounds of joins, parts and the like that aren't shown.</summary>
+    public bool SoundsHiddenEvents { get; set; }
+
+    /// <summary>Shows the lines in which a server says what it supports.</summary>
+    public bool ShowsServerSupport { get; set; }
+
+    /// <summary>Shows the modes of channels in the channel list, where the server tells them.</summary>
+    public bool ListsChannelModes { get; set; }
 
     /// <summary>Hides joins, parts, quits and nick changes of those who haven't said anything lately.</summary>
     public bool HidesIdleTraffic { get; set; }
@@ -1016,6 +1085,9 @@ public sealed class Preferences : ISoundChoice
 
     public bool NotifiesFriends { get; set; }
 
+    /// <summary>When they go offline too.</summary>
+    public bool NotifiesFriendsGone { get; set; }
+
     public bool NotifiesReactions { get; set; }
 
     /// <summary>Minutes until the sound for a mention or private message that still waits comes again, or 0 for never.</summary>
@@ -1028,6 +1100,9 @@ public sealed class Preferences : ISoundChoice
     public bool NotifiesPrivateMessages { get; set; } = true;
     public bool NotifiesFailedLogins { get; set; } = true;
     public bool NotifiesReconnects { get; set; }
+
+    /// <summary>Tells of errors from the server, and of what goes wrong with a connection.</summary>
+    public bool NotifiesErrors { get; set; }
 
     /// <summary>When a file transfer is over, whether it worked or not.</summary>
     public bool NotifiesFiles { get; set; } = true;
@@ -1144,6 +1219,15 @@ public sealed class Preferences : ISoundChoice
 
     public bool SendsTyping { get; set; } = true;
 
+    /// <summary>Tells people in private chats when their messages were read, and shows when they read ours.</summary>
+    public bool SendsReadReceipts { get; set; }
+
+    /// <summary>Has servers hold back the private messages of those who are ignored.</summary>
+    public bool IgnoresOnServer { get; set; }
+
+    /// <summary>Asks for the password when NickServ wants to know who we are and no login is set.</summary>
+    public bool OffersLogin { get; set; } = true;
+
     public bool ChecksSpelling { get; set; } = true;
 
     public bool TabCompletes { get; set; } = true;
@@ -1253,6 +1337,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Where, or empty for the usual folder.</summary>
     public string LogFolder { get; set; } = "";
 
+    /// <summary>How many days text files stay after the last line was written to them, or 0 for always.</summary>
+    public int LogDays { get; set; }
+
     /// <summary>Where files from people go, or nothing for the usual folder.</summary>
     public string FileFolder { get; set; } = "";
 
@@ -1300,8 +1387,30 @@ public sealed class Preferences : ISoundChoice
     /// <summary>How many megabytes the history may take, or 0 for any number. The oldest goes first.</summary>
     public int HistoryMegabytes { get; set; }
 
-    /// <summary>Closing a conversation deletes its history from this computer.</summary>
+    /// <summary>The computer doesn't go to sleep by itself while a network is connected.</summary>
+    public bool KeepsAwake { get; set; }
+
+    /// <summary>What plays the sounds, by the name that the system has for it, or empty for the usual.</summary>
+    public string SoundDevice { get; set; } = "";
+
+    /// <summary>A command that was pasted is asked about before it runs.</summary>
+    public bool AsksAboutPastedCommands { get; set; } = true;
+
+    /// <summary>What becomes of the history on this computer when a conversation is closed.</summary>
+    public ClosedHistory ClosedHistory { get; set; }
+
+    /// <summary>What earlier versions had for that.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DeletesClosedHistory { get; set; }
+
+    /// <summary>Scrolling back brings what people said, and not who came and went.</summary>
+    public bool LoadsOnlyMessages { get; set; }
+
+    /// <summary>Where files go on networks that take none, or empty. It gets them as a form, and answers with the link.</summary>
+    public string UploadSite { get; set; } = "";
+
+    /// <summary>What that site calls the file in the form.</summary>
+    public string UploadField { get; set; } = "file";
 
     /// <summary>How many messages of each conversation are asked of the server after being away, or 0 for none.</summary>
     public int HistoryFetch { get; set; } = 1000;
@@ -1535,6 +1644,7 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.SpellingLanguage ??= "";
         settings.Preferences.MentionWords ??= [];
         settings.Preferences.TextScale = Math.Clamp(settings.Preferences.TextScale, 0.5, 4);
+        settings.Preferences.FoldsMessagesAt = settings.Preferences.FoldsMessagesAt <= 0 ? 0 : Math.Max(100, settings.Preferences.FoldsMessagesAt);
         settings.Preferences.LineHeight = Math.Clamp(settings.Preferences.LineHeight, 100, 250);
         settings.Preferences.NickListSize = Math.Clamp(settings.Preferences.NickListSize, 50, 200);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
@@ -1555,6 +1665,16 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.LogName = LogStyle.WhyNotName(settings.Preferences.LogName ?? "") is null ? settings.Preferences.LogName! : LogStyle.UsualName;
         settings.Preferences.ExtraLogs ??= [];
         settings.Preferences.Ignored ??= [];
+        settings.Preferences.TrustedSites ??= [];
+
+        // The names of actions had hyphens in earlier versions.
+        settings.Preferences.Keys = (settings.Preferences.Keys ?? []).DistinctBy(k => k.Key.Replace('-', '_')).ToDictionary(k => k.Key.Replace('-', '_'), k => k.Value);
+        if (settings.Preferences.DeletesClosedHistory)
+        {
+            (settings.Preferences.ClosedHistory, settings.Preferences.DeletesClosedHistory) = (ClosedHistory.Delete, false);
+        }
+
+        settings.Preferences.UnwantedSites ??= [];
         settings.Preferences.LogTime = LogStyle.WhyNotTime(settings.Preferences.LogTime ??= "") is null ? settings.Preferences.LogTime : LogStyle.UsualTime;
         settings.Window ??= new WindowPlace();
         settings.Windows ??= [];

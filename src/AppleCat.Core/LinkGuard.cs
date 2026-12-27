@@ -47,8 +47,13 @@ public static class LinkGuard
     /// <summary>These are written together with Latin letters every day.</summary>
     private static readonly UnicodeScript[] EastAsian = [UnicodeScript.Han, UnicodeScript.Hiragana, UnicodeScript.Katakana, UnicodeScript.Hangul, UnicodeScript.Bopomofo];
 
-    /// <summary>What is wrong with a link, or null when nothing is.</summary>
-    public static LinkWarning? Check(string target)
+    /// <summary>Files that run when they are opened, and that hardly anyone has a good reason to link to.</summary>
+    private static readonly string[] Programs = [".scr", ".pif", ".hta", ".lnk", ".vbs", ".vbe", ".wsf", ".cpl", ".cmd"];
+
+    private static readonly string[] Harmless = ["jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "doc", "docx", "xls", "xlsx", "mp3", "mp4", "avi", "zip"];
+
+    /// <summary>What is wrong with a link, or null when nothing is. A site stands for all that ends in it.</summary>
+    public static LinkWarning? Check(string target, IReadOnlyList<string>? trusted = null, IReadOnlyList<string>? unwanted = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (!Uri.TryCreate(target, UriKind.Absolute, out var link) || link.Host.Length == 0)
@@ -57,7 +62,18 @@ public static class LinkGuard
         }
 
         var site = PlainNameOf(link);
-        if (link.UserInfo.Length > 0 && (link.Scheme is "http" or "https" || link.UserInfo.Contains('.', StringComparison.Ordinal)))
+        if (unwanted?.Any(IsPartOf) == true)
+        {
+            return new(site, "It is one of the sites that you want to be asked about.");
+        }
+
+        if (trusted?.Any(IsPartOf) == true)
+        {
+            return null;
+        }
+
+        bool IsPartOf(string known) => site.Equals(known, StringComparison.OrdinalIgnoreCase) || site.EndsWith("." + known, StringComparison.OrdinalIgnoreCase);
+        if (link.Scheme != Uri.UriSchemeMailto && link.UserInfo.Length > 0 && (link.Scheme is "http" or "https" || link.UserInfo.Contains('.', StringComparison.Ordinal)))
         {
             // Browsers take it as a user name, which hardly any site has a use for.
             var front = Uri.UnescapeDataString(link.UserInfo.Split(':')[0]);
@@ -71,6 +87,33 @@ public static class LinkGuard
         }
 
         var labels = name.Split('.');
+        if (link.Scheme is "http" or "https")
+        {
+            // Browsers take these for ordinary addresses, and people can't tell.
+            var written = target[(target.IndexOf("//", StringComparison.Ordinal) + 2)..].Split('/', '?', '#', ':')[0];
+            if (link.HostNameType == UriHostNameType.IPv4 && !written.Equals(link.Host, StringComparison.Ordinal))
+            {
+                return new(site, "Its address is written as a number, which hides where it goes.");
+            }
+
+            // example.com.other.net is a part of other.net.
+            if (link.HostNameType == UriHostNameType.Dns && Array.FindIndex(labels, 1, l => l is "com" or "org" or "net" or "gov" or "edu") is > 0 and var end && end < labels.Length - 2)
+            {
+                return new(site, $"It starts with {string.Join('.', labels[..(end + 1)])}, but is a part of {string.Join('.', labels[^2..])}.");
+            }
+
+            var file = Uri.UnescapeDataString(link.AbsolutePath.Split('/')[^1]);
+            if (Programs.FirstOrDefault(p => file.EndsWith(p, StringComparison.OrdinalIgnoreCase)) is not null)
+            {
+                return new(site, $"It is a file that can do anything to your computer: {Wording.Shorten(Visible(file), 80)}.");
+            }
+
+            if (file.Split('.') is [.., var before, "exe" or "msi" or "com" or "apk" or "jar"] && Harmless.Contains(before, StringComparer.OrdinalIgnoreCase))
+            {
+                return new(site, $"It passes for a {before.ToLowerInvariant()} file, but is a program: {Wording.Shorten(Visible(file), 80)}.");
+            }
+        }
+
         return !Array.Exists(labels, l => IsDeceptive(l, labels[^1])) ? null
             : new(site, Plain(name) is var seen && Ascii.IsValid(seen) && !seen.Equals(name, StringComparison.OrdinalIgnoreCase)
                 ? $"Its name looks like {seen}, but has letters of another alphabet."
@@ -78,10 +121,10 @@ public static class LinkGuard
     }
 
     /// <summary>The first link in a text that something is wrong with, or null.</summary>
-    public static LinkWarning? CheckText(string text)
+    public static LinkWarning? CheckText(string text, IReadOnlyList<string>? trusted = null, IReadOnlyList<string>? unwanted = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Links.Find(text, ServerRules.Default).Where(l => !l.IsChannel).Select(l => Check(l.Target)).FirstOrDefault(w => w is not null);
+        return Links.Find(text, ServerRules.Default).Where(l => !l.IsChannel).Select(l => Check(l.Target, trusted, unwanted)).FirstOrDefault(w => w is not null);
     }
 
     private static bool IsDeceptive(string label, string ending)
@@ -132,7 +175,7 @@ public static class LinkGuard
     }
 
     /// <summary>With ordinary letters for others that look like them. Unicode's list has some for ordinary ones too, such as rn for m.</summary>
-    private static string Plain(string text) => string.Concat(text.EnumerateRunes().Select(r => r.IsAscii ? r.ToString() : Unicode.ReplaceConfusablesCharacters(r.ToString())));
+    internal static string Plain(string text) => string.Concat(text.EnumerateRunes().Select(r => r.IsAscii ? r.ToString() : Unicode.ReplaceConfusablesCharacters(r.ToString())));
 
     private static string PlainNameOf(Uri link)
     {

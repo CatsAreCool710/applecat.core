@@ -150,11 +150,11 @@ public readonly record struct Link(int Start, int Length, string Target, bool Is
 public static partial class Links
 {
     /// <summary>Puts "link", or which site it goes to, where a link is.</summary>
-    internal static string Shorten(string text, bool keepsSite, bool isGuarded = true) => Web().Replace(text, match =>
+    internal static string Shorten(string text, bool keepsSite, Func<string, LinkWarning?>? check = null) => Web().Replace(text, match =>
     {
         var length = Trimmed(match.Value);
         var target = match.Value[..length];
-        if (isGuarded && LinkGuard.Check(target) is { } warning)
+        if (check?.Invoke(target) is { } warning)
         {
             // Without the address, nobody would notice.
             return $"link that may be fake, to {warning.Site}{match.Value[length..]}";
@@ -165,7 +165,7 @@ public static partial class Links
         return $"link{site}{match.Value[length..]}";
     });
 
-    public static ImmutableArray<Link> Find(string text, ServerRules rules)
+    public static ImmutableArray<Link> Find(string text, ServerRules rules, bool hasMail = false)
     {
         var found = ImmutableArray.CreateBuilder<Link>();
         foreach (Match match in Web().Matches(text))
@@ -180,6 +180,15 @@ public static partial class Links
             if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Host.Length > 0)
             {
                 found.Add(new Link(match.Index, length, target, false));
+            }
+        }
+
+        foreach (Match match in hasMail ? Mail().Matches(text) : Enumerable.Empty<Match>())
+        {
+            // A nick's address looks the same, but has the nick or "is" before it.
+            if (!found.Any(l => match.Index >= l.Start && match.Index < l.Start + l.Length) && Uri.TryCreate("mailto:" + match.Value, UriKind.Absolute, out _))
+            {
+                found.Add(new Link(match.Index, match.Length, "mailto:" + match.Value, false));
             }
         }
 
@@ -223,6 +232,9 @@ public static partial class Links
 
     [GeneratedRegex(@"(?<![\w/])(?:(?:https?|ftp|ircs?|gemini)://|www\.(?=\w))[^\s<>\x00-\x1F]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Web();
+
+    [GeneratedRegex(@"(?<![\w.!@/:=~+-])[\w][\w.+-]*@(?:[\w-]+\.)+\p{L}{2,}(?![\w@-])", RegexOptions.CultureInvariant)]
+    private static partial Regex Mail();
 
     [GeneratedRegex(@"(?<![\w&/#])#[\w#][^\s,:.;!?()\[\]{}'""<>\x00-\x1F]*", RegexOptions.CultureInvariant)]
     private static partial Regex Channel();

@@ -42,13 +42,15 @@ public sealed partial class ChatApp
     /// <summary>The file that a conversation is written to when none was chosen.</summary>
     public string ExportPath(string network, string name) => Path.Combine(LogFolder, $"{TextLog.FileName(network)} {TextLog.FileName(name)}.txt");
 
-    /// <summary>Writes everything that is kept from a conversation to a text file. Gives how many lines, or what went wrong.</summary>
-    public async Task<(int Count, string? Problem)> ExportAsync(string networkId, string key, string path)
+    /// <summary>Writes what is kept from a conversation to a text file. Gives how many lines, or what went wrong.</summary>
+    public async Task<(int Count, string? Problem)> ExportAsync(string networkId, string key, string path, ExportChoice? choice = null)
     {
-        var all = await History.FindAsync(networkId, key, l => !l.IsDeleted, null, 0, 0, int.MaxValue);
+        choice ??= new ExportChoice();
+        var all = await History.FindAsync(networkId, key, l => !l.IsDeleted && l.Time >= (choice.Since ?? DateTimeOffset.MinValue)
+            && (!choice.IsOnlyMessages || l.Kind is LineKind.Message or LineKind.Action or LineKind.Notice), null, 0, 0, int.MaxValue);
         if (all.Count == 0)
         {
-            return (0, "No history for this conversation");
+            return (0, NothingKept);
         }
 
         try
@@ -58,7 +60,8 @@ public sealed partial class ChatApp
                 Directory.CreateDirectory(folder);
             }
 
-            await File.WriteAllLinesAsync(path, all.Lines.Select(l => TextLog.Write(l!)));
+            await File.WriteAllLinesAsync(path, all.Lines.Select(l => choice.HidesAddresses && l!.Kind is not (LineKind.Message or LineKind.Action or LineKind.Notice)
+                ? Address().Replace(TextLog.Write(l), "") : TextLog.Write(l!)));
             return (all.Count, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -67,10 +70,56 @@ public sealed partial class ChatApp
         }
     }
 
+    /// <summary>Writes each conversation of a network, or of all, to a file of its own in a folder.</summary>
+    public async Task<(int Files, string? Problem)> ExportAllAsync(string? networkId, string folder, ExportChoice? choice = null)
+    {
+        var files = 0;
+        foreach (var saved in (await History.ListAsync()).Where(s => networkId is null || s.NetworkId == networkId))
+        {
+            var network = Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId)?.Title ?? saved.NetworkId;
+            var path = Path.Combine(folder, Path.GetFileName(ExportPath(network, saved.Name)));
+            if (File.Exists(path))
+            {
+                return (files, $"There is a file {path} already");
+            }
+
+            var (count, problem) = await ExportAsync(saved.NetworkId, saved.Name, path, choice);
+            if (count > 0)
+            {
+                files++;
+            }
+            else if (problem is not null && problem != NothingKept)
+            {
+                return (files, problem);
+            }
+        }
+
+        return (files, files == 0 ? NothingKept : null);
+    }
+
+    private const string NothingKept = "No history for this conversation";
+
+    /// <summary>Where someone connects from, behind their nick.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@" ?\([^()\s@]+@[^()\s]+\)")]
+    private static partial System.Text.RegularExpressions.Regex Address();
+
     /// <summary>Deletes everything that is kept from a conversation, and clears it if it is open. Text logs, and what the server keeps, stay.</summary>
     public void DeleteHistory(string networkId, string key)
     {
         History.Forget(networkId, key);
         OpenOf(networkId, key)?.Clear();
     }
+}
+
+/// <summary>What of a history goes into a file.</summary>
+public sealed record ExportChoice
+{
+    /// <summary>Only from then on.</summary>
+    public DateTimeOffset? Since { get; init; }
+
+    /// <summary>What people said, without joins and the like.</summary>
+    public bool IsOnlyMessages { get; init; }
+
+    /// <summary>Leaves out where people connect from.</summary>
+    public bool HidesAddresses { get; init; }
 }

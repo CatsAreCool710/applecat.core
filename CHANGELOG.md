@@ -4,8 +4,29 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ## [0.1.0] Unreleased
 
+### Changed
+
+- What a script says with `applecat.speak` is as quiet as the rest when the user wants quiet. While the computer is locked, encrypted messages are only announced, and not read.
+- Names of menu actions have `_` between words, as settings do: `next_network`. Shortcuts that were changed keep working.
+
 ### Added
 
+- `ScreenContent` and `applecat.screen`: windows of scripts and plugins with texts and buttons that change while they are open. `IClientActions.ShowScreen` shows them.
+- `ActionPlace.Extras`: a menu that is only there when a script or plugin has something in it.
+- `Commands.WorthKeys`: commands of scripts, plugins and AppleCat that a key is handy for, to list with the shortcuts.
+- `Densities` (`density`): compact, normal or relaxed as one choice for `message_spacing`, `line_height` and `compact_window`.
+- Long messages can show only their start (`fold_messages`, `ChatLine.IsFolded`, `VisibleText` and `Unfold`), and text art can be told apart (`TextArt`, `fit_art`).
+- `SpamGuard` and `/spam`: repeated messages and those that name many people are shown without speech, sounds or notifications, or not at all (`spam_guard`, `spam_hide`, `spam_repeats`, `spam_seconds`, `spam_names`). `scam_warnings` tells when a stranger passes for NickServ or a friend, or wants a dangerous command typed.
+- The link guard knows addresses in numbers, names such as `example.com.other.net`, dangerous kinds of files and fake e-mail addresses, and has lists of sites to trust or to ask about (`link_trusted`, `link_unwanted`). `link_mail` makes e-mail addresses links: see `ChatApp.LinksOf`.
+- `ChatNetwork.Profiles` and `/profile`: pronouns, status and more, on servers that keep them. `ChatNetwork.DescribeWhois` has them too.
+- Read receipts in private chats (`read_receipts`, `ChatLine.IsRead`).
+- An offer to log in when NickServ asks who the user is (`offer_login`), logging in to QuakeNet without sending the password, and `/bitlbee`, `/bot` and `/typing`.
+- `ignore_on_server`: the server holds back messages from people who are ignored, where it can.
+- Joins, parts and quits in a row as one line (`group_traffic`, `ChatLine.Group`, `Conversation.ShowEach`, `/unfold`), and joins that come back when the person talks.
+- `ChatApp.NextWithActivity(isBack)` and `/window active back`: the last conversation with something new.
+- Settings for what is kept and sent: `history_closed` (keep, delete or ask, in place of `history_delete_closed`), `history_messages_only`, `log_days`, `upload_site`, `upload_field` and `paste_commands`.
+- Settings for speech and alerts: `speech_encrypted`, `speech_scripts`, `speech_scripts_limit`, `sound_hidden`, `sound_device`, `notify_errors`, `notify_friends_offline`, `show_server_support`, `list_channel_modes` and `keep_awake`.
+- `/pin up` and `/pin down`, and `/export` with `-days`, `-messages`, `-nohosts` and `-all`.
 - Sounds for what the user does: giving and taking op and voice, banning, lifting a ban, changing the topic, inviting and changing nick (`SoundEvent.OwnOp` and the like).
 - `ChatApp.WarningAbout` says why a link may be fake: lookalike letters, a name in front of an @, or invisible characters. A program asks it before it opens any link, and adds `CopyNotice` to what it says after copying. The setting is `link_guard`.
 - `RecentMessages.Ask` counts up to three presses, and `Preferences.ActionFor` has what each does (`keys_messages_once` and the like). `copy_format_other` is a second way of copying.
@@ -13,7 +34,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Scripts and plugins show pictures in a window or under a line, and play sound files (`ChatApp.FileSounded`). A folder beside a script goes into its package.
 - `/names` uses all the width of the message list, with as many columns as fit. `names_max_columns` and `names_max_width` set a limit.
 - Settings for speech (`speech_background_personal`, `speech_locked`, `speech_busy_count`, `speech_busy_seconds`, `voice_pitch`), notifications (`notify_mentions`, `notify_private`, `notify_login`, `notify_reconnect`, `notify_files`, `notify_in_front`, `remind_times`) and sounds (`sound_missed_all`, `sound_reading`).
-- Settings for what is kept (`event_days`, `history_size`, `history_delete_closed`, `history_fetch`), for connecting (`connect_on_start`, `reconnect_seconds`, `services_host`) and for being away (`autoaway_message`, `away_reply_once`).
+- Settings for what is kept (`event_days`, `history_size`, `history_fetch`), for connecting (`connect_on_start`, `reconnect_seconds`, `services_host`) and for being away (`autoaway_message`, `away_reply_once`).
 - Settings for channels and windows: `highlight_nick`, `invite_ask`, `show_topic_on_join`, `show_typing`, `show_conversations`, `file_offers`, `send_on_enter`, `open_at_unread`, `keys_conversations` and `keys_messages`. Many of them can differ from network to network.
 - `/chanset typing` and `/chanset smart_filter`: how one conversation tells that someone is typing, and whether it hides those who never talk.
 - `known_people`: people on a network whose messages never wait as requests.

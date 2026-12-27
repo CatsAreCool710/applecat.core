@@ -262,6 +262,33 @@
       return list;
     },
 
+    // A window with parts that can change while it is open: a text, or { key, heading, text, live, buttons }.
+    screen(title, { parts = [], closed } = {}) {
+      const [set, show, close, isOpen] = host.makeScreen(String(title), () => { closed?.(); });
+      let own = [];
+      const screen = {
+        get parts() { return own; },
+        set parts(given) {
+          own = Array.from(given);
+          set(own.map((part, at) => {
+            const { key = at, heading = "", text = "", live = false, buttons = {} } = part !== null && typeof part === "object" ? part : { text: part };
+            return [String(key), String(heading), String(text), live === true, Object.entries(buttons).map(([name, button]) => {
+              const about = typeof button === "function" ? { run: button } : button;
+              return [name, functionFor(`The button ${name}`, about.run), about.enabled !== false];
+            })];
+          }));
+        },
+        get isOpen() { return isOpen(); },
+        show(given) {
+          if (given !== undefined) screen.parts = given;
+          show();
+        },
+        close,
+      };
+      screen.parts = parts;
+      return screen;
+    },
+
     // Gives an object with what was filled in, or null when it was canceled.
     async ask(title, fields = {}, { text = "", yes = "OK" } = {}) {
       const all = Object.entries(fields).map(([name, options]) => [name, settingOf(name, options)]);

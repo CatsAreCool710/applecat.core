@@ -207,6 +207,7 @@ internal sealed class ScriptRunner : IDisposable
         }));
         Do("removeAction", a => _extension.RemoveAction(Text(a, 0)));
         Give("makeList", MakeList);
+        Give("makeScreen", MakeScreen);
         Give("ask", a => Later(_extension.AskAsync(new Question(Text(a, 0), Text(a, 1), [.. a[3].AsArray().Select(f => SettingOf([.. f.AsArray()]))]) { Yes = Text(a, 2) }),
             answers => answers is null ? JsValue.Null : List(answers.Select(t => (JsValue)t))));
         Do("page", a => _extension.ShowPage(Text(a, 0), Text(a, 1)));
@@ -309,7 +310,7 @@ internal sealed class ScriptRunner : IDisposable
             _extension.Uses.Add(ScriptFacts.Files);
             return Later(App.Client?.PickFolderAsync(Text(a, 0)) ?? Task.FromResult<string?>(null), path => path ?? JsValue.Null);
         });
-        Do("speak", a => App.Announcer.Say(Text(a, 0)));
+        Do("speak", a => App.Announcer.FromScript(Text(a, 0)));
         Give("play", a =>
         {
             if (Enum.TryParse<SoundEvent>(Text(a, 0), ignoreCase: true, out var sound))
@@ -488,7 +489,7 @@ internal sealed class ScriptRunner : IDisposable
 
     private static ActionPlace PlaceOf(string menu) => menu.Equals("applecat", StringComparison.OrdinalIgnoreCase) ? ActionPlace.Program
         : Enum.TryParse<ActionPlace>(menu, ignoreCase: true, out var place) && Enum.IsDefined(place) ? place
-        : throw new ArgumentException("menu is tools, message, nick, conversation, applecat, edit, view, go, speech or help");
+        : throw new ArgumentException("menu is tools, message, nick, conversation, applecat, edit, view, go, speech, help or extras");
 
     private JsValue CallOn(JsValue run, ActionTarget on) =>
         Call(run, on.Conversation is { } where && !IsHidden(where) ? Number(where) : JsValue.Null, on.Nick,
@@ -528,6 +529,35 @@ internal sealed class ScriptRunner : IDisposable
                 return JsValue.Undefined;
             }),
             new ClrFunction(_engine, "isOpen", (_, _) => list.IsOpen),
+        ]);
+    }
+
+    /// <summary>A window with texts and buttons, with the same four functions.</summary>
+    private JsArray MakeScreen(JsValue[] a)
+    {
+        var screen = new ScreenContent(Text(a, 0));
+        screen.Closed += () => _extension.Guard(() => Call(a[1]), JsValue.Undefined);
+        return List([
+            new ClrFunction(_engine, "set", (_, of) =>
+            {
+                screen.Set(of[0].AsArray().Select(p => p.AsArray()).Select(p => new ScreenPart(p[0].ToString(), p[1].ToString(), p[2].ToString())
+                {
+                    IsLive = p[3].AsBoolean(),
+                    Buttons = [.. p[4].AsArray().Select(b => b.AsArray()).Select(b => new ScreenButton(b[0].ToString(), () => Call(b[1])) { IsEnabled = b[2].AsBoolean() })],
+                }));
+                return JsValue.Undefined;
+            }),
+            new ClrFunction(_engine, "show", (_, _) =>
+            {
+                _extension.Show(screen);
+                return JsValue.Undefined;
+            }),
+            new ClrFunction(_engine, "close", (_, _) =>
+            {
+                screen.Close();
+                return JsValue.Undefined;
+            }),
+            new ClrFunction(_engine, "isOpen", (_, _) => screen.IsOpen),
         ]);
     }
 

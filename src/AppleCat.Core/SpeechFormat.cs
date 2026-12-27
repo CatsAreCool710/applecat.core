@@ -351,7 +351,8 @@ internal static class SpokenText
     {
         if (preferences.SpokenLinks != SpokenLinks.Whole)
         {
-            text = Links.Shorten(text, preferences.SpokenLinks == SpokenLinks.Site, preferences.GuardsLinks);
+            text = Links.Shorten(text, preferences.SpokenLinks == SpokenLinks.Site,
+                preferences.GuardsLinks ? target => LinkGuard.Check(target, preferences.TrustedSites, preferences.UnwantedSites) : null);
         }
 
         return preferences.SpokenEmoji == SpokenEmoji.All ? text : Emoji(text, preferences.SpokenEmoji == SpokenEmoji.CountRepeats);

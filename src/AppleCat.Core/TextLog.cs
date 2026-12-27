@@ -34,13 +34,63 @@ internal sealed class TextLog : IAsyncDisposable
 
     public TextLog() => _worker = Task.Run(WorkAsync);
 
-    private readonly record struct Entry(string Conversation, string Path, string Text, DateTime Day, bool HasMarks, long MostBytes);
+    private readonly record struct Entry(string Conversation, string Path, string Text, DateTime Day, bool HasMarks, long MostBytes, DateTimeOffset? ForgetsBefore = null);
 
     /// <summary>The logs that are open, with the newest day in each. Only the writer uses it.</summary>
     private readonly Dictionary<string, (DateTime Day, bool HasMarks)> _open = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The log that each conversation goes to now. With one for each day, the old ones are closed.</summary>
     private readonly Dictionary<string, string> _current = [];
+
+    /// <summary>The file that lists every text file that was written here, or null to know only those since the start.</summary>
+    public string? ListPath { get; set; }
+
+    /// <summary>The files that were written here. Only the writer uses it.</summary>
+    private HashSet<string>? _written;
+
+    /// <summary>Deletes the files that had no new line since then. Never one that wasn't written here.</summary>
+    public void Forget(DateTimeOffset before) => _work.Writer.TryWrite(new Entry("", "", "", default, false, 0, before));
+
+    private HashSet<string> Written()
+    {
+        if (_written is null)
+        {
+            _written = new(StringComparer.OrdinalIgnoreCase);
+            if (ListPath is { } list && File.Exists(list))
+            {
+                _written.UnionWith(File.ReadAllLines(list).Where(l => l.Length > 0));
+            }
+        }
+
+        return _written;
+    }
+
+    private void DeleteOld(DateTimeOffset before)
+    {
+        try
+        {
+            var written = Written();
+            var gone = written.Where(f => !File.Exists(f) || File.GetLastWriteTimeUtc(f) < before.UtcDateTime).ToList();
+            foreach (var file in gone)
+            {
+                File.Delete(file);
+                written.Remove(file);
+
+                // The place that a log goes on in is found again.
+                _parts.Clear();
+                _open.Remove(file);
+            }
+
+            if (gone.Count > 0 && ListPath is { } list)
+            {
+                File.WriteAllLines(list, written);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            _problem = e.Message;
+        }
+    }
 
     /// <summary>What went wrong since this was last asked, or null.</summary>
     public string? TakeProblem() => Interlocked.Exchange(ref _problem, null);
@@ -108,8 +158,15 @@ internal sealed class TextLog : IAsyncDisposable
         {
             var texts = new Dictionary<string, StringBuilder>(StringComparer.OrdinalIgnoreCase);
             var most = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            DateTimeOffset? forgetsBefore = null;
             for (var i = 0; i < 1000 && _work.Reader.TryRead(out var entry); i++)
             {
+                if (entry.ForgetsBefore is { } before)
+                {
+                    forgetsBefore = before;
+                    continue;
+                }
+
                 StringBuilder TextOf(string path)
                 {
                     if (!texts.TryGetValue(path, out var text))
@@ -128,6 +185,11 @@ internal sealed class TextLog : IAsyncDisposable
             foreach (var (path, text) in texts)
             {
                 await AppendAsync(path, text.ToString(), most.GetValueOrDefault(path)).ConfigureAwait(false);
+            }
+
+            if (forgetsBefore is { } then)
+            {
+                DeleteOld(then);
             }
         }
 
@@ -202,7 +264,12 @@ internal sealed class TextLog : IAsyncDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await File.AppendAllTextAsync(PartOf(path, mostBytes), text).ConfigureAwait(false);
+            var file = PartOf(path, mostBytes);
+            await File.AppendAllTextAsync(file, text).ConfigureAwait(false);
+            if (Written().Add(file) && ListPath is { } list && Directory.Exists(Path.GetDirectoryName(list)))
+            {
+                await File.AppendAllTextAsync(list, file + Environment.NewLine).ConfigureAwait(false);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

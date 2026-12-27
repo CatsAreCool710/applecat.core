@@ -38,7 +38,22 @@ public sealed class Wording(Func<Preferences> preferences)
         var choice = preferences();
         var format = SpeechFormats.InUse(SpeechFormats.Reading.Find(NameOf(line)), choice.ReadFormats);
         var time = Time(line);
-        return AddTime(Body(line, format, time, line.From, "", isPrivate: false, choice, addsRole: false), format, time, choice.ListTime);
+        return AddTime(Body(line, format, time, line.From, "", isPrivate: false, choice, addsRole: false, isInList: true), format, time, choice.ListTime);
+    }
+
+    internal int FoldsAt => preferences().FoldsMessagesAt;
+
+    /// <summary>The start of a text, up to a word's end near the limit.</summary>
+    internal static string StartOf(string text, int most)
+    {
+        if (text.Length <= most)
+        {
+            return text;
+        }
+
+        var end = text.LastIndexOf(' ', most);
+        end = end > most / 2 ? end : char.IsHighSurrogate(text[most - 1]) ? most - 1 : most;
+        return text[..end].TrimEnd() + "…";
     }
 
     /// <summary>
@@ -55,7 +70,7 @@ public sealed class Wording(Func<Preferences> preferences)
                 "nick" => line.Sender,
                 "role" => line.Role,
                 "sign" => Sign(line),
-                "message" => line.IsDeleted ? "deleted message" : line.ShownPlainText.Length > 0 ? line.ShownPlainText : " ",
+                "message" => line.IsDeleted ? "deleted message" : line.ShownPlainText.Length == 0 ? " " : line.IsFolded ? StartOf(line.ShownPlainText, FoldsAt) : line.ShownPlainText,
                 "channel" => line.From,
                 "time" => Time(line),
                 "mention" => Mention(line),
@@ -220,7 +235,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
     public static string Day(DateTimeOffset time) => time.ToLocalTime().ToString("D", Culture);
 
-    private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice, bool addsRole = true)
+    private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice, bool addsRole = true, bool isInList = false)
     {
         string Fill(string nick, string message) => SpeechFormats.Fill(format, name => name switch
         {
@@ -256,6 +271,10 @@ public sealed class Wording(Func<Preferences> preferences)
         {
             about += ", not encrypted" + (line.ReplyTo is null ? "" : ",");
         }
+        else if (line.IsEncrypted && choice.SpeaksEncrypted)
+        {
+            about += ", encrypted" + (line.ReplyTo is null ? "" : ",");
+        }
 
         if (line.RepliesTo is { } original)
         {
@@ -273,6 +292,12 @@ public sealed class Wording(Func<Preferences> preferences)
         if (line.RepliesTo is { } answered && said.StartsWith(answered.Sender + ": ", StringComparison.OrdinalIgnoreCase))
         {
             said = said[(answered.Sender.Length + 2)..];
+        }
+
+        if (isInList && line.IsFolded)
+        {
+            var start = StartOf(said, choice.FoldsMessagesAt);
+            said = $"{start} {Count(Math.Max(1, said.Length - start.Length + 1), "more character", "more characters")}";
         }
 
         var text = line.IsDeleted ? "deleted message" : SpokenText.Clean(said, choice);
@@ -297,6 +322,7 @@ public sealed class Wording(Func<Preferences> preferences)
             SendState.Failed => $"Not sent: {spoken}{(line.Trouble.Length > 0 ? ", " + line.Trouble : "")}",
             SendState.Unknown => $"May not have been sent: {spoken}",
             SendState.Sending => $"{spoken}, sending",
+            _ when line.IsRead => $"{spoken}, read",
             _ => spoken,
         };
     }
@@ -386,6 +412,14 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string SuggestionKeys(int count, bool isChosen, bool enterTakesFirst) =>
         isChosen ? "Enter to use it"
         : (enterTakesFirst ? "Enter to use it" : "Tab to use it") + (count > 1 ? ", Down arrow to choose" : "");
+
+    /// <summary>"3 joined, 1 left": several of them in one line.</summary>
+    internal static string Grouped(IEnumerable<Levels> levels)
+    {
+        var all = levels.ToList();
+        return string.Join(", ", new[] { (Levels.Joins, "joined"), (Levels.Parts, "left"), (Levels.Quits, "quit") }
+            .Select(k => (Count: all.Count(l => l == k.Item1), Verb: k.Item2)).Where(k => k.Count > 0).Select(k => $"{k.Count} {k.Verb}"));
+    }
 
     public static string Joined(JoinedEvent e, bool hasHost = false) => e.IsSelf ? $"You joined {e.Channel}" : $"{Who(e.User, hasHost)} joined";
 
@@ -601,6 +635,11 @@ public sealed class Wording(Func<Preferences> preferences)
     public static (string Title, string Text) Viewed(ChatLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
+        if (!line.Group.IsEmpty)
+        {
+            return ("Message", string.Join('\n', line.Group.Select(l => $"{l.Time.ToLocalTime().ToString("t", Culture)} {Irc.Text.FormattedText.Strip(l.OwnText)}")));
+        }
+
         if (!line.IsChat || line.IsDeleted)
         {
             return ("Message", line.IsSeparator || line.IsDeleted ? line.Listed : $"{line.PlainText}\n\n{Moment(line.Time)}");

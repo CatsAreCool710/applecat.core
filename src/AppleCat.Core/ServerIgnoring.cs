@@ -1,0 +1,74 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace AppleCat.Core;
+
+/// <summary>Has the server hold back the messages of those who are ignored, so that they don't even come here.</summary>
+public sealed partial class ChatNetwork
+{
+    /// <summary>Whom the server was told of on this connection, by their masks.</summary>
+    private readonly HashSet<string> _silenced = new(StringComparer.OrdinalIgnoreCase);
+
+    private long _silencedAt;
+
+    /// <summary>Everyone whose private messages are ignored for good or for now, as the masks that servers take.</summary>
+    private IEnumerable<string> ToSilence()
+    {
+        var now = App.Clock.GetUtcNow();
+        foreach (var entry in IgnoredLines.Current([.. Config.Ignored, .. App.Preferences.Ignored], now).Select(IgnoredLines.Parse))
+        {
+            // The server can't tell one text or kind of line from another, and has no exceptions here.
+            if (!entry.IsExcept && entry.Pattern.Length == 0 && (entry.Levels & Levels.Msgs) != Levels.None && !Rules.IsChannel(entry.Mask) && !entry.Mask.Contains('$', StringComparison.Ordinal))
+            {
+                yield return entry.Mask.Contains('!', StringComparison.Ordinal) ? entry.Mask
+                    : entry.Mask.Contains('@', StringComparison.Ordinal) ? "*!" + entry.Mask : entry.Mask + "!*@*";
+            }
+        }
+    }
+
+    /// <summary>Tells the server what changed since it was last told.</summary>
+    internal void Silence()
+    {
+        if (!IsConnected || _readyAt is null || !Lists.Has(ServerListKind.Silence) || (!App.Preferences.IgnoresOnServer && _silenced.Count == 0))
+        {
+            return;
+        }
+
+        _silencedAt = App.Clock.GetTimestamp();
+        var most = int.TryParse(Rules.Tokens.GetValueOrDefault("SILENCE"), out var limit) && limit > 0 ? limit : 15;
+        var wanted = App.Preferences.IgnoresOnServer ? ToSilence().Distinct(StringComparer.OrdinalIgnoreCase).Take(most).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+        foreach (var mask in _silenced.Except(wanted, StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            _silenced.Remove(mask);
+            _ = Lists.ChangeAsync(ServerListKind.Silence, mask, isAdded: false);
+        }
+
+        foreach (var mask in wanted.Where(m => _silenced.Add(m)))
+        {
+            _ = Lists.ChangeAsync(ServerListKind.Silence, mask, isAdded: true);
+        }
+    }
+
+    /// <summary>Those who are ignored for a time are let through again when it is over.</summary>
+    private void SilenceIfDue()
+    {
+        if (_silenced.Count > 0 && App.Clock.GetElapsedTime(_silencedAt) >= TimeSpan.FromSeconds(30))
+        {
+            Silence();
+        }
+    }
+}

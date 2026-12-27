@@ -61,6 +61,7 @@ public sealed partial class Extension
 {
     private readonly SortedDictionary<string, string> _status = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<ListContent> _lists = [];
+    private readonly List<ScreenContent> _screens = [];
 
     /// <summary>What it has in the status bar.</summary>
     public IReadOnlyCollection<string> StatusTexts => _status.Values;
@@ -110,6 +111,32 @@ public sealed partial class Extension
         if (!list.IsOpen)
         {
             _lists.Remove(list);
+        }
+    }
+
+    /// <summary>
+    /// Shows a window with texts and buttons, or brings it up when it is open. In a program without
+    /// windows its texts are written into the open conversation.
+    /// </summary>
+    public void Show(ScreenContent screen)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        if (!_screens.Contains(screen))
+        {
+            _screens.Add(screen);
+            screen.Closed += () => _screens.Remove(screen);
+        }
+
+        screen.Speaker ??= App.Announcer.FromScript;
+        screen.Runner ??= run => Guard(() =>
+        {
+            run();
+            return true;
+        }, false);
+        App.ShowScreen(screen);
+        if (!screen.IsOpen)
+        {
+            _screens.Remove(screen);
         }
     }
 
@@ -182,6 +209,12 @@ public sealed partial class Extension
         }
 
         _lists.Clear();
+        foreach (var screen in _screens.ToList())
+        {
+            screen.Close();
+        }
+
+        _screens.Clear();
         if (_status.Count > 0)
         {
             _status.Clear();

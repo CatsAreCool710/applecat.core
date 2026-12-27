@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using AppleCat.Core.Extensions;
@@ -244,7 +245,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public string BouncerPlace { get; init; } = "";
 
     /// <summary>Where AppleCat keeps its things, and scripts and plugins are.</summary>
-    public string DataFolder { get; init; } = Path.Combine(Path.GetTempPath(), "AppleCat");
+    public string DataFolder
+    {
+        get;
+        init
+        {
+            field = value;
+
+            // Which text files AppleCat wrote is kept there, so that it never deletes any other.
+            _log.ListPath = string.IsNullOrEmpty(value) ? null : Path.Combine(value, "log-files.txt");
+        }
+    } = Path.Combine(Path.GetTempPath(), "AppleCat");
 
     public DoNotDisturb Quiet => field ??= new DoNotDisturb(this);
 
@@ -369,6 +380,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgot.EventDays), onlyEvents: true);
         }
 
+        if (Preferences.LogDays > 0)
+        {
+            _log.Forget(Clock.GetUtcNow().AddDays(-Preferences.LogDays));
+        }
+
         if (_forgot.Megabytes > 0)
         {
             History.ShrinkTo(_forgot.Megabytes * 1024L * 1024);
@@ -376,9 +392,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     private long _forgotAt;
-    private (int Days, int EventDays, int Megabytes) _forgot;
+    private (int Days, int EventDays, int Megabytes, int LogDays) _forgot;
 
-    private (int Days, int EventDays, int Megabytes) Forgetting => (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes);
+    private (int Days, int EventDays, int Megabytes, int LogDays) Forgetting => (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes, Preferences.LogDays);
 
     /// <summary>The nick that is used already, to start others with. Empty when there is none yet.</summary>
     public string UsualNick => Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
@@ -765,10 +781,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         return to.LastOpen is { } last && Conversations.Contains(last) ? last : to.Server;
     }
 
-    /// <summary>The next conversation with something unread: mentions and private messages first.</summary>
-    public Conversation? NextWithActivity()
+    /// <summary>The next conversation with something unread, or the one before: mentions and private messages first.</summary>
+    public Conversation? NextWithActivity(bool isBack = false)
     {
         var all = Conversations.ToList();
+        if (isBack)
+        {
+            all.Reverse();
+        }
+
         var at = Current is null ? 0 : all.IndexOf(Current) + 1;
         var ordered = all.Skip(at).Concat(all.Take(at)).Where(c => c != Current).ToList();
         return ordered.Find(c => c.Mentions > 0) ?? ordered.Find(c => c.Unread > 0);
@@ -1103,10 +1124,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// What to ask before opening a link, since it may be fake, or null. Whatever opens a link asks this
     /// first, wherever the link came from.
     /// </summary>
-    public LinkWarning? WarningAbout(string target) => Preferences.GuardsLinks ? LinkGuard.Check(target) : null;
+    /// <summary>The links in a line, as the user wants them. Only what people say has e-mail addresses: in other lines it is where someone is from.</summary>
+    public ImmutableArray<Link> LinksOf(ChatLine line, ServerRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return Links.Find(line.ShownPlainText, rules, line.IsChat && Preferences.LinksMail);
+    }
+
+    public LinkWarning? WarningAbout(string target) => Preferences.GuardsLinks ? LinkGuard.Check(target, Preferences.TrustedSites, Preferences.UnwantedSites) : null;
 
     /// <summary>What to add after "Copied" when a link in the text may be fake: nothing for most.</summary>
-    public string CopyNotice(string text) => Preferences.GuardsLinks && LinkGuard.CheckText(text) is { } warning ? ". " + warning.Notice : "";
+    public string CopyNotice(string text) => Preferences.GuardsLinks && LinkGuard.CheckText(text, Preferences.TrustedSites, Preferences.UnwantedSites) is { } warning ? ". " + warning.Notice : "";
 
     /// <summary>Shows the picture of a message in a window. Returns why it couldn't, or null.</summary>
     public async Task<string?> ShowPictureAsync(Conversation where, ChatLine line)
@@ -1152,6 +1180,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void TellRaw(ChatNetwork network, RawLineEvent line) => RawLine?.Invoke(network, line);
 
+    /// <summary>Whom servers should hold back has changed.</summary>
+    internal void SilenceAll()
+    {
+        foreach (var network in Networks)
+        {
+            network.Silence();
+        }
+    }
+
     internal void TellWhois(ChatNetwork network, WhoisEvent whois) => WhoisArrived?.Invoke(network, whois);
 
     internal void TellListed(ChatNetwork network) => ChannelsListed?.Invoke(network);
@@ -1172,6 +1209,16 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             string[] lines = list.Rows.Count == 0 ? [list.Empty] : [.. list.Rows.Select(r => r.Text)];
             Write(here, [$"{list.Title}:", .. lines]);
+        }
+    }
+
+    /// <summary>Shows a window with texts and buttons, or writes its texts into the open conversation where there are none.</summary>
+    public void ShowScreen(ScreenContent screen)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        if (Client?.ShowScreen(screen) != true && (Current ?? Networks.FirstOrDefault()?.Server) is { } here)
+        {
+            Write(here, [screen.Title, .. screen.Parts.SelectMany(p => p.Whole.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))]);
         }
     }
 
@@ -1419,6 +1466,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Uses changed preferences everywhere.</summary>
     public void ApplyPreferences()
     {
+        SilenceAll();
         foreach (var conversation in Networks.SelectMany(n => n.Conversations).Concat(Windows))
         {
             if (conversation.Lines.Count > 0 && conversation.Lines[0].Kind == LineKind.Day != Preferences.ShowsDays)
@@ -1426,6 +1474,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 conversation.RefreshDays();
             }
 
+            conversation.RefreshGroups();
             foreach (var line in conversation.Lines)
             {
                 line.Changed();
@@ -1458,7 +1507,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0 }
             && c != Current && !HasOwnWindow(c) && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > before)).ToList())
         {
-            _ = chat.Network.CloseAsync(chat);
+            _ = chat.Network.CloseAsync(chat, isByUser: false);
         }
     }
 

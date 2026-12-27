@@ -42,6 +42,53 @@ public enum MessageSpacing
     Relaxed,
 }
 
+/// <summary>How much room everything has, as one choice for several settings.</summary>
+public enum Density
+{
+    /// <summary>As much as possible on the screen.</summary>
+    Compact,
+    Normal,
+    Relaxed,
+
+    /// <summary>As the settings behind it say.</summary>
+    Custom,
+}
+
+/// <summary>What the choices of room are made of.</summary>
+public static class Densities
+{
+    private static readonly ImmutableArray<(Density Density, MessageSpacing Spacing, int LineHeight, bool IsCompact)> All =
+    [
+        (Density.Compact, MessageSpacing.Tight, 100, true),
+        (Density.Normal, MessageSpacing.Normal, 100, false),
+        (Density.Relaxed, MessageSpacing.Relaxed, 125, false),
+    ];
+
+    public static Density Of(Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        foreach (var each in All)
+        {
+            if ((each.Spacing, each.LineHeight, each.IsCompact) == (preferences.Spacing, preferences.LineHeight, preferences.IsCompact))
+            {
+                return each.Density;
+            }
+        }
+
+        return Density.Custom;
+    }
+
+    /// <summary>Changes the settings to those of a choice. Custom leaves them as they are.</summary>
+    public static void Apply(Preferences preferences, Density density)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        foreach (var each in All.Where(a => a.Density == density))
+        {
+            (preferences.Spacing, preferences.LineHeight, preferences.IsCompact) = (each.Spacing, each.LineHeight, each.IsCompact);
+        }
+    }
+}
+
 /// <summary>What is around a nick before its message.</summary>
 public enum NickMarks
 {
@@ -57,6 +104,25 @@ public enum Brackets
     Square,
     Round,
     Angle,
+}
+
+/// <summary>Pictures made of characters, whose lines only make sense whole and under each other.</summary>
+public static class TextArt
+{
+    /// <summary>Whether a line, without its formatting, is most likely part of one.</summary>
+    public static bool Is(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var (blocks, signs) = (0, 0);
+        foreach (var c in text)
+        {
+            // Lines, blocks, shapes and braille patterns, but braille that someone writes has no other signs with it.
+            blocks += c is >= '\u2500' and <= '\u259F' ? 1 : 0;
+            signs += c is '/' or '\\' or '|' or '_' ? 1 : 0;
+        }
+
+        return text.Length >= 10 && !text.Contains("://", StringComparison.Ordinal) && (blocks >= 5 || (signs >= 8 && signs * 3 >= text.Count(c => !char.IsWhiteSpace(c))));
+    }
 }
 
 /// <summary>Lines to show what chat looks like with some settings.</summary>

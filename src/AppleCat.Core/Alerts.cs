@@ -32,6 +32,9 @@ public enum AlertKind
     Login,
     File,
 
+    /// <summary>An error from a server, or trouble with a connection.</summary>
+    Error,
+
     /// <summary>A script or plugin wants to tell something.</summary>
     Script,
 }
@@ -96,12 +99,13 @@ public sealed partial class ChatApp
         {
             AlertKind.Message => where.NotifiesAll && !line.IsOwn,
             AlertKind.Reaction => p.NotifiesReactions,
-            AlertKind.Friend => p.NotifiesFriends,
+            AlertKind.Friend => p.NotifiesFriends || p.NotifiesFriendsGone,
             AlertKind.Kick => p.NotifiesKicks,
             AlertKind.Mention => p.NotifiesMentions,
             AlertKind.PrivateMessage => p.NotifiesPrivateMessages,
             AlertKind.Login => p.NotifiesFailedLogins,
             AlertKind.File => p.NotifiesFiles,
+            AlertKind.Error => p.NotifiesErrors,
 
             // One that is lost, or there again.
             AlertKind.Connection => line.Kind == LineKind.Error ? p.NotifiesConnection : p.NotifiesReconnects,

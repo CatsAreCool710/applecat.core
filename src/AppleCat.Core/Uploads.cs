@@ -104,9 +104,11 @@ public sealed class Uploads(ChatApp app)
     {
         await using var _ = content;
         var network = where.Network;
-        if (!network.CanUpload)
+        var site = network is { IsConnected: true, CanUpload: false } && Uri.TryCreate(app.Preferences.UploadSite.Trim(), UriKind.Absolute, out var own) && own.Scheme == "https" ? own : null;
+        if (!network.CanUpload && site is null)
         {
-            app.Announcer.Answer(network.IsConnected ? "This server doesn't support file uploads" : "Not connected");
+            app.Announcer.Answer(!network.IsConnected ? "Not connected"
+                : app.Preferences.UploadSite.Trim().Length > 0 ? "upload_site has to be an address that starts with https" : "This server doesn't support file uploads");
             return false;
         }
 
@@ -117,7 +119,7 @@ public sealed class Uploads(ChatApp app)
         Uri link;
         try
         {
-            link = await network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop.Token);
+            link = site is null ? await network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop.Token) : await ToSiteAsync(network, site, content, name, stop.Token);
         }
         catch (OperationCanceledException)
         {
@@ -136,7 +138,7 @@ public sealed class Uploads(ChatApp app)
             app.Sound(SoundEvent.SendFailed, null);
             return false;
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or HttpRequestException)
         {
             app.Announcer.Problem($"{name} wasn't sent. {e.Message}");
             return false;
@@ -159,6 +161,31 @@ public sealed class Uploads(ChatApp app)
             app.Announcer.Answer(link.AbsoluteUri);
             return true;
         }
+    }
+
+    /// <summary>Sends a file as the forms of web pages do. The answer is the link, or a page or data with it in it.</summary>
+    private async Task<Uri> ToSiteAsync(ChatNetwork network, Uri site, Stream content, string name, CancellationToken stop)
+    {
+        using var own = new HttpClientHandler { UseCookies = false };
+        if (network.Proxy is { } proxy)
+        {
+            own.Proxy = LinkPreviews.Through(proxy);
+        }
+
+        using var web = Download.Client(app.WebHandler ?? own);
+        web.Timeout = TimeSpan.FromMinutes(30);
+        using var file = new StreamContent(content);
+        file.Headers.ContentType = new(MimeUtility.GetMimeMapping(name));
+        using var form = new MultipartFormDataContent { { file, app.Preferences.UploadField.Trim() is { Length: > 0 } field ? field : "file", name } };
+        using var answer = await web.PostAsync(site, form, stop);
+        var text = await answer.Content.ReadAsStringAsync(stop);
+        if (!answer.IsSuccessStatusCode)
+        {
+            throw new IOException($"{site.Host} says {(int)answer.StatusCode} {answer.ReasonPhrase}");
+        }
+
+        return Links.Find(text[..Math.Min(text.Length, 20000)].Replace("\\/", "/", StringComparison.Ordinal).Replace('"', ' '), Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel)
+            .Select(l => new Uri(l.Target)).FirstOrDefault(l => l.Scheme is "http" or "https") ?? throw new IOException($"{site.Host} gave no link");
     }
 
     /// <summary>Says now and then how far a big file is.</summary>

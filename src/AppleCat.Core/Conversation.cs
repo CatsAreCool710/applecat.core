@@ -92,6 +92,8 @@ public sealed partial class Conversation : ObservableObject
         Kind = kind;
         _typing = new(network.Names);
         _spoke = new(network.Names);
+        _held = new(network.Names);
+        _isGrouping = network.App.Preferences.GroupsTraffic;
         Lines.CollectionChanged += (_, e) => Link(e);
     }
 
@@ -735,7 +737,9 @@ public sealed partial class Conversation : ObservableObject
     /// Puts a line where its time says, and returns false when it was there already. Lines that
     /// just happened go at the end, whatever the clocks say.
     /// </summary>
-    internal bool Add(ChatLine line)
+    /// <param name="line">The line.</param>
+    /// <param name="isByTime">It goes where its time says though it isn't from before: it was held back.</param>
+    internal bool Add(ChatLine line, bool isByTime = false)
     {
         if (line.MessageId is { } id)
         {
@@ -762,9 +766,13 @@ public sealed partial class Conversation : ObservableObject
         }
 
         line.ArrivedAt ??= line.IsHistory ? null : Network.App.Clock.GetUtcNow();
-        var index = line.IsHistory ? PlaceOf(line.Time) : Lines.Count;
+        var index = line.IsHistory || isByTime ? PlaceOf(line.Time) : Lines.Count;
         AddDay(ref index, line);
-        Lines.Insert(index, line);
+        if (!Gather(line, ref index))
+        {
+            Lines.Insert(index, line);
+        }
+
         _lastPlace = index;
         line.RepliesTo ??= Find(line.ReplyTo);
         if (!line.IsHistory && !(line.IsSecret && Network.App.HidesFromScripts))
@@ -773,6 +781,101 @@ public sealed partial class Conversation : ObservableObject
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Puts a join, part or quit in one line with those just above it, once there are three. False when
+    /// it is to have a line of its own.
+    /// </summary>
+    private bool Gather(ChatLine line, ref int index)
+    {
+        if (!Network.App.Preferences.GroupsTraffic || !line.CanGroup || index == 0 || !Lines[index - 1].CanGroup)
+        {
+            return false;
+        }
+
+        var last = Lines[index - 1];
+        if (!last.Group.IsEmpty)
+        {
+            last.ShowGroup(last.Group.Add(line));
+            index--;
+            return true;
+        }
+
+        // The line that the user is at doesn't go from under them.
+        if (index < 2 || !Lines[index - 2].CanGroup || !Lines[index - 2].Group.IsEmpty || _place == last)
+        {
+            return false;
+        }
+
+        var first = Lines[index - 2];
+        Lines.RemoveAt(index - 1);
+        first.ShowGroup([first, last, line]);
+        FirstUnread = FirstUnread == last ? first : FirstUnread;
+        index -= 2;
+        return true;
+    }
+
+    /// <summary>Shows every line of a group by itself, and leaves them so. Returns how many there are, 0 when it isn't a group.</summary>
+    public int ShowEach(ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        var each = line.Group;
+        if (each.IsEmpty)
+        {
+            return 0;
+        }
+
+        Spread(line);
+        foreach (var one in each)
+        {
+            one.IsApart = true;
+        }
+
+        return each.Length;
+    }
+
+    private void Spread(ChatLine line)
+    {
+        var each = line.Group;
+        line.ShowGroup([]);
+        var index = Lines.IndexOf(line);
+        foreach (var one in each.Where(l => l != line))
+        {
+            Lines.Insert(++index, one);
+        }
+    }
+
+    private bool _isGrouping;
+
+    /// <summary>Groups joins, parts and quits, or shows each, after the setting changed.</summary>
+    internal void RefreshGroups()
+    {
+        if (_isGrouping == Network.App.Preferences.GroupsTraffic)
+        {
+            return;
+        }
+
+        _isGrouping = !_isGrouping;
+        foreach (var group in Lines.Where(l => !l.Group.IsEmpty).ToList())
+        {
+            Spread(group);
+        }
+
+        for (var i = 1; _isGrouping && i < Lines.Count; i++)
+        {
+            var line = Lines[i];
+            if (line.CanGroup && line != _place && line != FirstUnread && Lines[i - 1].CanGroup)
+            {
+                Lines.RemoveAt(i);
+                if (Gather(line, ref i))
+                {
+                    continue;
+                }
+
+                Lines.Insert(i, line);
+            }
+        }
     }
 
     /// <summary>Where the last line went. Older ones are loaded in order, so the next is likely to belong right after it.</summary>
@@ -850,9 +953,43 @@ public sealed partial class Conversation : ObservableObject
         _spoke[nick] = _spoke.TryGetValue(nick, out var last) && last > time ? last : time;
     }
 
+    /// <summary>Joins of people who hadn't said anything, with their changes of nick since. They show when they do.</summary>
+    private readonly Dictionary<string, List<ChatLine>> _held;
+
+    /// <summary>Keeps what the smart filter left out, in case that person says something soon.</summary>
+    internal void Hold(string nick, ChatLine line)
+    {
+        if (line.Level == Levels.Joins)
+        {
+            if (_held.Count >= 1000)
+            {
+                _held.Clear();
+            }
+
+            _held[nick] = [line];
+        }
+        else if (line.Level == Levels.Nicks && _held.TryGetValue(nick, out var lines) && lines.Count < 20)
+        {
+            lines.Add(line);
+        }
+        else if (line.Level != Levels.Nicks)
+        {
+            _held.Remove(nick);
+        }
+    }
+
+    /// <summary>What was held of someone who now says something, if they came not long before.</summary>
+    internal IReadOnlyList<ChatLine> TakeHeld(string nick, DateTimeOffset now, TimeSpan within) =>
+        _held.Remove(nick, out var lines) && now - lines[0].Time <= within ? lines : [];
+
     /// <summary>They are called something else now.</summary>
     internal void SpokeAs(string from, string to)
     {
+        if (_held.Remove(from, out var held))
+        {
+            _held[to] = held;
+        }
+
         if (_spoke.Remove(from, out var time))
         {
             _spoke[to] = time;
@@ -895,6 +1032,15 @@ public sealed partial class Conversation : ObservableObject
             if (line.SendId is { } sendId)
             {
                 _bySendId.Remove(sendId);
+            }
+
+            foreach (var one in line.Group)
+            {
+                _replayed.Remove(one);
+                if (one.MessageId is { } its)
+                {
+                    _byId.Remove(its);
+                }
             }
 
             _replayed.Remove(line);
@@ -971,7 +1117,9 @@ public sealed partial class Conversation : ObservableObject
     }
 
     /// <summary>Marks where the lines that were missed start.</summary>
-    internal void MissedFrom(ChatLine line) => FirstUnread = FirstUnread is { } first && first.Time <= line.Time ? first : line;
+    internal void MissedFrom(ChatLine line) => MissedFromShown(line.ShownIn ?? line);
+
+    private void MissedFromShown(ChatLine line) => FirstUnread = FirstUnread is { } first && first.Time <= line.Time ? first : line;
 
     /// <summary>Everything up to a time was read, here or on another device.</summary>
     internal void ReadUpTo(DateTimeOffset time)
@@ -1256,6 +1404,28 @@ public sealed partial class Conversation : ObservableObject
         TellTyping();
     }
 
+    /// <summary>The newest message that the other one was told is read.</summary>
+    internal string? ToldRead { get; set; }
+
+    /// <summary>The newest message of ours that the other one has read, if they say so.</summary>
+    private ChatLine? _readLine;
+
+    internal void WasReadUpTo(ChatLine line)
+    {
+        if (_readLine is { } before)
+        {
+            if (before.Time >= line.Time)
+            {
+                return;
+            }
+
+            before.IsRead = false;
+        }
+
+        _readLine = line;
+        line.IsRead = true;
+    }
+
     private void TellTyping()
     {
         var nicks = _typing.Keys.Order(StringComparer.OrdinalIgnoreCase).ToList();
@@ -1267,8 +1437,13 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>A replayed message without an identifier, that we have from when it was sent.</summary>
     private ChatLine? FindSame(ChatLine line)
     {
-        for (var i = Lines.Count - 1; i >= 0 && Lines[i].Time > line.Time.AddSeconds(-5); i--)
+        for (var i = Lines.Count - 1; i >= 0 && (Lines[i].Group is { IsEmpty: false } all ? all[^1] : Lines[i]).Time > line.Time.AddSeconds(-5); i--)
         {
+            if (Lines[i].Group.FirstOrDefault(l => (l.Time - line.Time).Duration() <= TimeSpan.FromSeconds(5) && l.Kind == line.Kind && l.OwnText == line.Text && !_replayed.Contains(l)) is { } grouped)
+            {
+                return grouped;
+            }
+
             var other = Lines[i];
             if ((other.Time - line.Time).Duration() <= TimeSpan.FromSeconds(5) && other.Kind == line.Kind
                 && other.Text == line.Text && Network.Names.Equals(other.Sender, line.Sender) && !_replayed.Contains(other))

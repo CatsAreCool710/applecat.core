@@ -194,7 +194,7 @@ public static partial class Commands
             return await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
         new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], or list]", "Talks straight to someone, or sends and receives files, over DCC. Alone, lists them", Files),
-        new("pin", "", "Keeps this conversation above the others", c => Pin(c, true)),
+        new("pin", "[up or down]", "Keeps this conversation above the others, or moves it among those that are", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
         new("invites", "[CHANNEL]", "Lists the invite exceptions of a channel (+I)", c => ListOf(c, 'I', "invites"), "invexlist"),
         .. Tables.Questions.Select(n => new Command(n, "[NICK]", $"Asks someone's program for its {n.ToUpperInvariant()} answer", c => Ctcp(c, n))),
@@ -273,6 +273,13 @@ public static partial class Commands
         if (!c.Conversation.IsTalk)
         {
             return Problem(c, "Only channels and private chats can be pinned");
+        }
+
+        if (isPinned && c.Rest.ToUpperInvariant() is { Length: > 0 } way)
+        {
+            return way is not ("UP" or "DOWN") ? Usage(c, "pin") : !c.Conversation.IsPinned ? Problem(c, $"{c.Conversation.Title} isn't pinned")
+                : c.Network.MovePin(c.Conversation, way == "UP")
+                    ? Answer(c, $"{c.Conversation.Title} moved {way.ToLowerInvariant()}") : Problem(c, way == "UP" ? "It is the first of them" : "It is the last of them");
         }
 
         c.Conversation.IsPinned = isPinned;

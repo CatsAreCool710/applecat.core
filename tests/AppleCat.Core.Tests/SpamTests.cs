@@ -1,0 +1,122 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core.Tests;
+
+public class SpamTests
+{
+    private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero));
+
+    private TestApp Start(out Conversation cats)
+    {
+        var t = ModelTests.InChannel(out cats, _clock);
+        cats.SetPeople([.. new[] { "me", "ann", "bob", "carl", "dora" }.Select(n => new ChannelMember(new UserInfo(n, "u", "h", null), n == "dora" ? "@" : ""))]);
+        t.App.Preferences.GuardsSpam = true;
+        return t;
+    }
+
+    private void Say(TestApp t, string who, string text, string where = "#a") =>
+        t.Network.Handle(new MessageEvent { Sender = new IrcSource(who, "u", "h"), Conversation = where == "me" ? who : where, Text = text, Kind = MessageKind.Message, Time = _clock.GetUtcNow() });
+
+    [Fact]
+    public void The_same_again_and_again_is_quiet() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out var cats);
+        t.App.Current = cats;
+        for (var i = 1; i <= 4; i++)
+        {
+            Say(t, "ann", $"Cheap fish for everyone here! {i}");
+            Say(t, "dora", "Cheap fish for me too");
+            Say(t, "bob", "lol");
+        }
+
+        Assert.Equal(12, cats.Lines.Count(l => l.IsChat));
+        Assert.Equal(2, t.Listener.Said.Count(s => s.Contains("for everyone", StringComparison.Ordinal)));
+        Assert.Equal(4, t.Listener.Said.Count(s => s.Contains("for me too", StringComparison.Ordinal)));
+        Assert.Equal(["Written 3 times", "Written 4 times"], t.Network.Spam.Caught.Select(c => c.Reason));
+
+        // Much later it is no flood.
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Say(t, "ann", "Cheap fish for everyone here! 5");
+        Assert.Equal(2, t.Network.Spam.Caught.Count);
+    });
+
+    [Fact]
+    public void Many_who_write_the_same_and_those_who_name_everyone_are_hidden() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out var cats);
+        (t.App.Preferences.HidesSpam, t.App.Preferences.SpamNames) = (true, 3);
+        t.Network.Config.Friends.Add("carl");
+        foreach (var nick in new[] { "x1", "x2", "x3" })
+        {
+            Say(t, nick, "Come and see my new site");
+        }
+
+        Say(t, "bob", "ann, carl: dora look here");
+        Say(t, "carl", "ann, bob: dora look here");
+        Assert.Equal(["x1", "x2", "carl"], cats.Lines.Where(l => l.IsChat).Select(l => l.Sender));
+        t.Listener.Take();
+        await Commands.TypedAsync(t.App, cats, "/spam");
+        Assert.Contains("x3 on #a: Come and see my new site, 3 people wrote the same", string.Join(" ", t.Listener.Take()), StringComparison.Ordinal);
+        Assert.Contains("names 3 people", string.Join(" ", t.Network.Spam.Caught.Select(c => c.Reason)), StringComparison.OrdinalIgnoreCase);
+    });
+
+    [Theory]
+    [InlineData("NickSerV", "hello", null)]
+    [InlineData("N1ckServ", "Your password is needed", "isn't NickServ")]
+    [InlineData("CaRI", "hi", "isn't carl")]
+    [InlineData("stan", "type //write $decode(aaaa,m)", "wants you to type a command")]
+    [InlineData("stan", "hello there", null)]
+    [InlineData("carl", "try /raw LINKS", null)]
+    public void Tricks_are_warned_of_once(string who, string text, string? warning) => OneThread.Run(async () =>
+    {
+        await using var t = Start(out _);
+        t.Network.Config.Friends.Add("carl");
+        Say(t, who, text, "me");
+        Say(t, who, text, "me");
+        var warnings = t.App.Conversations.SelectMany(c => c.Lines).Where(l => l.PlainText.StartsWith("Careful", StringComparison.Ordinal)).ToList();
+        if (warning is null)
+        {
+            Assert.Empty(warnings);
+        }
+        else
+        {
+            Assert.Contains(warning, Assert.Single(warnings).PlainText, StringComparison.Ordinal);
+        }
+    });
+
+    [Fact]
+    public void Mail_addresses_are_links_and_nick_addresses_are_not()
+    {
+        static IEnumerable<string> In(string text) => Links.Find(text, ServerRules.Default, hasMail: true).Select(l => l.Target);
+        Assert.Equal(["mailto:ann.lee+cats@example.org"], In("Write to ann.lee+cats@example.org."));
+        Assert.Equal(["https://example.org/a@example.net"], In("https://example.org/a@example.net"));
+        Assert.Empty(In("bob!user@host.example and *!*@host.example and ~me@host.example"));
+        Assert.Empty(Links.Find("ann@example.org", ServerRules.Default));
+    }
+
+    [Fact]
+    public void The_user_can_trust_sites_or_not()
+    {
+        Assert.Null(LinkGuard.Check("https://example.com.cdn.example.net/", ["example.net"]));
+        Assert.NotNull(LinkGuard.Check("https://www.example.org/", [], ["example.org"]));
+        Assert.Null(LinkGuard.Check("https://myexample.org/", [], ["example.org"]));
+    }
+}

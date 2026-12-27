@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Irc.Sasl;
 using AppleCat.Irc.Session;
 
 namespace AppleCat.Core;
@@ -121,6 +122,12 @@ public sealed partial class ChatNetwork
     private async Task<bool> IdentifyAsync(string account, string password)
     {
         _identifiedAt = _toldNickServAt = App.Clock.GetTimestamp();
+        if (ProvesPassword)
+        {
+            _proving = (account.Length > 0 ? account.Trim() : Nick, OneLine(password), App.Clock.GetTimestamp());
+            return await SendAsync("PRIVMSG", Q, "CHALLENGE");
+        }
+
         return await SendAsync("PRIVMSG", NickServName, Identify(account, password, Nick));
     }
 
@@ -134,11 +141,84 @@ public sealed partial class ChatNetwork
 
     /// <summary>The line that logs in through NickServ on connecting, if that is wanted.</summary>
     private string? IdentifyLine() =>
-        Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password
+        Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && !ProvesPassword && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password
             ? $"PRIVMSG {NickServName} :{Identify(Config.Account, password, Config.Nick.Trim())}" : null;
+
+    /// <summary>NickServ asked, and there is no login. One question on each connection.</summary>
+    private async Task OfferLoginAsync(string address)
+    {
+        if (_hasOfferedLogin || !App.Preferences.OffersLogin || Config.Bouncer != BouncerKind.None || Account is not null || App.Client is not { } client)
+        {
+            return;
+        }
+
+        _hasOfferedLogin = true;
+        var answers = await client.AskAsync(new Question($"Log in to {Title}",
+            $"NickServ at {address} says that the nick {Nick} belongs to an account. If it is yours, type its password.",
+            [
+                new("password", "Password") { Kind = Extensions.ExtensionSettingKind.Secret },
+                new("keep", "Log in with it each time I connect", "off") { Kind = Extensions.ExtensionSettingKind.Switch },
+            ])
+        { Yes = "Log in" });
+        if (answers is not [{ Length: > 0 } password, var keep] || !IsConnected || _nickServ != address)
+        {
+            return;
+        }
+
+        if (keep == "on")
+        {
+            // The better way where the server has it, and nobody can listen.
+            Config.Login = _capabilities.Contains("sasl") && Config.UseTls ? LoginKind.Password : LoginKind.NickServ;
+            Config.Account = Nick;
+            App.Secrets.Keep(Core.Secrets.Account(Config.Id), password);
+            App.SaveSoon();
+        }
+
+        await IdentifyAsync(Nick, password);
+    }
+
+    private bool _hasOfferedLogin;
+
+    // ---- QuakeNet, whose Q takes a proof of the password in place of the password.
+
+    private const string Q = "Q@CServe.quakenet.org";
+
+    /// <summary>What to prove, and until when Q may ask for it.</summary>
+    private (string Account, string Password, long At)? _proving;
+
+    private bool ProvesPassword => Config is { NickServCommand: "", NickServName: "" }
+        && (Config.Host.EndsWith(".quakenet.org", StringComparison.OrdinalIgnoreCase) || Rules.NetworkName?.Equals("QuakeNet", StringComparison.OrdinalIgnoreCase) == true);
+
+    /// <summary>Q sent something to work the proof out from.</summary>
+    private bool AnswerChallenge(MessageEvent e)
+    {
+        if (_proving is not var (account, password, at) || e.IsHistory || e.Kind != MessageKind.Notice
+            || !e.Sender.Name.Equals("Q", StringComparison.OrdinalIgnoreCase) || e.Sender.Host?.Equals("CServe.quakenet.org", StringComparison.OrdinalIgnoreCase) != true
+            || e.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries) is not ["CHALLENGE", var challenge, .. var methods])
+        {
+            return false;
+        }
+
+        _proving = null;
+        if (App.Clock.GetElapsedTime(at) > TimeSpan.FromMinutes(1))
+        {
+            return false;
+        }
+
+        if (!methods.Contains(ChallengeAuth.Method, StringComparer.OrdinalIgnoreCase))
+        {
+            Trouble("Q has no way to log in that AppleCat knows. The password wasn't sent");
+            return true;
+        }
+
+        _ = SendAsync("PRIVMSG", Q, $"CHALLENGEAUTH {account} {ChallengeAuth.Answer(account, password, challenge)} {ChallengeAuth.Method}");
+        return true;
+    }
 
     private void ForgetNickServ()
     {
+        _hasOfferedLogin = false;
+        _proving = null;
         _newPassword = null;
         _nickServ = null;
         _identifiedAt = null;
@@ -159,6 +239,11 @@ public sealed partial class ChatNetwork
     /// <summary>Someone wrote to us. If that is NickServ asking who we are, tell it again.</summary>
     private void AnswerNickServ(MessageEvent e)
     {
+        if (AnswerChallenge(e))
+        {
+            return;
+        }
+
         if (e.IsOwn || e.IsHistory || e.Conversation is not { } name || !e.Sender.Name.Equals(NickServName.Split('@')[0], StringComparison.OrdinalIgnoreCase) || Rules.IsChannel(name))
         {
             return;
@@ -170,6 +255,16 @@ public sealed partial class ChatNetwork
         if (remark == SoundEvent.Identified && address == _nickServ)
         {
             NickServWasRight();
+        }
+
+        if (remark == SoundEvent.Identify && !HasLogin)
+        {
+            if (address == _nickServ && !Conversations.Any(c => c.FindPerson(e.Sender.Name) is not null))
+            {
+                _ = WatchAsync(OfferLoginAsync(address));
+            }
+
+            return;
         }
 
         if (remark != SoundEvent.Identify
