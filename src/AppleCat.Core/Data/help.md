@@ -981,6 +981,7 @@ Scripts are small and written in JavaScript. Plugins are programs that can do an
 - `/script find`: lists the scripts that you can get
 - `/script install later`: gets one and installs it
 - `/script about later`: says what it does, and what it uses, such as the web
+- `/script news`: says what is new in those with an update
 - `/script update`: updates all of them
 - `/script folder`: opens the folder for scripts of your own
 See: eval, plugin, timer
@@ -989,6 +990,8 @@ See: eval, plugin, timer
 - `/plugin find`: lists the plugins that you can get
 - `/plugin install NowPlaying`: gets one and installs it
 - `/plugin list`: lists yours
+- `/plugin news NowPlaying`: says what is new in it
+- `/plugin update`: updates all of them
 See: script
 
 ## eval

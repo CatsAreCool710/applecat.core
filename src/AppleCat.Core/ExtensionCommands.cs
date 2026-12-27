@@ -24,9 +24,9 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], remove NAME, pack NAME, or folder]",
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
             "Loads, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], remove NAME, pack NAME, or folder]",
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
@@ -89,6 +89,11 @@ public static partial class Commands
         if (what == "UPDATE")
         {
             return Update(c, name, isPlugin);
+        }
+
+        if (what == "NEWS")
+        {
+            return News(c, name, isPlugin);
         }
 
         if (name.Length == 0)
@@ -160,6 +165,49 @@ public static partial class Commands
         return catalog.Find(name, isPlugin) is not { } item ? await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} on AppleCat's site, and no such file")
             : await catalog.InstallAsync(item, loads: true) is { } mistake ? await Problem(c, mistake)
             : await Answer(c, "Installed. " + c.App.Extensions.Greeting(item.Info.Name));
+    }
+
+    /// <summary>Says what updates bring. For one without an update, what changed in the versions up to the one here.</summary>
+    private static async Task<bool> News(CommandCall c, string name, bool isPlugin)
+    {
+        var (catalog, all) = (c.App.Catalog, c.App.Extensions);
+        if (await catalog.RefreshAsync() is { } problem)
+        {
+            return await Problem(c, problem);
+        }
+
+        var known = all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (name.Length > 0 && known is null)
+        {
+            return await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} here");
+        }
+
+        var updates = catalog.Updates.Where(u => u.Info.IsPlugin == isPlugin && (known is null || u.Info.Name.Equals(known, StringComparison.OrdinalIgnoreCase))).ToList();
+        foreach (var item in updates)
+        {
+            var news = catalog.News(item);
+            Show(c, $"{item.Info.Name} {item.Info.Version}{(news.Count == 0 ? ": nobody wrote what is new" : "")}");
+            Tell(news, isOne: news.Count == 1);
+        }
+
+        if (updates.Count == 0 && known is not null)
+        {
+            Tell(all.InfoOf(known, isPlugin).Changes, isOne: false);
+        }
+
+        return await Answer(c, updates.Count > 0 ? Listed(c, Wording.Count(updates.Count, "update", "updates"))
+            : known is null ? $"No updates for {(isPlugin ? "plugins" : "scripts")}" : Listed(c, $"No update for {known}"));
+
+        void Tell(IEnumerable<ExtensionChange> changes, bool isOne)
+        {
+            foreach (var change in changes)
+            {
+                foreach (var what in change.What)
+                {
+                    Show(c, isOne ? what : $"{change.Version}: {what}");
+                }
+            }
+        }
     }
 
     /// <summary>Updates one, or all of a kind.</summary>

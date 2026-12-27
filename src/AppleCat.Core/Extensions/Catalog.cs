@@ -84,6 +84,10 @@ public sealed class Catalog(ChatApp app) : IDisposable
         return VersionHere(item) is { } here && ProgramVersion.IsNewer(item.Info.Version, here) && app.Extensions.WhyNot(item.Info) is null;
     }
 
+    /// <summary>What an update brings: the changes since the version that is here, the newest first. None when there is no update.</summary>
+    public IReadOnlyList<ExtensionChange> News(CatalogItem item) =>
+        IsUpdate(item) ? [.. item.Info.Changes.Where(c => ProgramVersion.IsNewer(c.Version, VersionHere(item)!))] : [];
+
     public CatalogItem? Find(string name, bool isPlugin) =>
         Items.FirstOrDefault(i => i.Info.IsPlugin == isPlugin && i.Info.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
@@ -192,8 +196,8 @@ public sealed class Catalog(ChatApp app) : IDisposable
             if (names.Length > 0 && names != _told)
             {
                 _told = names;
-                var ways = updates.Select(u => $"/{u.Info.Kind} update").Distinct();
-                app.Inform($"{Wording.Count(updates.Count, "script or plugin has an update", "scripts and plugins have updates")}: {names}. To install: {string.Join(" and ", ways)}");
+                var kinds = updates.Select(u => u.Info.Kind).Distinct().ToList();
+                app.Inform($"{Wording.Count(updates.Count, "script or plugin has an update", "scripts and plugins have updates")}: {names}. What's new: {string.Join(" and ", kinds.Select(k => $"/{k} news"))}. To install: {string.Join(" and ", kinds.Select(k => $"/{k} update"))}");
             }
         }
 #pragma warning disable CA1031 // Nobody waits for this, so it has to be told here.

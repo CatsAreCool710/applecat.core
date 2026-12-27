@@ -56,7 +56,7 @@ public sealed class CatalogTests : IDisposable
         foreach (var (name, version, says) in scripts)
         {
             var file = Path.Combine(_folder, name + ".js");
-            File.WriteAllText(file, $"// Says {says}.\n// @version {version}\n// @author Ann\n// @license MIT\n// @group Games\napplecat.command(\"{name}\", (text, where) => where.print(\"{says}\"));");
+            File.WriteAllText(file, $"// Says {says}.\n// @version {version}\n// @author Ann\n// @license MIT\n// @group Games\n// @change 1.1.0 Purrs <louder>\n// @change 1.1.0 Stops at night\n// @change 1.0.0 The first one\napplecat.command(\"{name}\", (text, where) => where.print(\"{says}\"));");
             var package = ExtensionPackage.OfScript(file);
             package.Save(file + ".zip");
             var bytes = File.ReadAllBytes(file + ".zip");
@@ -126,6 +126,31 @@ public sealed class CatalogTests : IDisposable
     });
 
     [Fact]
+    public void What_is_new_is_told_before_an_update() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        Offer(("purr", "1.0.0", "purr"));
+        Assert.True(await Type("/script install purr"));
+        Assert.Empty(t.App.Catalog.News(t.App.Catalog.Items.Single()));
+        Assert.True(await Type("/script news"));
+        Assert.EndsWith("No updates for scripts", t.Listener.Said[^1], StringComparison.Ordinal);
+
+        Offer(("purr", "1.1.0", "purr"));
+        Assert.True(await Type("/script news"));
+        Assert.EndsWith("1 update. purr 1.1.0. Purrs <louder>. Stops at night.", t.Listener.Said[^1], StringComparison.Ordinal);
+        var news = t.App.Catalog.News(t.App.Catalog.Items.Single());
+        Assert.Equal("New in 1.1.0:\n- Purrs <louder>\n- Stops at night", ExtensionChange.TextOf(news));
+        Assert.Equal("<h2>purr 1.1.0</h2>\n<ul>\n<li>Purrs &lt;louder&gt;</li>\n<li>Stops at night</li>\n</ul>\n", ExtensionChange.PageOf([("purr", news)]));
+
+        // Once it is here, all that changed can still be read.
+        Assert.True(await Type("/script update purr"));
+        Assert.True(await Type("/script news purr"));
+        Assert.EndsWith("No update for purr. 1.1.0: Purrs <louder>. 1.1.0: Stops at night. 1.0.0: The first one.", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.False(await Type("/script news woof"));
+    });
+
+    [Fact]
     public void Names_that_are_paths_are_left_out() => OneThread.Run(async () =>
     {
         await using var t = App();
@@ -154,7 +179,7 @@ public sealed class CatalogTests : IDisposable
         Offer(("purr", "1.1.0", "purr"));
         clock.Advance(TimeSpan.FromHours(25));
         t.App.Tick();
-        await t.Until(() => t.Listener.Said.Contains("1 script or plugin has an update: purr 1.1.0. To install: /script update"), "the update is told");
+        await t.Until(() => t.Listener.Said.Contains("1 script or plugin has an update: purr 1.1.0. What's new: /script news. To install: /script update"), "the update is told");
 
         // Told once, and not at all when it is off. How often AppleCat itself is looked for is another matter.
         t.App.Preferences.UpdateCheck = UpdateCheck.Never;

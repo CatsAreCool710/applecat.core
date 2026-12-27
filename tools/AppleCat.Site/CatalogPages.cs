@@ -98,7 +98,13 @@ internal static class CatalogPages
         Add("Needs AppleCat", info.Needs.Length > 0 ? Encode(info.Needs) + " or later" : "");
         Add("Uses", info.IsPlugin ? "anything, because it is a plugin" : item.Uses.Length > 0 ? Encode(string.Join(", ", item.Uses)) : "nothing besides AppleCat");
         Add("Size", $"{Math.Max(1, item.Size / 1024)} KB");
-        page.Append(CultureInfo.InvariantCulture, $"</ul>\n<h2>Install</h2>\n<p>In AppleCat, type <code>/{kind} install {Encode(info.Name)}</code>. ")
+        page.Append("</ul>\n");
+        foreach (var change in info.Changes)
+        {
+            page.Append(CultureInfo.InvariantCulture, $"<h2>New in {Encode(change.Version)}</h2>\n<ul>\n").AppendJoin("", change.What.Select(w => $"<li>{Encode(w)}</li>\n")).Append("</ul>\n");
+        }
+
+        page.Append(CultureInfo.InvariantCulture, $"<h2>Install</h2>\n<p>In AppleCat, type <code>/{kind} install {Encode(info.Name)}</code>. ")
             .Append(CultureInfo.InvariantCulture, $"Or <a href=\"../packages/{info.Name}{ExtensionPackage.Ending}\">download {Encode(info.Name)}</a> and open the file. AppleCat asks before it installs it.</p>\n")
             .Append(CultureInfo.InvariantCulture, $"<p><a href=\"../\">All {kind}s</a>.</p>\n");
         return page.ToString();

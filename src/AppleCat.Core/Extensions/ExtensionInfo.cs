@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -59,6 +60,9 @@ public sealed partial record ExtensionInfo
     /// <summary>What it is among on AppleCat's site, such as Games.</summary>
     public string Group { get; init; } = "";
 
+    /// <summary>What changed, the newest version first.</summary>
+    public ImmutableArray<ExtensionChange> Changes { get; init; } = [];
+
     [JsonIgnore]
     public bool IsPlugin => Kind == "plugin";
 
@@ -68,17 +72,33 @@ public sealed partial record ExtensionInfo
     internal static ExtensionInfo Read(ReadOnlySpan<byte> json) =>
         Tidy(JsonSerializer.Deserialize<ExtensionInfo>(json is [0xEF, 0xBB, 0xBF, .. var rest] ? rest : json, _json) ?? new());
 
-    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this, _json);
+    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes }, _json);
 
     /// <summary>What the comments at the start of a script say.</summary>
     internal static ExtensionInfo OfScript(string name, string source)
     {
         var tags = new Dictionary<string, string>(StringComparer.Ordinal);
         var about = "";
+        var changes = new List<ExtensionChange>();
         foreach (var line in Start().Match(source).Value.Split('\n').Select(l => l.Trim().TrimStart('/', '*').TrimEnd('/', '*').Trim()))
         {
             if (Tag().Match(line) is { Success: true } tag)
             {
+                if (tag.Groups["name"].Value == "change")
+                {
+                    // Such as "@change 1.1.0 Rolls up to 20 dice", once for each thing.
+                    var parts = tag.Groups["text"].Value.Trim().Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
+                    var at = changes.FindIndex(c => c.Version == parts[0]);
+                    if (parts.Length == 2 && at >= 0)
+                    {
+                        changes[at] = changes[at] with { What = changes[at].What.Add(parts[1]) };
+                    }
+                    else if (parts.Length == 2)
+                    {
+                        changes.Add(new(parts[0], [parts[1]]));
+                    }
+                }
+
                 tags.TryAdd(tag.Groups["name"].Value, tag.Groups["text"].Value.Trim());
             }
             else if (about.Length == 0)
@@ -99,6 +119,7 @@ public sealed partial record ExtensionInfo
             Website = Of("website"),
             Needs = Of("needs"),
             Group = Of("group"),
+            Changes = [.. changes],
         });
     }
 
@@ -122,6 +143,11 @@ public sealed partial record ExtensionInfo
             Website = One(info.Website, 500),
             Needs = One(info.Needs, 40),
             Group = One(info.Group, 40),
+            Changes = info.Changes.IsDefaultOrEmpty ? [] :
+            [
+                .. info.Changes.Where(c => c is { Version.Length: > 0, What.IsDefaultOrEmpty: false }).Take(30)
+                    .Select(c => new ExtensionChange(One(c.Version, 40), [.. c.What.Take(30).Select(w => One(w, 500)).Where(w => w.Length > 0)])),
+            ],
         };
     }
 
