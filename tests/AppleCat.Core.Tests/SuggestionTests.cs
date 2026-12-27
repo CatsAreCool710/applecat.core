@@ -147,4 +147,14 @@ public sealed class SuggestionTests
         Assert.Equal("bob: good", a.Find("3")!.ShownText);
         Assert.Equal("ann: (are you around?) - no", a.Find("4")!.ShownText);
     });
+
+    [Fact]
+    public void It_is_said_how_to_choose()
+    {
+        Assert.Equal("cat, 1 of 5. Tab to use it, Down arrow to choose", Wording.Suggestion("cat", 0, 5, Wording.SuggestionKeys(5, isChosen: false, enterTakesFirst: false)));
+        Assert.Equal("cat, 1 of 5. Enter to use it, Down arrow to choose", Wording.Suggestion("cat", 0, 5, Wording.SuggestionKeys(5, isChosen: false, enterTakesFirst: true)));
+        Assert.Equal("cat, 1 suggestion. Tab to use it", Wording.Suggestion("cat", 0, 1, Wording.SuggestionKeys(1, isChosen: false, enterTakesFirst: false)));
+        Assert.Equal("dog, 2 of 5. Enter to use it", Wording.Suggestion("dog", 1, 5, Wording.SuggestionKeys(5, isChosen: true, enterTakesFirst: false)));
+        Assert.Equal("dog, 2 of 5", Wording.Suggestion("dog", 1, 5, ""));
+    }
 }

@@ -449,6 +449,12 @@ public sealed class Preferences
     /// <summary>Speaks the first suggestion after a pause in typing.</summary>
     public bool SpeaksSuggestions { get; set; } = true;
 
+    /// <summary>Says and shows which keys choose a suggestion.</summary>
+    public bool TellsSuggestionKeys { get; set; } = true;
+
+    /// <summary>Enter puts in the first suggestion when none was chosen, and sends when there is nothing left to put in.</summary>
+    public bool EnterTakesSuggestion { get; set; }
+
     /// <summary>Turns a name between colons into its emoji, as it is typed.</summary>
     public bool WritesEmoji { get; set; } = true;
 

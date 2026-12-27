@@ -334,6 +334,21 @@ public sealed class Wording(Func<Preferences> preferences)
     /// <summary>Someone's nick, and where they connect from if that is wanted and known.</summary>
     private static string Who(UserInfo user, bool hasHost) => hasHost && user.Host is { Length: > 0 } host ? $"{user.Nick} ({user.User}@{host})" : user.Nick;
 
+    /// <summary>
+    /// A suggestion as it is spoken. After a pause that is the first one, which isn't chosen yet. With
+    /// <paramref name="keys"/>, also how to choose.
+    /// </summary>
+    public static string Suggestion(string spoken, int index, int count, string keys)
+    {
+        var text = count == 1 ? $"{spoken}, 1 suggestion" : $"{spoken}, {index + 1} of {count}";
+        return keys.Length > 0 ? $"{text}. {keys}" : text;
+    }
+
+    /// <summary>Which keys choose a suggestion, now that one is chosen or not.</summary>
+    public static string SuggestionKeys(int count, bool isChosen, bool enterTakesFirst) =>
+        isChosen ? "Enter to use it"
+        : (enterTakesFirst ? "Enter to use it" : "Tab to use it") + (count > 1 ? ", Down arrow to choose" : "");
+
     public static string Joined(JoinedEvent e, bool hasHost = false) => e.IsSelf ? $"You joined {e.Channel}" : $"{Who(e.User, hasHost)} joined";
 
     public static string Parted(PartedEvent e, bool hasHost = false) => (e.IsSelf ? $"You left {e.Channel}" : $"{Who(e.User, hasHost)} left") + Because(e.Reason);
