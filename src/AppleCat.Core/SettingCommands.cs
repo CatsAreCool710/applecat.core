@@ -117,7 +117,7 @@ public static partial class Commands
             case "ADD" when rest.Length > 0:
                 try
                 {
-                    var added = SoundThemes.Add(c.App.DataFolder, rest.Trim('"'));
+                    var added = SoundThemes.Add(c.App.DataFolder, Uploads.PathOf(rest.Trim('"')));
                     return Use(added.Id, $"{added.Title}, with {Wording.Count(added.Files.Count, "sound", "sounds")}");
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

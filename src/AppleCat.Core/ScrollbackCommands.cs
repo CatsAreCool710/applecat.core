@@ -393,10 +393,11 @@ public static partial class Commands
             return await Problem(c, "Only channels and private chats can be exported");
         }
 
-        var path = rest.Trim('"', ' ');
+        // A name alone is a file in the user's own folder. The program's folder is no place for it.
+        var path = rest.Trim('"', ' ') is { Length: > 0 } typed ? Uploads.PathOf(typed) : "";
         if (isAll)
         {
-            path = path.Length > 0 ? Uploads.PathOf(path) : Path.Combine(c.App.LogFolder, $"Export {c.App.Clock.GetLocalNow():yyyy-MM-dd HH.mm}");
+            path = path.Length > 0 ? path : Path.Combine(c.App.LogFolder, $"Export {c.App.Clock.GetLocalNow():yyyy-MM-dd HH.mm}");
             var (files, wrong) = await c.App.ExportAllAsync(c.Network.Config.Id, path, choice);
             return wrong is null ? await Answer(c, $"{Wording.Count(files, "conversation", "conversations")} written to {path}") : await Problem(c, wrong);
         }

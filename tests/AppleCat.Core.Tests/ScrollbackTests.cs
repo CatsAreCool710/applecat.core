@@ -218,5 +218,18 @@ public sealed class ScrollbackTests : IDisposable
 
         Assert.Equal($"600 lines written to {Path.Combine(_folder, "out.txt")}", await Type("/export " + Path.Combine(_folder, "out.txt")));
         Assert.Equal(600, (await File.ReadAllLinesAsync(Path.Combine(_folder, "out.txt"))).Length);
+
+        // Without a whole path, all that is typed is seen from the user's own folder, wherever the program runs.
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var fromHome = Path.GetRelativePath(home, _folder);
+        foreach (var (command, name) in new[] { ("/export ", "short.txt"), ("/export ~/", "tilde.txt"), ("/export -messages ", "chat.txt") })
+        {
+            var whole = Path.Combine(home, fromHome, name);
+            Assert.EndsWith($"lines written to {whole}", await Type(command + Path.Combine(fromHome, name)), StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(_folder, name)), name);
+        }
+
+        Assert.EndsWith($"written to {Path.Combine(home, fromHome, "all")}", await Type("/export -all " + Path.Combine(fromHome, "all")), StringComparison.Ordinal);
+        Assert.True(Directory.Exists(Path.Combine(_folder, "all")));
     });
 }

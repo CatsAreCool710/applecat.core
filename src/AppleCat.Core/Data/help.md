@@ -361,6 +361,7 @@ See: soundtheme, sounds
 
 ## soundtheme
 - `/soundtheme`: lists your sound themes
+- `/soundtheme add ~/Downloads/bells.zip`: adds one from a file
 - `/soundtheme default`: goes back to AppleCat's own sounds
 See: soundprofile, sounds
 
@@ -998,6 +999,7 @@ See: export, lastlog, levels
 
 ## export
 - `/export`: writes everything kept from here to a text file in the logs folder, and says where
+- `/export cats.txt`: writes it to a file in your own folder, where Documents is too
 - `/export C:\Logs\cats.txt`: writes it to that file
 - `/export -days 7 -messages`: only what people said in the last week
 - `/export -nohosts`: leaves out where people connect from
