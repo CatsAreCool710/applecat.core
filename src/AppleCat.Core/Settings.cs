@@ -536,8 +536,8 @@ public sealed class Preferences
 
     public bool ColorsRoles { get; set; } = true;
 
-    /// <summary>Pictures before joins, parts and other events, and for encrypted messages.</summary>
-    public bool ShowsEventIcons { get; set; } = true;
+    /// <summary>Icons for joins, parts and other events, for encrypted messages, and in the list of conversations.</summary>
+    public bool ShowsIcons { get; set; } = true;
 
     /// <summary>What lines look like and how they read in the list, when the layout is Custom.</summary>
     public SpeechFormats ListFormats { get; set; } = new();

@@ -166,6 +166,9 @@ public sealed class ChatLine : ObservableObject
     /// <summary>The same, one by one.</summary>
     public ImmutableArray<RoleMark> Roles => RoleMark.Of(SenderStatus, IsFromServerOperator, IsFromBot);
 
+    /// <summary>The line in the parts and the order that the user's list formats give it.</summary>
+    public ImmutableArray<FormatPiece> Pieces => _wording.Pieces(this);
+
     /// <summary>The user doesn't want to hear who wrote it.</summary>
     internal bool IsUnspoken { get; init; }
 

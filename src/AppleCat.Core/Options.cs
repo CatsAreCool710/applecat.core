@@ -151,7 +151,7 @@ public static class Options
         Choice<Preferences, RoleStyle>("message_roles", "Owner, op, bot and the like beside nicks in messages", p => p.MessageRoles, (p, v) => p.MessageRoles = v),
         Choice<Preferences, RoleStyle>("nicklist_roles", "Owner, op, bot and the like in the nick list", p => p.NickListRoles, (p, v) => p.NickListRoles = v),
         Switch<Preferences>("role_colors", "Colors for owner, op, bot and the like", p => p.ColorsRoles, (p, v) => p.ColorsRoles = v),
-        Switch<Preferences>("event_icons", "Icons before joins, parts and other events, and for encrypted messages", p => p.ShowsEventIcons, (p, v) => p.ShowsEventIcons = v),
+        Switch<Preferences>("icons", "Icons for joins, parts and other events, for encrypted messages, and in the list of conversations", p => p.ShowsIcons, (p, v) => p.ShowsIcons = v),
         Number<Preferences>("nick_column", "The width of the column of nicks", p => p.NickColumnWidth, (p, v) => p.NickColumnWidth = v, 40, 600),
         Switch<Preferences>("message_dividers", "A line between messages", p => p.HasDividers, (p, v) => p.HasDividers = v),
         Switch<Preferences>("message_shading", "A background of its own for every other message", p => p.ShadesRows, (p, v) => p.ShadesRows = v),
