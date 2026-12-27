@@ -112,6 +112,7 @@
     topic() { return host.conversationGet(this.id, "topic"); },
     unread() { return host.conversationGet(this.id, "unread"); },
     mentions() { return host.conversationGet(this.id, "mentions"); },
+    isEncrypted() { return host.conversationGet(this.id, "isEncrypted"); },
     isCurrent() { return host.conversationGet(this.id, "isCurrent"); },
     network() { return network(host.conversationGet(this.id, "network")); },
     people() { return host.conversationGet(this.id, "people"); },

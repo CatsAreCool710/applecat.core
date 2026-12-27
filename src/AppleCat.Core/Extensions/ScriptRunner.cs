@@ -432,6 +432,7 @@ internal sealed class ScriptRunner : IDisposable
         "unread" => where.Unread,
         "mentions" => where.Mentions,
         "isCurrent" => where == App.Current,
+        "isEncrypted" => where.IsEncrypted,
         "network" => Number(where.Network),
         "draft" => IsHidden(where) ? "" : where == App.Current && App.Client is { } client ? client.Input : where.Draft,
         "people" => List(where.People.Select(p =>
