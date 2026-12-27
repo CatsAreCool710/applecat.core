@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Everything in AppleCat except the window: no interface and no Windows-only code. -->
+  <!-- Everything AppleCat does apart from its windows: no interface, and no code for only one system. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <!-- For the generated code that calls libotr. -->
@@ -11,11 +11,18 @@
     <PackageReference Include="MimeMapping" />
     <PackageReference Include="Jint" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
-    <ProjectReference Include="$(AppleCatIrc)/src/AppleCat.Irc/AppleCat.Irc.csproj" />
+    <ProjectReference Include="../../applecat.irc/src/AppleCat.Irc/AppleCat.Irc.csproj" />
+    <InternalsVisibleTo Include="AppleCat.Core.Tests" />
+    <!-- The tests of the windows use the same helpers. -->
     <InternalsVisibleTo Include="AppleCat.Tests" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Extensions/Prelude.js" LogicalName="Prelude.js" />
     <EmbeddedResource Include="Data/emoji.tsv" LogicalName="emoji.tsv" />
+    <None Include="Sounds/*.wav" CopyToOutputDirectory="PreserveNewest" LinkBase="Sounds" />
+  </ItemGroup>
+  <!-- Mac and Linux have libotr in their own packages. -->
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <None Include="native/*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

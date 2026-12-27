@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -15,10 +15,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using AppleCat.Irc.Protocol;
 using AppleCat.Core;
+using AppleCat.Irc.Protocol;
 
-namespace AppleCat.Tests;
+namespace AppleCat.Core.Tests;
 
 /// <summary>What a network, or a channel, has different from the rest, and what logs look like.</summary>
 public sealed class PerNetworkTests : IDisposable

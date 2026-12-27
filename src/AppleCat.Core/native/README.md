@@ -1,16 +1,14 @@
 # Libraries from others
 
-These are exactly as their makers published them. They are separate files, so they can be replaced with other builds of the same versions.
+These are for Windows, exactly as they were published. Mac and Linux have them in their own packages. They are separate files, so they can be replaced with other builds of the same versions.
 
-- `Tolk.dll`: [Tolk](https://github.com/dkager/tolk) by Davy Kager, LGPL 3.
-- `nvdaControllerClient64.dll`: the [NVDA controller client](https://github.com/nvaccess/nvda) by NV Access, LGPL 2.1.
 - `libotr-5.dll`: [libotr](https://otr.cypherpunks.ca/) 4.1.1 by Ian Goldberg, David Goulet, Rob Smits, Chris Alexander, Willy Lew, Lisa Du and Nikita Borisov, LGPL 2.1.
 - `libgcrypt-20.dll`: [libgcrypt](https://gnupg.org/software/libgcrypt/) 1.12.5 by the GnuPG project, LGPL 2.1 or later.
 - `libgpg-error-0.dll`: [libgpg-error](https://gnupg.org/software/libgpg-error/) 1.62 by the GnuPG project, LGPL 2.1 or later.
 
 The text of the LGPL 2.1 is in [LGPL-2.1.txt](LGPL-2.1.txt).
 
-## Where the last three come from
+## Where they come from
 
 They were built by [MSYS2](https://www.msys2.org/), from its ucrt64 packages. The checksums are the ones that MSYS2 publishes for the packages.
 

@@ -1,0 +1,4 @@
+[submodule "applecat.irc"]
+	path = applecat.irc
+	url = ../applecat.irc
+	branch = dev

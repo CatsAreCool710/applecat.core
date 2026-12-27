@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# AppleCat, an accessible IRC client for Windows
+# AppleCat.Core, what AppleCat does on every system
 # Copyright (C) 2026 Jeremiah Ticket
 #
 # This program is free software: you can redistribute it and/or modify it under
@@ -18,13 +18,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Run once after cloning (on Windows, in Git Bash): turns on the hooks and
-# goes to dev.
+# goes to dev, and gets the libraries.
 set -eu
 cd "$(dirname "$0")/.."
 git config core.hooksPath .githooks
 git config pull.ff only
 git config fetch.prune true
 [ "$(git symbolic-ref --quiet --short HEAD)" = dev ] || git switch dev
+git submodule update --init --recursive
 for tool in dotnet gitleaks shellcheck actionlint; do
     command -v "$tool" >/dev/null 2>&1 || echo "Not installed: $tool"
 done

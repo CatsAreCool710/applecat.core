@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -19,7 +19,7 @@ using AppleCat.Core;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 
-namespace AppleCat.Tests;
+namespace AppleCat.Core.Tests;
 
 /// <summary>What was said before: kept, logged, listed and found.</summary>
 public sealed class ScrollbackTests : IDisposable

@@ -2,7 +2,6 @@
 
 Read [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) first. Their rules hold for every change.
 
-- Never start AppleCat, open its windows or write tests that do. The maintainer tests the interface. Say plainly that it wasn't tried.
 - Work and commit on `dev`. Push, merge into `main`, tag or open pull requests only when the maintainer asks.
 - Never bypass the hooks with `--no-verify`. Fix what they report.
 - Run `scripts/check.sh` before saying something is done, and say plainly what you did not test.

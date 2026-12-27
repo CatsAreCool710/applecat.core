@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -15,12 +15,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Windows;
-using System.Windows.Interop;
 using AppleCat.Core;
 using Microsoft.Extensions.Time.Testing;
 
-namespace AppleCat.Tests;
+namespace AppleCat.Core.Tests;
 
 /// <summary>Where the user was stays known: in the message list, after closing, and after a crash.</summary>
 public sealed class PlaceTests : IDisposable
@@ -221,46 +219,4 @@ public sealed class PlaceTests : IDisposable
         File.Delete(file);
         Assert.InRange(new SettingsStore(_folder).Load().Preferences.SoundVolume, 1, 20);
     });
-
-    /// <summary>The list itself, which only one test can make, as WPF has one program for each process.</summary>
-    internal static List<string> LookAtList()
-    {
-        List<string> wrong = [];
-        void Is(object? wanted, object? got, string what)
-        {
-            if (!Equals(wanted, got))
-            {
-                wrong.Add($"{what}: {got ?? "nothing"}, not {wanted ?? "nothing"}");
-            }
-        }
-
-        var app = new TestApp(Cats()).App;
-        var (cats, dogs) = (app.Networks[0].Find("#cats")!, app.Networks[0].Find("#dogs")!);
-        ChatLine Line(int i) => new(app.Wording) { Time = Noon.AddSeconds(i), Kind = LineKind.Message, Level = Levels.Public, Sender = "ann", Text = $"line {i}" };
-        for (var i = 0; i < 30; i++)
-        {
-            cats.Add(Line(i));
-        }
-
-        var list = new MessageList();
-        using var source = new HwndSource(new HwndSourceParameters("List", 600, 400) { ParentWindow = -3, WindowStyle = 0 }) { RootVisual = list };
-        list.Show(cats);
-        list.Arrange(new Rect(0, 0, 600, 400));
-        list.UpdateLayout();
-        Is(null, list.Selected, "nothing was gone to");
-        Is("line 29", list.Step(-1)?.Text, "reading starts at the newest");
-        Is("line 28", list.Step(-1)?.Text, "and goes up");
-        Is("line 28", cats.Place?.Text, "the place is kept");
-        list.Show(dogs);
-        list.Show(cats);
-        Is("line 28", (list.SelectedItem as ChatLine)?.Text, "coming back selects it");
-        Is("line 28", list.Selected?.Text, "and it is what commands are about");
-        cats.Add(Line(30));
-        Is("line 28", (list.SelectedItem as ChatLine)?.Text, "new lines leave it selected");
-        list.GoToEnd();
-        Is("line 28", (list.SelectedItem as ChatLine)?.Text, "sending leaves it selected");
-        Is(null, list.Selected, "commands are about the newest after sending");
-        Is("line 30", list.Step(-1)?.Text, "and reading starts at the newest again");
-        return wrong;
-    }
 }

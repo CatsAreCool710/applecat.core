@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# AppleCat, an accessible IRC client for Windows
+# AppleCat.Core, what AppleCat does on every system
 # Copyright (C) 2026 Jeremiah Ticket
 #
 # This program is free software: you can redistribute it and/or modify it under
@@ -29,8 +29,8 @@ has() {
     return 1
 }
 
-if [ ! -d ../applecat.irc/src ]; then
-    echo "check: the IRC library has to be beside this folder, in applecat.irc." >&2
+if [ ! -d applecat.irc/src ]; then
+    echo "check: the libraries are missing. Run: git submodule update --init --recursive" >&2
     exit 1
 fi
 
@@ -47,5 +47,5 @@ dotnet restore --locked-mode -verbosity:quiet
 dotnet format --verify-no-changes --no-restore
 # shellcheck disable=SC2086 # Several options.
 dotnet build --no-restore --configuration Release $quiet
-"$(find tests/AppleCat.Tests/bin/Release -name AppleCat.Tests.exe | head -n 1)"
+"$(find tests/AppleCat.Core.Tests/bin/Release -name AppleCat.Core.Tests.exe | head -n 1)"
 echo "check: all good"

@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -16,10 +16,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Net;
-using AppleCat.Irc.Dcc;
 using AppleCat.Core;
+using AppleCat.Irc.Dcc;
 
-namespace AppleCat.Tests;
+namespace AppleCat.Core.Tests;
 
 /// <summary>Files that go straight from one person to another.</summary>
 public sealed class FileTests : IDisposable

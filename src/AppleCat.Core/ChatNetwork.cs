@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -380,7 +380,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         X509Certificate2? certificate = null;
         if (c.Login == LoginKind.Certificate && c.Bouncer == BouncerKind.None)
         {
-            var password = Secret(Model.Secrets.Certificate(c.Id));
+            var password = Secret(Core.Secrets.Certificate(c.Id));
             certificate = c.CertificateFile.EndsWith(".pem", StringComparison.OrdinalIgnoreCase)
                 ? FromPem(c.CertificateFile, password)
                 : X509CertificateLoader.LoadPkcs12FromFile(c.CertificateFile, password);
@@ -395,11 +395,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             OtherNicks = [.. c.OtherNicks],
             UserName = Text(c.UserName),
             RealName = Text(c.RealName),
-            ServerPassword = Secret(Model.Secrets.Server(c.Id)),
+            ServerPassword = Secret(Core.Secrets.Server(c.Id)),
             Login = c.Login is LoginKind.None or LoginKind.NickServ ? null : new LoginDetails
             {
                 Account = Text(c.Account) ?? c.Nick.Trim(),
-                Password = c.Login == LoginKind.Password ? Secret(Model.Secrets.Account(c.Id)) : null,
+                Password = c.Login == LoginKind.Password ? Secret(Core.Secrets.Account(c.Id)) : null,
                 UseClientCertificate = c.Login == LoginKind.Certificate,
                 Device = Text(c.Device),
             },
@@ -407,7 +407,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 Kind = c.Bouncer,
                 User = c.BouncerUser.Trim(),
-                Password = Secret(Model.Secrets.Bouncer(c.Id)) ?? "",
+                Password = Secret(Core.Secrets.Bouncer(c.Id)) ?? "",
                 Network = Text(c.BouncerNetwork),
                 NetworkId = c.Bouncer == BouncerKind.Soju ? Text(c.BouncerNetworkId) : null,
                 Device = Text(c.Device),
@@ -421,7 +421,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
-            Channels = [.. c.Channels.Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Model.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
+            Channels = [.. c.Channels.Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. c.CommandsOnConnect.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = !c.UseProxy ? null : new ProxySettings
             {
@@ -429,7 +429,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Host = c.ProxyHost.Trim(),
                 Port = c.ProxyPort,
                 UserName = Text(c.ProxyUser),
-                Password = Secret(Model.Secrets.Proxy(c.Id)),
+                Password = Secret(Core.Secrets.Proxy(c.Id)),
             },
             Cipher = Fish,
             Pace = App.Pace,
@@ -1073,7 +1073,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (!string.IsNullOrEmpty(key))
         {
-            App.Secrets.Keep(Model.Secrets.ChannelKey(Config.Id, channel), key);
+            App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel), key);
         }
 
         return SendAsync(irc => irc.JoinAsync(channel, string.IsNullOrEmpty(key) ? null : key));
@@ -1094,7 +1094,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Leaves a channel and joins it again, with the key it had.</summary>
     public async Task<bool> CycleAsync(string channel, string reason)
     {
-        var key = App.Secrets.Find(Model.Secrets.ChannelKey(Config.Id, channel));
+        var key = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel));
         _cycling.Add(channel);
         if (await (reason.Length == 0 ? SendAsync("PART", channel) : SendAsync("PART", channel, OneLine(reason))))
         {
@@ -1723,7 +1723,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case ChannelKeyChangedEvent { IsHistory: false } e when Config.Channels.Find(c => Names.Equals(c.Name, e.Channel)) is { } known:
                 known.HasKey = e.Key is not null;
-                App.Secrets.Keep(Model.Secrets.ChannelKey(Config.Id, known.Name), e.Key);
+                App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, known.Name), e.Key);
                 App.SaveSoon();
                 break;
             case OwnModeChangedEvent { IsHistory: false } e:
@@ -2315,7 +2315,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Config.Channels.Add(known = new ChannelConfig { Name = channel });
         }
 
-        known.HasKey = App.Secrets.Find(Model.Secrets.ChannelKey(Config.Id, channel)) is not null;
+        known.HasKey = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel)) is not null;
         App.SaveSoon();
     }
 
@@ -2324,7 +2324,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (key is not null)
         {
-            App.Secrets.Keep(Model.Secrets.ChannelKey(Config.Id, channel), key);
+            App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel), key);
         }
 
         RememberChannel(channel);
@@ -2333,7 +2333,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void ForgetChannel(string channel)
     {
         Config.Channels.RemoveAll(c => Names.Equals(c.Name, channel));
-        App.Secrets.Keep(Model.Secrets.ChannelKey(Config.Id, channel), null);
+        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel), null);
         App.SaveSoon();
     }
 
@@ -2576,14 +2576,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var key = App.Secrets.Find(Model.Secrets.ChannelKey(Config.Id, e.OldName));
+        var key = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, e.OldName));
         if (where.Config is { } config)
         {
             Fish.Rename(config, e.NewName);
         }
 
         ForgetChannel(e.OldName);
-        App.Secrets.Keep(Model.Secrets.ChannelKey(Config.Id, e.NewName), key);
+        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, e.NewName), key);
         App.History.Rename(Config.Id, Key(e.OldName), Key(e.NewName));
         where.Name = e.NewName;
         RememberChannel(e.NewName);

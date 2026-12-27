@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -19,7 +19,7 @@ using System.Net;
 using System.Net.Sockets;
 using AppleCat.Core;
 
-namespace AppleCat.Tests;
+namespace AppleCat.Core.Tests;
 
 /// <summary>What goes to other people and other devices: files, and what is muted and pinned.</summary>
 public sealed class SharingTests : IDisposable

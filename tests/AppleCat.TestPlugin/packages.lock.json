@@ -50,10 +50,7 @@
           "SQLitePCLRaw.core": "3.0.5"
         }
       },
-      "applecat.irc": {
-        "type": "Project"
-      },
-      "applecat.model": {
+      "applecat.core": {
         "type": "Project",
         "dependencies": {
           "AppleCat.Irc": "[0.1.0, )",
@@ -63,6 +60,9 @@
           "Microsoft.Data.Sqlite": "[11.0.1, )",
           "MimeMapping": "[4.0.0, )"
         }
+      },
+      "applecat.irc": {
+        "type": "Project"
       },
       "BouncyCastle.Cryptography": {
         "type": "CentralTransitive",

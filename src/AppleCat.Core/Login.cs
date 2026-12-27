@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -61,7 +61,7 @@ public sealed partial class ChatNetwork
 
         if (details is null)
         {
-            if (account is null && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Model.Secrets.Account(Config.Id)) is { Length: > 0 } saved)
+            if (account is null && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } saved)
             {
                 return mayTellNickServ ? await IdentifyAsync(Config.Account, saved) : NotKnown();
             }
@@ -132,7 +132,7 @@ public sealed partial class ChatNetwork
 
     /// <summary>The line that logs in through NickServ on connecting, if that is wanted.</summary>
     private string? IdentifyLine() =>
-        Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Model.Secrets.Account(Config.Id)) is { Length: > 0 } password
+        Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password
             ? $"PRIVMSG {NickServName} :{Identify(Config.Account, password, Config.Nick.Trim())}" : null;
 
     private void ForgetNickServ()

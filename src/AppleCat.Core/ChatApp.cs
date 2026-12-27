@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -17,10 +17,10 @@
 
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
+using AppleCat.Core.Extensions;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
-using AppleCat.Core.Extensions;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AppleCat.Core;
@@ -321,12 +321,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var id = network.Config.Id;
         foreach (var secret in new[]
         {
-            Model.Secrets.Account(id), Model.Secrets.Server(id), Model.Secrets.Bouncer(id),
-            Model.Secrets.Proxy(id), Model.Secrets.Certificate(id), Model.Secrets.Commands(id),
-            Model.Secrets.OtrKey(id),
+            Core.Secrets.Account(id), Core.Secrets.Server(id), Core.Secrets.Bouncer(id),
+            Core.Secrets.Proxy(id), Core.Secrets.Certificate(id), Core.Secrets.Commands(id),
+            Core.Secrets.OtrKey(id),
         }
-        .Concat(network.Config.Channels.Select(c => Model.Secrets.ChannelKey(id, c.Name)))
-        .Concat(network.Fish.Names.Select(n => Model.Secrets.FishKey(id, n))))
+        .Concat(network.Config.Channels.Select(c => Core.Secrets.ChannelKey(id, c.Name)))
+        .Concat(network.Fish.Names.Select(n => Core.Secrets.FishKey(id, n))))
         {
             Secrets.Keep(secret, null);
         }
@@ -351,8 +351,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         config.BouncerNetworkId = network.Id;
         config.Channels = [];
         config.KeepStateOf(new NetworkConfig());
-        Secrets.Keep(Model.Secrets.Bouncer(config.Id), Secrets.Find(Model.Secrets.Bouncer(bouncer.Config.Id)));
-        Secrets.Keep(Model.Secrets.Proxy(config.Id), Secrets.Find(Model.Secrets.Proxy(bouncer.Config.Id)));
+        Secrets.Keep(Core.Secrets.Bouncer(config.Id), Secrets.Find(Core.Secrets.Bouncer(bouncer.Config.Id)));
+        Secrets.Keep(Core.Secrets.Proxy(config.Id), Secrets.Find(Core.Secrets.Proxy(bouncer.Config.Id)));
         return AddNetwork(config);
     }
 
@@ -1001,12 +1001,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         foreach (var network in safe.Networks)
         {
             var isSecret = network.CommandsOnConnect.Exists(c => LineRedactor.HasSecret(ChatNetwork.ConnectLine(c)));
-            KeepSecret(Model.Secrets.Commands(network.Id), isSecret ? string.Join('\n', network.CommandsOnConnect) : null);
+            KeepSecret(Core.Secrets.Commands(network.Id), isSecret ? string.Join('\n', network.CommandsOnConnect) : null);
             network.CommandsOnConnect = isSecret ? [] : network.CommandsOnConnect;
         }
 
         var hidden = safe.Aliases.Where(a => Commands.HasSecret(a.Value)).ToDictionary(a => a.Key, a => a.Value);
-        KeepSecret(Model.Secrets.Aliases, hidden.Count == 0 ? null : string.Join('\n', hidden.Select(a => $"{a.Key} {a.Value}")));
+        KeepSecret(Core.Secrets.Aliases, hidden.Count == 0 ? null : string.Join('\n', hidden.Select(a => $"{a.Key} {a.Value}")));
         foreach (var name in hidden.Keys)
         {
             safe.Aliases.Remove(name);
@@ -1027,13 +1027,13 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         foreach (var network in Settings.Networks)
         {
-            if (Secrets.Find(Model.Secrets.Commands(network.Id)) is { } commands)
+            if (Secrets.Find(Core.Secrets.Commands(network.Id)) is { } commands)
             {
                 network.CommandsOnConnect = [.. commands.Split('\n')];
             }
         }
 
-        foreach (var alias in (Secrets.Find(Model.Secrets.Aliases) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var alias in (Secrets.Find(Core.Secrets.Aliases) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var (name, body) = CommandCall.Split(alias);
             Settings.Aliases.TryAdd(name, body);

@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -514,8 +514,8 @@ public sealed partial class Conversation : ObservableObject
 
     /// <summary>Whether someone's message is hidden by a filter.</summary>
     internal bool FiltersOut(string text, bool isMention) =>
-        Model.Filters.Fits(Network.App.Preferences.Filters, text) || Model.Filters.Fits(Network.Config.Filters, text)
-        || (!isMention && Kind == ConversationKind.Channel && Model.Filters.Fits(Filters, text));
+        Core.Filters.Fits(Network.App.Preferences.Filters, text) || Core.Filters.Fits(Network.Config.Filters, text)
+        || (!isMention && Kind == ConversationKind.Channel && Core.Filters.Fits(Filters, text));
 
     /// <summary>It is above the others of its network.</summary>
     public bool IsPinned

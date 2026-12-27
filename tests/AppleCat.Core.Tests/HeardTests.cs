@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -16,12 +16,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using AppleCat.Core;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
-using AppleCat.Core;
 using Microsoft.Extensions.Time.Testing;
 
-namespace AppleCat.Tests;
+namespace AppleCat.Core.Tests;
 
 /// <summary>Whatever happens where the user is gets said. Only background channels stay quiet.</summary>
 public class HeardTests

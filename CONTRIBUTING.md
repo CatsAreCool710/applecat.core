@@ -1,27 +1,31 @@
-# Working on AppleCat
+# Working on AppleCat.Core
 
 ## Setting up
 
-You need Windows, the .NET 11 SDK, and [AppleCat.Irc](../applecat.irc) in a folder named `applecat.irc` beside this one. After cloning, run this once in Git Bash:
+You need the .NET 11 SDK. After cloning, run this once (on Windows, in Git Bash):
 
 ```sh
 scripts/setup-dev.sh
 ```
 
-It turns on the hooks and switches to `dev`. The hooks also use [gitleaks](https://github.com/gitleaks/gitleaks) and [shellcheck](https://www.shellcheck.net) when they are installed.
+It turns on the hooks, switches to `dev` and gets the libraries. The hooks also use [gitleaks](https://github.com/gitleaks/gitleaks) and [shellcheck](https://www.shellcheck.net) when they are installed.
 
 ## Where things go
 
-- **`AppleCat.Irc`**, its own repository: IRC itself.
-- **`src/AppleCat.Core`**: everything AppleCat does apart from its window: conversations, settings, history, commands, what is spoken and in what words. No interface code and no Windows code, so that another interface can use it.
-- **`src/AppleCat`**: the window, and what only Windows has.
+Three repositories, each with the next as a submodule:
 
-If it can be tested without a window, it belongs in the model.
+- **`applecat.windows`**: the windows, and what only Windows has.
+- **`applecat.core`**: everything AppleCat does apart from its windows: conversations, settings, history, commands, sounds, what is spoken and in what words. No interface code and no code for only one system.
+- **`applecat.irc`**: IRC itself. It knows nothing about AppleCat.
+
+If it can be tested without a window, it belongs in the core. If any IRC program could use it, it belongs in the IRC library.
+
+A change in a library is committed in the library first, on its `dev`. Then the new commit of the submodule is committed in the repository that uses it.
 
 ## Branches
 
 - **`dev`** is where work happens. Larger changes get a branch from it, named for the change, such as `feat/uploads`.
-- **`main`** is stable. It only takes merges from `dev`, and only when `scripts/check.sh` passes and someone has used the result with a screen reader and without one.
+- **`main`** is stable. It only takes merges from `dev`, and only when `scripts/check.sh` passes.
 
 ## Commits
 
@@ -34,16 +38,16 @@ A change that people would notice also gets a line in `CHANGELOG.md`, in the sam
 ## Checks
 
 - **Before a commit:** not on `main`, no secrets, private files or build output, C# formatted, and a good message.
+- **On GitHub:** the same on Windows, Linux and macOS.
 - **Before a push:** `scripts/check.sh`, which also builds without warnings and runs every test. `main` and `dev` can't be rewritten or deleted.
 
-## Rules for the interface
+## Rules for the code
 
-- Everything works with the keyboard, with a mouse, and with a screen reader.
-- Focus moves only when the user moves it. New messages never move anyone's place.
-- A name says what something is, with nothing repeated and no hints on how to use it.
-- What is shown by color is also shown or said another way. Colors come from `Theme`.
-- Every action is in the list in `MainWindow.Actions.cs`, which gives it a menu item and keys that can be changed. No keys with Ctrl and Alt together.
-- Long lists are a `RowList`, so that only the rows on screen exist.
+- No interface code and no code for only one system. What a system has to do itself is asked for through an interface, such as `ISecretStore`, `IClientActions` or `ISpeaker`.
+- Everything here runs on one thread, that of the program's window or main loop. It needs a `SynchronizationContext` that brings it back there.
+- Every action and every setting is a command too.
+- What the user does is always answered in words.
+- Use a library where a good one exists, above all for encryption.
 - No code from other IRC programs. Specifications and observed behavior are fine.
 - Names in examples and tests are reserved ones, such as `irc.example.org`. No real people, servers or passwords.
 

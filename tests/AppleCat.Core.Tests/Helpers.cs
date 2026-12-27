@@ -1,4 +1,4 @@
-// AppleCat, an accessible IRC client for Windows
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -21,7 +21,7 @@ using System.Net.Sockets;
 using System.Text;
 using AppleCat.Core;
 
-namespace AppleCat.Tests;
+namespace AppleCat.Core.Tests;
 
 /// <summary>Remembers what was said.</summary>
 internal sealed class Listener : ISpeaker
@@ -41,7 +41,8 @@ internal sealed class Listener : ISpeaker
 /// <summary>Runs a test on one thread, as the window does.</summary>
 internal static class OneThread
 {
-    public static bool IsOn => SynchronizationContext.Current is Context or System.Windows.Threading.DispatcherSynchronizationContext;
+    public static bool IsOn => SynchronizationContext.Current is Context
+        || SynchronizationContext.Current?.GetType().Name == "DispatcherSynchronizationContext";
 
     public static void Run(Func<Task> test)
     {
