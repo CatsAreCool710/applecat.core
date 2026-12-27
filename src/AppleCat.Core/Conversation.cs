@@ -79,6 +79,7 @@ public sealed partial class Conversation : ObservableObject
     private readonly Dictionary<string, (TypingState State, long At)> _typing;
     private readonly Dictionary<string, DateTimeOffset> _spoke;
     private ChatLine? _firstUnread;
+    private ChatLine? _newMessages;
 
     internal Conversation(ChatNetwork network, string name, ConversationKind kind, WindowConfig? window = null)
     {
@@ -182,7 +183,7 @@ public sealed partial class Conversation : ObservableObject
                 var at = time.ToUnixTimeMilliseconds();
 
                 // Lines that aren't kept, such as "Not connected", are gone. What was before one stands in.
-                _place = Find(config.PlaceId) ?? Lines.LastOrDefault(l => l.Kind != LineKind.Day && l.Time.ToUnixTimeMilliseconds() <= at);
+                _place = Find(config.PlaceId) ?? Lines.LastOrDefault(l => !l.IsSeparator && l.Time.ToUnixTimeMilliseconds() <= at);
             }
 
             return _place;
@@ -565,10 +566,25 @@ public sealed partial class Conversation : ObservableObject
         {
             if (_firstUnread != value)
             {
-                _firstUnread?.MarkFirstUnread(false);
                 _firstUnread = value;
-                value?.MarkFirstUnread(true);
+                PlaceNewMessages();
             }
+        }
+    }
+
+    /// <summary>Moves the separator to just above the first unread line, or takes it away.</summary>
+    private void PlaceNewMessages()
+    {
+        if (_newMessages is { } old)
+        {
+            _newMessages = null;
+            Lines.Remove(old);
+        }
+
+        if (_firstUnread is { } first && Lines.IndexOf(first) is >= 0 and var index)
+        {
+            _newMessages = Network.NewLine(LineKind.NewMessages, Levels.None, "New messages", first.Time);
+            Lines.Insert(index, _newMessages);
         }
     }
 
@@ -603,7 +619,7 @@ public sealed partial class Conversation : ObservableObject
                 return false;
             }
         }
-        else if (line.IsHistory && line.Kind is not (LineKind.Info or LineKind.Error or LineKind.Day) && FindSame(line) is { } same)
+        else if (line.IsHistory && line.Kind is not (LineKind.Info or LineKind.Error) && FindSame(line) is { } same)
         {
             _replayed.Add(same);
             return false;
@@ -737,7 +753,7 @@ public sealed partial class Conversation : ObservableObject
 
             _replayed.Remove(line);
             _place = _place == line ? null : _place;
-            FirstUnread = FirstUnread == line ? Lines[0] : FirstUnread;
+            FirstUnread = FirstUnread == line ? Lines.FirstOrDefault(l => !l.IsSeparator) : FirstUnread;
             HasAllStored = false;
             HasAllFromServer = false;
             OldestStored = new StoredLine(Lines[0].Time, LineKind.Message, "", "") { Id = long.MaxValue };
@@ -1110,8 +1126,8 @@ public sealed partial class Conversation : ObservableObject
     /// Where someone at a line stays while older ones load above it. A date at the top stays there,
     /// with older lines of its day coming in under it, so that is no place to stay.
     /// </summary>
-    public ChatLine? StayingAt(ChatLine? line) => line is { Kind: LineKind.Day } day
-        ? Lines.SkipWhile(l => l != day).FirstOrDefault(l => l.Kind != LineKind.Day) ?? day : line;
+    public ChatLine? StayingAt(ChatLine? line) => line is { IsSeparator: true } separator
+        ? Lines.SkipWhile(l => l != separator).FirstOrDefault(l => !l.IsSeparator) ?? separator : line;
 
     private void AddDay(ref int index, ChatLine line)
     {
@@ -1121,7 +1137,10 @@ public sealed partial class Conversation : ObservableObject
         }
 
         static DateTime DayOf(ChatLine l) => l.Time.ToLocalTime().Date;
-        ChatLine Day(ChatLine of) => Network.NewLine(LineKind.Day, Levels.None, Wording.Day(of.Time), new DateTimeOffset(DayOf(of)));
+
+        // At midnight, so that what comes late goes below it. The first and last days there are have none in every time zone.
+        ChatLine Day(ChatLine of) => Network.NewLine(LineKind.Day, Levels.None, Wording.Day(of.Time),
+            DayOf(of) is { Year: > 1 and < 9999 } day ? new DateTimeOffset(day) : of.Time);
 
         var before = index > 0 ? Lines[index - 1] : null;
         if (before is null || DayOf(before) != DayOf(line))

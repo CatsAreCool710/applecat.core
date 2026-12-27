@@ -98,7 +98,7 @@ public static partial class Commands
             }
 
             // Past the oldest line that is in, the history goes on.
-            var oldest = here.Lines.FirstOrDefault(l => l.Kind != LineKind.Day);
+            var oldest = here.Lines.FirstOrDefault(l => !l.IsSeparator);
             if (!here.IsTalk || await c.Network.LoadStoredAsync(here, 1000) == 0)
             {
                 here.Search = null;
@@ -218,7 +218,7 @@ public static partial class Commands
         }
 
         // What is here first, and before that what is kept.
-        var shown = here.Lines.Where(l => l.Kind != LineKind.Day && l.Level != Levels.ClientCrap).Select(StoredLine.Of).ToList();
+        var shown = here.Lines.Where(l => !l.IsSeparator && l.Level != Levels.ClientCrap).Select(StoredLine.Of).ToList();
         var found = Around(shown, Fits, before, after, isCount ? int.MaxValue : most, out var count);
         if (here.IsTalk && (isCount || count < most))
         {
@@ -291,7 +291,7 @@ public static partial class Commands
                 }
 
                 await c.Network.LoadBackToAsync(here, time);
-                if (here.Lines.FirstOrDefault(l => l.Time >= time && l.Kind != LineKind.Day) is not { } line)
+                if (here.Lines.FirstOrDefault(l => l.Time >= time && !l.IsSeparator) is not { } line)
                 {
                     return await Problem(c, $"Nothing here since {Wording.Moment(time)}");
                 }

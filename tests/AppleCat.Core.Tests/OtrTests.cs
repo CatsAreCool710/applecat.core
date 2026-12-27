@@ -118,15 +118,25 @@ public sealed class OtrTests
 
         using var peer = new OtrEngine(BobKey.Value, 0xfedcba98, _ => 400);
         await server.Send(":alice!u@h PRIVMSG me :?OTRv23?");
-        while (t.Network.Otr.StateOf("alice") != OtrState.On)
-        {
-            var line = await server.Expect("PRIVMSG alice");
-            foreach (var answer in peer.Receive("1", line["PRIVMSG alice ".Length..].TrimStart(':')).Lines)
-            {
-                await server.Send(":alice!u@h PRIVMSG me :" + answer);
-            }
+        var answering = AnswerAsync();
+        await t.Until(() => t.Network.Otr.StateOf("alice") == OtrState.On, "encrypted");
 
-            await Task.Delay(20, TestContext.Current.CancellationToken);
+        // Goes on until the server closes, as nobody knows beforehand which line is the last.
+        async Task AnswerAsync()
+        {
+            try
+            {
+                while (await server.Expect("PRIVMSG alice") is { } line)
+                {
+                    foreach (var answer in t.Network.Otr.StateOf("alice") == OtrState.On ? [] : peer.Receive("1", line["PRIVMSG alice ".Length..].TrimStart(':')).Lines)
+                    {
+                        await server.Send(":alice!u@h PRIVMSG me :" + answer);
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
+            {
+            }
         }
 
         if (isTheTalkerWhoMoves)
@@ -149,6 +159,18 @@ public sealed class OtrTests
         await Commands.TypedAsync(t.App, t.Conversation("alice"), "/otr finish");
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "in the open"));
     });
+
+    [Fact]
+    public void After_closing_it_refuses_and_doesnt_take_the_program_down()
+    {
+        var engine = new OtrEngine(AnnKey.Value, 0x100, _ => 400);
+        engine.Dispose();
+        engine.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => engine.Receive("bob", "?OTRv23?"));
+        Assert.Throws<ObjectDisposedException>(() => engine.StateOf("bob"));
+        Assert.Throws<ObjectDisposedException>(() => engine.Fingerprint);
+        Assert.Throws<ObjectDisposedException>(engine.Poll);
+    }
 
     [Fact]
     public void Knows_keys_from_before()

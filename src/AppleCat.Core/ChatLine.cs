@@ -41,6 +41,9 @@ public enum LineKind
 
     /// <summary>A new day.</summary>
     Day,
+
+    /// <summary>What came since the conversation was last read starts below it.</summary>
+    NewMessages,
 }
 
 /// <summary>What became of a message of ours.</summary>
@@ -184,8 +187,8 @@ public sealed class ChatLine : ObservableObject
 
     public ImmutableArray<Reaction> Reactions { get; private set; } = [];
 
-    /// <summary>The first line that wasn't read when the conversation was opened.</summary>
-    public bool IsFirstUnread { get; private set; }
+    /// <summary>It only divides the lines around it, such as a new day. It is no message, and doesn't count as one.</summary>
+    public bool IsSeparator => Kind is LineKind.Day or LineKind.NewMessages;
 
     /// <summary>The line above it, or null for the first.</summary>
     public ChatLine? Previous { get; private set; }
@@ -194,12 +197,12 @@ public sealed class ChatLine : ObservableObject
     public bool IsShaded { get; private set; }
 
     /// <summary>The same nick goes on, so that it needn't be shown again.</summary>
-    public bool IsContinued => Kind == LineKind.Message && !IsFirstUnread && RepliesTo is null && Previous is { Kind: LineKind.Message } p
+    public bool IsContinued => Kind == LineKind.Message && RepliesTo is null && Previous is { Kind: LineKind.Message } p
         && p.Sender == Sender && p.From == From && p.RelayedBy == RelayedBy && p.OnlyFor == OnlyFor
         && p.IsPrivateInChannel == IsPrivateInChannel && p.IsNotEncrypted == IsNotEncrypted && (Time - p.Time).Duration() < TimeSpan.FromMinutes(5);
 
     /// <summary>The line above it shows the same time.</summary>
-    public bool HasTimeOfPrevious => !IsFirstUnread && Previous is { } p && ShownTime.Length > 0 && p.ShownTime == ShownTime;
+    public bool HasTimeOfPrevious => Previous is { } p && ShownTime.Length > 0 && p.ShownTime == ShownTime;
 
     /// <summary>True for something a person said.</summary>
     public bool IsChat => Kind is LineKind.Message or LineKind.Action or LineKind.Notice;
@@ -273,15 +276,6 @@ public sealed class ChatLine : ObservableObject
         }
     }
 
-    internal void MarkFirstUnread(bool isFirst)
-    {
-        if (IsFirstUnread != isFirst)
-        {
-            IsFirstUnread = isFirst;
-            OnPropertyChanged(nameof(IsFirstUnread));
-        }
-    }
-
     /// <summary>Tells the window to read everything again. Also used when the settings change.</summary>
     internal void Changed()
     {
@@ -291,5 +285,5 @@ public sealed class ChatLine : ObservableObject
     }
 
     /// <summary>What a screen reader reads for its row.</summary>
-    public override string ToString() => $"{(IsFirstUnread ? "New messages, " : "")}{Listed}";
+    public override string ToString() => Listed;
 }

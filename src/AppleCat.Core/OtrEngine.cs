@@ -72,6 +72,16 @@ internal sealed unsafe class OtrEngine : IDisposable
     private readonly Dictionary<string, uint> _askers = [];
     private nint _state;
 
+    /// <summary>What libotr calls it. After closing there is none, and libotr would end the whole program over that.</summary>
+    private nint State
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_state == 0, this);
+            return _state;
+        }
+    }
+
     /// <summary>The longest line that can go to someone, by their name here.</summary>
     public OtrEngine(string key, uint instance, Func<string, int> longest)
     {
@@ -102,7 +112,7 @@ internal sealed unsafe class OtrEngine : IDisposable
             CreateInstance = &CreateInstance,
             SetTimer = &SetTimer,
         };
-        if (!LibOtr.UseKey(_state, key) || Fingerprint is null || !LibOtr.UseInstance(_state, Account, Protocol, instance))
+        if (!LibOtr.UseKey(State, key) || Fingerprint is null || !LibOtr.UseInstance(State, Account, Protocol, instance))
         {
             Free();
             GC.SuppressFinalize(this);
@@ -123,7 +133,7 @@ internal sealed unsafe class OtrEngine : IDisposable
             var hash = stackalloc byte[FingerprintLength];
             lock (_lock)
             {
-                return LibOtr.OwnFingerprint(_state, hash, Account, Protocol) is null ? null : Hex(hash);
+                return LibOtr.OwnFingerprint(State, hash, Account, Protocol) is null ? null : Hex(hash);
             }
         }
     }
@@ -136,7 +146,7 @@ internal sealed unsafe class OtrEngine : IDisposable
     {
         lock (_lock)
         {
-            var context = LibOtr.FindContext(_state, name, Account, Protocol, 0, 1, out _, 0, 0);
+            var context = LibOtr.FindContext(State, name, Account, Protocol, 0, 1, out _, 0, 0);
             foreach (var known in fingerprints)
             {
                 if (context is not null && Convert.FromHexString(known.Fingerprint.Replace(" ", "", StringComparison.Ordinal)) is { Length: FingerprintLength } hash)
@@ -151,7 +161,7 @@ internal sealed unsafe class OtrEngine : IDisposable
     {
         lock (_lock)
         {
-            var context = LibOtr.FindContext(_state, name, Account, Protocol, 0, 0, out _, 0, 0);
+            var context = LibOtr.FindContext(State, name, Account, Protocol, 0, 0, out _, 0, 0);
             var known = ImmutableArray.CreateBuilder<OtrFingerprint>();
             for (var one = context is null ? null : context->Fingerprints.Next; one is not null; one = one->Next)
             {
@@ -205,7 +215,7 @@ internal sealed unsafe class OtrEngine : IDisposable
     {
         lock (_lock)
         {
-            var isInternal = LibOtr.Receiving(_state, _callbacks, Self, Account, Protocol, name, line, out var received, out var tlvs, out var context, 0, 0) != 0;
+            var isInternal = LibOtr.Receiving(State, _callbacks, Self, Account, Protocol, name, line, out var received, out var tlvs, out var context, 0, 0) != 0;
             var text = isInternal ? null : received is null ? line : Text(received);
             LibOtr.FreeMessage(received);
             if (tlvs != 0)
@@ -236,7 +246,7 @@ internal sealed unsafe class OtrEngine : IDisposable
                 return [];
             }
 
-            var error = LibOtr.Sending(_state, _callbacks, Self, Account, Protocol, name, LibOtr.BestInstance, text, 0, out var sent,
+            var error = LibOtr.Sending(State, _callbacks, Self, Account, Protocol, name, LibOtr.BestInstance, text, 0, out var sent,
                 LibOtr.SendAllFragments, out _, 0, 0);
             LibOtr.FreeMessage(sent);
             var lines = Take(name).Lines;
@@ -252,7 +262,7 @@ internal sealed unsafe class OtrEngine : IDisposable
             _askers.Remove(name);
             var context = Best(name);
             var version = context is null ? 0 : context->Version;
-            LibOtr.Disconnect(_state, _callbacks, Self, Account, Protocol, name);
+            LibOtr.Disconnect(State, _callbacks, Self, Account, Protocol, name);
             if (context is null)
             {
                 return Take(name).Lines;
@@ -278,10 +288,10 @@ internal sealed unsafe class OtrEngine : IDisposable
             var bytes = Encoding.UTF8.GetBytes(secret);
             if (question is null && _askers.Remove(name, out var instance))
             {
-                var asker = LibOtr.FindContext(_state, name, Account, Protocol, instance, 0, out _, 0, 0);
+                var asker = LibOtr.FindContext(State, name, Account, Protocol, instance, 0, out _, 0, 0);
                 if (asker is not null && asker->State == LibOtr.MessageState.Encrypted)
                 {
-                    LibOtr.Answer(_state, _callbacks, Self, asker, bytes, (nuint)bytes.Length);
+                    LibOtr.Answer(State, _callbacks, Self, asker, bytes, (nuint)bytes.Length);
                     return (true, Take(name).Lines);
                 }
             }
@@ -295,11 +305,11 @@ internal sealed unsafe class OtrEngine : IDisposable
             _askers.Remove(name);
             if (question is null)
             {
-                LibOtr.Verify(_state, _callbacks, Self, context, bytes, (nuint)bytes.Length);
+                LibOtr.Verify(State, _callbacks, Self, context, bytes, (nuint)bytes.Length);
             }
             else
             {
-                LibOtr.VerifyWithQuestion(_state, _callbacks, Self, context, question, bytes, (nuint)bytes.Length);
+                LibOtr.VerifyWithQuestion(State, _callbacks, Self, context, question, bytes, (nuint)bytes.Length);
             }
 
             return (false, Take(name).Lines);
@@ -323,7 +333,7 @@ internal sealed unsafe class OtrEngine : IDisposable
             var context = Best(name);
             if (context is not null && context->State == LibOtr.MessageState.Encrypted)
             {
-                LibOtr.StopVerifying(_state, _callbacks, Self, context);
+                LibOtr.StopVerifying(State, _callbacks, Self, context);
             }
 
             return Take(name).Lines;
@@ -334,7 +344,7 @@ internal sealed unsafe class OtrEngine : IDisposable
     {
         lock (_lock)
         {
-            LibOtr.Poll(_state, _callbacks, Self);
+            LibOtr.Poll(State, _callbacks, Self);
         }
     }
 
@@ -350,7 +360,7 @@ internal sealed unsafe class OtrEngine : IDisposable
 
     private nint Self => GCHandle.ToIntPtr(_self);
 
-    private LibOtr.Context* Best(string name) => LibOtr.FindContext(_state, name, Account, Protocol, LibOtr.BestInstance, 0, out _, 0, 0);
+    private LibOtr.Context* Best(string name) => LibOtr.FindContext(State, name, Account, Protocol, LibOtr.BestInstance, 0, out _, 0, 0);
 
     private (ImmutableArray<string> Lines, ImmutableArray<OtrHappened> News) Take(string name, LibOtr.Context* with = null)
     {
@@ -361,7 +371,7 @@ internal sealed unsafe class OtrEngine : IDisposable
             var context = Best(name);
             if (context is not null)
             {
-                LibOtr.StopVerifying(_state, _callbacks, Self, context);
+                LibOtr.StopVerifying(State, _callbacks, Self, context);
             }
         }
 

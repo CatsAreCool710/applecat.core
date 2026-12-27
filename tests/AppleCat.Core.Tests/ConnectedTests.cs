@@ -31,15 +31,24 @@ public sealed class ConnectedTests
         await using var t = new TestApp(server.Config()) { Server = server };
         await t.App.StartAsync();
         await server.Accept();
+        await t.Until(() => t.Network.State == ConnectionState.Connected, "logged in");
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/join #a pw"));
         Assert.Equal("JOIN #a pw", await server.Expect("JOIN"));
         await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
         await t.Until(() => t.Network.Find("#a")?.IsIn == true, "#a");
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/cycle"));
         await server.Expect("PART #a");
+
+        // Not before it is left: bouncers ignore that.
+        await server.Send("PING :early");
+        await server.Expect("PONG");
+        Assert.Single(server.Received, l => l.StartsWith("JOIN", StringComparison.Ordinal));
+        await server.Send(":me!u@h PART #a");
         Assert.Equal("JOIN #a pw", await server.Expect("JOIN"));
-        await server.Send(":me!u@h PART #a", ":me!u@h JOIN #a", ":s 366 me #a :End");
+        await server.Send(":me!u@h JOIN #a", ":s 333 me #a ann 1796096956", ":s 333 me #a ann 1796096956", ":s 329 me #a 1796096956", ":s 366 me #a :End");
         await t.Until(() => t.Conversation("#a").Lines.Count(l => (l.Level & Levels.Joins) != 0) == 2, "back in #a");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text.StartsWith("Channel made ", StringComparison.Ordinal) && l.Text.Contains("2026", StringComparison.Ordinal)), "when it was made");
+        Assert.Single(t.Conversation("#a").Lines, l => l.Text.StartsWith("Topic set by ann", StringComparison.Ordinal));
         Assert.True(t.Network.Config.Channels.Single().HasKey);
         Assert.Equal("pw", t.Secrets.Find(Secrets.ChannelKey(t.Network.Config.Id, "#a")));
 

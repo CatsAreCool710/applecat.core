@@ -78,9 +78,11 @@ public static class SampleLines
         };
         ImmutableArray<ChatLine> lines =
         [
+            Line(0, LineKind.Day, Levels.None, "", Wording.Day(time)),
             Line(0, LineKind.Traffic, Levels.Joins, "", "tabby joined"),
             Line(5, LineKind.Message, Levels.Public, "tabby", "Hello everyone. This message is long enough to take more than one line, so that you can see the space between its lines as well as the space between messages."),
             Line(12, LineKind.Message, Levels.Public, "tabby", "Has anyone tried the new version?"),
+            Line(80, LineKind.NewMessages, Levels.None, "", "New messages"),
             Line(80, LineKind.Message, Levels.Public, "marmalade", "Yes, it works \u0002well\u0002, and it has \u000304colors\u0003", "@"),
             Line(90, LineKind.Action, Levels.Public | Levels.Actions, "tabby", "purrs"),
             Line(110, LineKind.Message, Levels.Public, "whiskerbot", "It is sunny today", "+", isBot: true),

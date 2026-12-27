@@ -70,8 +70,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Channels being left, whose last messages aren't wanted any more.</summary>
     private readonly HashSet<string> _closing;
 
-    /// <summary>Channels that we leave only to join them again.</summary>
-    private readonly HashSet<string> _cycling;
+    /// <summary>Channels that we leave only to join them again, and since when.</summary>
+    private readonly Dictionary<string, long> _cycling;
+
+    /// <summary>Who was said to have set which topic last, and when that was said.</summary>
+    private readonly Dictionary<string, (string Text, long At)> _toldSetBy;
 
     /// <summary>The newest message there was before we connected.</summary>
     internal DateTimeOffset? SeenBefore { get; set; }
@@ -88,7 +91,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Fish = new Fish(this);
         Otr = new Otr(this);
         _closing = new HashSet<string>(Names);
-        _cycling = new HashSet<string>(Names);
+        _cycling = new Dictionary<string, long>(Names);
+        _toldSetBy = new Dictionary<string, (string, long)>(Names);
         _listing = new Dictionary<string, (NickGroups, bool)>(Names);
         _asked = new Dictionary<string, long>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
@@ -720,7 +724,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         await conversation.Loading;
         using var whole = conversation.StayWhole();
-        bool IsThere() => conversation.Lines.FirstOrDefault(l => l.Kind != LineKind.Day)?.Time <= time;
+        bool IsThere() => conversation.Lines.FirstOrDefault(l => !l.IsSeparator)?.Time <= time;
         while (!IsThere() && conversation.IsTalk && await LoadStoredAsync(conversation, 1000) > 0)
         {
         }
@@ -1304,14 +1308,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return SendAsync("TOPIC", channel, text.Length == 0 ? "" : covered);
     }
 
-    /// <summary>Leaves a channel and joins it again, with the key it had.</summary>
+    /// <summary>
+    /// Leaves a channel, and joins it again with the key it had once we are out of it. Bouncers such
+    /// as soju ignore a join while they still have us in the channel.
+    /// </summary>
     public async Task<bool> CycleAsync(string channel, string reason)
     {
-        var key = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel));
-        _cycling.Add(channel);
+        _cycling[channel] = App.Clock.GetTimestamp();
         if (await (reason.Length == 0 ? SendAsync("PART", channel) : SendAsync("PART", channel, OneLine(reason))))
         {
-            return await JoinAsync(channel, key);
+            return true;
         }
 
         _cycling.Remove(channel);
@@ -1844,7 +1850,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     entered.TopicSetBy = topicSetBy;
                 }
 
+                // A bouncer passes on what the server says, and then says it itself.
+                var isRepeated = _toldSetBy.TryGetValue(e.Channel, out var told) && told.Text == topicSetBy && App.Clock.GetElapsedTime(told.At) < TimeSpan.FromSeconds(3);
+                _toldSetBy[e.Channel] = (topicSetBy, App.Clock.GetTimestamp());
+                if (isRepeated)
+                {
+                    break;
+                }
+
                 Tell(Find(e.Channel), LineKind.Channel, Levels.Topics, topicSetBy, e, isSaid: Find(e.Channel)?.IsEntering != true);
+                break;
+            case ChannelCreatedEvent e:
+                Tell(Find(e.Channel), LineKind.Channel, Levels.Crap, "Channel made " + Wording.Moment(e.CreatedAt), e, isSaid: Find(e.Channel)?.IsEntering != true);
                 break;
             case ChannelRenamedEvent e:
                 Renamed(e);
@@ -2589,7 +2606,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         _closing.Remove(channel);
-        if (!_cycling.Remove(channel) && e is PartedEvent)
+        if (_cycling.Remove(channel, out var since) && App.Clock.GetElapsedTime(since) < TimeSpan.FromMinutes(1))
+        {
+            _ = JoinAsync(channel);
+        }
+        else if (e is PartedEvent)
         {
             ForgetChannel(channel);
         }

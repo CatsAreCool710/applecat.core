@@ -51,7 +51,7 @@ public sealed class ModelTests
         return t;
     }
 
-    private static string[] Texts(Conversation c) => [.. c.Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.Spoken)];
+    private static string[] Texts(Conversation c) => [.. c.Lines.Where(l => !l.IsSeparator).Select(l => l.Spoken)];
 
     [Theory]
     [InlineData("<ann> hi there", "ann", "hi there")]
@@ -72,6 +72,35 @@ public sealed class ModelTests
     [InlineData("<>")]
     [InlineData("1 < 2 > 1")]
     public void Other_lines_of_a_bridge_are_its_own(string line) => Assert.Null(Irc.Text.RelayedText.Read(line));
+
+    [Fact]
+    public void New_messages_and_days_are_separators_that_are_no_messages() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        t.Network.Handle(Said("ann", "one", "#b", second: 1));
+        t.Network.Handle(Said("ann", "two", "#b", second: 2));
+        string[] Kinds() => [.. b.Lines.Select(l => l.IsSeparator ? l.Kind.ToString() : l.PlainText)];
+        Assert.Equal(["Day", "NewMessages", "one", "two"], Kinds());
+        Assert.Equal("New messages", b.Lines[1].ToString());
+
+        // Read up to the first one on another device, so it moves on.
+        b.ReadUpTo(b.Lines[2].Time);
+        Assert.Equal(["Day", "one", "NewMessages", "two"], Kinds());
+
+        // What comes late goes where it belongs.
+        t.Network.Handle(Said("ann", "zero", "#b", second: 0) with { IsHistory = true });
+        Assert.Equal(["Day", "zero", "one", "NewMessages", "two"], Kinds());
+
+        // Ctrl+1 and the like count only messages.
+        Assert.Equal(["two", "one", "zero", null], new[] { 1, 2, 3, 4 }.Select(n => RecentMessages.At(b, n)?.PlainText));
+
+        // It stays while the conversation is open, and goes when it is left.
+        t.App.Current = b;
+        Assert.Contains(b.Lines, l => l.Kind == LineKind.NewMessages);
+        t.App.Current = a;
+        Assert.Equal(["Day", "zero", "one", "two"], Kinds());
+    });
 
     [Fact]
     public void Whoever_is_behind_a_bridge_is_shown_as_the_sender() => OneThread.Run(async () =>

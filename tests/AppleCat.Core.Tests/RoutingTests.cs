@@ -49,7 +49,7 @@ public sealed class RoutingTests
         return t;
     }
 
-    private static string[] Texts(Conversation c) => [.. c.Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
+    private static string[] Texts(Conversation c) => [.. c.Lines.Where(l => !l.IsSeparator).Select(l => l.PlainText)];
 
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
 

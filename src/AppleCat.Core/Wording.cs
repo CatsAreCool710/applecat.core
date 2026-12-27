@@ -158,7 +158,7 @@ public sealed class Wording(Func<Preferences> preferences)
     public string Time(ChatLine line)
     {
         var choice = preferences();
-        return line.Kind == LineKind.Day || (line.Level & choice.TimeLevels) == Levels.None
+        return line.IsSeparator || (line.Level & choice.TimeLevels) == Levels.None
             ? "" : Time(choice.UsesOwnClock && line.ArrivedAt is { } arrived ? arrived : line.Time);
     }
 
