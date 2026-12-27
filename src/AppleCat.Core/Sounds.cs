@@ -37,6 +37,10 @@ public enum SoundEvent
     Typing,
     Away,
     Ctcp,
+    GoneAway,
+    Back,
+    OwnAway,
+    OwnBack,
     Join,
     Part,
     Quit,
@@ -137,6 +141,8 @@ public static class Sounds
         In(SoundEvent.Nick, "Channels", "Nick change"),
         In(SoundEvent.Topic, "Channels", "Topic change"),
         Anywhere(SoundEvent.Knock, "Channels", "Knock"),
+        In(SoundEvent.GoneAway, "Channels", "Someone goes away") with { IsUsuallyOn = false },
+        In(SoundEvent.Back, "Channels", "Someone comes back") with { IsUsuallyOn = false },
         Important(SoundEvent.Kicked, "You", "You are kicked"),
         Important(SoundEvent.Banned, "You", "You are banned from a channel"),
         Important(SoundEvent.Locked, "You", "You can't join a channel"),
@@ -145,6 +151,8 @@ public static class Sounds
         Anywhere(SoundEvent.Deop, "You", "You are deopped"),
         Anywhere(SoundEvent.Voice, "You", "You are voiced"),
         Anywhere(SoundEvent.Devoice, "You", "You are devoiced"),
+        Anywhere(SoundEvent.OwnAway, "You", "You are marked away", isOn: false),
+        Anywhere(SoundEvent.OwnBack, "You", "You are back from away", isOn: false),
         Anywhere(SoundEvent.Identify, "Account", "NickServ asks you to identify"),
         Important(SoundEvent.Identified, "Account", "Logged in"),
         Important(SoundEvent.IdentifyFailed, "Account", "Login failed"),
@@ -174,7 +182,7 @@ public static class Sounds
     public static SoundInfo Of(SoundEvent sound) => ByEvent[sound];
 
     public static bool IsOn(Preferences preferences, SoundEvent sound) =>
-        preferences.SoundSwitches.TryGetValue(sound, out var isOn) ? isOn : Of(sound).IsUsuallyOn;
+        SoundProfiles.IsOn(preferences, sound);
 
     /// <summary>Turns a sound on or off, and forgets the choice when it is the usual one.</summary>
     public static void Switch(IDictionary<SoundEvent, bool> switches, SoundEvent sound, bool isOn)

@@ -24,6 +24,22 @@ namespace AppleCat.Core;
 /// <summary>Commands that save a few steps: links, reading marks, every network at once, and shorter names.</summary>
 public static partial class Commands
 {
+    /// <summary>What comes after /away: the reason, and for how long. Null when the time isn't one.</summary>
+    private static (string Reason, TimeSpan? Time)? ReadAway(CommandCall c)
+    {
+        var (first, after) = CommandCall.Split(c.Rest);
+        if (!first.Equals("-time", StringComparison.OrdinalIgnoreCase))
+        {
+            return (c.Rest, null);
+        }
+
+        var (time, reason) = CommandCall.Split(after);
+        var now = c.App.Clock.GetUtcNow();
+        return DoNotDisturb.Read(time, now) is { } until ? (reason, until - now) : null;
+    }
+
+    private static Task<bool> NoTime(CommandCall c) => Problem(c, "That isn't a time. Type 30 for minutes, 2h, or 1d");
+
     private static IEnumerable<Command> ShortCommands() =>
     [
         new("url", "[NUMBER, copy NUMBER or all]", "Opens the newest link here, or copies it. 2 is the second newest. With all, lists the links of every conversation", Url),
@@ -55,8 +71,8 @@ public static partial class Commands
             ? c.Network.SayToAsync("@" + channel, text, MessageKind.Notice, null) : Usage(c, "onotice"), "wall"),
         new("anick", "NICK", "Changes your nick on every connected network", c => c.Rest.Length == 0 ? Usage(c, "anick")
             : OnEach(c, n => n.SendAsync("NICK", CommandCall.Split(c.Rest).First))),
-        new("aaway", "[REASON]", "Sets you away on every connected network, or back when you give no reason", c =>
-            OnEach(c, n => c.Rest.Length == 0 ? n.SendAsync("AWAY") : n.SendAsync("AWAY", ChatNetwork.OneLine(c.Rest)))),
+        new("aaway", "[-time 30m] [REASON]", "Sets you away on every connected network, or back when you type nothing after it", c =>
+            ReadAway(c) is not { } away ? NoTime(c) : OnEach(c, n => c.Rest.Length == 0 ? n.ComeBackAsync() : n.GoAwayAsync(away.Reason, away.Time))),
         new("partall", "[REASON]", "Parts every channel of this network", async c =>
         {
             var channels = c.Network.Conversations.Where(o => o.Kind == ConversationKind.Channel).ToList();

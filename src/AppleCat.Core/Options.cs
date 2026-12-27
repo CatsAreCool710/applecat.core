@@ -269,6 +269,11 @@ public static class Options
             Text<Preferences>("kick_message", "The reason for a kick when you type none", p => p.KickMessage, (p, v) => p.KickMessage = v),
             Text<Preferences>("away_message", "What others see when you are away and typed no reason", p => p.AwayMessage, (p, v) => p.AwayMessage = v),
             Number<Preferences>("auto_away", "After how many minutes without the keyboard or mouse you are marked away, or 0 for never", p => p.AutoAwayMinutes, (p, v) => p.AutoAwayMinutes = v, 0, 1440),
+            Switch<Preferences>("away_on_lock", "Marks you away while the computer is locked, on Windows", p => p.IsAwayWhenLocked, (p, v) => p.IsAwayWhenLocked = v),
+            Switch<Preferences>("away_announce", "Tells your channels when you go away with /away, and when you are back from that", p => p.TellsChannelsAway, (p, v) => p.TellsChannelsAway = v),
+            Text<Preferences>("away_announce_text", $"What the channels are told when you go away, such as {Preferences.UsualAwayNews}", p => p.AwayNews, (p, v) => p.AwayNews = v),
+            Text<Preferences>("back_announce_text", $"What the channels are told when you are back, such as {Preferences.UsualBackNews}", p => p.BackNews, (p, v) => p.BackNews = v),
+            List<Preferences>("away_announce_except", "Channels that are never told of that, with spaces or commas between them", p => p.AwayNotToldIn, (p, v) => p.AwayNotToldIn = v),
             Switch<Preferences>("auto_away_bouncers", "Marks you away on bouncers too", p => p.AutoAwayOnBouncers, (p, v) => p.AutoAwayOnBouncers = v),
             Switch<Preferences>("rejoin_after_kick", "Joins a channel again after a kick, once", p => p.RejoinsAfterKick, (p, v) => p.RejoinsAfterKick = v),
             Switch<Preferences>("keep_left_channels", "Keeps a channel open after you leave it. /close closes it", p => p.KeepsLeftChannels, (p, v) => p.KeepsLeftChannels = v),
@@ -316,15 +321,12 @@ public static class Options
         ]),
         .. In("sounds",
         [
-            new("sound_preset", "Which sounds play: none, essentials, conversations, channels, comings_and_goings or everything. Each has those of the one before",
-                [.. Enum.GetValues<SoundPreset>().Select(NameOf), "default"], p => SoundPresets.Now(p) is { } now ? NameOf(now) : p.SoundSwitches.Count == 0 ? "default" : "custom",
-                (p, v) => v.Equals("default", StringComparison.OrdinalIgnoreCase) ? Done(() => (p.PlaysSounds, p.SoundSwitches) = (true, []))
-                    : v.Equals("custom", StringComparison.OrdinalIgnoreCase) && SoundPresets.Now(p) is null ? null
-                    : Enum.GetValues<SoundPreset>().Where(s => NameOf(s).Equals(v, StringComparison.OrdinalIgnoreCase)).ToList() is [var found] ? Done(() => SoundPresets.Use(p, found))
-                    : "sound_preset is one of " + string.Join(", ", Enum.GetValues<SoundPreset>().Select(NameOf))),
+            new("sound_profile", "Which sounds are on: default, essentials, conversations, channels, comings and goings, everything, or one of your own profiles",
+                [.. SoundProfiles.BuiltIn.Select(p => p.Name)], p => SoundProfiles.Current(p).Name,
+                (p, v) => (SoundProfiles.Use(p, v.Replace('_', ' ')) ?? SoundProfiles.Use(p, v)) is null ? $"There is no sound profile {v}. /soundprofile lists them" : null),
             .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound.{s.File}", $"The sound for: {s.Name}", OnOff,
                 p => Sounds.IsOn(p, s.Event) ? "on" : "off",
-                (p, v) => Turned(v, Sounds.IsOn(p, s.Event)) is not { } isOn ? $"sound.{s.File} is on or off" : Done(() => Sounds.Switch(p.SoundSwitches, s.Event, isOn)))
+                (p, v) => Turned(v, Sounds.IsOn(p, s.Event)) is not { } isOn ? $"sound.{s.File} is on or off" : Done(() => SoundProfiles.Turn(p, s.Event, isOn)))
             {
                 IsSwitch = true,
             }),

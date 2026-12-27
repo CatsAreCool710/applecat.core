@@ -22,6 +22,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
 - `/set -section`, and `/set -clear` turns a switch off.
 - Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
+- `SoundProfiles` in place of the sound presets: AppleCat's, the user's own by name, and Custom, with `/soundprofile`.
+- Sounds for people and you going away and coming back: `GoneAway`, `Back`, `OwnAway` and `OwnBack`.
+- Being away for a time (`/away -time`, `ChatNetwork.GoAwayAsync`), while the computer is locked (`ChatApp.ComputerLocked`), and telling channels of it (`away_announce`).
 - `Wording.CopiesOf`: everything that can be copied of a line, with its own text. The examples in `Wording.CopyFormats` are apart from the names.
 - `/certificate trust` and the setting `trusted_certificates`: certificates of a server to accept by their fingerprint. `NetworkEdits.Change` takes them in place of whether to forget them.
 - `/bouncer trust`, and `SojuCommands.TrustCertificate`: a certificate that the bouncer accepts from one of its networks.

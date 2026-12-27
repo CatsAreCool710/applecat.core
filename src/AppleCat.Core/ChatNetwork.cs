@@ -1203,12 +1203,58 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return false;
     }
 
+    private bool _isTellingAway;
+    private bool _hasToldAway;
+
+    /// <summary>
+    /// Marks the user away, with the usual message when there is no reason. After <paramref name="time"/>
+    /// they are back by themselves.
+    /// </summary>
+    public async Task<bool> GoAwayAsync(string reason = "", TimeSpan? time = null)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        _isTellingAway = App.Preferences.TellsChannelsAway && !IsAway;
+        App.AutoAway.ReturnAfter(this, time);
+        if (await SendAsync("AWAY", OneLine(reason) is { Length: > 0 } text ? text : AwayMessage))
+        {
+            return true;
+        }
+
+        _isTellingAway = false;
+        App.AutoAway.Returned(this);
+        return false;
+    }
+
+    /// <summary>Marks the user back.</summary>
+    public Task<bool> ComeBackAsync() => SendAsync("AWAY");
+
+    /// <summary>Tells the channels, if the user wants that. Of coming back only where they know of being away.</summary>
+    private void TellChannelsOfAway(bool isBack)
+    {
+        if (!(isBack ? _hasToldAway : _isTellingAway))
+        {
+            return;
+        }
+
+        (_isTellingAway, _hasToldAway) = (false, !isBack);
+        var p = App.Preferences;
+        foreach (var channel in Conversations.Where(c => c is { Kind: ConversationKind.Channel, IsIn: true } && !p.AwayNotToldIn.Exists(n => Names.Equals(n, c.Name))).ToList())
+        {
+            // Not SayAsync, which could take it for being back.
+            var (text, isAction) = Variables.Compose(isBack ? p.BackNews : p.AwayNews, this, channel);
+            if (text.Length > 0)
+            {
+                _ = SayToAsync(channel.Name, OneLine(text), isAction ? MessageKind.Action : MessageKind.Message, null, channel);
+            }
+        }
+    }
+
     public Task<bool> SayAsync(Conversation conversation, string text, MessageKind kind = MessageKind.Message, string? replyTo = null)
     {
         ArgumentNullException.ThrowIfNull(conversation);
         if (IsAway && App.Preferences.ReturnsOnWriting)
         {
-            _ = SendAsync("AWAY");
+            _ = ComeBackAsync();
         }
 
         return SayToAsync(conversation.Name, text, kind, replyTo, conversation);
@@ -1944,10 +1990,28 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Presence(e);
                 break;
             case OwnAwayChangedEvent e:
+                if (e.IsAway != IsAway && !e.IsHistory)
+                {
+                    App.Sound(e.IsAway ? SoundEvent.OwnAway : SoundEvent.OwnBack, null);
+                }
+
+                if (!e.IsAway)
+                {
+                    // While it is still known for how long it was.
+                    TellChannelsOfAway(isBack: true);
+                    App.AutoAway.Returned(this);
+                }
+
                 IsAway = e.IsAway;
                 var wasAway = OwnAway;
                 OwnAway = e.IsAway ? OwnAway ?? new AwayInfo(AwayText, App.Clock.GetUtcNow(), IsExact: true) : null;
-                App.Announcer.Answer(e.IsAway ? "You are away" : Wording.IsBack("You are", wasAway, App.Clock.GetUtcNow()));
+                App.Announcer.Answer(e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "")
+                    : Wording.IsBack("You are", wasAway, App.Clock.GetUtcNow()));
+                if (e.IsAway)
+                {
+                    TellChannelsOfAway(isBack: false);
+                }
+
                 break;
             case AwayReplyEvent e:
                 Tell(Find(e.Nick), LineKind.Info, Levels.Crap, Wording.IsAway(e.Nick, e.Away ?? new AwayInfo(e.Reason, e.Time, IsExact: false), App.Clock.GetUtcNow()), e, place: RoutePlace.ServerAndCurrent);
@@ -2915,6 +2979,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             foreach (var channel in Conversations.Where(c => c.Kind == ConversationKind.Channel && c.FindPerson(nick) is not null).ToList())
             {
                 Tell(channel, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend);
+            }
+        }
+
+        if (!e.IsHistory && !IsIgnored(new IrcSource(nick, e.After.User, e.After.Host), Levels.Crap, null))
+        {
+            // Friends wherever the user is, and others where their channels and chats are heard.
+            var place = chat is not null && App.IsHeard(chat) ? chat
+                : Conversations.FirstOrDefault(c => c.Kind == ConversationKind.Channel && App.IsHeard(c) && c.FindPerson(nick) is not null);
+            if (isFriend || place is not null)
+            {
+                App.Sound(e.After.IsAway ? SoundEvent.GoneAway : SoundEvent.Back, isFriend ? null : place, from: nick);
             }
         }
 

@@ -55,6 +55,46 @@ public static partial class Commands
         new("bind", "[ACTION] [KEYS, none or default], or KEYS /COMMAND", "Shows or changes a keyboard shortcut. Alone, it lists them", Bind),
     ];
 
+    private static Task<bool> SoundProfileOf(CommandCall c)
+    {
+        var (what, name) = CommandCall.Split(c.Rest);
+        name = name.Trim();
+        var p = c.App.Preferences;
+        switch (what.ToUpperInvariant())
+        {
+            case "":
+                var now = SoundProfiles.Current(p);
+                var all = SoundProfiles.List(p);
+                foreach (var profile in all)
+                {
+                    Show(c, profile + (profile.Name == now.Name ? ", in use" : ""));
+                }
+
+                return Answer(c, Listed(c, Wording.Count(all.Length, "sound profile", "sound profiles")));
+            case "SAVE" when name.Length > 0:
+                if (SoundProfiles.WhyNot(p, name) is { } problem)
+                {
+                    return Problem(c, problem);
+                }
+
+                SoundProfiles.Save(p, name);
+                c.App.ApplyPreferences();
+                return Answer(c, $"Saved. {SoundProfiles.Current(p)}");
+            case "REMOVE" when SoundProfiles.Find(p, name) is { IsOwn: true } gone:
+                SoundProfiles.Rename(p, gone.Name, null);
+                c.App.ApplyPreferences();
+                return Answer(c, $"{gone.Name} removed. {SoundProfiles.Current(p).Name} is in use");
+            default:
+                if (SoundProfiles.Use(p, c.Rest.Trim()) is not { } found)
+                {
+                    return Problem(c, $"You have no sound profile {(what is "remove" ? name : c.Rest)}");
+                }
+
+                c.App.ApplyPreferences();
+                return Answer(c, found + (p.PlaysSounds ? "" : ". Sounds are off"));
+        }
+    }
+
     private static Task<bool> SoundThemeOf(CommandCall c)
     {
         var (what, rest) = CommandCall.Split(c.Rest);

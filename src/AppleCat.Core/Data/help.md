@@ -302,7 +302,7 @@ See: speak
 ## sounds
 - `/sounds off`: turns the sounds of this conversation off
 - `/sounds off 2h`: for two hours
-See: soundtheme, notifications, dnd, times
+See: soundprofile, soundtheme, notifications, dnd, times
 
 ## notifications
 - `/notifications off until 14:30`: no Windows notifications from here until then
@@ -318,10 +318,18 @@ Speech, sounds and notifications at once, mentions included.
 - `/alerts on`: you hear it again
 See: sounds, notifications, ftts, dnd
 
+## soundprofile
+A profile says which sounds are on. A sound theme says what they sound like, and goes with any profile.
+- `/soundprofile`: lists AppleCat's profiles and yours
+- `/soundprofile Essentials`: uses one
+- `/soundprofile save Night`: keeps the sounds that are on now as your own profile
+- `/soundprofile remove Night`: removes it
+See: soundtheme, sounds
+
 ## soundtheme
 - `/soundtheme`: lists your sound themes
 - `/soundtheme default`: goes back to AppleCat's own sounds
-See: sounds
+See: soundprofile, sounds
 
 ## dnd
 Do not disturb. People you allow still get through.
@@ -500,11 +508,14 @@ See: nick, allserv
 ## away
 Others see it when they look you up or write to you.
 - `/away Lunch`: sets you away
+- `/away -time 30m Lunch`: for half an hour, and then you are back by yourself. `/awayfor 30m Lunch` does the same
 - `/away`: sets you back
+With the setting away_announce on, your channels are told when you go and when you are back.
 See: aaway, back, awaylist, dnd
 
 ## aaway
 - `/aaway Lunch`: sets you away on every connected network
+- `/aaway -time 2h Lunch`: for two hours
 - `/aaway`: sets you back on all of them
 See: away, back, allserv
 

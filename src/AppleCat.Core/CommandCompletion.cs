@@ -119,11 +119,14 @@ internal static class CommandCompletion
                 return ["add", "remove", "on", "off"];
             case "bouncer" when Word(1) == "CHANNEL":
                 return SojuCommands.Filters.SelectMany(f => new[] { "relay=" + f, "reattach=" + f, "detach=" + f }).Append("after=");
+            case "soundprofile" when Word(1) != "SAVE":
+                return Rest(Word(1) == "REMOVE" ? app.Preferences.OwnSoundProfiles.Keys : [.. SoundProfiles.List(app.Preferences).Select(p => p.Name), "save", "remove"],
+                    words, Word(1) == "REMOVE" ? 2 : 1);
             case "soundtheme" when Word(1) != "ADD":
                 return Rest(Word(1) == "REMOVE" ? SoundThemes.List(app.DataFolder).Select(t => t.Name)
                     : [.. SoundThemes.List(app.DataFolder).Select(t => t.Name), "add", "default", "remove"], words, Word(1) == "REMOVE" ? 2 : 1);
-            case "certificate" when at == 1:
-                return ["make", "add"];
+            case "away" or "aaway" when at == 1:
+                return ["-time"];
             case "bouncer" when Word(1) is "ADD" or "CHANGE":
                 return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass=", .. Word(1) == "ADD" ? new[] { "import=yes" } : []];
             case "scrollback" when at == 1:

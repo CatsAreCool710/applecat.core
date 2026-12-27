@@ -437,7 +437,7 @@ public sealed class NetworkConfig
 }
 
 /// <summary>Everything the user can choose, apart from networks.</summary>
-public sealed class Preferences
+public sealed class Preferences : ISoundChoice
 {
     internal const Levels UsualSpokenLevels = Levels.All;
 
@@ -523,6 +523,22 @@ public sealed class Preferences
 
     /// <summary>After how many minutes without the keyboard or mouse to be away, or 0 for never.</summary>
     public int AutoAwayMinutes { get; set; }
+
+    public bool IsAwayWhenLocked { get; set; }
+
+    /// <summary>Tells the channels when the user goes away with /away, and when they come back from that.</summary>
+    public bool TellsChannelsAway { get; set; }
+
+    public string AwayNews { get; set; } = UsualAwayNews;
+
+    public string BackNews { get; set; } = UsualBackNews;
+
+    public const string UsualAwayNews = "/me is away[: $A]";
+
+    public const string UsualBackNews = "/me is back[ after $awaytime]";
+
+    /// <summary>Channels that are never told.</summary>
+    public List<string> AwayNotToldIn { get; set; } = [];
 
     /// <summary>Also on networks that a bouncer stays connected to.</summary>
     public bool AutoAwayOnBouncers { get; set; }
@@ -857,7 +873,13 @@ public sealed class Preferences
 
     public int SoundVolume { get; set; } = 50;
 
-    /// <summary>Sounds that are on or off when they usually aren't.</summary>
+    /// <inheritdoc/>
+    public string SoundProfile { get; set; } = "";
+
+    /// <inheritdoc/>
+    public Dictionary<string, List<SoundEvent>> OwnSoundProfiles { get; set; } = [];
+
+    /// <inheritdoc/>
     public Dictionary<SoundEvent, bool> SoundSwitches { get; set; } = [];
 
     /// <summary>The user's own files, instead of AppleCat's.</summary>
@@ -1238,6 +1260,8 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.NickListSize = Math.Clamp(settings.Preferences.NickListSize, 50, 200);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
         settings.Preferences.SoundSwitches ??= [];
+        settings.Preferences.SoundProfile ??= "";
+        settings.Preferences.OwnSoundProfiles = (settings.Preferences.OwnSoundProfiles ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
         settings.Preferences.SoundFiles ??= [];
         settings.Preferences.TimePattern ??= "";
         settings.Preferences.CtcpReplies = CtcpText.Checked(settings.Preferences.CtcpReplies ?? CtcpText.Usual);
@@ -1245,6 +1269,9 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.PartMessage ??= "";
         settings.Preferences.KickMessage ??= "";
         settings.Preferences.AwayMessage ??= "";
+        settings.Preferences.AwayNews ??= "";
+        settings.Preferences.BackNews ??= "";
+        settings.Preferences.AwayNotToldIn ??= [];
         settings.Preferences.LogName = LogStyle.WhyNotName(settings.Preferences.LogName ?? "") is null ? settings.Preferences.LogName! : LogStyle.UsualName;
         settings.Preferences.ExtraLogs ??= [];
         settings.Preferences.Ignored ??= [];

@@ -35,7 +35,7 @@ public static class DefaultAliases
         new("wi", "/whois $*"), new("ww", "/whowas $*"), new("ver", "/version $*"), new("wallchops", "/onotice $*"),
         new("w", "/window $*"), new("win", "/window $*"), new("g", "/goto $*"), new("switch", "/goto $*"), new("sb", "/scrollback $*"),
         new("c", "/clear $*"), new("mr", "/markread $*"), new("bye", "/quit $*"), new("signoff", "/quit $*"),
-        new("cp", "/controlpanel $*"), new("shelp", "/raw HELP $*"), new("sv", "/say AppleCat $J"),
+        new("cp", "/controlpanel $*"), new("awayfor", "/away -time $*"), new("shelp", "/raw HELP $*"), new("sv", "/say AppleCat $J"),
     ];
 
     private static readonly FrozenDictionary<string, string> _texts = All.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);

@@ -205,9 +205,8 @@ public static partial class Commands
 
         new("nick", "NICK", "Changes your nick", c => c.Rest.Length == 0 ? Usage(c, "nick")
             : c.Network.SendAsync(irc => irc.ChangeNickAsync(CommandCall.Split(c.Rest).First))),
-        new("away", "[REASON]", "Sets you away, or back when you give no reason", c => c.Rest.Length == 0
-            ? c.Network.IsAway ? c.Network.SendAsync("AWAY") : c.Network.SendAsync("AWAY", c.Network.AwayMessage)
-            : c.Network.SendAsync("AWAY", ChatNetwork.OneLine(c.Rest))),
+        new("away", "[-time 30m] [REASON]", "Sets you away, for as long as you like or for a time. Without anything, sets you back when you are away", c =>
+            ReadAway(c) is not { } away ? NoTime(c) : c.Rest.Length == 0 && c.Network.IsAway ? c.Network.ComeBackAsync() : c.Network.GoAwayAsync(away.Reason, away.Time)),
         new("awaylist", "[CHANNEL]", "Lists who is away in a channel, for how long and why", c =>
         {
             if ((c.Rest.Length == 0 ? c.Conversation : c.Network.Find(c.Rest)) is not { Kind: ConversationKind.Channel, IsIn: true } where)
@@ -218,7 +217,7 @@ public static partial class Commands
             var count = c.Network.ListAway(where, t => Show(c, t));
             return Answer(c, count == 0 ? $"Nobody is known to be away in {where.Title}" : $"{count} away in {where.Title}");
         }),
-        new("back", "", "Sets you back from away", c => c.Network.SendAsync("AWAY")),
+        new("back", "", "Sets you back from away", c => c.Network.ComeBackAsync()),
 
         new("connect", "[NETWORK]", "Connects to this network, or another of yours", async c =>
         {
@@ -338,6 +337,7 @@ public static partial class Commands
             + "away NAME on or off, channel [CHANNEL] relay=, reattach=, detach= or after=, certificate [add, list or remove FINGERPRINT], users, user add NAME PASSWORD [admin], "
             + "user remove, on or off NAME, notice TEXT, or status]",
             "Lists or changes the networks of soju or ZNC. Put quotes around a value with spaces", Bouncer),
+        new("soundprofile", "[NAME, save NAME or remove NAME]", "Lists the sound profiles, chooses which sounds are on, or saves the ones that are as your own profile", SoundProfileOf),
         new("soundtheme", "[NAME, default, add FILE or remove NAME]", "Lists your sound themes, chooses one, or adds one from a zip file", SoundThemeOf),
         new("certificate", "[make, add, or trust [FINGERPRINT or none]]", "Shows your certificate for this network, makes one, has your account take it as a login, or trusts the server's", Certificate, "cert"),
         new("bouncerserv", "COMMAND", "Sends a command to soju", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")

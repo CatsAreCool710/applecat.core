@@ -20,22 +20,53 @@ using AppleCat.Irc.Session;
 namespace AppleCat.Core;
 
 /// <summary>
-/// Marks the user away after a while without the keyboard or mouse, and back when they return.
-/// Networks where they are away already are left alone.
+/// Marks the user away after a while without the keyboard or mouse, or while the computer is
+/// locked, and back when they return. Networks where they are away already are left alone. It also
+/// ends being away for a set time.
 /// </summary>
 internal sealed class AutoAway(ChatApp app)
 {
     private readonly HashSet<ChatNetwork> _away = [];
+    private readonly Dictionary<ChatNetwork, DateTimeOffset> _until = [];
+    private bool _isLocked;
+
+    public void ReturnAfter(ChatNetwork network, TimeSpan? time)
+    {
+        if (time is { } wait)
+        {
+            _until[network] = app.Clock.GetUtcNow() + wait;
+        }
+        else
+        {
+            _until.Remove(network);
+        }
+    }
+
+    /// <summary>How much of a set time is left, in whole minutes, or null for none.</summary>
+    public TimeSpan? LeftOf(ChatNetwork network) =>
+        _until.TryGetValue(network, out var until) ? TimeSpan.FromMinutes(Math.Ceiling((until - app.Clock.GetUtcNow()).TotalMinutes)) : null;
+
+    public void Returned(ChatNetwork network) => _until.Remove(network);
+
+    public void Locked(bool isLocked)
+    {
+        _isLocked = isLocked;
+        Tick();
+    }
 
     public void Tick()
     {
-        var minutes = app.Preferences.AutoAwayMinutes;
-        if (app.Client?.IdleTime is not { } idle)
+        foreach (var (network, _) in _until.Where(u => u.Value <= app.Clock.GetUtcNow() && u.Key.IsConnected).ToList())
         {
-            return;
+            _until.Remove(network);
+            if (network.IsAway)
+            {
+                _ = network.ComeBackAsync();
+            }
         }
 
-        if (minutes > 0 && idle >= TimeSpan.FromMinutes(minutes))
+        var minutes = app.Preferences.AutoAwayMinutes;
+        if ((_isLocked && app.Preferences.IsAwayWhenLocked) || (minutes > 0 && app.Client?.IdleTime >= TimeSpan.FromMinutes(minutes)))
         {
             // Others who use the same bouncer from elsewhere aren't away.
             foreach (var network in app.Networks.Where(n => n is { IsConnected: true, IsAway: false } && !_away.Contains(n)
@@ -49,7 +80,7 @@ internal sealed class AutoAway(ChatApp app)
         {
             foreach (var network in _away.Where(n => n is { IsConnected: true, IsAway: true }))
             {
-                _ = network.SendAsync("AWAY");
+                _ = network.ComeBackAsync();
             }
 
             _away.Clear();

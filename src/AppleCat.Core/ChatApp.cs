@@ -203,7 +203,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public DoNotDisturb Quiet => field ??= new DoNotDisturb(this);
 
-    private AutoAway _autoAway => field ??= new AutoAway(this);
+    internal AutoAway AutoAway => field ??= new AutoAway(this);
+
+    /// <summary>To be told when the user locks or unlocks the computer, on systems that say so.</summary>
+    public void ComputerLocked(bool isLocked) => AutoAway.Locked(isLocked);
 
     /// <summary>The scripts and plugins on AppleCat's site.</summary>
     public Catalog Catalog => field ??= new Catalog(this);
@@ -1048,7 +1051,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             conversation.EndMute();
         }
 
-        _autoAway.Tick();
+        AutoAway.Tick();
         CloseOldChats();
         var now = Clock.GetUtcNow();
         if (Preferences.Ignored.Exists(i => IgnoredLines.Parse(i).Until <= now))

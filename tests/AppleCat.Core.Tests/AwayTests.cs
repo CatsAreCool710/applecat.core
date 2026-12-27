@@ -102,6 +102,97 @@ public class AwayTests
     });
 
     [Fact]
+    public void Going_away_and_coming_back_have_sounds() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = await Connect(server, clock);
+        var channel = t.Conversation("#a");
+        t.App.IsActive = true;
+        t.App.Current = channel;
+        t.App.Preferences.PlaysSounds = true;
+        t.App.Preferences.LimitsSounds = false;
+        SoundEvent[] wanted = [SoundEvent.GoneAway, SoundEvent.Back, SoundEvent.OwnAway, SoundEvent.OwnBack];
+        Assert.All(wanted, s => Assert.False(Sounds.Of(s).IsUsuallyOn));
+        Array.ForEach(wanted, s => t.App.Preferences.SoundSwitches[s] = true);
+
+        t.Sounds.Clear();
+        await server.Send(":bob!b@h AWAY :out", ":bob!b@h AWAY", ":s 306 me :Away", ":s 306 me :Away", ":s 305 me :Back");
+        await t.Until(() => t.Sounds.Contains(SoundEvent.OwnBack), "all sounds");
+        Assert.Equal(wanted, t.Sounds);
+
+        // Only a friend's is heard when their channel isn't.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        t.Sounds.Clear();
+        t.App.Current = t.Network.Server;
+        t.App.Preferences.SoundPlace = SoundPlace.Current;
+        t.Network.Config.Friends.Add("ann");
+        await server.Send(":bob!b@h AWAY :out", ":ann!a@h AWAY :out");
+        await t.Until(() => t.Sounds.Count > 0, "the friend's sound");
+        Assert.Equal([SoundEvent.GoneAway], t.Sounds);
+    });
+
+    [Fact]
+    public void Away_for_a_time_ends_by_itself() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = await Connect(server, clock);
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/away -time soon lunch"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/awayfor 30m lunch"));
+        await server.Expect("AWAY lunch");
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => t.Network.IsAway, "away");
+        Assert.Contains("! You are away for 30 minutes", t.Listener.Said);
+        clock.Advance(TimeSpan.FromMinutes(29));
+        t.App.AutoAway.Tick();
+        Assert.True(t.Network.IsAway);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.AutoAway.Tick();
+        Assert.Equal("AWAY", await server.Expect("AWAY"));
+        await server.Send(":s 305 me :Back");
+        await t.Until(() => !t.Network.IsAway, "back");
+    });
+
+    [Fact]
+    public void Channels_are_told_of_being_away_only_when_wanted() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = await Connect(server, clock);
+        await server.Send(":me!u@h JOIN #b");
+        await t.Until(() => t.Network.Find("#b") is not null, "the other channel");
+        t.App.Preferences.TellsChannelsAway = true;
+        t.App.Preferences.ReturnsOnWriting = true;
+        t.App.Preferences.AwayNotToldIn = ["#B"];
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/away lunch"));
+        await server.Expect("AWAY lunch");
+        await server.Send(":s 306 me :Away");
+        Assert.EndsWith("PRIVMSG #a :\u0001ACTION is away: lunch\u0001", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+        clock.Advance(TimeSpan.FromHours(3));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/back"));
+
+        // Telling the channel wasn't taken for being back, which would have sent this before.
+        await server.Expect("AWAY");
+        await server.Send(":s 305 me :Back");
+        Assert.EndsWith("PRIVMSG #a :\u0001ACTION is back after 3h 0m\u0001", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+
+        // Being marked away by the computer isn't told.
+        t.App.Preferences.IsAwayWhenLocked = true;
+        t.App.ComputerLocked(true);
+        await server.Expect("AWAY");
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => t.Network.IsAway, "away while locked");
+        t.App.ComputerLocked(false);
+        Assert.Equal("AWAY", await server.Expect("AWAY"));
+        await server.Send(":s 305 me :Back", ":ann!a@h PRIVMSG #a :marker");
+        await t.Until(() => !t.Network.IsAway && t.Conversation("#a").Lines.Any(l => l.Text == "marker"), "back");
+        Assert.Equal(2, t.Conversation("#a").Lines.Count(l => l.IsOwn));
+        Assert.DoesNotContain(t.Conversation("#b").Lines, l => l.IsOwn);
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
     public void Goes_to_the_next_server_and_back_to_where_we_were() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

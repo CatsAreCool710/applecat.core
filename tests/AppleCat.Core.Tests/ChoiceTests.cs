@@ -102,22 +102,75 @@ public sealed class ChoiceTests : IDisposable
     });
 
     [Fact]
-    public void Presets_turn_on_what_belongs_together()
+    public void A_profile_says_which_sounds_are_on()
     {
         var p = new Preferences();
-        Assert.Null(SoundPresets.Now(p));
-        foreach (var preset in Enum.GetValues<SoundPreset>())
+        Assert.Equal(SoundProfiles.Default, SoundProfiles.Current(p).Name);
+        Assert.All(Sounds.All, s => Assert.Equal(s.IsUsuallyOn, Sounds.IsOn(p, s.Event)));
+        foreach (var profile in SoundProfiles.BuiltIn)
         {
-            SoundPresets.Use(p, preset);
-            Assert.Equal(preset, SoundPresets.Now(p));
-            Assert.True(preset is SoundPreset.None or SoundPreset.Essentials || SoundPresets.Of(preset).IsProperSupersetOf(SoundPresets.Of(preset - 1)));
+            Assert.NotNull(SoundProfiles.Use(p, profile.Name.ToUpperInvariant()));
+            Assert.Equal(profile, SoundProfiles.Current(p));
+            Assert.All(Sounds.All, s => Assert.Equal(profile.On.Contains(s.Event), Sounds.IsOn(p, s.Event)));
         }
 
-        SoundPresets.Use(p, SoundPreset.Essentials);
-        Assert.True(Sounds.IsOn(p, SoundEvent.ConnectFailed) && !Sounds.IsOn(p, SoundEvent.Message));
-        SoundPresets.Use(p, SoundPreset.None);
-        Assert.True(!p.PlaysSounds && Sounds.IsOn(p, SoundEvent.ConnectFailed));
+        // Everything is everything, and each of the others in between has those of the one before.
+        Assert.Equal(Sounds.All.Length, SoundProfiles.BuiltIn[^1].On.Count);
+        Assert.All(SoundProfiles.BuiltIn.Skip(2).Zip(SoundProfiles.BuiltIn.Skip(1)), x => Assert.True(x.First.On.IsProperSupersetOf(x.Second.On)));
+        Assert.Null(SoundProfiles.Use(p, "nothing like it"));
     }
+
+    [Fact]
+    public void Changing_a_sound_makes_a_profile_custom_and_own_ones_can_be_kept()
+    {
+        var p = new Preferences();
+        SoundProfiles.Use(p, "Everything");
+        SoundProfiles.Turn(p, SoundEvent.Typing, false);
+        Assert.Equal(SoundProfiles.Custom, SoundProfiles.Current(p).Name);
+        Assert.True(!Sounds.IsOn(p, SoundEvent.Typing) && Sounds.IsOn(p, SoundEvent.Wallops));
+
+        // Another one doesn't lose it.
+        SoundProfiles.Use(p, "Essentials");
+        SoundProfiles.Use(p, SoundProfiles.Custom);
+        Assert.Equal(Sounds.All.Length - 1, SoundProfiles.Current(p).On.Count);
+
+        Assert.NotNull(SoundProfiles.WhyNot(p, "essentials"));
+        Assert.Null(SoundProfiles.WhyNot(p, "Night"));
+        SoundProfiles.Save(p, "Night");
+        SoundProfiles.Turn(p, SoundEvent.Join, false);
+        Assert.Equal("Night", SoundProfiles.Current(p).Name);
+        Assert.True(!Sounds.IsOn(p, SoundEvent.Join) && !Sounds.IsOn(p, SoundEvent.Typing));
+
+        // A copy changes nothing until it is applied.
+        var copy = new SoundChoice(p);
+        SoundProfiles.Turn(copy, SoundEvent.Part, false);
+        SoundProfiles.Rename(copy, "Night", "Late");
+        Assert.True(Sounds.IsOn(p, SoundEvent.Part));
+        copy.ApplyTo(p);
+        Assert.True(SoundProfiles.Current(p) is { Name: "Late", IsOwn: true } && !Sounds.IsOn(p, SoundEvent.Part));
+        SoundProfiles.Rename(p, "Late", null);
+        Assert.Equal(SoundProfiles.Default, SoundProfiles.Current(p).Name);
+
+        SoundProfiles.TurnAll(p, true);
+        Assert.Equal("Everything", SoundProfiles.Current(p).Name);
+    }
+
+    [Fact]
+    public void Sound_profiles_have_a_command() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        Assert.True(await Type("/soundprofile comings and goings"));
+        Assert.True(await Type("/set sound.wallops on"));
+        Assert.True(await Type("/soundprofile save Night shift"));
+        Assert.True(await Type("/set sound_profile everything"));
+        Assert.Equal("Everything", SoundProfiles.Current(t.App.Preferences).Name);
+        Assert.True(await Type("/soundprofile night shift"));
+        Assert.True(Sounds.IsOn(t.App.Preferences, SoundEvent.Wallops) && !Sounds.IsOn(t.App.Preferences, SoundEvent.LagHigh));
+        Assert.True(await Type("/soundprofile remove Night shift"));
+        Assert.False(await Type("/soundprofile Night shift"));
+        Assert.False(await Type("/soundprofile save Custom"));
+    });
 
     [Fact]
     public void A_theme_comes_from_a_zip_file() => OneThread.Run(async () =>
