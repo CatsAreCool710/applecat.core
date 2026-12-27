@@ -149,7 +149,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return;
         }
 
-        if (Hears(where) && IsSpoken(where, line) && !IsTooBusy(where, line.Kind == LineKind.Traffic))
+        // The user asked for an answer, however busy it is, and it says nothing about how busy it is.
+        if (Hears(where) && IsSpoken(where, line) && (isAnswer || line.Kind == LineKind.Error || !IsTooBusy(where, line.Kind == LineKind.Traffic)))
         {
             Say(Whole(where, line, isAnswer), interrupts: false, line);
         }

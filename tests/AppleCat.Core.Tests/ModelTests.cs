@@ -298,6 +298,36 @@ public sealed class ModelTests
     });
 
     [Fact]
+    public void Answers_are_heard_in_full_in_a_busy_channel() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = InChannel(out var a, clock);
+        t.App.Preferences.SumsUpBusyChannels = true;
+        ChatLine Line(string text, LineKind kind = LineKind.Info) => new(t.App.Wording) { Kind = kind, Level = Levels.Crap, Text = text, Time = Noon };
+
+        // Before it is busy, an answer of many lines doesn't make it so.
+        var whois = Enumerable.Range(0, 12).Select(i => $"ann, line {i}").ToList();
+        whois.ForEach(w => t.App.Announcer.Line(a, Line(w), isAnswer: true));
+        Assert.Equal(whois, t.Listener.Take());
+        t.Network.Handle(Said("ann", "m0"));
+        Assert.Equal(["ann: m0"], t.Listener.Take());
+
+        // Once it is, the answer is still read, and only what others say is summed up.
+        for (var i = 1; i < 10; i++)
+        {
+            t.Network.Handle(Said("ann", $"m{i}", second: i));
+        }
+
+        t.Listener.Take();
+        whois.ForEach(w => t.App.Announcer.Line(a, Line(w), isAnswer: true));
+        t.App.Announcer.Line(a, Line("You are banned", LineKind.Error));
+        Assert.Equal([.. whois, "You are banned"], t.Listener.Take().Select(s => s.TrimStart('!', ' ')));
+        clock.Advance(TimeSpan.FromSeconds(4));
+        t.App.Tick();
+        Assert.Equal(["4 more lines in #a"], t.Listener.Take());
+    });
+
+    [Fact]
     public void Follows_our_own_messages() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
