@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- New sounds for kicks, file transfers that fail, and what the user does: each has a tune of its own. A kick sounded nearly like a part, and a failed transfer like a finished one.
 - What a script says with `applecat.speak` is as quiet as the rest when the user wants quiet. While the computer is locked, encrypted messages are only announced, and not read.
 - Names of menu actions have `_` between words, as settings do: `next_network`. Shortcuts that were changed keep working.
 
