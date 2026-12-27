@@ -41,6 +41,8 @@ internal sealed class Listener : ISpeaker
 /// <summary>Runs a test on one thread, as the window does.</summary>
 internal static class OneThread
 {
+    public static bool IsOn => SynchronizationContext.Current is Context or System.Windows.Threading.DispatcherSynchronizationContext;
+
     public static void Run(Func<Task> test)
     {
         var before = SynchronizationContext.Current;
@@ -94,6 +96,12 @@ internal sealed class TestApp : IAsyncDisposable
 {
     public TestApp(NetworkConfig? config = null, HistoryStore? history = null, TimeProvider? clock = null, Settings? settings = null, string? folder = null)
     {
+        if (!OneThread.IsOn)
+        {
+            // Otherwise what is loaded comes back on another thread, while the test goes on.
+            throw new InvalidOperationException("Tests with an app run in OneThread.Run");
+        }
+
         settings ??= new Settings { Networks = [config ?? new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" }] };
         App = new ChatApp(settings, null, Secrets, new Irc.Net.MemorySecurePromiseStore(), history ?? new HistoryStore(null), Listener, clock)
         {

@@ -39,7 +39,7 @@ public sealed class AlertTests
     }
 
     [Fact]
-    public async Task Notifies_of_what_was_chosen_and_says_what_it_is()
+    public void Notifies_of_what_was_chosen_and_says_what_it_is() => OneThread.Run(async () =>
     {
         var alerts = new List<Alert>();
         await using var t = InChannel(out var a, alerts);
@@ -62,10 +62,10 @@ public sealed class AlertTests
         Assert.True(a.Unread > 0);
         await mention.ReplyAsync(" ");
         Assert.Equal(0, a.Unread);
-    }
+    });
 
     [Fact]
-    public async Task Friends_kicks_and_reactions_notify_when_wanted()
+    public void Friends_kicks_and_reactions_notify_when_wanted() => OneThread.Run(async () =>
     {
         var alerts = new List<Alert>();
         await using var t = InChannel(out var a, alerts);
@@ -74,10 +74,10 @@ public sealed class AlertTests
         t.App.Preferences.NotifiesKicks = false;
         t.Network.Handle(new KickedEvent("#a", "me", new("ann"), "bye", true) { Time = Noon });
         Assert.Single(alerts);
-    }
+    });
 
     [Fact]
-    public async Task Roles_are_words_in_the_nick_list_and_in_speech_when_wanted()
+    public void Roles_are_words_in_the_nick_list_and_in_speech_when_wanted() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a, []);
         Assert.Equal(["ann, op", "bob, voiced, server operator", "robo, bot"], a.People.Select(p => p.Spoken));
@@ -95,10 +95,10 @@ public sealed class AlertTests
         t.Network.Handle(Said("ann", "four"));
         t.Network.Handle(Said("dan", "five"));
         Assert.Equal(["ann: one", "op ann: two", "bot robo: three", "ann, op: four", "dan: five"], t.Listener.Take());
-    }
+    });
 
     [Fact]
-    public async Task Waiting_mentions_sound_again_until_read()
+    public void Waiting_mentions_sound_again_until_read() => OneThread.Run(async () =>
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Noon);
         await using var t = new TestApp(clock: clock);
@@ -119,5 +119,5 @@ public sealed class AlertTests
         clock.Advance(TimeSpan.FromMinutes(5));
         t.App.Tick();
         Assert.Single(sounds);
-    }
+    });
 }

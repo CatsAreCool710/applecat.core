@@ -111,7 +111,7 @@ public sealed class MissedTests
     };
 
     [Fact]
-    public async Task The_same_words_twice_are_two_messages_and_a_replay_adds_none()
+    public void The_same_words_twice_are_two_messages_and_a_replay_adds_none() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var ann = t.Network.OpenChat("ann");
@@ -124,10 +124,10 @@ public sealed class MissedTests
         }
 
         Assert.Equal(["lol", "lol", "no"], ann.Lines.Where(l => l.IsChat).Select(l => l.Text));
-    }
+    });
 
     [Fact]
-    public async Task What_was_not_read_still_counts_after_a_restart()
+    public void What_was_not_read_still_counts_after_a_restart() => OneThread.Run(async () =>
     {
         var history = new HistoryStore(null);
         for (var i = 0; i < 5; i++)
@@ -146,10 +146,10 @@ public sealed class MissedTests
         await using var t = new TestApp(config, history);
         await t.Conversation("ann").Loading;
         Assert.Equal((2, 2, "3"), (t.Conversation("ann").Unread, t.Conversation("ann").Mentions, t.Conversation("ann").FirstUnread?.Text));
-    }
+    });
 
     [Fact]
-    public async Task Names_with_brackets_have_their_history_before_connecting()
+    public void Names_with_brackets_have_their_history_before_connecting() => OneThread.Run(async () =>
     {
         var history = new HistoryStore(null);
         history.Add("net", "#a[b]", new StoredLine(Start, LineKind.Message, "ann", "kept", Level: Levels.Public));
@@ -165,10 +165,10 @@ public sealed class MissedTests
         await using var t = new TestApp(Config("ascii"), history);
         await t.Conversation("#a[b]").Loading;
         Assert.Contains(t.Conversation("#a[b]").Lines, l => l.Text == "kept");
-    }
+    });
 
     [Fact]
-    public async Task Answers_that_nobody_asked_for_do_not_interrupt()
+    public void Answers_that_nobody_asked_for_do_not_interrupt() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var reply = new CtcpReplyEvent(new IrcSource("bob", "u", "h"), "VERSION", "something loud");
@@ -178,7 +178,7 @@ public sealed class MissedTests
         t.Network.SetIgnored("bob!*@*", true);
         t.Network.Handle(reply);
         Assert.Single(t.Network.Server.Lines, l => l.PlainText.Contains("loud", StringComparison.Ordinal));
-    }
+    });
 
     [Fact]
     public void A_script_may_wait_long_for_the_web() => OneThread.Run(async () =>

@@ -66,7 +66,7 @@ public sealed class ToolTests
     public void Refuses_other_links(string text) => Assert.Null(IrcLink.Parse(text));
 
     [Fact]
-    public async Task Completes_nicks_channels_and_commands()
+    public void Completes_nicks_channels_and_commands() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var where = t.Network.Open("#cats", ConversationKind.Channel);
@@ -108,7 +108,7 @@ public sealed class ToolTests
         Assert.Null(Completion.Start(where, "zzz", 3));
         Assert.Null(Completion.Start(where, "", 0));
         Assert.Null(Completion.Start(where, "an ", 3));
-    }
+    });
 
     [Fact]
     public void Commands_have_names_of_their_own()

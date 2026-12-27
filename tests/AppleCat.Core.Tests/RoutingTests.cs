@@ -82,7 +82,7 @@ public sealed class RoutingTests
     }
 
     [Fact]
-    public async Task A_window_takes_lines_that_have_no_place_of_their_own()
+    public void A_window_takes_lines_that_have_no_place_of_their_own() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         var notices = t.App.AddWindow("notices", Levels.SNotes | Levels.Public)!;
@@ -100,10 +100,10 @@ public sealed class RoutingTests
         a.Levels = Levels.Public;
         t.Network.Handle(Said("ann", "back"));
         Assert.Equal(["hi", "back"], Texts(a));
-    }
+    });
 
     [Fact]
-    public async Task A_window_of_one_network_goes_first_and_takes_nothing_of_another()
+    public void A_window_of_one_network_goes_first_and_takes_nothing_of_another() => OneThread.Run(async () =>
     {
         var settings = new Settings { Networks = [new() { Name = "One", Host = "a.test", Nick = "me" }, new() { Name = "Two", Host = "b.test", Nick = "me" }] };
         await using var t = InChannel(out _, settings);
@@ -115,10 +115,10 @@ public sealed class RoutingTests
         Assert.Equal(["from two"], Texts(two));
         await t.App.RemoveNetworkAsync(t.App.Networks[1], forgetsHistory: true);
         Assert.Contains(two.Network, t.App.Networks);
-    }
+    });
 
     [Fact]
-    public async Task Hidden_levels_and_errors_go_where_they_are_told()
+    public void Hidden_levels_and_errors_go_where_they_are_told() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         t.App.Preferences.HiddenLevels = Levels.Joins;
@@ -133,10 +133,10 @@ public sealed class RoutingTests
         t.Network.Handle(new ServerReplyEvent(ReplySeverity.Error, "481", [], "No"));
         Assert.Equal("No", Texts(a)[^1]);
         Assert.Equal("No", Texts(t.Network.Server)[^1]);
-    }
+    });
 
     [Fact]
-    public async Task Ignores_by_level_channel_and_text()
+    public void Ignores_by_level_channel_and_text() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         Assert.True(await Type(t, "/ignore ann JOINS PARTS"));
@@ -154,10 +154,10 @@ public sealed class RoutingTests
         Assert.Equal((1, 0), (Texts(b).Length, b.Unread));
         Assert.True(await Type(t, "/unignore ann"));
         Assert.False(t.Network.HasIgnored("ann"));
-    }
+    });
 
     [Fact]
-    public async Task Windows_have_numbers_and_can_be_moved_named_and_closed()
+    public void Windows_have_numbers_and_can_be_moved_named_and_closed() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         var b = t.Network.Open("#b", ConversationKind.Channel);
@@ -179,10 +179,10 @@ public sealed class RoutingTests
         Assert.Empty(t.App.Windows);
         Assert.Empty(t.App.Settings.Windows);
         Assert.NotNull(t.App.Current);
-    }
+    });
 
     [Fact]
-    public async Task The_last_query_goes_round_from_the_newest()
+    public void The_last_query_goes_round_from_the_newest() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _);
         Assert.Null(t.App.NextQuery());
@@ -200,10 +200,10 @@ public sealed class RoutingTests
         }
 
         Assert.Equal(["cy", "bob", "ann", "cy"], visited);
-    }
+    });
 
     [Fact]
-    public async Task Settings_can_be_typed_and_wrong_ones_are_refused()
+    public void Settings_can_be_typed_and_wrong_ones_are_refused() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _);
         Assert.True(await Type(t, "/set hide_levels joins parts"));
@@ -219,10 +219,10 @@ public sealed class RoutingTests
         t.Listener.Take();
         Assert.True(await Type(t, "/set speech_levels"));
         Assert.StartsWith("! speech_levels: ALL", Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
-    }
+    });
 
     [Fact]
-    public async Task Times_follow_the_settings()
+    public void Times_follow_the_settings() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         t.Network.Handle(Said("ann", "hi"));
@@ -244,10 +244,10 @@ public sealed class RoutingTests
         t.App.Preferences.ShowsDays = true;
         t.App.ApplyPreferences();
         Assert.Single(a.Lines, l => l.Kind == LineKind.Day);
-    }
+    });
 
     [Fact]
-    public async Task Sounds_follow_what_happens_and_the_switches()
+    public void Sounds_follow_what_happens_and_the_switches() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         void Next() => _clock.Advance(TimeSpan.FromSeconds(20));
@@ -281,10 +281,10 @@ public sealed class RoutingTests
         t.Network.Handle(Said("ann", "me"));
         Assert.Equal([SoundEvent.Notice], t.Sounds);
         Assert.NotNull(a);
-    }
+    });
 
     [Fact]
-    public async Task A_netsplit_is_one_sound()
+    public void A_netsplit_is_one_sound() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         a.SetPeople([.. Enumerable.Range(0, 30).Select(i => new ChannelMember(new($"n{i}"), ""))]);
@@ -295,7 +295,7 @@ public sealed class RoutingTests
         }
 
         Assert.Equal([SoundEvent.Netsplit], t.Sounds);
-    }
+    });
 
     [Fact]
     public void A_flood_of_mentions_goes_quiet_until_it_is_over()
@@ -348,7 +348,7 @@ public sealed class RoutingTests
     public void Knows_what_services_mean(string sender, string text, SoundEvent? sound) => Assert.Equal(sound, Remarks.FromService(sender, text));
 
     [Fact]
-    public async Task Own_commands_do_what_they_stand_for()
+    public void Own_commands_do_what_they_stand_for() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         Assert.True(await Type(t, "/alias hide set hide_levels $*; set activity_levels $1-"));
@@ -367,16 +367,16 @@ public sealed class RoutingTests
         Assert.Equal("! You have no command x;window", t.Listener.Take()[^1]);
         Assert.True(await Type(t, "/unalias see"));
         Assert.False(await Type(t, "/see x"));
-    }
+    });
 
     [Fact]
-    public async Task A_loop_of_own_commands_ends()
+    public void A_loop_of_own_commands_ends() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _);
         await Type(t, "/alias one two");
         await Type(t, "/alias two one");
         Assert.False(await Type(t, "/one"));
-    }
+    });
 
     [Theory]
     [InlineData("/msg NickServ identify me", "PRIVMSG NickServ :identify me")]
@@ -395,7 +395,7 @@ public sealed class RoutingTests
     };
 
     [Fact]
-    public async Task A_line_in_a_window_is_answered_where_it_is_from()
+    public void A_line_in_a_window_is_answered_where_it_is_from() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _, TwoNetworks());
         var two = t.App.Networks[1];
@@ -414,10 +414,10 @@ public sealed class RoutingTests
         t.App.History.Add(t.Network.Config.Id, "bob", new StoredLine(Noon.AddDays(-1), LineKind.Message, "bob", "secret"));
         Assert.Equal(0, await window.Network.LoadOlderAsync(window));
         Assert.DoesNotContain("secret", Texts(window));
-    }
+    });
 
     [Fact]
-    public async Task What_a_window_took_does_not_come_again_from_history()
+    public void What_a_window_took_does_not_come_again_from_history() => OneThread.Run(async () =>
     {
         var settings = TwoNetworks();
         await using var t = InChannel(out var a, settings);
@@ -430,10 +430,10 @@ public sealed class RoutingTests
         t.Network.Handle(mention with { IsHistory = true });
         Assert.Equal(["hello"], Texts(a));
         Assert.Equal(["me: hi"], Texts(window));
-    }
+    });
 
     [Fact]
-    public async Task Ignoring_some_lines_leaves_the_rest_alone()
+    public void Ignoring_some_lines_leaves_the_rest_alone() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         Assert.True(await Type(t, "/ignore ann JOINS PARTS"));
@@ -446,10 +446,10 @@ public sealed class RoutingTests
         Assert.False(await Type(t, "/ignore bob NONE"));
         Assert.True(await Type(t, "/unignore eve"));
         Assert.Equal(["ann JOINS PARTS"], t.Network.Config.Ignored);
-    }
+    });
 
     [Fact]
-    public async Task A_window_outlives_the_network_it_was_for()
+    public void A_window_outlives_the_network_it_was_for() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _, TwoNetworks());
         var window = t.App.AddWindow("notes", Levels.SNotes, t.App.Networks[1])!;
@@ -460,10 +460,10 @@ public sealed class RoutingTests
         Assert.Equal(t.Network, window.Network);
         t.Network.Handle(Said("s", "notice", where: null, MessageKind.Notice));
         Assert.Equal(["notice"], Texts(window));
-    }
+    });
 
     [Fact]
-    public async Task Private_lines_replayed_into_a_window_are_unread_when_new()
+    public void Private_lines_replayed_into_a_window_are_unread_when_new() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _);
         t.App.Preferences.ChatLevels = Levels.None;
@@ -473,7 +473,7 @@ public sealed class RoutingTests
         t.Network.Handle(Said("bob", "old", "bob") with { IsHistory = true, Time = Noon.AddMinutes(-5) });
         t.Network.Handle(Said("bob", "new", "bob") with { IsHistory = true, Time = Noon.AddMinutes(5) });
         Assert.Equal(1, window.Unread);
-    }
+    });
 
     [Fact]
     public void Reads_values_with_and_without_quotes()
@@ -484,17 +484,17 @@ public sealed class RoutingTests
     }
 
     [Fact]
-    public async Task Lists_bans_where_they_belong()
+    public void Lists_bans_where_they_belong() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         t.Network.Handle(new ChannelListEvent("#a", 'b', [new("*!*@bad.test", "ann!u@h", null), new("eve!*@*", null, null)]));
         t.Network.Handle(new ChannelListEvent("#a", 'q', []));
         Assert.Equal(["1. *!*@bad.test, by ann", "2. eve!*@*", "#a: 2 bans", "#a: no quiets"], Texts(a));
         Assert.Equal(["#a: 2 bans", "#a: no quiets"], t.Listener.Take());
-    }
+    });
 
     [Fact]
-    public async Task A_network_renamed_on_the_bouncer_keeps_its_entry()
+    public void A_network_renamed_on_the_bouncer_keeps_its_entry() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _);
         t.Network.Config.Bouncer = BouncerKind.Soju;
@@ -505,10 +505,10 @@ public sealed class RoutingTests
         Assert.Equal("42", entry.Config.BouncerNetworkId);
         t.Network.Handle(Named("Libera.Chat"));
         Assert.Equal("Libera.Chat", entry.Config.BouncerNetwork);
-    }
+    });
 
     [Fact]
-    public async Task Says_again_what_was_said_last_and_channel_names_as_words()
+    public void Says_again_what_was_said_last_and_channel_names_as_words() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _);
         t.App.Preferences.SpeaksPlainNames = true;
@@ -518,5 +518,5 @@ public sealed class RoutingTests
         t.App.Announcer.Repeat();
         t.App.Announcer.Repeat();
         Assert.Equal(["ann on my cats: hi", "! ann on my cats: hi", "! ann on my cats: hi"], t.Listener.Take());
-    }
+    });
 }

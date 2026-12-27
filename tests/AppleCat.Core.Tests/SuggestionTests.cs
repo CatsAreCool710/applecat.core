@@ -53,7 +53,7 @@ public sealed class SuggestionTests
     }
 
     [Fact]
-    public async Task Offers_commands_nicks_channels_and_emoji_but_not_for_plain_words_or_passwords()
+    public void Offers_commands_nicks_channels_and_emoji_but_not_for_plain_words_or_passwords() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var a = t.Network.Open("#a", ConversationKind.Channel);
@@ -73,10 +73,10 @@ public sealed class SuggestionTests
         Assert.Null(Offer("/"));
         Assert.Null(Offer("/msg NickServ identify :heart"));
         Assert.Null(Offer("at 10:30"));
-    }
+    });
 
     [Fact]
-    public async Task Replies_say_whom_they_are_for_and_quote_where_replies_are_not_known()
+    public void Replies_say_whom_they_are_for_and_quote_where_replies_are_not_known() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var a = t.Network.Open("#a", ConversationKind.Channel);
@@ -99,5 +99,5 @@ public sealed class SuggestionTests
         Assert.Equal("ann: yes", Replies.Write(a, Said(chat, "private"), "yes"));
         t.App.Preferences.NamesInReplies = false;
         Assert.Equal("(are you around?) - yes", Replies.Write(a, hello, "yes"));
-    }
+    });
 }

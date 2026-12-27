@@ -334,6 +334,25 @@ public sealed class Wording(Func<Preferences> preferences)
         return user.IsAway ? text + ", away" : text;
     }
 
+    /// <summary>How a network is doing: the nick and account there, and whether the user is away.</summary>
+    public static string StateOf(ChatNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        var text = $"{network.Title}: {State(network.State).ToLowerInvariant()}";
+        if (network.State != ConnectionState.Connected)
+        {
+            return text;
+        }
+
+        text += $" as {network.Nick}";
+        if (network.Account is { Length: > 0 } account)
+        {
+            text += $", logged in to {account}";
+        }
+
+        return network.IsAway ? text + ", away" : text;
+    }
+
     public static string State(ConnectionState state) => state switch
     {
         ConnectionState.Connecting => "Connecting",

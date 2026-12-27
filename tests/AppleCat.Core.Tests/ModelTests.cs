@@ -74,7 +74,7 @@ public sealed class ModelTests
     public void Other_lines_of_a_bridge_are_its_own(string line) => Assert.Null(Irc.Text.RelayedText.Read(line));
 
     [Fact]
-    public async Task Whoever_is_behind_a_bridge_is_shown_as_the_sender()
+    public void Whoever_is_behind_a_bridge_is_shown_as_the_sender() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         t.Network.Handle(Said("relay", "<ann> hi"));
@@ -90,10 +90,10 @@ public sealed class ModelTests
             ["relay: <ann> hi", "ann via relay: hi me", "me via relay: talking about myself", "bob: <ann> not a bridge", "carl/m via matrix: over"],
             lines.Select(l => l.Spoken));
         Assert.Equal([false, true, false, false, false], lines.Select(l => l.IsMention));
-    }
+    });
 
     [Fact]
-    public async Task Reads_lines_the_way_the_user_wants()
+    public void Reads_lines_the_way_the_user_wants() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         t.Network.Handle(Said("ann", "hi \u0002all\u0002", id: "1"));
@@ -122,10 +122,10 @@ public sealed class ModelTests
         Assert.Equal("ann waves", a.Lines[^1].Spoken);
         t.Network.Handle(Said("ann", "secret") with { OnlyFor = "@" });
         Assert.Equal("ann to @ only: secret", a.Lines[^1].Spoken);
-    }
+    });
 
     [Fact]
-    public async Task Puts_history_in_its_place_and_each_message_once()
+    public void Puts_history_in_its_place_and_each_message_once() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         t.Network.Handle(Said("ann", "three", id: "3", second: 30));
@@ -141,10 +141,10 @@ public sealed class ModelTests
         Assert.Equal(2, a.Lines.Count(l => l.Kind == LineKind.Day));
         Assert.Equal(LineKind.Day, a.Lines[0].Kind);
         Assert.DoesNotContain(t.Alerts, e => e.Line!.IsHistory);
-    }
+    });
 
     [Fact]
-    public async Task Keeps_people_in_order()
+    public void Keeps_people_in_order() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         t.Network.Handle(new JoinedEvent("#a", new("Bob"), false));
@@ -161,10 +161,10 @@ public sealed class ModelTests
         t.Network.Handle(new QuitEvent(new("al"), "bye", ["#a"], false));
         Assert.Equal("al quit: bye", a.Lines[^1].Spoken);
         Assert.Equal(2, a.People.Count);
-    }
+    });
 
     [Fact]
-    public async Task Counts_what_was_not_read()
+    public void Counts_what_was_not_read() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         var b = t.Network.Open("#b", ConversationKind.Channel);
@@ -197,10 +197,10 @@ public sealed class ModelTests
         t.Network.Handle(Said("ann", "old", "#b", "h1", 2.5, isHistory: true));
         t.Network.Handle(Said("ann", "missed", "#b", "h2", 7, isHistory: true));
         Assert.Equal(2, b.Unread);
-    }
+    });
 
     [Fact]
-    public async Task Says_what_the_settings_ask_for()
+    public void Says_what_the_settings_ask_for() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         var said = t.Listener;
@@ -242,10 +242,10 @@ public sealed class ModelTests
         Assert.Empty(said.Take());
         t.App.Announcer.Answer("still");
         Assert.Equal(["! still"], said.Take());
-    }
+    });
 
     [Fact]
-    public async Task Sums_up_a_busy_channel_but_never_a_mention()
+    public void Sums_up_a_busy_channel_but_never_a_mention() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(Noon);
         await using var t = InChannel(out _, clock);
@@ -266,10 +266,10 @@ public sealed class ModelTests
         t.App.Tick();
         t.Network.Handle(Said("ann", "calm", second: 60));
         Assert.Equal(["ann: calm"], t.Listener.Take());
-    }
+    });
 
     [Fact]
-    public async Task Follows_our_own_messages()
+    public void Follows_our_own_messages() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         t.Network.Handle(new MessageQueuedEvent(1, "#a", "one", MessageKind.Message) { Time = Noon });
@@ -288,10 +288,10 @@ public sealed class ModelTests
         Assert.Equal("me: IDENTIFY [hidden], sending", a.Lines[^1].Spoken);
         Assert.Null(t.Network.Find("NickServ"));
         Assert.Equal("help set", LineRedactor.RedactMessage("NickServ", "help set"));
-    }
+    });
 
     [Fact]
-    public async Task Ignores_and_befriends()
+    public void Ignores_and_befriends() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         t.Network.SetIgnored("*!*@host.test", true);
@@ -307,10 +307,10 @@ public sealed class ModelTests
         t.Network.Handle(new PresenceEvent("cy", false));
         t.Network.Handle(new PresenceEvent("dee", false));
         Assert.Equal(["cy is online", "cy is offline"], t.Listener.Take());
-    }
+    });
 
     [Fact]
-    public async Task A_chat_follows_someone_to_their_new_nick()
+    public void A_chat_follows_someone_to_their_new_nick() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _);
         t.Network.Handle(Said("bob", "hi", "bob", "1"));
@@ -322,12 +322,19 @@ public sealed class ModelTests
         var kept = await t.App.History.LatestAsync(t.Network.Config.Id, "rob", 9);
         Assert.Equal(["hi", "me again"], kept.Where(l => l.Kind == LineKind.Message).Select(l => l.Text));
         Assert.Equal("bob is now rob", Assert.Single(kept, l => l.Kind == LineKind.Traffic).Text);
-    }
+    });
 
-    [Fact]
-    public async Task Long_conversations_lose_their_oldest_lines_unless_someone_reads_there()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Long_conversations_lose_their_oldest_lines_unless_someone_reads_there(bool wasLoaded) => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
+        if (wasLoaded)
+        {
+            await a.Loading;
+        }
+
         t.App.Preferences.Speaks = false;
         t.App.IsBeingReadAbove = _ => true;
         for (var i = 0; i < new Preferences().ScrollbackLines + 50; i++)
@@ -344,13 +351,19 @@ public sealed class ModelTests
         // They are still in the history file.
         var before = a.Lines[0];
         // That needs no connection.
-        Assert.InRange(await Commands.LoadOlderAsync(t.App, a), 50, 200);
+        var count = await Commands.LoadOlderAsync(t.App, a);
+        if (wasLoaded)
+        {
+            Assert.InRange(count, 50, 200);
+        }
+
+        // Otherwise the first loading, which was still going on, brought them.
         Assert.True(a.Lines.IndexOf(before) > 0);
         Assert.Equal("ann: m0", a.Lines.First(l => l.IsChat).Spoken);
-    }
+    });
 
     [Fact]
-    public async Task Every_event_can_come_at_any_time()
+    public void Every_event_can_come_at_any_time() => OneThread.Run(async () =>
     {
         // Nothing here has a conversation, a connection or the details one would expect.
         await using var t = new TestApp();
@@ -382,5 +395,5 @@ public sealed class ModelTests
         }
 
         Assert.All(t.App.Conversations.SelectMany(c => c.Lines), l => Assert.NotNull(l.Spoken));
-    }
+    });
 }

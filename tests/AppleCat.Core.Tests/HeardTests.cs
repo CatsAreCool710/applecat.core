@@ -220,7 +220,7 @@ public class HeardTests
     });
 
     [Fact]
-    public async Task What_the_user_does_is_heard_even_with_Do_not_disturb()
+    public void What_the_user_does_is_heard_even_with_Do_not_disturb() => OneThread.Run(async () =>
     {
         await using var t = ModelTests.InChannel(out var a);
         t.Network.Handle(ModelTests.Said("ann", "hello", id: "1"));
@@ -231,10 +231,10 @@ public class HeardTests
         t.Network.Handle(new ReactionEvent(new IrcSource("me"), "#a", "1", "x", true, true));
         t.Network.Handle(new ReactionEvent(new IrcSource("me"), "#a", "1", "x", false, true));
         Assert.Equal(["You reacted x", "You removed the reaction x"], t.Listener.Take());
-    }
+    });
 
     [Fact]
-    public async Task Networks_of_a_bouncer_are_told_of_only_when_something_changed()
+    public void Networks_of_a_bouncer_are_told_of_only_when_something_changed() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         BouncerNetworkEvent Libera(string state) => new(new BouncerNetwork("1", ImmutableSortedDictionary<string, string>.Empty.Add("name", "libera").Add("state", state)), IsRemoved: false);
@@ -242,7 +242,7 @@ public class HeardTests
         t.Network.Handle(Libera("connected"));
         t.Network.Handle(Libera("disconnected"));
         Assert.Equal(["libera: connected", "libera: disconnected"], t.Network.Server.Lines.Where(l => l.Text.StartsWith("libera", StringComparison.Ordinal)).Select(l => l.Text));
-    }
+    });
 
     [Fact]
     public void Disconnecting_can_be_heard_and_a_quiet_channel_reads_no_topic() => OneThread.Run(async () =>
@@ -270,7 +270,7 @@ public class HeardTests
     });
 
     [Fact]
-    public void The_up_key_can_go_through_one_history_or_each_its_own()
+    public void The_up_key_can_go_through_one_history_or_each_its_own() => OneThread.Run(() =>
     {
         var app = new TestApp().App;
         var network = app.Networks[0];
@@ -281,5 +281,6 @@ public class HeardTests
         Assert.Equal(["to ann"], app.SentFrom(one));
         app.Preferences.KeepsSentApart = false;
         Assert.Equal(["to ann", "to bob"], app.SentFrom(one));
-    }
+        return Task.CompletedTask;
+    });
 }

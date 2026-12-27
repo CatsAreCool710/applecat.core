@@ -219,7 +219,7 @@ public sealed class OperatorTests
     });
 
     [Fact]
-    public async Task People_can_be_ignored_for_a_time_everywhere_and_only_in_speech()
+    public void People_can_be_ignored_for_a_time_everywhere_and_only_in_speech() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         t.App.Current = t.Network.Server;
@@ -244,7 +244,7 @@ public sealed class OperatorTests
         Assert.False(await Type(t, "/ignore -time soon ann"));
         Assert.True(await Type(t, "/speechignore"));
         Assert.Equal("! Not spoken: cy, NO_SPEECH", t.Listener.Take()[^1]);
-    }
+    });
 
     [Theory]
     [InlineData("a", LogSplit.Conversation, LogPeriod.Never, LogFolders.Network, "Net/#cats.log")]
@@ -260,7 +260,7 @@ public sealed class OperatorTests
     }
 
     [Fact]
-    public async Task Logs_that_are_shared_say_where_a_line_is_from_and_start_a_new_file_when_full()
+    public void Logs_that_are_shared_say_where_a_line_is_from_and_start_a_new_file_when_full() => OneThread.Run(async () =>
     {
         var folder = Directory.CreateTempSubdirectory("applecat-logs").FullName;
         try
@@ -279,7 +279,7 @@ public sealed class OperatorTests
         {
             Directory.Delete(folder, recursive: true);
         }
-    }
+    });
 
     [Theory]
     [InlineData("mentions.log HILIGHT", "mentions.log", Levels.Hilight, 0)]

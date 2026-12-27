@@ -159,6 +159,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The network's channels, from the last time they were listed.</summary>
     public List<ListedChannelEvent> Channels { get; } = [];
 
+    /// <summary>The listed channels with a text in their name or topic, the largest first or by name. Topics have no formatting.</summary>
+    public List<ListedChannelEvent> FindChannels(string text, bool isByName)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var wanted = text.Trim();
+        var found = Channels.Select(c => c with { Topic = Irc.Text.FormattedText.Strip(c.Topic) })
+            .Where(c => c.Channel.Contains(wanted, StringComparison.CurrentCultureIgnoreCase) || c.Topic.Contains(wanted, StringComparison.CurrentCultureIgnoreCase));
+        return [.. isByName ? found.OrderBy(c => c.Channel, StringComparer.CurrentCultureIgnoreCase)
+            : found.OrderByDescending(c => c.Users).ThenBy(c => c.Channel, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
     /// <summary>The channel we were last invited to.</summary>
     public string? LastInvitation { get; private set; }
 
@@ -581,7 +592,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private async Task<int> ShowStoredAsync(Conversation conversation, int limit, bool countsUnread = false)
     {
-        var stored = await App.History.LatestAsync(Config.Id, Key(conversation), limit, conversation.OldestStored);
+        var before = conversation.OldestStored;
+        var stored = await App.History.LatestAsync(Config.Id, Key(conversation), limit, before);
+        if (conversation.OldestStored != before)
+        {
+            // Meanwhile others were loaded, or so much was said that the oldest lines are only in the history file by now.
+            return await ShowStoredAsync(conversation, limit, countsUnread);
+        }
+
         if (stored.IsEmpty)
         {
             conversation.HasAllStored = true;

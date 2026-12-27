@@ -111,7 +111,7 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public async Task History_pages_back_and_keeps_each_message_once()
+    public void History_pages_back_and_keeps_each_message_once() => OneThread.Run(async () =>
     {
         var path = Path.Combine(_folder, "history.db");
         await using (var store = new HistoryStore(path))
@@ -136,10 +136,10 @@ public sealed class StoreTests : IDisposable
         Assert.Equal(Noon.AddMinutes(20), await again.NewestAsync("n"));
         Assert.Null(await again.NewestAsync("nothing"));
         Assert.Null(again.Problem);
-    }
+    });
 
     [Fact]
-    public async Task Searches_whatever_is_typed()
+    public void Searches_whatever_is_typed() => OneThread.Run(async () =>
     {
         await using var store = new HistoryStore(null);
         store.Add("n", "#a", Line(1, "The café has cats", "1"));
@@ -165,10 +165,10 @@ public sealed class StoreTests : IDisposable
         Assert.Equal("", await Find("cats"));
         store.Forget("n", null);
         Assert.Empty(await store.LatestAsync("n", "#b", 9));
-    }
+    });
 
     [Fact]
-    public async Task A_history_that_cant_be_opened_is_a_problem_not_a_crash()
+    public void A_history_that_cant_be_opened_is_a_problem_not_a_crash() => OneThread.Run(async () =>
     {
         var path = Path.Combine(_folder, "history.db");
         Directory.CreateDirectory(path);
@@ -176,5 +176,5 @@ public sealed class StoreTests : IDisposable
         store.Add("n", "#a", Line(1, "x"));
         Assert.Empty(await store.LatestAsync("n", "#a", 5));
         Assert.NotNull(store.Problem);
-    }
+    });
 }

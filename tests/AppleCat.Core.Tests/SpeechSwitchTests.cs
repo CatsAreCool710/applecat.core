@@ -22,7 +22,7 @@ namespace AppleCat.Tests;
 public sealed class SpeechSwitchTests
 {
     [Fact]
-    public async Task Is_on_or_off_and_goes_on_following_the_network()
+    public void Is_on_or_off_and_goes_on_following_the_network() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var here = t.Network.Open("#a", ConversationKind.Channel);
@@ -54,5 +54,5 @@ public sealed class SpeechSwitchTests
         here.IsLogged = false;
         t.App.Preferences.WritesLogs = true;
         Assert.True(here.IsLogged);
-    }
+    });
 }

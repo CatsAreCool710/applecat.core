@@ -213,7 +213,7 @@ public sealed class PerNetworkTests : IDisposable
     }
 
     [Fact]
-    public async Task Logs_can_have_names_times_and_marks_of_the_users_choice()
+    public void Logs_can_have_names_times_and_marks_of_the_users_choice() => OneThread.Run(async () =>
     {
         static StoredLine Said(DateTimeOffset at, string text) => new(at, LineKind.Message, "ann", text);
         var style = new LogStyle(_folder, "{network}/{year}/{name}.txt") { Time = "HH:mm", KeepsFormatting = true, HasMarks = true };
@@ -230,7 +230,7 @@ public sealed class PerNetworkTests : IDisposable
         Assert.Equal(["12:00 <ann> \u0002bold\u0002", "--- Day changed Sun Dec 27 2026", "12:00 <ann> next day", "12:00 <ann> from before"], lines[1..^1]);
         Assert.StartsWith("--- Log closed ", lines[^1], StringComparison.Ordinal);
         Assert.Equal(["<ann> bold"], await File.ReadAllLinesAsync(Path.Combine(_folder, "Net", "2026", "plain.txt"), TestContext.Current.CancellationToken));
-    }
+    });
 
     [Fact]
     public void Only_the_chosen_lines_are_logged_and_the_network_if_wanted() => OneThread.Run(async () =>

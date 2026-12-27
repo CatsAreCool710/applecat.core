@@ -34,7 +34,7 @@ public sealed class ScrollbackTests : IDisposable
     private static StoredLine Event(int minute, string text) => new(Noon.AddMinutes(minute), LineKind.Traffic, "", text, Level: Levels.Joins);
 
     [Fact]
-    public async Task Events_are_kept_but_take_no_room_from_messages()
+    public void Events_are_kept_but_take_no_room_from_messages() => OneThread.Run(async () =>
     {
         await using var store = new HistoryStore(null);
         store.Add("n", "#cats", Said(0, "first"));
@@ -54,13 +54,13 @@ public sealed class ScrollbackTests : IDisposable
         // How long we were away goes by messages, not by who came and went.
         store.Add("n", "#cats", Event(20, "bob left"));
         Assert.Equal(Noon.AddMinutes(9), await store.NewestAsync("n"));
-    }
+    });
 
     [Theory]
     [InlineData(1, "ALTER TABLE lines DROP COLUMN level; ALTER TABLE lines DROP COLUMN relayed_by;")]
     [InlineData(2, "ALTER TABLE lines DROP COLUMN relayed_by;")]
     [InlineData(3, "")]
-    public async Task A_history_from_an_earlier_version_is_carried_over(int version, string change)
+    public void A_history_from_an_earlier_version_is_carried_over(int version, string change) => OneThread.Run(async () =>
     {
         var path = Path.Combine(_folder, "history.db");
         await using (var store = new HistoryStore(path))
@@ -83,7 +83,7 @@ public sealed class ScrollbackTests : IDisposable
         Assert.Null(again.Problem);
         Assert.Equal([("old words", version == 1 ? Levels.None : Levels.Public), ("bob joined", Levels.Joins)], lines.Select(l => (l.Text, l.Level)));
         Assert.Equal("old words", Assert.Single(await again.SearchAsync("old")).Line.Text);
-    }
+    });
 
     [Theory]
     [InlineData(0, 0, 9, "2 5")]
@@ -91,7 +91,7 @@ public sealed class ScrollbackTests : IDisposable
     [InlineData(2, 0, 9, "0 1 2 3 4 5")]
     [InlineData(0, 2, 9, "2 3 4 5 6 7")]
     [InlineData(1, 0, 1, "4 5")]
-    public async Task Lists_lines_with_those_around_them_from_memory_and_disk_alike(int before, int after, int most, string wanted)
+    public void Lists_lines_with_those_around_them_from_memory_and_disk_alike(int before, int after, int most, string wanted) => OneThread.Run(async () =>
     {
         List<StoredLine> lines = [.. Enumerable.Range(0, 8).Select(i => Said(i, i is 2 or 5 ? $"{i} cat" : $"{i} dog"))];
         static bool Fits(StoredLine l) => l.Text.Contains("cat", StringComparison.Ordinal);
@@ -102,7 +102,7 @@ public sealed class ScrollbackTests : IDisposable
         var (found, count) = await store.FindAsync("n", "#cats", Fits, null, before, after, most);
         Assert.Equal(wanted.Replace("3 | 4", "3 4", StringComparison.Ordinal), Text(found).Replace("3 | 4", "3 4", StringComparison.Ordinal));
         Assert.Equal(Math.Min(most, 2), count);
-    }
+    });
 
     [Theory]
     [InlineData("11:30", "2026-12-26 11:30")]
@@ -131,7 +131,7 @@ public sealed class ScrollbackTests : IDisposable
     public void Names_that_others_choose_stay_in_the_folder(string name, string file) => Assert.Equal(file, TextLog.FileName(name));
 
     [Fact]
-    public async Task Logs_are_text_in_a_file_for_each_conversation()
+    public void Logs_are_text_in_a_file_for_each_conversation() => OneThread.Run(async () =>
     {
         await using (var log = new TextLog())
         {
@@ -144,10 +144,10 @@ public sealed class ScrollbackTests : IDisposable
         var lines = await File.ReadAllLinesAsync(Path.Combine(_folder, "Net", "#cats.log"), TestContext.Current.CancellationToken);
         Assert.Equal(["<ann> hello", "-!- bob joined", "<ann> missed"], lines.Select(l => l["2026-12-26 12:00:00 ".Length..]));
         Assert.True(File.Exists(Path.Combine(_folder, "Net", "#cats", "2026-12.log")));
-    }
+    });
 
     [Fact]
-    public async Task Logs_of_days_that_are_over_are_closed_and_nobody_can_write_lines_of_others()
+    public void Logs_of_days_that_are_over_are_closed_and_nobody_can_write_lines_of_others() => OneThread.Run(async () =>
     {
         var style = new LogStyle(_folder, "{network}/{name}/{year}-{month}-{day}.log") { HasMarks = true };
         await using (var log = new TextLog())
@@ -168,7 +168,7 @@ public sealed class ScrollbackTests : IDisposable
         var second = await Lines("2026-12-27");
         Assert.Equal(3, second.Length);
         Assert.StartsWith("--- Log closed", second[^1]);
-    }
+    });
 
     [Fact]
     public void Goes_through_messages_by_command() => OneThread.Run(async () =>

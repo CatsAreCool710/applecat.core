@@ -93,7 +93,7 @@ public sealed class FishTests
     }
 
     [Fact]
-    public async Task A_conversation_is_encrypted_with_a_key()
+    public void A_conversation_is_encrypted_with_a_key() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var cats = Open(t);
@@ -116,21 +116,21 @@ public sealed class FishTests
         Assert.False(cats.IsEncrypted);
         Assert.Null(t.Secrets.Find(Secrets.FishKey(t.Network.Config.Id, "#cats")));
         Assert.Null(cipher.RoomFor("#cats", 400));
-    }
+    });
 
     [Theory]
     [InlineData("ecb:some long key")]
     [InlineData("abc")]
     [InlineData("0123456789012345678901234567890123456789012345678901234567")]
-    public async Task A_key_that_cannot_be_used_is_refused(string key)
+    public void A_key_that_cannot_be_used_is_refused(string key) => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         Assert.False(Commands.SetKey(t.Network, "#cats", key));
         Assert.False(t.Network.Fish.Has("#cats"));
-    }
+    });
 
     [Fact]
-    public async Task What_was_not_encrypted_or_cannot_be_read_says_so()
+    public void What_was_not_encrypted_or_cannot_be_read_says_so() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var cats = Open(t);
@@ -145,12 +145,12 @@ public sealed class FishTests
         Assert.Contains("ann, not encrypted: open", lines[1].Spoken, StringComparison.Ordinal);
         Assert.Contains("Encrypted message that the key can't read", lines[2].Spoken, StringComparison.Ordinal);
         Assert.Contains("there is no key for it", t.Network.Find("#dogs")!.Lines[^1].Spoken, StringComparison.Ordinal);
-    }
+    });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Encrypted_messages_are_only_kept_when_wanted(bool isKept)
+    public void Encrypted_messages_are_only_kept_when_wanted(bool isKept) => OneThread.Run(async () =>
     {
         var folder = Directory.CreateTempSubdirectory("applecat-fish-").FullName;
         await using var t = new TestApp(history: new HistoryStore(Path.Combine(folder, "history.db")));
@@ -160,10 +160,10 @@ public sealed class FishTests
         t.Network.Handle(From("ann", "#dogs", "public"));
         Assert.Single(await t.App.History.SearchAsync("public"));
         Assert.Equal(isKept ? 1 : 0, (await t.App.History.SearchAsync("secret")).Length);
-    }
+    });
 
     [Fact]
-    public async Task The_key_follows_a_person_to_another_nick()
+    public void The_key_follows_a_person_to_another_nick() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         t.Network.Handle(From("ann", "ann", "hi"));
@@ -173,10 +173,10 @@ public sealed class FishTests
         Assert.True(t.Network.Fish.Has("ann"));
         IMessageCipher cipher = t.Network.Fish;
         Assert.Equal("x", cipher.Decrypt("ann2", cipher.Encrypt("ann", "x")));
-    }
+    });
 
     [Fact]
-    public async Task Nothing_is_sent_when_the_key_is_lost()
+    public void Nothing_is_sent_when_the_key_is_lost() => OneThread.Run(async () =>
     {
         var config = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
         config.Conversations.Add(new ConversationConfig { Name = "#cats", IsEncrypted = true });
@@ -185,14 +185,14 @@ public sealed class FishTests
         Assert.Contains(t.Listener.Said, s => s.Contains("Not sent", StringComparison.Ordinal));
         IMessageCipher cipher = t.Network.Fish;
         Assert.Throws<InvalidOperationException>(() => cipher.RoomFor("#cats", 400));
-    }
+    });
 
     [Theory]
     [InlineData("/setkey #cats pa55word")]
     [InlineData("/key pa55word")]
-    public async Task A_key_that_is_typed_is_a_secret(string text)
+    public void A_key_that_is_typed_is_a_secret(string text) => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         Assert.True(Commands.HasSecret(t.App, t.Network.Server, text));
-    }
+    });
 }

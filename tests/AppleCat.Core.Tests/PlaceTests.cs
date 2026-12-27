@@ -179,7 +179,7 @@ public sealed class PlaceTests : IDisposable
     });
 
     [Fact]
-    public async Task What_was_said_is_on_the_disk_before_a_crash_ends_it()
+    public void What_was_said_is_on_the_disk_before_a_crash_ends_it() => OneThread.Run(async () =>
     {
         var path = Path.Combine(_folder, "history.db");
         var app = new ChatApp(new Settings(), null, new MemorySecretStore(), new Irc.Net.MemorySecurePromiseStore(), new HistoryStore(path), new Listener());
@@ -192,10 +192,10 @@ public sealed class PlaceTests : IDisposable
         await Task.Run(() => app.Rescue(TimeSpan.FromSeconds(20)), TestContext.Current.CancellationToken);
         await using var store = new HistoryStore(path);
         Assert.Equal("line 2999", (await store.LatestAsync("n", "#cats", 1))[^1].Text);
-    }
+    });
 
     [Fact]
-    public async Task Settings_are_saved_in_order_and_an_older_file_stands_in_for_a_damaged_one()
+    public void Settings_are_saved_in_order_and_an_older_file_stands_in_for_a_damaged_one() => OneThread.Run(async () =>
     {
         var store = new SettingsStore(_folder);
         var settings = new Settings();
@@ -220,7 +220,7 @@ public sealed class PlaceTests : IDisposable
         // Nor is one lost that was being put in place.
         File.Delete(file);
         Assert.InRange(new SettingsStore(_folder).Load().Preferences.SoundVolume, 1, 20);
-    }
+    });
 
     /// <summary>The list itself, which only one test can make, as WPF has one program for each process.</summary>
     internal static List<string> LookAtList()

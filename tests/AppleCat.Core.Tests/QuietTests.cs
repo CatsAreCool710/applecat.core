@@ -45,7 +45,7 @@ public class QuietTests
     public void A_filter_fits(string filter, string text, bool fits) => Assert.Equal(fits, Filters.Fits([filter], text));
 
     [Fact]
-    public async Task Filters_hide_what_others_say_everywhere_or_in_one_channel()
+    public void Filters_hide_what_others_say_everywhere_or_in_one_channel() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         var b = t.Network.Open("#b", ConversationKind.Channel);
@@ -70,10 +70,10 @@ public class QuietTests
         Assert.Equal("! This channel has no filters now", await Type(t, "/filter here clear"));
         t.Network.Handle(Said("ann", "spam advert"));
         Assert.Equal("ann: spam advert", a.Lines[^1].Spoken);
-    }
+    });
 
     [Fact]
-    public async Task Sounds_and_notifications_can_be_off_in_one_conversation()
+    public void Sounds_and_notifications_can_be_off_in_one_conversation() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(Noon);
         await using var t = InChannel(out var a, clock);
@@ -106,10 +106,10 @@ public class QuietTests
         Assert.Single(t.Alerts);
         Assert.Null(a.NotificationsMutedUntil);
         Assert.StartsWith("! /sounds", await Type(t, "/sounds off soon"), StringComparison.Ordinal);
-    }
+    });
 
     [Fact]
-    public async Task Do_not_disturb_holds_back_all_but_what_it_should()
+    public void Do_not_disturb_holds_back_all_but_what_it_should() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(Noon);
         await using var t = InChannel(out var a, clock);
@@ -153,7 +153,7 @@ public class QuietTests
         Assert.Equal("! Do not disturb is on", await Type(t, "/dnd"));
         Assert.Equal("! Do not disturb is off", await Type(t, "/dnd"));
         Assert.StartsWith("! /dnd", await Type(t, "/dnd sometime"), StringComparison.Ordinal);
-    }
+    });
 
     [Fact]
     public void Do_not_disturb_can_mark_us_away_and_back() => OneThread.Run(async () =>
