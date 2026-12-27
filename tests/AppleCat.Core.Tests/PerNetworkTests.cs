@@ -114,6 +114,27 @@ public sealed class PerNetworkTests : IDisposable
         await two.Send(":ann!u@h PRIVMSG #b :me: again");
         await t.Until(() => t.Listener.Said.Exists(s => s.Contains("again", StringComparison.Ordinal)), "the second");
         Assert.Contains("ann says me: again", t.Listener.Said);
+
+        async Task<string> Hear(ScriptedServer from, string where, string text)
+        {
+            await from.Send($":ann!u@h PRIVMSG {where} :me: {text}");
+            await t.Until(() => t.Listener.Said.Exists(s => s.Contains(text, StringComparison.Ordinal)), text);
+            return t.Listener.Said.Last(s => s.Contains(text, StringComparison.Ordinal));
+        }
+
+        // Never, wherever a format has it. In the open conversation only where the format for that has it.
+        other.Config.SpeechFormats.Channel = "";
+        t.App.Preferences.SpokenNetwork = SpokenNetwork.Never;
+        Assert.Contains("ann on #b: me: one", await Hear(two, "#b", "one"), StringComparison.Ordinal);
+        t.App.Preferences.SpokenNetwork = SpokenNetwork.Always;
+        Assert.Contains("ann on #b, Oh: me: two", await Hear(two, "#b", "two"), StringComparison.Ordinal);
+        Assert.EndsWith("ann: me: three", await Hear(one, "#a", "three"), StringComparison.Ordinal);
+        t.App.Preferences.SpeechFormats.Message = "{nick}[ on {network}]: {message}";
+        Assert.EndsWith("ann on Net: me: four", await Hear(one, "#a", "four"), StringComparison.Ordinal);
+        t.App.Preferences.SpokenNetwork = SpokenNetwork.Several;
+        Assert.EndsWith("ann on Net: me: five", await Hear(one, "#a", "five"), StringComparison.Ordinal);
+        await other.DisconnectAsync();
+        Assert.EndsWith("ann: me: six", await Hear(one, "#a", "six"), StringComparison.Ordinal);
         two.Hang();
     });
 

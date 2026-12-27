@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Makes the website, the lists of scripts and plugins on it, and what the Windows help file is made of. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="style.css" LogicalName="style.css" />
+    <PackageReference Include="Markdig" />
+    <ProjectReference Include="../../src/AppleCat.Core/AppleCat.Core.csproj" />
+  </ItemGroup>
+</Project>

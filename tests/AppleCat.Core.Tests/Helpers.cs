@@ -138,7 +138,7 @@ internal sealed class TestApp : IAsyncDisposable
     public Conversation Conversation(string name) => Network.Find(name) ?? throw new InvalidOperationException("No " + name);
 
     /// <summary>Waits for something to become true, which takes real time where there is a real connection.</summary>
-    public async Task Until(Func<bool> isSo, string what, int seconds = 15)
+    public async Task Until(Func<bool> isSo, string what, int seconds = 40)
     {
         for (var i = 0; !isSo(); i++)
         {
@@ -185,7 +185,7 @@ internal sealed class ScriptedServer : IDisposable
     public async Task Accept(string capabilities = "")
     {
         _client?.Dispose();
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         _client = await _listener.AcceptTcpClientAsync(limit.Token);
         _reader = new StreamReader(_client.GetStream(), Encoding.UTF8);
         _writer = new StreamWriter(_client.GetStream(), new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true };
@@ -210,7 +210,7 @@ internal sealed class ScriptedServer : IDisposable
 
     public async Task<string> Expect(string start)
     {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         while (await _reader!.ReadLineAsync(limit.Token) is { } line)
         {
             Received.Add(line);

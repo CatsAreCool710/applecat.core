@@ -58,6 +58,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
     private HttpClient? _web;
     private string _told = "";
     private bool _isChecking;
+    private DateTimeOffset _retryAt;
 
     /// <summary>What was on the site when it was last asked, scripts first, in order of their names.</summary>
     public ImmutableArray<CatalogItem> Items { get; private set; } = [];
@@ -165,8 +166,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
     /// <summary>Now and then, asks for newer ones and tells of them once.</summary>
     internal void Tick()
     {
-        if (!app.MayCheckForUpdates || !app.Preferences.ChecksForUpdates || _isChecking
-            || app.Clock.GetUtcNow() - app.Settings.CatalogCheckedAt < TimeSpan.FromDays(1)
+        if (_isChecking || !app.Preferences.ChecksExtensions || !app.IsTimeToCheck(app.Settings.CatalogCheckedAt) || app.Clock.GetUtcNow() < _retryAt
             || !(app.Extensions.Available(isPlugin: false).Count + app.Extensions.Available(isPlugin: true).Count > 0))
         {
             return;
@@ -183,7 +183,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
             if (await RefreshAsync() is not null)
             {
                 // Nobody asked, so it isn't worth a word. An hour from now is soon enough.
-                app.Settings.CatalogCheckedAt = app.Clock.GetUtcNow() - TimeSpan.FromHours(23);
+                _retryAt = app.Clock.GetUtcNow() + TimeSpan.FromHours(1);
                 return;
             }
 

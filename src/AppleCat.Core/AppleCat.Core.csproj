@@ -10,6 +10,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="MimeMapping" />
     <PackageReference Include="Jint" />
+    <PackageReference Include="Markdig" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="NuGet.Versioning" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />

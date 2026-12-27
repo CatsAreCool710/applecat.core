@@ -297,7 +297,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     /// <summary>The network, when it is said with a conversation, or empty.</summary>
     private string NetworkOf(Conversation where) =>
-        Preferences.AlwaysSpeaksNetwork || (app.Current?.Network != where.Network && app.Networks.Count(n => n.IsConnected) > 1) ? where.Network.SpokenName : "";
+        Preferences.SpokenNetwork == SpokenNetwork.Always || (Preferences.SpokenNetwork == SpokenNetwork.Several && app.Networks.Count(n => n.IsConnected) > 1)
+            ? where.Network.SpokenName : "";
 
     /// <summary>
     /// A line with where it is from, unless the user is looking at that. In the background that isn't
@@ -307,9 +308,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         var isPrivate = where.Kind == ConversationKind.Chat || (line.Level & Levels.Msgs) != Levels.None;
         var isHere = app.IsReading(where);
+
+        // The format for messages of the open conversation is only for those, so a {network} in it is
+        // meant. The formats for actions and events serve everywhere, and would only repeat it here.
+        var hasNetwork = where.IsTalk && (!isHere || line.Kind == LineKind.Message);
         return app.Wording.Spoken(
             line, where.Network.Config.SpeechFormats, isHere || (isPrivate && line.IsChat) ? "" : where.SpokenTitle,
-            isHere || !where.IsTalk ? "" : NetworkOf(where), isPrivate && line.IsChat && !isHere);
+            hasNetwork ? NetworkOf(where) : "", isPrivate && line.IsChat && !isHere);
     }
 
     /// <summary>

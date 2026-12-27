@@ -22,6 +22,11 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
 - `/set -section`, and `/set -clear` turns a switch off.
 - Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
+- `{mention}` in formats, so that the word can come first, last or not at all.
+- `Preferences.SpokenNetwork`: the network's name in speech always, never, or only while several are connected.
+- `Changelog`, for showing what is new, and settings for how often to look for updates.
+- `OwnData.Delete`: deletes everything of AppleCat's from its data folder, and nothing else.
+- `AppleCat.Site`, a tool that makes the guides, the pages of scripts and plugins, and the source of a Windows help file.
 - `ExtensionSetting`: scripts and plugins can have settings of every kind, for a page of their own in the settings.
 - Scripts can leave out parts of a WHOIS answer, and take away times and list entries of other events.
 - Settings of scripts and plugins can be secrets, which are kept as passwords are.

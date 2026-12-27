@@ -57,13 +57,13 @@ public sealed record FormatSet(ImmutableArray<SpeechFormat> All, ImmutableArray<
 }
 
 /// <summary>
-/// How messages are put into words, with {nick}, {role}, {sign}, {channel}, {network}, {time} and {message}. What is
+/// How messages are put into words, with {nick}, {role}, {sign}, {channel}, {network}, {time}, {mention} and {message}. What is
 /// in square brackets is left out when the names in it are empty; two of a bracket stand for one that is
 /// shown. An empty format is the one of the settings, or in the settings the default.
 /// </summary>
 public sealed class SpeechFormats
 {
-    private static readonly string[] Names = ["nick", "role", "sign", "channel", "network", "time", "message"];
+    private static readonly string[] Names = ["nick", "role", "sign", "channel", "network", "time", "mention", "message"];
 
     public string Message { get; set; } = "";
 
@@ -95,7 +95,7 @@ public sealed class SpeechFormats
             Channel = "{nick} on {channel}[, {network}] says {message}",
             Private = "{nick} says privately[, {network}]: {message}",
         }),
-        ("Channel first, #cats, ann: hello", new()
+        ("Channel first in other channels, #cats, ann: hello", new()
         {
             Channel = "{channel}[, {network}], {nick}: {message}",
             Private = "Private message[, {network}], {nick}: {message}",
@@ -118,34 +118,41 @@ public sealed class SpeechFormats
     /// </summary>
     public static FormatSet Reading { get; } = new(
     [
-        new("message", "Messages", "[{role} ]{nick}: {message}", f => f.Message, (f, v) => f.Message = v),
-        new("channel", "Messages from other conversations", "[{role} ]{nick} on {channel}: {message}", f => f.Channel, (f, v) => f.Channel = v),
-        new("action", "Actions", "[{role} ]{nick}[ on {channel}] {message}", f => f.Action, (f, v) => f.Action = v),
-        new("notice", "Notices", "Notice from [{role} ]{nick}[ on {channel}]: {message}", f => f.Notice, (f, v) => f.Notice = v),
+        new("message", "Messages", "[{role} ]{nick}: {message}[, {mention}]", f => f.Message, (f, v) => f.Message = v),
+        new("channel", "Messages from other conversations", "[{role} ]{nick} on {channel}: {message}[, {mention}]", f => f.Channel, (f, v) => f.Channel = v),
+        new("action", "Actions", "[{role} ]{nick}[ on {channel}] {message}[, {mention}]", f => f.Action, (f, v) => f.Action = v),
+        new("notice", "Notices", "Notice from [{role} ]{nick}[ on {channel}]: {message}[, {mention}]", f => f.Notice, (f, v) => f.Notice = v),
         new("event", "Joins, parts and other events", "[{channel}, ]{message}", f => f.Event, (f, v) => f.Event = v),
     ],
     [
         ("Default, op ann: hello", new()),
         ("Nick, then role, ann, op: hello", new()
         {
-            Message = "{nick}[, {role}]: {message}",
-            Channel = "{nick}[, {role}] on {channel}: {message}",
-            Action = "{nick}[, {role},][ on {channel}] {message}",
-            Notice = "Notice from {nick}[, {role}][ on {channel}]: {message}",
+            Message = "{nick}[, {role}]: {message}[, {mention}]",
+            Channel = "{nick}[, {role}] on {channel}: {message}[, {mention}]",
+            Action = "{nick}[, {role},][ on {channel}] {message}[, {mention}]",
+            Notice = "Notice from {nick}[, {role}][ on {channel}]: {message}[, {mention}]",
         }),
         ("Message first, hello, op ann", new()
         {
-            Message = "{message}, [{role} ]{nick}",
-            Channel = "{message}, [{role} ]{nick} on {channel}",
-            Notice = "{message}, notice from [{role} ]{nick}[ on {channel}]",
+            Message = "{message}, [{role} ]{nick}[, {mention}]",
+            Channel = "{message}, [{role} ]{nick} on {channel}[, {mention}]",
+            Notice = "{message}, notice from [{role} ]{nick}[ on {channel}][, {mention}]",
             Event = "{message}[, {channel}]",
+        }),
+        ("Mention first, mention, op ann: hello", new()
+        {
+            Message = "[{mention}, ][{role} ]{nick}: {message}",
+            Channel = "[{mention}, ][{role} ]{nick} on {channel}: {message}",
+            Action = "[{mention}, ][{role} ]{nick}[ on {channel}] {message}",
+            Notice = "[{mention}, ]Notice from [{role} ]{nick}[ on {channel}]: {message}",
         }),
         ("Without roles, ann: hello", new()
         {
-            Message = "{nick}: {message}",
-            Channel = "{nick} on {channel}: {message}",
-            Action = "{nick}[ on {channel}] {message}",
-            Notice = "Notice from {nick}[ on {channel}]: {message}",
+            Message = "{nick}: {message}[, {mention}]",
+            Channel = "{nick} on {channel}: {message}[, {mention}]",
+            Action = "{nick}[ on {channel}] {message}[, {mention}]",
+            Notice = "Notice from {nick}[ on {channel}]: {message}[, {mention}]",
         }),
     ]);
 
@@ -204,11 +211,11 @@ public sealed class SpeechFormats
         return copy;
     }
 
-    /// <summary>What each would come to, one on a line.</summary>
+    /// <summary>What each would come to, one on a line, with what it is for.</summary>
     public static string Examples(FormatSet set, SpeechFormats formats, SpeechFormats? inherited)
     {
         ArgumentNullException.ThrowIfNull(set);
-        return string.Join(Environment.NewLine, set.All.Select(f => Fill(InUse(f, formats, inherited), name => name switch
+        return string.Join(Environment.NewLine, set.All.Select(f => $"{f.Label}: " + Fill(InUse(f, formats, inherited), name => name switch
         {
             "nick" => "ann",
             "role" when set != Speech => "op",
@@ -251,7 +258,7 @@ public sealed class SpeechFormats
             var name = end < 0 ? format[at..] : format[(at + 1)..end];
             if (end < 0 || !Names.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
-                return $"There is no {{{name.Trim('{', '}')}}}. Use {{nick}}, {{role}}, {{sign}}, {{channel}}, {{network}}, {{time}} and {{message}}";
+                return $"There is no {{{name.Trim('{', '}')}}}. Use {{nick}}, {{role}}, {{sign}}, {{channel}}, {{network}}, {{time}}, {{mention}} and {{message}}";
             }
 
             hasMessage |= name.Equals("message", StringComparison.OrdinalIgnoreCase);

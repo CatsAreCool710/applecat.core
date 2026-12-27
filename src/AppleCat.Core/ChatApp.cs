@@ -53,6 +53,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         History = history;
         Clock = clock ?? TimeProvider.System;
         StartedAt = Clock.GetTimestamp();
+        _startedOn = Clock.GetUtcNow();
         Wording = new Wording(() => Preferences);
         Announcer = new Announcer(this, speaker);
         FindSecrets();
@@ -206,6 +207,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>The program lets AppleCat ask its site for updates by itself, if the user wants that too.</summary>
     public bool MayCheckForUpdates { get; init; }
+
+    private readonly DateTimeOffset _startedOn;
+
+    /// <summary>Whether it is time to look for updates again, going by when that was done last and what the user wants.</summary>
+    public bool IsTimeToCheck(DateTimeOffset last) => MayCheckForUpdates && Preferences.UpdateCheck switch
+    {
+        UpdateCheck.AtStart => last < _startedOn,
+        UpdateCheck.Daily => Clock.GetUtcNow() - last >= TimeSpan.FromDays(1),
+        UpdateCheck.Weekly => Clock.GetUtcNow() - last >= TimeSpan.FromDays(7),
+        _ => false,
+    };
 
     /// <summary>What reaches AppleCat's site, in place of the usual way.</summary>
     internal HttpMessageHandler? WebHandler { get; init; }

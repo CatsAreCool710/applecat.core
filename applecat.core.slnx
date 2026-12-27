@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="src/AppleCat.Core/AppleCat.Core.csproj" />
   <Project Path="tools/AppleCat.Pack/AppleCat.Pack.csproj" />
+  <Project Path="tools/AppleCat.Site/AppleCat.Site.csproj" />
   <Project Path="tests/AppleCat.TestPlugin/AppleCat.TestPlugin.csproj" />
   <Project Path="tests/AppleCat.Core.Tests/AppleCat.Core.Tests.csproj" />
 </Solution>

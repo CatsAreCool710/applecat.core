@@ -291,5 +291,5 @@ public sealed class ChatLine : ObservableObject
     }
 
     /// <summary>What a screen reader reads for its row.</summary>
-    public override string ToString() => $"{(IsFirstUnread ? "New messages, " : "")}{Listed}{(IsMention ? ", mention" : "")}";
+    public override string ToString() => $"{(IsFirstUnread ? "New messages, " : "")}{Listed}";
 }

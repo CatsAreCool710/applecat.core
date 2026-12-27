@@ -1,0 +1,12 @@
+<Project>
+  <Import Project="../Directory.Build.targets" />
+  <!-- The tools only need the code of the core, and not its sounds. -->
+  <Target Name="OnlyCode" AfterTargets="GetCopyToOutputDirectoryItems">
+    <ItemGroup>
+      <NotCode Include="@(AllItemsFullPathWithTargetPath);@(_SourceItemsToCopyToOutputDirectory);@(_SourceItemsToCopyToOutputDirectoryAlways)" />
+      <AllItemsFullPathWithTargetPath Remove="@(NotCode)" />
+      <_SourceItemsToCopyToOutputDirectory Remove="@(NotCode)" />
+      <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(NotCode)" />
+    </ItemGroup>
+  </Target>
+</Project>

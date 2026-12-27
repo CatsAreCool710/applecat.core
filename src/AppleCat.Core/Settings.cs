@@ -483,8 +483,17 @@ public sealed class Preferences
     /// <summary>Writing something ends being away.</summary>
     public bool ReturnsOnWriting { get; set; }
 
-    /// <summary>Asks AppleCat's site and GitHub once a day whether there is something newer.</summary>
-    public bool ChecksForUpdates { get; set; } = true;
+    /// <summary>When to ask GitHub and AppleCat's site whether there is something newer.</summary>
+    public UpdateCheck UpdateCheck { get; set; } = UpdateCheck.Daily;
+
+    /// <summary>Asks about scripts and plugins too, and not only about AppleCat.</summary>
+    public bool ChecksExtensions { get; set; } = true;
+
+    /// <summary>Opens the window with what is new when there is a newer version, instead of only telling of it.</summary>
+    public bool OpensUpdates { get; set; }
+
+    /// <summary>Shows what changed when AppleCat starts for the first time after an update.</summary>
+    public bool ShowsWhatIsNew { get; set; } = true;
 
     /// <summary>Updates to development builds too, for programs that update themselves.</summary>
     public bool TakesDevBuilds { get; set; }
@@ -555,8 +564,8 @@ public sealed class Preferences
 
     public bool SpeaksFriends { get; set; } = true;
 
-    /// <summary>What is said from a conversation has its network with it. Otherwise only when another is open.</summary>
-    public bool AlwaysSpeaksNetwork { get; set; }
+    /// <summary>When a line that is spoken comes with its network, where its format has a place for it.</summary>
+    public SpokenNetwork SpokenNetwork { get; set; } = SpokenNetwork.Several;
 
     public bool SpeaksTyping { get; set; } = true;
 
@@ -1011,6 +1020,9 @@ public sealed class Settings
     /// <summary>When a program that updates itself last asked for a newer version.</summary>
     public DateTimeOffset ProgramCheckedAt { get; set; }
 
+    /// <summary>A version that the user doesn't want to hear of again.</summary>
+    public string SkippedVersion { get; set; } = "";
+
     public Preferences Preferences { get; set; } = new();
 
     public WindowPlace Window { get; set; } = new();
@@ -1349,4 +1361,23 @@ public sealed class PromiseStore : ISecurePromiseStore
             }
         }
     }
+}
+
+/// <summary>When to look for updates.</summary>
+public enum UpdateCheck
+{
+    Never,
+    AtStart,
+    Daily,
+    Weekly,
+}
+
+/// <summary>When the network is said.</summary>
+public enum SpokenNetwork
+{
+    Always,
+    Never,
+
+    /// <summary>Only while more than one is connected.</summary>
+    Several,
 }

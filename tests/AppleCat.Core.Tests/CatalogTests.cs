@@ -163,8 +163,14 @@ public sealed class CatalogTests : IDisposable
         t.App.Tick();
         await t.Until(() => _site.Asked == asked + 2, "the site is asked again");
         await Task.Delay(50);
-        t.App.Preferences.ChecksForUpdates = false;
+        t.App.Preferences.UpdateCheck = UpdateCheck.Weekly;
         clock.Advance(TimeSpan.FromHours(25));
+        t.App.Tick();
+        Assert.Equal(asked + 2, _site.Asked);
+        t.App.Preferences.UpdateCheck = UpdateCheck.AtStart;
+        t.App.Tick();
+        t.App.Preferences.UpdateCheck = UpdateCheck.Never;
+        clock.Advance(TimeSpan.FromDays(25));
         t.App.Tick();
         Assert.Equal(asked + 2, _site.Asked);
         Assert.DoesNotContain(t.Listener.Said, s => s.Contains("update", StringComparison.Ordinal));

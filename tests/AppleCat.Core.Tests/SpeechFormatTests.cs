@@ -49,6 +49,21 @@ public sealed class SpeechFormatTests
     public void Says_what_is_wrong(string format, bool isGood) => Assert.Equal(isGood, SpeechFormats.WhyNot(format) is null);
 
     [Fact]
+    public void The_word_mention_is_where_the_format_has_it()
+    {
+        var preferences = new Preferences { ListTime = TimePlace.None };
+        string Read(string format)
+        {
+            preferences.ReadFormats.Message = format;
+            return new ChatLine(new Wording(() => preferences)) { Kind = LineKind.Message, Time = DateTimeOffset.UnixEpoch, Sender = "ann", Text = "hello me", IsMention = true }.ToString();
+        }
+
+        Assert.Equal("ann: hello me, mention", Read(""));
+        Assert.Equal("mention, ann: hello me", Read("[{mention}, ]{nick}: {message}"));
+        Assert.Equal("ann: hello me", Read("{nick}: {message}"));
+    }
+
+    [Fact]
     public void Every_preset_can_be_used()
     {
         foreach (var (_, formats) in SpeechFormats.Speech.Presets.Concat(SpeechFormats.List.Presets).Concat(SpeechFormats.Reading.Presets))
@@ -56,7 +71,7 @@ public sealed class SpeechFormatTests
             Assert.All(SpeechFormats.Speech.All.Concat(SpeechFormats.List.All), f => Assert.Null(SpeechFormats.WhyNot(f.Read(formats))));
         }
 
-        Assert.StartsWith("ann: hello", SpeechFormats.Examples(SpeechFormats.Speech, new(), null), StringComparison.Ordinal);
+        Assert.StartsWith("Current conversation: ann: hello", SpeechFormats.Examples(SpeechFormats.Speech, new(), null), StringComparison.Ordinal);
     }
 
     [Fact]

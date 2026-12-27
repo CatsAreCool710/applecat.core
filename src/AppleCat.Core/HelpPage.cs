@@ -18,6 +18,9 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using Markdig;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 
 namespace AppleCat.Core;
 
@@ -87,6 +90,21 @@ public static class HelpPage
         }
 
         return page.ToString();
+    }
+
+    private static readonly MarkdownPipeline _markdown = new MarkdownPipelineBuilder().DisableHtml().Build();
+
+    /// <summary>A text in Markdown, such as what changed. HTML in it stays text, since it can come from elsewhere.</summary>
+    public static string OfMarkdown(string text)
+    {
+        var page = Markdown.Parse(text, _markdown);
+        foreach (var link in page.Descendants<LinkInline>().Where(l => !Uri.TryCreate(l.Url, UriKind.Absolute, out var to) || to.Scheme is not ("https" or "http")))
+        {
+            // Such as javascript:, or to a file beside the text, which isn't here.
+            link.Url = "";
+        }
+
+        return page.ToHtml(_markdown);
     }
 
     /// <summary>A whole page around what the others write.</summary>

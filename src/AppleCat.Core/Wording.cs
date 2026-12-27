@@ -58,6 +58,7 @@ public sealed class Wording(Func<Preferences> preferences)
                 "message" => line.IsDeleted ? "deleted message" : line.ShownPlainText.Length > 0 ? line.ShownPlainText : " ",
                 "channel" => line.From,
                 "time" => Time(line),
+                "mention" => Mention(line),
                 _ => "",
             }),
         ];
@@ -90,6 +91,7 @@ public sealed class Wording(Func<Preferences> preferences)
             "message" => line.ShownPlainText,
             "channel" => line.From.Length > 0 ? line.From : line.Source?.Conversation ?? "",
             "time" => Time(line),
+            "mention" => Mention(line),
             _ => "",
         });
     }
@@ -101,6 +103,8 @@ public sealed class Wording(Func<Preferences> preferences)
         ("Only the message, hello", "{message}"),
         ("Time, nick and message, [14:05] ann: hello", "[[{time}]] {nick}: {message}"),
     ];
+
+    private static string Mention(ChatLine line) => line.IsMention ? "mention" : "";
 
     private static string ListFormat(ChatLine line, Preferences choice) => SpeechFormats.InUse(SpeechFormats.List.Find(NameOf(line)), choice.ListFormats);
 
@@ -199,6 +203,7 @@ public sealed class Wording(Func<Preferences> preferences)
             "message" => message,
             "channel" => channel,
             "network" => network,
+            "mention" => Mention(line),
             _ => time,
         });
         if (!line.IsChat)
