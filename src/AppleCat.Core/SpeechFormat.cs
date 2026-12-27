@@ -47,14 +47,23 @@ public enum SpokenLinks
 /// <summary>One of the formats: its name in commands, its label, and what it is unless it was changed.</summary>
 public sealed record SpeechFormat(string Name, string Label, string Default, Func<SpeechFormats, string> Read, Action<SpeechFormats, string> Write);
 
+/// <summary>A part of a line that was made by a format: what it is the value of, or nothing for the format's own words.</summary>
+public readonly record struct FormatPiece(string Name, string Text);
+
+/// <summary>The formats for one purpose, and whole sets to start from.</summary>
+public sealed record FormatSet(ImmutableArray<SpeechFormat> All, ImmutableArray<(string Name, SpeechFormats Formats)> Presets)
+{
+    internal SpeechFormat Find(string name) => All.First(f => f.Name == name);
+}
+
 /// <summary>
-/// How messages are put into words, with {nick}, {role}, {channel}, {network}, {time} and {message}. What is
-/// in square brackets is left out when the names in it are empty. An empty format is the one of the
-/// settings, or in the settings the default.
+/// How messages are put into words, with {nick}, {role}, {sign}, {channel}, {network}, {time} and {message}. What is
+/// in square brackets is left out when the names in it are empty; two of a bracket stand for one that is
+/// shown. An empty format is the one of the settings, or in the settings the default.
 /// </summary>
 public sealed class SpeechFormats
 {
-    private static readonly string[] Names = ["nick", "role", "channel", "network", "time", "message"];
+    private static readonly string[] Names = ["nick", "role", "sign", "channel", "network", "time", "message"];
 
     public string Message { get; set; } = "";
 
@@ -68,7 +77,8 @@ public sealed class SpeechFormats
 
     public string Event { get; set; } = "";
 
-    public static ImmutableArray<SpeechFormat> All { get; } =
+    /// <summary>For what is spoken.</summary>
+    public static FormatSet Speech { get; } = new(
     [
         new("message", "Current conversation", "{nick}: {message}", f => f.Message, (f, v) => f.Message = v),
         new("channel", "Other channels and in the background", "{nick} on {channel}[, {network}]: {message}", f => f.Channel, (f, v) => f.Channel = v),
@@ -76,10 +86,7 @@ public sealed class SpeechFormats
         new("action", "Actions", "{nick}[ on {channel}][, {network}] {message}", f => f.Action, (f, v) => f.Action = v),
         new("notice", "Notices", "Notice from {nick}[ on {channel}][, {network}]: {message}", f => f.Notice, (f, v) => f.Notice = v),
         new("event", "Joins, parts and other events", "[{channel}, ][{network}, ]{message}", f => f.Event, (f, v) => f.Event = v),
-    ];
-
-    /// <summary>Whole sets to start from, by name.</summary>
-    public static ImmutableArray<(string Name, SpeechFormats Formats)> Presets { get; } =
+    ],
     [
         ("Default, ann: hello", new()),
         ("With says, ann says hello", new()
@@ -103,12 +110,56 @@ public sealed class SpeechFormats
             Notice = "{message}, notice from {nick}[ on {channel}][, {network}]",
             Event = "{message}[, {channel}][, {network}]",
         }),
-    ];
+    ]);
+
+    /// <summary>For the lines of the message list, both as they are shown and as they read.</summary>
+    public static FormatSet List { get; } = new(
+    [
+        new("message", "Messages", "{time} [{role} ]{nick}: {message}", f => f.Message, (f, v) => f.Message = v),
+        new("channel", "Messages from other conversations", "{time} {channel}, [{role} ]{nick}: {message}", f => f.Channel, (f, v) => f.Channel = v),
+        new("action", "Actions", "{time} [{channel}, ]* {nick} {message}", f => f.Action, (f, v) => f.Action = v),
+        new("notice", "Notices", "{time} [{channel}, ]Notice from {nick}: {message}", f => f.Notice, (f, v) => f.Notice = v),
+        new("event", "Joins, parts and other events", "{time} [{channel}, ]{message}", f => f.Event, (f, v) => f.Event = v),
+    ],
+    [
+        ("Default, 14:05 ann: hello", new()),
+        ("Classic, 14:05 <@ann> hello", new()
+        {
+            Message = "{time} <{sign}{nick}> {message}",
+            Channel = "{time} <{sign}{nick}:{channel}> {message}",
+            Notice = "{time} -{nick}[:{channel}]- {message}",
+            Event = "{time} -!- [{channel}, ]{message}",
+        }),
+        ("Time in brackets, [14:05] ann: hello", new()
+        {
+            Message = "[[{time}]] [{role} ]{nick}: {message}",
+            Channel = "[[{time}]] {channel}, [{role} ]{nick}: {message}",
+            Action = "[[{time}]] [{channel}, ]* {nick} {message}",
+            Notice = "[[{time}]] [{channel}, ]Notice from {nick}: {message}",
+            Event = "[[{time}]] [{channel}, ]{message}",
+        }),
+        ("Time last, ann: hello, 14:05", new()
+        {
+            Message = "[{role} ]{nick}: {message}[, {time}]",
+            Channel = "{channel}, [{role} ]{nick}: {message}[, {time}]",
+            Action = "[{channel}, ]* {nick} {message}[, {time}]",
+            Notice = "[{channel}, ]Notice from {nick}: {message}[, {time}]",
+            Event = "[{channel}, ]{message}[, {time}]",
+        }),
+        ("Message first, hello, ann, 14:05", new()
+        {
+            Message = "{message}, [{role} ]{nick}[, {time}]",
+            Channel = "{message}, [{role} ]{nick}, {channel}[, {time}]",
+            Action = "* {nick} {message}[, {channel}][, {time}]",
+            Notice = "{message}, notice from {nick}[, {channel}][, {time}]",
+            Event = "{message}[, {channel}][, {time}]",
+        }),
+    ]);
 
     public SpeechFormats Copy()
     {
         var copy = new SpeechFormats();
-        foreach (var format in All)
+        foreach (var format in Speech.All)
         {
             format.Write(copy, format.Read(this));
         }
@@ -116,39 +167,35 @@ public sealed class SpeechFormats
         return copy;
     }
 
-    /// <summary>What each would sound like, one on a line.</summary>
-    public static string Examples(SpeechFormats formats, SpeechFormats? inherited) => string.Join(Environment.NewLine, All.Select(f =>
+    /// <summary>What each would come to, one on a line.</summary>
+    public static string Examples(FormatSet set, SpeechFormats formats, SpeechFormats? inherited)
     {
-        var isEvent = f.Name == "event";
-        return Fill(Pick(f.Read, formats, inherited), name => name switch
+        ArgumentNullException.ThrowIfNull(set);
+        return string.Join(Environment.NewLine, set.All.Select(f => Fill(InUse(f, formats, inherited), name => name switch
         {
             "nick" => "ann",
-            "channel" => f.Name is "channel" or "event" ? "#cats" : "",
+            "role" when set == List => "op",
+            "sign" => "@",
+            "channel" => f.Name == "channel" || (f.Name == "event" && set == Speech) ? "#cats" : "",
             "time" => DateTime.Now.ToString("t", CultureInfo.CurrentCulture),
-            "message" => isEvent ? "bob joined" : f.Name == "action" ? "waves" : "hello",
+            "message" => f.Name switch { "event" => "bob joined", "action" => "waves", _ => "hello" },
             _ => "",
-        });
-    }));
-
-    /// <summary>The format in use for one of them.</summary>
-    public static string InUse(SpeechFormat format, SpeechFormats formats, SpeechFormats? inherited)
-    {
-        ArgumentNullException.ThrowIfNull(format);
-        return Pick(format.Read, formats, inherited);
+        })));
     }
 
-    /// <summary>The first that isn't empty: the network's, the settings', or the default.</summary>
-    internal static string Pick(Func<SpeechFormats, string> read, params ReadOnlySpan<SpeechFormats?> from)
+    /// <summary>The format in use for one of them: the first that isn't empty, of the network's, the settings' and the default.</summary>
+    public static string InUse(SpeechFormat format, params ReadOnlySpan<SpeechFormats?> from)
     {
+        ArgumentNullException.ThrowIfNull(format);
         foreach (var formats in from)
         {
-            if (formats is not null && read(formats) is { Length: > 0 } format)
+            if (formats is not null && format.Read(formats) is { Length: > 0 } own)
             {
-                return format;
+                return own;
             }
         }
 
-        return All.First(f => f.Read == read).Default;
+        return format.Default;
     }
 
     /// <summary>What is wrong with a format, or null when it can be used.</summary>
@@ -167,7 +214,7 @@ public sealed class SpeechFormats
             var name = end < 0 ? format[at..] : format[(at + 1)..end];
             if (end < 0 || !Names.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
-                return $"There is no {{{name.Trim('{', '}')}}}. Use {{nick}}, {{role}}, {{channel}}, {{network}}, {{time}} and {{message}}";
+                return $"There is no {{{name.Trim('{', '}')}}}. Use {{nick}}, {{role}}, {{sign}}, {{channel}}, {{network}}, {{time}} and {{message}}";
             }
 
             hasMessage |= name.Equals("message", StringComparison.OrdinalIgnoreCase);
@@ -181,49 +228,75 @@ public sealed class SpeechFormats
     internal static bool Has(string format, string name) => format.Contains($"{{{name}}}", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Fills a format in. What others wrote is only ever put in, never looked at for names.</summary>
-    internal static string Fill(string format, Func<string, string> valueOf)
-    {
-        var all = new StringBuilder();
-        for (var at = 0; at < format.Length;)
-        {
-            if (format[at] == '[' && format.IndexOf(']', at) is > 0 and var close)
-            {
-                var part = Names(format[(at + 1)..close], valueOf, out var hasNames, out var hasValue);
-                all.Append(!hasNames ? $"[{part}]" : hasValue ? part : "");
-                at = close + 1;
-                continue;
-            }
+    internal static string Fill(string format, Func<string, string> valueOf) =>
+        string.Concat(Pieces(format, valueOf).Select(p => p.Text)).Trim();
 
-            var next = format.IndexOf('[', at + 1);
-            var end = next < 0 ? format.Length : next;
-            all.Append(Names(format[at..end], valueOf, out _, out _));
-            at = end;
+    /// <summary>The same, in pieces that can be told apart.</summary>
+    internal static List<FormatPiece> Pieces(string format, Func<string, string> valueOf)
+    {
+        List<FormatPiece> all = [];
+        var words = new StringBuilder();
+
+        // Where the open square bracket put its pieces, and whether anything in it had something to say.
+        var (start, hasNames, hasValue) = (-1, false, false);
+        void EndWords()
+        {
+            if (words.Length > 0)
+            {
+                all.Add(new("", words.ToString()));
+                words.Clear();
+            }
         }
 
-        return all.ToString().Trim();
-
-        static string Names(string part, Func<string, string> valueOf, out bool hasNames, out bool hasValue)
+        for (var at = 0; at < format.Length; at++)
         {
-            (hasNames, hasValue) = (false, false);
-            var text = new StringBuilder();
-            for (var at = 0; at < part.Length;)
+            var c = format[at];
+            if (c is '[' or ']' && at + 1 < format.Length && format[at + 1] == c)
             {
-                var open = part.IndexOf('{', at);
-                var close = open < 0 ? -1 : part.IndexOf('}', open);
-                if (close < 0)
+                words.Append(c);
+                at++;
+            }
+            else if (c == '[' && start < 0 && format.IndexOf(']', at) > 0)
+            {
+                EndWords();
+                (start, hasNames, hasValue) = (all.Count, false, false);
+            }
+            else if (c == ']' && start >= 0)
+            {
+                EndWords();
+                if (!hasNames)
                 {
-                    text.Append(part.AsSpan(at));
-                    break;
+                    all.Insert(start, new("", "["));
+                    words.Append(']');
+                }
+                else if (!hasValue)
+                {
+                    all.RemoveRange(start, all.Count - start);
                 }
 
-                var value = valueOf(part[(open + 1)..close].ToLowerInvariant());
-                (hasNames, hasValue) = (true, hasValue || value.Length > 0);
-                text.Append(part.AsSpan(at, open - at)).Append(value);
-                at = close + 1;
+                start = -1;
             }
+            else if (c == '{' && format.IndexOf('}', at) is > 0 and var end)
+            {
+                EndWords();
+                var name = format[(at + 1)..end].ToLowerInvariant();
+                var value = valueOf(name);
+                (hasNames, hasValue) = (true, hasValue || value.Length > 0);
+                if (value.Length > 0)
+                {
+                    all.Add(new(name, value));
+                }
 
-            return text.ToString();
+                at = end;
+            }
+            else
+            {
+                words.Append(c);
+            }
         }
+
+        EndWords();
+        return all;
     }
 }
 

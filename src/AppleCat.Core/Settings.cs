@@ -525,12 +525,39 @@ public sealed class Preferences
     /// <summary>What is around a nick before its message.</summary>
     public NickMarks NickMarks { get; set; }
 
-    /// <summary>The op or voice sign before a nick, as in the nick list.</summary>
-    public bool ShowsNickModes { get; set; } = true;
+    /// <summary>/names shows the nicks in columns, not one after the other in one line.</summary>
+    public bool ListsNicksInColumns { get; set; } = true;
+
+    /// <summary>Owner, op, bot and the like, beside nicks in the message list.</summary>
+    public RoleStyle MessageRoles { get; set; } = RoleStyle.Signs;
+
+    /// <summary>The same in the nick list.</summary>
+    public RoleStyle NickListRoles { get; set; } = RoleStyle.Signs;
+
+    public bool ColorsRoles { get; set; } = true;
+
+    /// <summary>Pictures before joins, parts and other events, and for encrypted messages.</summary>
+    public bool ShowsEventIcons { get; set; } = true;
+
+    /// <summary>What lines look like and how they read in the list, when the layout is Custom.</summary>
+    public SpeechFormats ListFormats { get; set; } = new();
+
+    /// <summary>What is copied of a message, or empty for the default.</summary>
+    public string CopyFormat { get; set; } = "";
+
+    /// <summary>The colors that the user chose, by name.</summary>
+    public Dictionary<string, string> Colors { get; set; } = [];
+
+    /// <summary>The width of the column of nicks, when they have one.</summary>
+    public int NickColumnWidth { get; set; } = 130;
+
+    /// <summary>A line between one message and the next.</summary>
+    public bool HasDividers { get; set; }
+
+    /// <summary>Every other message has a background of its own.</summary>
+    public bool ShadesRows { get; set; }
 
     public Brackets TimeBrackets { get; set; }
-
-    public TimeColor TimeColor { get; set; }
 
     /// <summary>Leaves out a time that is the same as that of the line before.</summary>
     public bool ShowsTimeOnce { get; set; }

@@ -32,7 +32,80 @@ public sealed class Wording(Func<Preferences> preferences)
     public string Line(ChatLine line) => Line(line, preferences().SpokenTime);
 
     /// <summary>A line as one sentence, as it reads in the list.</summary>
-    public string Listed(ChatLine line) => Line(line, preferences().ListTime);
+    public string Listed(ChatLine line)
+    {
+        var choice = preferences();
+        return choice.Layout == MessageLayout.Custom
+            ? Body(line, ListFormat(line, choice), Time(line), line.From, "", isPrivate: false, choice, addsRole: false) : Line(line, choice.ListTime);
+    }
+
+    /// <summary>
+    /// The parts of a line in the order that the user's formats put them in, for the custom layout. The
+    /// message is a piece of its own, to be drawn with its colors and links.
+    /// </summary>
+    public ImmutableArray<FormatPiece> Pieces(ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return
+        [
+            .. SpeechFormats.Pieces(ListFormat(line, preferences()), name => name switch
+            {
+                "nick" => line.Sender,
+                "role" => line.Role,
+                "sign" => Sign(line),
+                "message" => line.IsDeleted ? "deleted message" : line.ShownPlainText.Length > 0 ? line.ShownPlainText : " ",
+                "channel" => line.From,
+                "time" => Time(line),
+                _ => "",
+            }),
+        ];
+    }
+
+    /// <summary>A line as it goes to the clipboard.</summary>
+    public string Copied(ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        var format = preferences().CopyFormat is { Length: > 0 } own ? own : CopyFormats[0].Format;
+        if (!line.IsChat)
+        {
+            // Nobody said it, so there is no nick for the format.
+            return SpeechFormats.Has(format, "time") && Time(line) is { Length: > 0 } time ? $"[{time}] {line.PlainText}" : line.PlainText;
+        }
+
+        if (line.Kind == LineKind.Action)
+        {
+            format = format.Replace("{nick}: ", "* {nick} ", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return SpeechFormats.Fill(format, name => name switch
+        {
+            "nick" => line.Sender,
+            "role" => line.Role,
+            "sign" => Sign(line),
+            "message" => line.ShownPlainText,
+            "channel" => line.From.Length > 0 ? line.From : line.Source?.Conversation ?? "",
+            "time" => Time(line),
+            _ => "",
+        });
+    }
+
+    /// <summary>Usual ways to copy a message, the first of them the default.</summary>
+    public static ImmutableArray<(string Name, string Format)> CopyFormats { get; } =
+    [
+        ("Nick and message, ann: hello", "{nick}: {message}"),
+        ("Only the message, hello", "{message}"),
+        ("Time, nick and message, [14:05] ann: hello", "[[{time}]] {nick}: {message}"),
+    ];
+
+    private static string ListFormat(ChatLine line, Preferences choice) => SpeechFormats.InUse(SpeechFormats.List.Find(line.Kind switch
+    {
+        LineKind.Action => "action",
+        LineKind.Notice => "notice",
+        LineKind.Message => line.From.Length > 0 ? "channel" : "message",
+        _ => "event",
+    }), choice.ListFormats);
+
+    private static string Sign(ChatLine line) => line.SenderStatus.Length > 0 ? line.SenderStatus[..1] : "";
 
     /// <summary>A line as one sentence, with its time wherever it is wanted.</summary>
     public string Line(ChatLine line, TimePlace place) => Whole(line, place, null, "", "", isPrivate: false);
@@ -47,7 +120,7 @@ public sealed class Wording(Func<Preferences> preferences)
     private string Whole(ChatLine line, TimePlace place, SpeechFormats? formats, string channel, string network, bool isPrivate)
     {
         var choice = preferences();
-        var format = SpeechFormats.Pick(Pick(line, isPrivate, channel.Length > 0), formats, choice.SpeechFormats);
+        var format = SpeechFormats.InUse(Pick(line, isPrivate, channel.Length > 0), formats, choice.SpeechFormats);
         var time = place == TimePlace.None ? "" : Time(line);
         if (channel.Length == 0)
         {
@@ -59,14 +132,14 @@ public sealed class Wording(Func<Preferences> preferences)
             : place == TimePlace.Before ? $"{time} {text}" : $"{text}, {time}";
     }
 
-    private static Func<SpeechFormats, string> Pick(ChatLine line, bool isPrivate, bool isElsewhere) => SpeechFormats.All[line.Kind switch
+    private static SpeechFormat Pick(ChatLine line, bool isPrivate, bool isElsewhere) => SpeechFormats.Speech.Find(line.Kind switch
     {
-        _ when !line.IsChat => 5,
-        LineKind.Notice => 4,
-        _ when isPrivate => 2,
-        LineKind.Action => 3,
-        _ => isElsewhere || line.From.Length > 0 ? 1 : 0,
-    }].Read;
+        _ when !line.IsChat => "event",
+        LineKind.Notice => "notice",
+        _ when isPrivate => "private",
+        LineKind.Action => "action",
+        _ => isElsewhere || line.From.Length > 0 ? "channel" : "message",
+    });
 
     /// <summary>The time of a line, or empty when lines like it have none.</summary>
     public string Time(ChatLine line)
@@ -107,12 +180,13 @@ public sealed class Wording(Func<Preferences> preferences)
 
     public static string Day(DateTimeOffset time) => time.ToLocalTime().ToString("D", Culture);
 
-    private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice)
+    private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice, bool addsRole = true)
     {
         string Fill(string nick, string message) => SpeechFormats.Fill(format, name => name switch
         {
-            "nick" => choice.SpeaksRoles && nick.Length > 0 && line.Role.Length > 0 && !SpeechFormats.Has(format, "role") ? $"{line.Role} {nick}" : nick,
+            "nick" => addsRole && choice.SpeaksRoles && nick.Length > 0 && line.Role.Length > 0 && !SpeechFormats.Has(format, "role") ? $"{line.Role} {nick}" : nick,
             "role" => line.Role,
+            "sign" => Sign(line),
             "message" => message,
             "channel" => channel,
             "network" => network,
@@ -303,27 +377,8 @@ public sealed class Wording(Func<Preferences> preferences)
     };
 
     /// <summary>What someone is in a channel and on the network, as words.</summary>
-    public static string Role(string status, bool isBot, bool isServerOperator)
-    {
-        ArgumentNullException.ThrowIfNull(status);
-        var words = new List<string>();
-        if (status.Length > 0)
-        {
-            words.Add(status[0] == '+' ? "voiced" : StatusName(status[0]));
-        }
-
-        if (isServerOperator)
-        {
-            words.Add("server operator");
-        }
-
-        if (isBot)
-        {
-            words.Add("bot");
-        }
-
-        return string.Join(", ", words);
-    }
+    public static string Role(string status, bool isBot, bool isServerOperator) =>
+        string.Join(", ", RoleMark.Of(status, isServerOperator, isBot).Select(r => r.Name));
 
     public static string Person(ChannelMember member, bool hasRoleFirst = false)
     {

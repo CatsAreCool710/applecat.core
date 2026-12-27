@@ -1,0 +1,162 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Core;
+using AppleCat.Irc.Protocol;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>What the user can change about the message list.</summary>
+public sealed class MessageListTests
+{
+    private static readonly DateTimeOffset Noon = new(DateTime.Today.AddHours(12));
+
+    private static (Wording Wording, Preferences Preferences) Custom()
+    {
+        var preferences = new Preferences { Layout = MessageLayout.Custom, TimeFormat = TimeFormat.Hours24 };
+        return (new Wording(() => preferences), preferences);
+    }
+
+    private static ChatLine Line(Wording wording, LineKind kind = LineKind.Message, string text = "hi \u0002all\u0002", string status = "@", bool isBot = false, string from = "") => new(wording)
+    {
+        Kind = kind,
+        Level = kind == LineKind.Traffic ? Levels.Joins : Levels.Public,
+        Time = Noon,
+        Sender = kind == LineKind.Traffic ? "" : "ann",
+        SenderStatus = status,
+        IsFromBot = isBot,
+        Text = text,
+        From = from,
+    };
+
+    [Fact]
+    public void The_users_formats_say_what_lines_look_like_and_how_they_read()
+    {
+        var (wording, preferences) = Custom();
+        var line = Line(wording);
+        Assert.Equal("12:00 op ann: hi all", line.Listed);
+        Assert.Equal(["time", "", "role", "", "nick", "", "message"], wording.Pieces(line).Select(p => p.Name));
+
+        // What is spoken as it comes has formats of its own.
+        Assert.DoesNotContain("op", line.Spoken, StringComparison.Ordinal);
+        preferences.ListFormats.Message = "[[{time}]] <{sign}{nick}> {message}";
+        line.Changed();
+        Assert.Equal("[12:00] <@ann> hi all", line.Listed);
+        Assert.Equal("[12:00] <@ann> hi all", string.Concat(wording.Pieces(line).Select(p => p.Text)));
+        Assert.Equal("12:00 #b, op, bot ann: hi all", Line(wording, isBot: true, from: "#b").Listed);
+        Assert.Equal("12:00 bob joined", Line(wording, LineKind.Traffic, "bob joined").Listed);
+
+        // It is read the usual way with any other layout.
+        preferences.Layout = MessageLayout.Line;
+        line.Changed();
+        Assert.StartsWith("12:00 ann: hi all", line.Listed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Roles_are_the_highest_status_and_what_someone_is_on_the_network()
+    {
+        Assert.Equal([Role.Owner, Role.ServerOperator, Role.Bot], RoleMark.Of("~@+", true, true).Select(r => r.Role));
+        Assert.Equal(("@", "op", "op"), RoleMark.Of("@+", false, false).Select(r => (r.Sign, r.Name, r.Color)).Single());
+        Assert.Equal((Role.Other, "!", "!"), RoleMark.Of("!", false, false).Select(r => (r.Role, r.Sign, r.Name)).Single());
+        Assert.Empty(RoleMark.Of("", false, false));
+        Assert.All(Enum.GetValues<Role>(), r => Assert.Contains(ChatColors.All, c => c.Name == new RoleMark(r, "", "").Color));
+    }
+
+    [Theory]
+    [InlineData("orange", "#FFA500")]
+    [InlineData("#f80", "#FF8800")]
+    [InlineData(" 00ff00 ", "#00FF00")]
+    [InlineData("window", null)]
+    [InlineData("bluish", null)]
+    [InlineData("#12", null)]
+    [InlineData("#zzzzzz", null)]
+    [InlineData("", null)]
+    public void Colors_have_names_and_numbers(string text, string? expected) =>
+        Assert.Equal(expected, ChatColors.Parse(text) is { } color ? ChatColors.Write(color) : null);
+
+    [Fact]
+    public void Every_color_can_be_read_whatever_the_user_chose()
+    {
+        var preferences = new Preferences();
+        Rgb[] backgrounds = [Rgb.White, Rgb.From(0xCCE4F7), Rgb.From(0xFFF3C4), Rgb.From(0x1E1E1E), Rgb.From(0x264F78), Rgb.From(0x4A3F12)];
+        foreach (var chosen in new[] { "", "yellow", "navy", "#808080" })
+        {
+            foreach (var color in ChatColors.All)
+            {
+                Assert.Null(ChatColors.Set(preferences, color.Name, chosen));
+                Assert.Equal(chosen.Length > 0, preferences.Colors.ContainsKey(color.Name));
+                Assert.All(backgrounds, b => Assert.True(ReadableColors.Contrast(ChatColors.Of(preferences, color, b.R < 100, b), b) >= 4.45, $"{color.Name} {chosen} on {b}"));
+            }
+        }
+
+        Assert.NotNull(ChatColors.Set(preferences, "op", "bluish"));
+        Assert.Equal("#808080", preferences.Colors["op"]);
+    }
+
+    [Fact]
+    public void A_number_twice_copies_the_message_that_was_read() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Noon);
+        await using var t = ModelTests.InChannel(out var a, clock);
+        var twice = TimeSpan.FromMilliseconds(500);
+        var recent = new RecentMessages(clock);
+        t.App.Preferences.TimeFormat = TimeFormat.Hours24;
+        a.Add(Line(t.App.Wording, text: "first"));
+        var (line, isCopied) = recent.Ask(a, 1, twice);
+        Assert.Equal(("first", false), (line!.Text, isCopied));
+
+        // Another message comes in between, and the one that was read is still the one that is copied.
+        a.Add(Line(t.App.Wording, text: "second"));
+        clock.Advance(TimeSpan.FromMilliseconds(300));
+        Assert.Equal((line, true), recent.Ask(a, 1, twice));
+        Assert.Equal("second", recent.Ask(a, 1, twice).Line!.Text);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.False(recent.Ask(a, 1, twice).IsCopied);
+        Assert.Equal((line, false), recent.Ask(a, 2, twice));
+        Assert.Null(recent.Ask(a, 10_000, twice).Line);
+        Assert.False(recent.Ask(a, 10_000, twice).IsCopied);
+
+        var wording = t.App.Wording;
+        var action = Line(wording, LineKind.Action, "waves");
+        var joined = Line(wording, LineKind.Traffic, "bob joined");
+        Assert.Equal(("ann: first", "* ann waves", "bob joined"), (wording.Copied(line), wording.Copied(action), wording.Copied(joined)));
+        t.App.Preferences.CopyFormat = "{message}";
+        Assert.Equal("first", wording.Copied(line));
+        t.App.Preferences.CopyFormat = Wording.CopyFormats[2].Format;
+        Assert.Equal(("[12:00] ann: first", "[12:00] * ann waves", "[12:00] bob joined"), (wording.Copied(line), wording.Copied(action), wording.Copied(joined)));
+        string? copied = null;
+        t.App.WindowAsked += (request, _, text) => copied = request == WindowRequest.Copy ? text : null;
+        Assert.True(await Commands.TypedAsync(t.App, a, "/copy 2"));
+        Assert.Equal("[12:00] ann: first", copied);
+        Assert.False(await Commands.TypedAsync(t.App, a, "/copy cats"));
+    });
+
+    [Fact]
+    public void Every_other_line_keeps_its_background() => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var a);
+        for (var i = 0; i < 4; i++)
+        {
+            a.Add(Line(t.App.Wording, text: "line " + i));
+        }
+
+        var last = a.Lines.TakeLast(4).Select(l => l.IsShaded).ToArray();
+        Assert.True(last[0] != last[1] && last[1] != last[2] && last[2] != last[3]);
+        a.Lines[^2].Follow(null);
+        Assert.Equal(last[2], a.Lines[^2].IsShaded);
+    });
+}

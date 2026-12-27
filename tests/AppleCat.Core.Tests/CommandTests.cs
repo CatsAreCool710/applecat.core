@@ -95,7 +95,7 @@ public sealed class CommandTests
         Assert.Equal("sound.mention: off", await Type("/set sound.mention off"));
         Assert.Equal("quit_message: gone fishing", await Type("/set quit_message gone fishing"));
         Assert.Equal("quit_message: nothing", await Type("/set -clear quit_message"));
-        Assert.StartsWith("Which one: speech_mentions, sound.mention", await Type("/set mention on", false), StringComparison.Ordinal);
+        Assert.StartsWith("Which one: speech_mentions, color.mention, sound.mention", await Type("/set mention on", false), StringComparison.Ordinal);
         Assert.Equal("There is no setting cats", await Type("/set cats on", false));
         Assert.Equal("muted: on", await Type("/chanset muted on"));
         Assert.True(here.IsMuted);

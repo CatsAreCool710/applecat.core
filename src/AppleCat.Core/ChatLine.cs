@@ -100,6 +100,9 @@ public sealed class ChatLine : ObservableObject
             ? value.Replace("\u202D", "", StringComparison.Ordinal).Replace("\u202E", "", StringComparison.Ordinal) : value;
     }
 
+    /// <summary>The text in columns, for a font whose letters are all as wide, or null for one without columns.</summary>
+    public string? LaidText { get; init; }
+
     public string? MessageId { get; set; }
 
     public string? ReplyTo { get; init; }
@@ -160,6 +163,9 @@ public sealed class ChatLine : ObservableObject
     /// <summary>What the sender is there, such as "op" or "bot", or nothing.</summary>
     public string Role => Wording.Role(SenderStatus, IsFromBot, IsFromServerOperator);
 
+    /// <summary>The same, one by one.</summary>
+    public ImmutableArray<RoleMark> Roles => RoleMark.Of(SenderStatus, IsFromServerOperator, IsFromBot);
+
     /// <summary>The user doesn't want to hear who wrote it.</summary>
     internal bool IsUnspoken { get; init; }
 
@@ -180,6 +186,9 @@ public sealed class ChatLine : ObservableObject
 
     /// <summary>The line above it, or null for the first.</summary>
     public ChatLine? Previous { get; private set; }
+
+    /// <summary>One of every two lines, for those who want a background for these. It stays the same whatever comes before.</summary>
+    public bool IsShaded { get; private set; }
 
     /// <summary>The same nick goes on, so that it needn't be shown again.</summary>
     public bool IsContinued => Kind == LineKind.Message && !IsFirstUnread && RepliesTo is null && Previous is { Kind: LineKind.Message } p
@@ -258,6 +267,7 @@ public sealed class ChatLine : ObservableObject
     {
         if (Previous != previous)
         {
+            IsShaded = Previous is null && previous is not null ? !previous.IsShaded : IsShaded;
             Previous = previous;
             OnPropertyChanged(nameof(Previous));
         }

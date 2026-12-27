@@ -379,6 +379,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>A script stopped the event that is being worked on: what it changes still counts, but it isn't told.</summary>
     internal bool IsQuiet { get; set; }
 
+    /// <summary>How many letters of a font of fixed width fit in a line of the message list, for what is shown in columns.</summary>
+    public int ListWidth { get; set; } = 80;
+
     /// <summary>Older messages are coming in at the top, which is where the oldest are taken away.</summary>
 
     /// <summary>How fast lines go out. Tests on a server of their own don't have to wait.</summary>

@@ -65,7 +65,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private long? _listedAt;
 
     /// <summary>Channels whose people the user asked for.</summary>
-    private readonly HashSet<string> _listing;
+    private readonly Dictionary<string, (NickGroups Groups, bool OnlyCounts)> _listing;
 
     /// <summary>Channels being left, whose last messages aren't wanted any more.</summary>
     private readonly HashSet<string> _closing;
@@ -89,7 +89,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Otr = new Otr(this);
         _closing = new HashSet<string>(Names);
         _cycling = new HashSet<string>(Names);
-        _listing = new HashSet<string>(Names);
+        _listing = new Dictionary<string, (NickGroups, bool)>(Names);
         _asked = new Dictionary<string, long>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
@@ -912,11 +912,61 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return SendAsync(irc => irc.PlayAgainAsync(conversation));
     }
 
-    /// <summary>Asks who is in a channel, to show it.</summary>
-    internal Task<bool> ListPeopleAsync(string channel)
+    /// <summary>Shows who is in a channel. The server is only asked about those we aren't in.</summary>
+    internal async Task<bool> ListPeopleAsync(string channel, NickGroups groups, bool onlyCounts)
     {
-        _listing.Add(channel);
-        return SendAsync("NAMES", channel);
+        if (IsConnected && Find(channel) is { Kind: ConversationKind.Channel, IsIn: true, KnowsPeople: true } where)
+        {
+            ShowPeople(where.Name, [.. where.People.Select(p => p.Member)], groups, onlyCounts, null);
+            return true;
+        }
+
+        _listing[channel] = (groups, onlyCounts);
+        if (await SendAsync("NAMES", channel))
+        {
+            return true;
+        }
+
+        _listing.Remove(channel);
+        return false;
+    }
+
+    private void ShowPeople(string channel, ImmutableArray<ChannelMember> all, NickGroups groups, bool onlyCounts, IrcEvent? about)
+    {
+        var own = Find(channel);
+        void Show(string text, string? laid = null) =>
+            Tell(own, LineKind.Info, Levels.Crap, text, about, isSaid: false, RoutePlace.ServerAndCurrent, laid);
+        if (all.IsEmpty)
+        {
+            Show($"Nobody in {channel}");
+            App.Announcer.Answer($"Nobody in {channel}");
+            return;
+        }
+
+        var summary = NickColumns.Summary(channel, all, Rules);
+        var shown = NickColumns.Sort(all, Rules, groups);
+        if (onlyCounts)
+        {
+            shown = [];
+        }
+        else
+        {
+            Show($"Users in {channel}:");
+            if (App.Preferences.ListsNicksInColumns)
+            {
+                foreach (var row in NickColumns.Lay(shown, App.ListWidth))
+                {
+                    Show(row.Text, row.Shown);
+                }
+            }
+            else if (!shown.IsEmpty)
+            {
+                Show(NickColumns.Text(shown));
+            }
+        }
+
+        Show(summary);
+        App.Announcer.Answer(shown.Length is 0 or > 30 ? summary : $"{NickColumns.Text(shown)}. {summary}");
     }
 
     private void People(MembersEvent e)
@@ -929,19 +979,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 where.KnowsPeople = true;
                 App.KnowsPeople(where);
             }
-
         }
 
-        if (!_listing.Remove(e.Channel))
+        if (_listing.Remove(e.Channel, out var wanted))
         {
-            return;
+            ShowPeople(e.Channel, e.Members, wanted.Groups, wanted.OnlyCounts, e);
         }
-
-        var count = $"{Wording.Count(e.Members.Length, "user", "users")} in {e.Channel}";
-        var text = e.Members.IsEmpty ? $"Nobody in {e.Channel}"
-            : $"{count}: {string.Join(", ", e.Members.OrderBy(m => m.User.Nick, StringComparer.OrdinalIgnoreCase).Select(m => m.Status + m.User.Nick))}";
-        Tell(Find(e.Channel), LineKind.Info, Levels.Crap, text, e, isSaid: false, RoutePlace.ServerAndCurrent);
-        App.Announcer.Answer(e.Members.Length > 30 ? count : text);
     }
 
     private static HistoryPoint PointOf(IrcEvent happened) => new(happened.Time, (happened as MessageEvent)?.MessageId);
@@ -1317,14 +1360,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    internal ChatLine NewLine(LineKind kind, Levels level, string text, DateTimeOffset time, bool isHistory = false) =>
-        new(App.Wording) { Kind = kind, Level = level, Text = text, Time = time, IsHistory = isHistory };
+    internal ChatLine NewLine(LineKind kind, Levels level, string text, DateTimeOffset time, bool isHistory = false, string? laid = null) =>
+        new(App.Wording) { Kind = kind, Level = level, Text = text, Time = time, IsHistory = isHistory, LaidText = laid };
 
     /// <summary>
     /// Adds a line that nobody said, and says it if that is wanted. It goes where its level goes:
     /// <paramref name="own"/> is the channel or chat that it is about, if any.
     /// </summary>
-    internal void Tell(Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about = null, bool isSaid = true, RoutePlace place = RoutePlace.Server)
+    internal void Tell(Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about = null, bool isSaid = true, RoutePlace place = RoutePlace.Server, string? laid = null)
     {
         if (App.IsQuiet)
         {
@@ -1368,7 +1411,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var heard = places.Find(App.IsReading) ?? first;
         foreach (var where in places.Distinct())
         {
-            TellIn(where, own, kind, level, text, about, isSaid && where == heard, isAnswer);
+            TellIn(where, own, kind, level, text, about, isSaid && where == heard, isAnswer, laid);
         }
     }
 
@@ -1389,14 +1432,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private bool IsAnswer(IrcEvent? about, Levels level, Conversation? own) =>
         about is { IsHistory: false } && _readyAt is not null && IsAsking && (level == Levels.Crap || about is TopicEvent { IsNew: false } or TopicSetByEvent) && own?.IsEntering != true;
 
-    private void TellIn(Conversation where, Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about, bool isSaid, bool isAnswer = false)
+    private void TellIn(Conversation where, Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about, bool isSaid, bool isAnswer = false, string? laid = null)
     {
         if (where.Hides(level))
         {
             return;
         }
 
-        var line = NewLine(kind, level, text, about?.Time ?? App.Clock.GetUtcNow(), about?.IsHistory ?? false);
+        var line = NewLine(kind, level, text, about?.Time ?? App.Clock.GetUtcNow(), about?.IsHistory ?? false, laid);
         line.From = From(where, own);
         where.Add(line);
         if (!line.IsHistory)

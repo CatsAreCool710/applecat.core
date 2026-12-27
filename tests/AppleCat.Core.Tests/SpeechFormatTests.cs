@@ -29,6 +29,8 @@ public sealed class SpeechFormatTests
     [InlineData("[{time} ]{nick} says {message}", "ann says hi")]
     [InlineData("[note] {MESSAGE}", "[note] hi")]
     [InlineData("{message}", "hi")]
+    [InlineData("[[{nick}]] [ {channel}]{message}", "[ann] hi")]
+    [InlineData("[[[{channel}, ]{nick}]] {message}", "[ann] hi")]
     public void Leaves_out_what_has_nothing_to_say(string format, string expected) => Assert.Equal(expected, Fill(format));
 
     [Fact]
@@ -49,12 +51,12 @@ public sealed class SpeechFormatTests
     [Fact]
     public void Every_preset_can_be_used()
     {
-        foreach (var (_, formats) in SpeechFormats.Presets)
+        foreach (var (_, formats) in SpeechFormats.Speech.Presets.Concat(SpeechFormats.List.Presets))
         {
-            Assert.All(SpeechFormats.All, f => Assert.Null(SpeechFormats.WhyNot(f.Read(formats))));
+            Assert.All(SpeechFormats.Speech.All.Concat(SpeechFormats.List.All), f => Assert.Null(SpeechFormats.WhyNot(f.Read(formats))));
         }
 
-        Assert.StartsWith("ann: hello", SpeechFormats.Examples(new(), null), StringComparison.Ordinal);
+        Assert.StartsWith("ann: hello", SpeechFormats.Examples(SpeechFormats.Speech, new(), null), StringComparison.Ordinal);
     }
 
     [Fact]

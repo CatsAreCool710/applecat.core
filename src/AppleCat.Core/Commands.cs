@@ -125,11 +125,15 @@ public static partial class Commands
             : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null }) is { } line
                 ? c.Network.ReactAsync(c.Conversation, line, CommandCall.Split(c.Rest).First)
                 : Problem(c, "There is nothing here to react to")),
+        new("copy", "[NUMBER]", "Copies the last message, or the one that many back", c =>
+            c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var back) && back > 0) ? Usage(c, "copy")
+                : RecentMessages.At(c.Conversation, c.Rest.Length == 0 ? 1 : int.Parse(c.Rest, System.Globalization.CultureInfo.InvariantCulture)) is { } line
+                    ? Ask(c.With(c.App.Wording.Copied(line)), WindowRequest.Copy) : Problem(c, "No message")),
         new("cancel", "", "Cancels queued messages", c => c.Network.CancelSendingAsync()),
 
         new("topic", "[CHANNEL] [TOPIC]", "Shows or changes the topic. A - alone removes it", Topic, "t"),
-        new("names", "[CHANNEL]", "Lists the nicks in a channel", c => c.TakeChannel().Channel is { } channel
-            ? c.Network.ListPeopleAsync(channel) : Usage(c, "names"), "n"),
+        new("names", "[-ops] [-halfops] [-voices] [-normal] [-count] [CHANNEL]",
+            "Lists the nicks in a channel, or only some, and how many there are. With -count, only how many", Names, "n"),
         new("cycle", "[CHANNEL] [REASON]", "Parts a channel and joins it again", Cycle, "rejoin", "hop"),
         new("detach", "[CHANNEL]", "Detaches from a channel: your bouncer stays in it, and joining again shows what you missed", c =>
             c.TakeChannel().Channel is { } channel ? c.Network.SendAsync(irc => irc.DetachAsync(channel)) : Usage(c, "detach")),
@@ -323,6 +327,39 @@ public static partial class Commands
     public static Command? Find(ChatApp app, string name) => app.Extensions.FindCommand(name) ?? ByName.GetValueOrDefault(name)
         ?? (ActionsOf(app).FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
             ? new Command(action.Name, "", action.About, c => action.Run() ? Yes : Problem(c, "Not available now")) : null);
+
+    private static Task<bool> Names(CommandCall c)
+    {
+        var (groups, onlyCounts, others) = (NickGroups.None, false, new List<string>());
+        foreach (var word in CommandCall.Words(c.Rest))
+        {
+            switch (word.ToLowerInvariant())
+            {
+                case "-ops":
+                    groups |= NickGroups.Ops;
+                    break;
+                case "-halfops":
+                    groups |= NickGroups.Halfops;
+                    break;
+                case "-voices":
+                    groups |= NickGroups.Voices;
+                    break;
+                case "-normal":
+                    groups |= NickGroups.Normal;
+                    break;
+                case "-count":
+                    onlyCounts = true;
+                    break;
+                default:
+                    others.Add(word);
+                    break;
+            }
+        }
+
+        var (channel, rest) = c.With(string.Join(' ', others)).TakeChannel();
+        return channel is null || rest.Length > 0 ? Usage(c, "names")
+            : c.Network.ListPeopleAsync(channel, groups == NickGroups.None ? NickGroups.All : groups, onlyCounts);
+    }
 
     /// <summary>Everything that can be typed after a slash now, with the user's own commands.</summary>
     public static IEnumerable<string> Names(ChatApp app) => All.Select(c => c.Name).Concat(app.Settings.Aliases.Keys)

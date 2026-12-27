@@ -30,6 +30,9 @@ public enum MessageLayout
 
     /// <summary>The nick and the time above the text, once for messages that follow each other.</summary>
     Grouped,
+
+    /// <summary>As the user's own formats say.</summary>
+    Custom,
 }
 
 public enum MessageSpacing
@@ -56,13 +59,6 @@ public enum Brackets
     Angle,
 }
 
-public enum TimeColor
-{
-    Dim,
-    Text,
-    Accent,
-}
-
 /// <summary>Lines to show what chat looks like with some settings.</summary>
 public static class SampleLines
 {
@@ -70,7 +66,7 @@ public static class SampleLines
     {
         var wording = new Wording(() => preferences);
         var time = new DateTimeOffset(DateTime.Today.AddHours(14).AddMinutes(5));
-        ChatLine Line(int seconds, LineKind kind, Levels level, string sender, string text, string status = "") => new(wording)
+        ChatLine Line(int seconds, LineKind kind, Levels level, string sender, string text, string status = "", bool isBot = false) => new(wording)
         {
             Time = time.AddSeconds(seconds),
             Kind = kind,
@@ -78,6 +74,7 @@ public static class SampleLines
             Sender = sender,
             Text = text,
             SenderStatus = status,
+            IsFromBot = isBot,
         };
         ImmutableArray<ChatLine> lines =
         [
@@ -86,6 +83,7 @@ public static class SampleLines
             Line(12, LineKind.Message, Levels.Public, "tabby", "Has anyone tried the new version?"),
             Line(80, LineKind.Message, Levels.Public, "marmalade", "Yes, it works \u0002well\u0002, and it has \u000304colors\u0003", "@"),
             Line(90, LineKind.Action, Levels.Public | Levels.Actions, "tabby", "purrs"),
+            Line(110, LineKind.Message, Levels.Public, "whiskerbot", "It is sunny today", "+", isBot: true),
             Line(140, LineKind.Traffic, Levels.Quits, "", "calico quit"),
         ];
         for (var i = 1; i < lines.Length; i++)

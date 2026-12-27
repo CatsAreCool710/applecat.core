@@ -8,5 +8,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 - Everything that AppleCat for Windows did outside its windows, now in a library of its own that other systems can use.
 - `SecretFile`, for keeping passwords protected in the way of each system, and `ErrorLog`.
+- `/names` in columns with a summary, `/names -count` and the like, and `/copy`.
+- Formats, colors and roles for the message list: `SpeechFormats.List`, `ChatColors`, `RoleMark`.
 - `ChatLine.ShownText`: a reply without the quote that is there for older clients.
 - The sounds, and libotr for Windows.
