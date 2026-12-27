@@ -112,7 +112,7 @@ public sealed partial class ChatNetwork
         bool Failed(string text)
         {
             App.Announcer.Answer(text);
-            Tell(null, LineKind.Error, Levels.ClientError, text, isSaid: false, place: App.Preferences.ErrorsGo);
+            Tell(null, LineKind.Error, Levels.ClientError, text, isSaid: false, place: Preferences.ErrorsGo);
             return false;
         }
     }
@@ -124,10 +124,11 @@ public sealed partial class ChatNetwork
     }
 
     /// <summary>DALnet only takes passwords that go to its services by their whole name.</summary>
-    private string NickServName => Config.Host.EndsWith("dal.net", StringComparison.OrdinalIgnoreCase) ? NickServ + "@services.dal.net" : NickServ;
+    private string NickServName => Config.NickServName.Length > 0 ? Config.NickServName : Config.Host.EndsWith("dal.net", StringComparison.OrdinalIgnoreCase) ? NickServ + "@services.dal.net" : NickServ;
 
     /// <summary>What to tell NickServ. Some know the account only by the nick that asks, so leave that out.</summary>
-    private static string Identify(string account, string password, string nick) =>
+    private string Identify(string account, string password, string nick) => Config.NickServCommand.Length > 0
+        ? NetworkEdits.FillLogin(Config.NickServCommand, account.Length > 0 ? account.Trim() : nick, OneLine(password), nick) :
         "IDENTIFY " + (account.Length == 0 || account.Equals(nick, StringComparison.OrdinalIgnoreCase) ? "" : account.Trim() + " ") + OneLine(password);
 
     /// <summary>The line that logs in through NickServ on connecting, if that is wanted.</summary>
@@ -156,7 +157,7 @@ public sealed partial class ChatNetwork
     /// <summary>Someone wrote to us. If that is NickServ asking who we are, tell it again.</summary>
     private void AnswerNickServ(MessageEvent e)
     {
-        if (e.IsOwn || e.IsHistory || e.Conversation is not { } name || !e.Sender.Name.Equals(NickServ, StringComparison.OrdinalIgnoreCase) || Rules.IsChannel(name))
+        if (e.IsOwn || e.IsHistory || e.Conversation is not { } name || !e.Sender.Name.Equals(NickServName.Split('@')[0], StringComparison.OrdinalIgnoreCase) || Rules.IsChannel(name))
         {
             return;
         }
@@ -170,7 +171,7 @@ public sealed partial class ChatNetwork
         }
 
         if (remark != SoundEvent.Identify
-            || !HasLogin || !Config.AnswersNickServ || Config.Login == LoginKind.Certificate || Account is not null || _answered >= MostAnswers
+            || !HasLogin || !Config.AnswersNickServ || Config.Login is LoginKind.Certificate or LoginKind.Key || Account is not null || _answered >= MostAnswers
             || (_identifiedAt is { } at && App.Clock.GetElapsedTime(at) < AnswerGap))
         {
             return;

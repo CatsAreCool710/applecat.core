@@ -65,10 +65,10 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>What was spoken last, whether an answer or something that happened.</summary>
     public string Last { get; private set; } = "";
 
-    /// <summary>Says again what was spoken last.</summary>
     /// <summary>Stops what is being spoken, and says nothing itself.</summary>
     public void Silence() => speaker.Silence();
 
+    /// <summary>Says again what was spoken last.</summary>
     public void Repeat() => speaker.Say(Last.Length > 0 ? Last : "Nothing yet", interrupts: true);
 
     /// <summary>Somebody hears what is said.</summary>
@@ -85,8 +85,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
 
         var isOpen = app.Current == where;
-        var isPersonal = (line.IsMention && Preferences.SpeaksMentions)
-            || (isPrivate && Preferences.SpeaksPrivateMessages && where.Speaks)
+        var isPersonal = (line.IsMention && where.Network.Preferences.SpeaksMentions)
+            || (isPrivate && where.Network.Preferences.SpeaksPrivateMessages && where.Speaks)
             || line.IsPrivateInChannel;
         if (isPersonal)
         {
@@ -94,7 +94,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return true;
         }
 
-        var isWanted = where.Speaks && (isOpen ? Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.SpeaksWhenNotOpen);
+        var isWanted = where.Speaks && (isOpen ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.SpeaksWhenNotOpen);
         if (isWanted && IsSpoken(line) && !IsTooBusy(where, isTraffic: false))
         {
             Say(Whole(where, line), interrupts: false, line);
@@ -126,7 +126,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// when that was asked for it: the setting for other channels is about their messages.
     /// </summary>
     internal bool Hears(Conversation where) => Preferences.Speaks && where.Speaks && !where.IsMuted && IsAudible(where)
-        && (app.Current == where ? Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.IsAskedWhenNotOpen == true);
+        && (app.Current == where ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.IsAskedWhenNotOpen == true);
 
     /// <summary>
     /// What the server says has no channel, so it is heard wherever the user is. Not while
@@ -140,7 +140,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>A message of ours was sent. It can be to somewhere else, as with /msg.</summary>
     internal void Own(Conversation where, ChatLine line)
     {
-        if (Preferences.Speaks && Preferences.SpeaksOwnMessages && app.IsActive)
+        if (Preferences.Speaks && where.Network.Preferences.SpeaksOwnMessages && app.IsActive)
         {
             Say(app.IsReading(where) ? Whole(where, line) : $"To {NameOf(where)}, {line.Spoken}", interrupts: false, line);
         }
@@ -200,7 +200,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     internal void Connection(ChatNetwork network, string text)
     {
-        if (Preferences.Speaks && Preferences.SpeaksConnection && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && network.Preferences.SpeaksConnection && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say($"{network.SpokenName}: {text}", interrupts: false);
         }
@@ -215,13 +215,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
-    internal void Typing(Conversation where, string nick) => InOpen(where, $"{nick} is typing", Preferences.SpeaksTyping);
+    internal void Typing(Conversation where, string nick) => InOpen(where, $"{nick} is typing", where.Network.Preferences.SpeaksTyping);
 
     internal void Reaction(Conversation where, string text) => InOpen(where, text, true);
 
     internal void Friend(ChatNetwork network, string text)
     {
-        if (Preferences.Speaks && Preferences.SpeaksFriends && !app.Quiet.IsOn && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && network.Preferences.SpeaksFriends && !app.Quiet.IsOn && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text + OnNetwork(network.Server), interrupts: false);
         }
@@ -318,7 +318,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     private bool IsTooBusy(Conversation where, bool isTraffic)
     {
-        if (!Preferences.SumsUpBusyChannels && !isTraffic)
+        if (!where.Network.Preferences.SumsUpBusyChannels && !isTraffic)
         {
             return false;
         }

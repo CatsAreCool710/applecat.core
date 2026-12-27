@@ -236,6 +236,9 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>What the message box holds while another conversation is open.</summary>
     public string Draft { get; set; } = "";
 
+    /// <summary>When this was opened, or the program started.</summary>
+    internal DateTimeOffset OpenedAt { get; init; }
+
     /// <summary>The message being replied to.</summary>
     [ObservableProperty]
     private ChatLine? _replyingTo;

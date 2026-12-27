@@ -25,7 +25,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> SettingCommands() =>
     [
-        new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME", "Shows or changes a setting. Alone, or with part of a name, it lists them",
+        new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME, or -section [SECTION]", "Shows or changes a setting. Alone, or with part of a name, it lists them. -default puts one back as it was at first, and -clear empties it or turns it off",
             c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
@@ -55,15 +55,85 @@ public static partial class Commands
         new("bind", "[ACTION] [KEYS, none or default], or KEYS /COMMAND", "Shows or changes a keyboard shortcut. Alone, it lists them", Bind),
     ];
 
+    private static Task<bool> SoundThemeOf(CommandCall c)
+    {
+        var (what, rest) = CommandCall.Split(c.Rest);
+        var all = SoundThemes.List(c.App.DataFolder);
+        SoundTheme? Named(string name) => all.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || t.Title.Equals(name, StringComparison.OrdinalIgnoreCase));
+        switch (what.ToUpperInvariant())
+        {
+            case "":
+                foreach (var theme in all)
+                {
+                    Show(c, $"{theme.Title}: {Wording.Count(theme.Files.Count, "sound", "sounds")}{(theme.Id == c.App.Preferences.SoundTheme ? ", in use" : "")}{(theme.Description.Length > 0 ? ". " + theme.Description : "")}");
+                }
+
+                return Answer(c, all.IsEmpty ? "No sound themes, only AppleCat's own" : $"{Wording.Count(all.Length, "sound theme", "sound themes")} listed");
+            case "DEFAULT" when rest.Length == 0:
+                return Use("", "AppleCat's own sounds");
+            case "ADD" when rest.Length > 0:
+                try
+                {
+                    var added = SoundThemes.Add(c.App.DataFolder, rest.Trim('"'));
+                    return Use(added.Id, $"{added.Title}, with {Wording.Count(added.Files.Count, "sound", "sounds")}");
+                }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    return Problem(c, "Not added: " + e.Message);
+                }
+
+            case "REMOVE" when Named(rest) is { } gone:
+                try
+                {
+                    SoundThemes.Remove(c.App.DataFolder, gone);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    return Problem(c, "Not removed: " + e.Message);
+                }
+
+                return gone.Id == c.App.Preferences.SoundTheme ? Use("", $"{gone.Title} removed. AppleCat's own sounds") : Answer(c, $"{gone.Title} removed");
+            default:
+                return Named(c.Rest.Trim()) is { } wanted ? Use(wanted.Id, wanted.Title) : Problem(c, $"There is no sound theme {(what is "remove" ? rest : c.Rest)}");
+        }
+
+        Task<bool> Use(string id, string title)
+        {
+            c.App.Preferences.SoundTheme = id;
+            c.App.ApplyPreferences();
+            return Answer(c, $"Sound theme: {title}");
+        }
+    }
+
     private static Task<bool> SetOption<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, T? usual, Action changed) where T : class
     {
         var (name, value) = CommandCall.Split(c.Rest);
+        if (name.Equals("-section", StringComparison.OrdinalIgnoreCase))
+        {
+            var sections = options.Select(o => o.Section).Where(s => s.Length > 0).Distinct().ToList();
+            var within = options.Where(o => o.Section.Length > 0 && o.Section.Equals(value, StringComparison.OrdinalIgnoreCase)).ToList();
+            foreach (var option in within)
+            {
+                Show(c, $"{option.Name} = {Shown(option.Read(on))}");
+            }
+
+            return sections.Count == 0 ? Problem(c, "These settings have no sections")
+                : within.Count > 0 ? Answer(c, $"{within.Count} settings listed")
+                : value.Length == 0 ? Answer(c, "Sections: " + string.Join(", ", sections))
+                : Problem(c, $"There is no section {value}, only {string.Join(", ", sections)}");
+        }
+
         var isDefault = name.Equals("-default", StringComparison.OrdinalIgnoreCase);
         var isClearing = name.Equals("-clear", StringComparison.OrdinalIgnoreCase);
         if (isDefault || isClearing)
         {
             (name, value) = CommandCall.Split(value);
-            if (name.Length == 0 || value.Length > 0 || (isDefault && usual is null))
+            if (isDefault && usual is null)
+            {
+                return Problem(c, "These settings have no default to go back to here");
+            }
+
+            if (name.Length == 0 || value.Length > 0)
             {
                 return Problem(c, $"/set {(isDefault ? "-default" : "-clear")} needs the name of one setting");
             }
@@ -93,7 +163,7 @@ public static partial class Commands
             return Which(c, found);
         }
 
-        var wanted = isClearing ? "" : isDefault ? found[0].Read(usual!) : value;
+        var wanted = isClearing ? (found[0].IsSwitch ? "off" : "") : isDefault ? found[0].Read(usual!) : value;
         if (found[0].Write(on, wanted) is { } wrong)
         {
             return Problem(c, wrong);

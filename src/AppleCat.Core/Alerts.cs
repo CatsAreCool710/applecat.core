@@ -40,7 +40,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
 {
     /// <summary>It can be answered right there.</summary>
     public bool CanReply => Kind is AlertKind.Mention or AlertKind.PrivateMessage or AlertKind.Message && Conversation.IsTalk && Line.IsChat
-        && (!Line.IsEncrypted || Conversation.Network.App.Preferences.NotifiesEncrypted);
+        && (!Line.IsEncrypted || Conversation.Network.Preferences.NotifiesEncrypted);
 
     public string Title => Kind switch
     {
@@ -50,7 +50,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
     };
 
     public string Text =>
-        (Line.IsEncrypted && !Conversation.Network.App.Preferences.NotifiesEncrypted ? "Encrypted message" : Wording.Shorten(Line.PlainText, 200)) is { Length: > 0 } text
+        (Line.IsEncrypted && !Conversation.Network.Preferences.NotifiesEncrypted ? "Encrypted message" : Wording.Shorten(Line.PlainText, 200)) is { Length: > 0 } text
             ? text : "Empty message";
 
     /// <summary>Answers it from outside the window, where nothing is a command.</summary>
@@ -72,7 +72,7 @@ public sealed partial class ChatApp
     /// <summary>Tells of something if the user wants to know of its kind, there and now.</summary>
     internal void Alert(AlertKind kind, Conversation where, ChatLine line, bool isSpoken = false)
     {
-        var p = Preferences;
+        var p = where.Network.Preferences;
         var isWanted = kind switch
         {
             AlertKind.Message => where.NotifiesAll && !line.IsOwn,

@@ -56,6 +56,14 @@ public static class Backup
     private const string PasswordsName = "passwords.p12";
     private static readonly string[] _scriptFolders = ["scripts", "plugins"];
 
+    /// <summary>Where the certificates are that AppleCat made.</summary>
+    internal const string Certificates = "certificates";
+
+    /// <summary>Where the sound themes are.</summary>
+    internal const string Themes = "themes";
+
+    private static readonly string[] _folders = [.. _scriptFolders, Certificates, Themes];
+
     /// <summary>Where a backup waits to be used by the next start.</summary>
     private const string Waiting = "restore";
 
@@ -97,7 +105,7 @@ public static class Backup
                         SettingsStore.Write(entry, settings);
                     }
 
-                    foreach (var folder in _scriptFolders.Select(f => Path.Combine(app.DataFolder, f)).Where(Directory.Exists))
+                    foreach (var folder in _folders.Select(f => Path.Combine(app.DataFolder, f)).Where(Directory.Exists))
                     {
                         foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
                         {
@@ -157,7 +165,7 @@ public static class Backup
 
                 // .NET refuses names that would end up outside the folder.
                 ZipFile.ExtractToDirectory(path, unpacked);
-                foreach (var name in _scriptFolders.Append(SettingsName).Append(HistoryName))
+                foreach (var name in _folders.Append(SettingsName).Append(HistoryName))
                 {
                     var from = Path.Combine(unpacked, name);
                     if (Path.Exists(from))

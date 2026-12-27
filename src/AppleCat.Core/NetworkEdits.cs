@@ -25,13 +25,13 @@ namespace AppleCat.Core;
 public sealed record ConfigProblem(string Field, string Text);
 
 /// <summary>Checking and taking over what was changed in a network's settings, whatever window or command they come from.</summary>
-public static class NetworkEdits
+public static partial class NetworkEdits
 {
     /// <summary>The field for the password of the account.</summary>
     public const string Password = "Password";
 
     /// <summary>The first thing that is wrong, or null when it can be used.</summary>
-    public static ConfigProblem? WhyNot(NetworkConfig config, bool hasPassword)
+    public static ConfigProblem? WhyNot(NetworkConfig config, bool hasPassword, string folder = "")
     {
         ArgumentNullException.ThrowIfNull(config);
         static bool IsBad(string text) => text.Length == 0 || text.Any(char.IsWhiteSpace);
@@ -46,11 +46,38 @@ public static class NetworkEdits
             _ when IsBad(config.Nick) => new(nameof(config.Nick), "Type a nick, without spaces"),
             _ when hasBouncer && config.BouncerUser.Length == 0 => new(nameof(config.BouncerUser), "Type your username on the bouncer"),
             _ when !hasBouncer && config.Login is LoginKind.Password or LoginKind.NickServ && !hasPassword => new(Password, "Type the password"),
-            _ when !hasBouncer && config.Login == LoginKind.Certificate && !File.Exists(config.CertificateFile) =>
-                new(nameof(config.CertificateFile), "There is no such certificate file"),
+            _ when config.NeedsCertificate && !File.Exists(Path.Combine(folder, config.CertificateFile)) => new(nameof(config.CertificateFile), config.CertificateFile.Length == 0
+                ? "Choose a certificate file, or make one" : "There is no such certificate file"),
+            _ when config.OtherServers.Find(s => ChatNetwork.ReadServer(s, config.UseTls) is null) is { } server =>
+                new(nameof(config.OtherServers), $"{server} isn't an address with a port, such as irc2.example.org 6697"),
+            _ when config.LocalAddress.Length > 0 && !System.Net.IPAddress.TryParse(config.LocalAddress, out _) =>
+                new(nameof(config.LocalAddress), "Type one of this computer's IP addresses, or nothing for any"),
+            _ when config.NickServName.Any(char.IsWhiteSpace) => new(nameof(config.NickServName), "A service's name has no spaces"),
+            _ when WhyNotLogin(config) is { } wrong => new(nameof(config.NickServCommand), wrong),
             _ => null,
         };
     }
+
+    /// <summary>Only a command whose password can be told from the rest of it, or it would be shown and logged.</summary>
+    private static string? WhyNotLogin(NetworkConfig config)
+    {
+        if (config.NickServCommand.Length == 0)
+        {
+            return null;
+        }
+
+        const string Probe = "Zq7vXw2kPt";
+        var service = config.NickServName.Length > 0 ? config.NickServName : "NickServ";
+        return !config.NickServCommand.Contains("$password", StringComparison.Ordinal) ? "The login command needs $password in it, such as IDENTIFY $account $password"
+            : LineRedactor.RedactMessage(service, FillLogin(config.NickServCommand, "account", Probe, "nick")).Contains(Probe, StringComparison.Ordinal)
+                ? "AppleCat couldn't hide the password in that command. Start it with IDENTIFY, LOGIN or AUTH" : null;
+    }
+
+    internal static string FillLogin(string command, string account, string password, string nick) =>
+        Placeholder().Replace(command, m => m.Value switch { "$account" => account, "$password" => password, _ => nick });
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\$(?:account|password|nick)\b")]
+    private static partial System.Text.RegularExpressions.Regex Placeholder();
 
     /// <summary>Whether something changed that only matters while connecting.</summary>
     public static bool NeedNewConnection(NetworkConfig a, NetworkConfig b)
@@ -60,7 +87,8 @@ public static class NetworkEdits
         static object Of(NetworkConfig c) => (
             (c.Host, c.Port, c.UseTls, c.Nick, c.UserName, c.RealName, c.Device),
             (c.Bouncer, c.BouncerUser, c.BouncerNetwork, c.BouncerNetworkId, c.Playback),
-            (c.UseProxy, c.ProxyKind, c.ProxyHost, c.ProxyPort, c.ProxyUser), c.OldEncoding, c.CertificateFile);
+            (c.UseProxy, c.ProxyKind, c.ProxyHost, c.ProxyPort, c.ProxyUser), (c.OldEncoding, c.SendsOldEncoding), c.CertificateFile,
+            (c.AddressKind, c.LocalAddress, c.Pace, c.UsesBouncerCertificate, c.SharesMutes, c.SharesPins, string.Join(' ', c.UnwantedCapabilities)));
         return !Of(a).Equals(Of(b)) || (a.Login == LoginKind.Certificate) != (b.Login == LoginKind.Certificate);
     }
 

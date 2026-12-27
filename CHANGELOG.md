@@ -17,3 +17,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Many more variables, for CTCP replies, messages, aliases and scripts, and `ChatApp.AddVariable` for those of a program.
 - `/dns`, `/spell`, `/hush`, `/partall`, `/rmreconns`, `/sysinfo`, `/np`, `/clear all`, and `/lag` measures when it is asked.
 - Networks on one server connect one after the other.
+- Many more settings for a network: other servers, kind of address, SASL method, login by key, NickServ's name and command, encoding and speed of sending, extensions not to use, and its own values for settings of the program (`ChatNetwork.Preferences`).
+- `/certificate`, and all of looking after soju and ZNC with `/bouncer`: networks on and off, logins, certificates, channels, users and notices.
+- Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
+- `/set -section`, and `/set -clear` turns a switch off.
+- `SoundPresets`, `SoundThemes` with `/soundtheme`, and `SkinTones` for emoji.

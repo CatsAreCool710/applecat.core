@@ -387,6 +387,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         config.KeepStateOf(Config);
         config.AcceptedCertificates = config.Host == Config.Host ? Config.AcceptedCertificates : [];
         Config = config;
+        ForgetPreferences();
         if (!IsConnected)
         {
             Nick = config.Nick;
@@ -427,20 +428,67 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Otr.Dispose();
     }
 
+    /// <summary>
+    /// Reads another server of a network: an address, and a port when it isn't 6697, with + for one
+    /// that is encrypted. Never less encrypted than the first, since it gets the same passwords.
+    /// </summary>
+    internal static ServerAddress? ReadServer(string text, bool usesTls)
+    {
+        var words = CommandCall.Words(text);
+        var port = usesTls ? 6697 : 6667;
+        var isGood = words.Length is 1 or 2 && (words.Length == 1
+            || (int.TryParse(words[1].TrimStart('+'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) && port is > 0 and < 65536));
+        return isGood ? new ServerAddress(words[0], port, usesTls || (words.Length == 2 && words[1][0] == '+')) : null;
+    }
+
+    private Preferences? _preferences;
+
+    /// <summary>The settings as they are for this network: its own where it has some, and otherwise those of the program.</summary>
+    public Preferences Preferences
+    {
+        get
+        {
+            if (Config.Own.Count == 0)
+            {
+                return App.Preferences;
+            }
+
+            if (_preferences is null)
+            {
+                _preferences = App.Preferences.Copy();
+                foreach (var (name, value) in Config.Own)
+                {
+                    Options.Overridable.FirstOrDefault(o => o.Name == name)?.Write(_preferences, value);
+                }
+            }
+
+            return _preferences;
+        }
+    }
+
+    internal void ForgetPreferences() => _preferences = null;
+
     internal NetworkSettings BuildSettings(DateTimeOffset? seenUpTo)
     {
         var c = Config;
         string? Secret(string name) => App.Secrets.Find(name);
         string? Text(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
+        // It is shown to the server whatever the login, or no account could ever be told of it.
         X509Certificate2? certificate = null;
-        if (c.Login == LoginKind.Certificate && c.Bouncer == BouncerKind.None)
+        if (CertificatePath is { } file && (c.NeedsCertificate || File.Exists(file)))
         {
-            var password = Secret(Core.Secrets.Certificate(c.Id));
-            certificate = c.CertificateFile.EndsWith(".pem", StringComparison.OrdinalIgnoreCase)
-                ? FromPem(c.CertificateFile, password)
-                : X509CertificateLoader.LoadPkcs12FromFile(c.CertificateFile, password);
+            try
+            {
+                certificate = OwnCertificate.Load(file, Secret(Core.Secrets.Certificate(c.Id)));
+            }
+            catch (Exception e) when (!c.NeedsCertificate && e is CryptographicException or IOException or UnauthorizedAccessException)
+            {
+                // The password still works.
+            }
         }
+
+        var key = c.Login == LoginKind.Key && c.Bouncer == BouncerKind.None ? OwnCertificate.KeyOf(certificate!) : null;
 
         return new NetworkSettings
         {
@@ -457,6 +505,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Account = Text(c.Account) ?? c.Nick.Trim(),
                 Password = c.Login == LoginKind.Password ? Secret(Core.Secrets.Account(c.Id)) : null,
                 UseClientCertificate = c.Login == LoginKind.Certificate,
+                Sign = key is null ? null : challenge => key.SignHash(challenge, DSASignatureFormat.Rfc3279DerSequence),
+                Method = c.SaslMethod switch
+                {
+                    SaslMethod.ScramSha512 => "SCRAM-SHA-512",
+                    SaslMethod.ScramSha256 => "SCRAM-SHA-256",
+                    SaslMethod.Plain => "PLAIN",
+                    _ => null,
+                },
+                IsOptional = c.ConnectsWithoutLogin,
                 Device = Text(c.Device),
             },
             Bouncer = c.Bouncer == BouncerKind.None ? null : new BouncerLogin
@@ -467,13 +524,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Network = Text(c.BouncerNetwork),
                 NetworkId = c.Bouncer == BouncerKind.Soju ? Text(c.BouncerNetworkId) : null,
                 Device = Text(c.Device),
+                UseClientCertificate = c.UsesBouncerCertificate && c.Bouncer == BouncerKind.Soju,
             },
             SeenUpTo = seenUpTo,
             Playback = c.Playback,
             ClearsPlayback = c.ClearsPlayback,
 
             // Without a network of its own, soju would mean those of all networks by it.
-            MetadataKeys = c.Bouncer == BouncerKind.Soju && (c.BouncerNetwork.Length > 0 || c.BouncerNetworkId.Length > 0) ? [.. SharedMarks.Keys] : [],
+            MetadataKeys = c.Bouncer == BouncerKind.Soju && (c.BouncerNetwork.Length > 0 || c.BouncerNetworkId.Length > 0) ? [.. SharedMarks.KeysOf(c)] : [],
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
@@ -488,21 +546,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Password = Secret(Core.Secrets.Proxy(c.Id)),
             },
             Cipher = Fish,
-            Pace = App.Pace,
+            Pace = App.Pace != SendPace.Usual ? App.Pace : c.Pace switch
+            {
+                NetworkPace.Slow => new SendPace(TimeSpan.FromSeconds(4), 60, TimeSpan.FromSeconds(8)),
+                NetworkPace.Fast => new SendPace(TimeSpan.FromSeconds(0.5), 1000, TimeSpan.FromSeconds(10)),
+                NetworkPace.Unlimited => SendPace.None,
+                _ => SendPace.Usual,
+            },
+            OtherServers = [.. c.OtherServers.Select(o => ReadServer(o, c.UseTls)).OfType<ServerAddress>()],
+            AddressKind = c.AddressKind,
+            LocalAddress = System.Net.IPAddress.TryParse(c.LocalAddress, out var local) ? local : null,
+            ReconnectsAutomatically = c.Reconnects,
+            ArrivalDelay = TimeSpan.FromSeconds(c.JoinDelay),
+            UnwantedCapabilities = [.. c.UnwantedCapabilities],
+            SendEncoding = c.SendsOldEncoding && c.OldEncoding.Length > 0 ? Encoding(c.OldEncoding) : Irc.Text.TextEncodings.Utf8,
             FallbackEncoding = Encoding(c.OldEncoding),
             MayAnswer = who => !IsIgnored(who, Levels.Ctcps),
             CtcpReply = CtcpReply,
         };
-
-        static X509Certificate2 FromPem(string file, string? password)
-        {
-            using var pem = string.IsNullOrEmpty(password)
-                ? X509Certificate2.CreateFromPemFile(file)
-                : X509Certificate2.CreateFromEncryptedPemFile(file, password);
-
-            // Windows can only use the key for a connection after this.
-            return X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
-        }
 
         static Encoding Encoding(string name)
         {
@@ -595,7 +656,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return known;
         }
 
-        var made = new Conversation(this, name, kind) { IsIn = kind == ConversationKind.Chat && IsConnected, IsCaughtUp = kind == ConversationKind.Chat && _hasAllChats };
+        var made = new Conversation(this, name, kind) { OpenedAt = App.Clock.GetUtcNow(), IsIn = kind == ConversationKind.Chat && IsConnected, IsCaughtUp = kind == ConversationKind.Chat && _hasAllChats };
         if (kind == ConversationKind.Chat)
         {
             made.IsOnline = OnlineFriends.Contains(name, Names) ? true : null;
@@ -906,7 +967,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 var missed = (await irc.GetHistoryAsync(found.Conversation, HistoryRange.After, new HistoryPoint(known ?? since, null), HistoryPage)).Events;
-                if ((Levels.Msgs & App.Preferences.ChatLevels) != Levels.None)
+                if ((Levels.Msgs & Preferences.ChatLevels) != Levels.None)
                 {
                     if (missed.OfType<MessageEvent>().Any(m => m.IsOwn || !IsIgnored(m.Sender, Levels.Msgs, null, Irc.Text.FormattedText.Strip(m.Text))))
                     {
@@ -990,11 +1051,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return false;
     }
 
-    private void ShowPeople(string channel, ImmutableArray<ChannelMember> all, NickGroups groups, bool onlyCounts, IrcEvent? about)
+    private void ShowPeople(string channel, ImmutableArray<ChannelMember> all, NickGroups groups, bool onlyCounts, IrcEvent? about, bool isAsked = true)
     {
         var own = Find(channel);
         void Show(string text, string? laid = null) =>
-            Tell(own, LineKind.Info, Levels.Crap, text, about, isSaid: false, RoutePlace.ServerAndCurrent, laid);
+            Tell(own, LineKind.Info, Levels.Crap, text, about, isSaid: false, isAsked ? RoutePlace.ServerAndCurrent : RoutePlace.Server, laid);
         if (all.IsEmpty)
         {
             Show($"Nobody in {channel}");
@@ -1011,7 +1072,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         else
         {
             Show($"Users in {channel}:");
-            if (App.Preferences.ListsNicksInColumns)
+            if (Preferences.ListsNicksInColumns)
             {
                 foreach (var row in NickColumns.Lay(shown, App.ListWidth))
                 {
@@ -1025,6 +1086,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         Show(summary);
+        if (!isAsked)
+        {
+            return;
+        }
+
         App.Announcer.Answer(shown.Length is 0 or > 30 ? summary : $"{NickColumns.Text(shown)}. {summary}");
     }
 
@@ -1037,6 +1103,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 where.KnowsPeople = true;
                 App.KnowsPeople(where);
+                if (Preferences.ListsNicksOnJoin && !e.IsHistory && !_listing.ContainsKey(e.Channel))
+                {
+                    ShowPeople(e.Channel, e.Members, NickGroups.All, onlyCounts: false, e, isAsked: false);
+                }
             }
         }
 
@@ -1090,8 +1160,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return false;
     }
 
-    public Task<bool> SayAsync(Conversation conversation, string text, MessageKind kind = MessageKind.Message, string? replyTo = null) =>
-        SayToAsync(conversation.Name, text, kind, replyTo, conversation);
+    public Task<bool> SayAsync(Conversation conversation, string text, MessageKind kind = MessageKind.Message, string? replyTo = null)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        if (IsAway && App.Preferences.ReturnsOnWriting)
+        {
+            _ = SendAsync("AWAY");
+        }
+
+        return SayToAsync(conversation.Name, text, kind, replyTo, conversation);
+    }
 
     /// <summary>Says something to a channel or a person, whether there is a conversation or not.</summary>
     internal async Task<bool> SayToAsync(string target, string text, MessageKind kind, string? replyTo, Conversation? where = null)
@@ -1670,7 +1748,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 break;
             case LoginFailedEvent e:
-                Tell(null, LineKind.Error, Levels.ClientError, Wording.LoginFailed(e), e, isSaid: false, App.Preferences.ErrorsGo);
+                Tell(null, LineKind.Error, Levels.ClientError, Wording.LoginFailed(e), e, isSaid: false, Preferences.ErrorsGo);
                 App.Announcer.Problem(Wording.LoginFailed(e));
                 SoundOnce(SoundEvent.IdentifyFailed, "", 5);
                 break;
@@ -1699,7 +1777,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Joined(e);
                 break;
             case PartedEvent e:
-                Left(e.Channel, e.User, Wording.Parted(e, App.Preferences.ShowsHosts), e, e.IsSelf);
+                Left(e.Channel, e.User, Wording.Parted(e, Preferences.ShowsHosts), e, e.IsSelf);
                 break;
             case KickedEvent e:
                 Left(e.Channel, new UserInfo(e.Nick), Wording.Kicked(e), e, e.IsSelf);
@@ -1816,7 +1894,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 _listedAt = null;
                 App.TellListed(this);
                 break;
-            case MessageOfTheDayEvent e when App.Preferences.ShowsMessageOfTheDay || e.IsHistory:
+            case MessageOfTheDayEvent e when Preferences.ShowsMessageOfTheDay || e.IsHistory:
                 foreach (var text in e.Lines)
                 {
                     Tell(null, LineKind.Info, Levels.Crap, text, e);
@@ -1824,7 +1902,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 break;
             case ChannelForwardedEvent e:
-                Tell(Find(e.Channel), LineKind.Info, Levels.ClientNotice, $"{e.Channel} sends you on to {e.To}", e, place: App.Preferences.ChannelErrorsGo);
+                Tell(Find(e.Channel), LineKind.Info, Levels.ClientNotice, $"{e.Channel} sends you on to {e.To}", e, place: Preferences.ChannelErrorsGo);
                 App.JoinsInstead(this, e.Channel, e.To);
                 break;
             case ChannelKeyChangedEvent { IsHistory: false } e when Config.Channels.Find(c => Names.Equals(c.Name, e.Channel)) is { } known:
@@ -1836,7 +1914,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 ChangeOwnModes(e);
                 break;
             case JoinFailedEvent e:
-                Tell(Find(e.Channel), LineKind.Error, Levels.ClientError, $"Couldn't join {e.Channel}: {e.Detail}", e, isSaid: false, App.Preferences.ChannelErrorsGo);
+                Tell(Find(e.Channel), LineKind.Error, Levels.ClientError, $"Couldn't join {e.Channel}: {e.Detail}", e, isSaid: false, Preferences.ChannelErrorsGo);
                 App.Announcer.Problem($"Couldn't join {e.Channel}: {e.Detail}");
                 App.JoinFailed(this, e.Channel);
                 if (!e.IsHistory)
@@ -1911,6 +1989,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Message(MessageEvent e)
     {
+        e = BouncerText.WithoutPassword(e.Sender.Name, e.Text) is var clean && clean != e.Text ? e with { Text = clean } : e;
         var name = e.Conversation;
         var isPrivate = name is not null && !Rules.IsChannel(name);
         var kind = e.Kind switch
@@ -1964,7 +2043,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 own = Open(name, ConversationKind.Channel);
             }
-            else if (!LineRedactor.IsService(name) && (level & App.Preferences.ChatLevels) != Levels.None)
+            else if (!LineRedactor.IsService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None))
             {
                 own = OpenChat(name);
             }
@@ -2007,7 +2086,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             OnlyFor = e.OnlyFor,
             IsPrivateInChannel = e.IsPrivateInChannel,
             IsFromBot = e.IsFromBot || who?.IsBot == true,
-            IsFromServerOperator = who?.IsServerOperator == true,
+            IsFromServerOperator = e.IsFromServerOperator || who?.IsServerOperator == true,
             IsUnspoken = ignoring.IsNoSpeech,
         };
 
@@ -2018,7 +2097,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         // What services, bouncers and bots say has no chat of its own. It answers something, so it goes where the user is.
         var where = e.IsHistory && own is not null ? own
-            : App.Route(this, own, level, usual: own is null && isPrivate && !e.IsHistory && !e.IsOwn ? Here() : null);
+            : App.Route(this, own, level, usual: own is null && isPrivate && !e.IsHistory && (!e.IsOwn || !Preferences.OpensOwnChats) ? Here() : null);
         if (where != own)
         {
             line.Source = new LineSource(this, name ?? "");
@@ -2172,10 +2251,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // Nobody expects something encrypted to be in a file for all to read, unless they said so.
-        var isWanted = App.Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Encrypts(conversation)));
+        var isWanted = Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Encrypts(conversation)));
         var stored = StoredLine.Of(line);
         var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
-        if (isWanted && (!isEvent || App.Preferences.KeepsEvents) && (its?.KeepsHistory ?? Config.KeepsHistory ?? App.Preferences.KeepsHistory))
+        if (isWanted && (!isEvent || Preferences.KeepsEvents) && (its?.KeepsHistory ?? Config.KeepsHistory ?? App.Preferences.KeepsHistory))
         {
             App.History.Add(Config.Id, Key(conversation), stored);
         }
@@ -2200,7 +2279,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             MessageKind.Notice => LineKind.Notice,
             _ => LineKind.Message,
         };
-        var where = Find(name) ?? (Rules.IsChannel(name) || e.Kind == MessageKind.Notice || LineRedactor.IsService(name) ? Here() : OpenChat(name));
+        var where = Find(name) ?? (Rules.IsChannel(name) || e.Kind == MessageKind.Notice || LineRedactor.IsService(name) || !Preferences.OpensOwnChats ? Here() : OpenChat(name));
         var line = new ChatLine(App.Wording)
         {
             Time = e.Time,
@@ -2383,7 +2462,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void NickRefused(NickRefusedEvent e)
     {
         var text = $"The nick {e.Nick} was refused: {e.Detail}{(e.Trying is { } next ? $". Trying {next}" : "")}";
-        Tell(null, LineKind.Error, Levels.ClientError, text, e, isSaid: e.Trying is not null, App.Preferences.ErrorsGo);
+        Tell(null, LineKind.Error, Levels.ClientError, text, e, isSaid: e.Trying is not null, Preferences.ErrorsGo);
         if (e.Trying is null)
         {
             App.Announcer.Problem(text);
@@ -2400,7 +2479,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 LastJoined = e.User.Nick;
             }
 
-            Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e, App.Preferences.ShowsHosts), e, SoundEvent.Join);
+            Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts), e, SoundEvent.Join);
             return;
         }
 
@@ -2410,7 +2489,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         (where.EnteredAt, where.KnowsPeople) = (App.Clock.GetTimestamp(), false);
         where.HasAllFromServer = false;
         where.TopicSetBy = "";
-        Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e, App.Preferences.ShowsHosts), e, isSaid: false);
+        Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts), e, isSaid: false);
         RememberChannel(e.Channel);
         App.JoinedChannel(where);
         _ = WatchAsync(CatchUpAsync(where, e.Time));
@@ -2500,13 +2579,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Find(channel)?.RemovePerson(e.User.Nick);
             }
 
-            Traffic(channel, e.User, Levels.Quits, Wording.Quit(e, App.Preferences.ShowsHosts), e, e.IsNetsplit ? SoundEvent.Netsplit : SoundEvent.Quit);
+            Traffic(channel, e.User, Levels.Quits, Wording.Quit(e, Preferences.ShowsHosts), e, e.IsNetsplit ? SoundEvent.Netsplit : SoundEvent.Quit);
         }
 
         if (!e.IsHistory && Find(e.User.Nick) is { } chat)
         {
             chat.StopTyping(null);
-            Traffic(chat.Name, e.User, Levels.Quits, Wording.Quit(e, App.Preferences.ShowsHosts), e, null);
+            Traffic(chat.Name, e.User, Levels.Quits, Wording.Quit(e, Preferences.ShowsHosts), e, null);
         }
     }
 
@@ -2794,12 +2873,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         LastInvitation = e.Channel;
         var text = $"{by} invited you to {e.Channel}";
-        Tell(null, LineKind.Info, Levels.Invites, text, e, isSaid: false, App.Preferences.InvitesGo);
+        Tell(null, LineKind.Info, Levels.Invites, text, e, isSaid: false, Preferences.InvitesGo);
         if (!e.IsHistory)
         {
             App.Announcer.Personal(text);
             App.Alert(AlertKind.Mention, Server, NewLine(LineKind.Info, Levels.Invites, text, e.Time));
             App.Sound(SoundEvent.Invite, null);
+            if (Preferences.JoinsOnInvite)
+            {
+                _ = WatchAsync(JoinAsync(e.Channel, null));
+            }
         }
     }
 
@@ -2844,7 +2927,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (e.Code.ToUpperInvariant() is "WALLOPS" or "GLOBOPS" or "LOCOPS" or "OPERWALL" or "CHATOPS")
         {
-            Tell(null, LineKind.Info, Levels.Wallops, $"{e.Code}{(e.Source is { } by ? " from " + by.Name : "")}: {text}", e, place: App.Preferences.WallopsGo);
+            Tell(null, LineKind.Info, Levels.Wallops, $"{e.Code}{(e.Source is { } by ? " from " + by.Name : "")}: {text}", e, place: Preferences.WallopsGo);
             if (!e.IsHistory)
             {
                 App.Sound(SoundEvent.Wallops, null);
@@ -2860,7 +2943,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         else
         {
             var isSaid = !e.IsHistory && IsConnected;
-            Tell(own, LineKind.Error, Levels.ClientError, text, e, isSaid: false, own is null ? App.Preferences.ErrorsGo : App.Preferences.ChannelErrorsGo);
+            Tell(own, LineKind.Error, Levels.ClientError, text, e, isSaid: false, own is null ? Preferences.ErrorsGo : Preferences.ChannelErrorsGo);
             if (isSaid)
             {
                 App.Announcer.Problem(text);
@@ -2975,18 +3058,23 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Finds out which networks ZNC has. It says nothing itself when that changes.</summary>
+    private Task<ImmutableArray<BouncerNetwork>>? _zncList;
+
     internal async Task<bool> ListZncNetworksAsync(bool isAsked)
     {
         try
         {
             if (_irc is { } irc && IsConnected)
             {
-                var networks = await irc.ListZncNetworksAsync();
+                // It is asked for after connecting too. One answer does for all who wait.
+                var networks = await (_zncList is { IsCompleted: false } running ? running : _zncList = irc.ListZncNetworksAsync());
                 BouncerNetworks.Clear();
                 foreach (var network in networks)
                 {
                     BouncerNetworks[network.Id] = network;
                 }
+
+                ToldOfBouncer();
 
                 return true;
             }
@@ -3016,10 +3104,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             BouncerNetworks.Remove(e.Network.Id);
             _toldOfNetworks.Remove(e.Network.Id);
+            ToldOfBouncer();
             return;
         }
 
         BouncerNetworks[e.Network.Id] = e.Network;
+        ToldOfBouncer();
 
         // Renamed there: the entries here that stand for it follow.
         foreach (var entry in App.Networks.Where(n => n.Config.BouncerNetworkId == e.Network.Id
@@ -3124,7 +3214,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var now = App.Clock.GetTimestamp();
         var isAgain = _kickedAt.TryGetValue(channel, out var last) && App.Clock.GetElapsedTime(last) < TimeSpan.FromMinutes(1);
         _kickedAt[channel] = now;
-        if (App.Preferences.RejoinsAfterKick && !isAgain)
+        if (Preferences.RejoinsAfterKick && !isAgain)
         {
             _rejoins.Add((channel, now));
         }

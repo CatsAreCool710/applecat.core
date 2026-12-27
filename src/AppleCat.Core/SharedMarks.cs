@@ -31,7 +31,21 @@ internal sealed class SharedMarks(ChatNetwork network)
     /// <summary>What soju told so far, until it is done. Null after that.</summary>
     private HashSet<(string Name, string Key)>? _told = [];
 
-    public static readonly string[] Keys = [Muted, Pinned];
+    private IEnumerable<string> Keys => KeysOf(network.Config);
+
+    /// <summary>What the user wants to have the same everywhere.</summary>
+    public static IEnumerable<string> KeysOf(NetworkConfig config)
+    {
+        if (config.SharesMutes)
+        {
+            yield return Muted;
+        }
+
+        if (config.SharesPins)
+        {
+            yield return Pinned;
+        }
+    }
 
     /// <summary>A new connection: soju tells everything again.</summary>
     public void Reset() => _told = [];

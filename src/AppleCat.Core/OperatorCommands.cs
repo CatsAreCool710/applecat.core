@@ -31,7 +31,7 @@ internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset?
     /// </summary>
     public static BanRequest Read(CommandCall c)
     {
-        var request = new BanRequest(null, c.App.Preferences.BanType, null, c.Rest, null);
+        var request = new BanRequest(null, c.Network.Preferences.BanType, null, c.Rest, null);
         while (request.Rest.Length > 0)
         {
             var (word, after) = CommandCall.Split(request.Rest);

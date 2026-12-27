@@ -386,6 +386,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         config.KeepStateOf(new NetworkConfig());
         Secrets.Keep(Core.Secrets.Bouncer(config.Id), Secrets.Find(Core.Secrets.Bouncer(bouncer.Config.Id)));
         Secrets.Keep(Core.Secrets.Proxy(config.Id), Secrets.Find(Core.Secrets.Proxy(bouncer.Config.Id)));
+        Secrets.Keep(Core.Secrets.Certificate(config.Id), Secrets.Find(Core.Secrets.Certificate(bouncer.Config.Id)));
         return AddNetwork(config);
     }
 
@@ -681,7 +682,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (_joining is { } wanted && wanted.Network == conversation.Network && wanted.Network.Names.Equals(wanted.Channel, conversation.Name))
         {
             _joining = null;
-            if (MayOpen())
+            if (conversation.Network.Preferences.GoesToJoined && MayOpen())
             {
                 Current = conversation;
                 _entered = conversation;
@@ -708,8 +709,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             _entered = null;
             Announcer.Entered(conversation, Wording.Count(conversation.People.Count, "user", "users")
-                + (Preferences.SpeaksTopicOnJoin && conversation.Topic is { Length: > 0 } topic ? $". Topic: {topic}" : ""));
-            if (Preferences.SpeaksTopicOnJoin && conversation.TopicSetBy.Length > 0)
+                + (conversation.Network.Preferences.SpeaksTopicOnJoin && conversation.Topic is { Length: > 0 } topic ? $". Topic: {topic}" : ""));
+            if (conversation.Network.Preferences.SpeaksTopicOnJoin && conversation.TopicSetBy.Length > 0)
             {
                 Announcer.Entered(conversation, conversation.TopicSetBy);
             }
@@ -975,6 +976,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         Quiet.Tick();
         _autoAway.Tick();
+        CloseOldChats();
         var now = Clock.GetUtcNow();
         if (Preferences.Ignored.Exists(i => IgnoredLines.Parse(i).Until <= now))
         {
@@ -1158,8 +1160,29 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             ForgetOld();
         }
 
+        foreach (var network in Networks)
+        {
+            network.ForgetPreferences();
+        }
+
         PreferencesChanged?.Invoke();
         SaveSoon();
+    }
+
+    /// <summary>Closes private chats in which nothing happened for as long as the user set.</summary>
+    private void CloseOldChats()
+    {
+        if (Preferences.ChatsCloseAfter <= 0)
+        {
+            return;
+        }
+
+        var before = Clock.GetUtcNow() - TimeSpan.FromMinutes(Preferences.ChatsCloseAfter);
+        foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0 }
+            && c != Current && !HasOwnWindow(c) && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > before)).ToList())
+        {
+            _ = chat.Network.CloseAsync(chat);
+        }
     }
 
     /// <summary>How long servers may take to say goodbye.</summary>

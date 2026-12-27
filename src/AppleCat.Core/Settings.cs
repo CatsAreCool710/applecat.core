@@ -32,6 +32,32 @@ public enum LoginKind
 
     /// <summary>A password that NickServ gets, on servers that have no other way.</summary>
     NickServ,
+
+    /// <summary>The key of the certificate, whose public half the account knows.</summary>
+    Key,
+}
+
+/// <summary>How the password is used to log in.</summary>
+public enum SaslMethod
+{
+    /// <summary>The best that the server offers.</summary>
+    Automatic,
+    ScramSha512,
+    ScramSha256,
+
+    /// <summary>The password as it is, through the encrypted connection.</summary>
+    Plain,
+}
+
+/// <summary>How fast to send, so that the server doesn't take it for a flood.</summary>
+public enum NetworkPace
+{
+    Normal,
+    Slow,
+    Fast,
+
+    /// <summary>For servers that let the user, such as their own.</summary>
+    Unlimited,
 }
 
 /// <summary>A mode of a channel, such as a ban, that is taken back at some time.</summary>
@@ -205,6 +231,52 @@ public sealed class NetworkConfig
     /// <summary>A PFX or PEM file that says who we are.</summary>
     public string CertificateFile { get; set; } = "";
 
+    /// <summary>Which of the ways to log in with a password to use.</summary>
+    public SaslMethod SaslMethod { get; set; }
+
+    /// <summary>Stays connected when logging in fails, though others may then see the user's address.</summary>
+    public bool ConnectsWithoutLogin { get; set; }
+
+    /// <summary>Whom to tell the password, where that isn't NickServ, such as Q@CServe.quakenet.org.</summary>
+    public string NickServName { get; set; } = "";
+
+    /// <summary>What to tell it, with $account, $password and $nick. Empty for IDENTIFY.</summary>
+    public string NickServCommand { get; set; } = "";
+
+    /// <summary>Other servers of the network: an address, and a port after it if need be.</summary>
+    public List<string> OtherServers { get; set; } = [];
+
+    /// <summary>Which kind of internet address to use.</summary>
+    public AddressKind AddressKind { get; set; }
+
+    /// <summary>This computer's address to connect from, or empty for any.</summary>
+    public string LocalAddress { get; set; } = "";
+
+    /// <summary>Connects again after losing the connection.</summary>
+    public bool Reconnects { get; set; } = true;
+
+    /// <summary>Seconds to wait after connecting, before the commands and joining channels.</summary>
+    public int JoinDelay { get; set; }
+
+    public NetworkPace Pace { get; set; }
+
+    /// <summary>Extensions of the server that aren't used.</summary>
+    public List<string> UnwantedCapabilities { get; set; } = [];
+
+    /// <summary>Settings of the program that differ here, by name.</summary>
+    public Dictionary<string, string> Own { get; set; } = [];
+
+    /// <summary>Logs in to soju with the certificate.</summary>
+    public bool UsesBouncerCertificate { get; set; }
+
+    /// <summary>Muted and pinned conversations are the same in all programs that use this soju.</summary>
+    public bool SharesMutes { get; set; } = true;
+
+    public bool SharesPins { get; set; } = true;
+
+    /// <summary>Whether it can't connect without the certificate.</summary>
+    internal bool NeedsCertificate => Bouncer == BouncerKind.None ? Login is LoginKind.Certificate or LoginKind.Key : UsesBouncerCertificate && Bouncer == BouncerKind.Soju;
+
     public BouncerKind Bouncer { get; set; }
 
     public string BouncerUser { get; set; } = "";
@@ -338,6 +410,9 @@ public sealed class NetworkConfig
     /// <summary>What older messages that aren't UTF-8 are written in. Empty for Western European.</summary>
     public string OldEncoding { get; set; } = "";
 
+    /// <summary>Writes messages in that too, where others can't read UTF-8.</summary>
+    public bool SendsOldEncoding { get; set; }
+
     /// <summary>A copy, for editing.</summary>
     public NetworkConfig Copy() => JsonSerializer.Deserialize(
         JsonSerializer.Serialize(this, SettingsJson.Default.NetworkConfig), SettingsJson.Default.NetworkConfig)!;
@@ -374,6 +449,36 @@ public sealed class Preferences
     public List<string> Ignored { get; set; } = [];
 
     /// <summary>Joins a channel again after a kick.</summary>
+    /// <summary>A copy, for a network that has some settings of its own.</summary>
+    internal Preferences Copy() => JsonSerializer.Deserialize(JsonSerializer.Serialize(this, SettingsJson.Default.Preferences), SettingsJson.Default.Preferences)!;
+
+    /// <summary>Opens a private chat when the user writes to someone with a command.</summary>
+    public bool OpensOwnChats { get; set; } = true;
+
+    /// <summary>Minutes after which a private chat that nothing happens in is closed, or 0 for never.</summary>
+    public int ChatsCloseAfter { get; set; }
+
+    /// <summary>Goes to a channel that the user joins.</summary>
+    public bool GoesToJoined { get; set; } = true;
+
+    /// <summary>Joins channels that others invite the user to.</summary>
+    public bool JoinsOnInvite { get; set; }
+
+    /// <summary>Lists who is in a channel after joining it.</summary>
+    public bool ListsNicksOnJoin { get; set; }
+
+    /// <summary>What Tab puts after a nick at the start of a message.</summary>
+    public string NickSuffix { get; set; } = ":";
+
+    /// <summary>Pasting this many lines or more asks first. 0 for never.</summary>
+    public int PasteAsksFrom { get; set; } = 5;
+
+    /// <summary>Writing something ends being away.</summary>
+    public bool ReturnsOnWriting { get; set; }
+
+    /// <summary>Asks before AppleCat closes while it is connected.</summary>
+    public bool AsksBeforeExit { get; set; }
+
     public bool RejoinsAfterKick { get; set; }
 
     /// <summary>After how many minutes without the keyboard or mouse to be away, or 0 for never.</summary>
@@ -677,6 +782,12 @@ public sealed class Preferences
     /// <summary>The user's own files, instead of AppleCat's.</summary>
     public Dictionary<SoundEvent, string> SoundFiles { get; set; } = [];
 
+    /// <summary>The sound theme in use, or empty for AppleCat's own.</summary>
+    public string SoundTheme { get; set; } = "";
+
+    /// <summary>The skin tone of the emoji that the user writes.</summary>
+    public SkinTone SkinTone { get; set; }
+
     /// <summary>The conversations whose messages and events have a sound.</summary>
     public SoundPlace SoundPlace { get; set; }
 
@@ -851,6 +962,9 @@ public sealed class Settings
 
     /// <summary>AppleCat is running, or ended without closing.</summary>
     public bool IsRunning { get; set; }
+
+    /// <summary>The user has been through the setup, or skipped it.</summary>
+    public bool IsSetUp { get; set; }
 
     public List<NetworkConfig> Networks { get; set; } = [];
 

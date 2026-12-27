@@ -18,7 +18,7 @@ Put a script in AppleCat's `scripts` folder and type `/script load NAME`. It is 
 - `/eval 1 + 2` runs a piece of script and shows the result.
 - `/plugin` has the same for plugins. A plugin called `Example` is the file `plugins/Example/Example.dll`.
 
-Everything is also in the Scripts menu.
+Everything is also in the Tools menu.
 
 A script can use the web, files and other programs, as any program on your computer can. AppleCat tells you when it does: in the list, and when you load it. It works that out from the text of the script and from what the script does. That is information, not protection, so only load scripts that you trust.
 
@@ -134,7 +134,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 - `on(event, handler, priority)`
 - `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` returns `false` when it couldn't be done, and can be `async`. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
-- `action(name, { title, keys, run })` adds an item to the Scripts menu, with keys such as `"Ctrl+Alt+W"`.
+- `action(name, { title, keys, run })` adds an item to the Tools menu, with keys such as `"Ctrl+Alt+W"`.
 - `setting(name, { about, default, choices })` returns an object whose `value` is the setting now. With `default: true` or `false` it is a switch.
 - `variable(name, value, about)` sets a variable such as `$song` for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `fill(text, conversation)` fills in the variables that `/variables` lists.
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.

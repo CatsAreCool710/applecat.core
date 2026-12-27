@@ -50,7 +50,9 @@ internal static class CommandCompletion
             case "unalias" or "alias" when at == 1:
                 return app.Settings.Aliases.Keys;
             case "set" when at == 1:
-                return Options.All(app).Select(o => o.Name).Concat(["-default", "-clear"]);
+                return Options.All(app).Select(o => o.Name).Concat(["-default", "-clear", "-section"]);
+            case "set" when Word(1) == "-SECTION":
+                return at == 2 ? Options.Program.Select(o => o.Section).Distinct() : null;
             case "set" when Word(1) is "-DEFAULT" or "-CLEAR":
                 return at == 2 ? Options.All(app).Select(o => o.Name) : null;
             case "set":
@@ -95,9 +97,24 @@ internal static class CommandCompletion
             case "dehilight" when at == 1:
                 return app.Preferences.MentionWords;
             case "bouncer" when at == 1:
-                return ["list", "add", "change", "remove"];
-            case "bouncer" when at == 2 && Word(1) is "CHANGE" or "REMOVE":
+                return ["list", "add", "change", "remove", "on", "off", "import", "login", "logout", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"];
+            case "bouncer" when Word(1) == "IMPORT":
+                return Rest(here.Network.BouncerNetworks.Values.Select(n => n.Name).Append("all"), words, 2);
+            case "bouncer" when Word(1) is "REMOVE" or "ON" or "OFF" or "LOGOUT":
+                return Rest(here.Network.BouncerNetworks.Values.Select(n => n.Name), words, 2);
+            case "bouncer" when at == 2 && Word(1) is "CHANGE" or "LOGIN" or "COMMANDS" or "AWAY":
                 return here.Network.BouncerNetworks.Values.Select(n => n.Name);
+            case "bouncer" when at == 2 && Word(1) == "CERTIFICATE":
+                return ["add", "list", "remove"];
+            case "bouncer" when at == 2 && Word(1) == "USER":
+                return ["add", "remove", "on", "off"];
+            case "bouncer" when Word(1) == "CHANNEL":
+                return SojuCommands.Filters.SelectMany(f => new[] { "relay=" + f, "reattach=" + f, "detach=" + f }).Append("after=");
+            case "soundtheme" when Word(1) != "ADD":
+                return Rest(Word(1) == "REMOVE" ? SoundThemes.List(app.DataFolder).Select(t => t.Name)
+                    : [.. SoundThemes.List(app.DataFolder).Select(t => t.Name), "add", "default", "remove"], words, Word(1) == "REMOVE" ? 2 : 1);
+            case "certificate" when at == 1:
+                return ["make", "add"];
             case "bouncer" when Word(1) is "ADD" or "CHANGE":
                 return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass="];
             case "scrollback" when at == 1:

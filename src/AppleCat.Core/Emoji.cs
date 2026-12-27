@@ -59,7 +59,7 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
     }
 
     /// <summary>Puts in the emoji for a name between two colons that ends at the caret, as ":heart:". Null when there is none.</summary>
-    public static (string Text, int Caret, Emoji Emoji)? Finish(string text, int caret)
+    public static (string Text, int Caret, Emoji Emoji)? Finish(string text, int caret, SkinTone tone = SkinTone.None)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (caret < 3 || text[caret - 1] != ':')
@@ -68,8 +68,8 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
         }
 
         var start = text.LastIndexOf(':', caret - 2);
-        return start >= 0 && NameAt(text, start, caret - 1) is { } name && Find(name) is [var best, ..]
-            ? (text[..start] + best.Text + text[caret..], start + best.Text.Length, best) : null;
+        return start >= 0 && NameAt(text, start, caret - 1) is { } name && Find(name) is [var best, ..] && SkinTones.Apply(best.Text, tone) is var emoji
+            ? (text[..start] + emoji + text[caret..], start + emoji.Length, best) : null;
     }
 
     /// <summary>The name after a colon, or null when that colon is for something else, such as a time or an address.</summary>

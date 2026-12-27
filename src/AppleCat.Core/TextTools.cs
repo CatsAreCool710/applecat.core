@@ -240,7 +240,7 @@ public sealed class Completion
         {
             var found = Emoji.Find(emoji).Take(20).ToList();
             return found.Count == 0 ? null
-                : new Completion([.. found.Select(e => e.Text)], text[..start], text[caret..], isFirst: false) { _app = network.App, _abouts = [.. found.Select(e => e.Name)] };
+                : new Completion([.. found.Select(e => SkinTones.Apply(e.Text, network.App.Preferences.SkinTone))], text[..start], text[caret..], isFirst: false) { _app = network.App, _abouts = [.. found.Select(e => e.Name)] };
         }
 
         if (start == 0 && isCommand)
@@ -276,7 +276,7 @@ public sealed class Completion
         Chosen = Spoken(_at);
 
         // After a folder or the first half of something, more comes at once.
-        var word = text + (_isFirst ? ": " : text[^1] is '/' or '\\' or '=' or '+' ? "" : " ");
+        var word = text + (_isFirst ? (_app?.Preferences.NickSuffix ?? ":") + " " : text[^1] is '/' or '\\' or '=' or '+' ? "" : " ");
         Text = _before + word + (_after.StartsWith(' ') ? _after[1..] : _after);
         Caret = _before.Length + word.Length;
     }

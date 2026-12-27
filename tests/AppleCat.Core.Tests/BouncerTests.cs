@@ -1,0 +1,189 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Immutable;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>Looking after soju and ZNC, and logging in with a certificate.</summary>
+public sealed class BouncerTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("applecat-bouncer").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public void What_soju_is_told_is_quoted()
+    {
+        Assert.Equal("network update \"my \\\"net\\\"\" -enabled false", SojuCommands.Enable("my \"net\"", false));
+        Assert.Equal("sasl set-plain -network \"n\" \"me\" \"a\\\\b c\"", SojuCommands.LogIn("n", "me", "a\\b c"));
+        Assert.Equal("network update \"n\" -connect-command \"MODE me +i\" -connect-command \"JOIN #a\"", SojuCommands.ConnectCommands("n", ["MODE me +i", "JOIN #a"]));
+        Assert.Equal("network update \"n\" -connect-command \"\"", SojuCommands.ConnectCommands("n", []));
+        Assert.Equal("channel update \"#a\" -relay-detached highlight -detach-after 2h30m", SojuCommands.Channel("#a", "highlight", null, null, "2h30m"));
+        Assert.Null(SojuCommands.Channel("#a", null, null, null, null));
+        Assert.Equal("user delete \"soju\" 4664cd", SojuCommands.RemoveUser("soju"));
+        Assert.All(["0", "30m", "1.5h", "1h2m3s"], t => Assert.Null(SojuCommands.WhyNotTime(t)));
+        Assert.All(["", "30", "soon", "1h later"], t => Assert.NotNull(SojuCommands.WhyNotTime(t)));
+    }
+
+    [Fact]
+    public void Passwords_told_to_soju_are_not_shown()
+    {
+        string[] told = [SojuCommands.LogIn("n", "me", "hunter2"), SojuCommands.AddUser("ann", "hunter2", isAdmin: true), SojuCommands.ConnectCommands("n", ["PRIVMSG NickServ :IDENTIFY hunter2"])];
+        Assert.All(told, t => Assert.DoesNotContain("hunter2", LineRedactor.RedactMessage(SojuCommands.Service, t), StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("*controlpanel", "Added IRC Server irc.test +6697 hunter2 to network cat for user me.", "Added IRC Server irc.test +6697 (password) to network cat for user me.")]
+    [InlineData("*controlpanel", "Added IRC Server irc.test 6667 to network cat for user me.", "Added IRC Server irc.test 6667 to network cat for user me.")]
+    [InlineData("ann", "Added IRC Server irc.test +6697 hunter2 to network cat for user me.", "Added IRC Server irc.test +6697 hunter2 to network cat for user me.")]
+    public void A_password_that_ZNC_repeats_is_hidden(string sender, string text, string shown) => Assert.Equal(shown, BouncerText.WithoutPassword(sender, text));
+
+    [Fact]
+    public void Turns_a_network_of_ZNC_off_and_changes_its_login() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Bouncer, config.BouncerUser, config.BouncerNetwork) = (BouncerKind.Znc, "me", "libera");
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        async Task Tell()
+        {
+            await server.Expect("PING applecat-networks");
+            await server.Send(":*status!znc@znc.in PRIVMSG me :| libera | Yes | copper.libera.chat | me!u@h | 12 |",
+                ":*status!znc@znc.in PRIVMSG me :| my net | No |  |  |  |", ":irc.znc.in PONG irc.znc.in applecat-networks");
+        }
+
+        await t.Until(() => t.Network.IsConnected, "connected");
+        async Task Type(string text, params string[] sent)
+        {
+            var typing = Commands.TypedAsync(t.App, t.Network.Server, text);
+            await Tell();
+            Assert.True(sent.Length > 0 == await typing, t.App.Announcer.Last);
+            foreach (var line in sent)
+            {
+                Assert.Equal(line, await server.Expect("ZNC"));
+            }
+        }
+
+        await Type("/bouncer off my net", "ZNC *controlpanel :Disconnect $me my net");
+        await Type("/bouncer login libera meow hunter2", "ZNC *status :LoadMod --type=network sasl", "ZNC *sasl :Set meow hunter2");
+        await Type("/bouncer login my net meow hunter2");
+        Assert.Contains("only does that on my net", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.True(Commands.HasSecret(t.App, t.Network.Server, "/bouncer login libera meow hunter2"));
+        Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("hunter2", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Tells_soju_about_users_and_channels() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config("#a");
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+
+        // Logging in to one needs more of a server than this. The commands are the same.
+        config.Bouncer = BouncerKind.Soju;
+        async Task<string> Type(string text, bool isSent = true)
+        {
+            Assert.Equal(isSent, await Commands.TypedAsync(t.App, t.Network.Server, text));
+            return isSent ? await server.Expect("PRIVMSG BouncerServ") : t.App.Announcer.Last;
+        }
+
+        Assert.Equal("PRIVMSG BouncerServ :user create -username \"ann\" -password \"pa55\" -admin", await Type("/bouncer user add ann pa55 admin"));
+        Assert.Equal("PRIVMSG BouncerServ :channel update \"#a\" -relay-detached none -detach-after 2h", await Type("/bouncer channel #a relay=none after=2h"));
+        Assert.Contains("relay is one of", await Type("/bouncer channel #a relay=some", false), StringComparison.Ordinal);
+        Assert.Equal("PRIVMSG BouncerServ :server notice \"Back soon\"", await Type("/bouncer notice Back soon"));
+        Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("pa55", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Makes_a_certificate_and_uses_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var here = t.Network.Server;
+        Assert.False(await Commands.TypedAsync(t.App, here, "/certificate"));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/certificate make"));
+        Assert.False(await Commands.TypedAsync(t.App, here, "/certificate make"));
+        var path = t.Network.CertificatePath!;
+        Assert.StartsWith(_folder, path, StringComparison.Ordinal);
+        Assert.False(Path.IsPathRooted(t.Network.Config.CertificateFile));
+        var password = t.Secrets.Find(Secrets.Certificate(t.Network.Config.Id));
+        Assert.Equal(48, password!.Length);
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => OwnCertificate.Load(path, "wrong"));
+        using var made = OwnCertificate.Load(path, password);
+        Assert.Equal("CN=AppleCat", made.Subject);
+        Assert.Equal((64, 128), (OwnCertificate.FingerprintsOf(made).Sha256.Length, OwnCertificate.FingerprintsOf(made).Sha512.Length));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/certificate"));
+        Assert.DoesNotContain(here.Lines, l => l.Text.Contains(password, StringComparison.Ordinal));
+
+        // Shown to the server though the login is another, so that the account can be told of it.
+        Assert.NotNull(t.Network.BuildSettings(null).ClientCertificate);
+        Assert.Null(t.Network.BuildSettings(null).Login?.Sign);
+
+        Assert.True(await Commands.TypedAsync(t.App, here, "/network set login key"));
+        var sign = t.Network.BuildSettings(null).Login!.Sign!;
+        var challenge = new byte[32];
+        using var key = System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions.GetECDsaPublicKey(made)!;
+        Assert.True(key.VerifyHash(challenge, sign(challenge), System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence));
+        var point = Convert.FromBase64String(OwnCertificate.PublicKeyOf(made)!);
+        Assert.Equal(33, point.Length);
+        Assert.Equal(key.ExportParameters(false).Q.X, point[1..]);
+    });
+
+    [Fact]
+    public void A_network_has_its_own_ways_to_connect_and_log_in() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        async Task<string> Set(string text, bool isDone = true)
+        {
+            Assert.Equal(isDone, await Commands.TypedAsync(t.App, t.Network.Server, "/network set " + text));
+            return t.App.Announcer.Last;
+        }
+
+        await Set("other_servers irc2.test; irc3.test 7000; irc4.test +7001");
+        Assert.Contains("isn't an address", await Set("other_servers irc2.test port", false), StringComparison.Ordinal);
+        await Set("ip_version i_pv6");
+        await Set("local_address 192.0.2.1");
+        await Set("local_address cats", false);
+        await Set("reconnect off");
+        await Set("join_delay 5");
+        await Set("sasl_method plain");
+        await Set("disabled_extensions echo-message away-notify");
+        await Set("encoding windows-1252");
+        await Set("encoding_out on");
+        var made = t.Network.BuildSettings(null);
+        Assert.Equal(["irc2.test:6697", "irc3.test:7000", "irc4.test:7001"], made.OtherServers.Select(s => $"{s.Host}:{s.Port}"));
+        Assert.All(made.OtherServers, s => Assert.True(s.UseTls));
+        Assert.Equal((false, 5.0, "192.0.2.1"), (made.ReconnectsAutomatically, made.ArrivalDelay.TotalSeconds, made.LocalAddress?.ToString()));
+        Assert.Equal(["echo-message", "away-notify"], made.UnwantedCapabilities);
+        Assert.Equal(1252, made.SendEncoding.CodePage);
+
+        await Set("nickserv_name Q@CServe.quakenet.org");
+        await Set("nickserv_command AUTH $account $password");
+        Assert.Equal("AUTH me hunter2", NetworkEdits.FillLogin(t.Network.Config.NickServCommand, "me", "hunter2", "nick"));
+        Assert.Contains("couldn't hide", NetworkEdits.WhyNot(With("SING $password"), true)!.Text, StringComparison.Ordinal);
+        Assert.Contains("needs $password", NetworkEdits.WhyNot(With("AUTH me"), true)!.Text, StringComparison.Ordinal);
+        Assert.Null(NetworkEdits.WhyNot(With("AUTH $account $password"), true));
+        NetworkConfig With(string command) => new() { Name = "n", Host = "irc.test", Nick = "me", NickServCommand = command };
+    });
+}
