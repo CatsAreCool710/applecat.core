@@ -72,7 +72,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>When this began, as a timestamp of the clock.</summary>
     internal long StartedAt { get; }
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string About, Func<string> Read)> _variables = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string About, Func<string> Read, object? Owner)> _variables = [];
 
     /// <summary>The variables that the program and scripts added, in order of their names.</summary>
     public IReadOnlyList<Variable> AddedVariables => [.. _variables.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => new Variable(v.Key, v.Value.About))];
@@ -81,7 +81,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// Adds a variable such as $song, or changes it. Threads of connections read it, for CTCP
     /// replies. Its name has letters only, two or more, and can't be one of AppleCat's.
     /// </summary>
-    public void AddVariable(string name, string about, Func<string> read)
+    public void AddVariable(string name, string about, Func<string> read) => AddVariable(name, about, read, owner: null);
+
+    internal void AddVariable(string name, string about, Func<string> read, object? owner)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (name.Length < 2 || !name.All(char.IsAsciiLetter) || Variables.All.Any(v => v.Name == name))
@@ -89,7 +91,13 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             throw new ArgumentException($"${name} can't be the name of a new variable. Use two letters or more, and not one that AppleCat has.");
         }
 
-        _variables[name] = (about, read);
+        // The first one keeps it, so that the other going away doesn't take it along.
+        if (owner is not null && _variables.TryGetValue(name, out var there) && there.Owner is not null && there.Owner != owner)
+        {
+            throw new ArgumentException($"${name} is a variable of another script or plugin already.");
+        }
+
+        _variables[name] = (about, read, owner);
     }
 
     internal bool HasVariable(string name) => _variables.ContainsKey(name);

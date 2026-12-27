@@ -103,7 +103,7 @@
     // Says it where there is someone to hear it. In a server's window only the user sees it.
     tell(text) {
       const [, isAction, said] = /^(\/me )?(.*)$/is.exec(String(text));
-      if (this.kind === "channel" || this.kind === "chat") {
+      if (this.kind === "channel" || this.kind === "chat" || this.kind === "direct") {
         this.say(said, { kind: isAction ? "action" : "message" });
       } else {
         this.print(isAction ? `${this.network.nick} ${said}` : said);
@@ -366,7 +366,14 @@
       const text = host.storeGet(String(key));
       return text === null ? otherwise : JSON.parse(text);
     },
-    set(key, value) { host.storeSet(String(key), value === undefined ? null : JSON.stringify(value)); },
+    set(key, value) {
+      const text = value === undefined ? null : JSON.stringify(value);
+      if (text === undefined) {
+        throw new TypeError(`store.set("${key}"): functions and symbols can't be kept`);
+      }
+
+      host.storeSet(String(key), text);
+    },
     remove(key) { host.storeSet(String(key), null); },
     keys: () => host.storeKeys(),
   };

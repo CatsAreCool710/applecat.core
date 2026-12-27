@@ -85,6 +85,19 @@ public sealed class AuditedTests : IDisposable
         Assert.True(File.Exists(path + ".broken"));
     }
 
+    [Theory]
+    [InlineData(1, 3, 8)]
+    [InlineData(2, 3, 8)]
+    [InlineData(2, 4, 4)]
+    [InlineData(3, 3, 3)]
+    public void A_flood_of_three_is_eight_now_unless_it_was_chosen(int version, int before, int after)
+    {
+        var settings = new Settings { Version = version, Preferences = new() { FloodCount = before, FloodLull = 5 } };
+        new SettingsStore(_folder).Save(settings);
+        var read = new SettingsStore(_folder).Load();
+        Assert.Equal((3, after, version == 1), (read.Version, read.Preferences.FloodCount, read.Networks.Count > 0));
+    }
+
     [Fact]
     public void Settings_that_something_else_has_open_are_waited_for()
     {

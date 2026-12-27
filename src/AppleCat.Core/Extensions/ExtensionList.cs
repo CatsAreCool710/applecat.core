@@ -473,6 +473,13 @@ public sealed class ExtensionList(ChatApp app)
             TurnOff(known);
         }
 
+        // One that couldn't be loaded isn't tried again either.
+        if (app.Settings.Extensions.GetValueOrDefault(known) is { IsOn: true } kept)
+        {
+            kept.IsOn = false;
+            app.SaveSoon();
+        }
+
         try
         {
             if (isPlugin)

@@ -584,6 +584,66 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Every_event_is_in_the_guide()
+    {
+        // These tests also run where there is no source.
+        var at = new DirectoryInfo(AppContext.BaseDirectory);
+        while (at is not null && !File.Exists(Path.Combine(at.FullName, "docs", "scripting.md")))
+        {
+            at = at.Parent;
+        }
+
+        Assert.SkipWhen(at is null, "The guide isn't beside these tests");
+        var guide = File.ReadAllText(Path.Combine(at!.FullName, "docs", "scripting.md"));
+        Assert.All(EventKinds.All, k => Assert.Contains($"- `{k}`:", guide, StringComparison.Ordinal));
+        var told = System.Text.RegularExpressions.Regex.Matches(guide[guide.IndexOf("### From networks", StringComparison.Ordinal)..guide.IndexOf("## Everything a script has", StringComparison.Ordinal)], @"(?m)^- `(\w+)`:").Select(m => m.Groups[1].Value);
+        Assert.Empty(told.Except(EventKinds.All));
+    }
+
+    [Fact]
+    public void Scripts_leave_messages_whole_and_hear_nothing_of_the_ignored() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            const seen = [];
+            applecat.on("message", e => { seen.push(e.text); });
+            applecat.on("channelModeChanged", e => { seen.push(JSON.stringify(e.changes)); });
+            applecat.on("bouncerNetwork", e => { seen.push(e.bouncerNetwork.name); });
+            applecat.command("seen", () => applecat.speak("seen " + seen.join()));
+            applecat.command("keep", () => { try { store.set("a", () => 1); } catch (mistake) { applecat.speak(mistake.message); } });
+            """);
+        var lines = From("ann", "one\ntwo");
+        Assert.Same(lines, t.App.Extensions.Filter(t.Network, lines));
+        t.App.Preferences.Ignored.Add("bob");
+        t.Network.Handle(From("bob", "never mind"));
+        t.Network.Handle(new ChannelModeChangedEvent("#a", new IrcSource("ann", "u", "h"), [new ModeChange(true, 'k', ModeKind.Setting, "pa55")], []));
+        t.Network.Handle(new BouncerNetworkEvent(new BouncerNetwork("7", System.Collections.Immutable.ImmutableSortedDictionary<string, string>.Empty.Add("name", "Cats")), false));
+        await Type(t, "/seen");
+        var seen = Said(t).Last(s => s.StartsWith("seen ", StringComparison.Ordinal));
+        Assert.Contains("one\ntwo", seen, StringComparison.Ordinal);
+        Assert.Contains("[hidden]", seen, StringComparison.Ordinal);
+        Assert.EndsWith("Cats", seen, StringComparison.Ordinal);
+        Assert.DoesNotContain("never mind", seen, StringComparison.Ordinal);
+        Assert.DoesNotContain("pa55", seen, StringComparison.Ordinal);
+        await Type(t, "/keep");
+        Assert.Contains(Said(t), s => s.Contains("can't be kept", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Two_scripts_cannot_have_one_variable_and_a_broken_one_can_be_removed() => OneThread.Run(async () =>
+    {
+        await using var t = Start("applecat.variable('mood', 'happy', 'how it is');");
+        var before = Variables.Fill("$mood", t.Network);
+        Assert.Contains("another", Load(t, "other", "applecat.variable('mood', 'sad', 'how it is');"), StringComparison.Ordinal);
+        Assert.Equal(before, Variables.Fill("$mood", t.Network));
+        Assert.NotNull(Load(t, "broken", "nothing.like.this();"));
+        t.App.Settings.Extensions["broken"] = new() { IsOn = true };
+        Assert.Null(t.App.Extensions.Remove("broken", isPlugin: false));
+        Assert.False(t.App.Settings.Extensions["broken"].IsOn);
+        Assert.Equal(2, t.Failures.Count);
+        t.Failures.Clear();
+    });
+
+    [Fact]
     public void A_plugin_has_everything_and_can_be_let_go() => OneThread.Run(async () =>
     {
         await using var t = Start();

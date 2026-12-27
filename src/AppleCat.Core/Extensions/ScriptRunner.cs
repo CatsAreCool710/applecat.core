@@ -481,9 +481,20 @@ internal sealed class ScriptRunner : IDisposable
                         return happened;
                     }
 
+                    // Whom the user ignores, a script shouldn't answer.
+                    if (happened is MessageEvent { IsOwn: false } said && network.IsIgnored(said))
+                    {
+                        return happened;
+                    }
+
                     var given = (JsObject)ScriptValues.ToScript(_engine, happened);
                     given.Set("type", EventKinds.NameOf(happened));
                     given.Set("network", Number(network));
+                    if (happened is BouncerNetworkEvent listed)
+                    {
+                        given.Set("bouncerNetwork", ScriptValues.ToScript(_engine, listed.Network));
+                    }
+
                     return Call(handler, given).AsBoolean() ? ScriptValues.Changed(happened, given) : null;
                 }, priority);
                 _extension.WantsRawLines |= kind.IsAssignableFrom(typeof(Irc.Net.RawLineEvent)) && name != EventKinds.Any;
@@ -1015,7 +1026,7 @@ public static class EventKinds
     public const string Any = "any";
 
     private static readonly Dictionary<string, Type> ByName = typeof(IrcEvent).Assembly.GetTypes()
-        .Where(t => !t.IsAbstract && t.IsAssignableTo(typeof(IrcEvent)))
+        .Where(t => t.IsPublic && !t.IsAbstract && t.IsAssignableTo(typeof(IrcEvent)))
         .ToDictionary(Name, StringComparer.Ordinal);
 
     public static IReadOnlyCollection<string> All => ByName.Keys;

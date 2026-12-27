@@ -20,6 +20,8 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
 using Jint;
 using Jint.Native;
 
@@ -71,11 +73,19 @@ internal static class ScriptValues
         var made = new JsObject(engine);
         foreach (var (property, name) in PropertiesOf(record.GetType()))
         {
-            made.Set(name, ToScript(engine, property.GetValue(record), depth + 1));
+            // The key of a channel is a password.
+            made.Set(name, IsKey(record, name) ? "[hidden]" : ToScript(engine, property.GetValue(record), depth + 1));
         }
 
         return made;
     }
+
+    private static bool IsKey(object record, string name) => record switch
+    {
+        ModeChange { Mode: 'k', Value: not null } => name == "value",
+        ChannelKeyChangedEvent { Key: not null } => name == "key",
+        _ => false,
+    };
 
     /// <summary>The same record with the texts, numbers, switches, choices and lists of texts that the script changed. Times can only be taken away.</summary>
     public static T Changed<T>(T record, JsObject now) where T : class
@@ -91,6 +101,11 @@ internal static class ScriptValues
             }
 
             var before = property.GetValue(record);
+            if (IsKey(record, name))
+            {
+                continue;
+            }
+
             var after = FromScript(now.Get(name), type, property, before);
             if (!Equals(before, after))
             {
@@ -118,8 +133,8 @@ internal static class ScriptValues
             return !old.IsDefault && given.SequenceEqual(old) ? before : given;
         }
 
-        // Only what is of the right kind is taken. A line can't have others in it.
-        return type == typeof(string) ? value.ToString().ReplaceLineEndings(" ").Replace('\0', ' ')
+        // Only what is of the right kind is taken. A line can't have others in it, but what the script left alone stays whole.
+        return type == typeof(string) ? value.IsString() && value.AsString() == (string?)before ? before : value.ToString().ReplaceLineEndings(" ").Replace('\0', ' ')
             : type == typeof(bool) ? value.IsBoolean() ? value.AsBoolean() : before
             : type.IsEnum ? Enum.TryParse(type, value.ToString(), ignoreCase: true, out var choice) ? choice : before
             : type == typeof(TimeSpan) || type == typeof(DateTimeOffset) || !value.IsNumber() || !double.IsFinite(value.AsNumber()) ? before

@@ -511,7 +511,7 @@ public sealed partial class Extension
             return;
         }
 
-        App.AddVariable(name, about.Length > 0 ? about : "from " + Name, () => value);
+        App.AddVariable(name, about.Length > 0 ? about : "from " + Name, () => value, this);
         _variables.Add(name);
     }
 
@@ -534,7 +534,7 @@ public sealed partial class Extension
             {
                 return "";
             }
-        });
+        }, this);
         _variables.Add(name);
     }
 

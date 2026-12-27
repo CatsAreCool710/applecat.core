@@ -6,6 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Mentions and private messages go quiet only after 8 in 10 seconds, not 3, and come back after 3 quiet seconds. Who chose other numbers keeps them.
+- Scripts don't get messages of people the user ignores, and a channel's key is hidden from them. A variable belongs to the script or plugin that added it first.
 - A channel or network can show what is hidden more widely (`Conversation.AllHidden`, `show_levels` for a network), and `/window hidelevel -JOINS` does so. What happens to the user themself is always shown.
 - Speech in one conversation is all, only mentions, or nothing (`Conversation.Speech`). `on` and `off` go on working.
 - Commands for server bans take the time before or after the address, and send it in the order that the server wants. `/unban` lifts every ban that fits.

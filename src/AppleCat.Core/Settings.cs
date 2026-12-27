@@ -1334,13 +1334,13 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Goes quiet when many mentions and private messages come at once, until there is a lull.</summary>
     public bool QuietsFloods { get; set; } = true;
 
-    public int FloodCount { get; set; } = 3;
+    public int FloodCount { get; set; } = 8;
 
     /// <summary>The seconds that <see cref="FloodCount"/> is counted in.</summary>
     public int FloodSeconds { get; set; } = 10;
 
     /// <summary>How many seconds without any end a flood.</summary>
-    public int FloodLull { get; set; } = 5;
+    public int FloodLull { get; set; } = 3;
 
     /// <summary>Mentions and private messages that were missed have one sound together, or none.</summary>
     public bool PlaysMissedSound { get; set; } = true;
@@ -1610,6 +1610,7 @@ public sealed class WindowPlace
 /// <summary>What is saved in settings.json.</summary>
 public sealed class Settings
 {
+    /// <summary>Goes up when what is usual changes for those who never chose something else.</summary>
     public int Version { get; set; } = 1;
 
     /// <summary>AppleCat is running, or ended without closing.</summary>
@@ -1739,7 +1740,23 @@ public sealed partial class SettingsStore(string folder)
     /// <summary>The file couldn't be read, but the one saved before it could.</summary>
     public bool IsOlder { get; private set; }
 
-    public Settings Load() => CommonNetworks.AddTo(Read());
+    public Settings Load()
+    {
+        var settings = CommonNetworks.AddTo(Read());
+        if (settings.Version < 3)
+        {
+            // Three in ten seconds was too few for an ordinary private chat.
+            if (settings.Preferences is { FloodCount: 3, FloodSeconds: 10, FloodLull: 5 } its)
+            {
+                var usual = new Preferences();
+                (its.FloodCount, its.FloodLull) = (usual.FloodCount, usual.FloodLull);
+            }
+
+            settings.Version = 3;
+        }
+
+        return settings;
+    }
 
     /// <summary>Settings with a value that this version doesn't know, which have their usual one now.</summary>
     public IReadOnlyList<string> Skipped { get; private set; } = [];

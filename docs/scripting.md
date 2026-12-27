@@ -34,8 +34,12 @@ What is said in encrypted conversations stays out of scripts and plugins too, un
 // Greets people who greet you.
 const greeting = applecat.setting("greeting", { about: "What to say back", default: "Hello" });
 
+// Once for each, or two programs that do the same would never stop.
+const greeted = new Set();
+
 applecat.on("message", e => {
-  if (!e.isOwn && !e.isHistory && /^hello\b/i.test(e.text) && e.where.kind === "chat") {
+  if (!e.isOwn && !e.isHistory && /^hello\b/i.test(e.text) && e.where?.kind === "chat" && !greeted.has(e.sender.name)) {
+    greeted.add(e.sender.name);
     e.where.say(`${greeting.value}, ${e.sender.name}`);
   }
 });
@@ -72,7 +76,7 @@ The first comment is what the list says about the script. More about it can foll
 
 ### From networks
 
-Each has `e.network`, `e.where` (the conversation it belongs to, or `null` when that isn't open), `e.time` and `e.isHistory`. Stopping a message is as if it never came. Of anything else, only the telling is stopped: someone who quits is still gone from the list of people.
+Each has `e.network`, `e.where` (the conversation it belongs to, or `null` when that isn't open), `e.time` and `e.isHistory`. Stopping a message is as if it never came. Of anything else, only the telling is stopped: someone who quits is still gone from the list of people. Messages of people you ignore don't come, and the key of a channel is `[hidden]`.
 
 These are the names, each with what it has besides. `any` stands for all of them, and `e.type` is the name.
 
@@ -84,6 +88,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `ready`: The server has finished its greeting, so channels can be joined.
 - `capabilitiesChanged`: The capabilities now in use. `enabled`.
 - `serverRulesChanged`: What the server says about itself changed. `rules`.
+- `serverSupport`: One line of what the server supports, as it sent it. `tokens`, `text`.
 - `ownAccountChanged`: Logged in to an account, or out of it when the account is null. `account`.
 - `loginFailed`: Logging in failed. `failure`, `detail`.
 - `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
@@ -102,6 +107,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `ownModeChanged`: Our own modes changed. `changes`.
 - `topic`: A channel's topic: null when it has none. `channel`, `topic`, `by`, `isNew`.
 - `topicSetBy`: Who set a channel's topic, and when. `channel`, `by`, `setAt`.
+- `channelCreated`: When a channel was made, sent with its modes. `channel`, `createdAt`.
 - `members`: Everyone in a channel, sent after joining and whenever the list is asked for. `channel`, `members`.
 - `userChanged`: Someone's details changed: their account, host, real name or being away. `before`, `after`, `awayReason`.
 - `ownAwayChanged`: We became away, or came back. `isAway`.
@@ -113,9 +119,12 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `channelList`: A whole list of a channel, asked for with its mode alone. `channel`, `mode`, `entries`.
 - `messageOfTheDay`: The server's message of the day. `lines`.
 - `joinFailed`: A channel couldn't be joined. `channel`, `code`, `detail`.
+- `channelForwarded`: A channel sent us to another one instead. `channel`, `to`, `detail`.
+- `channelKeyChanged`: A channel got a key, or has none any more. `channel`, `key`, which is `[hidden]` or `null`.
 - `serverReply`: Anything else the server said. `severity`, `code`, `context`, `text`.
 - `lineSkipped`: A line that made our own code fail. `command`, `detail`.
 - `typing`: Someone started or stopped typing. `sender`, `conversation`, `state`.
+- `clientTag`: Another program put a tag on a message without text, for others of its kind. `sender`, `conversation`, `name`, `value`.
 - `reaction`: Someone reacted to a message, or took a reaction back. `sender`, `conversation`, `messageId`, `reaction`, `isAdded`, `isOwn`.
 - `redacted`: A message was deleted. `conversation`, `messageId`, `by`, `reason`.
 - `readMarker`: How far a conversation was read, here or on another device: null when never. `conversation`, `readUpTo`.
@@ -126,8 +135,10 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `metadataFollowed`: We are told of these names from now on. `keys`.
 - `accountCreated`: An account was made, or needs a code that was sent to its owner first. `account`, `needsVerification`, `text`.
 - `alwaysOn`: Whether the server keeps us connected while no program is. `setting`, `isInEffect`.
-- `bouncerNetwork`: A bouncer's network was listed, changed or removed. `network`, `isRemoved`.
+- `bouncerNetwork`: A bouncer's network was listed, changed or removed. `bouncerNetwork`, `isRemoved`.
 - `bouncerDone`: A bouncer did what was asked: ADDNETWORK, CHANGENETWORK or DELNETWORK. `command`, `networkId`.
+- `certificatePinned`: A bouncer takes our client certificate as a login from now on.
+- `certificateUnpinned`: It no longer takes one: ours when `fingerprint` is `null`. `fingerprint`.
 
 `rawLine` is every line from and to the server, with passwords hidden. It only reports them: to change what happens, use the other events, and to send a line, use `network.raw`.
 
@@ -255,12 +266,16 @@ applecat.Show(list);
 
 `Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
 
+## Beginning one
+
+The [script template](https://github.com/CatsAreCool710/applecat-script-template) and the [plugin template](https://github.com/CatsAreCool710/applecat-plugin-template) have an example that works, tests for it, and make packages by themselves. To have yours under **Get more**, send it to [applecat-scripts](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/CONTRIBUTING.md) or [applecat-plugins](https://github.com/CatsAreCool710/applecat-plugins/blob/dev/CONTRIBUTING.md).
+
 ## Packages
 
 A package is one file to pass a script or plugin on in. Its name ends in `.applecat`, and in File Explorer Enter opens it in AppleCat, which shows what it says about itself and asks before installing it.
 
 - `/script pack NAME` and `/plugin pack NAME` make one, in the folder `packages` beside the script or plugin.
-- `/script install FILE` installs one of either kind and loads it. A newer version takes the place of the older one and keeps its settings.
+- `/script install FILE` installs a script and loads it, and `/plugin install FILE` a plugin. A newer version takes the place of the older one and keeps its settings.
 - `/script remove NAME` and `/plugin remove NAME` delete it from this computer. Its settings stay.
 
 Pictures, sounds and other files of a script go in a folder with its name beside it, such as `dice` beside `dice.js`. They are packed too, and the script finds them by their names, as it does files in its own folder.

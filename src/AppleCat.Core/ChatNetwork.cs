@@ -1832,6 +1832,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public bool IsIgnored(IrcSource who, Levels level = Levels.All, string? channel = null, string text = "") =>
         Ignoring(who, level, channel, text).IsHidden;
 
+    /// <summary>Whether a message is one that the user ignores.</summary>
+    internal bool IsIgnored(MessageEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        var text = Irc.Text.FormattedText.Strip(e.Text);
+        return e.Conversation is { } channel && Rules.IsChannel(channel) ? IsIgnored(e.Sender, Levels.Public, channel, text) : IsIgnored(e.Sender, Levels.Msgs, null, text);
+    }
+
     /// <summary>Whether what someone says there is ignored, for what goes with talking, such as typing.</summary>
     private bool IgnoresTalk(IrcSource who, string conversation) => Rules.IsChannel(conversation)
         ? IsIgnored(who, Levels.Public, conversation) : IsIgnored(who, Levels.Msgs);
