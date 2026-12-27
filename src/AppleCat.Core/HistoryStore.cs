@@ -194,7 +194,7 @@ public sealed class HistoryStore : IAsyncDisposable
         var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var unspaced = words.Where(HasUnspaced).ToList();
         var query = Query(string.Join(' ', words.Where(w => !HasUnspaced(w))));
-        if (query.Length == 0 && unspaced.Count == 0)
+        if (query.Length == 0 && unspaced.Count == 0 && (words.Length > 0 || conversation is null))
         {
             return [];
         }
