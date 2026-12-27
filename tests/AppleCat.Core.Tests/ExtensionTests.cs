@@ -632,4 +632,27 @@ public sealed class ExtensionTests : IDisposable
         await Type(t, "/set -default own.api_key");
         Assert.Null(t.Secrets.Find("script/own/api_key"));
     });
+
+    [Fact]
+    public void A_script_changes_lists_and_takes_times_away()
+    {
+        using var engine = new Jint.Engine();
+        var before = new Irc.Session.WhoisEvent
+        {
+            User = new Irc.Session.UserInfo("alice"),
+            Server = "irc.test",
+            Idle = TimeSpan.FromMinutes(1),
+            SignedOn = DateTimeOffset.UnixEpoch,
+            Other = ["one", "two"],
+        };
+        var seen = (Jint.Native.JsObject)ScriptValues.ToScript(engine, before);
+        Assert.Same(before, ScriptValues.Changed(before, seen));
+        engine.SetValue("e", seen);
+        engine.Execute("e.server = null; e.idle = null; e.signedOn = 5; e.other = e.other.filter(o => o === 'two');");
+        var after = ScriptValues.Changed(before, seen);
+        Assert.Null(after.Server);
+        Assert.Null(after.Idle);
+        Assert.Equal(before.SignedOn, after.SignedOn);
+        Assert.Equal(["two"], after.Other);
+    }
 }

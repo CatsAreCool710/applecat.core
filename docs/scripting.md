@@ -54,7 +54,7 @@ The first comment is what the list says about the script. More about it can foll
 
 ## Events
 
-`applecat.on(EVENT, HANDLER, PRIORITY)` calls the handler with an object `e`. To change what happens, change `e`. To stop it, return `false`. Handlers with a higher priority go first, and 0 is the default.
+`applecat.on(EVENT, HANDLER, PRIORITY)` calls the handler with an object `e`. To change what happens, change `e`: its texts, numbers, choices and lists of texts. A time can only be set to `null`. To stop it, return `false`. Handlers with a higher priority go first, and 0 is the default.
 
 ### AppleCat's own
 

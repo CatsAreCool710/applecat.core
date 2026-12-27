@@ -496,7 +496,7 @@ internal sealed class ScriptRunner : IDisposable
         where.Network.Print(where, isError ? LineKind.Error : LineKind.Info, level, text);
         if (isSpoken)
         {
-            App.Announcer.Say(text);
+            App.Announcer.Say(FormattedText.Strip(text));
         }
 
         if (notifies)

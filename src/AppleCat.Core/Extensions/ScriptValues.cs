@@ -77,14 +77,15 @@ internal static class ScriptValues
         return made;
     }
 
-    /// <summary>The same record with the texts, numbers, switches and choices that the script changed.</summary>
+    /// <summary>The same record with the texts, numbers, switches, choices and lists of texts that the script changed. Times can only be taken away.</summary>
     public static T Changed<T>(T record, JsObject now) where T : class
     {
         object? copy = null;
         foreach (var (property, name) in PropertiesOf(record.GetType()))
         {
             var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
-            if (!property.CanWrite || !(type == typeof(string) || type == typeof(bool) || type == typeof(int) || type == typeof(long) || type.IsEnum))
+            if (!property.CanWrite || !(type == typeof(string) || type == typeof(bool) || type == typeof(int) || type == typeof(long) || type.IsEnum
+                || type == typeof(TimeSpan) || type == typeof(DateTimeOffset) || type == typeof(ImmutableArray<string>)))
             {
                 continue;
             }
@@ -110,11 +111,18 @@ internal static class ScriptValues
             return isOptional ? null : before;
         }
 
+        if (type == typeof(ImmutableArray<string>))
+        {
+            var old = (ImmutableArray<string>)before!;
+            var given = value.IsArray() ? value.AsArray().Select(v => v.ToString().ReplaceLineEndings(" ")).ToImmutableArray() : old;
+            return !old.IsDefault && given.SequenceEqual(old) ? before : given;
+        }
+
         // Only what is of the right kind is taken. A line can't have others in it.
         return type == typeof(string) ? value.ToString().ReplaceLineEndings(" ").Replace('\0', ' ')
             : type == typeof(bool) ? value.IsBoolean() ? value.AsBoolean() : before
             : type.IsEnum ? Enum.TryParse(type, value.ToString(), ignoreCase: true, out var choice) ? choice : before
-            : !value.IsNumber() || !double.IsFinite(value.AsNumber()) ? before
+            : type == typeof(TimeSpan) || type == typeof(DateTimeOffset) || !value.IsNumber() || !double.IsFinite(value.AsNumber()) ? before
             : type == typeof(int) ? (int)Math.Clamp(value.AsNumber(), int.MinValue, int.MaxValue)
             : (long)Math.Clamp(value.AsNumber(), long.MinValue, long.MaxValue);
     }
