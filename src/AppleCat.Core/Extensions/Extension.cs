@@ -52,6 +52,7 @@ public sealed class Extension
     private readonly ExtensionList _all;
     private readonly List<Action> _unloading = [];
     private readonly List<ExtensionSetting> _settings = [];
+    private ExtensionConfig? _config;
     private int _lastTimer;
 
     internal Extension(ExtensionList all, string name, bool isPlugin, string dataFolder)
@@ -187,6 +188,7 @@ public sealed class Extension
         var full = $"{Name}.{setting.Name}";
         _settings.RemoveAll(s => s.Name == setting.Name);
         _settings.Add(setting);
+        _config ??= Config;
         Settings.RemoveAll(s => s.Name == full);
         var isSwitch = setting.Kind == ExtensionSettingKind.Switch;
         Settings.Add(new(full, setting.Label, isSwitch ? ["on", "off"] : setting.Choices,
@@ -208,10 +210,11 @@ public sealed class Extension
     });
 
     /// <summary>What a setting is now. One that was kept by an older version, and isn't right any more, is as usual.</summary>
+    /// <remarks>Any thread may ask, as those of connections do when a variable depends on a setting.</remarks>
     public string Read(ExtensionSetting setting)
     {
         ArgumentNullException.ThrowIfNull(setting);
-        return Config.Values.TryGetValue(setting.Name, out var value) && setting.Take(value).Problem is null ? value : setting.Usual;
+        return (_config ??= Config).Values.TryGetValue(setting.Name, out var value) && setting.Take(value).Problem is null ? value : setting.Usual;
     }
 
     /// <summary>What is wrong with a value for a setting, or null.</summary>
@@ -230,15 +233,19 @@ public sealed class Extension
         }
 
         value = setting.Take(value).Value;
+
+        // A new list, because another thread may be reading the old one.
+        var values = new Dictionary<string, string>(Config.Values);
         if (value == setting.Usual)
         {
-            Config.Values.Remove(setting.Name);
+            values.Remove(setting.Name);
         }
         else
         {
-            Config.Values[setting.Name] = value;
+            values[setting.Name] = value;
         }
 
+        Config.Values = values;
         App.SaveSoon();
         return null;
     }
