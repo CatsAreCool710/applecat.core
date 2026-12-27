@@ -71,6 +71,34 @@ public sealed partial class ChatNetwork
         }
     }
 
+    /// <summary>The password of an account that is being made with NickServ. It is kept once we are in.</summary>
+    private string? _newPassword;
+
+    /// <summary>Has NickServ make an account for our nick. What NickServ says about it arrives as a notice.</summary>
+    public Task<bool> AskNickServForAccountAsync(string email, string password)
+    {
+        _newPassword = password;
+        return SendAsync("PRIVMSG", NickServName, $"REGISTER {password} {email}".TrimEnd());
+    }
+
+    /// <summary>Logs in to an account whenever the network connects.</summary>
+    public void KeepLogin(string account, string password)
+    {
+        (Config.Account, Config.Login) = (account, Can("sasl") ? LoginKind.Password : LoginKind.NickServ);
+        App.Secrets.Keep(Core.Secrets.Account(Config.Id), password);
+        App.SaveSoon();
+    }
+
+    private void LoggedIn(string account)
+    {
+        if (_newPassword is { } password)
+        {
+            _newPassword = null;
+            KeepLogin(account, password);
+            Tell(null, LineKind.Info, Levels.ClientNotice, $"The account {account} is yours, and AppleCat logs in to it from now on");
+        }
+    }
+
     /// <summary>Whether that is what a window waits for.</summary>
     private bool TakeAccountAnswer(IrcEvent e) => _registering is { } waiting && e switch
     {

@@ -587,6 +587,9 @@ public sealed class Preferences
 
     public bool SpeaksTyping { get; set; } = true;
 
+    /// <summary>Also while another program is in front, for the conversation that is open.</summary>
+    public bool SpeaksTypingInBackground { get; set; } = true;
+
     /// <summary>The topic of a channel that was just joined, and who set it.</summary>
     public bool SpeaksTopicOnJoin { get; set; } = true;
 
@@ -870,6 +873,9 @@ public sealed class Preferences
     public SoundPlace SoundPlace { get; set; }
 
     public bool PlaysSoundsInBackground { get; set; } = true;
+
+    /// <summary>The sound for typing too.</summary>
+    public bool PlaysTypingInBackground { get; set; } = true;
 
     /// <summary>Keeps sounds from piling up.</summary>
     public bool LimitsSounds { get; set; } = true;

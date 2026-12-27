@@ -218,7 +218,15 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
-    internal void Typing(Conversation where, string nick) => InOpen(where, $"{nick} is typing", where.Network.Preferences.SpeaksTyping);
+    /// <summary>Somebody types in the conversation that is open, which can be heard while another program is in front too.</summary>
+    internal void Typing(Conversation where, string nick)
+    {
+        if (Preferences.Speaks && where.Network.Preferences.SpeaksTyping && !app.Quiet.IsOn && app.Current == where && where is { Speaks: true, IsMuted: false }
+            && (app.IsActive || (Preferences.SpeaksTypingInBackground && IsAudible(where))))
+        {
+            Say($"{nick} is typing", interrupts: false);
+        }
+    }
 
     internal void Reaction(Conversation where, string text) => InOpen(where, text, true);
 

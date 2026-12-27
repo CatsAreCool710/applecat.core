@@ -162,6 +162,40 @@ public sealed class GapTests
     });
 
     [Fact]
+    public void An_account_made_with_NickServ_is_used_from_then_on() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config());
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "the network");
+        Assert.False(t.Network.MakesAccounts);
+        Assert.True(await t.Network.AskNickServForAccountAsync("me@example.org", "secret"));
+        Assert.Equal("PRIVMSG NickServ :REGISTER secret me@example.org", await server.Expect("PRIVMSG"));
+        Assert.Equal(LoginKind.None, t.Network.Config.Login);
+        await server.Send(":s 900 me me!u@h Me :You are now logged in as Me");
+        await t.Until(() => t.Network.Config.Login == LoginKind.NickServ, "the login");
+        Assert.Equal(("Me", "secret"), (t.Network.Config.Account, t.App.Secrets.Find(Secrets.Account(t.Network.Config.Id))));
+    });
+
+    [Fact]
+    public void Leaving_can_keep_one_channel_open() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config());
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a", ":me!u@h JOIN #b");
+        await t.Until(() => t.Network.Find("#b") is { IsIn: true }, "the channels");
+        await t.Network.LeaveAsync(t.Network.Find("#a")!, staysOpen: true);
+        await t.Network.LeaveAsync(t.Network.Find("#b")!);
+        await server.Expect("PART");
+        await server.Send(":me!u@h PART #a", ":me!u@h PART #b");
+        await t.Until(() => t.Network.Find("#a") is { IsIn: false } && t.Network.Find("#b") is null, "leaving");
+        Assert.True(t.Network.Config.Channels.Single(c => c.Name == "#a").IsLeft);
+    });
+
+    [Fact]
     public void One_conversation_can_be_deleted_from_the_history() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);

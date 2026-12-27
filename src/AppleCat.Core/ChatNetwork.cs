@@ -91,6 +91,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Fish = new Fish(this);
         Otr = new Otr(this);
         _closing = new HashSet<string>(Names);
+        _staying = new HashSet<string>(Names);
         _cycling = new Dictionary<string, long>(Names);
         _toldSetBy = new Dictionary<string, (string, long)>(Names);
         _listing = new Dictionary<string, (NickGroups, bool)>(Names);
@@ -1782,6 +1783,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 Account = e.Account;
+                if (e.Account is { } account)
+                {
+                    LoggedIn(account);
+                }
+
                 if (e.Account is not null)
                 {
                     NickServWasRight();
@@ -2593,6 +2599,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.SaveSoon();
     }
 
+    /// <summary>Channels that we are leaving and that stay open.</summary>
+    private readonly HashSet<string> _staying;
+
     /// <summary>Whether a channel is joined when AppleCat connects. One that was left and stays open isn't.</summary>
     private bool JoinsOnConnect(ChannelConfig channel) =>
         !channel.IsLeft && Config.Conversations.Find(c => Names.Equals(c.Name, channel.Name)) is not { SkipsJoin: true };
@@ -2615,13 +2624,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Leaves a channel. It stays open when the settings say so, and is closed when we aren't in it any more.</summary>
-    public async Task LeaveAsync(Conversation channel, string reason = "")
+    /// <param name="staysOpen">Whether it stays open, or null for what the settings say.</param>
+    public async Task LeaveAsync(Conversation channel, string reason = "", bool? staysOpen = null)
     {
-        if (channel is not { Kind: ConversationKind.Channel, IsIn: true } || !IsConnected || !App.Preferences.KeepsLeftChannels)
+        if (channel is not { Kind: ConversationKind.Channel, IsIn: true } || !IsConnected || !(staysOpen ?? App.Preferences.KeepsLeftChannels))
         {
             await CloseAsync(channel, reason);
             return;
         }
+
+        _staying.Add(channel.Name);
 
         await SendAsync(irc => irc.PartAsync(channel.Name, reason.Length > 0 ? OneLine(reason) : Ours(Config.PartMessage, App.Preferences.PartMessage, channel)));
     }
@@ -2667,7 +2679,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else if (e is PartedEvent)
         {
-            if (App.Preferences.KeepsLeftChannels && Find(channel) is not null && Config.Channels.Find(c => Names.Equals(c.Name, channel)) is { } left)
+            if ((_staying.Remove(channel) || App.Preferences.KeepsLeftChannels) && Find(channel) is not null && Config.Channels.Find(c => Names.Equals(c.Name, channel)) is { } left)
             {
                 left.IsLeft = true;
                 App.SaveSoon();

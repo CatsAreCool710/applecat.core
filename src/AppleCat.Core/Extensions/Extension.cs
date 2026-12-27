@@ -278,6 +278,9 @@ public sealed class Extension
 
     private readonly HashSet<string> _variables = [];
 
+    /// <summary>The variables that this one adds.</summary>
+    public IReadOnlyList<Variable> Variables => [.. App.AddedVariables.Where(v => _variables.Contains(v.Name))];
+
     /// <summary>Sets a variable such as $song, for aliases, messages and CTCP replies. Null takes it away.</summary>
     public void SetVariable(string name, string? value, string about = "")
     {

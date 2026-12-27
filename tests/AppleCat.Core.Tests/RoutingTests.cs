@@ -433,6 +433,40 @@ public sealed class RoutingTests
     });
 
     [Fact]
+    public void Typing_is_heard_in_the_background_unless_turned_off() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a);
+        var sounds = 0;
+        t.App.Sounded += s => sounds += s == SoundEvent.Typing ? 1 : 0;
+        t.App.Preferences.LimitsSounds = false;
+        Sounds.Switch(t.App.Preferences.SoundSwitches, SoundEvent.Typing, true);
+        (int Spoken, int Played) Heard(string nick)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(2));
+            var (spoken, played) = (t.Listener.Said.Count(s => s.Contains("is typing", StringComparison.Ordinal)), sounds);
+            t.Network.Handle(new TypingEvent(new IrcSource(nick, "u", "h"), "#a", Irc.Session.TypingState.Active));
+            return (t.Listener.Said.Count(s => s.Contains("is typing", StringComparison.Ordinal)) - spoken, sounds - played);
+        }
+
+        t.App.IsActive = true;
+        Assert.Equal((1, 1), Heard("ann"));
+        t.App.IsActive = false;
+        Assert.Equal((1, 1), Heard("bob"));
+        Assert.True(await Type(t, "/set speech_typing_background off"));
+        Assert.Equal((0, 1), Heard("cat"));
+        Assert.True(await Type(t, "/set sound_typing_background off"));
+        Assert.Equal((0, 0), Heard("dan"));
+
+        // In front they are as before, and what isn't spoken in the background at all stays quiet.
+        t.App.IsActive = true;
+        Assert.Equal((1, 1), Heard("eve"));
+        Assert.True(await Type(t, "/set speech_typing_background on"));
+        t.App.IsActive = false;
+        t.App.Preferences.SpeaksInBackground = false;
+        Assert.Equal((0, 0), Heard("fay"));
+    });
+
+    [Fact]
     public void Ignoring_some_lines_leaves_the_rest_alone() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);

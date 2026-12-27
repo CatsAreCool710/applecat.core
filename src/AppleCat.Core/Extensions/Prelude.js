@@ -203,7 +203,8 @@
       const kind = options.secret ? "Secret" : isSwitch ? "Switch" : choices.length > 0 ? "Choice" : options.lines ? "Lines"
         : typeof usual === "number" && (options.least !== undefined || options.most !== undefined) ? "Number" : "Text";
       const read = host.addSetting(String(name), String(options.about ?? name), isSwitch ? (usual ? "on" : "off") : String(usual), kind,
-        choices, named ? Object.values(options.choices).map(String) : [], options.least ?? 0, options.most ?? 2147483647, String(options.tab ?? ""), options.variables === true);
+        choices, named ? Object.values(options.choices).map(String) : [], options.least ?? 0, options.most ?? 2147483647, String(options.tab ?? ""), options.variables === true,
+        Object.keys(options.presets ?? {}), Object.values(options.presets ?? {}).map(String));
       const as = text => isSwitch ? text === "on" : typeof usual === "number" ? Number(text) : text;
       return Object.freeze({ get value() { return as(read()); } });
     },

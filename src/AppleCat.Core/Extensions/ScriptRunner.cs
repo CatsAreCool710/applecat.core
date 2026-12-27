@@ -195,6 +195,7 @@ internal sealed class ScriptRunner : IDisposable
                 Most = TypeConverter.ToInt32(a[7]),
                 Tab = Text(a, 8),
                 HasVariables = a[9].AsBoolean(),
+                Presets = [.. a[10].AsArray().Zip(a[11].AsArray(), (name, value) => (name.ToString(), value.ToString()))],
             });
             return new ClrFunction(_engine, "read", (_, _) => read());
         });

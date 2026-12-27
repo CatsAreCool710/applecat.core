@@ -67,6 +67,9 @@ public sealed record ExtensionSetting(string Name, string Label, string Usual = 
     /// <summary>It is a text with variables such as $N in it. The settings show what it comes to, and list the variables.</summary>
     public bool HasVariables { get; init; }
 
+    /// <summary>Texts to choose from, each with what it is called. Choosing one fills it in, and it can still be changed.</summary>
+    public ImmutableArray<(string Name, string Value)> Presets { get; init; } = [];
+
     /// <summary>What is wrong with a value, or null.</summary>
     public Func<string, string?>? WhyNot { get; init; }
 

@@ -134,6 +134,8 @@ public sealed class ExtensionTests : IDisposable
     {
         await using var t = Start("""
             const loud = applecat.setting("loud", { about: "Shouts", default: false });
+            applecat.variable("mood", "fine", "how it is");
+            applecat.setting("says", { default: "$mood", variables: true, presets: { "Short": "$mood", "Long": "I am $mood" } });
             const size = applecat.setting("size", { about: "How big", default: 3 });
             applecat.command("greet", {
               usage: "NICK", about: "Greets someone",
@@ -160,6 +162,11 @@ public sealed class ExtensionTests : IDisposable
         // Inside a command, its own name means AppleCat's.
         Assert.True(await Type(t, "/clear"));
         Assert.Equal(["after"], Texts(t));
+
+        // Its own variables and presets, for its page in the settings.
+        var own = t.App.Extensions.Find("own")!;
+        Assert.Equal(["mood"], own.Variables.Select(v => v.Name));
+        Assert.Equal([("Short", "$mood"), ("Long", "I am $mood")], own.OwnSettings.Single(s => s.Name == "says").Presets);
 
         var wave = Assert.Single(t.App.Extensions.Actions);
         Assert.Equal("Ctrl+Alt+W", wave.Keys);

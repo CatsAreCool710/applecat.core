@@ -1000,7 +1000,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var info = Sounds.Of(sound);
         var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
         if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound) && where is not { MutesSounds: true } and not { IsMuted: true } && (isAboutUs || !Quiet.Holds(from, isPrivate))
-            && (IsActive || Preferences.PlaysSoundsInBackground)
+            && (IsActive || (Preferences.PlaysSoundsInBackground && (sound != SoundEvent.Typing || Preferences.PlaysTypingInBackground)))
             && (where is null || !info.HasPlace || IsHeard(where))
             && !IsQuiet && _gate.Lets(sound, age) && Extensions.OnSound(sound))
         {
