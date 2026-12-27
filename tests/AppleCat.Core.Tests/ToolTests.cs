@@ -17,6 +17,7 @@
 
 using AppleCat.Core;
 using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
 
 namespace AppleCat.Core.Tests;
 
@@ -123,6 +124,53 @@ public sealed class ToolTests
             Assert.Contains($"It goes to {site}.", warning.Question, StringComparison.Ordinal);
         }
     }
+
+    [Theory]
+    [InlineData("me", "ann", 'v', true, SoundEvent.OwnVoice)]
+    [InlineData("me", "ann", 'v', false, SoundEvent.OwnDevoice)]
+    [InlineData("me", "ann", 'o', true, SoundEvent.OwnOp)]
+    [InlineData("me", "ann", 'o', false, SoundEvent.OwnDeop)]
+    [InlineData("ann", "me", 'v', true, SoundEvent.Voice)]
+    [InlineData("me", "me", 'o', false, SoundEvent.Deop)]
+    [InlineData("ann", "bob", 'v', true, null)]
+    [InlineData("me", "*!*@example.org", 'b', true, SoundEvent.OwnBan)]
+    [InlineData("me", "*!*@example.org", 'b', false, SoundEvent.OwnUnban)]
+    [InlineData("ann", "*!*@example.org", 'b', true, null)]
+    public void Changes_to_the_user_and_by_the_user_have_sounds(string by, string who, char mode, bool isAdded, SoundEvent? sound) => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out _);
+        t.Sounds.Clear();
+        var change = new ModeChange(isAdded, mode, mode == 'b' ? ModeKind.List : ModeKind.Status, who);
+        t.Network.Handle(new ChannelModeChangedEvent("#a", new IrcSource(by, "u", "h"), [change, change], []));
+        Assert.Equal(sound is { } one ? [one] : [], t.Sounds);
+    });
+
+    [Fact]
+    public void Modes_of_a_channel_follow_what_people_change() => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var channel);
+        ChannelModeChangedEvent Changed(params ModeChange[] changes) => new("#a", new IrcSource("ann"), [.. changes], []);
+        ModeChange Switch(char mode, bool isAdded = true) => new(isAdded, mode, ModeKind.Switch, null);
+
+        // What was on before is unknown, so this isn't all of it.
+        t.Network.Handle(Changed(Switch('m')));
+        Assert.False(channel.KnowsModes);
+        t.Network.Handle(new ChannelModesEvent("#a", [Switch('n'), Switch('t')]));
+        t.Network.Handle(Changed(Switch('t', isAdded: false), new ModeChange(true, 'l', ModeKind.Setting, "20"), new ModeChange(true, 'o', ModeKind.Status, "bob")));
+        Assert.Equal("+nl", channel.ModeText);
+        Assert.Equal("20", channel.ModeValue('l'));
+    });
+
+    [Fact]
+    public void Topics_and_invites_of_the_user_have_sounds_of_their_own() => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out _);
+        t.Sounds.Clear();
+        t.Network.Handle(new TopicEvent("#a", "Cats", "me!u@h", IsNew: true));
+        t.Network.Handle(new TopicEvent("#a", "Dogs", "ann!u@h", IsNew: true));
+        t.Network.Handle(new InvitedEvent("#a", "bob", new IrcSource("me"), IsSelf: false));
+        Assert.Equal([SoundEvent.OwnTopic, SoundEvent.Topic, SoundEvent.OwnInvite], t.Sounds);
+    });
 
     [Fact]
     public void Fake_links_are_told_when_copied_or_read_and_not_looked_up() => OneThread.Run(async () =>

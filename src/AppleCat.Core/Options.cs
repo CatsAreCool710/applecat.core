@@ -319,7 +319,7 @@ public static class Options
             Text<Preferences>("away_message", "What others see when you are away and typed no reason", p => p.AwayMessage, (p, v) => p.AwayMessage = v),
             Text<Preferences>("autoaway_message", "What others see when AppleCat marks you away by itself, or nothing for the same", p => p.AutoAwayMessage, (p, v) => p.AutoAwayMessage = v),
             Number<Preferences>("auto_away", "After how many minutes without the keyboard or mouse you are marked away, or 0 for never", p => p.AutoAwayMinutes, (p, v) => p.AutoAwayMinutes = v, 0, 1440),
-            Switch<Preferences>("away_on_lock", "Marks you away while the computer is locked, on Windows", p => p.IsAwayWhenLocked, (p, v) => p.IsAwayWhenLocked = v),
+            Switch<Preferences>("away_on_lock", "Marks you away while the computer is locked", p => p.IsAwayWhenLocked, (p, v) => p.IsAwayWhenLocked = v),
             Switch<Preferences>("away_answer", "Answers private messages while you are away, each person once until you are back", p => p.AnswersWhenAway, (p, v) => p.AnswersWhenAway = v),
             Text<Preferences>("away_answer_text", $"What they are answered, such as {Preferences.UsualAwayAnswer}", p => p.AwayAnswer, (p, v) => p.AwayAnswer = v),
             Number<Preferences>("away_answer_again", "After how many minutes the same person is answered again, or 0 for once until you are back", p => p.AwayAnswerAgainMinutes, (p, v) => p.AwayAnswerAgainMinutes = v, 0, 1440),

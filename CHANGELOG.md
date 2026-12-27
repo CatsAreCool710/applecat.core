@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Sounds for what the user does: giving and taking op and voice, banning, lifting a ban, changing the topic, inviting and changing nick (`SoundEvent.OwnOp` and the like).
 - `ChatApp.WarningAbout` says why a link may be fake: lookalike letters, a name in front of an @, or invisible characters. A program asks it before it opens any link, and adds `CopyNotice` to what it says after copying. The setting is `link_guard`.
 - `RecentMessages.Ask` counts up to three presses, and `Preferences.ActionFor` has what each does (`keys_messages_once` and the like). `copy_format_other` is a second way of copying.
 - `/picture`, and `IClientActions.ShowPicture` for a program that can show one.
@@ -98,6 +99,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- `Conversation.ModeText`, `HasMode` and `$M` follow what people change, and `KnowsModes` says whether the server has told them at all.
 - A password that NickServ refused for a new account doesn't replace the one that works, and a wrong channel key doesn't either.
 - Passwords in `/bind` and `/network set commands` are kept as secrets, and aren't shown.
 - Bans for a time stay until you are an operator and can take them off.

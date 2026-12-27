@@ -1084,6 +1084,9 @@ public sealed partial class Conversation : ObservableObject
 
     private ImmutableArray<Irc.Protocol.ModeChange> _modes = [];
 
+    /// <summary>The server has said which modes the channel has. Until it was asked, nobody knows.</summary>
+    public bool KnowsModes { get; private set; }
+
     /// <summary>The channel's modes or one of its lists arrived.</summary>
     public event Action? RulesChanged;
 
@@ -1104,10 +1107,31 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>The user can change things in this channel.</summary>
     public bool IsOperator => FindPerson(Network.Nick)?.Status.AsSpan().ContainsAny("~&!@%") == true;
 
+    /// <summary>Someone changed modes, so what is known of them changes too.</summary>
+    internal void ChangeModes(ImmutableArray<Irc.Protocol.ModeChange> changes)
+    {
+        if (!KnowsModes || !changes.Any(c => c.Kind is Irc.Protocol.ModeKind.Switch or Irc.Protocol.ModeKind.Setting))
+        {
+            return;
+        }
+
+        foreach (var change in changes.Where(c => c.Kind is Irc.Protocol.ModeKind.Switch or Irc.Protocol.ModeKind.Setting))
+        {
+            _modes = _modes.RemoveAll(m => m.Mode == change.Mode);
+            if (change.IsAdded)
+            {
+                _modes = _modes.Add(change);
+            }
+        }
+
+        RulesChanged?.Invoke();
+    }
+
     /// <summary>Returns whether a window had asked.</summary>
     internal bool TakeModes(ImmutableArray<Irc.Protocol.ModeChange> modes)
     {
         _modes = modes;
+        KnowsModes = true;
         var wasAsked = Asked.Remove('\0');
         RulesChanged?.Invoke();
         return wasAsked;

@@ -90,6 +90,8 @@ public static class SoundProfiles
     [
         SoundEvent.Op, SoundEvent.Deop, SoundEvent.Voice, SoundEvent.Devoice, SoundEvent.Topic, SoundEvent.Knock, SoundEvent.OwnMessage, SoundEvent.OwnAction,
         SoundEvent.OwnNotice, SoundEvent.OwnPrivate, SoundEvent.OwnReaction, SoundEvent.OwnKick, SoundEvent.Identify,
+        SoundEvent.OwnBan, SoundEvent.OwnUnban, SoundEvent.OwnOp, SoundEvent.OwnDeop, SoundEvent.OwnVoice, SoundEvent.OwnDevoice,
+        SoundEvent.OwnTopic, SoundEvent.OwnInvite, SoundEvent.OwnNick,
     ];
 
     private static readonly SoundEvent[] Coming =

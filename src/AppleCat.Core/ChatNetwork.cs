@@ -3188,6 +3188,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (e.IsSelf)
         {
+            // Another nick while still connecting isn't something the user did.
+            if (IsConnected)
+            {
+                App.Sound(SoundEvent.OwnNick, null);
+            }
+
             Nick = e.NewNick;
             Tell(null, LineKind.Info, Levels.Nicks, Wording.NickChanged(e), e, isSaid: false);
             App.Announcer.Answer(Wording.NickChanged(e));
@@ -3358,28 +3364,57 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        where.ChangeModes(e.Changes);
         foreach (var member in e.Members)
         {
             where.SetPerson(member);
         }
 
-        foreach (var change in e.Changes.Where(c => c.Kind == ModeKind.Status && c.Value is { } nick && Names.Equals(nick, Nick)))
+        if (where.Speaks && !where.IsNew && !App.Announcer.Hears(where) && e.Changes.Any(c => c.Kind == ModeKind.Status && c.Value is { } nick && Names.Equals(nick, Nick)))
         {
-            var at = Rules.StatusModes.IndexOf(change.Mode, StringComparison.Ordinal);
-            if (where.Speaks && !App.Announcer.Hears(where) && !where.IsNew)
-            {
-                App.Announcer.Personal($"{App.Announcer.NameOf(where)}, {Wording.Modes(e, Rules)}");
-            }
-
-            var isVoice = at >= 0 && at < Rules.StatusSymbols.Length && Rules.StatusSymbols[at] == '+';
-            App.Sound((isVoice, change.IsAdded) switch
-            {
-                (true, true) => SoundEvent.Voice,
-                (true, false) => SoundEvent.Devoice,
-                (false, true) => SoundEvent.Op,
-                _ => SoundEvent.Deop,
-            }, null);
+            App.Announcer.Personal($"{App.Announcer.NameOf(where)}, {Wording.Modes(e, Rules)}");
         }
+
+        // What happens to us, or what we do to others. Each sound is played once, for however many people.
+        var isByUs = e.By is { } by && Names.Equals(by.Name, Nick);
+        foreach (var sound in e.Changes.Select(c => SoundOf(c, isByUs)).OfType<SoundEvent>().Distinct())
+        {
+            App.Sound(sound, sound is SoundEvent.Op or SoundEvent.Deop or SoundEvent.Voice or SoundEvent.Devoice ? null : where);
+        }
+    }
+
+    private SoundEvent? SoundOf(ModeChange change, bool isByUs)
+    {
+        if (change.Value is not { } value)
+        {
+            return null;
+        }
+
+        // A mute is a list of its own on some servers.
+        if (change.Kind == ModeKind.List)
+        {
+            return !isByUs || change.Mode is not ('b' or 'q') ? null : change.IsAdded ? SoundEvent.OwnBan : SoundEvent.OwnUnban;
+        }
+
+        var isUs = Names.Equals(value, Nick);
+        if (change.Kind != ModeKind.Status || !(isUs || isByUs))
+        {
+            return null;
+        }
+
+        var at = Rules.StatusModes.IndexOf(change.Mode, StringComparison.Ordinal);
+        var isVoice = at >= 0 && at < Rules.StatusSymbols.Length && Rules.StatusSymbols[at] == '+';
+        return (isUs, isVoice, change.IsAdded) switch
+        {
+            (true, true, true) => SoundEvent.Voice,
+            (true, true, false) => SoundEvent.Devoice,
+            (true, false, true) => SoundEvent.Op,
+            (true, false, false) => SoundEvent.Deop,
+            (false, true, true) => SoundEvent.OwnVoice,
+            (false, true, false) => SoundEvent.OwnDevoice,
+            (false, false, true) => SoundEvent.OwnOp,
+            _ => SoundEvent.OwnDeop,
+        };
     }
 
     private void Topic(TopicEvent e)
@@ -3406,7 +3441,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!e.IsHistory && e.IsNew)
         {
-            App.Sound(SoundEvent.Topic, where);
+            App.Sound(e.By is { Length: > 0 } setter && Names.Equals(IrcSource.Parse(setter).Name, Nick) ? SoundEvent.OwnTopic : SoundEvent.Topic, where);
         }
     }
 
@@ -3521,6 +3556,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (!e.IsSelf)
         {
             Tell(Find(e.Channel), LineKind.Channel, Levels.Invites, $"{by} invited {e.Nick}", e);
+            if (!e.IsHistory && Names.Equals(by, Nick))
+            {
+                App.Sound(SoundEvent.OwnInvite, null);
+            }
+
             return;
         }
 
