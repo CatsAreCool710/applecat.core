@@ -430,7 +430,15 @@ See: speechignore
 - `/filter here *lottery*`: only in this channel, where mentions still show
 - `/filter -free coins`: takes the first away again
 - `/filter`: lists them
-See: ignore, hilight
+See: speechfilter, ignore, hilight
+
+## speechfilter
+The messages stay in the list, and only aren't spoken. For a channel with a file server, for example, which says the same thing again and again.
+- `/speechfilter for my list of`: messages with that in them aren't spoken
+- `/speechfilter here *queue*slots*`: only in this conversation, where mentions are still spoken. With a * it is what the whole message is like
+- `/speechfilter -for my list of`: speaks those again
+- `/speechfilter`: lists them
+See: filter, speechignore, levels
 
 ## bridge
 For bots that bring messages over from another chat. Their messages then show who wrote them there.

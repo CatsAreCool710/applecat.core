@@ -161,6 +161,15 @@ public sealed class ConversationConfig
     /// <summary>Texts that hide what others say there, unless it mentions the user.</summary>
     public List<string> Filters { get; set; } = [];
 
+    /// <summary>Texts that keep what others say there from being spoken, unless it mentions the user.</summary>
+    public List<string> SpeechFilters { get; set; } = [];
+
+    /// <summary>Lines that aren't spoken there, though they are elsewhere.</summary>
+    public Levels Unspoken { get; set; }
+
+    /// <summary>Lines that are spoken there, though they aren't elsewhere.</summary>
+    public Levels AlsoSpoken { get; set; }
+
     /// <summary>Words that count as a mention there, besides those everywhere.</summary>
     public List<string> MentionWords { get; set; } = [];
 
@@ -404,6 +413,9 @@ public sealed class NetworkConfig
     /// <summary>Texts that hide what others say there, besides those everywhere.</summary>
     public List<string> Filters { get; set; } = [];
 
+    /// <summary>Texts that keep what others say there from being spoken, besides those everywhere.</summary>
+    public List<string> SpeechFilters { get; set; } = [];
+
     /// <summary>Levels that aren't shown there, besides those hidden everywhere.</summary>
     [JsonConverter(typeof(LevelsConverter))]
     public Levels Hidden { get; set; }
@@ -573,6 +585,9 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>Texts that hide what others say anywhere.</summary>
     public List<string> Filters { get; set; } = [];
+
+    /// <summary>Texts that keep what others say from being spoken. It is still shown.</summary>
+    public List<string> SpeechFilters { get; set; } = [];
 
     // ---- Do not disturb.
 
@@ -1370,6 +1385,7 @@ public sealed class SettingsStore(string folder)
             network.AcceptedCertificates ??= [];
             network.MentionWords ??= [];
             network.Filters ??= [];
+            network.SpeechFilters ??= [];
             network.SpokenName ??= "";
             network.QuitMessage ??= "";
             network.PartMessage ??= "";

@@ -108,7 +108,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
 
         var isWanted = where.Speaks && (isOpen ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.SpeaksWhenNotOpen);
-        if (isWanted && IsSpoken(line) && !IsTooBusy(where, isTraffic: false))
+        if (isWanted && IsSpoken(where, line) && !IsTooBusy(where, isTraffic: false))
         {
             Say(Whole(where, line), interrupts: false, line);
             return true;
@@ -125,7 +125,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return;
         }
 
-        if (Hears(where) && IsSpoken(line) && !IsTooBusy(where, line.Kind == LineKind.Traffic))
+        if (Hears(where) && IsSpoken(where, line) && !IsTooBusy(where, line.Kind == LineKind.Traffic))
         {
             Say(Whole(where, line, isAnswer), interrupts: false, line);
         }
@@ -148,7 +148,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     private static bool? IsServerHeard(Conversation where) => where.Kind == ConversationKind.Server ? where.Network.IsSettled && where.SpeaksWhenNotOpen : null;
 
     /// <summary>Every one of its levels is spoken.</summary>
-    private bool IsSpoken(ChatLine line) => (line.Level & ~Levels.Hilight & ~Preferences.SpokenLevels) == Levels.None;
+    private static bool IsSpoken(Conversation where, ChatLine line) => (line.Level & ~Levels.Hilight & ~where.SpokenLevels) == Levels.None;
 
     /// <summary>A message of ours was sent. It can be to somewhere else, as with /msg.</summary>
     internal void Own(Conversation where, ChatLine line)

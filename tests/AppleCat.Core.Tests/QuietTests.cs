@@ -73,6 +73,51 @@ public class QuietTests
     });
 
     [Fact]
+    public void Messages_with_some_texts_are_shown_and_not_spoken() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a);
+        Assert.Equal("! No speech filters", await Type(t, "/speechfilter"));
+        Assert.Equal("! Not speaking messages with my list", await Type(t, "/speechfilter my list"));
+        Assert.Equal("! Not speaking messages with *slots* here", await Type(t, "/speechfilter here *slots*"));
+        Assert.Equal("! Not spoken everywhere: my list. Not spoken here: *slots*", await Type(t, "/speechfilter"));
+
+        t.Listener.Said.Clear();
+        t.Network.Handle(Said("ann", "Type @ann for My List"));
+        t.Network.Handle(Said("ann", "2 slots open"));
+        t.Network.Handle(Said("ann", "2 slots for me"));
+        t.Network.Handle(Said("ann", "hello"));
+        Assert.Equal(["ann: 2 slots for me", "ann: hello"], t.Listener.Said.Select(s => s.Split(", ")[0]));
+        Assert.Equal(4, a.Lines.Count(l => l.IsChat));
+
+        Assert.Equal("! Speaking messages again with my list", await Type(t, "/speechfilter -my list"));
+        Assert.Equal("! This conversation has no speech filters now", await Type(t, "/speechfilter here clear"));
+        t.Listener.Said.Clear();
+        t.Network.Handle(Said("ann", "my list has slots"));
+        Assert.Single(t.Listener.Said);
+    });
+
+    [Fact]
+    public void A_channel_can_leave_out_who_comes_and_goes() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a);
+        void Joins(string nick) => t.Network.Handle(new JoinedEvent("#a", new(nick), false));
+        t.Listener.Said.Clear();
+        Joins("eve");
+        Assert.Single(t.Listener.Said);
+        a.SpokenLevels &= ~Levels.Joins;
+        Joins("kim");
+        Assert.Single(t.Listener.Said);
+        Assert.Equal("kim joined", a.Lines[^1].Spoken);
+
+        // Everything that wasn't changed here follows the settings, both ways.
+        t.App.Preferences.SpokenLevels = Levels.Joins | Levels.Public;
+        Assert.Equal(Levels.Public, a.SpokenLevels);
+        a.SpokenLevels |= Levels.Joins;
+        t.App.Preferences.SpokenLevels = Levels.All & ~Levels.Quits;
+        Assert.Equal(Levels.All & ~Levels.Quits, a.SpokenLevels);
+    });
+
+    [Fact]
     public void Sounds_and_notifications_can_be_off_in_one_conversation() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(Noon);

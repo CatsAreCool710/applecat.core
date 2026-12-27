@@ -23,7 +23,10 @@ public static partial class Commands
     private static IEnumerable<Command> AlertCommands() =>
     [
         new("filter", "[here] [TEXT, -TEXT or clear]",
-            "Hides messages that have a text in them, or with a * in it, that are like it. With here, only in this channel, and mentions still show. -TEXT takes one away. Alone, it lists them", Filter),
+            "Hides messages that have a text in them, or with a * in it, that are like it. With here, only in this channel, and mentions still show. -TEXT takes one away. Alone, it lists them", c => Filter(c, _hiding)),
+        new("speechfilter", "[here] [TEXT, -TEXT or clear]",
+            "Shows messages that have a text in them without speaking them. A * and here work as in /filter, and here also takes private chats. -TEXT takes one away. Alone, it lists them",
+            c => Filter(c, _silencing)),
         new("sounds", "[CHANNEL] [on, off or off TIME]", "Turns the sounds of a conversation off or on. A time is 30 for minutes, 2h, 1d or until 14:30", c =>
             Turn(c, "sounds", "Sounds", w => w.SoundsMutedUntil, (w, v) => w.SoundsMutedUntil = v)),
         new("notifications", "[CHANNEL] [on, off or off TIME]", "Turns the notifications of a conversation off or on, for a time as with /sounds", c =>
@@ -34,33 +37,46 @@ public static partial class Commands
             "Do not disturb: holds back speech, sounds and notifications. A time is 30 for minutes, 2h, 1d or until 14:30. -a says you are away meanwhile. Alone, it turns it on or off", Quiet),
     ];
 
-    private static Task<bool> Filter(CommandCall c)
+    /// <summary>One of the two lists of texts, with the words for it.</summary>
+    private sealed record TextList(
+        string None, string NoneHere, string Listed, string Adding, string Removing, bool IsOnlyInChannels,
+        Func<Preferences, List<string>> Everywhere, Func<Conversation, IReadOnlyList<string>> Here, Action<Conversation, IReadOnlyList<string>> Keep);
+
+    private static readonly TextList _hiding = new(
+        "No filters", "This channel has no filters", "Hidden", "Hiding", "No longer hiding", true, p => p.Filters, w => w.Filters, (w, v) => w.Filters = v);
+
+    private static readonly TextList _silencing = new(
+        "No speech filters", "This conversation has no speech filters", "Not spoken", "Not speaking messages with", "Speaking messages again with", false,
+        p => p.SpeechFilters, w => w.SpeechFilters, (w, v) => w.SpeechFilters = v);
+
+    private static Task<bool> Filter(CommandCall c, TextList list)
     {
         var (first, rest) = CommandCall.Split(c.Rest);
         var isHere = first.Equals("here", StringComparison.OrdinalIgnoreCase);
         var where = c.Conversation;
-        if (isHere && where.Kind != ConversationKind.Channel)
+        var hasOwn = where.Kind == ConversationKind.Channel || (where.IsTalk && !list.IsOnlyInChannels);
+        if (isHere && !hasOwn)
         {
-            return Problem(c, "Only channels have filters of their own");
+            return Problem(c, list.IsOnlyInChannels ? "Only channels have filters of their own" : "Only channels and private chats have speech filters of their own");
         }
 
         var text = isHere ? rest.Trim() : c.Rest.Trim();
-        var all = c.App.Preferences.Filters;
-        var here = where.Kind == ConversationKind.Channel ? where.Filters : [];
+        var all = list.Everywhere(c.App.Preferences);
+        var here = hasOwn ? list.Here(where) : [];
         if (text.Length == 0)
         {
             var lists = new List<string>();
             if (!isHere && all.Count > 0)
             {
-                lists.Add("Hidden everywhere: " + string.Join(", ", all));
+                lists.Add($"{list.Listed} everywhere: {string.Join(", ", all)}");
             }
 
             if (here.Count > 0)
             {
-                lists.Add("Hidden here: " + string.Join(", ", here));
+                lists.Add($"{list.Listed} here: {string.Join(", ", here)}");
             }
 
-            return Answer(c, lists.Count == 0 ? "No filters" : string.Join(". ", lists));
+            return Answer(c, lists.Count == 0 ? list.None : string.Join(". ", lists));
         }
 
         var changed = (isHere ? here : all).ToList();
@@ -68,7 +84,7 @@ public static partial class Commands
         if (text.Equals("clear", StringComparison.OrdinalIgnoreCase))
         {
             changed.Clear();
-            said = isHere ? "This channel has no filters now" : "No filters now";
+            said = (isHere ? list.NoneHere : list.None) + " now";
         }
         else if (text[0] == '-')
         {
@@ -78,7 +94,7 @@ public static partial class Commands
                 return Problem(c, $"There is no filter {text}");
             }
 
-            said = $"No longer hiding {text}";
+            said = $"{list.Removing} {text}";
         }
         else
         {
@@ -87,16 +103,17 @@ public static partial class Commands
                 changed.Add(text);
             }
 
-            said = $"Hiding {text}{(isHere ? " here" : "")}";
+            said = $"{list.Adding} {text}{(isHere ? " here" : "")}";
         }
 
         if (isHere)
         {
-            where.Filters = changed;
+            list.Keep(where, changed);
         }
         else
         {
-            c.App.Preferences.Filters = changed;
+            all.Clear();
+            all.AddRange(changed);
             c.App.ApplyPreferences();
         }
 

@@ -1696,6 +1696,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private bool IsUnspoken(IrcSource who, string conversation) => Rules.IsChannel(conversation)
         ? Ignoring(who, Levels.Public, conversation, "").IsNoSpeech : Ignoring(who, Levels.Msgs, null, "").IsNoSpeech;
 
+    /// <summary>Whether a text of the user's keeps someone's message from being spoken. One for a single channel lets mentions through.</summary>
+    private bool IsSilenced(Conversation? where, string text, bool isMention) =>
+        Filters.Fits(App.Preferences.SpeechFilters, text) || Filters.Fits(Config.SpeechFilters, text)
+        || (!isMention && where is not null && Filters.Fits(where.SpeechFilters, text));
+
     /// <summary>What the lists of ignored people say about a line, this network's and the one for all.</summary>
     private Ignored Ignoring(IrcSource who, Levels level, string? channel, string text)
     {
@@ -2425,7 +2430,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             IsPrivateInChannel = e.IsPrivateInChannel,
             IsFromBot = e.IsFromBot || who?.IsBot == true,
             IsFromServerOperator = e.IsFromServerOperator || who?.IsServerOperator == true,
-            IsUnspoken = ignoring.IsNoSpeech,
+            IsUnspoken = ignoring.IsNoSpeech || (!e.IsOwn && IsSilenced(own, Irc.Text.FormattedText.Strip(text), isMention)),
         };
 
         if (e.IsHistory && own?.WasElsewhere(line) == true)

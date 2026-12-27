@@ -606,6 +606,33 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
+    /// <summary>Texts that keep what others say here from being spoken, unless it mentions the user.</summary>
+    public IReadOnlyList<string> SpeechFilters
+    {
+        get => Config?.SpeechFilters ?? [];
+        set
+        {
+            Remember().SpeechFilters = [.. value];
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>
+    /// The levels of lines that are spoken here. Those that were never changed here are as they are
+    /// everywhere.
+    /// </summary>
+    public Levels SpokenLevels
+    {
+        get => (Network.App.Preferences.SpokenLevels | (Config?.AlsoSpoken ?? Levels.None)) & ~(Config?.Unspoken ?? Levels.None);
+        set
+        {
+            var usual = Network.App.Preferences.SpokenLevels;
+            var config = Remember();
+            (config.AlsoSpoken, config.Unspoken) = (value & ~usual, usual & ~value);
+            Network.App.SaveSoon();
+        }
+    }
+
     /// <summary>Whether someone's message is hidden by a filter.</summary>
     internal bool FiltersOut(string text, bool isMention) =>
         Core.Filters.Fits(Network.App.Preferences.Filters, text) || Core.Filters.Fits(Network.Config.Filters, text)
