@@ -227,7 +227,7 @@ public sealed class ExtensionPackage
         if (!package._files.ContainsKey(package.Main)
             && !(info.IsPlugin && !info.Systems.IsDefaultOrEmpty && info.Systems.All(s => package._files.ContainsKey($"{s}/{package.Main}"))))
         {
-            throw new InvalidDataException($"The package has no {package.Main}.");
+            throw new InvalidDataException($"The package has no {package.Main}. It may be made for a newer AppleCat: look for updates, and try again.");
         }
 
         if (!info.IsPlugin && ScriptFacts.Of(package.Source).Problem is { } problem)

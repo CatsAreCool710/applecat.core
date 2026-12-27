@@ -153,7 +153,7 @@ public sealed class CatalogTests : IDisposable
         File.WriteAllText(Path.Combine(folder, "package.json"), """{ "kind": "plugin", "name": "Two", "systems": ["windows", "linux"] }""");
         Directory.CreateDirectory(Path.Combine(folder, "windows"));
         File.WriteAllText(Path.Combine(folder, "windows", "Two.dll"), "");
-        Assert.Equal("The package has no Two.dll.", Assert.Throws<InvalidDataException>(() => ExtensionPackage.OfPlugin(folder)).Message);
+        Assert.Equal("The package has no Two.dll. It may be made for a newer AppleCat: look for updates, and try again.", Assert.Throws<InvalidDataException>(() => ExtensionPackage.OfPlugin(folder)).Message);
         Directory.CreateDirectory(Path.Combine(folder, "linux"));
         File.WriteAllText(Path.Combine(folder, "linux", "Two.dll"), "");
         Assert.Equal(["windows", "linux"], ExtensionPackage.OfPlugin(folder).Info.Systems);
