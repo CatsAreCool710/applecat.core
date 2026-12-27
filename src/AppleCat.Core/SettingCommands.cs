@@ -53,6 +53,7 @@ public static partial class Commands
         new("network", "[list, add NAME ADDRESS [PORT], remove NAME, connect NAME, disconnect NAME, next, previous, or set [NAME] [VALUE]]",
             "Lists or changes your networks. Its set changes the one that is open. Move changes their order", Network),
         new("server", "[-notls] ADDRESS [PORT] [PASSWORD]", "Connects to a server, and adds it to your networks when it isn't there. The words of /network work here too", Server),
+        new("import", "[-all] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in", Import),
         new("bind", "[ACTION] [KEYS, none or default], or KEYS /COMMAND", "Shows or changes a keyboard shortcut. Alone, it lists them", Bind),
     ];
 
@@ -230,6 +231,42 @@ public static partial class Commands
         && (words.Count > 2 || !int.TryParse(words[1].TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out _));
 
     /// <summary>Goes to a server right away. One that is known by its name or address is connected to as it is set.</summary>
+    private static async Task<bool> Import(CommandCall c)
+    {
+        var path = c.Rest.Trim();
+        var isAll = path.StartsWith("-all ", StringComparison.OrdinalIgnoreCase);
+        path = (isAll ? path[5..] : path).Trim().Trim('"');
+        if (path.Length == 0)
+        {
+            return await Usage(c, "import");
+        }
+
+        IReadOnlyList<ImportedNetwork> found;
+        try
+        {
+            found = await Importing.ReadAsync([Uploads.PathOf(path)]);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return await Problem(c, e.Message);
+        }
+
+        if (found.Count == 0)
+        {
+            return await Problem(c, "There are no networks in that file that AppleCat can read");
+        }
+
+        var wanted = found.Where(n => (isAll || n.IsOwn) && Importing.Known(c.App, n) is null).ToList();
+        foreach (var network in wanted)
+        {
+            Importing.Add(c.App, network);
+            Show(c, network.ToString());
+        }
+
+        return await Answer(c, wanted.Count > 0 ? Importing.Told(wanted)
+            : found.Any(n => n.IsOwn) || isAll ? "All of them are in your networks already" : $"Nothing was changed in its {Wording.Count(found.Count, "network", "networks")}. To add them all, type /import -all and the file");
+    }
+
     private static async Task<bool> Server(CommandCall c)
     {
         var words = CommandCall.Words(c.Rest).ToList();

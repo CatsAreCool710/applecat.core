@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `Importing` and `/import`: networks from the settings files of other IRC programs and from a phone's backup, told by what is in the file. Commands for connecting aren't taken over, and nothing connects by itself.
 - `DirectChats` and `/dcc chat`: conversations straight between two people (`ConversationKind.Direct`), which are kept, spoken, ignored and filtered like private chats. With `-secure`, or `file_encryption`, they and files are encrypted, and both people are shown a fingerprint to compare.
 - `Finding` (`ChatApp.Finding`): mentions and links from every conversation, the next older or newer message with the same words, and the first unread one. `/find -older`, `/find -newer` and `/scrollback unread` do the same.
 - `/reply -3`, `/react -3` and `/redact 3`: the message that Ctrl+3 reads.

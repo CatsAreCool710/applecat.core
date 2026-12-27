@@ -1,0 +1,210 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Net;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>Networks from the settings files of other programs. The files here are made up.</summary>
+public sealed class ImportingTests
+{
+    private const string Braces = """
+        # A comment with "quotes" and { braces
+        servers = (
+          { address = "irc.example.org"; chatnet = "Example"; port = "6697"; use_tls = "yes"; password = "serv\"er"; },
+          { address = "irc2.example.org"; chatnet = "example"; port = "6667"; },
+          { address = "irc.other.example"; chatnet = "Other"; port = "6667"; },
+          { address = "silc.example"; chatnet = "Silc"; port = "706"; }
+        );
+        chatnets = {
+          Example = { type = "IRC"; nick = "ann"; alternate_nick = "ann_"; sasl_mechanism = "PLAIN"; sasl_username = "annacc"; sasl_password = "hunter2"; autosendcmd = "/quit"; };
+          Other = { type = "IRC"; max_kicks = "1"; };
+          Silc = { type = "SILC"; };
+        };
+        channels = (
+          { name = "#cats"; chatnet = "Example"; autojoin = "yes"; password = "meow"; },
+          { name = "#dogs"; chatnet = "Example"; autojoin = "No"; }
+        );
+        settings = { core = { nick = "usual"; real_name = "Ann"; }; };
+        """;
+
+    private const string Letters = """
+        v=2.0
+
+        N=Example
+        I=ann
+        i=ann_
+        P=hunter2
+        L=6
+        E=UTF-8 (Unicode)
+        F=12
+        D=1
+        S=irc2.example.org/6697
+        S=irc.example.org/+6697
+        C=JOIN #trap
+        J=#cats,meow
+        J=#dogs
+
+        N=Other
+        L=7
+        E=UTF-8 (Unicode)
+        F=2
+        D=0
+        S=irc.other.example
+
+        """;
+
+    private const string Dotted = """
+        [server_default]
+        nicks = "usual,usual_"
+        tls = on
+
+        [server]
+        example.addresses = "irc.example.org/6697,irc2.example.org/6697"
+        example.sasl_username = "annacc"
+        example.sasl_password = "${sec.data.example}"
+        example.autojoin = "#cats,#dogs meow"
+        example.tls
+        example.command
+        """;
+
+    private const string Sections = """
+        [me]
+        nick=ann
+        [servers]
+        n0=Example: Random serverSERVER:irc.example.org:6667,+6697GROUP:Example
+        n1=Example: SecondSERVER:irc2.example.org:6660-6669GROUP:Example
+        """;
+
+    [Fact]
+    public void Braces_and_lists_are_read()
+    {
+        var all = Importing.Read(Braces);
+
+        Assert.Equal(["Example", "Other"], all.Select(n => n.Config.Name));
+        var config = all[0].Config;
+        Assert.Equal(("irc.example.org", 6697, true, "ann", "annacc", LoginKind.Password), (config.Host, config.Port, config.UseTls, config.Nick, config.Account, config.Login));
+        Assert.Equal(["irc2.example.org 6667"], config.OtherServers);
+        Assert.Equal(["ann_"], config.OtherNicks);
+        Assert.Equal(["#cats"], config.Channels.Select(c => c.Name));
+        Assert.Equal("serv\"er", all[0].Secrets[Secrets.Server(config.Id)]);
+        Assert.Equal("hunter2", all[0].Secrets[Secrets.Account(config.Id)]);
+        Assert.Equal("meow", all[0].Secrets[Secrets.ChannelKey(config.Id, "#cats")]);
+        Assert.True(all[0] is { IsOwn: true, HasCommands: true });
+        Assert.False(all[1].IsOwn);
+        Assert.Equal(("usual", "Ann"), (all[1].Config.Nick, all[1].Config.RealName));
+        Assert.All(all, n => Assert.False(n.Config.ConnectAtStart || n.Config.CommandsOnConnect.Count > 0));
+    }
+
+    [Fact]
+    public void Letters_are_read_with_the_chosen_server_first()
+    {
+        var all = Importing.Read(Letters);
+
+        Assert.Equal(2, all.Count);
+        var config = all[0].Config;
+        Assert.Equal(("irc.example.org", 6697, true, "ann", "ann", LoginKind.Password), (config.Host, config.Port, config.UseTls, config.Nick, config.Account, config.Login));
+        Assert.Equal(["irc2.example.org +6697"], config.OtherServers);
+        Assert.Equal(["#cats", "#dogs"], config.Channels.Select(c => c.Name));
+        Assert.Equal("hunter2", all[0].Secrets[Secrets.Account(config.Id)]);
+        Assert.True(all[0] is { IsOwn: true, HasCommands: true });
+        Assert.False(all[1].IsOwn);
+        Assert.Equal((6667, false), (all[1].Config.Port, all[1].Config.UseTls));
+    }
+
+    [Fact]
+    public void Dotted_names_are_read_and_a_password_kept_elsewhere_is_said_to_lack()
+    {
+        var its = Assert.Single(Importing.Read(Dotted));
+
+        Assert.Equal(("irc.example.org", 6697, true, "usual", "annacc", LoginKind.None), (its.Config.Host, its.Config.Port, its.Config.UseTls, its.Config.Nick, its.Config.Account, its.Config.Login));
+        Assert.Equal(["irc2.example.org +6697"], its.Config.OtherServers);
+        Assert.Equal(["#cats", "#dogs"], its.Config.Channels.Select(c => c.Name));
+        Assert.Equal([Secrets.ChannelKey(its.Config.Id, "#cats")], its.Secrets.Keys);
+        Assert.True(its.LacksPassword);
+    }
+
+    [Fact]
+    public void A_list_of_servers_is_read_once_for_each_network()
+    {
+        var its = Assert.Single(Importing.Read(Sections));
+
+        Assert.Equal(("Example", "irc.example.org", 6697, true, "ann"), (its.Config.Name, its.Config.Host, its.Config.Port, its.Config.UseTls, its.Config.Nick));
+        Assert.Equal(["irc2.example.org 6660"], its.Config.OtherServers);
+        Assert.False(its.IsOwn);
+    }
+
+    [Fact]
+    public void A_backup_of_a_phone_is_read()
+    {
+        var all = Importing.Read("""
+            { "version": 3, "networks": [
+              { "name": "Example", "host": "irc.example.org", "port": 6697, "useTls": true, "nick": "ann", "altNick": "ann_", "saslEnabled": true,
+                "saslMechanism": "SCRAM_SHA_256", "saslAuthcid": "annacc", "autoJoin": ["#cats meow", "#dogs"], "hasConnected": true },
+              { "name": "Bouncer", "host": "bnc.example.org", "port": 6697, "saslAuthcid": "ann/libera@phone", "bouncerKind": "SOJU", "bouncerNetworkName": "libera" },
+              { "name": "Bad", "host": 5, "port": "x" }, 7 ] }
+            """);
+
+        Assert.Equal(["Example", "Bouncer"], all.Select(n => n.Config.Name));
+        Assert.True(all[0] is { IsOwn: true, LacksPassword: true });
+        Assert.Equal(["#cats", "#dogs"], all[0].Config.Channels.Select(c => c.Name));
+        Assert.Equal((BouncerKind.Soju, "ann", "libera"), (all[1].Config.Bouncer, all[1].Config.BouncerUser, all[1].Config.BouncerNetwork));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Just some words")]
+    [InlineData("{ \"networks\": 5 }")]
+    [InlineData("{ not json")]
+    [InlineData("servers = ( { address = \"irc.example.org\"; ")]
+    [InlineData("servers = ( = = }")]
+    [InlineData("servers = ( { address = \"bad host\"; } );")]
+    [InlineData("N=Nothing\nS=\n")]
+    public void Other_files_have_no_networks(string text) => Assert.Empty(Importing.Read(text));
+
+    [Fact]
+    public void Deep_nesting_is_refused() => Assert.Empty(Importing.Read("servers = (" + new string('(', 100_000)));
+
+    [Fact]
+    public void The_command_adds_what_is_the_users_own_and_only_once() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Mine", Host = "irc.mine.example", Nick = "me", ConnectAtStart = false });
+        var path = Path.Combine(Path.GetTempPath(), $"applecat-import-{Guid.NewGuid():N}");
+        await File.WriteAllTextAsync(path, Letters, TestContext.Current.CancellationToken);
+        try
+        {
+            await Commands.TypedAsync(t.App, t.App.Networks[0].Server, $"/import {path}");
+            Assert.Equal(["Mine", "Example"], t.App.Networks.Select(n => n.Title));
+            var its = t.App.Networks[1].Config;
+            Assert.Equal("hunter2", t.App.Secrets.Find(Secrets.Account(its.Id)));
+            Assert.Equal("meow", t.App.Secrets.Find(Secrets.ChannelKey(its.Id, "#cats")));
+            Assert.Contains(t.Listener.Said, s => s.Contains("1 network imported", StringComparison.Ordinal) && s.Contains("weren't imported for Example", StringComparison.Ordinal));
+            Assert.DoesNotContain(t.Listener.Said, s => s.Contains("hunter2", StringComparison.Ordinal));
+
+            await Commands.TypedAsync(t.App, t.App.Networks[0].Server, $"/import {path}");
+            Assert.Equal(2, t.App.Networks.Count);
+            await Commands.TypedAsync(t.App, t.App.Networks[0].Server, $"/import -all {path}");
+            Assert.Equal(["Mine", "Example", "Other"], t.App.Networks.Select(n => n.Title));
+            Assert.Equal("me", t.App.Networks[2].Config.Nick);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    });
+}

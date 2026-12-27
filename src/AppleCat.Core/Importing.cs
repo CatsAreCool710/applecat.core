@@ -1,0 +1,684 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using AppleCat.Irc;
+using AppleCat.Irc.Net;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>A network from another program's settings, not among the user's networks yet.</summary>
+public sealed class ImportedNetwork
+{
+    public required NetworkConfig Config { get; init; }
+
+    /// <summary>The passwords, by the names that they are kept under.</summary>
+    public Dictionary<string, string> Secrets { get; } = [];
+
+    /// <summary>Something in it is the user's own, such as a nick or channels. Programs come with long lists of others.</summary>
+    public bool IsOwn { get; internal set; }
+
+    /// <summary>There was a password that can't be read here.</summary>
+    public bool LacksPassword { get; internal set; }
+
+    /// <summary>There were commands for when it connects. A file from elsewhere mustn't make the program do things, so they stay there.</summary>
+    public bool HasCommands { get; internal set; }
+
+    public override string ToString()
+    {
+        var text = new StringBuilder(Config.ToString());
+        if (Config.Host != Config.ToString())
+        {
+            text.Append(", ").Append(Config.Host);
+        }
+
+        if (Config.Nick.Length > 0)
+        {
+            text.Append(", nick ").Append(Config.Nick);
+        }
+
+        if (Config.Channels.Count > 0)
+        {
+            text.Append(", ").Append(Wording.Count(Config.Channels.Count, "channel", "channels"));
+        }
+
+        return text.Append(Secrets.Count > 0 ? ", with password" : LacksPassword ? ", password not included" : "").ToString();
+    }
+}
+
+/// <summary>
+/// Reads networks from the settings files of other programs. What kind of file it is shows from
+/// what is in it, not from its name.
+/// </summary>
+public static partial class Importing
+{
+    private const int Largest = 20_000_000;
+    private const int MostNetworks = 2000;
+
+    /// <summary>Reads files. Throws an <see cref="IOException"/> when one is too big or can't be read.</summary>
+    public static async Task<IReadOnlyList<ImportedNetwork>> ReadAsync(IEnumerable<string> paths, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        List<ImportedNetwork> all = [];
+        foreach (var path in paths)
+        {
+            if (new FileInfo(path).Length > Largest)
+            {
+                throw new IOException($"{Path.GetFileName(path)} is too big to be a settings file");
+            }
+
+            all.AddRange(Read(await File.ReadAllTextAsync(path, cancellation)));
+        }
+
+        return all;
+    }
+
+    /// <summary>The networks in the text of a file, or none when it isn't one that can be read.</summary>
+    public static IReadOnlyList<ImportedNetwork> Read(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        text = text.TrimStart('\uFEFF').ReplaceLineEndings("\n");
+        var found = text.AsSpan().TrimStart() is ['{', ..] ? FromJson(text)
+            : Braces().IsMatch(text) ? FromBraces(text)
+            : Dotted().IsMatch(text) ? FromDotted(text)
+            : ServerLine().IsMatch(text) ? FromSections(text)
+            : Letters().IsMatch(text) ? FromLetters(text) : [];
+        return [.. found.Where(n => Uri.CheckHostName(n.Config.Host) != UriHostNameType.Unknown).Take(MostNetworks).Select(Tidy)];
+    }
+
+    /// <summary>One of the user's networks that this would be again, or null.</summary>
+    public static ChatNetwork? Known(ChatApp app, ImportedNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(network);
+        return app.Networks.FirstOrDefault(n => !IsUntouched(n) && IsSame(n.Config, network.Config));
+    }
+
+    /// <summary>Adds one with its passwords. One of the well-known networks that was never used becomes it.</summary>
+    public static ChatNetwork Add(ChatApp app, ImportedNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(network);
+        var config = network.Config.Copy();
+        var secrets = network.Secrets;
+        if (app.Networks.FirstOrDefault(n => IsUntouched(n) && IsSame(n.Config, config)) is { } unused)
+        {
+            secrets = secrets.ToDictionary(s => s.Key.Replace(config.Id, unused.Config.Id, StringComparison.Ordinal), s => s.Value);
+            config.Id = unused.Config.Id;
+            config.Nick = config.Nick.Length > 0 ? config.Nick : unused.Config.Nick;
+            NetworkEdits.Change(unused, config, secrets);
+            return unused;
+        }
+
+        config.Nick = config.Nick.Length > 0 ? config.Nick : app.UsualNick;
+        var name = config.ToString();
+        for (var i = 2; app.Networks.Any(n => n.Title.Equals(config.ToString(), StringComparison.OrdinalIgnoreCase)); i++)
+        {
+            config.Name = $"{name} ({i})";
+        }
+
+        return NetworkEdits.Add(app, config, secrets);
+    }
+
+    /// <summary>What to tell once some were added.</summary>
+    public static string Told(IReadOnlyCollection<ImportedNetwork> added)
+    {
+        ArgumentNullException.ThrowIfNull(added);
+        var text = $"{Wording.Count(added.Count, "network", "networks")} imported. None connects by itself until you turn that on";
+        var lacking = added.Where(n => n.LacksPassword && n.Secrets.Count == 0).Select(n => n.Config.ToString()).ToList();
+        if (lacking.Count > 0)
+        {
+            text += $". Type the password again for {string.Join(", ", lacking)}";
+        }
+
+        var commands = added.Where(n => n.HasCommands).Select(n => n.Config.ToString()).ToList();
+        return commands.Count > 0 ? text + $". Commands to run on connecting weren't imported for {string.Join(", ", commands)}" : text;
+    }
+
+    private static bool IsSame(NetworkConfig a, NetworkConfig b) => a.Host.Equals(b.Host, StringComparison.OrdinalIgnoreCase)
+        && a.Bouncer == b.Bouncer && a.BouncerNetwork.Equals(b.BouncerNetwork, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsUntouched(ChatNetwork network) => network is { State: ConnectionState.Disconnected, Config: { SeenUpTo: null, Channels.Count: 0, Login: LoginKind.None, Conversations.Count: 0 } };
+
+    private static ImportedNetwork Tidy(ImportedNetwork network)
+    {
+        var config = network.Config;
+        static string Line(string text, int most) => new string([.. text.Where(c => !char.IsControl(c))]).Trim() is var clean && clean.Length > most ? clean[..most] : clean;
+        static string Word(string text) => text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) ? "" : text;
+        config.ConnectAtStart = false;
+        config.Name = Line(config.Name, 100);
+        config.RealName = Line(config.RealName, 200);
+        config.UserName = Word(config.UserName);
+        config.Nick = Word(config.Nick);
+        config.Account = Word(config.Account);
+        config.OtherNicks = [.. config.OtherNicks.Select(Word).Where(n => n.Length > 0 && n != config.Nick).Distinct().Take(10)];
+        config.OtherServers = [.. config.OtherServers.Where(s => ChatNetwork.ReadServer(s, config.UseTls) is not null).Distinct().Take(20)];
+        config.Channels = [.. config.Channels.DistinctBy(c => c.Name.ToUpperInvariant())];
+        return network;
+    }
+
+    private static ImportedNetwork Make(string name, string host, int port, bool usesTls) => new()
+    {
+        Config = new NetworkConfig { Name = name, Host = host.Trim().Trim('[', ']'), Port = port is > 0 and < 65536 ? port : usesTls ? 6697 : 6667, UseTls = usesTls },
+    };
+
+    private static void AddChannel(ImportedNetwork to, string name, string key)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c == ','))
+        {
+            return;
+        }
+
+        name = name[0] is '#' or '&' or '+' or '!' ? name : "#" + name;
+        key = Readable(key);
+        to.Config.Channels.Add(new ChannelConfig { Name = name, HasKey = key.Length > 0 });
+        if (key.Length > 0)
+        {
+            to.Secrets[Core.Secrets.ChannelKey(to.Config.Id, name)] = key;
+        }
+
+        to.IsOwn = true;
+    }
+
+    /// <summary>What refers to something kept elsewhere can't be read from here.</summary>
+    private static string Readable(string password) => password.Contains("${", StringComparison.Ordinal) || password.Any(char.IsControl) ? "" : password.Trim();
+
+    private static void AddLogin(ImportedNetwork to, string account, string password, LoginKind kind = LoginKind.Password)
+    {
+        to.Config.Account = account;
+        to.IsOwn |= account.Length > 0 || password.Length > 0;
+        if (Readable(password) is { Length: > 0 } known)
+        {
+            to.Config.Login = kind;
+            to.Secrets[Core.Secrets.Account(to.Config.Id)] = known;
+        }
+        else if (account.Length > 0)
+        {
+            to.LacksPassword = true;
+        }
+    }
+
+    private static void AddServerPassword(ImportedNetwork to, string password)
+    {
+        if (password.Length == 0)
+        {
+            return;
+        }
+
+        to.IsOwn = true;
+        if (Readable(password) is { Length: > 0 } known)
+        {
+            to.Secrets[Core.Secrets.Server(to.Config.Id)] = known;
+        }
+        else
+        {
+            to.LacksPassword = true;
+        }
+    }
+
+    private static int Port(string text) => int.TryParse(text.Trim().TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out var port) ? port : 0;
+
+    private static bool IsYes(string text) => text.Trim().ToUpperInvariant() is "YES" or "ON" or "TRUE" or "1";
+
+    private static string Server(string host, int port, bool usesTls) =>
+        string.Create(CultureInfo.InvariantCulture, $"{host} {(usesTls ? "+" : "")}{(port > 0 ? port : usesTls ? 6697 : 6667)}");
+
+    // ---- A phone's backup.
+
+    private static List<ImportedNetwork> FromJson(string text)
+    {
+        List<ImportedNetwork> all = [];
+        try
+        {
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 32 });
+            if (!document.RootElement.TryGetProperty("networks", out var networks) || networks.ValueKind != JsonValueKind.Array)
+            {
+                return all;
+            }
+
+            foreach (var its in networks.EnumerateArray().Where(n => n.ValueKind == JsonValueKind.Object))
+            {
+                string Text(string name) => its.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+                bool Is(string name, bool usual = false) => its.TryGetProperty(name, out var value) ? value.ValueKind == JsonValueKind.True : usual;
+                var made = Make(Text("name"), Text("host"), its.TryGetProperty("port", out var port) && port.ValueKind == JsonValueKind.Number && port.TryGetInt32(out var number) ? number : 0, Is("useTls", true));
+                var config = made.Config;
+                (config.Nick, config.OtherNicks) = (Text("nick"), [Text("altNick")]);
+                (config.UserName, config.RealName) = (Text("username"), Text("realname"));
+                config.Bouncer = Text("bouncerKind") switch { "SOJU" => BouncerKind.Soju, "ZNC" => BouncerKind.Znc, _ => BouncerKind.None };
+                if (config.Bouncer != BouncerKind.None)
+                {
+                    var user = Text("saslAuthcid") is { Length: > 0 } login ? login : config.UserName;
+                    config.BouncerUser = user.Split('/', '@')[0];
+                    config.BouncerNetwork = Text("bouncerNetworkName");
+                    made.LacksPassword = true;
+                }
+                else if (Is("saslEnabled") && Text("saslMechanism") != "EXTERNAL")
+                {
+                    AddLogin(made, Text("saslAuthcid") is { Length: > 0 } account ? account : config.Nick, "");
+                }
+
+                if (its.TryGetProperty("autoJoin", out var channels) && channels.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var channel in channels.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String))
+                    {
+                        var (name, key) = CommandCall.Split(channel.GetString()!);
+                        AddChannel(made, name, key);
+                    }
+                }
+
+                made.HasCommands = Text("autoCommandsText").Trim().Length > 0 || Text("serviceAuthCommand").Trim().Length > 0;
+                made.IsOwn |= Is("hasConnected") || Is("isFavourite") || Is("autoConnect") || config.Bouncer != BouncerKind.None || made.HasCommands;
+                all.Add(made);
+            }
+        }
+        catch (JsonException)
+        {
+            // Not JSON after all.
+        }
+
+        return all;
+    }
+
+    // ---- name = { key = "value"; }, with ( ) around lists.
+
+    private static List<ImportedNetwork> FromBraces(string text)
+    {
+        if (new BraceReader(text).Read() is not { } root)
+        {
+            return [];
+        }
+
+        var core = root.Of("settings")?.Of("core");
+        var nets = root.Of("chatnets") ?? root.Of("ircnets");
+        List<ImportedNetwork> all = [];
+        foreach (var server in root.Of("servers")?.Items ?? [])
+        {
+            var (host, name) = (server.Text("address"), server.Text("chatnet") is { Length: > 0 } net ? net : server.Text("ircnet"));
+            var port = Port(server.Text("port"));
+            var tls = server.Text("use_tls") is { Length: > 0 } given ? given : server.Text("use_ssl");
+            var usesTls = tls.Length > 0 ? IsYes(tls) : port == 6697;
+            var its = name.Length > 0 ? nets?.Of(name) : null;
+            if (its?.Text("type") is { Length: > 0 } type && !type.Equals("IRC", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (name.Length > 0 && all.Find(n => n.Config.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known)
+            {
+                known.Config.OtherServers.Add(Server(host, port, usesTls));
+                AddServerPassword(known, known.Secrets.ContainsKey(Core.Secrets.Server(known.Config.Id)) ? "" : server.Text("password"));
+                known.IsOwn |= IsYes(server.Text("autoconnect"));
+                continue;
+            }
+
+            var made = Make(name, host, port, usesTls);
+            var config = made.Config;
+            made.IsOwn = IsYes(server.Text("autoconnect")) || its?.Text("nick").Length > 0;
+            config.Nick = its?.Text("nick") is { Length: > 0 } nick ? nick : core?.Text("nick") ?? "";
+            config.OtherNicks = [its?.Text("alternate_nick") is { Length: > 0 } other ? other : core?.Text("alternate_nick") ?? ""];
+            config.UserName = its?.Text("username") is { Length: > 0 } user ? user : core?.Text("user_name") ?? "";
+            config.RealName = its?.Text("realname") is { Length: > 0 } real ? real : core?.Text("real_name") ?? "";
+            AddServerPassword(made, server.Text("password"));
+            if (its?.Text("sasl_mechanism").Equals("EXTERNAL", StringComparison.OrdinalIgnoreCase) == false)
+            {
+                AddLogin(made, its.Text("sasl_username"), its.Text("sasl_password"));
+            }
+
+            made.HasCommands = its?.Text("autosendcmd").Length > 0;
+            made.IsOwn |= made.HasCommands;
+            foreach (var channel in root.Of("channels")?.Items ?? [])
+            {
+                var on = channel.Text("chatnet") is { Length: > 0 } where ? where : channel.Text("ircnet");
+                if (name.Length > 0 && on.Equals(name, StringComparison.OrdinalIgnoreCase) && IsYes(channel.Text("autojoin")))
+                {
+                    AddChannel(made, channel.Text("name"), channel.Text("password"));
+                }
+            }
+
+            all.Add(made);
+        }
+
+        return all;
+    }
+
+    /// <summary>A value, or a group or list of others.</summary>
+    private sealed class Node
+    {
+        public string Value { get; set; } = "";
+
+        public Dictionary<string, Node> Named { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public List<Node> Items { get; } = [];
+
+        public Node? Of(string name) => Named.GetValueOrDefault(name);
+
+        public string Text(string name) => Of(name)?.Value ?? "";
+    }
+
+    private sealed class BraceReader(string text)
+    {
+        private const int Deepest = 30;
+        private int _at;
+
+        public Node? Read()
+        {
+            var root = new Node();
+            return ReadInto(root, '\0', 0) ? root : null;
+        }
+
+        private bool ReadInto(Node node, char end, int depth)
+        {
+            if (depth > Deepest)
+            {
+                return false;
+            }
+
+            while (true)
+            {
+                Skip();
+                if (_at >= text.Length)
+                {
+                    return end == '\0';
+                }
+
+                if (text[_at] == end)
+                {
+                    _at++;
+                    return true;
+                }
+
+                if (text[_at] is ';' or ',')
+                {
+                    _at++;
+                    continue;
+                }
+
+                if (text[_at] is '}' or ')' or '=')
+                {
+                    return false;
+                }
+
+                if (end == ')')
+                {
+                    if (ReadValue(depth) is not { } item)
+                    {
+                        return false;
+                    }
+
+                    node.Items.Add(item);
+                    continue;
+                }
+
+                var name = Word();
+                Skip();
+                if (name.Length == 0 || _at >= text.Length || text[_at] != '=')
+                {
+                    return false;
+                }
+
+                _at++;
+                Skip();
+                if (_at >= text.Length || ReadValue(depth) is not { } value)
+                {
+                    return false;
+                }
+
+                node.Named[name] = value;
+            }
+        }
+
+        private Node? ReadValue(int depth)
+        {
+            var node = new Node();
+            switch (text[_at])
+            {
+                case '{':
+                    _at++;
+                    return ReadInto(node, '}', depth + 1) ? node : null;
+                case '(':
+                    _at++;
+                    return ReadInto(node, ')', depth + 1) ? node : null;
+                default:
+                    node.Value = Word();
+                    return node;
+            }
+        }
+
+        private string Word()
+        {
+            var word = new StringBuilder();
+            if (text[_at] == '"')
+            {
+                for (_at++; _at < text.Length && text[_at] != '"'; _at++)
+                {
+                    if (text[_at] == '\\' && _at + 1 < text.Length)
+                    {
+                        _at++;
+                    }
+
+                    word.Append(text[_at]);
+                }
+
+                _at++;
+                return word.ToString();
+            }
+
+            while (_at < text.Length && !char.IsWhiteSpace(text[_at]) && text[_at] is not ('=' or ';' or ',' or '{' or '}' or '(' or ')' or '"'))
+            {
+                word.Append(text[_at++]);
+            }
+
+            return word.ToString();
+        }
+
+        private void Skip()
+        {
+            while (_at < text.Length)
+            {
+                if (char.IsWhiteSpace(text[_at]))
+                {
+                    _at++;
+                }
+                else if (text[_at] == '#')
+                {
+                    _at = text.IndexOf('\n', _at) is >= 0 and var next ? next : text.Length;
+                }
+                else
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    // ---- network.option = "value".
+
+    private static List<ImportedNetwork> FromDotted(string text)
+    {
+        Dictionary<string, Dictionary<string, string>> all = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> usual = [];
+        var section = "";
+        foreach (var line in text.Split('\n').Select(l => l.Trim()))
+        {
+            if (line is ['[', .., ']'])
+            {
+                section = line[1..^1];
+                continue;
+            }
+
+            var equals = line.IndexOf(" = ", StringComparison.Ordinal);
+            if (line.StartsWith('#') || equals < 0)
+            {
+                continue;
+            }
+
+            var (name, value) = (line[..equals].Trim(), line[(equals + 3)..].Trim());
+            value = value is ['"', .., '"'] ? value[1..^1].Replace("\\\"", "\"", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal) : value == "null" ? "" : value;
+            if (section == "server_default")
+            {
+                usual[name] = value;
+            }
+            else if (section == "server" && name.LastIndexOf('.') is > 0 and var dot)
+            {
+                if (!all.TryGetValue(name[..dot], out var its))
+                {
+                    all[name[..dot]] = its = [];
+                }
+
+                its[name[(dot + 1)..]] = value;
+            }
+        }
+
+        return [.. all.Where(n => n.Value.GetValueOrDefault("addresses") is { Length: > 0 }).Select(n => Dotted(n.Key, n.Value, usual))];
+    }
+
+    private static ImportedNetwork Dotted(string name, Dictionary<string, string> its, Dictionary<string, string> usual)
+    {
+        string Own(string option) => its.GetValueOrDefault(option, "");
+        string Of(string option) => Own(option) is { Length: > 0 } own ? own : usual.GetValueOrDefault(option, "");
+        string Plain(string option) => Of(option) is var text && text.Contains("${", StringComparison.Ordinal) ? "" : Of(option);
+        var tls = Of("tls") is { Length: > 0 } given ? given : Of("ssl");
+        var usesTls = tls.Length == 0 || IsYes(tls);
+        var servers = Own("addresses").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => s.Split('/')).Select(s => (Host: s[0], Port: s.Length > 1 ? Port(s[1]) : 0)).ToList();
+        var made = Make(name, servers.Count > 0 ? servers[0].Host : "", servers.Count > 0 ? servers[0].Port : 0, usesTls);
+        var config = made.Config;
+        config.OtherServers = [.. servers.Skip(1).Select(s => Server(s.Host, s.Port, usesTls))];
+        var nicks = Plain("nicks").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        (config.Nick, config.OtherNicks) = (nicks.FirstOrDefault() ?? "", [.. nicks.Skip(1)]);
+        (config.UserName, config.RealName) = (Plain("username"), Plain("realname"));
+
+        // Every network that is in this file was added by the user.
+        made.IsOwn = true;
+        AddServerPassword(made, Own("password"));
+        if (!Of("sasl_mechanism").Equals("external", StringComparison.OrdinalIgnoreCase))
+        {
+            AddLogin(made, Plain("sasl_username"), Of("sasl_password"));
+        }
+
+        // All channels, a space, and then the keys of the first of them.
+        var (channels, keys) = CommandCall.Split(Plain("autojoin"));
+        var key = keys.Split(',');
+        foreach (var (i, channel) in channels.Split(',', StringSplitOptions.RemoveEmptyEntries).Index())
+        {
+            AddChannel(made, channel, i < key.Length ? key[i] : "");
+        }
+
+        made.HasCommands = Of("command").Length > 0;
+        return made;
+    }
+
+    // ---- n0=NameSERVER:address:portGROUP:network, in [servers].
+
+    private static List<ImportedNetwork> FromSections(string text)
+    {
+        var nick = NickLine().Match(text) is { Success: true } found ? found.Groups[1].Value.Trim() : "";
+        List<ImportedNetwork> all = [];
+        foreach (Match match in ServerLine().Matches(text))
+        {
+            var (host, ports) = (match.Groups["host"].Value, match.Groups["ports"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            var chosen = ports.FirstOrDefault(p => p.StartsWith('+')) ?? ports.FirstOrDefault() ?? "";
+            var (port, usesTls) = (Port(chosen.Split('-')[0]), chosen.StartsWith('+'));
+            var name = match.Groups["group"].Value.Trim() is { Length: > 0 } group ? group : match.Groups["name"].Value.Trim();
+            if (all.Find(n => n.Config.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known)
+            {
+                known.Config.OtherServers.Add(Server(host, port, usesTls));
+                continue;
+            }
+
+            var made = Make(name, host, port, usesTls);
+            made.Config.Nick = nick;
+            all.Add(made);
+        }
+
+        return all;
+    }
+
+    // ---- A letter for each thing, and an empty line between networks.
+
+    private static List<ImportedNetwork> FromLetters(string text)
+    {
+        const int UsesTls = 4;
+        const int IsWanted = 8 + 64;
+        List<ImportedNetwork> all = [];
+        foreach (var part in text.Split("\nN=").Skip(text.StartsWith("N=", StringComparison.Ordinal) ? 0 : 1))
+        {
+            var lines = part.Split('\n');
+            var its = lines.Skip(1).Where(l => l.Length > 2 && l[1] == '=').ToLookup(l => l[0], l => l[2..].Trim());
+            string Of(char letter) => its[letter].FirstOrDefault() ?? "";
+            var flags = Port(Of('F'));
+            var servers = its['S'].Select(s => s.Split('/')).Select(s => (Host: s[0], Port: s.Length > 1 ? s[1] : "")).ToList();
+            if (servers.Count == 0)
+            {
+                continue;
+            }
+
+            // The one that was used last comes first.
+            var first = Port(Of('D')) is var chosen && chosen < servers.Count ? chosen : 0;
+            (servers[0], servers[first]) = (servers[first], servers[0]);
+            bool Tls(string port) => (flags & UsesTls) != 0 || port.StartsWith('+');
+            var made = Make((lines[0].StartsWith("N=", StringComparison.Ordinal) ? lines[0][2..] : lines[0]).Trim(), servers[0].Host, Port(servers[0].Port), Tls(servers[0].Port));
+            var config = made.Config;
+            config.OtherServers = [.. servers.Skip(1).Select(s => Server(s.Host, Port(s.Port), Tls(s.Port)))];
+            (config.Nick, config.OtherNicks, config.UserName, config.RealName) = (Of('I'), [Of('i')], Of('U'), Of('R'));
+            made.IsOwn = (flags & IsWanted) != 0 || config.Nick.Length > 0;
+            var account = config.UserName.Length > 0 ? config.UserName : config.Nick;
+            switch (Port(Of('L')))
+            {
+                case 6 or 11 or 12 or 13:
+                    AddLogin(made, account, Of('P'));
+                    break;
+                case 1 or 2 or 3 or 4:
+                    AddLogin(made, config.Nick, Of('P'), LoginKind.NickServ);
+                    break;
+                default:
+                    AddServerPassword(made, Of('P'));
+                    break;
+            }
+
+            foreach (var (channel, key) in its['J'].Select(j => j.Split(',', 2)).Select(j => (j[0], j.Length > 1 ? j[1] : "")))
+            {
+                AddChannel(made, channel, key);
+            }
+
+            made.HasCommands = its['C'].Any();
+            all.Add(made);
+        }
+
+        return all;
+    }
+
+    [GeneratedRegex(@"^\s*servers\s*=\s*\(", RegexOptions.Multiline)]
+    private static partial Regex Braces();
+
+    [GeneratedRegex(@"^\s*[^\s=]+\.addresses = ", RegexOptions.Multiline)]
+    private static partial Regex Dotted();
+
+    [GeneratedRegex(@"^n\d+=(?<name>[^\n]*?)SERVER:(?<host>[^:\s]+):(?<ports>[+\d,\- ]*)(?:GROUP:(?<group>[^\n]*))?$", RegexOptions.Multiline)]
+    private static partial Regex ServerLine();
+
+    [GeneratedRegex(@"^nick=([^\n]*)$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    private static partial Regex NickLine();
+
+    [GeneratedRegex(@"^N=[^\n]*\n(?:.\=[^\n]*\n)*?S=", RegexOptions.Multiline)]
+    private static partial Regex Letters();
+}

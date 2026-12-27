@@ -757,6 +757,12 @@ See: reconnect, disconnect
 - `/network move up`: moves this network up in the list. Down, first and last work too
 See: server, connect, set, login, chanset
 
+## import
+Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Nothing connects by itself.
+- `/import C:\Users\ann\config`: adds the networks that you changed something in, such as the nick or channels
+- `/import -all C:\Users\ann\config`: adds the ones that the program came with too
+See: network, server
+
 ## server
 Without a port it is 6697, which is encrypted.
 - `/server irc.example.org`: connects to it, and adds it to your networks

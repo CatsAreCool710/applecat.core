@@ -159,6 +159,7 @@ internal static class CommandCompletion
                     .Concat(app.DirectChats.All.Where(d => d.Network == here.Network).Select(d => d.Nick)).Distinct(here.Network.Names);
             case "dcc" when Word(1) is "GET" or "CLOSE":
                 return Rest(app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Name), words, 3);
+            case "import":
             case "upload":
                 return Files(string.Concat(words.Skip(1).Select(w => w + " ")), word);
             case "timer" when at == 1:
