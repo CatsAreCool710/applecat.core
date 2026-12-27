@@ -101,7 +101,7 @@ public sealed class CommandTests
         Assert.True(here.IsMuted);
         Assert.Equal("cat counts as a mention", await Type("/hilight cat"));
         Assert.Equal("cat no longer counts as a mention", await Type("/dehilight cat"));
-        Assert.StartsWith("/kickban [-host, -nick, -user, -domain or -account", await Type("/help kb"), StringComparison.Ordinal);
+        Assert.StartsWith("/kb stands for /kickban $*. /kickban [-host, -nick, -user, -domain or -account", await Type("/help kb"), StringComparison.Ordinal);
     });
 
     [Fact]

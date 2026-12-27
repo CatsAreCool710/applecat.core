@@ -993,6 +993,9 @@ public sealed class Settings
     /// <summary>Commands that the user made, by name, with what each stands for.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
 
+    /// <summary>The default aliases that were added before, so that none comes back after the user removed it.</summary>
+    public List<string>? AliasesOffered { get; set; }
+
     /// <summary>What the user chose for scripts and plugins, by name.</summary>
     public Dictionary<string, Extensions.ExtensionConfig> Extensions { get; set; } = [];
 

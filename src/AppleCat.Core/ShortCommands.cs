@@ -42,7 +42,7 @@ public static partial class Commands
             }
 
             return Answer(c, all ? "All marked as read" : $"{wanted!.SpokenTitle} marked as read");
-        }, "mr"),
+        }),
         new("wii", "NICK", "Looks up a user, with idle time from the server they are on", c =>
             (c.Rest.Length > 0 ? CommandCall.Split(c.Rest).First : c.Conversation.Kind == ConversationKind.Chat ? c.Conversation.Name : null) is { } nick
                 ? c.Network.SendAsync("WHOIS", nick, nick) : Usage(c, "wii")),
@@ -52,7 +52,7 @@ public static partial class Commands
             return text.Length == 0 ? Usage(c, "describe") : c.Network.SayToAsync(name, text, MessageKind.Action, null);
         }),
         new("onotice", "[CHANNEL] MESSAGE", "Sends a notice to the ops of a channel", c => c.TakeChannel() is ({ } channel, { Length: > 0 } text)
-            ? c.Network.SayToAsync("@" + channel, text, MessageKind.Notice, null) : Usage(c, "onotice"), "wallchops", "wall"),
+            ? c.Network.SayToAsync("@" + channel, text, MessageKind.Notice, null) : Usage(c, "onotice"), "wall"),
         new("anick", "NICK", "Changes your nick on every connected network", c => c.Rest.Length == 0 ? Usage(c, "anick")
             : OnEach(c, n => n.SendAsync("NICK", CommandCall.Split(c.Rest).First))),
         new("aaway", "[REASON]", "Sets you away on every connected network, or back when you give no reason", c =>

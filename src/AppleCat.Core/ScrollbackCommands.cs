@@ -46,7 +46,7 @@ public static partial class Commands
 
             return await Answer(c, found.IsEmpty ? "Nothing found" : $"{(found.Length == 100 ? "The newest " : "")}{Wording.Count(found.Length, "message", "messages")} listed");
         }),
-        new("scrollback", "goto TIME OR DAY, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first or last line", Scrollback, "sb"),
+        new("scrollback", "goto TIME OR DAY, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first or last line", Scrollback),
         new("log", "[on, off, where, file NAME, list, open FILE [LEVELS] or close NUMBER]",
             "Shows or changes whether this conversation is logged to a text file, or keeps more logs: open [-network NAME] [-targets #a,#b] FILE [LEVELS]", Log),
         new("export", "[FILE]", "Writes everything kept from this conversation to a text file", Export),

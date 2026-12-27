@@ -3271,7 +3271,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         for (var i = 0; i < commands.Count; i++)
         {
-            var text = commands[i].Trim();
+            var text = DefaultAliases.InFull(app.Settings, commands[i].Trim());
             if (text.StartsWith('/') && CommandCall.Split(text[1..]).First is var name
                 && (app.Settings.Aliases.Keys.Any(a => a.Equals(name, StringComparison.OrdinalIgnoreCase))
                     || (Commands.Find(app, name) is not null && !AsTyped.Contains(name) && ConnectLine(text).StartsWith(name, StringComparison.OrdinalIgnoreCase))))
@@ -3356,7 +3356,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    private IEnumerable<string> ConnectCommands => Config.CommandsOnConnect.Select(c => Commands.FillTyped(c, Server));
+    private IEnumerable<string> ConnectCommands => Config.CommandsOnConnect.Select(c => DefaultAliases.InFull(App.Settings, Commands.FillTyped(c, Server)));
 
     private void DoLater()
     {

@@ -64,10 +64,13 @@ public sealed class Wording(Func<Preferences> preferences)
     }
 
     /// <summary>A line as it goes to the clipboard.</summary>
-    public string Copied(ChatLine line)
+    public string Copied(ChatLine line) => Copied(line, preferences().CopyFormat is { Length: > 0 } own ? own : CopyFormats[0].Format);
+
+    /// <summary>The same in another format.</summary>
+    public string Copied(ChatLine line, string format)
     {
         ArgumentNullException.ThrowIfNull(line);
-        var format = preferences().CopyFormat is { Length: > 0 } own ? own : CopyFormats[0].Format;
+        ArgumentNullException.ThrowIfNull(format);
         if (!line.IsChat)
         {
             // Nobody said it, so there is no nick for the format.

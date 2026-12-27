@@ -56,6 +56,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Wording = new Wording(() => Preferences);
         Announcer = new Announcer(this, speaker);
         FindSecrets();
+        DefaultAliases.Offer(settings);
         foreach (var network in settings.Networks)
         {
             Networks.Add(new ChatNetwork(this, network));

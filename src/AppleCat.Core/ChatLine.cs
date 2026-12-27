@@ -219,9 +219,6 @@ public sealed class ChatLine : ObservableObject
 
     private string? _listed;
 
-    /// <summary>The line without its time, to find it by its first letters.</summary>
-    public string Searched => _wording.Line(this, TimePlace.None);
-
     /// <summary>The time as it is shown, or empty.</summary>
     public string ShownTime => _wording.Time(this);
 

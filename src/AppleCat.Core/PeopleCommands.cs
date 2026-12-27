@@ -195,7 +195,7 @@ public static partial class Commands
             c.Rest.Length > 0 ? c.Network.SendAsync("ZNC", "*playback", c.Rest)
             : c.Conversation.IsTalk ? c.Network.PlayAgainAsync(c.Conversation.Name) : Usage(c, "playback")),
         new("controlpanel", "COMMAND", "Sends a command to ZNC's controlpanel module", c => c.Rest.Length == 0
-            ? Usage(c, "controlpanel") : c.Network.SayToAsync("*controlpanel", c.Rest, MessageKind.Message, null), "cp"),
+            ? Usage(c, "controlpanel") : c.Network.SayToAsync("*controlpanel", c.Rest, MessageKind.Message, null)),
 
         .. Tables.ToServer.Select(s => new Command(s.Name, s.Usage, s.About, c =>
         {

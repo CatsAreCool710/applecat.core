@@ -37,6 +37,11 @@ internal static class CommandCompletion
             return own.Complete?.Invoke(here, words);
         }
 
+        if (DefaultAliases.NamedBy(app.Settings, words[0]) is { } meant && !meant.Equals(words[0], StringComparison.OrdinalIgnoreCase))
+        {
+            words = [meant, .. words.Skip(1)];
+        }
+
         var name = Commands.Find(app, words[0])?.Name ?? words[0].ToLowerInvariant();
         var at = words.Count;
         string Word(int index) => index < words.Count ? words[index].ToUpperInvariant() : "";
