@@ -61,6 +61,22 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     /// <summary>The same place, with other words.</summary>
     internal CommandCall With(string text) => new(app, conversation, text);
 
+    /// <summary>
+    /// Fills in the variables of a text and says it here. Only the user hears it with -me after the
+    /// command, and where there is nobody to say it to.
+    /// </summary>
+    public async Task<bool> TellAsync(string text, MessageKind kind = MessageKind.Message)
+    {
+        text = Variables.Fill(text, Network, conversation);
+        if (!Rest.Equals("-me", StringComparison.OrdinalIgnoreCase) && conversation.IsTalk)
+        {
+            return await Network.SayAsync(conversation, text, kind);
+        }
+
+        app.Announcer.Answer(text);
+        return true;
+    }
+
     internal static (string First, string After) Split(string text)
     {
         var space = text.AsSpan().IndexOfAny(" \t\r\n");
@@ -887,11 +903,11 @@ public static partial class Commands
         var who = CommandCall.Split(c.Rest).First;
         if (who.Length == 0)
         {
-            return Tell(c, isBridge, "unbridge", "Bridges", c.Network.Config.Bridges);
+            return Tell(c, isBridge, "unbridge", "Relay bots", c.Network.Config.Bridges);
         }
 
         c.Network.SetBridge(who, isBridge);
-        return Answer(c, isBridge ? $"{who} is a bridge" : $"{who} is no longer a bridge");
+        return Answer(c, isBridge ? $"{who} is marked as a relay bot. Its messages show who wrote them" : $"{who} is no longer marked as a relay bot");
     }
 
     private static Task<bool> Friend(CommandCall c, bool isFriend)

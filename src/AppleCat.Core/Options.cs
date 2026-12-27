@@ -243,7 +243,7 @@ public static class Options
             Switch<Preferences>("sent_history_apart", "The Up key goes through what you sent in that conversation, not everywhere", p => p.KeepsSentApart, (p, v) => p.KeepsSentApart = v),
             new("nick_suffix", "What Tab puts after a nick at the start of a message, such as : or ,", [], p => p.NickSuffix,
                 (p, v) => v.Length > 5 ? "nick_suffix has up to 5 characters" : Done(() => p.NickSuffix = v.Trim())),
-            Number<Preferences>("paste_verify_lines", "Asks before pasting this many lines or more, or 0 for never", p => p.PasteAsksFrom, (p, v) => p.PasteAsksFrom = v, 0, 1000),
+            Number<Preferences>("paste_verify_lines", "Asks before sending this many lines or more, or 0 for never", p => p.PasteAsksFrom, (p, v) => p.PasteAsksFrom = v, 0, 1000),
             Switch<Preferences>("back_on_message", "Writing a message ends being away", p => p.ReturnsOnWriting, (p, v) => p.ReturnsOnWriting = v),
             Choice<Preferences, SkinTone>("emoji_skin_tone", "The skin tone of the emoji that you write", p => p.SkinTone, (p, v) => p.SkinTone = v),
             Switch<Preferences>("tab_completion", "Tab completes names and commands", p => p.TabCompletes, (p, v) => p.TabCompletes = v),

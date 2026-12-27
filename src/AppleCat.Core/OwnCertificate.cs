@@ -44,6 +44,17 @@ public static class OwnCertificate
         stream.Write(made.Export(X509ContentType.Pkcs12, password));
     }
 
+    /// <summary>Makes one for a network, in the program's own folder. Gives the file, which is relative to that, and its password.</summary>
+    public static (string File, string Password) MakeFor(ChatApp app, NetworkConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(config);
+        var file = Path.Combine(Backup.Certificates, $"{config.Id}-{app.Clock.GetUtcNow().ToUnixTimeSeconds()}.pfx");
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        Make(Path.Combine(app.DataFolder, file), password, "AppleCat", app.Clock.GetUtcNow());
+        return (file, password);
+    }
+
     /// <summary>Opens a PFX or PEM file.</summary>
     public static X509Certificate2 Load(string file, string? password)
     {

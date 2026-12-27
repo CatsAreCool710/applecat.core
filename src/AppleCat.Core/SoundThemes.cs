@@ -214,6 +214,14 @@ public static class SoundThemes
         return Find(dataFolder, id) ?? throw new IOException("The theme couldn't be read again");
     }
 
+    /// <summary>The files to play: the user's own, and the theme's for the rest. What is in neither has AppleCat's sound.</summary>
+    public static IReadOnlyDictionary<SoundEvent, string> FilesOf(string dataFolder, string themeId, IReadOnlyDictionary<SoundEvent, string> own)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        var files = Find(dataFolder, themeId)?.Files ?? ImmutableDictionary<SoundEvent, string>.Empty;
+        return files.SetItems(own.Where(f => File.Exists(f.Value)));
+    }
+
     /// <summary>Deletes the copy that was made of a theme.</summary>
     public static void Remove(string dataFolder, SoundTheme theme)
     {

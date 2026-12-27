@@ -470,7 +470,7 @@ public sealed class Preferences
     /// <summary>What Tab puts after a nick at the start of a message.</summary>
     public string NickSuffix { get; set; } = ":";
 
-    /// <summary>Pasting this many lines or more asks first. 0 for never.</summary>
+    /// <summary>Sending this many lines or more asks first: they were most likely pasted by mistake. 0 for never.</summary>
     public int PasteAsksFrom { get; set; } = 5;
 
     /// <summary>Writing something ends being away.</summary>

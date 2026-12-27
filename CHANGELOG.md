@@ -15,10 +15,13 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `Backup`: settings, scripts and history in one zip file, with passwords and encryption keys only when a password protects them.
 - `SpeechFormats.Reading`: how the message list reads, with roles, whatever it looks like.
 - Many more variables, for CTCP replies, messages, aliases and scripts, and `ChatApp.AddVariable` for those of a program.
-- `/dns`, `/spell`, `/hush`, `/partall`, `/rmreconns`, `/sysinfo`, `/np`, `/clear all`, and `/lag` measures when it is asked.
+- `/dns`, `/spell`, `/hush`, `/partall`, `/rmreconns`, `/clear all`, and `/lag` measures when it is asked.
 - Networks on one server connect one after the other.
 - Many more settings for a network: other servers, kind of address, SASL method, login by key, NickServ's name and command, encoding and speed of sending, extensions not to use, and its own values for settings of the program (`ChatNetwork.Preferences`).
 - `/certificate`, and all of looking after soju and ZNC with `/bouncer`: networks on and off, logins, certificates, channels, users and notices.
 - Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
 - `/set -section`, and `/set -clear` turns a switch off.
+- Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them. A program can bring plugins of its own: `ExtensionList.OwnPluginFolder`.
+- The plugin SystemInfo, with `/sysinfo` and variables such as `$cpu`, `$memory` and `$sysname`. It is off until it is loaded.
+- `ServerBans`: the commands that ban from a server, for each kind of server.
 - `SoundPresets`, `SoundThemes` with `/soundtheme`, and `SkinTones` for emoji.

@@ -16,7 +16,7 @@ Put a script in AppleCat's `scripts` folder and type `/script load NAME`. It is 
 - `/script about NAME` tells you about one of them.
 - `/script folder` makes the folder and says where it is.
 - `/eval 1 + 2` runs a piece of script and shows the result.
-- `/plugin` has the same for plugins. A plugin called `Example` is the file `plugins/Example/Example.dll`.
+- `/plugin` has the same for plugins. A plugin called `Example` is the file `plugins/Example/Example.dll`. Some come with AppleCat, and are off until you load them.
 
 Everything is also in the Tools menu.
 
@@ -194,4 +194,12 @@ public sealed class Example : IPlugin
 }
 ```
 
-`Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
+Variables of a plugin are worked out each time that something asks for them. Scripts read them with `fill`, and they work in aliases, messages and CTCP replies too:
+
+```csharp
+applecat.AddVariable("cores", "how many threads the processor runs at once", () => Environment.ProcessorCount.ToString());
+```
+
+Any thread may ask for one, so `read` has to be quick and stand that.
+
+`Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. `plugins/SystemInfo` is a whole one. It comes with AppleCat, and `/plugin load SystemInfo` turns it on. The text in its `<Description>` is what the user reads about it before loading it.

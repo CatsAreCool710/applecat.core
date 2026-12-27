@@ -231,6 +231,29 @@ public sealed class Extension
         _variables.Add(name);
     }
 
+    /// <summary>
+    /// Adds a variable that is worked out each time something asks for it. Any thread may ask, as
+    /// those of connections do for CTCP replies, so <paramref name="read"/> has to stand that, and be quick.
+    /// </summary>
+    public void AddVariable(string name, string about, Func<string> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        App.AddVariable(name, about.Length > 0 ? about : "from " + Name, () =>
+        {
+            try
+            {
+                return read();
+            }
+#pragma warning disable CA1031 // A mistake in there only leaves it empty. This isn't the thread to tell of it.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                return "";
+            }
+        });
+        _variables.Add(name);
+    }
+
     /// <summary>Does something every so often, or once. Returns a number to stop it with.</summary>
     public int AddTimer(TimeSpan time, Action run, bool isRepeated)
     {

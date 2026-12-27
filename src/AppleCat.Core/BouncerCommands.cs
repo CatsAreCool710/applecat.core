@@ -327,11 +327,10 @@ public sealed partial class ChatNetwork
             return "This network has a certificate already";
         }
 
-        var name = Path.Combine(Backup.Certificates, $"{Config.Id}-{App.Clock.GetUtcNow().ToUnixTimeSeconds()}.pfx");
-        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        string name, password;
         try
         {
-            OwnCertificate.Make(Path.Combine(App.DataFolder, name), password, "AppleCat", App.Clock.GetUtcNow());
+            (name, password) = OwnCertificate.MakeFor(App, Config);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         {

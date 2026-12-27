@@ -88,18 +88,7 @@ public static partial class Commands
             c.App.Announcer.Silence();
             return Yes;
         }, "stfu"),
-        new("sysinfo", "[-me]", "Tells this conversation about your computer. With -me, only you", c => Tells(c, "$sysname $sysrelease ($sysbuild, $sysarch), "
-            + (c.App.HasVariable("cpu") ? "$cpu, " : "") + "$cores threads, $memory memory, $storage, up $uptime")),
-        new("np", "[-me]", "Tells this conversation what is playing. With -me, only you", c => c.App.HasVariable("track") && Variables.Fill("$track", c.Network).Length > 0
-            ? Tells(c, "is listening to $track", MessageKind.Action) : Problem(c, "Nothing is playing"), "nowplaying"),
     ];
-
-    /// <summary>Says something with variables in it here, or only to the user.</summary>
-    private static Task<bool> Tells(CommandCall c, string text, MessageKind kind = MessageKind.Message)
-    {
-        text = Variables.Fill(text, c.Network, c.Conversation);
-        return c.Rest.Equals("-me", StringComparison.OrdinalIgnoreCase) || !c.Conversation.IsTalk ? Answer(c, text) : c.Network.SayAsync(c.Conversation, text, kind);
-    }
 
     private static async Task<bool> LagAsync(CommandCall c)
     {

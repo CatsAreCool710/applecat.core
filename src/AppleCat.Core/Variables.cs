@@ -16,7 +16,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using AppleCat.Irc.Text;
 
@@ -40,9 +39,6 @@ public static partial class Variables
         new("network", "the network"), new("S", "its server"), new("lag", "the lag, as last measured"),
         new("Z", "the date and time, in UTC through a proxy"), new("date", "the date"), new("time", "the time"),
         new("timezone", "your time zone"), new("locale", "your language, such as en-US"),
-        new("sysname", "the system, such as Windows"), new("sysrelease", "its version, such as 11"), new("sysbuild", "its build, such as 26100"),
-        new("sysarch", "the kind of processor, such as x64"), new("cores", "how many processors it has"), new("memory", "how much memory it has"),
-        new("storage", "free and total space on the system drive"), new("uptime", "how long the computer has been on"),
 
         new("C", "the channel or nick of the conversation", true), new("T", "the same", true), new("Q", "the nick you are in a private chat with", true),
         new("topic", "the channel's topic", true), new("M", "the channel's modes", true), new("users", "how many are in the channel", true),
@@ -90,14 +86,6 @@ public static partial class Variables
         "time" => Now(network).ToString("HH:mm", CultureInfo.InvariantCulture),
         "timezone" => network.Config.UseProxy ? "UTC" : TimeZoneInfo.Local.Id,
         "locale" => CultureInfo.InstalledUICulture.Name,
-        "sysname" => OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : OperatingSystem.IsLinux() ? "Linux" : RuntimeInformation.OSDescription,
-        "sysrelease" => Release(),
-        "sysbuild" => Environment.OSVersion.Version.Build.ToString(CultureInfo.InvariantCulture),
-        "sysarch" => Lower(RuntimeInformation.OSArchitecture.ToString()),
-        "cores" => Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture),
-        "memory" => Gigabytes(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes),
-        "storage" => Storage(),
-        "uptime" => Length(TimeSpan.FromMilliseconds(Environment.TickCount64)),
         _ => (where is null ? null : ValueThere(name, network, where)) ?? network.App.AddedVariable(name),
     };
 
@@ -128,33 +116,9 @@ public static partial class Variables
         };
     }
 
-    private static string Lower(string text) => text.ToLowerInvariant();
-
     /// <summary>The time here. A proxy is there to hide where we are, so then it is UTC.</summary>
     private static DateTimeOffset Now(ChatNetwork network) =>
         network.App.Clock.GetUtcNow() is var now && network.Config.UseProxy ? now : now.ToLocalTime();
-
-    /// <summary>Windows still counts 11 as 10, with a higher last number.</summary>
-    private static string Release()
-    {
-        var version = Environment.OSVersion.Version;
-        return OperatingSystem.IsWindows() ? version.Build >= 22000 ? "11" : version.Major.ToString(CultureInfo.InvariantCulture) : version.ToString();
-    }
-
-    private static string Storage()
-    {
-        try
-        {
-            var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory) is { Length: > 0 } root ? root : "/");
-            return $"{Gigabytes(drive.AvailableFreeSpace)} free of {Gigabytes(drive.TotalSize)}";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            return "";
-        }
-    }
-
-    private static string Gigabytes(long bytes) => string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1 << 30):0} GB");
 
     private static string Length(TimeSpan time) => time.Days > 0 ? $"{time.Days}d {time.Hours}h" : time.Hours > 0 ? $"{time.Hours}h {time.Minutes}m" : $"{time.Minutes}m";
 

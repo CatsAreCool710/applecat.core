@@ -82,10 +82,6 @@ public sealed class VariableTests
 
         Assert.Equal("cap A, n, n, underscore, 1", await Type("/spell Ann_1"));
         Assert.Contains("not connected", await Type("/lag"), StringComparison.Ordinal);
-        Assert.Equal("Nothing is playing", await Type("/np"));
-        t.App.AddVariable("track", "what is playing", () => "Cats by Dogs");
-        Assert.Equal("is listening to Cats by Dogs", await Type("/np -me"));
-        Assert.Contains("threads", await Type("/sysinfo -me"), StringComparison.Ordinal);
         Assert.Equal("All cleared", await Type("/clear all"));
         Assert.Equal("No network is reconnecting", await Type("/rmreconns"));
         await Type("/alias where /echo ${C}!");

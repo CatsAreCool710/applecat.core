@@ -40,6 +40,9 @@ public sealed class ExtensionList(ChatApp app)
 
     public string PluginFolder => Path.Combine(app.DataFolder, "plugins");
 
+    /// <summary>Where the plugins are that come with the program, or empty. The user's own go before them.</summary>
+    public string OwnPluginFolder { get; set; } = "";
+
     public IEnumerable<ClientAction> Actions => Loaded.SelectMany(e => e.Actions);
 
     internal IEnumerable<NamedSetting<Preferences>> Settings => Loaded.SelectMany(e => e.Settings);
@@ -61,15 +64,30 @@ public sealed class ExtensionList(ChatApp app)
     /// <summary>The names of what is in the folder, loaded or not.</summary>
     public IReadOnlyList<string> Available(bool isPlugin)
     {
+        if (isPlugin)
+        {
+            return [.. PluginsIn(PluginFolder).Union(PluginsIn(OwnPluginFolder), StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+        }
+
         try
         {
-            return isPlugin
-                ? [.. Directory.EnumerateDirectories(PluginFolder).Select(d => Path.GetFileName(d)).Where(n => File.Exists(PluginPath(n))).Order(StringComparer.OrdinalIgnoreCase)]
-                : [.. Directory.EnumerateFiles(ScriptFolder, "*.js").Select(f => Path.GetFileNameWithoutExtension(f)).Order(StringComparer.OrdinalIgnoreCase)];
+            return [.. Directory.EnumerateFiles(ScriptFolder, "*.js").Select(f => Path.GetFileNameWithoutExtension(f)).Order(StringComparer.OrdinalIgnoreCase)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // Mostly because there is no such folder yet.
+            return [];
+        }
+    }
+
+    private static List<string> PluginsIn(string folder)
+    {
+        try
+        {
+            return folder.Length == 0 ? [] : [.. Directory.EnumerateDirectories(folder).Select(d => Path.GetFileName(d)).Where(n => File.Exists(Path.Combine(folder, n, n + ".dll")))];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
             return [];
         }
     }
@@ -160,7 +178,13 @@ public sealed class ExtensionList(ChatApp app)
         var parts = new List<string> { loaded is null ? "Not loaded" : "Loaded" };
         if (isPlugin)
         {
-            parts.Add("A plugin can do anything that AppleCat can");
+            var path = PluginPath(name);
+            if (File.Exists(path) && System.Diagnostics.FileVersionInfo.GetVersionInfo(path).Comments is { Length: > 0 } about)
+            {
+                parts.Insert(0, about.TrimEnd('.'));
+            }
+
+            parts.Add(OwnPluginFolder.Length > 0 && path.StartsWith(OwnPluginFolder, StringComparison.Ordinal) ? "Comes with AppleCat" : "A plugin can do anything that AppleCat can");
         }
         else
         {
@@ -185,7 +209,7 @@ public sealed class ExtensionList(ChatApp app)
             }
 
             Add("Commands", loaded.Commands.Select(c => "/" + c.Command.Name));
-            Add("In the Scripts menu", loaded.Actions.Select(a => a.Keys.Length > 0 ? $"{a.About} ({a.Keys})" : a.About));
+            Add("In the Tools menu", loaded.Actions.Select(a => a.Keys.Length > 0 ? $"{a.About} ({a.Keys})" : a.About));
             Add("Settings", loaded.Settings.Select(s => s.Name));
             Add("Listens to", loaded.ListensTo);
         }
@@ -263,7 +287,8 @@ public sealed class ExtensionList(ChatApp app)
         }
     }
 
-    private string PluginPath(string name) => Path.Combine(PluginFolder, name, name + ".dll");
+    private string PluginPath(string name) =>
+        Path.Combine(PluginFolder, name, name + ".dll") is var path && (OwnPluginFolder.Length == 0 || File.Exists(path)) ? path : Path.Combine(OwnPluginFolder, name, name + ".dll");
 
     internal void Change() => Changed?.Invoke();
 

@@ -1978,6 +1978,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Something that isn't a person said something, such as NickServ or a bouncer: who, and what.</summary>
+    public event Action<string, string>? ServiceSpoke;
+
     /// <summary>A line by its identifier, in its own conversation or wherever it was put instead.</summary>
     private ChatLine? FindLine(string conversation, string messageId) =>
         Find(conversation)?.Find(messageId) ?? App.Windows.Append(Server).Select(w => w.Find(messageId)).FirstOrDefault(l => l is not null);
@@ -1992,6 +1995,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         e = BouncerText.WithoutPassword(e.Sender.Name, e.Text) is var clean && clean != e.Text ? e with { Text = clean } : e;
         var name = e.Conversation;
         var isPrivate = name is not null && !Rules.IsChannel(name);
+        if (isPrivate && e is { IsOwn: false, IsHistory: false } && LineRedactor.IsService(e.Sender.Name))
+        {
+            ServiceSpoke?.Invoke(e.Sender.Name, Irc.Text.FormattedText.Strip(e.Text));
+        }
+
         var kind = e.Kind switch
         {
             MessageKind.Action => LineKind.Action,
@@ -2915,8 +2923,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     internal System.Net.IPAddress? OwnAddress => _irc?.OwnAddress;
 
+    /// <summary>What the server runs, as it said on connecting, such as solanum-1.0-dev. Empty if it didn't.</summary>
+    public string ServerProgram { get; private set; } = "";
+
     private void ServerSaid(ServerReplyEvent e)
     {
+        if (e.Code == "004")
+        {
+            ServerProgram = string.Join(' ', e.Context.Append(e.Text));
+        }
+
         var own = e.Context.Select(Find).FirstOrDefault(c => c is not null);
         var about = e.Context.Where(c => own is null || Find(c) != own).ToList();
         var text = about.Count > 0 && e.Text.Length > 0 ? $"{string.Join(' ', about)}: {e.Text}" : string.Join(' ', about) + e.Text;
