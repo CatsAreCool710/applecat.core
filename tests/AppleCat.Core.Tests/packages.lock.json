@@ -196,12 +196,6 @@
           "AppleCat.Core": "[0.1.0, )"
         }
       },
-      "systeminfo": {
-        "type": "Project",
-        "dependencies": {
-          "AppleCat.Core": "[0.1.0, )"
-        }
-      },
       "BouncyCastle.Cryptography": {
         "type": "CentralTransitive",
         "requested": "[2.7.0, )",

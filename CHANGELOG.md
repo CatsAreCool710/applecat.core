@@ -21,7 +21,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `/certificate`, and all of looking after soju and ZNC with `/bouncer`: networks on and off, logins, certificates, channels, users and notices.
 - Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
 - `/set -section`, and `/set -clear` turns a switch off.
-- Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them. A program can bring plugins of its own: `ExtensionList.OwnPluginFolder`.
-- The plugin SystemInfo, with `/sysinfo` and variables such as `$cpu`, `$memory` and `$sysname`. It is off until it is loaded.
+- Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
+- `ExtensionPackage`: a script or plugin in one `.applecat` file, with its version, author and license. `/script` and `/plugin` can `install`, `remove` and `pack`.
 - `ServerBans`: the commands that ban from a server, for each kind of server.
 - `SoundPresets`, `SoundThemes` with `/soundtheme`, and `SkinTones` for emoji.

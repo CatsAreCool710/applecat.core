@@ -63,7 +63,7 @@ internal static class CommandCompletion
                 var skipped = here.Network.Rules.IsChannel(words.ElementAtOrDefault(1) ?? "") ? 1 : 0;
                 return at == 1 + skipped ? Options.Here.Select(o => o.Name) : Values(Options.Here, words[1 + skipped], here, at == 2 + skipped);
             case "script" or "plugin" when at == 1:
-                return ["list", "load", "unload", "reload", "about", "folder"];
+                return ["list", "load", "unload", "reload", "about", "install", "remove", "pack", "folder"];
             case "script" or "plugin" when at == 2:
                 return Word(1) == "UNLOAD" ? app.Extensions.Loaded.Where(e => e.IsPlugin == (name == "plugin")).Select(e => e.Name) : app.Extensions.Available(name == "plugin");
             case "network" when at == 1:

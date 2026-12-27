@@ -502,30 +502,16 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(["hello, says a plugin"], Texts(t));
         Assert.True(await Type(t, "/plugged"));
         Assert.Contains("plugged in", Said(t));
+
+        // Its variables are worked out each time, also for scripts.
+        Assert.Equal("1 2", Variables.Fill("$asked $asked", t.Network));
+        Assert.Equal("[]", Variables.Fill("[$broken]", t.Network));
+        Assert.Null(Load(t, "asks", "applecat.command('ask', (text, where) => where.print(applecat.fill('$asked')));"));
+        Assert.True(await Type(t, "/ask"));
+        Assert.Equal("3", Texts(t)[^1]);
         Assert.True(await Type(t, "/plugin unload AppleCat.TestPlugin"));
         Assert.False(await Type(t, "/plugged"));
+        Assert.Equal("$asked", Variables.Fill("$asked", t.Network));
         File.Delete(Path.Combine(folder, "AppleCat.TestPlugin.dll"));
-    });
-
-    [Fact]
-    public void A_plugin_that_comes_along_adds_variables_that_scripts_can_use() => OneThread.Run(async () =>
-    {
-        await using var t = Start();
-        var own = Path.Combine(t.App.DataFolder, "comes along");
-        Directory.CreateDirectory(Path.Combine(own, "SystemInfo"));
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "SystemInfo.dll"), Path.Combine(own, "SystemInfo", "SystemInfo.dll"));
-        t.App.Extensions.OwnPluginFolder = own;
-        Assert.Contains("SystemInfo", t.App.Extensions.Available(isPlugin: true));
-        Assert.StartsWith("Adds /sysinfo", t.App.Extensions.Describe("SystemInfo", isPlugin: true), StringComparison.Ordinal);
-        Assert.Equal("$cores", Variables.Fill("$cores", t.Network));
-        Assert.True(await Type(t, "/plugin load systeminfo"));
-        Assert.Equal($"{Environment.ProcessorCount}", Variables.Fill("$cores", t.Network));
-        Assert.True(await Type(t, "/sysinfo -me"));
-        Assert.Contains("threads", t.App.Announcer.Last, StringComparison.Ordinal);
-        Assert.Null(Load(t, "asks", "applecat.command('threads', (text, where) => where.print(applecat.fill('$cores')));"));
-        Assert.True(await Type(t, "/threads"));
-        Assert.Equal($"{Environment.ProcessorCount}", Texts(t)[^1]);
-        Assert.True(await Type(t, "/plugin unload SystemInfo"));
-        Assert.Equal("$cores", Variables.Fill("$cores", t.Network));
     });
 }

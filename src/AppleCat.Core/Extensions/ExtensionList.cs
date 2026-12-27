@@ -40,9 +40,6 @@ public sealed class ExtensionList(ChatApp app)
 
     public string PluginFolder => Path.Combine(app.DataFolder, "plugins");
 
-    /// <summary>Where the plugins are that come with the program, or empty. The user's own go before them.</summary>
-    public string OwnPluginFolder { get; set; } = "";
-
     public IEnumerable<ClientAction> Actions => Loaded.SelectMany(e => e.Actions);
 
     internal IEnumerable<NamedSetting<Preferences>> Settings => Loaded.SelectMany(e => e.Settings);
@@ -64,30 +61,15 @@ public sealed class ExtensionList(ChatApp app)
     /// <summary>The names of what is in the folder, loaded or not.</summary>
     public IReadOnlyList<string> Available(bool isPlugin)
     {
-        if (isPlugin)
-        {
-            return [.. PluginsIn(PluginFolder).Union(PluginsIn(OwnPluginFolder), StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
-        }
-
         try
         {
-            return [.. Directory.EnumerateFiles(ScriptFolder, "*.js").Select(f => Path.GetFileNameWithoutExtension(f)).Order(StringComparer.OrdinalIgnoreCase)];
+            return isPlugin
+                ? [.. Directory.EnumerateDirectories(PluginFolder).Select(d => Path.GetFileName(d)).Where(n => File.Exists(PluginPath(n))).Order(StringComparer.OrdinalIgnoreCase)]
+                : [.. Directory.EnumerateFiles(ScriptFolder, "*.js").Select(f => Path.GetFileNameWithoutExtension(f)).Order(StringComparer.OrdinalIgnoreCase)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // Mostly because there is no such folder yet.
-            return [];
-        }
-    }
-
-    private static List<string> PluginsIn(string folder)
-    {
-        try
-        {
-            return folder.Length == 0 ? [] : [.. Directory.EnumerateDirectories(folder).Select(d => Path.GetFileName(d)).Where(n => File.Exists(Path.Combine(folder, n, n + ".dll")))];
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
             return [];
         }
     }
@@ -176,24 +158,25 @@ public sealed class ExtensionList(ChatApp app)
     {
         var loaded = Find(name) is { } found && found.IsPlugin == isPlugin ? found : null;
         var parts = new List<string> { loaded is null ? "Not loaded" : "Loaded" };
+        var info = InfoOf(name, isPlugin);
+        if (info.Version.Length + info.Author.Length + info.License.Length > 0)
+        {
+            var version = info.Version.Length > 0 ? "Version " + info.Version : "Made";
+            parts.Insert(0, version + (info.Author.Length > 0 ? " by " + info.Author : "") + (info.License.Length > 0 ? $", license {info.License}" : ""));
+        }
+
+        if (info.About.Length > 0)
+        {
+            parts.Insert(0, info.About.TrimEnd('.'));
+        }
+
         if (isPlugin)
         {
-            var path = PluginPath(name);
-            if (File.Exists(path) && System.Diagnostics.FileVersionInfo.GetVersionInfo(path).Comments is { Length: > 0 } about)
-            {
-                parts.Insert(0, about.TrimEnd('.'));
-            }
-
-            parts.Add(OwnPluginFolder.Length > 0 && path.StartsWith(OwnPluginFolder, StringComparison.Ordinal) ? "Comes with AppleCat" : "A plugin can do anything that AppleCat can");
+            parts.Add("A plugin can do anything that AppleCat can");
         }
         else
         {
             var facts = FactsOf(name);
-            if (facts.About.Length > 0)
-            {
-                parts.Insert(0, facts.About.TrimEnd('.'));
-            }
-
             var uses = facts.Uses.Union(loaded?.Uses ?? []);
             parts.Add(facts.Problem is { } problem ? "It has a mistake: " + problem : uses.Count == 0 ? "Uses nothing outside AppleCat" : "Uses " + Wording.And(uses));
         }
@@ -229,7 +212,119 @@ public sealed class ExtensionList(ChatApp app)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return new("", [], e.Message);
+            return new([], e.Message);
+        }
+    }
+
+    /// <summary>What it says about itself. All of it is empty when it says nothing.</summary>
+    public ExtensionInfo InfoOf(string name, bool isPlugin)
+    {
+        try
+        {
+            return isPlugin ? ExtensionInfo.Read(File.ReadAllBytes(Path.Combine(PluginFolder, name, ExtensionInfo.FileName)))
+                : ExtensionInfo.OfScript(name, File.ReadAllText(Path.Combine(ScriptFolder, name + ".js")));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return new() { Name = name, Kind = isPlugin ? "plugin" : "script" };
+        }
+    }
+
+    // ---- Installing.
+
+    /// <summary>Whether something of that name is there, which installing the package replaces.</summary>
+    public bool Has(ExtensionPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        return Available(package.Info.IsPlugin).Contains(package.Info.Name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Why a package can't be installed here, or null.</summary>
+    public string? WhyNot(ExtensionPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        var info = package.Info;
+        return info.Needs.Length > 0 && !(Version.TryParse(info.Needs, out var needs) && needs <= Version.Parse(ChatApp.Version)) ? $"{info.Name} needs AppleCat {info.Needs} or later"
+            : Available(!info.IsPlugin).Contains(info.Name, StringComparer.OrdinalIgnoreCase) ? $"There is a {(info.IsPlugin ? "script" : "plugin")} called {info.Name} already"
+            : null;
+    }
+
+    /// <summary>
+    /// Installs a package in place of an older one, whose settings stay, and loads it if that is
+    /// wanted or it was loaded before. Returns what is wrong, or null.
+    /// </summary>
+    public string? Install(ExtensionPackage package, bool loads)
+    {
+        if (WhyNot(package) is { } problem)
+        {
+            return problem;
+        }
+
+        var info = package.Info;
+        var old = Find(info.Name);
+        if (old is not null)
+        {
+            Unload(old);
+        }
+
+        try
+        {
+            package.PutIn(info.IsPlugin ? PluginFolder : ScriptFolder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            app.Report(e);
+            if (old is not null)
+            {
+                Load(info.Name, info.IsPlugin);
+            }
+
+            return $"{info.Name} couldn't be installed: {e.Message}";
+        }
+
+        if (!loads && old is null)
+        {
+            Change();
+            return null;
+        }
+
+        return Load(info.Name, info.IsPlugin) is { } mistake ? $"{info.Name} is installed, but couldn't be loaded: {mistake}" : null;
+    }
+
+    /// <summary>Unloads it and deletes its files. Its settings and what it kept stay. Returns what is wrong, or null.</summary>
+    public string? Remove(string name, bool isPlugin)
+    {
+        if (Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
+        {
+            return $"There is no {(isPlugin ? "plugin" : "script")} {name}";
+        }
+
+        if (Find(known) is { } loaded && loaded.IsPlugin == isPlugin)
+        {
+            TurnOff(known);
+        }
+
+        try
+        {
+            if (isPlugin)
+            {
+                Directory.Delete(Path.Combine(PluginFolder, known), recursive: true);
+            }
+            else
+            {
+                File.Delete(Path.Combine(ScriptFolder, known + ".js"));
+            }
+
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            app.Report(e);
+            return $"{known} couldn't be removed: {e.Message}";
+        }
+        finally
+        {
+            Change();
         }
     }
 
@@ -287,8 +382,7 @@ public sealed class ExtensionList(ChatApp app)
         }
     }
 
-    private string PluginPath(string name) =>
-        Path.Combine(PluginFolder, name, name + ".dll") is var path && (OwnPluginFolder.Length == 0 || File.Exists(path)) ? path : Path.Combine(OwnPluginFolder, name, name + ".dll");
+    private string PluginPath(string name) => Path.Combine(PluginFolder, name, name + ".dll");
 
     internal void Change() => Changed?.Invoke();
 

@@ -16,17 +16,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
-using System.Text.RegularExpressions;
 using Acornima;
 using Acornima.Ast;
 
 namespace AppleCat.Core.Extensions;
 
 /// <summary>
-/// What can be said about a script before it runs: its first comment, and which things outside
-/// AppleCat it names. It is for the user to know, and stops nothing.
+/// What can be said about a script before it runs: which things outside AppleCat it names. It is for the user to know, and stops nothing.
 /// </summary>
-internal sealed partial record ScriptFacts(string About, ImmutableSortedSet<string> Uses, string? Problem)
+internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Problem)
 {
     public const string Web = "the web";
     public const string Files = "files";
@@ -43,21 +41,17 @@ internal sealed partial record ScriptFacts(string About, ImmutableSortedSet<stri
 
     public static ScriptFacts Of(string source)
     {
-        var about = FirstComment().Match(source) is { Success: true } comment ? comment.Groups["text"].Value.Trim() : "";
         try
         {
             var finder = new Finder();
             finder.Visit(new Parser().ParseScript(source));
-            return new(about, [.. finder.Names.Select(n => Outside.GetValueOrDefault(n)).OfType<string>()], null);
+            return new([.. finder.Names.Select(n => Outside.GetValueOrDefault(n)).OfType<string>()], null);
         }
         catch (ParseErrorException e)
         {
-            return new(about, [], $"{e.Description} in line {e.LineNumber}");
+            return new([], $"{e.Description} in line {e.LineNumber}");
         }
     }
-
-    [GeneratedRegex(@"\A\s*(?://+|/\*+)[ \t]*(?<text>[^\r\n]*?)[ \t]*(?:\*/|[\r\n]|\z)")]
-    private static partial Regex FirstComment();
 
     /// <summary>Finds the names that stand by themselves. In "a.files", files is only a part of a.</summary>
     private sealed class Finder : AstVisitor

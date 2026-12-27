@@ -16,7 +16,7 @@ Put a script in AppleCat's `scripts` folder and type `/script load NAME`. It is 
 - `/script about NAME` tells you about one of them.
 - `/script folder` makes the folder and says where it is.
 - `/eval 1 + 2` runs a piece of script and shows the result.
-- `/plugin` has the same for plugins. A plugin called `Example` is the file `plugins/Example/Example.dll`. Some come with AppleCat, and are off until you load them.
+- `/plugin` has the same for plugins. A plugin called `Example` is the file `plugins/Example/Example.dll`.
 
 Everything is also in the Tools menu.
 
@@ -50,7 +50,7 @@ applecat.command("shout", {
 });
 ```
 
-The first comment is what the list says about the script. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
+The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, and `@needs` for the oldest version of AppleCat that it works with. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
 
 ## Events
 
@@ -202,4 +202,29 @@ applecat.AddVariable("cores", "how many threads the processor runs at once", () 
 
 Any thread may ask for one, so `read` has to be quick and stand that.
 
-`Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. `plugins/SystemInfo` is a whole one. It comes with AppleCat, and `/plugin load SystemInfo` turns it on. The text in its `<Description>` is what the user reads about it before loading it.
+`Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
+
+## Packages
+
+A package is one file to pass a script or plugin on in. Its name ends in `.applecat`, and in File Explorer Enter opens it in AppleCat, which shows what it says about itself and asks before installing it.
+
+- `/script pack NAME` and `/plugin pack NAME` make one, in the folder `packages` beside the script or plugin.
+- `/script install FILE` installs one of either kind and loads it. A newer version takes the place of the older one and keeps its settings.
+- `/script remove NAME` and `/plugin remove NAME` delete it from this computer. Its settings stay.
+
+It is a zip file with `package.json` and the files: `NAME.js` for a script, and `NAME.dll` with whatever else it needs for a plugin. For a script AppleCat writes `package.json` from its comments. A plugin has one in its folder:
+
+```json
+{
+  "kind": "plugin",
+  "name": "Example",
+  "version": "1.0.0",
+  "about": "Says hello",
+  "author": "Ann Example",
+  "license": "GPL-3.0-or-later",
+  "website": "https://example.org",
+  "needs": "0.1.0"
+}
+```
+
+Only `kind` and `name` have to be there. A name can have letters, digits, `-` and `_` in it.

@@ -24,10 +24,10 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, or folder]",
-            "Loads and unloads scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, or folder]",
-            "Loads and unloads plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, install FILE, remove NAME, pack NAME, or folder]",
+            "Loads, installs and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, install FILE, remove NAME, pack NAME, or folder]",
+            "Loads, installs and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
             if (c.Rest.Length == 0)
@@ -88,6 +88,12 @@ public static partial class Commands
 
         switch (what)
         {
+            case "INSTALL":
+                return Install(c, rest);
+            case "REMOVE":
+                return all.Remove(name, isPlugin) is { } kept ? Problem(c, kept) : Answer(c, $"{name} removed");
+            case "PACK":
+                return Pack(c, name, isPlugin);
             case "LOAD" or "RELOAD":
                 return all.Load(name, isPlugin) is { } problem ? Problem(c, problem) : Answer(c, all.Greeting(name));
             case "UNLOAD":
@@ -109,6 +115,44 @@ public static partial class Commands
                 return Answer(c, about);
             default:
                 return Usage(c, kind);
+        }
+    }
+
+    private static Task<bool> Install(CommandCall c, string file)
+    {
+        try
+        {
+            var package = ExtensionPackage.Open(Uploads.PathOf(file));
+            return c.App.Extensions.Install(package, loads: true) is { } problem ? Problem(c, problem) : Answer(c, "Installed. " + c.App.Extensions.Greeting(package.Info.Name));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return Problem(c, e.Message);
+        }
+    }
+
+    /// <summary>Makes a package of a script or plugin, for passing on.</summary>
+    private static Task<bool> Pack(CommandCall c, string name, bool isPlugin)
+    {
+        var all = c.App.Extensions;
+        if (all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
+        {
+            return Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name}");
+        }
+
+        try
+        {
+            var folder = isPlugin ? all.PluginFolder : all.ScriptFolder;
+            var package = isPlugin ? ExtensionPackage.OfPlugin(Path.Combine(folder, known)) : ExtensionPackage.OfScript(Path.Combine(folder, known + ".js"));
+            var file = Path.Combine(folder, "packages", known + ExtensionPackage.Ending);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            package.Save(file);
+            Show(c, file);
+            return Answer(c, "Packed as " + file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            return Problem(c, e.Message);
         }
     }
 }

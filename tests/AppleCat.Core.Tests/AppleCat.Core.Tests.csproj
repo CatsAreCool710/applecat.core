@@ -9,7 +9,6 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
     <ProjectReference Include="../../src/AppleCat.Core/AppleCat.Core.csproj" />
     <ProjectReference Include="../AppleCat.TestPlugin/AppleCat.TestPlugin.csproj" />
-    <ProjectReference Include="../../plugins/SystemInfo/SystemInfo.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

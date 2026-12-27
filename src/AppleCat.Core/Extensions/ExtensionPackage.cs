@@ -1,0 +1,237 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+
+namespace AppleCat.Core.Extensions;
+
+/// <summary>
+/// A script or plugin in one file to pass on: a zip file that ends in .applecat, with package.json
+/// and the files. It is all in memory, so that what the user was shown is what is installed.
+/// </summary>
+public sealed class ExtensionPackage
+{
+    /// <summary>What the names of packages end in.</summary>
+    public const string Ending = ".applecat";
+
+    private const long MostBytes = 200 << 20;
+    private const int MostFiles = 2000;
+
+    private readonly Dictionary<string, byte[]> _files;
+
+    private ExtensionPackage(ExtensionInfo info, Dictionary<string, byte[]> files)
+    {
+        Info = info;
+        _files = files;
+    }
+
+    public ExtensionInfo Info { get; }
+
+    /// <summary>The file that has to be there: the library or the script.</summary>
+    private string Main => Info.Name + (Info.IsPlugin ? ".dll" : ".js");
+
+    /// <summary>What a script uses outside AppleCat. A plugin can use anything.</summary>
+    public IReadOnlyCollection<string> Uses => Info.IsPlugin ? [] : ScriptFacts.Of(Source).Uses;
+
+    private string Source => Encoding.UTF8.GetString(_files[Main]).TrimStart('\uFEFF');
+
+    /// <summary>Reads a package and changes nothing. An <see cref="InvalidDataException"/> says what is wrong with it.</summary>
+    public static ExtensionPackage Open(string path)
+    {
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        using var zip = ZipFile.OpenRead(path);
+        if (zip.Entries.Count > MostFiles)
+        {
+            throw new InvalidDataException("The package has too many files.");
+        }
+
+        var left = MostBytes;
+        foreach (var entry in zip.Entries)
+        {
+            var name = entry.FullName.Replace('\\', '/');
+            if (name.EndsWith('/'))
+            {
+                continue;
+            }
+
+            if (!name.Split('/').All(IsPart) || files.ContainsKey(name))
+            {
+                throw new InvalidDataException($"The package has a file with a name that can't be used: {Wording.Shorten(FormattedName(entry.FullName))}");
+            }
+
+            // What the zip file says about sizes isn't to be trusted.
+            using var from = entry.Open();
+            using var into = new MemoryStream();
+            var part = new byte[81920];
+            for (int read; (read = from.Read(part)) > 0; into.Write(part, 0, read))
+            {
+                if ((left -= read) < 0)
+                {
+                    throw new InvalidDataException("The package is too large.");
+                }
+            }
+
+            files[name] = into.ToArray();
+        }
+
+        if (!files.Remove(ExtensionInfo.FileName, out var about))
+        {
+            throw new InvalidDataException("This isn't an AppleCat package: it has no package.json.");
+        }
+
+        ExtensionInfo info;
+        try
+        {
+            info = ExtensionInfo.Read(about);
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException("The package's package.json has a mistake: " + e.Message, e);
+        }
+
+        return Checked(new(info, files));
+    }
+
+    /// <summary>Packs a script, with what its first comments say about it.</summary>
+    public static ExtensionPackage OfScript(string file)
+    {
+        var name = Path.GetFileNameWithoutExtension(file);
+        var source = File.ReadAllBytes(file);
+        return Checked(new(ExtensionInfo.OfScript(name, Encoding.UTF8.GetString(source).TrimStart('\uFEFF')), new(StringComparer.OrdinalIgnoreCase) { [name + ".js"] = source }));
+    }
+
+    /// <summary>Packs the folder of a plugin, which has package.json in it.</summary>
+    public static ExtensionPackage OfPlugin(string folder)
+    {
+        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => Path.GetRelativePath(folder, f).Replace('\\', '/'), File.ReadAllBytes, StringComparer.OrdinalIgnoreCase);
+        return files.Remove(ExtensionInfo.FileName, out var about) ? Checked(new(ExtensionInfo.Read(about), files))
+            : throw new InvalidDataException("There is no package.json in " + folder);
+    }
+
+    public void Save(string path)
+    {
+        using var zip = new ZipArchive(File.Create(path), ZipArchiveMode.Create);
+
+        // The same package comes out the same each time, so it can be compared.
+        foreach (var (name, bytes) in _files.OrderBy(f => f.Key, StringComparer.Ordinal).Prepend(new(ExtensionInfo.FileName, Info.Write())))
+        {
+            var entry = zip.CreateEntry(name, CompressionLevel.SmallestSize);
+            entry.LastWriteTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            using var into = entry.Open();
+            into.Write(bytes);
+        }
+    }
+
+    /// <summary>Puts a plugin in a folder of its own, or a script in the folder of scripts, in place of an older one.</summary>
+    internal void PutIn(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        if (!Info.IsPlugin)
+        {
+            var file = Path.Combine(folder, Main);
+            File.WriteAllBytes(file + ".new", _files[Main]);
+            File.Move(file + ".new", file, overwrite: true);
+            return;
+        }
+
+        // First everything beside it, so that a full disk leaves the old one as it was.
+        var place = Path.Combine(folder, Info.Name);
+        var (fresh, old) = (place + ".new", place + ".old");
+        Delete(fresh);
+        Delete(old);
+        try
+        {
+            foreach (var (name, bytes) in _files.Append(new(ExtensionInfo.FileName, Info.Write())))
+            {
+                var file = Path.Combine(fresh, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllBytes(file, bytes);
+            }
+
+            if (Directory.Exists(place))
+            {
+                Directory.Move(place, old);
+            }
+
+            try
+            {
+                Directory.Move(fresh, place);
+            }
+            catch when (Directory.Exists(old) && !Directory.Exists(place))
+            {
+                Directory.Move(old, place);
+                throw;
+            }
+        }
+        finally
+        {
+            Delete(fresh);
+        }
+
+        try
+        {
+            Delete(old);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Something of it is still in use. The next time takes it away.
+        }
+    }
+
+    private static void Delete(string folder)
+    {
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static ExtensionPackage Checked(ExtensionPackage package)
+    {
+        var info = package.Info;
+        if (info.Kind is not ("script" or "plugin"))
+        {
+            throw new InvalidDataException("The package doesn't say whether it is a script or a plugin.");
+        }
+
+        if (!ExtensionInfo.IsName(info.Name))
+        {
+            throw new InvalidDataException($"\"{Wording.Shorten(info.Name)}\" can't be the name of a {info.Kind}. Letters, digits, - and _ can be in it.");
+        }
+
+        if (!package._files.ContainsKey(package.Main))
+        {
+            throw new InvalidDataException($"The package has no {package.Main}.");
+        }
+
+        if (!info.IsPlugin && ScriptFacts.Of(package.Source).Problem is { } problem)
+        {
+            throw new InvalidDataException("The script has a mistake: " + problem);
+        }
+
+        return package;
+    }
+
+    /// <summary>Part of a path that stays inside, on every system.</summary>
+    private static bool IsPart(string part) =>
+        part.Length > 0 && part[^1] is not ('.' or ' ') && !part.Any(c => char.IsControl(c) || "<>:\"|?*".Contains(c, StringComparison.Ordinal));
+
+    private static string FormattedName(string name) => new([.. name.Select(c => char.IsControl(c) ? '?' : c)]);
+}
