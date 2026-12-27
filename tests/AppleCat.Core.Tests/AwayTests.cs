@@ -194,6 +194,16 @@ public class AwayTests
         await server.Send(":s 305 me :Back");
         await t.Until(() => !t.Network.IsAway, "back from tea");
 
+        // Unless it is wanted every time.
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set away_announce_gap 0"));
+        await GoAway(t, server, "cake");
+        Assert.EndsWith("ACTION is away: cake\u0001", await Next(server), StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/back"));
+        Assert.Equal("AWAY", await Next(server));
+        await server.Send(":s 305 me :Back");
+        Assert.Contains("ACTION is back", await Next(server), StringComparison.Ordinal);
+        await t.Until(() => !t.Network.IsAway, "back from cake");
+
         // Being marked away by the computer isn't told.
         t.App.Preferences.IsAwayWhenLocked = true;
         t.App.ComputerLocked(true);
@@ -204,7 +214,7 @@ public class AwayTests
         Assert.Equal("AWAY", await server.Expect("AWAY"));
         await server.Send(":s 305 me :Back", ":ann!a@h PRIVMSG #a :marker");
         await t.Until(() => !t.Network.IsAway && t.Conversation("#a").Lines.Any(l => l.Text == "marker"), "back");
-        Assert.Equal(4, t.Conversation("#a").Lines.Count(l => l.IsOwn));
+        Assert.Equal(6, t.Conversation("#a").Lines.Count(l => l.IsOwn));
         Assert.DoesNotContain(t.Conversation("#b").Lines, l => l.IsOwn);
         Assert.Empty(t.Failures);
     });
@@ -327,6 +337,22 @@ public class AwayTests
         }
 
         Assert.Equal("NOTICE p9 :I'm away: lunch", await Next(server));
+
+        // All of it can be set: one at a time here, and the same person again after a while.
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set away_answer_most 1"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set away_answer_seconds 30"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set away_answer_again 20"));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set away_answer_most 0"));
+        clock.Advance(TimeSpan.FromMinutes(19));
+        await server.Send(At(clock.GetUtcNow()) + " :p1!p@h PRIVMSG me :too soon");
+        await t.Until(() => t.Conversation("p1").Lines.Any(l => l.Text == "too soon"), "too soon");
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await server.Send(At(clock.GetUtcNow()) + " :p1!p@h PRIVMSG me :later", At(clock.GetUtcNow()) + " :p2!p@h PRIVMSG me :one too many");
+        Assert.Equal("NOTICE p1 :I'm away: lunch", await Next(server));
+        await t.Until(() => t.Conversation("p2").Lines.Any(l => l.Text == "one too many"), "one too many");
+        clock.Advance(TimeSpan.FromSeconds(31));
+        await server.Send(At(clock.GetUtcNow()) + " :p3!p@h PRIVMSG me :in turn");
+        Assert.Equal("NOTICE p3 :I'm away: lunch", await Next(server));
         Assert.Empty(t.Failures);
     });
 

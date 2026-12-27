@@ -27,15 +27,7 @@ namespace AppleCat.Core;
 /// </summary>
 internal sealed class AwayAnswers(ChatNetwork network)
 {
-    /// <summary>So many at most are answered within <see cref="Span"/>. The others are when they write again.</summary>
-    private const int Most = 4;
-
-    private static readonly TimeSpan Span = TimeSpan.FromSeconds(10);
-
-    /// <summary>What comes later than this was kept by a bouncer or the server.</summary>
-    private static readonly TimeSpan Late = TimeSpan.FromMinutes(5);
-
-    private readonly List<string> _told = [];
+    private readonly List<(string Nick, long At)> _told = [];
     private readonly Queue<long> _answered = [];
 
     /// <summary>The user is back, so everyone can be told anew.</summary>
@@ -44,17 +36,17 @@ internal sealed class AwayAnswers(ChatNetwork network)
     /// <summary>Something was written to someone, from here or another device, so they know that somebody is there.</summary>
     public void Wrote(string nick)
     {
-        if ((network.IsAway || network.WasAway) && !Knows(nick))
+        if (network.IsAway || network.WasAway)
         {
-            _told.Add(nick);
+            Told(nick);
         }
     }
 
     public void Renamed(string before, string after)
     {
-        if (Knows(before) && !Knows(after))
+        if (_told.FindIndex(t => network.Names.Equals(t.Nick, before)) is >= 0 and var at && !Knows(after))
         {
-            _told.Add(after);
+            _told.Add((after, _told[at].At));
         }
     }
 
@@ -63,30 +55,38 @@ internal sealed class AwayAnswers(ChatNetwork network)
     {
         var (app, p, nick) = (network.App, network.Preferences, message.Sender.Name);
         if (!p.AnswersWhenAway || !network.IsAway || message.Kind == MessageKind.Notice || message.IsHistory || message.IsPrivateInChannel || message.RelayedBy is not null
-            || app.Clock.GetUtcNow() - message.Time > Late || Knows(nick) || !IsPerson(message) || network.Otr.StateOf(nick) != OtrState.Off || network.Fish.HasLostKey(nick))
+            || app.Clock.GetUtcNow() - message.Time > TimeSpan.FromMinutes(p.AwayAnswerNewerThanMinutes) || Knows(nick) || !IsPerson(message) || network.Otr.StateOf(nick) != OtrState.Off || network.Fish.HasLostKey(nick))
         {
             return;
         }
 
-        while (_answered.TryPeek(out var first) && app.Clock.GetElapsedTime(first) >= Span)
+        while (_answered.TryPeek(out var first) && app.Clock.GetElapsedTime(first) >= TimeSpan.FromSeconds(p.AwayAnswerSpanSeconds))
         {
             _answered.Dequeue();
         }
 
         var text = ChatNetwork.OneLine(Variables.Compose(p.AwayAnswer, network, network.Find(nick)).Text);
-        if (_answered.Count >= Most || text.Length == 0)
+        if (_answered.Count >= p.AwayAnswersAtMost || text.Length == 0)
         {
             return;
         }
 
         _answered.Enqueue(app.Clock.GetTimestamp());
-        _told.Add(nick);
+        Told(nick);
 
         // Not SayToAsync, where scripts could take it for something that the user wrote.
         _ = network.SendAsync(irc => irc.SayAsync(nick, text, MessageKind.Notice));
     }
 
-    private bool Knows(string nick) => _told.Exists(n => network.Names.Equals(n, nick));
+    private void Told(string nick)
+    {
+        _told.RemoveAll(t => network.Names.Equals(t.Nick, nick));
+        _told.Add((nick, network.App.Clock.GetTimestamp()));
+    }
+
+    /// <summary>They know that the user is away, and it isn't time to tell them again.</summary>
+    private bool Knows(string nick) => _told.Exists(t => network.Names.Equals(t.Nick, nick)
+        && (network.Preferences.AwayAnswerAgainMinutes == 0 || network.App.Clock.GetElapsedTime(t.At) < TimeSpan.FromMinutes(network.Preferences.AwayAnswerAgainMinutes)));
 
     private bool IsPerson(MessageEvent message) =>
         message is { IsFromBot: false, Sender.Name: var nick } && !nick.Contains('.', StringComparison.Ordinal)

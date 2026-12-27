@@ -1278,8 +1278,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The channels that know that the user is away.</summary>
     private readonly List<Conversation> _toldAway = [];
 
-    /// <summary>Going away and coming back again and again tells a channel only once in this time.</summary>
-    private static readonly TimeSpan _awayNewsGap = TimeSpan.FromMinutes(5);
+    /// <summary>When each channel was told last, so that going away again and again doesn't tell it every time.</summary>
     private readonly Dictionary<Conversation, long> _toldAwayAt = [];
 
     /// <summary>When the server was last asked to mark the user back because they wrote something.</summary>
@@ -1328,7 +1327,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if (!isBack)
             {
-                if (_toldAwayAt.TryGetValue(channel, out var last) && App.Clock.GetElapsedTime(last) < _awayNewsGap)
+                if (_toldAwayAt.TryGetValue(channel, out var last) && App.Clock.GetElapsedTime(last) < TimeSpan.FromMinutes(p.AwayNewsGapMinutes))
                 {
                     continue;
                 }

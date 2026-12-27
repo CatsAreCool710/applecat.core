@@ -540,6 +540,20 @@ public sealed class Preferences : ISoundChoice
 
     public string AwayAnswer { get; set; } = UsualAwayAnswer;
 
+    /// <summary>After how many minutes the same person is answered again, or 0 for once until the user is back.</summary>
+    public int AwayAnswerAgainMinutes { get; set; }
+
+    /// <summary>So many people at most are answered within <see cref="AwayAnswerSpanSeconds"/>.</summary>
+    public int AwayAnswersAtMost { get; set; } = 4;
+
+    public int AwayAnswerSpanSeconds { get; set; } = 10;
+
+    /// <summary>What is older than this many minutes was kept by a bouncer or the server, and isn't answered.</summary>
+    public int AwayAnswerNewerThanMinutes { get; set; } = 5;
+
+    /// <summary>For how many minutes a channel isn't told again of the user going away, or 0 to tell it every time.</summary>
+    public int AwayNewsGapMinutes { get; set; } = 5;
+
     public const string UsualAwayAnswer = "I'm away[: $A]";
 
     /// <summary>What the channels with <see cref="ConversationConfig.TellsAway"/> are told.</summary>

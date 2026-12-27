@@ -20,6 +20,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `AddAction` with an `ActionPlace`, and `menu` in scripts: items in the menu of messages, nicks and conversations, with what the menu was opened on.
 - `Preferences.AnswersWhenAway` (`away_answer`): people who write privately while the user is away get one notice each. Notices, bots and services are never answered.
 - `Conversation.TellsAway` and `/awaytell`: a channel is told of the user going away only when it was chosen, and at most every five minutes.
+- `away_answer_again`, `away_answer_most`, `away_answer_seconds`, `away_answer_newer` and `away_announce_gap`: the limits of both.
 - `ChatApp.IsUserActing`: only what the user does marks them back with `back_on_message`, not what scripts say.
 - `Preferences.SkipsAnswerTimes` (`timestamp_skip_answers`). What commands list, such as `/help` and `/names`, is read with its times like the list unless this is on.
 - `Announcer.Answered`: answers and problems, for a program to show.
