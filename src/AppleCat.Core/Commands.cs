@@ -61,6 +61,12 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
             : (conversation.Kind == ConversationKind.Channel ? conversation.Name : null, Rest);
     }
 
+    /// <summary>The lines it has listed so far, to be read when they aren't too many.</summary>
+    internal List<string> Listed { get; } = [];
+
+    /// <summary>Some of them were encrypted, and an answer may reach scripts.</summary>
+    internal bool HasListedSecrets { get; set; }
+
     /// <summary>The same place, with other words.</summary>
     internal CommandCall With(string text) => new(app, conversation, text);
 
@@ -603,7 +609,7 @@ public static partial class Commands
                 Show(c, $"/{known}: {Shown(text)}{(DefaultAliases.Has(known, text) ? "" : ", yours")}");
             }
 
-            return Answer(c, aliases.Count == 0 ? "No aliases" : $"{Wording.Count(aliases.Count, "alias", "aliases")} listed");
+            return Answer(c, aliases.Count == 0 ? "No aliases" : Listed(c, Wording.Count(aliases.Count, "alias", "aliases")));
         }
 
         var old = aliases.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -677,7 +683,7 @@ public static partial class Commands
                 Show(c, $"{network.Name}: {network.State}{(network.Error is { } error ? ", " + error : "")}");
             }
 
-            return await Answer(c, networks.Count == 0 ? "No networks from a bouncer here" : $"{Wording.Count(networks.Count, "network", "networks")} listed");
+            return await Answer(c, networks.Count == 0 ? "No networks from a bouncer here" : Listed(c, Wording.Count(networks.Count, "network", "networks")));
         }
 
         if (what.Equals("add", StringComparison.OrdinalIgnoreCase))
@@ -845,12 +851,27 @@ public static partial class Commands
 
         var first = command is null ? topic!.Title
             : $"{stands}/{command.Name} {command.Usage}".TrimEnd() + $". {command.About}" + (command.Aliases.Length > 0 ? $". Also /{string.Join(", /", command.Aliases)}" : "");
-        var more = new[] { command is null ? null : Help.For(command), topic }.OfType<HelpSection>()
-            .SelectMany(s => s.Paragraphs.Concat(s.Examples.Select(e => $"{e.Text}: {e.About}"))).ToList();
+        var sections = new[] { command is null ? null : Help.For(command), topic }.OfType<HelpSection>().ToList();
+        var others = sections.SelectMany(s => s.SeeAlso).Distinct().Where(o => o != name && o != command?.Name).ToList();
+        List<string> more =
+        [
+            .. sections.SelectMany(s => s.Paragraphs.Concat(s.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About}"))),
+            .. others.Count == 0 ? (string[])[] : [$"See also /help {string.Join(", ", others)}"],
+        ];
         Show(c, first);
         more.ForEach(m => Show(c, m));
-        return Answer(c, first + (more.Count == 0 ? "" : $". {Wording.Count(more.Count, "more line", "more lines")} in the messages"));
+        return Answer(c, Wording.Sentences([first, .. more]));
     }
+
+    /// <summary>
+    /// What to say about lines that were listed: how many there are, and all of them unless that would
+    /// take too long to hear.
+    /// </summary>
+    private static string Listed(CommandCall c, string count, string where = "") =>
+        c.Listed.Count is > 0 and <= MostRead && !c.HasListedSecrets ? Wording.Sentences([count + where, .. c.Listed]) : $"{count} listed{where}";
+
+    /// <summary>More lines than this are listed without being read.</summary>
+    private const int MostRead = 20;
 
     private static Task<bool> Answer(CommandCall c, string text)
     {

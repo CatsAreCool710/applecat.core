@@ -70,7 +70,7 @@ public static partial class Commands
                 Show(c, $"{one}: {all.Describe(one, isPlugin)}");
             }
 
-            return Answer(c, names.Count == 0 ? $"No {kind}s in {(isPlugin ? all.PluginFolder : all.ScriptFolder)}" : $"{Wording.Count(names.Count, kind, kind + "s")} listed");
+            return Answer(c, names.Count == 0 ? $"No {kind}s in {(isPlugin ? all.PluginFolder : all.ScriptFolder)}" : Listed(c, Wording.Count(names.Count, kind, kind + "s")));
         }
 
         if (what == "FOLDER")
@@ -146,7 +146,7 @@ public static partial class Commands
         }
 
         var (one, many) = isPlugin ? ("plugin", "plugins") : ("script", "scripts");
-        return await Answer(c, found.Count == 0 ? $"No {many} found" : $"{Wording.Count(found.Count, one, many)} listed");
+        return await Answer(c, found.Count == 0 ? $"No {many} found" : Listed(c, Wording.Count(found.Count, one, many)));
     }
 
     private static async Task<bool> InstallFromCatalog(CommandCall c, string name, bool isPlugin)

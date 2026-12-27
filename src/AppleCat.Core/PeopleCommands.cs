@@ -141,7 +141,7 @@ public static partial class Commands
                 Show(c, $"{where.Title}: {line.Listed}", line.IsSecret);
             }
 
-            return Answer(c, found.Count == 0 ? "No mentions" : $"{Wording.Count(found.Count, "mention", "mentions")} listed");
+            return Answer(c, found.Count == 0 ? "No mentions" : Listed(c, Wording.Count(found.Count, "mention", "mentions")));
         }),
         new("count", "", "Counts the users here, and the ops and voices among them", c =>
         {
@@ -275,7 +275,7 @@ public static partial class Commands
                 Show(c, $"{timer.Name}: every {timer.Every.TotalSeconds:0} seconds, {(timer.Left == 0 ? "until stopped" : $"{timer.Left} more")}, {(HasSecret(timer.Text) ? "a command with a password" : timer.Text)}");
             }
 
-            return Answer(c, timers.Count == 0 ? "No timers" : $"{Wording.Count(timers.Count, "timer", "timers")} listed");
+            return Answer(c, timers.Count == 0 ? "No timers" : Listed(c, Wording.Count(timers.Count, "timer", "timers")));
         }
 
         static bool IsOff(string text) => text.Equals("off", StringComparison.OrdinalIgnoreCase);

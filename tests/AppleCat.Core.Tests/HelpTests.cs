@@ -29,6 +29,10 @@ public class HelpTests
         Assert.Empty(sections.Where(s => s.Command is null && !Help.AllTopics.Contains(s)).Select(s => s.Name));
         Assert.Empty(sections.Except(Help.AllTopics).GroupBy(s => s.Name).Where(g => g.Count() > 1).Select(g => g.Key));
         Assert.All(Help.Categories, c => Assert.NotEmpty(c.Sections));
+
+        // Each leads on to others, and those are there.
+        Assert.All(sections, s => Assert.NotEmpty(s.SeeAlso));
+        Assert.Empty(sections.SelectMany(s => s.SeeAlso.Where(o => (o == s.Name && s.Command is not null) || (Commands.All.All(c => c.Name != o) && Help.Topic(o) is null)).Select(o => $"{s.Name}: {o}")));
     }
 
     [Fact]
@@ -61,8 +65,12 @@ public class HelpTests
         Assert.True(await Type("/help join"));
         Assert.StartsWith("! /join CHANNEL [KEY]. Joins a channel", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.Contains(t.Network.Server.Lines, l => l.Text == "/join #club secret: joins with the channel's key");
+        Assert.EndsWith("See also /help part, cycle, list, invite, knock.", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.True(await Type("/help levels"));
         Assert.StartsWith("! Message levels. ", t.Listener.Said[^1], StringComparison.Ordinal);
+
+        // All of it is read, however long it is.
+        Assert.All(LevelText.Each, level => Assert.Contains(LevelText.Name(level) + ": ", t.Listener.Said[^1], StringComparison.Ordinal));
         Assert.All(LevelText.Each, level => Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith(LevelText.Name(level) + ": ", StringComparison.Ordinal)));
         Assert.True(await Type("/help topics"));
         Assert.Contains("levels, variables, masks, times", t.Listener.Said[^1], StringComparison.Ordinal);
@@ -74,6 +82,22 @@ public class HelpTests
         Assert.True(await Type("/help id"));
         Assert.DoesNotContain(t.Listener.Said, s => s.Contains("hunter2", StringComparison.Ordinal));
         Assert.False(await Type("/help nothing"));
+    });
+
+    [Fact]
+    public void Short_lists_are_read_and_long_ones_counted() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        async Task<string> Type(string text)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, text));
+            return t.Listener.Said[^1];
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/network"));
+        Assert.StartsWith("! 1 network. Net: ", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.StartsWith("! log_folder: ", await Type("/set log_folder"), StringComparison.Ordinal);
+        Assert.EndsWith(" settings listed", await Type("/set _"), StringComparison.Ordinal);
     });
 
     [Fact]

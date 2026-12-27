@@ -80,7 +80,7 @@ public sealed class CatalogTests : IDisposable
         Assert.Contains(t.Network.Server.Lines, l => l.Text == "purr 1.0.0: Says purr.");
         Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.StartsWith("meow", StringComparison.Ordinal));
         Assert.True(await Type("/script find games"));
-        Assert.Equal("! 2 scripts listed", t.Listener.Said[^1]);
+        Assert.StartsWith("! 2 scripts. ", t.Listener.Said[^1], StringComparison.Ordinal);
 
         Assert.True(await Type("/script install purr"));
         Assert.Equal("! Installed. purr loaded", t.Listener.Said[^1]);

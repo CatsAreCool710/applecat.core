@@ -324,6 +324,10 @@ public sealed class Wording(Func<Preferences> preferences)
         return all.Count < 2 ? string.Concat(all) : $"{string.Join(", ", all[..^1])} and {all[^1]}";
     }
 
+    /// <summary>Lines as one text to hear, with a stop after each that has none.</summary>
+    internal static string Sentences(IEnumerable<string> lines) =>
+        string.Join(' ', lines.Where(l => l.Length > 0).Select(l => l[^1] is '.' or '!' or '?' or ':' ? l : l + "."));
+
     public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{count.ToString("N0", Culture)} {many}";
 
     private static string Because(string reason) =>

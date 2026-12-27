@@ -68,7 +68,7 @@ public static partial class Commands
                     Show(c, $"{theme.Title}: {Wording.Count(theme.Files.Count, "sound", "sounds")}{(theme.Id == c.App.Preferences.SoundTheme ? ", in use" : "")}{(theme.Description.Length > 0 ? ". " + theme.Description : "")}");
                 }
 
-                return Answer(c, all.IsEmpty ? "No sound themes, only AppleCat's own" : $"{Wording.Count(all.Length, "sound theme", "sound themes")} listed");
+                return Answer(c, all.IsEmpty ? "No sound themes, only AppleCat's own" : Listed(c, Wording.Count(all.Length, "sound theme", "sound themes")));
             case "DEFAULT" when rest.Length == 0:
                 return Use("", "AppleCat's own sounds");
             case "ADD" when rest.Length > 0:
@@ -118,7 +118,7 @@ public static partial class Commands
             }
 
             return sections.Count == 0 ? Problem(c, "These settings have no sections")
-                : within.Count > 0 ? Answer(c, $"{within.Count} settings listed")
+                : within.Count > 0 ? Answer(c, Listed(c, Wording.Count(within.Count, "setting", "settings")))
                 : value.Length == 0 ? Answer(c, "Sections: " + string.Join(", ", sections))
                 : Problem(c, $"There is no section {value}, only {string.Join(", ", sections)}");
         }
@@ -154,7 +154,7 @@ public static partial class Commands
             {
                 0 => Problem(c, $"There is no setting {name}"),
                 1 => Answer(c, $"{all[0].Name}: {Shown(all[0].Read(on))}"),
-                _ => Answer(c, (found.Length == 1 ? $"{found[0].Name}: {Shown(found[0].Read(on))}. " : "") + $"{all.Count} settings listed"),
+                _ => Answer(c, (found.Length == 1 && all.Count > MostRead ? $"{found[0].Name}: {Shown(found[0].Read(on))}. " : "") + Listed(c, $"{all.Count} settings")),
             };
         }
 
@@ -193,7 +193,7 @@ public static partial class Commands
                     Show(c, $"{network.Title}: {Wording.State(network.State).ToLowerInvariant()}, {network.Config.Host} {network.Config.Port}");
                 }
 
-                return await Answer(c, $"{Wording.Count(app.Networks.Count, "network", "networks")} listed");
+                return await Answer(c, app.Networks.Count == 0 ? "No networks" : Listed(c, Wording.Count(app.Networks.Count, "network", "networks")));
             case "ADD":
                 // The name can have spaces: the address is the last word, or the one before a port.
                 var words = CommandCall.Words(rest).ToList();
@@ -287,7 +287,7 @@ public static partial class Commands
                 Show(c, $"{chord}: {command}");
             }
 
-            return Answer(c, $"{found.Count + commands.Count} listed");
+            return Answer(c, Listed(c, Wording.Count(found.Count + commands.Count, "shortcut", "shortcuts")));
         }
 
         if (keys.Length > 0)

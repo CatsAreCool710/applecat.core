@@ -158,7 +158,7 @@ public class LoginTests
         var listing = Commands.TypedAsync(t.App, t.App.Current!, "/bouncer");
         await Tell("| libera | Yes | copper.libera.chat | me!u@h | 12 |", "| oftc | No |  |  |  |");
         Assert.True(await listing);
-        Assert.Contains("! 2 networks listed", t.Listener.Said);
+        Assert.Contains("! 2 networks. libera: connected. oftc: disconnected.", t.Listener.Said);
         Assert.Contains(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text == "oftc: disconnected");
 
         const string Command = "/bouncer add name=hack host=irc.hackint.org nickname=meow pass=hunter2";

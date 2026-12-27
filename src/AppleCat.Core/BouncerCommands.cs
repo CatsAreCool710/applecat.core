@@ -296,7 +296,7 @@ public static partial class Commands
                         Show(c, "Public key, for logging in by key: " + key);
                     }
 
-                    return await Answer(c, "Certificate shown");
+                    return await Answer(c, $"This certificate is good until {certificate.NotAfter:D}. Its file, fingerprints and key are in the messages");
                 }
                 catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException)
                 {

@@ -6,50 +6,64 @@ Without a #, AppleCat adds one. Alone, it joins the channel that you were last i
 - `/join #cats`: joins #cats
 - `/join #cats,#dogs`: joins both
 - `/join #club secret`: joins with the channel's key
+See: part, cycle, list, invite, knock
 
 ## part
 Closes the conversation too. The reason is optional, and the one from your default messages is used without it.
 - `/part`: leaves this channel
 - `/part #cats Good night`: leaves #cats with a reason
+See: join, wc, partall, detach
 
 ## cycle
 Useful to get op from a service, or when the nick list looks wrong.
 - `/cycle`: leaves this channel and joins it again
+- `/cycle #cats Back in a second`: does it in another channel, with a reason
+See: join, part
 
 ## detach
 For people with a bouncer. ZNC and soju stay in the channel and keep what is said.
 - `/detach #cats`: closes #cats here, while the bouncer stays in it
+See: join, bouncer, playback
 
 ## knock
 For a channel that only takes people who were invited. Not every server has this.
 - `/knock #club I'm Ann's friend`: asks the ops of #club to let you in
+- `/knock #club`: asks without a message
+See: join, invite
 
 ## invite
 Alone, it shows the invitations you got.
 - `/invite ann`: invites ann to this channel
 - `/invite ann #cats`: invites ann to #cats
+See: join, invites, knock
 
 ## topic
 - `/topic`: shows the topic, who set it and when
 - `/topic Welcome to the cats`: changes it
 - `/topic -`: removes it
+See: mode, chanset
 
 ## names
 Lists the nicks in columns, with how many ops, voices and others there are at the end.
 - `/names`: lists everyone here
 - `/names -ops`: lists only the ops
 - `/names -count #cats`: only says how many are in #cats
+See: count, who, whois
 
 ## count
 - `/count`: says how many users, ops and voices are here
+See: names, lusers
 
 ## list
 Opens the channel list, where you can sort, search and join. Big networks have many thousands of channels.
 - `/list`: lists all channels
 - `/list cats`: lists those with cats in their name or topic
+See: join, count
 
 ## partall
 - `/partall Good night`: leaves every channel of this network
+- `/partall`: does it with the reason from your default messages
+See: part, allchan
 
 # Talking
 Anything typed without a / in front is sent to the open conversation. Start with // to send a message that begins with a /.
@@ -59,53 +73,71 @@ Sends without opening the conversation.
 - `/msg ann hello`: sends ann a private message
 - `/msg #cats hello`: sends it to a channel
 - `/msg NickServ identify PASSWORD`: logs in to your account. The password isn't kept or shown
+See: query, notice, say
 
 ## query
 - `/query ann`: opens a private chat with ann
 - `/query ann hello`: opens it and sends hello
+See: msg, close, otr
 
 ## me
 - `/me waves`: shows others your nick and then waves
+See: describe, ame
 
 ## describe
 - `/describe #cats waves`: sends an action to another conversation
+- `/describe ann waves`: sends one in a private chat
+See: me, msg
 
 ## notice
 Notices are usually for services and bots. Programs never answer them by themselves.
 - `/notice ann I'm here`: sends ann a notice
+- `/notice #cats The meeting starts`: sends a notice to everyone in a channel
+See: msg, onotice
 
 ## onotice
 - `/onotice Please look at #cats`: sends a notice that only the ops of this channel see
+- `/onotice #cats Please look at the topic`: does it in another channel
+See: notice, op
 
 ## say
 - `/say /join joins a channel`: sends the text as it is, with the / in it
+See: msg, echo
 
 ## reply
 On servers and in programs that show replies, yours is shown with the message it answers. The General page of Settings can quote the message too, for older programs.
 - `/reply Yes, I am`: answers the last message that mentions you
+See: react, redact
 
 ## react
 - `/react :thumbsup:`: reacts to the last message
 - `/react 😀`: the same with the emoji itself
+See: unreact, reply
 
 ## unreact
 - `/unreact :thumbsup:`: takes back your reaction
+See: react
 
 ## redact
 Others may have read it already, and older programs keep showing it.
 - `/redact`: deletes the last message you sent here
+See: reply
 
 ## amsg
 - `/amsg Back in an hour`: says it in every channel of this network. Some channels don't like that
+See: ame, allchan, msg
 
 ## ame
 - `/ame is off to bed`: sends an action to every channel of this network
+See: me, amsg
 
 ## slap
 - `/slap ann`: slaps ann around a bit with a large trout
+See: me
 
 ## cancel
 - `/cancel`: stops a long paste that is still being sent
+See: raw
 
 # Reading
 What was said before is kept on this computer, unless you turn that off under History and logs in Settings.
@@ -113,31 +145,40 @@ What was said before is kept on this computer, unless you turn that off under Hi
 ## last
 - `/last`: reads the newest message here
 - `/last 3`: reads the third newest
+See: catchup, mentions, urls
 
 ## catchup
 - `/catchup`: reads what you haven't read here
 - `/catchup 5`: reads the last 5 messages
+See: last, unread, markread
 
 ## unread
 - `/unread`: says which conversations have something new
+See: catchup, goto, markread
 
 ## mentions
 - `/mentions`: lists the latest messages that mention you, from every conversation
+See: hilight, last
 
 ## markread
 - `/markread`: marks this conversation as read
 - `/markread all`: marks all of them
+See: unread, catchup
 
 ## find
 Each time, it goes to one further back.
 - `/find dinner`: goes to the last message with dinner in it
 - `/find`: goes to the last one that mentions you
+See: search, lastlog
 
 ## search
 - `/search dinner`: opens the search with everything that was ever said about dinner
+- `/search`: opens the search without words
+See: find, gsearch, lastlog
 
 ## gsearch
 - `/gsearch dinner`: lists the messages from every conversation here
+See: search, lastlog
 
 ## lastlog
 - `/lastlog dinner`: lists the messages here with dinner in them
@@ -145,38 +186,46 @@ Each time, it goes to one further back.
 - `/lastlog -count dinner`: only says how many there are
 - `/lastlog -JOINS ann`: lists when ann joined
 - `/lastlog -regex ^hello 20`: the newest 20 that a regular expression fits
+See: find, search, log, levels
 
 ## scrollback
 - `/scrollback goto yesterday`: goes to the first message of yesterday
 - `/scrollback goto 14:05`: goes to a time today
 - `/scrollback goto 2026-11-30`: goes to a day
 - `/scrollback end`: goes back to the newest message
+See: history, clear
 
 ## history
 - `/history`: loads older messages, from this computer and from the server
+See: scrollback, playback
 
 ## playback
 For ZNC with its playback module.
 - `/playback`: asks again for what was said here
 - `/playback LIST`: sends the module a command
+See: history, znc
 
 ## urls
 - `/urls`: lists the newest 10 links here
 - `/urls 30`: lists 30
+See: url, copy
 
 ## url
 - `/url`: opens the newest link here
 - `/url 2`: opens the second newest
 - `/url copy 1`: copies it instead
+See: urls, copy
 
 ## copy
 - `/copy`: copies the last message, in the format that Settings has
 - `/copy 3`: copies the third last
+See: last, urls
 
 ## clear
 What is cleared stays in the history. Going up from the first message loads it again.
 - `/clear`: clears this conversation
 - `/clear all`: clears every conversation
+See: scrollback
 
 # Conversations
 Every channel, private chat and server is a conversation, and has a number for Alt and that number.
@@ -184,6 +233,8 @@ Every channel, private chat and server is a conversation, and has a number for A
 ## goto
 Part of a name is enough.
 - `/goto cats`: opens #cats
+- `/goto ann`: opens the private chat with ann
+See: window, unread
 
 ## window
 - `/window 3`: opens the third conversation
@@ -192,23 +243,29 @@ Part of a name is enough.
 - `/window number 1`: makes this the first
 - `/window new notices NOTICES`: opens a window of its own for all notices. See the levels topic
 - `/window hidelevel JOINS PARTS QUITS`: hides who comes and goes here
+See: goto, close, levels
 
 ## close
 - `/close`: closes this conversation, and leaves the channel
+See: wc, part, window
 
 ## wc
 - `/wc Good night`: closes this conversation with a reason
+See: close, part
 
 ## pin
 - `/pin`: keeps this conversation above the others
+See: unpin, goto
 
 ## unpin
 - `/unpin`: puts it back among the others
+See: pin
 
 ## chanset
 Shows and changes the settings that the Alt+Enter window has.
 - `/chanset`: lists the settings of this conversation
 - `/chanset muted on`: changes one
+See: set, network, sounds, ftts
 
 # Speech and alerts
 
@@ -216,72 +273,94 @@ Shows and changes the settings that the Alt+Enter window has.
 - `/ftts`: turns all speech on or off
 - `/ftts here`: only for this conversation
 - `/ftts background`: only while AppleCat is in the background
+See: speech, hush, speechignore, chanset
 
 ## speech
 - `/speech off`: stops speaking this conversation. Mentions are still spoken
 - `/speech #cats on`: speaks #cats, also while it isn't open
+See: ftts, set
 
 ## hush
 - `/hush`: stops what is being spoken
+See: ftts
 
 ## speak
 - `/speak Dinner is ready`: speaks a text, for aliases, timers and shortcuts
+See: spell, echo
 
 ## spell
 - `/spell`: spells the nick of whoever spoke last
 - `/spell Siobhan`: spells a word
+See: speak
 
 ## sounds
 - `/sounds off`: turns the sounds of this conversation off
 - `/sounds off 2h`: for two hours
+See: soundtheme, notifications, dnd, times
 
 ## notifications
 - `/notifications off until 14:30`: no Windows notifications from here until then
+- `/notifications on`: turns them on again
+- `/notifications #cats off 2h`: none from #cats for two hours
+See: sounds, dnd, times
 
 ## soundtheme
 - `/soundtheme`: lists your sound themes
 - `/soundtheme default`: goes back to AppleCat's own sounds
+See: sounds
 
 ## dnd
 Do not disturb. People you allow still get through.
 - `/dnd`: turns it on or off
 - `/dnd 1h -a`: for an hour, and sets you away
 - `/dnd allow ann`: always lets ann through
+See: sounds, notifications, away, times
 
 ## hilight
 A word counts as a mention when it stands alone. A * stands for any letters.
 - `/hilight kittens`: kittens counts as a mention everywhere
 - `/hilight -channel dinner*`: only in this channel, and dinnertime counts too
 - `/hilight`: lists the words
+See: dehilight, mentions, filter
 
 ## dehilight
 - `/dehilight kittens`: kittens no longer counts as a mention
+See: hilight
 
 # People
 
 ## whois
 - `/whois ann`: tells who ann is, their channels and account
 - `/whois ann ann`: asks the server they are on, which also knows how long they have been idle
+See: wii, whowas, who, userhost
 
 ## wii
 - `/wii ann`: looks up ann with their idle time
+See: whois
 
 ## whowas
 - `/whowas ann`: tells who last had that nick
+See: whois
 
 ## who
 - `/who`: lists the users here with their names and hosts
 - `/who *.example.org`: lists those from a host
+See: names, whois, masks
 
 ## awaylist
 - `/awaylist`: lists who is away here, for how long and why
+- `/awaylist #cats`: the same for another channel
+See: away, whois
 
 ## friend
 - `/friend ann`: tells you when ann goes online or offline
 - `/friend`: lists your friends and who is online
+See: unfriend, monitor
 
 ## unfriend
 - `/unfriend ann`: stops that
+- `/unfriend ann bob`: removes two at once
+See: friend
 
 ## ignore
 A mask is NICK!USER@HOST, with * for anything. Levels say what to ignore; without them it is everything.
@@ -290,132 +369,179 @@ A mask is NICK!USER@HOST, with * for anything. Levels say what to ignore; withou
 - `/ignore *!*@spam.example.org PUBLIC MSGS`: hides messages from a host
 - `/ignore #cats JOINS PARTS QUITS`: hides who comes and goes in #cats
 - `/ignore`: lists who is ignored
+See: unignore, speechignore, filter, levels, masks
 
 ## unignore
 - `/unignore ann`: shows ann's messages again
+- `/unignore ann!*@*`: removes an ignore that has a mask
+See: ignore
 
 ## speechignore
 - `/speechignore bot`: shows what bot says without speaking it
+- `/speechignore`: lists whose messages aren't spoken
+- `/speechignore #cats`: nothing from #cats is spoken
+See: speechunignore, ignore, ftts
 
 ## speechunignore
 - `/speechunignore bot`: speaks it again
+See: speechignore
 
 ## filter
 - `/filter free coins`: hides messages with that in them
 - `/filter here *lottery*`: only in this channel, where mentions still show
 - `/filter -free coins`: takes the first away again
 - `/filter`: lists them
+See: ignore, hilight
 
 ## bridge
 For bots that bring messages over from another chat. Their messages then show who wrote them there.
 - `/bridge relaybot`: marks relaybot as a relay bot
 - `/bridge`: lists them
+See: unbridge
 
 ## unbridge
 - `/unbridge relaybot`: treats it as a user again
+See: bridge
 
 ## ping
 - `/ping ann`: shows how long a message takes to ann and back
+- `/ping`: asks the one you have a private chat open with
+See: lag, ctcp
 
 ## version
 - `/version ann`: asks which program ann uses
+See: ctcp, whois
 
 ## time
 - `/time ann`: asks what time it is where ann is
 - `/time`: asks the server
+See: ctcp
 
 ## finger
 - `/finger ann`: asks ann's program for what ann wrote there
+See: ctcp, userinfo
 
 ## userinfo
 - `/userinfo ann`: asks ann's program for what ann says about themselves
+See: ctcp, clientinfo
 
 ## clientinfo
 - `/clientinfo ann`: asks which requests ann's program answers
+See: ctcp, ctcpreplies
 
 ## source
 - `/source ann`: asks where to get ann's program
+See: ctcp, version
 
 ## userhost
 - `/userhost ann bob`: shows the user@host of both
+See: whois, dns
 
 ## ison
 - `/ison ann bob`: says which of them are online
+See: monitor, friend
 
 ## monitor
 /friend does this for you. This is for asking the server yourself.
 - `/monitor + ann`: has the server tell when ann comes and goes
 - `/monitor L`: lists whom it watches
+See: friend, ison
 
 ## silence
 Unlike /ignore, the messages don't even reach you, and nothing of them is kept.
 - `/silence +*!*@spam.example.org`: has the server hold back a host's messages
 - `/silence`: lists the masks
+See: accept, ignore, masks
 
 ## accept
 For networks where you can choose to get private messages only from people you accept.
 - `/accept ann`: lets ann write to you
 - `/accept`: lists whom you accepted
+See: silence, query
 
 ## ctcp
 - `/ctcp ann CLIENTINFO`: asks which requests ann's program answers
+- `/ctcp ann TIME`: asks what time it is for ann
+See: nctcp, ctcpreplies, ping, version
 
 ## nctcp
 - `/nctcp ann VERSION AppleCat`: answers a request yourself, for scripts
+See: ctcp, ctcpreplies
 
 ## dns
 - `/dns ann`: looks up the address of ann's host
 - `/dns irc.example.org`: looks up a server
+See: userhost, whois
 
 # You
 
 ## nick
 - `/nick ann`: changes your nick on this network
+See: anick, setname
 
 ## anick
 - `/anick ann`: changes it on every connected network
+See: nick, allserv
 
 ## away
 Others see it when they look you up or write to you.
 - `/away Lunch`: sets you away
 - `/away`: sets you back
+See: aaway, back, awaylist, dnd
 
 ## aaway
 - `/aaway Lunch`: sets you away on every connected network
+- `/aaway`: sets you back on all of them
+See: away, back, allserv
 
 ## back
 - `/back`: sets you back
+See: away
 
 ## setname
 - `/setname Ann of the cats`: changes your real name, on servers that allow it
+See: nick, whois
 
 ## umode
 - `/umode`: shows your own modes
 - `/umode +i`: hides you from people who share no channel with you
+See: mode, oper
 
 # Running a channel
 These need op, and some of them halfop. Channel tools in the Conversation menu has the same with lists to choose from.
 
 ## op
 - `/op ann bob`: gives both op
+- `/op #cats ann`: does it in another channel
+See: deop, halfop, voice, mode
 
 ## deop
 - `/deop ann`: takes it away
+- `/deop #cats ann`: does it in another channel
+See: op
 
 ## halfop
 - `/halfop ann`: gives halfop, on networks that have it
+See: dehalfop, op, voice
 
 ## dehalfop
 - `/dehalfop ann`: takes it away
+See: halfop
 
 ## voice
 - `/voice ann`: lets ann talk in a moderated channel
+- `/voice ann bob`: lets both talk
+See: devoice, op, mute
 
 ## devoice
 - `/devoice ann`: takes it away
+- `/devoice #cats ann`: does it in another channel
+See: voice
 
 ## kick
 - `/kick ann Please calm down`: removes ann, who can come back
+- `/kick #cats ann`: does it in another channel, without a reason
+See: kickban, ban, knockout
 
 ## ban
 With a nick, AppleCat makes the mask: of the host, or what you choose. A time lifts the ban by itself, while AppleCat is connected.
@@ -423,198 +549,264 @@ With a nick, AppleCat makes the mask: of the host, or what you choose. A time li
 - `/ban -account ann`: bans ann's account, on servers that can
 - `/ban -time 30m ann`: for half an hour
 - `/ban *!*@spam.example.org`: bans a mask
+See: unban, bans, kickban, exceptions, masks, times
 
 ## unban
 - `/unban ann`: removes the bans that fit ann
 - `/unban 2`: removes the second that /bans lists
+See: ban, bans
 
 ## kickban
 - `/kickban ann Enough`: bans ann and then kicks
+- `/kickban -time 30m ann Enough`: takes the ban away after half an hour
+- `/kickban -account ann`: bans ann's account, whatever host it comes from
+See: kick, ban, knockout, masks
 
 ## knockout
 - `/knockout ann`: bans and removes ann for 5 minutes
 - `/knockout 2h ann Enough`: for two hours
+See: kickban, ban, times
 
 ## mute
 Someone who is muted can stay and read.
 - `/mute -time 10m ann`: for ten minutes
+See: unmute, quiets, ban, times
 
 ## unmute
 - `/unmute ann`: lets ann talk again
+- `/unmute 2`: the second one that /quiets lists
+See: mute, quiets
 
 ## bans
 - `/bans`: lists the bans here with numbers
+- `/bans #cats`: the same for another channel
+See: ban, unban, exceptions
 
 ## quiets
 - `/quiets`: lists who is muted here
+- `/quiets #cats`: the same for another channel
+See: mute, unmute
 
 ## exceptions
+To add one, type /mode +e and a mask, and with -e to take it away.
 - `/exceptions`: lists who can join in spite of a ban
+See: bans, invites, mode
 
 ## invites
+To add one, type /mode +I and a mask, and with -I to take it away.
 - `/invites`: lists who can join without an invitation
+See: invite, exceptions, mode
 
 ## mode
 - `/mode`: shows the modes of this channel
 - `/mode +m`: only voices and ops can talk
 - `/mode #cats +k secret`: gives #cats a key
+See: op, ban, umode
 
 # Server operators
 Only for the people who run a network. Which of these there are, and how a time is written, depends on the server. IRCop tools in the Tools menu has the same.
 
 ## oper
 - `/oper ann PASSWORD`: makes you a server operator. The password isn't kept or shown
+See: umode, samode, wallops
 
 ## kill
 - `/kill spammer Flooding`: disconnects someone from the network
+See: kline, gline, oper
 
 ## kline
 - `/kline 60 *@spam.example.org Flooding`: bans an address from this server for an hour
+See: gline, dline, eline, masks
 
 ## gline
 - `/gline *@spam.example.org 1h Flooding`: bans an address from the whole network
+See: kline, zline, eline, masks
 
 ## zline
 - `/zline 192.0.2.7 1h Flooding`: bans an IP address
+See: gline, dline
 
 ## dline
 - `/dline 60 192.0.2.7 Flooding`: bans an IP address, on servers with dline
+See: kline, zline
 
 ## eline
 - `/eline *@school.example.org 30d Many users`: keeps an address out of the bans
+See: kline, gline
 
 ## qline
 - `/qline *Serv* 0 Services only`: forbids nicks
+See: kline, gline
 
 ## shun
 - `/shun *@spam.example.org 1h Flooding`: has the server ignore what someone sends
+See: gline, silence
 
 ## wallops
 - `/wallops Restarting in 5 minutes`: writes to everyone who gets wallops
+See: globops, operwall
 
 ## globops
 - `/globops Please look at #help`: writes to all server operators
+See: wallops, locops
 
 ## locops
 - `/locops Please look at #help`: writes to this server's operators
+See: globops, operwall
 
 ## operwall
 - `/operwall Please look at #help`: writes to all server operators
+See: wallops, globops
 
 ## sajoin
 - `/sajoin ann #help`: makes ann join a channel
+See: sapart, samode
 
 ## sapart
 - `/sapart ann #help`: makes ann leave it
+See: sajoin
 
 ## sanick
 - `/sanick ann ann2`: changes ann's nick
+See: samode
 
 ## samode
 - `/samode #help +o ann`: changes modes without being in the channel or op there
+See: mode, sajoin
 
 ## rehash
 - `/rehash`: has the server read its settings again
+See: oper, stats
 
 # Networks
 
 ## connect
 - `/connect`: connects to this network
 - `/connect Libera`: connects to another of yours
+See: disconnect, reconnect, network
 
 ## disconnect
 - `/disconnect Good night`: disconnects from this network, and stays so
+- `/disconnect`: does it with the reason from your default messages
+See: connect, rmreconns
 
 ## reconnect
 - `/reconnect`: disconnects and connects again
+See: connect, rmreconns
 
 ## rmreconns
 - `/rmreconns`: stops every network that is waiting to connect again
+See: reconnect, disconnect
 
 ## network
 - `/network list`: lists your networks
 - `/network next`: goes to the next connected one
 - `/network add Example irc.example.org`: adds one, encrypted on port 6697
 - `/network set nick ann`: changes a setting of this network
+See: connect, set, login, chanset
 
 ## login
 Better set it under Login in the network's settings, and then it happens by itself.
 - `/login`: logs in with what is set there
+- `/login ann PASSWORD`: logs in to another account this time
+See: certificate, register, ns
 
 ## certificate
 Logs you in without a password, on networks that support it.
 - `/certificate make`: makes one for this network
 - `/certificate add`: has your account take it. Log in first
+See: login, bouncer
 
 ## register
 On some servers only. On others, /ns register does it.
 - `/register * ann@example.org PASSWORD`: makes an account by the name of your nick
+See: verify, login, ns
 
 ## verify
 - `/verify ann CODE`: finishes making the account, with the code from the email
+See: register
 
 ## ns
 NickServ keeps nicks and accounts. The other services are asked in the same way.
 - `/ns help`: lists what NickServ can do
 - `/ns identify PASSWORD`: logs in. The password isn't kept or shown
+See: cs, login, register
 
 ## cs
 - `/cs help`: lists what ChanServ, which looks after channels, can do
 - `/cs op #cats ann`: has ChanServ give op
+See: ns, op
 
 ## ms
 - `/ms help`: lists what MemoServ, which keeps messages for people who are away, can do
+See: ns
 
 ## hs
 - `/hs help`: lists what HostServ, which changes the host that others see, can do
+See: ns
 
 ## bs
 - `/bs help`: lists what BotServ, which puts bots in channels, can do
+See: cs
 
 ## lag
 - `/lag`: measures how long the server takes to answer
 - `/lag all`: measures every network
+See: ping
 
 ## lusers
 - `/lusers`: asks how many users the network has
+See: count, list
 
 ## motd
 - `/motd`: shows the server's message of the day
+See: rules, info
 
 ## rules
 - `/rules`: shows the server's rules
+See: motd
 
 ## admin
 - `/admin`: shows who runs the server
+See: info, version
 
 ## info
 - `/info`: shows what the server's program is
+See: admin, version
 
 ## uptime
 - `/uptime`: asks how long the server has been up
+See: stats
 
 ## map
 - `/map`: lists the network's servers
+See: links
 
 ## links
 - `/links`: lists how the servers are connected
+See: map
 
 ## stats
 Which letters there are, and who may ask, depends on the server.
 - `/stats u`: asks how long the server has been up
+See: uptime
 
 ## persistence
 - `/persistence set on`: stays on an Ergo server while you are gone, as with a bouncer
 - `/persistence get`: asks whether it does
+See: bouncer
 
 ## metadata
 - `/metadata * LIST`: lists what the server keeps about you, on servers that do
+See: setname
 
 ## cap
 - `/cap LS`: lists the extensions that the server has
+See: raw
 
 ## raw
 - `/raw VERSION`: sends a line to the server as it is
+See: cap
 
 # Bouncers
 A bouncer stays connected for you and keeps what you miss. Bouncer networks in the AppleCat menu has the same in a window.
@@ -624,15 +816,21 @@ A bouncer stays connected for you and keeps what you miss. Bouncer networks in t
 - `/bouncer add host=irc.example.org name=Example`: adds one
 - `/bouncer off Example`: disconnects the bouncer from it
 - `/bouncer status`: asks soju how it is
+See: bouncerserv, network, detach, certificate
 
 ## bouncerserv
 - `/bouncerserv help`: lists what soju can do
+- `/bouncerserv network status`: lists your networks there
+See: bouncer
 
 ## znc
 - `/znc help`: lists what ZNC can do
+- `/znc ListNetworks`: lists your networks there
+See: controlpanel, playback, detach
 
 ## controlpanel
 - `/controlpanel help`: lists what the module can do
+See: znc
 
 # Files
 
@@ -641,21 +839,26 @@ Needs a server or bouncer that takes files.
 - `/upload C:\Files\cat.jpg`: uploads a file and gives you its link
 - `/upload`: says how far a file is
 - `/upload stop`: stops it
+See: dcc
 
 ## dcc
 Goes straight to the other person, who sees your address.
 - `/dcc`: lists the transfers
 - `/dcc send ann C:\Files\cat.jpg`: offers ann a file
 - `/dcc get ann`: takes the file that ann offers
+See: upload
 
 ## log
 Which files, and how they are named, is under History and logs in Settings.
 - `/log`: says whether this conversation is logged
 - `/log on`: logs it to a text file
 - `/log open mentions.log HILIGHT`: also writes every mention to a file
+See: export, lastlog, levels
 
 ## export
 - `/export`: writes everything kept from here to a text file in the logs folder, and says where
+- `/export C:\Logs\cats.txt`: writes it to that file
+See: log, search
 
 # Encryption
 
@@ -664,16 +867,22 @@ Only in private chats, and the other person's program needs it too. Compare a se
 - `/otr init`: starts an encrypted chat, or agrees to one
 - `/otr authq Where did we meet? Paris`: asks a question, and the answer has to be the same
 - `/otr finish`: ends it
+See: setkey, query
 
 ## setkey
 FiSH, for channels and private chats. Give others the key some other way than IRC.
 - `/setkey #club KEY`: encrypts #club with a key
+- `/setkey KEY`: encrypts the open conversation
+See: delkey, keys, otr
 
 ## delkey
 - `/delkey #club`: stops encrypting it
+- `/delkey`: does it for the open conversation
+See: setkey, keys
 
 ## keys
 - `/keys`: lists the encrypted conversations
+See: setkey, delkey
 
 # Settings and shortcuts
 Everything in the Settings window can be changed by typing too.
@@ -684,40 +893,49 @@ Everything in the Settings window can be changed by typing too.
 - `/set show_away off`: changes one
 - `/set -default quit_message`: puts one back as it was at first
 - `/set -clear quit_message`: empties it
+See: toggle, network, chanset
 
 ## toggle
 - `/toggle show_away`: turns a setting on or off
+See: set
 
 ## bind
 - `/bind`: lists the keyboard shortcuts
 - `/bind Ctrl+F2 /away Lunch`: Ctrl+F2 runs a command
 - `/bind Ctrl+F2 none`: takes it away
+See: alias, help
 
 ## alias
 AppleCat comes with some, such as /j for /join. They can be changed and removed like your own, here or on the Aliases page of Settings. Between commands goes a ;. $* is all that you type after the name, $0 the first word, $1 the second, and $1- everything from the second on. See the variables topic for more.
 - `/alias hi /me waves at $*`: makes /hi
 - `/alias -hi`: removes it
+- `/alias awhile /away Back soon ; /wait 300 ; /back`: makes /awhile, which sets you away for five minutes
 - `/alias defaults`: brings back those that came with AppleCat
 - `/alias`: lists them all
+See: unalias, bind, variables
 
 ## unalias
 - `/unalias hi`: removes /hi
+See: alias
 
 ## variables
 - `/variables`: lists everything that starts with $ and what it is now
 - `/variables lag`: lists those with lag in them
+See: alias, ctcpreplies, echo
 
 ## help
 - `/help`: opens the commands, by category
 - `/help join`: tells about one, with examples
 - `/help levels`: tells about a topic
 - `/help topics`: lists the topics
+See: set, bind
 
 ## ctcpreplies
 What your program answers when someone asks it for its version or the time. Default messages in Settings has them too.
 - `/ctcpreplies`: lists the replies
 - `/ctcpreplies VERSION AppleCat`: changes one
 - `/ctcpreplies -VERSION`: stops answering it
+See: ctcp, variables
 
 # Scripts and plugins
 Scripts are small and written in JavaScript. Plugins are programs that can do anything that AppleCat can.
@@ -728,33 +946,43 @@ Scripts are small and written in JavaScript. Plugins are programs that can do an
 - `/script about later`: says what it does, and what it uses, such as the web
 - `/script update`: updates all of them
 - `/script folder`: opens the folder for scripts of your own
+See: eval, plugin, timer
 
 ## plugin
 - `/plugin find`: lists the plugins that you can get
 - `/plugin install NowPlaying`: gets one and installs it
 - `/plugin list`: lists yours
+See: script
 
 ## eval
 - `/eval 6 * 7`: runs a piece of JavaScript and shows 42
+- `/eval applecat.version`: shows AppleCat's version
+See: script
 
 # Commands that run commands
 
 ## allchan
 - `/allchan /me waves`: runs a command in every channel of this network
+- `/allchan /topic`: shows the topic of every channel
+See: allserv, amsg
 
 ## allserv
 - `/allserv /away Lunch`: runs a command on every connected network
+See: allchan, connect
 
 ## timer
 - `/timer tea 1 240 /speak Tea is ready`: runs a command once, in 4 minutes
 - `/timer tea off`: stops it
 - `/timer`: lists them
+See: wait, alias, times
 
 ## wait
 - `/wait 5`: waits 5 seconds before the next command of an alias, or on connecting
+See: timer, alias
 
 ## echo
-- `/echo Hello $N`: shows a line that only you see
+- `/echo Dinner is ready`: shows a line that only you see, for aliases and timers
+See: speak, variables
 
 # Topics
 
@@ -770,6 +998,7 @@ Write them one after the other. A - in front takes one away, and a + adds one to
 - `/window level ALL -NOTICES`: everything but notices
 - `/set speech_levels ALL -JOINS -PARTS -QUITS`: speaks everything but who comes and goes
 - `/log open mentions.log HILIGHT`: writes mentions to a file
+See: ignore, window, lastlog, log
 
 ## variables: Variables
 A name with a $ in front, which AppleCat fills in. They work in aliases, keyboard shortcuts, commands on connecting, default messages, CTCP replies and scripts, and in /say, /me and /echo inside those. What you type yourself is sent as it is.
@@ -779,13 +1008,16 @@ Square brackets leave out a part when its variable is empty: [, $topic]. Write $
 /variables lists all of them, with what they are now. Plugins and scripts can add more.
 - `/alias where /say I'm in $C on $T`: tells others where you are
 - `/variables`: lists them
+See: alias, bind, echo
 
 ## masks: Masks
 A mask says whom a ban or an ignore is for: NICK!USER@HOST. A * stands for anything, and a ? for one letter.
 - `/ban *!*@host.example.org`: everyone from that host
 - `/ignore ann*!*@*`: everyone whose nick starts with ann
+See: ban, ignore, kline
 
 ## times: Times
 Where a command takes a time, 30 is minutes. 2h, 1h30m and 1d are hours and days, and until 14:30 is that time today, or tomorrow when it has passed.
 - `/dnd until 8:00`: do not disturb until 8 in the morning
 - `/sounds off 1d`: no sounds from here for a day
+See: dnd, sounds, knockout, timer

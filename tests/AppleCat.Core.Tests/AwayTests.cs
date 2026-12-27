@@ -133,7 +133,7 @@ public class AwayTests
         Assert.Equal("what plays", offered.About(0));
         Assert.Null(Completion.Start(channel, "/alias x say $zzz", 17));
         Assert.True(await Commands.TypedAsync(t.App, channel, "/variables song"));
-        Assert.Contains("! 1 variable listed", t.Listener.Said);
+        Assert.StartsWith("! 1 variable. $song: what plays", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.Equal(("me has x", false), Variables.Compose("me has $song[, $encryption]", t.Network, channel));
         Assert.Equal(("has x", true), Variables.Compose("/me has $song", t.Network, channel));
     });

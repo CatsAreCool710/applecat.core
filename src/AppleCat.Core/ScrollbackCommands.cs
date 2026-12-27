@@ -44,7 +44,7 @@ public static partial class Commands
                 Show(c, $"{(network is null ? "" : network + " ")}{one.Conversation}: {TextLog.Write(one.Line)}", one.Line.Secrecy != Secrecy.None);
             }
 
-            return await Answer(c, found.IsEmpty ? "Nothing found" : $"{(found.Length == 100 ? "The newest " : "")}{Wording.Count(found.Length, "message", "messages")} listed");
+            return await Answer(c, found.IsEmpty ? "Nothing found" : Listed(c, (found.Length == 100 ? "The newest " : "") + Wording.Count(found.Length, "message", "messages")));
         }),
         new("scrollback", "goto TIME OR DAY, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first or last line", Scrollback),
         new("log", "[on, off, where, file NAME, list, open FILE [LEVELS] or close NUMBER]",
@@ -201,7 +201,7 @@ public static partial class Commands
                 Show(c, (here.IsTalk ? "" : e.Conversation + " ") + TextLog.Write(new StoredLine(e.Time, LineKind.Message, e.Sender.Name, e.Text)), e.IsEncrypted);
             }
 
-            return await Answer(c, answer.IsEmpty ? "Nothing found" : $"{Wording.Count(answer.Length, "line", "lines")} listed");
+            return await Answer(c, answer.IsEmpty ? "Nothing found" : Listed(c, Wording.Count(answer.Length, "line", "lines")));
         }
 
         bool Fits(StoredLine l)
@@ -241,7 +241,7 @@ public static partial class Commands
         }
 
         return await Answer(c, count == 0 ? "Nothing found" : isCount ? $"{Wording.Count(count, "line", "lines")}"
-            : $"{(count >= most ? "The newest " : "")}{Wording.Count(count, "line", "lines")} listed");
+            : Listed(c, (count >= most ? "The newest " : "") + Wording.Count(count, "line", "lines")));
     }
 
     /// <summary>The newest lines that fit, with those around them, oldest first. Null stands between groups that don't touch.</summary>
@@ -337,7 +337,7 @@ public static partial class Commands
                     Show(c, $"{index + 1}. {log}");
                 }
 
-                return await Answer(c, logs.Count == 0 ? "No more logs" : Wording.Count(logs.Count, "more log", "more logs") + " listed");
+                return await Answer(c, logs.Count == 0 ? "No more logs" : Listed(c, Wording.Count(logs.Count, "more log", "more logs")));
             case "OPEN":
                 if (ExtraLog.Read(rest, out var problem) is null)
                 {

@@ -57,7 +57,7 @@ public sealed class ChoiceTests : IDisposable
 
         Assert.All(Options.Program, o => Assert.NotEmpty(o.Section));
         Assert.StartsWith("Sections: speech, timestamps, windows", await Type("/set -section"), StringComparison.Ordinal);
-        Assert.EndsWith("settings listed", await Type("/set -section timestamps"), StringComparison.Ordinal);
+        Assert.Contains(" settings. ", await Type("/set -section timestamps"), StringComparison.Ordinal);
         Assert.Contains(t.App.Current!.Lines, l => l.Text.StartsWith("time", StringComparison.Ordinal));
         Assert.Contains("There is no section cats", await Type("/set -section cats", false), StringComparison.Ordinal);
         Assert.Equal("sounds: off", await Type("/set -clear sounds"));

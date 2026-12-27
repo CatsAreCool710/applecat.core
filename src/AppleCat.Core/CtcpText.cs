@@ -62,7 +62,7 @@ public static partial class Commands
                 Show(c, $"${one.Name}: {one.About}{(one.NeedsPlace ? ", not in CTCP replies" : "")}. Now {value}");
             }
 
-            return Answer(c, Wording.Count(all.Count, "variable", "variables") + " listed");
+            return Answer(c, Listed(c, Wording.Count(all.Count, "variable", "variables")));
         }),
     ];
 
@@ -81,7 +81,7 @@ public static partial class Commands
                 Show(c, $"CTCP {known}: {Told(reply)}");
             }
 
-            return Answer(c, replies.IsEmpty ? $"No CTCP replies{place}" : $"{Wording.Count(replies.Count, "CTCP reply", "CTCP replies")} listed{place}");
+            return Answer(c, replies.IsEmpty ? $"No CTCP replies{place}" : Listed(c, Wording.Count(replies.Count, "CTCP reply", "CTCP replies"), place));
         }
 
         var isRemoval = name[0] == '-';

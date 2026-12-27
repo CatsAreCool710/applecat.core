@@ -29,6 +29,9 @@ public sealed record HelpSection(string Name, string Title, ImmutableArray<strin
 {
     /// <summary>The command it is about, or null for a topic.</summary>
     public Command? Command { get; init; }
+
+    /// <summary>Other commands and topics that help here, by what to type after /help.</summary>
+    public ImmutableArray<string> SeeAlso { get; init; } = [];
 }
 
 /// <summary>Commands that belong together.</summary>
@@ -57,7 +60,7 @@ public static class Help
         foreach (var part in ("\n" + file.ReadToEnd().ReplaceLineEndings("\n")).Split("\n# ", StringSplitOptions.RemoveEmptyEntries))
         {
             var sections = part.Split("\n## ");
-            var (name, intro, _) = Take(sections[0]);
+            var (name, intro, _, _) = Take(sections[0]);
             categories.Add(new HelpCategory(name, intro, [.. sections.Skip(1).Select(s => Section(s, name == Topics))]));
         }
 
@@ -66,26 +69,32 @@ public static class Help
 
     private static HelpSection Section(string text, bool isTopic)
     {
-        var (head, paragraphs, examples) = Take(text);
+        var (head, paragraphs, examples, others) = Take(text);
         var colon = head.IndexOf(": ", StringComparison.Ordinal);
         var (name, title) = colon < 0 ? (head, head) : (head[..colon], head[(colon + 2)..]);
         return new HelpSection(name, title, paragraphs, examples)
         {
             Command = isTopic ? null : Commands.All.FirstOrDefault(c => c.Name == name),
+            SeeAlso = others,
         };
     }
 
-    private static (string Head, ImmutableArray<string> Paragraphs, ImmutableArray<HelpExample> Examples) Take(string text)
+    private static (string Head, ImmutableArray<string> Paragraphs, ImmutableArray<HelpExample> Examples, ImmutableArray<string> SeeAlso) Take(string text)
     {
         var lines = text.Split('\n', StringSplitOptions.TrimEntries);
         var paragraphs = ImmutableArray.CreateBuilder<string>();
         var examples = ImmutableArray.CreateBuilder<HelpExample>();
+        ImmutableArray<string> others = [];
         foreach (var line in lines.Skip(1).Where(l => l.Length > 0))
         {
             var end = line.IndexOf("`: ", StringComparison.Ordinal);
             if (line.StartsWith("- `", StringComparison.Ordinal) && end > 0)
             {
                 examples.Add(new HelpExample(line[3..end], line[(end + 3)..]));
+            }
+            else if (line.StartsWith("See: ", StringComparison.Ordinal))
+            {
+                others = [.. line[5..].Split(", ")];
             }
             else if (line == "{levels}")
             {
@@ -98,7 +107,7 @@ public static class Help
             }
         }
 
-        return (lines[0], paragraphs.DrainToImmutable(), examples.DrainToImmutable());
+        return (lines[0], paragraphs.DrainToImmutable(), examples.DrainToImmutable(), others);
     }
 
     private static void AddRange(this ImmutableArray<string>.Builder to, IEnumerable<Levels> levels, Func<Levels, string> write)

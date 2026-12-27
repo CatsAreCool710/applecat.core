@@ -144,7 +144,15 @@ public static class HelpPage
 
         section.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
         List(page, section.Examples.Select(e => (e.Text, e.About)));
+        if (!section.SeeAlso.IsEmpty)
+        {
+            page.Append("<p>See also ").AppendJoin(", ", section.SeeAlso.Select(Link)).Append("</p>\n");
+        }
     }
+
+    /// <summary>To the command of that name, or to the topic when there is no such command.</summary>
+    private static string Link(string name) => Core.Commands.All.Any(c => c.Name == name)
+        ? $"<a href=\"#{Encode(name)}\">/{Encode(name)}</a>" : $"<a href=\"#topic-{Encode(name)}\">{Encode(Help.Topic(name)?.Title ?? name)}</a>";
 
     private static void Heading(StringBuilder page, int level, string text, string? id = null) =>
         page.Append(CultureInfo.InvariantCulture, $"<h{level}{(id is null ? "" : $" id=\"{Encode(id)}\"")}>{Encode(text)}</h{level}>\n");
