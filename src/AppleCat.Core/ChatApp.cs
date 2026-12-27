@@ -217,7 +217,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private readonly DateTimeOffset _startedOn;
 
     /// <summary>Whether it is time to look for updates again, going by when that was done last and what the user wants.</summary>
-    public bool IsTimeToCheck(DateTimeOffset last) => MayCheckForUpdates && Preferences.UpdateCheck switch
+    public bool IsTimeToCheck(DateTimeOffset last, UpdateCheck wanted) => MayCheckForUpdates && wanted switch
     {
         UpdateCheck.AtStart => last < _startedOn,
         UpdateCheck.Daily => Clock.GetUtcNow() - last >= TimeSpan.FromDays(1),

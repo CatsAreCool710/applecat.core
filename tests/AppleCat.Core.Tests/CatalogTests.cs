@@ -156,20 +156,21 @@ public sealed class CatalogTests : IDisposable
         t.App.Tick();
         await t.Until(() => t.Listener.Said.Contains("1 script or plugin has an update: purr 1.1.0. To install: /script update"), "the update is told");
 
-        // Told once, and not at all when it is off.
+        // Told once, and not at all when it is off. How often AppleCat itself is looked for is another matter.
+        t.App.Preferences.UpdateCheck = UpdateCheck.Never;
         t.Listener.Said.Clear();
         clock.Advance(TimeSpan.FromHours(25));
         asked = _site.Asked;
         t.App.Tick();
         await t.Until(() => _site.Asked == asked + 2, "the site is asked again");
         await Task.Delay(50);
-        t.App.Preferences.UpdateCheck = UpdateCheck.Weekly;
+        t.App.Preferences.ExtensionCheck = UpdateCheck.Weekly;
         clock.Advance(TimeSpan.FromHours(25));
         t.App.Tick();
         Assert.Equal(asked + 2, _site.Asked);
-        t.App.Preferences.UpdateCheck = UpdateCheck.AtStart;
+        t.App.Preferences.ExtensionCheck = UpdateCheck.AtStart;
         t.App.Tick();
-        t.App.Preferences.UpdateCheck = UpdateCheck.Never;
+        t.App.Preferences.ExtensionCheck = UpdateCheck.Never;
         clock.Advance(TimeSpan.FromDays(25));
         t.App.Tick();
         Assert.Equal(asked + 2, _site.Asked);

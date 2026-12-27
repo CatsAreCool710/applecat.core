@@ -166,7 +166,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
     /// <summary>Now and then, asks for newer ones and tells of them once.</summary>
     internal void Tick()
     {
-        if (_isChecking || !app.Preferences.ChecksExtensions || !app.IsTimeToCheck(app.Settings.CatalogCheckedAt) || app.Clock.GetUtcNow() < _retryAt
+        if (_isChecking || !app.IsTimeToCheck(app.Settings.CatalogCheckedAt, app.Preferences.ExtensionCheck) || app.Clock.GetUtcNow() < _retryAt
             || !(app.Extensions.Available(isPlugin: false).Count + app.Extensions.Available(isPlugin: true).Count > 0))
         {
             return;

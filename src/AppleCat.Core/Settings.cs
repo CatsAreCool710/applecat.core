@@ -498,11 +498,11 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Writing something ends being away.</summary>
     public bool ReturnsOnWriting { get; set; }
 
-    /// <summary>When to ask GitHub and AppleCat's site whether there is something newer.</summary>
+    /// <summary>When to ask GitHub whether there is a newer AppleCat.</summary>
     public UpdateCheck UpdateCheck { get; set; } = UpdateCheck.Daily;
 
-    /// <summary>Asks about scripts and plugins too, and not only about AppleCat.</summary>
-    public bool ChecksExtensions { get; set; } = true;
+    /// <summary>When to ask AppleCat's site whether there is something newer of the scripts and plugins here.</summary>
+    public UpdateCheck ExtensionCheck { get; set; } = UpdateCheck.Daily;
 
     /// <summary>Opens the window with what is new when there is a newer version, instead of only telling of it.</summary>
     public bool OpensUpdates { get; set; }
