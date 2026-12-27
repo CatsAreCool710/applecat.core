@@ -82,6 +82,8 @@ public static class Options
                 p => f.Read(p.SpeechFormats), (p, v) => SpeechFormats.WhyNot(v) ?? Done(() => f.Write(p.SpeechFormats, v)))),
             Choice<Preferences, SpokenEmoji>("speech_emoji", "Emoji in messages: all, count_repeats or none", p => p.SpokenEmoji, (p, v) => p.SpokenEmoji = v),
             Choice<Preferences, SpokenLinks>("speech_links", "Links in messages: whole, only the site, or only the word link", p => p.SpokenLinks, (p, v) => p.SpokenLinks = v),
+            Switch<Preferences>("speech_nick_once", "Says a nick only once when the same person writes several messages in a row", p => p.SpeaksNickOnce, (p, v) => p.SpeaksNickOnce = v),
+            Number<Preferences>("speech_missed", "After how many minutes in other programs it says what you missed when you come back, or 0 for never", p => p.CatchUpMinutes, (p, v) => p.CatchUpMinutes = v, 0, 1440),
             Switch<Preferences>("speech_replies", "Reads the message that a reply is to", p => p.SpeaksReplies, (p, v) => p.SpeaksReplies = v),
             Switch<Preferences>("speech_reactions", "Reads reactions with their message", p => p.SpeaksReactions, (p, v) => p.SpeaksReactions = v),
             Switch<Preferences>("speech_plain_names", "Speaks channel names as words", p => p.SpeaksPlainNames, (p, v) => p.SpeaksPlainNames = v),
@@ -146,6 +148,7 @@ public static class Options
             Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
             Switch<Preferences>("link_titles", "Looks up the titles of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkTitles, (p, v) => p.ShowsLinkTitles = v),
             Switch<Preferences>("link_pictures", "Shows the pictures of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkPictures, (p, v) => p.ShowsLinkPictures = v),
+            Number<Preferences>("link_picture_width", "How wide these pictures are at most", p => p.LinkPictureWidth, (p, v) => p.LinkPictureWidth = v, 80, 1200),
             Switch<Preferences>("link_guard", "Asks before opening a link that may be fake, and tells when one is copied", p => p.GuardsLinks, (p, v) => p.GuardsLinks = v),
             List<Preferences>("link_trusted", "Sites that link_guard never asks about, such as example.org", p => p.TrustedSites, (p, v) => p.TrustedSites = v),
             List<Preferences>("link_unwanted", "Sites that link_guard always asks about", p => p.UnwantedSites, (p, v) => p.UnwantedSites = v),
@@ -184,12 +187,17 @@ public static class Options
             Switch<Preferences>("show_conversations", "Shows the conversation list", p => p.ShowsConversations, (p, v) => p.ShowsConversations = v),
             Switch<Preferences>("send_on_enter", "Enter sends. Off, it starts a new line and Ctrl+Enter sends", p => p.SendsOnEnter, (p, v) => p.SendsOnEnter = v),
             Switch<Preferences>("open_at_unread", "Opening a conversation goes to its first unread message", p => p.OpensAtUnread, (p, v) => p.OpensAtUnread = v),
-            Choice<Preferences, NumberKeys>("keys_conversations", "What to hold with a number to go to a conversation", p => p.ConversationKeys, (p, v) => p.ConversationKeys = v),
-            Choice<Preferences, NumberKeys>("keys_messages", "What to hold with a number to read one of the newest messages", p => p.MessageKeys, (p, v) => p.MessageKeys = v),
+            Switch<Preferences>("scroll_from_box", "Page up and Page down in the message box scroll the messages", p => p.PagesFromBox, (p, v) => p.PagesFromBox = v),
+            Switch<Preferences>("scroll_half_pages", "Page up and Page down go half a page, so that some lines stay in sight", p => p.ScrollsHalfPages, (p, v) => p.ScrollsHalfPages = v),
+            Switch<Preferences>("mouse_zoom", "Ctrl with the mouse wheel changes the zoom", p => p.ZoomsWithWheel, (p, v) => p.ZoomsWithWheel = v),
+            Choice<Preferences, NickAction>("nick_click", "What a double click or Enter on a nick does", p => p.NickClick, (p, v) => p.NickClick = v),
+            Choice<Preferences, MiddleClick>("mouse_middle", "What a click with the middle button on a conversation does", p => p.MiddleClick, (p, v) => p.MiddleClick = v),
+            Held("keys_conversations", "What to hold with a number to go to a conversation", 0, p => p.ConversationKeys, (p, v) => p.ConversationKeys = v),
+            Held("keys_messages", "What to hold with a number to read one of the newest messages", 1, p => p.MessageKeys, (p, v) => p.MessageKeys = v),
             Choice<Preferences, MessageAction>("keys_messages_once", "What those keys do with the message", p => p.MessageOnce, (p, v) => p.MessageOnce = v),
             Choice<Preferences, MessageAction>("keys_messages_twice", "What they do when pressed twice quickly", p => p.MessageTwice, (p, v) => p.MessageTwice = v),
             Choice<Preferences, MessageAction>("keys_messages_three_times", "What they do when pressed three times quickly", p => p.MessageThrice, (p, v) => p.MessageThrice = v),
-            Choice<Preferences, NumberKeys>("keys_messages_other", "What to hold with a number for three more things", p => p.OtherMessageKeys, (p, v) => p.OtherMessageKeys = v),
+            Held("keys_messages_other", "What to hold with a number for three more things", 2, p => p.OtherMessageKeys, (p, v) => p.OtherMessageKeys = v),
             Choice<Preferences, MessageAction>("keys_messages_other_once", "What those other keys do with the message", p => p.OtherMessageOnce, (p, v) => p.OtherMessageOnce = v),
             Choice<Preferences, MessageAction>("keys_messages_other_twice", "What they do when pressed twice quickly", p => p.OtherMessageTwice, (p, v) => p.OtherMessageTwice = v),
             Choice<Preferences, MessageAction>("keys_messages_other_three_times", "What they do when pressed three times quickly", p => p.OtherMessageThrice, (p, v) => p.OtherMessageThrice = v),
@@ -314,6 +322,8 @@ public static class Options
                 (p, v) => Done(() => p.Filters = Parts(v))),
             new("speech_filters", "Texts that keep what others say from being spoken, with ; between them. It is still shown", [], p => string.Join("; ", p.SpeechFilters),
                 (p, v) => Done(() => p.SpeechFilters = Parts(v))),
+            new("dnd_hours", "The hours of each day when Do not disturb turns itself on, such as 22:00-07:00", [], p => p.QuietHours,
+                (p, v) => DoNotDisturb.WhyNotHours(v) ?? Done(() => (p.QuietHours, p.QuietHoursBegan) = (v.Trim(), null))),
             Switch<Preferences>("dnd_away", "Marks you away during Do not disturb", p => p.QuietIsAway, (p, v) => p.QuietIsAway = v),
             Switch<Preferences>("dnd_notifications", "Do not disturb stops desktop notifications too", p => p.QuietStopsNotifications, (p, v) => p.QuietStopsNotifications = v),
             Switch<Preferences>("dnd_private", "Lets private messages through Do not disturb", p => p.QuietAllowsPrivate, (p, v) => p.QuietAllowsPrivate = v),
@@ -322,6 +332,9 @@ public static class Options
 
         .. In("writing",
         [
+            new("usual_nick", "The nick that new networks begin with, or empty for the one of your first network", [], p => p.UsualNick,
+                (p, v) => v.Any(char.IsWhiteSpace) ? "A nick has no spaces" : Done(() => p.UsualNick = v)),
+            Switch<Preferences>("absent_nicks", "Tells you when you write to someone who has left the channel", p => p.WarnsOfAbsent, (p, v) => p.WarnsOfAbsent = v),
             Switch<Preferences>("send_typing", "Tells others when you are typing", p => p.SendsTyping, (p, v) => p.SendsTyping = v),
             Switch<Preferences>("read_receipts", "Tells people in private chats that you read their messages, and shows when they read yours, if they use it too", p => p.SendsReadReceipts, (p, v) => p.SendsReadReceipts = v),
             Switch<Preferences>("ignore_on_server", "Has the server hold back private messages from those you ignore, on servers that can", p => p.IgnoresOnServer, (p, v) => p.IgnoresOnServer = v),
@@ -417,6 +430,8 @@ public static class Options
             new("sound_profile", "Which sounds are on: default, essentials, conversations, channels, comings and goings, everything, or one of your own profiles",
                 [.. SoundProfiles.BuiltIn.Select(p => p.Name)], p => SoundProfiles.Current(p).Name,
                 (p, v) => (SoundProfiles.Use(p, v.Replace('_', ' ')) ?? SoundProfiles.Use(p, v)) is null ? $"There is no sound profile {v}. /soundprofile lists them" : null),
+            new("person_sounds", "Sounds for messages of certain people, with ; between them, such as: ann = private; bob = joined", [], p => PersonSounds.Write(p.PersonSounds, "; "),
+                (p, v) => PersonSounds.Read(v, out var sounds) ?? Done(() => p.PersonSounds = sounds)),
             .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound.{s.File}", $"The sound for: {s.Name}", OnOff,
                 p => Sounds.IsOn(p, s.Event) ? "on" : "off",
                 (p, v) => Turned(v, Sounds.IsOn(p, s.Event)) is not { } isOn ? $"sound.{s.File} is on or off" : Done(() => SoundProfiles.Turn(p, s.Event, isOn)))
@@ -569,6 +584,7 @@ public static class Options
         Of<Conversation>("levels", "Lines it takes besides its own", c => c.Levels, (c, v) => c.Levels = v, Levels.None),
         Switch<Conversation>("smart_filter", "Hides joins, parts, quits and nick changes there of those who haven't said anything lately", c => c.HidesIdleTraffic, (c, v) => c.HidesIdleTraffic = v),
         Of<Conversation>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
+        Switch<Conversation>("pictures", "Shows the pictures of links there", c => c.ShowsPictures, (c, v) => c.ShowsPictures = v),
         Switch<Conversation>("pinned", "Keeps it above the others", c => c.IsPinned, (c, v) => c.IsPinned = v),
         Number<Conversation>("number", "Its window number, or 0 for the next free one", c => c.Number, (c, v) => c.Network.App.SetNumber(c, v), 0, 999),
         new("highlight_words", "Words that count as a mention there, with ; between them", [], c => string.Join("; ", c.MentionWords),
@@ -668,6 +684,31 @@ public static class Options
             var at = names.FindIndex(n => n.Equals(text, StringComparison.OrdinalIgnoreCase));
             return at >= 0 ? Done(() => write(t, Enum.GetValues<TValue>()[at])) : $"{name} is one of {string.Join(", ", names)}";
         });
+    }
+
+    /// <summary>What is held with the numbers. The other uses keep theirs.</summary>
+    private static NamedSetting<Preferences> Held(string name, string about, int use, Func<Preferences, NumberKeys> read, Action<Preferences, NumberKeys> write)
+    {
+        var usual = Choice(name, about, read, write);
+        return usual with
+        {
+            Write = (p, text) =>
+            {
+                var before = read(p);
+                if (usual.Write(p, text) is { } wrong)
+                {
+                    return wrong;
+                }
+
+                if (NumberKeyUses.Taken(p, read(p), use) is not { } by)
+                {
+                    return null;
+                }
+
+                write(p, before);
+                return $"{text} with a number is for {by} already";
+            },
+        };
     }
 
     private static NamedSetting<T> Text<T>(string name, string about, Func<T, string> read, Action<T, string> write) =>

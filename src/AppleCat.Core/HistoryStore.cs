@@ -210,6 +210,46 @@ public sealed class HistoryStore : IAsyncDisposable
                     .Replace("%", @"\%", StringComparison.Ordinal).Replace("_", @"\_", StringComparison.Ordinal) + "%")))]);
     }, []);
 
+    /// <summary>Keeps a message apart from the history. One that is kept already gets the new note.</summary>
+    internal void AddBookmark(Bookmark bookmark) => Do(db =>
+    {
+        using var command = Command(db, """
+            INSERT INTO bookmarks (network, conversation, place, time, kind, sender, text, note)
+            VALUES ($network, $conversation, $place, $time, $kind, $sender, $text, $note)
+            ON CONFLICT DO UPDATE SET note = excluded.note WHERE excluded.note <> ''
+            """,
+            ("$network", bookmark.NetworkId), ("$conversation", bookmark.Conversation), ("$place", bookmark.Place), ("$time", bookmark.Time.ToUnixTimeMilliseconds()),
+            ("$kind", (int)bookmark.Kind), ("$sender", bookmark.Sender), ("$text", bookmark.Text), ("$note", bookmark.Note));
+        command.ExecuteNonQuery();
+    });
+
+    internal void NoteBookmark(long id, string note) => Do(db =>
+    {
+        using var command = Command(db, "UPDATE bookmarks SET note = $note WHERE id = $id", ("$note", note), ("$id", id));
+        command.ExecuteNonQuery();
+    });
+
+    internal void RemoveBookmark(long id) => Do(db =>
+    {
+        using var command = Command(db, "DELETE FROM bookmarks WHERE id = $id", ("$id", id));
+        command.ExecuteNonQuery();
+    });
+
+    /// <summary>All of them, the newest first.</summary>
+    internal Task<ImmutableArray<Bookmark>> BookmarksAsync() => Ask(db =>
+    {
+        using var command = Command(db, "SELECT id, network, conversation, place, time, kind, sender, text, note FROM bookmarks ORDER BY id DESC");
+        using var reader = command.ExecuteReader();
+        var all = ImmutableArray.CreateBuilder<Bookmark>();
+        while (reader.Read())
+        {
+            all.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)),
+                (LineKind)reader.GetInt32(5), reader.GetString(6), reader.GetString(7), reader.GetString(8)));
+        }
+
+        return all.ToImmutable();
+    }, []);
+
     /// <summary>The newest messages that mention the user, newest first.</summary>
     public Task<ImmutableArray<FoundLine>> MentionsAsync(int limit = 500) =>
         Ask(db => Found(db, "lines l", "l.is_mention = 1 AND l.is_own = 0", limit, []), []);
@@ -561,6 +601,18 @@ public sealed class HistoryStore : IAsyncDisposable
                 level INTEGER NOT NULL DEFAULT 0,
                 relayed_by TEXT NOT NULL DEFAULT '',
                 secrecy INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS bookmarks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                network TEXT NOT NULL,
+                conversation TEXT NOT NULL,
+                place TEXT NOT NULL,
+                time INTEGER NOT NULL,
+                kind INTEGER NOT NULL,
+                sender TEXT NOT NULL,
+                text TEXT NOT NULL,
+                note TEXT NOT NULL,
+                UNIQUE (network, conversation, time, sender, text)
             );
             CREATE INDEX IF NOT EXISTS by_time ON lines (network, conversation, time);
             CREATE INDEX IF NOT EXISTS mentions ON lines (time) WHERE is_mention = 1;

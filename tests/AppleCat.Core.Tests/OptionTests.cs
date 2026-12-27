@@ -57,7 +57,7 @@ public class OptionTests
     {
         // These have commands of their own: /bind, /log, /ignore, /dnd, /soundprofile and /soundtheme. DeletesClosedHistory is only read from old files.
         Assert.Empty(Missing<Preferences>(
-            Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "IsQuietAway", "OwnSoundProfiles", "SoundTheme", "DeletesClosedHistory"));
+            Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "QuietHours", "QuietHoursBegan", "PersonSounds", "IsQuietAway", "OwnSoundProfiles", "SoundTheme", "DeletesClosedHistory"));
 
         // And these /join, /friend and /ignore. The others are what AppleCat keeps for itself.
         Assert.Empty(Missing<NetworkConfig>(

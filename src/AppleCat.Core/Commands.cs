@@ -124,7 +124,7 @@ public static partial class Commands
             return Yes;
         }),
         new("window", "[NUMBER or COMMAND]", "Goes to a window by number, or: new NAME [LEVELS], close, name NAME, level [LEVELS], "
-            + "hidelevel [LEVELS], server [NETWORK or all], number N, goto NAME, last, next, prev, active, list", Window),
+            + "hidelevel [LEVELS], server [NETWORK or all], number N, move [up, down, first, last or N], goto NAME, last, next, prev, active, list", Window),
         .. SettingCommands(),
         .. EncryptionCommands(),
         .. ReplyCommands(),
@@ -279,11 +279,11 @@ public static partial class Commands
         new("back", "", "Sets you back from away", c => c.Network.ComeBackAsync()),
         new("awaytell", "[on, off or list]", "Tells this channel when you go away with /away and when you are back, or stops that. With list, says which channels are told", TellAway),
 
-        new("connect", "[NETWORK]", "Connects to this network, or another of yours", async c =>
+        new("connect", "[NETWORK or ADDRESS] [PORT] [PASSWORD]", "Connects to this network, another of yours, or any server by its address", async c =>
         {
             if (c.Rest.Length > 0)
             {
-                return await Network(c.With("connect " + c.Rest));
+                return await (IsNetwork(c.App, c.Rest) || !c.Rest.Contains('.', StringComparison.Ordinal) ? Network(c.With("connect " + c.Rest)) : Server(c));
             }
 
             await c.Network.ConnectAsync();
@@ -709,7 +709,7 @@ public static partial class Commands
         });
     }
 
-    [GeneratedRegex(@"\$(?:\$|\*|[0-9]-?|\{[A-Za-z]+\}|[A-Za-z]+\b)")]
+    [GeneratedRegex(@"\$(?:\$|\*|[0-9]-?|\{[A-Za-z]+(?::[^{}]*)?\}|[A-Za-z]+\b)")]
     private static partial Regex Filled();
 
     /// <summary>Only the places for what is typed after an alias, to see what it says without any.</summary>
@@ -1000,8 +1000,36 @@ public static partial class Commands
             return Task.FromResult(false);
         }
 
-        return text.Length == 0 ? Task.FromResult(false)
-            : conversation.Network.SayAsync(conversation, replyTo is null ? text : Replies.Write(conversation, replyTo, text), replyTo: replyTo?.MessageId);
+        return text.Length == 0 ? Task.FromResult(false) : SayAsync(conversation, text, replyTo);
+    }
+
+    private static async Task<bool> SayAsync(Conversation conversation, string text, ChatLine? replyTo)
+    {
+        var app = conversation.Network.App;
+        var absent = app.Preferences.WarnsOfAbsent ? AbsentIn(conversation, text) : null;
+        var isSent = await conversation.Network.SayAsync(conversation, replyTo is null ? text : Replies.Write(conversation, replyTo, text), replyTo: replyTo?.MessageId);
+        if (isSent && absent is not null)
+        {
+            app.Reply(conversation, $"{absent} isn't in {conversation.Title} any more");
+        }
+
+        return isSent;
+    }
+
+    /// <summary>
+    /// Whom a message is for, as in "ann: hello", when they said something in the channel and have
+    /// left it. Someone who was never seen there may be no nick at all.
+    /// </summary>
+    internal static string? AbsentIn(Conversation where, string text)
+    {
+        var end = text.AsSpan().IndexOfAny(": ,");
+        if (where is not { Kind: ConversationKind.Channel, IsIn: true, People.Count: > 0 } || end <= 0 || text[end] == ' ' || where.FindPerson(text[..end]) is not null)
+        {
+            return null;
+        }
+
+        var nick = text[..end];
+        return where.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, RelayedBy.Length: 0 } && where.Network.Names.Equals(l.Sender, nick))?.Sender;
     }
 
     private static Command Service(string name, string service) =>

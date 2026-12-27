@@ -156,8 +156,8 @@ public sealed class Wording(Func<Preferences> preferences)
     /// A line as it is spoken when it is from somewhere else, or when it isn't clear where the user is.
     /// Private messages have no channel.
     /// </summary>
-    internal string Spoken(ChatLine line, SpeechFormats? formats, string channel, string network, bool isPrivate) =>
-        Whole(line, preferences().SpokenTime, formats, channel, network, isPrivate);
+    internal string Spoken(ChatLine line, SpeechFormats? formats, string channel, string network, bool isPrivate, bool isContinued = false) =>
+        Whole(line, preferences().SpokenTime, formats, channel, network, isPrivate, isContinued);
 
     /// <summary>The same for what a command asked for, which has its time as in the list unless the user leaves that out.</summary>
     internal string Answered(ChatLine line, SpeechFormats? formats, string channel, string network, bool isPrivate)
@@ -170,10 +170,10 @@ public sealed class Wording(Func<Preferences> preferences)
     /// <summary>A line that a command of AppleCat's own listed.</summary>
     internal string Answered(ChatLine line) => preferences() is { SkipsAnswerTimes: false } choice ? AddTime(line.Text, "", Time(line), choice.ListTime) : line.Text;
 
-    private string Whole(ChatLine line, TimePlace place, SpeechFormats? formats, string channel, string network, bool isPrivate)
+    private string Whole(ChatLine line, TimePlace place, SpeechFormats? formats, string channel, string network, bool isPrivate, bool isContinued = false)
     {
         var choice = preferences();
-        var format = SpeechFormats.InUse(Pick(line, isPrivate, channel.Length > 0), formats, choice.SpeechFormats);
+        var format = isContinued ? "{message}" : SpeechFormats.InUse(Pick(line, isPrivate, channel.Length > 0), formats, choice.SpeechFormats);
         var time = place == TimePlace.None ? "" : Time(line);
         if (channel.Length == 0)
         {
@@ -310,6 +310,11 @@ public sealed class Wording(Func<Preferences> preferences)
         if (line is { Preview: { } preview, IsDeleted: false })
         {
             spoken += ", " + preview.Spoken;
+        }
+
+        if (!line.MorePictures.IsEmpty && !line.IsDeleted)
+        {
+            spoken += ", " + Count(line.MorePictures.Length, "more picture", "more pictures");
         }
 
         if (!line.Reactions.IsEmpty && choice.SpeaksReactions)

@@ -268,6 +268,17 @@ public sealed class ChatLine : ObservableObject
         }
     }
 
+    /// <summary>The pictures of its other links, when those are shown too.</summary>
+    public ImmutableArray<LinkPreview> MorePictures
+    {
+        get;
+        internal set
+        {
+            field = value;
+            Changed();
+        }
+    } = [];
+
     /// <summary>It only divides the lines around it, such as a new day. It is no message, and doesn't count as one.</summary>
     public bool IsSeparator => Kind is LineKind.Day or LineKind.NewMessages;
 

@@ -160,6 +160,13 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
+    /// <summary>The pictures of links are shown here.</summary>
+    public bool ShowsPictures
+    {
+        get => Config?.ShowsPictures ?? Network.App.Preferences.ShowsLinkPictures;
+        set => Remember().ShowsPictures = Own(value, Network.App.Preferences.ShowsLinkPictures);
+    }
+
     /// <summary>The number that the user gave it, or 0.</summary>
     public int Number
     {

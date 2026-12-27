@@ -331,6 +331,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Speaks something that isn't about any line.</summary>
     public void Say(string text) => Say(text, interrupts: false);
 
+    /// <summary>What was said last was this line, and nothing since.</summary>
+    private ChatLine? _saidLine;
+
     private void Say(string text, bool interrupts, ChatLine? about = null)
     {
         // Most answers don't say what they are about, and then it can be anything in the open conversation.
@@ -340,6 +343,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return;
         }
 
+        _saidLine = about;
         text = app.AutoAway.IsLocked && about is { IsSecret: true, IsChat: true } ? $"Encrypted message from {about.Sender}" : changed;
         Last = text;
         speaker.Say(text, interrupts, about);
@@ -377,7 +381,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         var hasNetwork = where.IsTalk && (!isHere || line.Kind == LineKind.Message);
         var (channel, network) = (isHere || (isPrivate && line.IsChat) ? "" : where.SpokenTitle, hasNetwork ? NetworkOf(where) : "");
         return isAnswer ? app.Wording.Answered(line, where.Network.Config.SpeechFormats, channel, network, isPrivate && line.IsChat && !isHere)
-            : app.Wording.Spoken(line, where.Network.Config.SpeechFormats, channel, network, isPrivate && line.IsChat && !isHere);
+            : app.Wording.Spoken(line, where.Network.Config.SpeechFormats, channel, network, isPrivate && line.IsChat && !isHere, isContinued:
+                Preferences.SpeaksNickOnce && line.IsContinued && line.Previous == _saidLine);
     }
 
     /// <summary>

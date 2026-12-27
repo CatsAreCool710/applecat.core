@@ -69,6 +69,17 @@ public static partial class Commands
 
                 app.SetNumber(here, wanted);
                 return Answer(c, $"{here.Title} is window {wanted}");
+            case "MOVE":
+                bool? isMoved = rest.Trim().ToUpperInvariant() switch
+                {
+                    "UP" or "LEFT" or "PREV" or "PREVIOUS" => app.Layouts.Step(here, -1),
+                    "DOWN" or "RIGHT" or "NEXT" => app.Layouts.Step(here, 1),
+                    "FIRST" => app.Layouts.Move(here, 1),
+                    "LAST" => app.Layouts.Move(here, app.Numbered.Count),
+                    var place => int.TryParse(place, NumberStyles.None, CultureInfo.InvariantCulture, out var to) && to is >= 1 and <= 999 ? app.Layouts.Move(here, to) : null,
+                };
+                return isMoved is null ? Problem(c, "/window move needs up, down, first, last or a number")
+                    : Answer(c, $"{here.Title} is window {app.Numbered.ToList().IndexOf(here) + 1}");
             case "GOTO":
                 return int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out var at)
                     ? GoTo(c, app.Numbered.ElementAtOrDefault(at - 1), $"There is no window {at}")

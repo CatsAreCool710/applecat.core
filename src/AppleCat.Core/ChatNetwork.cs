@@ -368,6 +368,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Find(config.Name)?.NoticesChanged();
     }
 
+    /// <summary>soju says what is pinned here, for all programs that use it, unless the user doesn't want that in this one.</summary>
+    internal bool TakesPinsFromBouncer => Config.SharesPins && FoundBouncer == BouncerKind.Soju;
+
     internal void SetPinned(ConversationConfig config, bool isPinned)
     {
         config.IsPinned = isPinned;
@@ -2652,6 +2655,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else
         {
+            if (e.IsOwn)
+            {
+                App.LinkPreviews.Arrived(where, line);
+            }
+
             if (App.IsReading(where) || (!line.IsOwn && !ignoring.IsNoActivity && !treatment.HasFlag(Extensions.Treatment.NotCounted)))
             {
                 Count(where, line);
@@ -2738,6 +2746,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         else if ((isMention || isPrivate) && !App.Preferences.PlaysWhenReading && App.IsReading(where))
         {
             // It is being read already.
+        }
+        else if (!isMention && App.PersonSound(e.Sender.Name, where, isPrivate))
+        {
+            // Theirs instead of the usual one.
         }
         else if (isMention)
         {

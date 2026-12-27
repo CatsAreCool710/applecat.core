@@ -92,13 +92,31 @@ internal static class CommandCompletion
             case "bind" when at == 2:
                 return ["none", "default", "Ctrl+", "Alt+", "Shift+"];
             case "window" when at == 1:
-                return ["new", "close", "name", "level", "hidelevel", "server", "number", "goto", "last", "next", "previous", "active", "list"];
+                return ["new", "close", "name", "level", "hidelevel", "server", "number", "move", "goto", "last", "next", "previous", "active", "list"];
             case "window" when Word(1) is "LEVEL" or "LEVELS" or "HIDELEVEL" or "HIDELEVELS" || (Word(1) == "NEW" && at > 2):
                 return LevelNames;
             case "window" when Word(1) == "SERVER":
                 return Rest(networks.Append("all"), words, 2);
             case "window" when Word(1) == "GOTO":
                 return Rest(app.Conversations.Select(c => c.Title), words, 2);
+            case "window" when Word(1) == "MOVE":
+                return at == 2 ? ["up", "down", "first", "last"] : [];
+            case "layout" when at == 1:
+                return ["save", "load", "remove", "reset", "list"];
+            case "layout" when Word(1) is "SAVE" or "LOAD" or "REMOVE":
+                return Rest(app.Layouts.Names, words, 2);
+            case "dnd" when at == 1:
+                return ["on", "off", "until", "hours", "allow", "deny", "list"];
+            case "dnd" when Word(1) == "DENY":
+                return app.Preferences.QuietAllowed;
+            case "dnd" when Word(1) == "HOURS":
+                return ["22:00-07:00", "off"];
+            case "personsound" when at == 1:
+                return here.People.Select(p => p.Nick).Concat(app.Preferences.PersonSounds.Keys).Distinct(here.Network.Names);
+            case "personsound":
+                return Sounds.All.Select(s => s.File).Append("off");
+            case "bookmarks" when at == 1:
+                return ["goto", "note", "remove"];
             case "goto":
                 return Rest(app.Conversations.Select(c => c.Title), words, 1);
             case "ignore" when at >= 2:

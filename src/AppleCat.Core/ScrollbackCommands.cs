@@ -27,7 +27,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ScrollbackCommands() =>
     [
-        new("find", "[-older or -newer] [WORDS]", "Goes to the last message here with these words, and further back each time, or forward with -newer. Alone, to the last that mentions you", FindHere),
+        new("find", "[-older or -newer] [WORDS]", "Goes to the last message here with these words, and further back each time, or forward with -newer. from:ann finds the messages of ann. Alone, to the last that mentions you", FindHere),
         new("lastlog", "[-before N] [-after N] [-count] [-case] [-regex] [-events] [-server] [-LEVEL] [TEXT] [COUNT]",
             "Lists what was said here with a text, oldest first, from as far back as is kept. With -server, from what a soju bouncer keeps", LastLog),
         new("gsearch", "WORDS", "Lists the messages with these words from every conversation, oldest first", async c =>

@@ -375,12 +375,21 @@ public sealed class Completion
             var there = conversation.People.Select(p => p.Nick).ToHashSet(network.Names);
             choices = conversation.Kind == ConversationKind.Channel
                 ? recent.Where(there.Contains).Concat(there.Order(StringComparer.OrdinalIgnoreCase))
-                : [conversation.Name, network.Nick];
+                : start > 0 && isCommand ? People(conversation) : [conversation.Name, network.Nick];
         }
 
         var fitting = Offer(choices.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)), network.Names).Where(c => c.Length > 0).ToList();
         return word.Length == 0 || fitting.Count == 0 ? null
             : new Completion(fitting, text[..start], text[caret..], start == 0 && fitting[0][0] != '/' && !network.Rules.IsChannel(fitting[0])) { _app = network.App };
+    }
+
+    /// <summary>For a command outside a channel: who is written with, then whoever is in a channel with us.</summary>
+    private static IEnumerable<string> People(Conversation here)
+    {
+        var all = here.Network.Conversations;
+        return new[] { here }.Concat(all).Where(c => c.IsPrivate).Select(c => c.Nick)
+            .Concat(all.Where(c => c.Kind == ConversationKind.Channel).SelectMany(c => c.People).Select(p => p.Nick).Order(StringComparer.OrdinalIgnoreCase))
+            .Append(here.Network.Nick);
     }
 
     /// <summary>What /topic would change, to change only a part of it.</summary>

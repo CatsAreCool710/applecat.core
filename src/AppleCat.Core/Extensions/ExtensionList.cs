@@ -103,14 +103,26 @@ public sealed class ExtensionList(ChatApp app)
     /// <summary>Loads those that were on the last time.</summary>
     public void Start()
     {
+        // Left behind when AppleCat ended in the middle of loading one. It would only do that again.
+        var marker = Path.Combine(app.DataFolder, "loading.txt");
+        if (TakeMarker(marker) is { } last && app.Settings.Extensions.GetValueOrDefault(last) is { IsOn: true } its)
+        {
+            its.IsOn = false;
+            app.SaveSoon();
+            app.TellProblem($"{last} is off now, because AppleCat ended while it was loading. You can turn it on again under Scripts and plugins");
+        }
+
         foreach (var isPlugin in new[] { true, false })
         {
             foreach (var name in Available(isPlugin).Where(n => app.Settings.Extensions.GetValueOrDefault(n)?.IsOn == true).ToList())
             {
+                TryFile(() => File.WriteAllText(marker, name));
                 if (Load(name, isPlugin) is { } problem)
                 {
                     app.TellProblem($"{name} couldn't be loaded. {problem}");
                 }
+
+                TryFile(() => File.Delete(marker));
             }
         }
 
@@ -121,6 +133,33 @@ public sealed class ExtensionList(ChatApp app)
             app.Settings.Extensions[name].IsOn = false;
             app.SaveSoon();
             app.TellProblem($"{name} couldn't be loaded. Its file isn't there any more");
+        }
+    }
+
+    private static string? TakeMarker(string path)
+    {
+        string? name = null;
+        TryFile(() =>
+        {
+            if (File.Exists(path))
+            {
+                name = File.ReadAllText(path).Trim();
+                File.Delete(path);
+            }
+        });
+        return name;
+    }
+
+    /// <summary>The file is only for the next start, so nothing has to wait or fail for it.</summary>
+    private static void TryFile(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Then a crash while loading isn't noticed, which is how it was without it.
         }
     }
 

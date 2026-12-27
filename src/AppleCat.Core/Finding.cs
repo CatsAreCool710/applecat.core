@@ -72,8 +72,9 @@ public sealed class Finding(ChatApp app)
             return "Nothing to find. Type /find with some words first";
         }
 
+        var (sender, words) = FromWhom(search.Text);
         bool Fits(ChatLine l) => l is { IsChat: true, IsDeleted: false } && (search.Text.Length == 0 ? l.IsMention
-            : l.PlainText.Contains(search.Text, StringComparison.CurrentCultureIgnoreCase));
+            : (sender.Length == 0 || here.Network.Names.Equals(l.Sender, sender)) && l.PlainText.Contains(words, StringComparison.CurrentCultureIgnoreCase));
         var from = search.At is { } at && here.Lines.IndexOf(at) is >= 0 and var i ? i : here.Lines.Count;
         while (true)
         {
@@ -102,6 +103,21 @@ public sealed class Finding(ChatApp app)
 
             from = oldest is null ? here.Lines.Count : Math.Max(0, here.Lines.IndexOf(oldest));
         }
+    }
+
+    /// <summary>Whose messages are looked for, as in "from:ann dinner", and the words in them.</summary>
+    private static (string Sender, string Words) FromWhom(string text)
+    {
+        const string From = "from:";
+        return text.StartsWith(From, StringComparison.OrdinalIgnoreCase) && CommandCall.Split(text[From.Length..]) is { First.Length: > 0 } parts ? parts : ("", text);
+    }
+
+    /// <summary>Goes to the next message of the person who sent this one.</summary>
+    public Task<string?> SamePersonAsync(Conversation here, ChatLine line, bool isNewer)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        Start(here, "from:" + line.Sender, line);
+        return AgainAsync(here, isNewer);
     }
 
     /// <summary>What is looked for in a conversation, and the message that it goes on from.</summary>

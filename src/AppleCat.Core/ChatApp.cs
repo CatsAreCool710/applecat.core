@@ -204,6 +204,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Mentions, links, and going from one message with some words to the next.</summary>
     public Finding Finding => field ??= new Finding(this);
 
+    public Bookmarks Bookmarks => field ??= new Bookmarks(this);
+
+    public Layouts Layouts => field ??= new Layouts(this);
+
     public FileTransfers Files => field ??= new FileTransfers(this);
 
     public DirectChats DirectChats => field ??= new DirectChats(this);
@@ -397,7 +401,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private (int Days, int EventDays, int Megabytes, int LogDays) Forgetting => (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes, Preferences.LogDays);
 
     /// <summary>The nick that is used already, to start others with. Empty when there is none yet.</summary>
-    public string UsualNick => Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
+    public string UsualNick => Preferences.UsualNick is { Length: > 0 } usual ? usual : Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
 
     /// <summary>Uses a nick on every network that has none yet, so that it is asked for only once.</summary>
     public void UseNick(string nick)
@@ -989,7 +993,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    private static (string Network, string Name) NamesOf(Conversation conversation) => conversation.Kind == ConversationKind.Window
+    internal static (string Network, string Name) NamesOf(Conversation conversation) => conversation.Kind == ConversationKind.Window
         ? ("", conversation.Name) : (conversation.Network.Config.Id, conversation.Kind == ConversationKind.Server ? "" : conversation.Name);
 
     /// <summary>How many places of closed windows are kept.</summary>
@@ -1079,15 +1083,26 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>When the user went to another program.</summary>
+    private long? _leftAt;
+
     partial void OnIsActiveChanged(bool value)
     {
         if (value)
         {
+            // Before the open one counts as read.
+            var missed = Preferences.CatchUpMinutes > 0 && _leftAt is { } left && Clock.GetElapsedTime(left) >= TimeSpan.FromMinutes(Preferences.CatchUpMinutes) ? Missed.Text(this) : null;
+            _leftAt = null;
             Announcer.Forget(Current);
             Current?.MarkAllRead();
+            if (missed is not null)
+            {
+                Announcer.Answer(missed);
+            }
         }
         else
         {
+            _leftAt = Clock.GetTimestamp();
             Current?.ForgetFirstUnread();
         }
     }
@@ -1121,9 +1136,28 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// What to ask before opening a link, since it may be fake, or null. Whatever opens a link asks this
-    /// first, wherever the link came from.
+    /// Plays the sound that the user chose for a person, where one for a message would be. It is chosen,
+    /// so the profile doesn't matter. False when they have none.
     /// </summary>
+    internal bool PersonSound(string nick, Conversation where, bool isPrivate)
+    {
+        if (Preferences.PersonSounds.FirstOrDefault(p => p.Key.Equals(nick, StringComparison.OrdinalIgnoreCase)).Value is not { Length: > 0 } sound)
+        {
+            return false;
+        }
+
+        if (PersonSounds.Named(sound) is { } known)
+        {
+            Sound(known, where, default, nick, isPrivate, isChosen: true);
+        }
+        else if (!where.MutesSounds && IsHeard(where) && !Quiet.Holds(nick, isPrivate) && File.Exists(sound))
+        {
+            SoundFile(sound, nick);
+        }
+
+        return true;
+    }
+
     /// <summary>The links in a line, as the user wants them. Only what people say has e-mail addresses: in other lines it is where someone is from.</summary>
     public ImmutableArray<Link> LinksOf(ChatLine line, ServerRules rules)
     {
@@ -1131,6 +1165,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         return Links.Find(line.ShownPlainText, rules, line.IsChat && Preferences.LinksMail);
     }
 
+    /// <summary>
+    /// What to ask before opening a link, since it may be fake, or null. Whatever opens a link asks this
+    /// first, wherever the link came from.
+    /// </summary>
     public LinkWarning? WarningAbout(string target) => Preferences.GuardsLinks ? LinkGuard.Check(target, Preferences.TrustedSites, Preferences.UnwantedSites) : null;
 
     /// <summary>What to add after "Copied" when a link in the text may be fake: nothing for most.</summary>

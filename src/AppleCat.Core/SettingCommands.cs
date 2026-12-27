@@ -324,6 +324,8 @@ public static partial class Commands
         return true;
     }
 
+    private static bool IsNetwork(ChatApp app, string name) => app.Networks.Any(n => n.Title.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+
     private static async Task<bool> Network(CommandCall c)
     {
         var app = c.App;

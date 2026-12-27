@@ -138,6 +138,18 @@ public static partial class Commands
             var unread = c.App.Conversations.Where(w => w.Unread > 0).Select(w => w.Spoken).ToList();
             return Answer(c, unread.Count == 0 ? "Nothing unread" : string.Join(". ", unread));
         }),
+        new("missed", "", "Says how much came while you were gone, from whom, and how often you were mentioned", c =>
+            Answer(c, Missed.List(c.App) is { Count: > 0 } all ? string.Join(". ", all) : "Nothing missed")),
+        new("bookmark", "[NUMBER] [NOTE]", "Keeps the last message, or the line that many back, in your bookmarks, with a note if you like", c =>
+        {
+            var (first, rest) = CommandCall.Split(c.Rest);
+            var hasNumber = int.TryParse(first.TrimStart('-'), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0;
+            return (hasNumber ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsDeleted: false })) is not { } line ? Problem(c, hasNumber ? $"There is no message {number}" : "No message")
+                : c.App.Bookmarks.Add(c.Conversation, line, hasNumber ? rest : c.Rest) is { } wrong ? Problem(c, wrong) : Answer(c, $"Bookmarked: {Wording.Shorten(line.Spoken, 80)}");
+        }),
+        new("bookmarks", "[TEXT, goto NUMBER, note NUMBER TEXT or remove NUMBER]", "Lists your bookmarks, the newest first, or goes to one", SavedMessages),
+        new("layout", "[save [NAME], load NAME, remove NAME, reset or list]",
+            "Saves the numbers of all windows, the pins and the windows of their own under a name, to go back to with load. save alone keeps every number as it is now, and reset lets them follow the list again", Layout),
         new("mentions", "", "Lists the latest mentions of you", c =>
         {
             var found = c.App.Conversations.SelectMany(w => w.Lines.Where(l => l is { IsMention: true, IsDeleted: false }).Select(l => (Where: w, Line: l)))
@@ -459,5 +471,67 @@ public static partial class Commands
         var wasOffered = chat.State == DirectChatState.Offered;
         c.App.DirectChats.Close(chat);
         return wasOffered ? Answer(c, $"Direct chat with {chat.Nick} declined") : Yes;
+    }
+
+    private static Task<bool> Layout(CommandCall c)
+    {
+        var (what, name) = CommandCall.Split(c.Rest);
+        var layouts = c.App.Layouts;
+        switch (what.ToUpperInvariant())
+        {
+            case "" or "LIST":
+                return Answer(c, layouts.Names.Count == 0 ? "No saved layouts" : string.Join(", ", layouts.Names));
+            case "SAVE" when name.Length == 0:
+                layouts.KeepNumbers();
+                return Answer(c, "Every window keeps its number");
+            case "SAVE":
+                layouts.Save(name);
+                return Answer(c, $"Layout {name} saved");
+            case "LOAD" when name.Length > 0:
+                return layouts.Use(name) ? Answer(c, $"Layout {name}") : Problem(c, $"There is no layout {name}");
+            case "REMOVE" when name.Length > 0:
+                return layouts.Remove(name) ? Answer(c, $"Layout {name} removed") : Problem(c, $"There is no layout {name}");
+            case "RESET":
+                layouts.FreeNumbers();
+                return Answer(c, "Windows are numbered as in the list");
+            default:
+                return Usage(c, "layout");
+        }
+    }
+
+    private static async Task<bool> SavedMessages(CommandCall c)
+    {
+        var all = await c.App.Bookmarks.ListAsync();
+        var (what, rest) = CommandCall.Split(c.Rest);
+        var (which, note) = CommandCall.Split(rest);
+        if (what.ToUpperInvariant() is "GOTO" or "NOTE" or "REMOVE" && int.TryParse(which, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        {
+            if (number < 1 || number > all.Length)
+            {
+                return await Problem(c, $"There is no bookmark {number}");
+            }
+
+            var bookmark = all[number - 1];
+            switch (what.ToUpperInvariant())
+            {
+                case "GOTO":
+                    return await c.App.OpenAsync(bookmark.Found) is not null || await Problem(c, "The message isn't in the history any more. The bookmark still has it");
+                case "NOTE":
+                    c.App.Bookmarks.Note(bookmark, note);
+                    return await Answer(c, note.Length == 0 ? "Note removed" : $"Note: {note}");
+                default:
+                    c.App.Bookmarks.Remove(bookmark);
+                    return await Answer(c, "Bookmark removed");
+            }
+        }
+
+        var fits = all.Index().Where(b => c.Rest.Length == 0 || b.Item.ToString().Contains(c.Rest, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        foreach (var (index, bookmark) in fits)
+        {
+            Show(c, $"{index + 1}. {bookmark}");
+        }
+
+        return await Answer(c, fits.Count > 0 ? Listed(c, Wording.Count(fits.Count, "bookmark", "bookmarks"))
+            : c.Rest.Length > 0 ? "No bookmark with that" : "No bookmarks. /bookmark keeps the last message");
     }
 }

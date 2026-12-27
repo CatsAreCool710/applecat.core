@@ -6,12 +6,25 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Two uses of the number keys can no longer have the same keys (`NumberKeyUses`).
 - New sounds for kicks, file transfers that fail, and what the user does: each has a tune of its own. A kick sounded nearly like a part, and a failed transfer like a finished one.
 - What a script says with `applecat.speak` is as quiet as the rest when the user wants quiet. While the computer is locked, encrypted messages are only announced, and not read.
 - Names of menu actions have `_` between words, as settings do: `next_network`. Shortcuts that were changed keep working.
 
 ### Added
 
+- `Bookmarks` (`/bookmark`, `/bookmarks`): messages kept for later with a note, even when the history forgets them.
+- `Layouts` (`/layout`, `/window move`): other numbers for windows, and named layouts of numbers, pins and windows of their own. Pins that soju keeps the same everywhere stay as soju has them, unless `share_pins` is off for the network.
+- `Missed` (`/missed`, `speech_missed`): what came while the user was gone, also by itself on coming back.
+- Hours of the day for Do not disturb (`/dnd hours`, `dnd_hours`).
+- `PersonSounds` (`/personsound`, `person_sounds`): a sound of their own for messages of someone.
+- `ChatLine.MorePictures`: a message shows the pictures of up to four links, also one that the user sent. `link_picture_width` says how wide, and `pictures` turns them on or off for one conversation.
+- `/find from:ann` and `Finding.SamePersonAsync`: the messages of one person.
+- `speech_nick_once`: a nick is said once when the same person goes on. `absent_nicks`: writing to someone who left the channel is told.
+- Formats in variables: `${time:h:mm tt}`, `${topic:40}`, `${C:upper}`.
+- `usual_nick`, and `/connect` with the address of any server. Tab after `/msg` and the like offers people outside channels too.
+- Settings for windows: `scroll_from_box`, `scroll_half_pages`, `mouse_zoom`, `mouse_middle` and `nick_click`.
+- A script or plugin that ends AppleCat while it loads is off at the next start.
 - For an editor of scripts: `ExtensionList.Make`, `Save`, `ScriptPath` and `FindMistake`, `/script new` and `/script edit`, and `IClientActions.EditScript`.
 - Tab after `/topic ` puts the topic in the line, with its colors, to change a part of it (`Conversation.FormattedTopic`). `Completion.HasNext` tells when another Tab goes on with what comes next.
 - `ScreenContent` and `applecat.screen`: windows of scripts and plugins with texts and buttons that change while they are open. `IClientActions.ShowScreen` shows them.

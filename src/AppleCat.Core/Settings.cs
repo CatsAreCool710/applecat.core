@@ -59,6 +59,52 @@ public enum NumberKeys
     None,
 }
 
+/// <summary>
+/// What is held with the numbers for each of the three things they do. Two of them can't have the
+/// same keys, since only one would answer.
+/// </summary>
+public static class NumberKeyUses
+{
+    /// <summary>What uses these keys already, apart from one of the uses, or null: "conversations", "messages" or "more with messages".</summary>
+    public static string? Taken(Preferences preferences, NumberKeys keys, int except)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        NumberKeys[] all = [preferences.ConversationKeys, preferences.MessageKeys, preferences.OtherMessageKeys];
+        var by = keys == NumberKeys.None ? -1 : Array.FindIndex(all, k => k == keys);
+        by = by == except ? Array.FindIndex(all, except + 1, k => k == keys) : by;
+        return by < 0 ? null : new[] { "conversations", "messages", "more with messages" }[by];
+    }
+
+    /// <summary>The first keeps its keys, and those after it have none, for settings that have two the same.</summary>
+    internal static void Check(Preferences preferences)
+    {
+        preferences.MessageKeys = preferences.MessageKeys == preferences.ConversationKeys ? NumberKeys.None : preferences.MessageKeys;
+        preferences.OtherMessageKeys = preferences.OtherMessageKeys == preferences.ConversationKeys || preferences.OtherMessageKeys == preferences.MessageKeys
+            ? NumberKeys.None : preferences.OtherMessageKeys;
+    }
+}
+
+/// <summary>What a double click or Enter on a nick does.</summary>
+public enum NickAction
+{
+    /// <summary>Opens a private chat.</summary>
+    Chat,
+    Whois,
+
+    /// <summary>Writes the nick in the message box.</summary>
+    Mention,
+}
+
+/// <summary>What a click with the middle button on a conversation in the list does.</summary>
+public enum MiddleClick
+{
+    Nothing,
+    Close,
+
+    /// <summary>Opens it in a window of its own, or puts it back.</summary>
+    OwnWindow,
+}
+
 /// <summary>What a number key does with one of the newest messages.</summary>
 public enum MessageAction
 {
@@ -264,6 +310,9 @@ public sealed class ConversationConfig
 
     /// <summary>It is above the others.</summary>
     public bool IsPinned { get; set; }
+
+    /// <summary>Shows the pictures of links there, or null for as in the settings.</summary>
+    public bool? ShowsPictures { get; set; }
 
     /// <summary>What soju and we last agreed on, which tells whose change is newer.</summary>
     public bool WasSharedMuted { get; set; }
@@ -693,6 +742,12 @@ public sealed class Preferences : ISoundChoice
     /// <summary>It is on until then, or null when it is off.</summary>
     public DateTimeOffset? QuietUntil { get; set; }
 
+    /// <summary>The hours of each day when it turns itself on, such as "22:00-07:00", or empty.</summary>
+    public string QuietHours { get; set; } = "";
+
+    /// <summary>When these hours last began, so that turning it off holds until the next day.</summary>
+    public DateTimeOffset? QuietHoursBegan { get; set; }
+
     /// <summary>It marks the user away this time.</summary>
     public bool IsQuietAway { get; set; }
 
@@ -965,6 +1020,24 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>Shows the pictures of links too, small and under their message.</summary>
     public bool ShowsLinkPictures { get; set; }
+
+    /// <summary>How wide these pictures are at most.</summary>
+    public int LinkPictureWidth { get; set; } = 320;
+
+    /// <summary>The nick that new networks begin with, or empty for the one of the first network.</summary>
+    public string UsualNick { get; set; } = "";
+
+    /// <summary>Tells the user when they write to someone who has left the channel.</summary>
+    public bool WarnsOfAbsent { get; set; } = true;
+
+    /// <summary>After how many minutes in other programs it says what was missed, or 0 for never.</summary>
+    public int CatchUpMinutes { get; set; }
+
+    /// <summary>Sounds for messages of certain people: one of AppleCat's by name, or a file.</summary>
+    public Dictionary<string, string> PersonSounds { get; set; } = [];
+
+    /// <summary>Says a nick only once when the same person goes on.</summary>
+    public bool SpeaksNickOnce { get; set; }
 
     /// <summary>Asks before it opens a link that may pretend to go somewhere else.</summary>
     public bool GuardsLinks { get; set; } = true;
@@ -1288,6 +1361,19 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Opening a conversation goes to its first unread message.</summary>
     public bool OpensAtUnread { get; set; }
 
+    /// <summary>Page up and Page down in the message box scroll the messages.</summary>
+    public bool PagesFromBox { get; set; } = true;
+
+    /// <summary>They scroll half a page, so that some lines stay in sight.</summary>
+    public bool ScrollsHalfPages { get; set; }
+
+    /// <summary>Ctrl with the mouse wheel changes the zoom.</summary>
+    public bool ZoomsWithWheel { get; set; } = true;
+
+    public NickAction NickClick { get; set; }
+
+    public MiddleClick MiddleClick { get; set; }
+
     /// <summary>What is held with the numbers to go to a conversation.</summary>
     public NumberKeys ConversationKeys { get; set; } = NumberKeys.Alt;
 
@@ -1447,6 +1533,8 @@ public sealed class WindowPlace
 
     /// <summary>That conversation, or empty for the network itself.</summary>
     public string OpenName { get; set; } = "";
+
+    internal WindowPlace Copy() => (WindowPlace)MemberwiseClone();
 }
 
 /// <summary>What is saved in settings.json.</summary>
@@ -1495,6 +1583,9 @@ public sealed class Settings
 
     /// <summary>Where conversations with a window of their own have it, and those that had one.</summary>
     public List<WindowPlace> OwnWindows { get; set; } = [];
+
+    /// <summary>Orders of the conversations to change between, by name.</summary>
+    public Dictionary<string, SavedLayout> Layouts { get; set; } = [];
 
     public Settings Copy() => JsonSerializer.Deserialize(
         JsonSerializer.Serialize(this, SettingsJson.Default.Settings), SettingsJson.Default.Settings)!;
@@ -1652,6 +1743,11 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.SoundProfile ??= "";
         settings.Preferences.OwnSoundProfiles = (settings.Preferences.OwnSoundProfiles ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
         settings.Preferences.SoundFiles ??= [];
+        settings.Preferences.PersonSounds ??= [];
+        NumberKeyUses.Check(settings.Preferences);
+        settings.Preferences.LinkPictureWidth = Math.Clamp(settings.Preferences.LinkPictureWidth, 80, 1200);
+        settings.Preferences.QuietHours = DoNotDisturb.WhyNotHours(settings.Preferences.QuietHours ?? "") is null ? settings.Preferences.QuietHours! : "";
+        settings.Layouts = (settings.Layouts ?? []).Where(l => l.Value is { Places: not null, OwnWindows: not null }).ToDictionary(l => l.Key, l => l.Value);
         settings.Preferences.TimePattern ??= "";
         settings.Preferences.CtcpReplies = CtcpText.Checked(settings.Preferences.CtcpReplies ?? CtcpText.Usual);
         settings.Preferences.QuitMessage ??= "";

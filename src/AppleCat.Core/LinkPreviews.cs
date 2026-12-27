@@ -61,6 +61,9 @@ public sealed class LinkPreviews(ChatApp app)
     private const int LongestPage = 512 * 1024;
     private const int BiggestPicture = 5 * 1024 * 1024;
     private const int MostPictures = 40;
+
+    /// <summary>Whoever sends a message with a hundred links shouldn't have a hundred sites asked.</summary>
+    private const int MostInOne = 4;
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(15);
 
     /// <summary>What isn't on the internet.</summary>
@@ -81,11 +84,13 @@ public sealed class LinkPreviews(ChatApp app)
     internal HttpMessageHandler? Handler { get; init; }
 
     /// <summary>The first link of a message to a page or picture, or null.</summary>
-    public static string? LinkIn(ChatLine line)
+    public static string? LinkIn(ChatLine line) => LinksIn(line).FirstOrDefault();
+
+    private static IEnumerable<string> LinksIn(ChatLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        return !line.IsChat || line.IsDeleted ? null
-            : Links.Find(line.PlainText, Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel).Select(l => l.Target).FirstOrDefault(t => PlaceOf(t) is not null);
+        return !line.IsChat || line.IsDeleted ? []
+            : Links.Find(line.PlainText, Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel).Select(l => l.Target).Where(t => PlaceOf(t) is not null).Distinct();
     }
 
     public static bool IsPublic(IPAddress address)
@@ -98,11 +103,18 @@ public sealed class LinkPreviews(ChatApp app)
     /// <summary>A new message came. Looks its link up when that is wanted for the network.</summary>
     internal void Arrived(Conversation where, ChatLine line)
     {
-        if (line is { IsSecret: false, IsHistory: false } && line.Preview is null && where.Network.Preferences is { } wanted && (wanted.ShowsLinkTitles || app.Preferences.ShowsLinkPictures) && LinkIn(line) is { } target
-            && app.WarningAbout(target) is null)
+        if (line is not { IsSecret: false, IsHistory: false, Preview: null })
         {
-            // The title of a fake site would only make it look right.
-            _ = ShowAsync(where, line, target, wanted.ShowsLinkTitles);
+            return;
+        }
+
+        var (hasTitles, hasPictures) = (where.Network.Preferences.ShowsLinkTitles, where.ShowsPictures);
+
+        // The title of a fake site would only make it look right.
+        var links = hasTitles || hasPictures ? LinksIn(line).Take(hasPictures ? MostInOne : 1).Where(l => app.WarningAbout(l) is null).ToList() : [];
+        if (links.Count > 0)
+        {
+            _ = ShowAsync(where, line, links, hasTitles, hasPictures);
         }
     }
 
@@ -146,9 +158,17 @@ public sealed class LinkPreviews(ChatApp app)
     internal async Task<ReadOnlyMemory<byte>> GetAsync(Uri picture, ProxySettings? proxy) =>
         PlaceOf(picture.AbsoluteUri) is null ? default : (await LookAsync(picture.AbsoluteUri, proxy, isWithPicture: true))?.Image ?? default;
 
-    private async Task ShowAsync(Conversation where, ChatLine line, string target, bool isWithTitle)
+    /// <summary>Takes the pictures away from a line in the list. The link stays.</summary>
+    public static void Hide(ChatLine line)
     {
-        var found = await LookAsync(target, where.Network.Proxy, app.Preferences.ShowsLinkPictures);
+        ArgumentNullException.ThrowIfNull(line);
+        line.Preview = line.Preview is { Title.Length: > 0 } titled ? titled with { Image = default } : null;
+        line.MorePictures = [];
+    }
+
+    private async Task ShowAsync(Conversation where, ChatLine line, List<string> links, bool isWithTitle, bool isWithPicture)
+    {
+        var found = await LookAsync(links[0], where.Network.Proxy, isWithPicture);
         if (found is not null && !isWithTitle)
         {
             found = found.Image.IsEmpty ? null : found with { Title = "", Site = "" };
@@ -157,7 +177,19 @@ public sealed class LinkPreviews(ChatApp app)
         if (found is not null && !line.IsDeleted)
         {
             Keep(line, found);
-            app.Announcer.Reaction(where, Wording.Capital(found.Spoken));
+            if (!line.IsOwn)
+            {
+                app.Announcer.Reaction(where, Wording.Capital(found.Spoken));
+            }
+        }
+
+        foreach (var link in links.Skip(1))
+        {
+            if (await LookAsync(link, where.Network.Proxy, isWithPicture: true) is { Image.IsEmpty: false } more && !line.IsDeleted)
+            {
+                line.MorePictures = line.MorePictures.Add(more with { Title = "", Site = "" });
+                LetGo(line);
+            }
         }
     }
 
@@ -170,10 +202,17 @@ public sealed class LinkPreviews(ChatApp app)
             return;
         }
 
+        LetGo(line);
+    }
+
+    /// <summary>One more picture is held on to for a line, so the oldest goes.</summary>
+    private void LetGo(ChatLine line)
+    {
         _withPicture.Enqueue(line);
-        if (_withPicture.Count > MostPictures && _withPicture.Dequeue() is { Preview: { } old } first && !_withPicture.Contains(first))
+        if (_withPicture.Count > MostPictures && _withPicture.Dequeue() is var first && !_withPicture.Contains(first))
         {
-            first.Preview = old with { Image = default };
+            first.Preview = first.Preview is { } old ? old with { Image = default } : null;
+            first.MorePictures = [];
         }
     }
 

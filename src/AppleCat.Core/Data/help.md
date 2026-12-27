@@ -174,7 +174,27 @@ See: catchup, goto, markread
 
 ## mentions
 - `/mentions`: lists the latest messages that mention you, from every conversation
-See: hilight, last
+See: hilight, last, missed
+
+## missed
+What came while you were in other programs. AppleCat can say it when you come back: turn that on with /set speech_missed 10, for after ten minutes.
+- `/missed`: says how much came, from whom, and how often you were mentioned
+See: mentions, unread
+
+## bookmark
+Keeps a message for later, even when the history forgets it.
+- `/bookmark`: keeps the last message here
+- `/bookmark 3`: keeps the third line from the end
+- `/bookmark 3 the recipe`: with a note
+See: bookmarks, search
+
+## bookmarks
+- `/bookmarks`: lists them, the newest first
+- `/bookmarks recipe`: lists those with a word in the message or the note
+- `/bookmarks goto 2`: goes to the second message
+- `/bookmarks note 2 for Sunday`: changes its note
+- `/bookmarks remove 2`: removes the bookmark. The message stays
+See: bookmark, search
 
 ## markread
 - `/markread`: marks this conversation as read
@@ -186,6 +206,7 @@ Each time, it goes to one further back. F3 and Shift+F3 go on with it.
 - `/find dinner`: goes to the last message with dinner in it
 - `/find -newer`: goes to the next newer one with the same words
 - `/find -older`: goes to the next older one
+- `/find from:ann dinner`: goes to the last message of ann with dinner in it
 - `/find`: goes to the last one that mentions you
 See: search, lastlog
 
@@ -277,9 +298,20 @@ See: window, unread
 - `/window active`: goes to the next one with something unread, mentions and private messages first
 - `/window active back`: the same, the other way through the list
 - `/window number 1`: makes this the first
+- `/window move up`: moves it one place up in the numbers
+- `/window move 5`: moves it to the fifth place, and the others make room
 - `/window new notices NOTICES`: opens a window of its own for all notices. See the levels topic
 - `/window hidelevel JOINS PARTS QUITS`: hides who comes and goes here
-See: goto, close, levels
+See: goto, close, levels, layout
+
+## layout
+The numbers of the windows, which are pinned, and which are in windows of their own.
+- `/layout save`: every window keeps its number, also after a restart
+- `/layout save evening`: saves how it is now as evening
+- `/layout load evening`: goes back to that
+- `/layout list`: lists the saved ones
+- `/layout reset`: numbers the windows as in the list again
+See: window, pin
 
 ## close
 - `/close`: closes this conversation, and leaves the channel
@@ -370,6 +402,7 @@ Do not disturb. People you allow still get through.
 - `/dnd`: turns it on or off
 - `/dnd 1h -a`: for an hour, and sets you away
 - `/dnd allow ann`: always lets ann through
+- `/dnd hours 22:00-07:00`: turns it on by itself every night
 See: sounds, notifications, away, times
 
 ## hilight
@@ -377,7 +410,14 @@ A word counts as a mention when it stands alone. A * stands for any letters.
 - `/hilight kittens`: kittens counts as a mention everywhere
 - `/hilight -channel dinner*`: only in this channel, and dinnertime counts too
 - `/hilight`: lists the words
-See: dehilight, mentions, filter
+See: dehilight, mentions, filter, personsound
+
+## personsound
+- `/personsound ann private`: messages from ann have the sound of a private message
+- `/personsound ann C:\Sounds\ann.wav`: or a file
+- `/personsound ann off`: ann has the usual sounds again
+- `/personsound`: lists them
+See: hilight, sounds, soundprofile
 
 ## dehilight
 - `/dehilight kittens`: kittens no longer counts as a mention
@@ -778,6 +818,7 @@ See: oper, stats
 ## connect
 - `/connect`: connects to this network
 - `/connect Libera`: connects to another of yours
+- `/connect irc.example.org`: connects to a server that isn't among your networks, and adds it
 See: disconnect, reconnect, network
 
 ## disconnect
@@ -1176,6 +1217,8 @@ See: ignore, window, lastlog, log
 A name with a $ in front, which AppleCat fills in. They work in aliases, keyboard shortcuts, commands on connecting, default messages, CTCP replies and scripts, and in /say, /me and /echo inside those. What you type yourself is sent as it is.
 
 Square brackets leave out a part when its variable is empty: [, $topic]. Write $$ for a $.
+
+With a colon, you say how to write one: ${time:h:mm tt} for 5:30 PM, ${date:dddd} for the day of the week, ${topic:40} for at most 40 letters, and ${C:upper} or ${C:lower} for capitals or small letters.
 
 /variables lists all of them, with what they are now. Plugins and scripts can add more.
 - `/alias where /say I'm in $C on $T`: tells others where you are

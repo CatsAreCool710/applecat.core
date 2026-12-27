@@ -97,7 +97,41 @@ public static partial class Variables
     /// What one stands for, or null for a name that isn't one there. Without a conversation any
     /// thread may ask, as those of connections do for CTCP replies.
     /// </summary>
-    internal static string? ValueOf(string name, ChatNetwork network, Conversation? where = null) => name switch
+    internal static string? ValueOf(string name, ChatNetwork network, Conversation? where = null) =>
+        name.Split(':', 2) is [var plain, var format] ? Formatted(plain, format, network, where) : Plain(name, network, where);
+
+    /// <summary>
+    /// One with how to write it, as in ${time:h:mm tt}, ${users:N0} or ${topic:40}: a format of .NET
+    /// for a time or number, upper or lower, or how long it can be. One that doesn't fit changes nothing.
+    /// </summary>
+    private static string? Formatted(string name, string format, ChatNetwork network, Conversation? where)
+    {
+        if (Plain(name, network, where) is not { } value || value.Length == 0 || format.Length == 0)
+        {
+            return Plain(name, network, where);
+        }
+
+        DateTimeOffset? moment = name switch
+        {
+            "time" or "date" or "day" or "Z" => Now(network),
+            "F" => Now(network) - network.App.Clock.GetElapsedTime(network.App.StartedAt),
+            _ => null,
+        };
+        try
+        {
+            return moment is { } time ? time.ToString(format, CultureInfo.CurrentCulture)
+                : format.Equals("upper", StringComparison.OrdinalIgnoreCase) ? value.ToUpper(CultureInfo.CurrentCulture)
+                : format.Equals("lower", StringComparison.OrdinalIgnoreCase) ? value.ToLower(CultureInfo.CurrentCulture)
+                : decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number.ToString(format, CultureInfo.CurrentCulture)
+                : int.TryParse(format, NumberStyles.None, CultureInfo.InvariantCulture, out var most) && most > 0 ? Wording.Shorten(value, most) : value;
+        }
+        catch (FormatException)
+        {
+            return value;
+        }
+    }
+
+    private static string? Plain(string name, ChatNetwork network, Conversation? where) => name switch
     {
         "J" => ChatApp.Version,
         "app" => "AppleCat " + ChatApp.Version,
@@ -170,7 +204,7 @@ public static partial class Variables
 
     private static string Length(TimeSpan time) => time.Days > 0 ? $"{time.Days}d {time.Hours}h" : time.Hours > 0 ? $"{time.Hours}h {time.Minutes}m" : $"{time.Minutes}m";
 
-    [GeneratedRegex(@"\$(?:\$|\{[A-Za-z]+\}|[A-Za-z]+\b)")]
+    [GeneratedRegex(@"\$(?:\$|\{[A-Za-z]+(?::[^{}]*)?\}|[A-Za-z]+\b)")]
     private static partial Regex Names();
 
     [GeneratedRegex(@"\[[^\[\]]*\]")]

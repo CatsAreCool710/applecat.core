@@ -86,11 +86,59 @@ public sealed class DoNotDisturb(ChatApp app)
     /// <summary>Ends it when its time has come.</summary>
     internal void Tick()
     {
+        BeginHours();
         if (Preferences.QuietUntil is not null && !IsOn)
         {
             Set(null);
             app.Announcer.Problem(Text);
         }
+    }
+
+    /// <summary>
+    /// Turns it on when its hours of the day begin, or when AppleCat starts in the middle of them.
+    /// Only once each day, so that the user can turn it off early.
+    /// </summary>
+    private void BeginHours()
+    {
+        if (Hours(Preferences.QuietHours) is not { } hours)
+        {
+            return;
+        }
+
+        var now = app.Clock.GetUtcNow().ToLocalTime();
+        var day = DateOnly.FromDateTime(now.DateTime);
+        day = At(day, hours.From) > now ? day.AddDays(-1) : day;
+        var (began, ends) = (At(day, hours.From), At(day.AddDays(hours.To > hours.From ? 0 : 1), hours.To));
+        if (now >= ends || Preferences.QuietHoursBegan >= began)
+        {
+            return;
+        }
+
+        Preferences.QuietHoursBegan = began;
+        if (Preferences.QuietUntil is { } until && until >= ends)
+        {
+            app.SaveSoon();
+            return;
+        }
+
+        Set(ends);
+        app.Announcer.Problem(Text);
+    }
+
+    private static DateTimeOffset At(DateOnly day, TimeOnly time) => new(day.ToDateTime(time, DateTimeKind.Local));
+
+    /// <summary>Why these aren't hours of the day, or null. Empty is none.</summary>
+    public static string? WhyNotHours(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return text.Trim().Length == 0 || Hours(text) is not null ? null : "The hours are like 22:00-07:00";
+    }
+
+    private static (TimeOnly From, TimeOnly To)? Hours(string text)
+    {
+        static bool IsTime(string text, out TimeOnly time) =>
+            TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out time) || TimeOnly.TryParse(text, CultureInfo.CurrentCulture, out time);
+        return text.Split('-', 2, StringSplitOptions.TrimEntries) is [var first, var last] && IsTime(first, out var from) && IsTime(last, out var to) && from != to ? (from, to) : null;
     }
 
     /// <summary>Marks us away on a network while it lasts, and back after it. Someone's own away message is left alone.</summary>
