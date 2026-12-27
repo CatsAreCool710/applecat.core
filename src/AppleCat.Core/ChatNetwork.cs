@@ -1471,6 +1471,33 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.SaveSoon();
     }
 
+    /// <summary>Whom and what is ignored here, and on every network.</summary>
+    public IReadOnlyList<IgnoredEntry> IgnoredEntries
+    {
+        get
+        {
+            var now = App.Clock.GetUtcNow();
+            IEnumerable<IgnoredEntry> Of(List<string> list, bool isEverywhere) => IgnoredLines.Current(list, now).Select(i => new IgnoredEntry(IgnoredLines.Parse(i).Mask, IgnoredLines.Parse(i).Describe(now), isEverywhere) { Text = i });
+            return [.. Of(Config.Ignored, false), .. Of(App.Preferences.Ignored, true)];
+        }
+    }
+
+    /// <summary>Takes one of them away, and leaves others for the same nick or mask.</summary>
+    public void StopIgnoring(IgnoredEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.IsEverywhere)
+        {
+            App.Preferences.Ignored = [.. App.Preferences.Ignored.Where(i => i != entry.Text)];
+        }
+        else
+        {
+            Config.Ignored = [.. Config.Ignored.Where(i => i != entry.Text)];
+        }
+
+        App.SaveSoon();
+    }
+
     /// <summary>Whether there is an entry for exactly this, here or for all networks.</summary>
     public bool HasIgnored(string mask) =>
         Config.Ignored.Concat(App.Preferences.Ignored).Any(entry => CommandCall.Split(entry).First.Equals(mask, StringComparison.OrdinalIgnoreCase));

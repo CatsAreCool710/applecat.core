@@ -66,6 +66,16 @@ public sealed class WindowConfig
     public int Number { get; set; }
 }
 
+/// <summary>Someone or something that is ignored, for showing.</summary>
+/// <param name="Mask">The nick, mask or channel.</param>
+/// <param name="Description">The same in words, with what is hidden and until when.</param>
+/// <param name="IsEverywhere">It counts on every network.</param>
+public sealed record IgnoredEntry(string Mask, string Description, bool IsEverywhere)
+{
+    /// <summary>As it is in the settings.</summary>
+    internal string Text { get; init; } = "";
+}
+
 /// <summary>One of those who are ignored: "bob", "*!*@host JOINS PARTS" or "#cats PUBLIC -pattern *for my list*".</summary>
 internal sealed record IgnoredLines(string Mask, Levels Levels, string Pattern)
 {

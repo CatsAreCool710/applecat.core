@@ -179,6 +179,20 @@ public sealed class GapTests
     });
 
     [Fact]
+    public void One_of_several_ignored_can_be_taken_away() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _);
+        await Commands.TypedAsync(t.App, t.Network.Server, "/ignore ann JOINS");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/ignore ann PUBLIC -pattern cats");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/ignore -all bob");
+        var all = t.Network.IgnoredEntries;
+        Assert.Equal([("ann", false), ("ann", false), ("bob", true)], all.Select(i => (i.Mask, i.IsEverywhere)));
+        t.Network.StopIgnoring(all[0]);
+        t.Network.StopIgnoring(all[2]);
+        Assert.Equal([all[1]], t.Network.IgnoredEntries);
+    });
+
+    [Fact]
     public void Leaving_can_keep_one_channel_open() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
