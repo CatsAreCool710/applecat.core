@@ -75,7 +75,7 @@ internal static class CommandCompletion
             case "bind" when at == 1:
                 return app.Client?.Actions.Select(a => a.Name) ?? [];
             case "bind" when at == 2:
-                return ["none", "usual", "Ctrl+", "Alt+", "Shift+"];
+                return ["none", "default", "Ctrl+", "Alt+", "Shift+"];
             case "window" when at == 1:
                 return ["new", "close", "name", "level", "hidelevel", "server", "number", "goto", "last", "next", "previous", "active", "list"];
             case "window" when Word(1) is "LEVEL" or "LEVELS" or "HIDELEVEL" or "HIDELEVELS" || (Word(1) == "NEW" && at > 2):
@@ -110,7 +110,7 @@ internal static class CommandCompletion
                 return LastLogFlags.Concat(LevelText.Each.Select(l => "-" + LevelText.Name(l)))
                     .Concat(here.People.Select(p => p.Nick));
             case "log" when at == 1:
-                return ["on", "off", "usual", "where"];
+                return ["on", "off", "default", "where"];
             case "dcc" when at == 1:
                 return ["send", "get", "close", "list", "clear"];
             case "dcc" when Word(1) == "SEND" && at >= 3:

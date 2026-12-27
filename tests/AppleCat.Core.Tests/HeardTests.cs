@@ -42,7 +42,7 @@ public class HeardTests
         await server.Send(
             $":me!u@h JOIN {channel}", $":s 332 me {channel} :Welcome here", $":s 333 me {channel} ann!u@h 1700000000",
             $":s 353 me = {channel} :me @ann bob", $":s 366 me {channel} :End");
-        await t.Until(() => t.Listener.Said.Exists(s => s.StartsWith("3 people", StringComparison.Ordinal)), "who is there");
+        await t.Until(() => t.Listener.Said.Exists(s => s.StartsWith("3 users", StringComparison.Ordinal)), "who is there");
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class HeardTests
         Assert.Equal("#a", t.App.Current?.Name);
         var entering = t.Listener.Take().Where(s => !s.StartsWith("Net:", StringComparison.Ordinal)).ToList();
         Assert.Equal(0, t.Conversation("#a").Unread);
-        Assert.Equal(["You joined", "3 people. Topic: Welcome here"], entering[..2]);
+        Assert.Equal(["You joined", "3 users. Topic: Welcome here"], entering[..2]);
         Assert.StartsWith("Topic set by ann", Assert.Single(entering[2..]), StringComparison.Ordinal);
 
         // Asked for right away, it is read again.
@@ -154,34 +154,6 @@ public class HeardTests
         await t.Until(() => t.Listener.Said.Contains("Net: logged out"), "both");
         Assert.Contains("Net: logged in as meow", t.Listener.Said);
     });
-
-    [Fact]
-    public void Old_settings_get_the_new_usual_ones_but_keep_choices()
-    {
-        var folder = Directory.CreateTempSubdirectory("applecat-heard").FullName;
-        try
-        {
-            var store = new SettingsStore(folder);
-            var old = new Settings { Version = 2 };
-            old.Preferences.SpeaksOwnMessages = false;
-            old.Preferences.SpokenLevels = Levels.All & ~(LevelText.Events | Levels.ClientCrap);
-            store.Save(old);
-            var now = store.Load();
-            Assert.True(now.Preferences.SpeaksOwnMessages);
-            Assert.Equal(Levels.All, now.Preferences.SpokenLevels);
-
-            now.Preferences.SpeaksOwnMessages = false;
-            now.Preferences.SpokenLevels = Levels.Public;
-            store.Save(now);
-            now = store.Load();
-            Assert.False(now.Preferences.SpeaksOwnMessages);
-            Assert.Equal(Levels.Public, now.Preferences.SpokenLevels);
-        }
-        finally
-        {
-            Directory.Delete(folder, recursive: true);
-        }
-    }
 
     [Fact]
     public void Every_command_says_something_when_there_is_no_connection() => OneThread.Run(async () =>
@@ -284,7 +256,7 @@ public class HeardTests
         await server.Send(":me!u@h JOIN #a", ":s 332 me #a :Welcome here", ":s 353 me = #a :me bob", ":s 366 me #a :End", ":bob!u@h PRIVMSG #a :me!");
         await t.Until(() => t.Listener.Said.Exists(s => s.Contains("me!", StringComparison.Ordinal)), "the mention");
         Assert.Contains("You joined", t.Listener.Said);
-        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("people", StringComparison.Ordinal));
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("users", StringComparison.Ordinal));
 
         t.Sounds.Clear();
         _ = Commands.TypedAsync(t.App, t.App.Current!, "/disconnect");

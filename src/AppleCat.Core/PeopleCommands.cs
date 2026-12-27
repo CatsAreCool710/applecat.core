@@ -54,11 +54,11 @@ file static class Tables
         ("links", "", 1, "Lists how the servers are connected"),
         ("stats", "LETTER [SERVER]", 2, "Asks the server for figures"),
         ("uptime", "", 0, "Asks how long the server has been up"),
-        ("userhost", "NICK…", 5, "Asks for people's addresses"),
-        ("ison", "NICK…", 20, "Asks which of these people are online"),
+        ("userhost", "NICK…", 5, "Asks for the user@host of nicks"),
+        ("ison", "NICK…", 20, "Asks which of these nicks are online"),
         ("silence", "[+MASK or -MASK]", 1, "Has the server hold back someone's messages, or lists whose"),
         ("accept", "[NICK]", 1, "Lets someone write to you while you only take messages from some"),
-        ("monitor", "[+, -, C, L or S] [NICKS]", 2, "Has the server watch for people"),
+        ("monitor", "[+, -, C, L or S] [NICKS]", 2, "Has the server watch for nicks"),
         ("register", "ACCOUNT EMAIL PASSWORD", 2, "Makes an account, on servers that do that themselves. * for your nick or no email"),
         ("verify", "ACCOUNT CODE", 1, "Finishes making an account"),
         ("persistence", "GET, or SET ON, OFF or DEFAULT", 2, "Stays on the server while you are gone, on Ergo"),
@@ -108,7 +108,7 @@ public static partial class Commands
             return Yes;
         }),
         new("speak", "TEXT", "Speaks a text", c => c.Rest.Length == 0 ? Usage(c, "speak") : Answer(c, c.Rest)),
-        new("hilight", "[WORD or -WORD]", "Adds a word that counts as a mention, takes one away, or lists them", Highlight, "highlight"),
+        new("hilight", "[-network or -channel] [WORD or -WORD]", "Adds a word that counts as a mention everywhere, on this network or in this channel, takes one away, or lists them. *help* is in helpful too", Highlight, "highlight"),
         new("dehilight", "WORD", "Takes away a word that counts as a mention", c => c.Rest.Length == 0
             ? Usage(c, "dehilight") : Highlight(c.With("-" + c.Rest)), "dehighlight"),
 
@@ -143,12 +143,12 @@ public static partial class Commands
 
             return Answer(c, found.Count == 0 ? "No mentions" : $"{Wording.Count(found.Count, "mention", "mentions")} listed");
         }),
-        new("count", "", "Says how many people are here, and how many can do more", c =>
+        new("count", "", "Counts the users here, and the ops and voices among them", c =>
         {
             var people = c.Conversation.People;
             string Many(char sign, string one, string many) => people.Count(p => p.Status.StartsWith(sign)) is > 0 and var n ? ", " + Wording.Count(n, one, many) : "";
             return c.Conversation.Kind != ConversationKind.Channel ? Problem(c, "This isn't a channel")
-                : Answer(c, Wording.Count(people.Count, "person", "people") + Many('~', "owner", "owners") + Many('&', "admin", "admins")
+                : Answer(c, Wording.Count(people.Count, "user", "users") + Many('~', "owner", "owners") + Many('&', "admin", "admins")
                     + Many('@', "operator", "operators") + Many('%', "half operator", "half operators") + Many('+', "with voice", "with voice"));
         }),
         new("unreact", "EMOJI", "Takes back your reaction to the last message that has it", c =>
@@ -178,7 +178,7 @@ public static partial class Commands
 
             return await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
-        new("dcc", "[send NICK FILE, get [NICK] [FILE], close [NICK] [FILE], or list]", "Sends files straight to people, and takes theirs. Alone, it lists them", Files),
+        new("dcc", "[send NICK FILE, get [NICK] [FILE], close [NICK] [FILE], or list]", "Sends files straight to other users, and takes theirs. Alone, it lists them", Files),
         new("pin", "", "Keeps this conversation above the others", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
         new("mute", "[CHANNEL] NICK OR MASK", "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
@@ -311,18 +311,32 @@ public static partial class Commands
 
     private static Task<bool> Highlight(CommandCall c)
     {
-        var words = c.App.Preferences.MentionWords;
-        if (c.Rest.Length == 0)
+        var (first, rest) = CommandCall.Split(c.Rest);
+        var isNetwork = first.Equals("-network", StringComparison.OrdinalIgnoreCase);
+        var isChannel = first.Equals("-channel", StringComparison.OrdinalIgnoreCase);
+        if (isChannel && c.Conversation.Kind != ConversationKind.Channel)
         {
-            return Answer(c, words.Count == 0 ? "No words besides your nick" : string.Join(", ", words));
+            return Problem(c, "This isn't a channel");
         }
 
-        var isRemoval = c.Rest[0] == '-';
-        var word = isRemoval ? c.Rest[1..].Trim() : c.Rest;
+        var config = c.Network.Config;
+        var here = c.Conversation.Kind == ConversationKind.Channel ? c.Conversation : null;
+        var typed = isNetwork || isChannel ? rest : c.Rest;
+        if (typed.Length == 0)
+        {
+            var all = new[] { ("everywhere", (IReadOnlyList<string>)c.App.Preferences.MentionWords), ("on " + c.Network.Title, config.MentionWords), ("in " + here?.Name, here?.MentionWords ?? []) }
+                .Where(w => w.Item2.Count > 0).Select(w => $"{string.Join(", ", w.Item2)} {w.Item1}").ToList();
+            return Answer(c, all.Count == 0 ? "No words besides your nick" : string.Join("; ", all));
+        }
+
+        var words = isChannel ? [.. here!.MentionWords] : isNetwork ? config.MentionWords : c.App.Preferences.MentionWords;
+        var isRemoval = typed[0] == '-';
+        var word = isRemoval ? typed[1..].Trim() : typed;
+        var place = isChannel ? " in " + here!.Name : isNetwork ? " on " + c.Network.Title : "";
         var known = words.Find(w => w.Equals(word, StringComparison.OrdinalIgnoreCase));
         if (word.Length == 0 || isRemoval == known is null)
         {
-            return Problem(c, isRemoval ? $"{word} isn't one of your words" : $"{word} is one of your words already");
+            return Problem(c, isRemoval ? $"{word} isn't one of your words{place}" : $"{word} is one of your words already{place}");
         }
 
         if (isRemoval)
@@ -334,8 +348,13 @@ public static partial class Commands
             words.Add(word);
         }
 
+        if (isChannel)
+        {
+            here!.MentionWords = words;
+        }
+
         c.App.ApplyPreferences();
-        return Answer(c, isRemoval ? $"{word} no longer counts as a mention" : $"{word} counts as a mention");
+        return Answer(c, (isRemoval ? $"{word} no longer counts as a mention" : $"{word} counts as a mention") + place);
     }
 
     private static Task<bool> Mute(CommandCall c, bool isAdded)

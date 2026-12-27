@@ -135,10 +135,10 @@ public sealed class ScrollbackTests : IDisposable
     {
         await using (var log = new TextLog())
         {
-            log.Add(_folder, LogFiles.One, "Net", "#cats", Said(0, "\u0002hello\u0002"));
-            log.Add(_folder, LogFiles.One, "Net", "#cats", Event(1, "bob joined"));
-            log.Add(_folder, LogFiles.One, "Net", "#cats", Said(5, "missed"));
-            log.Add(_folder, LogFiles.Month, "Net", "#cats", Said(5, "monthly"));
+            log.Add(new(_folder), "Net", "#cats", Said(0, "\u0002hello\u0002"));
+            log.Add(new(_folder), "Net", "#cats", Event(1, "bob joined"));
+            log.Add(new(_folder), "Net", "#cats", Said(5, "missed"));
+            log.Add(new(_folder, LogFiles.Month), "Net", "#cats", Said(5, "monthly"));
         }
 
         var lines = await File.ReadAllLinesAsync(Path.Combine(_folder, "Net", "#cats.log"), TestContext.Current.CancellationToken);

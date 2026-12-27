@@ -139,7 +139,7 @@ public sealed class ConnectedTests
         foreach (var (typed, answer) in new[]
         {
             ("/nosuch thing", "! There is no command nosuch"),
-            ("hello", "! Messages go to a channel or a person. Only commands work here"),
+            ("hello", "! Messages go to a channel or a nick. Only commands work here"),
             ("/kick", "! /kick [CHANNEL] NICK [REASON]"),
             ("/msg ann", "! /msg NAME MESSAGE"),
             ("/msg ann hi", "! Not connected"),
@@ -450,7 +450,10 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
         await back.App.StartAsync();
         await back.Until(() => back.Network.Find("#cats")?.Lines.Count(l => l.Text.StartsWith("missed", StringComparison.Ordinal)) == 5, "what they missed");
         var cats = back.Conversation("#cats");
-        Assert.Equal(5, cats.Unread);
+        // It was open before, so it is again, and what was missed is marked and told of.
+        Assert.Same(cats, back.App.Current);
+        Assert.Equal(0, cats.Unread);
+        Assert.Equal("missed 0", cats.FirstUnread?.Text);
         Assert.Equal(Enumerable.Range(0, 5).Select(i => $"missed {i}"), cats.Lines.Where(l => l.IsChat).TakeLast(5).Select(l => l.Text));
         Assert.DoesNotContain(back.Alerts, a => a.Kind is AlertKind.Mention);
         Assert.DoesNotContain(back.Listener.Said, s => s.Contains("missed", StringComparison.Ordinal));

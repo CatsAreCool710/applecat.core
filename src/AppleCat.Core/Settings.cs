@@ -37,7 +37,7 @@ public enum LoginKind
 public enum NoticeLevel
 {
     /// <summary>What the settings say for its kind.</summary>
-    Usual,
+    Default,
     Everything,
     Mentions,
     Nothing,
@@ -47,7 +47,7 @@ public enum NoticeLevel
 public enum SpeechChoice
 {
     /// <summary>While it is open, and otherwise as the settings say.</summary>
-    Usual,
+    Default,
 
     /// <summary>Always, also while another is open.</summary>
     On,
@@ -109,6 +109,14 @@ public sealed class ConversationConfig
 
     /// <summary>Texts that hide what others say there, unless it mentions the user.</summary>
     public List<string> Filters { get; set; } = [];
+
+    /// <summary>Words that count as a mention there, besides those everywhere.</summary>
+    public List<string> MentionWords { get; set; } = [];
+
+    /// <summary>The time and the id of the line that the user was at.</summary>
+    public DateTimeOffset? PlaceTime { get; set; }
+
+    public string? PlaceId { get; set; }
 
     /// <summary>It is a private chat that was open.</summary>
     public bool IsOpenChat { get; set; }
@@ -256,6 +264,43 @@ public sealed class NetworkConfig
 
     public List<ConversationConfig> Conversations { get; set; } = [];
 
+    // ---- What differs from the settings for every network.
+
+    /// <summary>What the network is called in speech, or empty for its name.</summary>
+    public string SpokenName { get; set; } = "";
+
+    /// <summary>Whether its conversations are spoken that have no choice of their own.</summary>
+    public SpeechChoice Speech { get; set; }
+
+    /// <summary>What is heard from its conversations that have no choice of their own.</summary>
+    public NoticeLevel Notices { get; set; }
+
+    public bool MutesSounds { get; set; }
+
+    public bool MutesNotifications { get; set; }
+
+    /// <summary>Words that count as a mention there, besides those everywhere.</summary>
+    public List<string> MentionWords { get; set; } = [];
+
+    /// <summary>Texts that hide what others say there, besides those everywhere.</summary>
+    public List<string> Filters { get; set; } = [];
+
+    /// <summary>Levels that aren't shown there, besides those hidden everywhere.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels Hidden { get; set; }
+
+    /// <summary>Whether its messages are kept, or null for as everywhere.</summary>
+    public bool? KeepsHistory { get; set; }
+
+    /// <summary>Whether they are written to text files, or null for as everywhere.</summary>
+    public bool? Logs { get; set; }
+
+    /// <summary>Whether others see that the user is typing, or null for as everywhere.</summary>
+    public bool? SendsTyping { get; set; }
+
+    /// <summary>What others see when the user leaves, or empty for the same as everywhere.</summary>
+    public string QuitMessage { get; set; } = "";
+
     /// <summary>What older messages that aren't UTF-8 are written in. Empty for Western European.</summary>
     public string OldEncoding { get; set; } = "";
 
@@ -270,9 +315,6 @@ public sealed class NetworkConfig
 public sealed class Preferences
 {
     internal const Levels UsualSpokenLevels = Levels.All;
-
-    /// <summary>What used to be usual, to change it for those who never chose it.</summary>
-    internal const Levels OldSpokenLevels = Levels.All & ~(LevelText.Events | Levels.ClientCrap);
 
     internal const Levels UsualActivityLevels =
         Levels.Msgs | Levels.Public | Levels.Notices | Levels.PubNotices | Levels.Actions | Levels.DccMsgs | Levels.Hilight;
@@ -328,6 +370,9 @@ public sealed class Preferences
 
     public bool SpeaksFriends { get; set; } = true;
 
+    /// <summary>When a conversation is spoken with the network it is on.</summary>
+    public SpokenNetwork SpeaksNetwork { get; set; }
+
     public bool SpeaksTyping { get; set; } = true;
 
     /// <summary>The topic of a channel that was just joined, and who set it.</summary>
@@ -351,6 +396,9 @@ public sealed class Preferences
 
     /// <summary>The time of a line that is read in the list or by its keys.</summary>
     public TimePlace ListTime { get; set; } = TimePlace.Before;
+
+    /// <summary>Coming back to the message list goes to the newest line, not to the one selected last.</summary>
+    public bool ListStartsAtNewest { get; set; }
 
     /// <summary>The time on screen.</summary>
     public TimePlace ShownTime { get; set; } = TimePlace.Before;
@@ -387,7 +435,47 @@ public sealed class Preferences
 
     public string Font { get; set; } = "";
 
-    public bool IsCompact { get; set; }
+    public MessageLayout Layout { get; set; }
+
+    /// <summary>The space between one message and the next.</summary>
+    public MessageSpacing Spacing { get; set; } = MessageSpacing.Normal;
+
+    /// <summary>The height of each line of text, in percent of what the font asks for.</summary>
+    public int LineHeight { get; set; } = 100;
+
+    public bool HasBoldText { get; set; }
+
+    /// <summary>What is around a nick before its message.</summary>
+    public NickMarks NickMarks { get; set; }
+
+    /// <summary>The op or voice sign before a nick, as in the nick list.</summary>
+    public bool ShowsNickModes { get; set; } = true;
+
+    public Brackets TimeBrackets { get; set; }
+
+    public TimeColor TimeColor { get; set; }
+
+    /// <summary>Leaves out a time that is the same as that of the line before.</summary>
+    public bool ShowsTimeOnce { get; set; }
+
+    /// <summary>Colors that people put in their messages.</summary>
+    public bool ShowsColors { get; set; } = true;
+
+    /// <summary>Joins in one color, and parts, quits and kicks in another.</summary>
+    public bool ColorsEvents { get; set; } = true;
+
+    public bool ShowsTopic { get; set; } = true;
+
+    public bool ShowsStatusBar { get; set; } = true;
+
+    /// <summary>The size of the nick list in percent of the rest.</summary>
+    public int NickListSize { get; set; } = 100;
+
+    /// <summary>Hides joins, parts, quits and nick changes of those who haven't said anything lately.</summary>
+    public bool HidesIdleTraffic { get; set; }
+
+    /// <summary>How many minutes lately is.</summary>
+    public int IdleMinutes { get; set; } = 10;
 
     public bool ColorsNicks { get; set; } = true;
 
@@ -536,6 +624,24 @@ public sealed class Preferences
 
     public LogFiles LogFiles { get; set; }
 
+    /// <summary>What the logs are called when <see cref="LogFiles"/> is a pattern.</summary>
+    public string LogPattern { get; set; } = LogStyle.UsualPattern;
+
+    /// <summary>The time before each line of a log, or nothing for none.</summary>
+    public string LogTime { get; set; } = LogStyle.UsualTime;
+
+    /// <summary>The lines that go in the logs.</summary>
+    [JsonConverter(typeof(LevelsConverter))]
+    public Levels LogLevels { get; set; } = Levels.All;
+
+    /// <summary>What the network itself says is logged too.</summary>
+    public bool LogsNetworks { get; set; }
+
+    public bool LogsFormatting { get; set; }
+
+    /// <summary>A line when a log is opened or closed, and when a new day starts in it.</summary>
+    public bool LogsMarks { get; set; } = true;
+
     /// <summary>How long to keep it, or 0 for always.</summary>
     public int HistoryDays { get; set; }
 
@@ -564,12 +670,21 @@ public sealed class WindowPlace
     public double ConversationsWidth { get; set; } = 220;
 
     public double PeopleWidth { get; set; } = 180;
+
+    /// <summary>The network of the conversation that was open last, or empty for a window of the user's.</summary>
+    public string OpenNetwork { get; set; } = "";
+
+    /// <summary>The conversation that was open last, or empty for the network itself.</summary>
+    public string OpenName { get; set; } = "";
 }
 
 /// <summary>What is saved in settings.json.</summary>
 public sealed class Settings
 {
     public int Version { get; set; } = 1;
+
+    /// <summary>AppleCat is running, or ended without closing.</summary>
+    public bool IsRunning { get; set; }
 
     public List<NetworkConfig> Networks { get; set; } = [];
 
@@ -589,7 +704,7 @@ public sealed class Settings
 
     public WindowPlace Window { get; set; } = new();
 
-    internal Settings Copy() => JsonSerializer.Deserialize(
+    public Settings Copy() => JsonSerializer.Deserialize(
         JsonSerializer.Serialize(this, SettingsJson.Default.Settings), SettingsJson.Default.Settings)!;
 }
 
@@ -668,36 +783,20 @@ public sealed class SettingsStore(string folder)
     /// <summary>Set when the file couldn't be read, to tell the user.</summary>
     public string? Problem { get; private set; }
 
-    public Settings Load()
-    {
-        var settings = CommonNetworks.AddTo(Read());
-        if (settings.Version < 3)
-        {
-            // Much of this used to be silent, which nobody had chosen.
-            settings.Version = 3;
-            var p = settings.Preferences;
-            p.SpeaksOwnMessages = true;
-            p.SpeaksTyping = true;
-            p.SumsUpBusyChannels = false;
-            p.SpokenLevels = p.SpokenLevels == Preferences.OldSpokenLevels ? Preferences.UsualSpokenLevels : p.SpokenLevels;
-        }
+    /// <summary>The file couldn't be read, but the one saved before it could.</summary>
+    public bool IsOlder { get; private set; }
 
-        return settings;
-    }
+    public Settings Load() => CommonNetworks.AddTo(Read());
 
     private Settings Read()
     {
-        if (!File.Exists(_path))
-        {
-            return new Settings();
-        }
-
         foreach (var path in new[] { _path, _path + ".old" })
         {
             try
             {
                 if (File.Exists(path) && JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJson.Default.Settings) is { } settings)
                 {
+                    IsOlder = Problem is not null;
                     return Clean(settings);
                 }
             }
@@ -712,7 +811,32 @@ public sealed class SettingsStore(string folder)
         return new Settings();
     }
 
-    public void Save(Settings settings) => SafeFile.Write(_path, JsonSerializer.Serialize(settings, SettingsJson.Default.Settings));
+    private readonly Lock _writing = new();
+    private long _asked;
+    private long _written;
+
+    public void Save(Settings settings) => Write(JsonSerializer.Serialize(settings, SettingsJson.Default.Settings), ++_asked);
+
+    /// <summary>Saves the settings as they are now, without waiting for the disk.</summary>
+    public Task SaveAsync(Settings settings)
+    {
+        var text = JsonSerializer.Serialize(settings, SettingsJson.Default.Settings);
+        var turn = ++_asked;
+        return Task.Run(() => Write(text, turn));
+    }
+
+    private void Write(string text, long turn)
+    {
+        lock (_writing)
+        {
+            // One that was asked for later can get here first, and stays.
+            if (turn > _written)
+            {
+                SafeFile.Write(_path, text);
+                _written = turn;
+            }
+        }
+    }
 
     /// <summary>A file edited by hand can have nulls and doubles where there should be none.</summary>
     private static Settings Clean(Settings settings)
@@ -722,10 +846,14 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.Keys ??= [];
         settings.Preferences.MentionWords ??= [];
         settings.Preferences.TextScale = Math.Clamp(settings.Preferences.TextScale, 0.5, 4);
+        settings.Preferences.LineHeight = Math.Clamp(settings.Preferences.LineHeight, 100, 250);
+        settings.Preferences.NickListSize = Math.Clamp(settings.Preferences.NickListSize, 50, 200);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
         settings.Preferences.SoundSwitches ??= [];
         settings.Preferences.SoundFiles ??= [];
         settings.Preferences.TimePattern ??= "";
+        settings.Preferences.LogPattern = LogStyle.WhyNotPattern(settings.Preferences.LogPattern ?? "") is null ? settings.Preferences.LogPattern! : LogStyle.UsualPattern;
+        settings.Preferences.LogTime = LogStyle.WhyNotTime(settings.Preferences.LogTime ??= "") is null ? settings.Preferences.LogTime : LogStyle.UsualTime;
         settings.Window ??= new WindowPlace();
         settings.Windows ??= [];
         settings.Aliases ??= [];
@@ -753,6 +881,11 @@ public sealed class SettingsStore(string folder)
             network.Conversations ??= [];
             network.Conversations.RemoveAll(c => c?.Name is null);
             network.AcceptedCertificates ??= [];
+            network.MentionWords ??= [];
+            network.Filters ??= [];
+            network.SpokenName ??= "";
+            network.QuitMessage ??= "";
+            network.Conversations.ForEach(c => c.MentionWords ??= []);
         }
 
         return settings;

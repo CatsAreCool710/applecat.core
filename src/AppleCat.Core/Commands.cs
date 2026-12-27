@@ -105,7 +105,7 @@ public static partial class Commands
         .. EncryptionCommands(),
         .. ExtensionCommands(),
 
-        new("msg", "NAME MESSAGE", "Sends a message to a person or channel", c => Send(c, MessageKind.Message), "m", "tell"),
+        new("msg", "NAME MESSAGE", "Sends a message to a nick or channel", c => Send(c, MessageKind.Message), "m", "tell"),
         new("me", "ACTION", "Says what you do", c => !c.Conversation.IsTalk || c.Rest.Length == 0
             ? Usage(c, "me") : c.Network.SayAsync(c.Conversation, c.Rest, MessageKind.Action)),
         new("notice", "NAME MESSAGE", "Sends a notice", c => Send(c, MessageKind.Notice)),
@@ -144,11 +144,11 @@ public static partial class Commands
         new("exceptions", "[CHANNEL]", "Lists who can come in despite a ban", c => ListOf(c, 'e', "exceptions")),
         new("unban", "[CHANNEL] NICK OR MASK", "Lifts a ban", c => Ban(c, isAdded: false)),
         new("kickban", "[CHANNEL] NICK [REASON]", "Bans someone and removes them", c => Kick(c, bans: true), "kb"),
-        new("op", "[CHANNEL] NICK…", "Makes people operators", c => Status(c, 'o', true)),
+        new("op", "[CHANNEL] NICK…", "Gives op (+o)", c => Status(c, 'o', true)),
         new("deop", "[CHANNEL] NICK…", "Takes operator away", c => Status(c, 'o', false), "dop"),
-        new("halfop", "[CHANNEL] NICK…", "Makes people half operators", c => Status(c, 'h', true)),
+        new("halfop", "[CHANNEL] NICK…", "Gives halfop (+h)", c => Status(c, 'h', true)),
         new("dehalfop", "[CHANNEL] NICK…", "Takes half operator away", c => Status(c, 'h', false)),
-        new("voice", "[CHANNEL] NICK…", "Gives people voice", c => Status(c, 'v', true)),
+        new("voice", "[CHANNEL] NICK…", "Gives voice (+v)", c => Status(c, 'v', true)),
         new("devoice", "[CHANNEL] NICK…", "Takes voice away", c => Status(c, 'v', false)),
         new("mode", "[NAME] [MODES]", "Says or changes modes", Mode),
         new("list", "", "Lists the network's channels", c => Ask(c, WindowRequest.ChannelList)),
@@ -169,7 +169,7 @@ public static partial class Commands
         new("version", "[NICK]", "Asks which program someone uses", c => Ctcp(c, "version"), "ver"),
         new("time", "[NICK]", "Asks someone's program for the time there. Alone, asks the server", c =>
             c.Rest.Length == 0 && c.Conversation.Kind != ConversationKind.Chat ? c.Network.SendAsync("TIME") : Ctcp(c, "time")),
-        new("who", "[MASK]", "Lists people, those here or by a mask", c => c.Rest.Length > 0
+        new("who", "[MASK]", "Lists users, those here or by a mask", c => c.Rest.Length > 0
             ? c.Network.SendAsync("WHO", CommandCall.Words(c.Rest))
             : c.Conversation.IsTalk ? c.Network.SendAsync("WHO", c.Conversation.Name) : Usage(c, "who")),
         new("slap", "NICK", "Slaps someone around a bit with a large trout", c => !c.Conversation.IsTalk || c.Rest.Length == 0
@@ -217,7 +217,7 @@ public static partial class Commands
         }),
         new("setname", "NAME", "Changes your real name, on servers that allow it", c => c.Rest.Length == 0
             ? Usage(c, "setname") : c.Network.SendAsync("SETNAME", ChatNetwork.OneLine(c.Rest))),
-        new("lusers", "", "Asks how many people are on the network", c => c.Network.SendAsync("LUSERS")),
+        new("lusers", "", "Asks how many users are on the network", c => c.Network.SendAsync("LUSERS")),
         new("motd", "", "Asks for the server's message of the day", c => c.Network.SendAsync("MOTD")),
         new("alias", "[NAME] [TEXT]", "Makes a command. $0 is the first word after it, $1- the second and all after, $* all, "
             + "$C the channel and $N your nick; a ; goes between commands. Alone, it lists them", Alias),
@@ -241,7 +241,7 @@ public static partial class Commands
             c.App.Announcer.Answer("Cleared");
             return Yes;
         }),
-        new("speech", "[CHANNEL] [on, off or usual]", "Chooses whether a conversation is spoken: on also in the background, usual while it is open", c =>
+        new("speech", "[CHANNEL] [on, off or default]", "Chooses whether a conversation is spoken: on also in the background, default while it is open", c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var where = Enum.TryParse<SpeechChoice>(first, ignoreCase: true, out _) && rest.Length == 0 ? null : c.Network.Find(first);
@@ -260,7 +260,7 @@ public static partial class Commands
             c.App.Announcer.Answer(where.SpeechText);
             return Yes;
         }),
-        new("notify", "everything, mentions, nothing or usual", "Chooses what you hear from this conversation", c =>
+        new("notify", "everything, mentions, nothing or default", "Chooses what you hear from this conversation", c =>
         {
             if (!Enum.TryParse<NoticeLevel>(c.Rest, ignoreCase: true, out var level) || int.TryParse(c.Rest, out _))
             {
@@ -645,7 +645,7 @@ public static partial class Commands
     {
         if (!conversation.IsTalk)
         {
-            conversation.Network.App.Announcer.Answer("Messages go to a channel or a person. Only commands work here");
+            conversation.Network.App.Announcer.Answer("Messages go to a channel or a nick. Only commands work here");
             return Task.FromResult(false);
         }
 

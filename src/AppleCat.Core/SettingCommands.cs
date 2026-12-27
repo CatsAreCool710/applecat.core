@@ -52,7 +52,7 @@ public static partial class Commands
         }, "here"),
         new("network", "[list, add NAME ADDRESS [PORT], remove NAME, connect NAME, disconnect NAME, or set [NAME] [VALUE]]",
             "Lists or changes your networks. Its set changes the one that is open", Network, "server"),
-        new("bind", "[ACTION] [KEYS, none or usual]", "Says or changes the keys for something. Alone, it lists them", Bind),
+        new("bind", "[ACTION] [KEYS, none or default]", "Says or changes a keyboard shortcut. Alone, it lists them", Bind),
     ];
 
     private static Task<bool> SetOption<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, T? usual, Action changed) where T : class
@@ -176,7 +176,7 @@ public static partial class Commands
     {
         if (c.App.Client is not { } client)
         {
-            return Problem(c, "There are no keys to change here");
+            return Problem(c, "There are no shortcuts to change here");
         }
 
         var (name, keys) = CommandCall.Split(c.Rest);
@@ -186,12 +186,12 @@ public static partial class Commands
                 || (name.Length > 0 && a.About.Contains(name, StringComparison.OrdinalIgnoreCase))).ToList();
             if (found.Count == 0 || keys.Length > 0)
             {
-                return Problem(c, $"There is nothing called {name} to have keys");
+                return Problem(c, $"There is nothing called {name} to give a shortcut");
             }
 
             foreach (var one in found)
             {
-                Show(c, $"{one.Name}: {(one.Keys.Length > 0 ? one.Keys : "no keys")}. {one.About}");
+                Show(c, $"{one.Name}: {(one.Keys.Length > 0 ? one.Keys : "no shortcut")}. {one.About}");
             }
 
             return Answer(c, $"{found.Count} listed");
@@ -199,7 +199,7 @@ public static partial class Commands
 
         if (keys.Length > 0)
         {
-            var wrong = client.Bind(action.Name, keys.ToUpperInvariant() switch { "NONE" => "", "USUAL" => null, _ => keys });
+            var wrong = client.Bind(action.Name, keys.ToUpperInvariant() switch { "NONE" => "", "DEFAULT" => null, _ => keys });
             if (wrong is not null)
             {
                 return Problem(c, wrong);
@@ -208,6 +208,6 @@ public static partial class Commands
             action = client.Actions.First(a => a.Name == action.Name);
         }
 
-        return Answer(c, $"{action.Name}: {(action.Keys.Length > 0 ? action.Keys : "no keys")}");
+        return Answer(c, $"{action.Name}: {(action.Keys.Length > 0 ? action.Keys : "no shortcut")}");
     }
 }

@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using AppleCat.Irc.Session;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -69,6 +70,7 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>The newest of our lines that a window took. The server's history has them too.</summary>
     private readonly Queue<ChatLine> _elsewhere = [];
     private readonly Dictionary<string, (TypingState State, long At)> _typing;
+    private readonly Dictionary<string, DateTimeOffset> _spoke;
     private ChatLine? _firstUnread;
 
     internal Conversation(ChatNetwork network, string name, ConversationKind kind, WindowConfig? window = null)
@@ -78,6 +80,8 @@ public sealed partial class Conversation : ObservableObject
         Window = window;
         Kind = kind;
         _typing = new(network.Names);
+        _spoke = new(network.Names);
+        Lines.CollectionChanged += (_, e) => Link(e);
     }
 
     /// <summary>The network it is on. For a window of the user's, the one that commands there go to.</summary>
@@ -96,7 +100,7 @@ public sealed partial class Conversation : ObservableObject
     public string Title => Kind == ConversationKind.Server ? Network.Title : Name;
 
     /// <summary>Its title to be spoken, as words if the user wants that.</summary>
-    public string SpokenTitle => Kind == ConversationKind.Channel && Network.App.Preferences.SpeaksPlainNames
+    public string SpokenTitle => Kind == ConversationKind.Server ? Network.SpokenName : Kind == ConversationKind.Channel && Network.App.Preferences.SpeaksPlainNames
         && Title.TrimStart('#', '&', '+', '!').Replace('_', ' ').Trim() is { Length: > 0 } words ? words : Title;
 
     /// <summary>The lines it takes besides its own.</summary>
@@ -154,7 +158,60 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
-    internal bool Hides(Levels level) => ((Network.App.Preferences.HiddenLevels | Hidden) & level) != Levels.None;
+    internal bool Hides(Levels level) =>
+        ((Network.App.Preferences.HiddenLevels | (Window is null ? Network.Config.Hidden : Levels.None) | Hidden) & level) != Levels.None;
+
+    /// <summary>
+    /// The line of the message list that was selected last, also when AppleCat was closed since. Null
+    /// when there is none, or it is further back than the lines that are loaded.
+    /// </summary>
+    public ChatLine? Place
+    {
+        get
+        {
+            if (_place is null && Config is { PlaceTime: { } time } config)
+            {
+                // The history file has no more than milliseconds.
+                var at = time.ToUnixTimeMilliseconds();
+                _place = Find(config.PlaceId) ?? Lines.FirstOrDefault(l => l.Kind != LineKind.Day && l.Time.ToUnixTimeMilliseconds() == at);
+            }
+
+            return _place;
+        }
+
+        set
+        {
+            _place = value;
+            if (Window is null && (value is not null || Config?.PlaceTime is not null))
+            {
+                (Remember().PlaceTime, Remember().PlaceId) = (value?.Time, value?.MessageId);
+                Network.App.SaveSometime();
+            }
+        }
+    }
+
+    private ChatLine? _place;
+
+    /// <summary>Whether it is spoken, by its own choice or its network's.</summary>
+    internal SpeechChoice HeardSpeech => Speech == SpeechChoice.Default && Window is null ? Network.Config.Speech : Speech;
+
+    /// <summary>What is heard from it, by its own choice or its network's.</summary>
+    internal NoticeLevel HeardNotices => Notices == NoticeLevel.Default && Window is null ? Network.Config.Notices : Notices;
+
+    internal bool MutesSounds => SoundsMutedUntil is not null || (Window is null && Network.Config.MutesSounds);
+
+    internal bool MutesNotifications => NotificationsMutedUntil is not null || (Window is null && Network.Config.MutesNotifications);
+
+    /// <summary>Words that count as a mention here, besides those of the network and everywhere.</summary>
+    public IReadOnlyList<string> MentionWords
+    {
+        get => Config?.MentionWords ?? [];
+        set
+        {
+            Remember().MentionWords = [.. value];
+            Network.App.SaveSoon();
+        }
+    }
 
     /// <summary>Whether such a line counts as unread here. A window made for some lines counts all of those.</summary>
     internal bool HasActivity(Levels level) =>
@@ -210,7 +267,7 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>What was looked for last, and the line it was found in.</summary>
     internal (string Text, ChatLine? At)? Search { get; set; }
 
-    internal bool IsLogged => IsTalk && (Config?.Logs ?? Network.App.Preferences.WritesLogs);
+    internal bool IsLogged => IsTalk && (Config?.Logs ?? Network.Config.Logs ?? Network.App.Preferences.WritesLogs);
 
     /// <summary>The server has nothing older.</summary>
     internal bool HasAllFromServer { get; set; }
@@ -281,7 +338,7 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Whether it is spoken, apart from its sounds and notifications.</summary>
     public SpeechChoice Speech
     {
-        get => Window?.Speech ?? Config?.Speech ?? SpeechChoice.Usual;
+        get => Window?.Speech ?? Config?.Speech ?? SpeechChoice.Default;
         set
         {
             if (Speech == value)
@@ -308,6 +365,8 @@ public sealed partial class Conversation : ObservableObject
     {
         SpeechChoice.On => $"{SpokenTitle}: speech on, also in the background",
         SpeechChoice.Off => $"{SpokenTitle}: speech off, except mentions",
+        _ when Window is null && Network.Config.Speech != SpeechChoice.Default =>
+            $"{SpokenTitle}: speech {Options.NameOf(Network.Config.Speech)}, as set for {Network.Title}",
         _ => $"{SpokenTitle}: speech while it is open",
     };
 
@@ -328,7 +387,7 @@ public sealed partial class Conversation : ObservableObject
 
     public NoticeLevel Notices
     {
-        get => Window?.Notices ?? Config?.Notices ?? NoticeLevel.Usual;
+        get => Window?.Notices ?? Config?.Notices ?? NoticeLevel.Default;
         set
         {
             if (Notices != value)
@@ -402,7 +461,7 @@ public sealed partial class Conversation : ObservableObject
 
     /// <summary>Whether someone's message is hidden by a filter.</summary>
     internal bool FiltersOut(string text, bool isMention) =>
-        Model.Filters.Fits(Network.App.Preferences.Filters, text)
+        Model.Filters.Fits(Network.App.Preferences.Filters, text) || Model.Filters.Fits(Network.Config.Filters, text)
         || (!isMention && Kind == ConversationKind.Channel && Model.Filters.Fits(Filters, text));
 
     /// <summary>It is above the others of its network.</summary>
@@ -521,6 +580,47 @@ public sealed partial class Conversation : ObservableObject
         return true;
     }
 
+    /// <summary>Tells lines which one is above them. The first has none, so lines that went aren't kept.</summary>
+    private void Link(NotifyCollectionChangedEventArgs e)
+    {
+        var at = e.Action switch
+        {
+            NotifyCollectionChangedAction.Add => e.NewStartingIndex,
+            NotifyCollectionChangedAction.Remove => e.OldStartingIndex,
+            _ => Lines.Count,
+        };
+        for (var i = at; i <= at + 1 && i < Lines.Count; i++)
+        {
+            Lines[i].Follow(i > 0 ? Lines[i - 1] : null);
+        }
+    }
+
+    /// <summary>Remembers when someone said something, to know whose coming and going matters.</summary>
+    internal void Spoke(string nick, DateTimeOffset time)
+    {
+        if (_spoke.Count > 1000)
+        {
+            var old = time - TimeSpan.FromHours(24);
+            foreach (var gone in _spoke.Where(s => s.Value < old).Select(s => s.Key).ToList())
+            {
+                _spoke.Remove(gone);
+            }
+        }
+
+        _spoke[nick] = _spoke.TryGetValue(nick, out var last) && last > time ? last : time;
+    }
+
+    /// <summary>They are called something else now.</summary>
+    internal void SpokeAs(string from, string to)
+    {
+        if (_spoke.Remove(from, out var time))
+        {
+            _spoke[to] = time;
+        }
+    }
+
+    internal bool HasSpoken(string nick, DateTimeOffset until, TimeSpan within) => _spoke.TryGetValue(nick, out var last) && until - last <= within;
+
     /// <summary>Takes lines off the top when there are too many. Not while someone reads there.</summary>
     internal void Trim()
     {
@@ -539,6 +639,7 @@ public sealed partial class Conversation : ObservableObject
             }
 
             _replayed.Remove(line);
+            _place = _place == line ? null : _place;
             HasAllStored = false;
             HasAllFromServer = false;
             OldestStored = new StoredLine(Lines[0].Time, LineKind.Message, "", "") { Id = long.MaxValue };
@@ -550,6 +651,7 @@ public sealed partial class Conversation : ObservableObject
     {
         FirstUnread = null;
         ReplyingTo = null;
+        Place = null;
 
         // Asking for older messages brings them back.
         OldestStored = null;
@@ -606,6 +708,9 @@ public sealed partial class Conversation : ObservableObject
         FirstUnread ??= line;
         OnPropertyChanged(nameof(Spoken));
     }
+
+    /// <summary>Marks where the lines that were missed start.</summary>
+    internal void MissedFrom(ChatLine line) => FirstUnread ??= line;
 
     /// <summary>Everything up to a time was read, here or on another device.</summary>
     internal void ReadUpTo(DateTimeOffset time)
@@ -683,7 +788,7 @@ public sealed partial class Conversation : ObservableObject
 
         foreach (var member in now.Values)
         {
-            Place(new Person(member));
+            PutIn(new Person(member));
         }
     }
 
@@ -691,7 +796,7 @@ public sealed partial class Conversation : ObservableObject
     {
         if (FindPerson(member.User.Nick) is not { } known)
         {
-            Place(new Person(member));
+            PutIn(new Person(member));
         }
         else if (known.Status == member.Status && known.Nick == member.User.Nick)
         {
@@ -701,7 +806,7 @@ public sealed partial class Conversation : ObservableObject
         {
             People.Remove(known);
             known.Update(member);
-            Place(known);
+            PutIn(known);
         }
     }
 
@@ -721,13 +826,13 @@ public sealed partial class Conversation : ObservableObject
         {
             People.Remove(person);
             person.Update(person.Member with { User = person.Member.User with { Nick = to } });
-            Place(person);
+            PutIn(person);
         }
 
         StopTyping(from);
     }
 
-    private void Place(Person person)
+    private void PutIn(Person person)
     {
         int low = 0, high = People.Count;
         while (low < high)
@@ -845,6 +950,13 @@ public sealed partial class Conversation : ObservableObject
             AddDay(ref i, Lines[i]);
         }
     }
+
+    /// <summary>
+    /// Where someone at a line stays while older ones load above it. A date at the top stays there,
+    /// with older lines of its day coming in under it, so that is no place to stay.
+    /// </summary>
+    public ChatLine? StayingAt(ChatLine? line) => line is { Kind: LineKind.Day } day
+        ? Lines.SkipWhile(l => l != day).FirstOrDefault(l => l.Kind != LineKind.Day) ?? day : line;
 
     private void AddDay(ref int index, ChatLine line)
     {

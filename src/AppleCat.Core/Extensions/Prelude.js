@@ -176,7 +176,7 @@
     },
 
     setting(name, options = {}) {
-      const usual = options.usual ?? "";
+      const usual = options.default ?? "";
       const isSwitch = typeof usual === "boolean";
       const choices = isSwitch ? ["on", "off"] : Array.from(options.choices ?? [], String);
       const read = host.addSetting(String(name), options.about ?? "", isSwitch ? (usual ? "on" : "off") : String(usual), choices);

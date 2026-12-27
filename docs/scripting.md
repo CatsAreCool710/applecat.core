@@ -32,7 +32,7 @@ What is said in encrypted conversations stays out of scripts and plugins too, un
 
 ```js
 // Greets people who greet you.
-const greeting = applecat.setting("greeting", { about: "What to say back", usual: "Hello" });
+const greeting = applecat.setting("greeting", { about: "What to say back", default: "Hello" });
 
 applecat.on("message", e => {
   if (!e.isOwn && !e.isHistory && /^hello\b/i.test(e.text) && e.where.kind === "chat") {
@@ -54,7 +54,7 @@ The first comment is what the list says about the script. Settings are named aft
 
 ## Events
 
-`applecat.on(EVENT, HANDLER, PRIORITY)` calls the handler with an object `e`. To change what happens, change `e`. To stop it, return `false`. Handlers with a higher priority go first, and 0 is usual.
+`applecat.on(EVENT, HANDLER, PRIORITY)` calls the handler with an object `e`. To change what happens, change `e`. To stop it, return `false`. Handlers with a higher priority go first, and 0 is the default.
 
 ### AppleCat's own
 
@@ -135,7 +135,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `on(event, handler, priority)`
 - `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` returns `false` when it couldn't be done, and can be `async`. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
 - `action(name, { title, keys, run })` adds an item to the Scripts menu, with keys such as `"Ctrl+Alt+W"`.
-- `setting(name, { about, usual, choices })` returns an object whose `value` is the setting now. With `usual: true` or `false` it is a switch.
+- `setting(name, { about, default, choices })` returns an object whose `value` is the setting now. With `default: true` or `false` it is a switch.
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`

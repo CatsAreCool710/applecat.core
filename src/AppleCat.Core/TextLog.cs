@@ -17,6 +17,7 @@
 
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using AppleCat.Irc.Text;
 
@@ -29,6 +30,109 @@ public enum LogFiles
     One,
     Month,
     Day,
+
+    /// <summary>Named after a pattern of the user's.</summary>
+    Pattern,
+}
+
+/// <summary>What the text logs are called and look like.</summary>
+public sealed record LogStyle(string Folder, LogFiles Files = LogFiles.One)
+{
+    public const string UsualPattern = "{network}/{name}/{year}-{month}.log";
+    public const string UsualTime = "yyyy-MM-dd HH:mm:ss";
+
+    private static readonly string[] Words = ["network", "name", "year", "month", "day"];
+
+    /// <summary>Folders and a file name, with {network}, {name}, {year}, {month} and {day}.</summary>
+    public string Pattern { get; init; } = UsualPattern;
+
+    /// <summary>The time before each line, or nothing for none.</summary>
+    public string Time { get; init; } = UsualTime;
+
+    /// <summary>Keeps the characters for colors, bold and the like.</summary>
+    public bool KeepsFormatting { get; init; }
+
+    /// <summary>Writes a line when a log is opened or closed, and when a new day starts in it.</summary>
+    public bool HasMarks { get; init; }
+
+    public static LogStyle Of(Preferences preferences, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return new LogStyle(folder, preferences.LogFiles)
+        {
+            Pattern = preferences.LogPattern,
+            Time = preferences.LogTime,
+            KeepsFormatting = preferences.LogsFormatting,
+            HasMarks = preferences.LogsMarks,
+        };
+    }
+
+    /// <summary>Why a pattern can't name files, or null when it can.</summary>
+    public static string? WhyNotPattern(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        var parts = pattern.Split('{', '}');
+        for (var i = 1; i < parts.Length; i += 2)
+        {
+            if (!Words.Contains(parts[i], StringComparer.OrdinalIgnoreCase))
+            {
+                return $"There is no {{{parts[i]}}}. There are {string.Join(", ", Words.Select(w => $"{{{w}}}"))}";
+            }
+        }
+
+        return parts.Length % 2 == 0 ? "A { in the file name has no }"
+            : !pattern.Contains("{name}", StringComparison.OrdinalIgnoreCase) ? "The file name needs {name}, or all conversations would go to one file"
+            : Path.IsPathRooted(pattern) ? "The file name goes in the log folder, so it can't start with a drive or a slash"
+            : pattern[^1] is '/' or '\\' ? "The file name can't end with a slash" : null;
+    }
+
+    /// <summary>Why something can't be the time in a log, or null when it can.</summary>
+    public static string? WhyNotTime(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        try
+        {
+            _ = pattern.Length == 0 ? "" : DateTime.UnixEpoch.ToString(pattern, CultureInfo.InvariantCulture);
+            return null;
+        }
+        catch (FormatException)
+        {
+            return $"{pattern} isn't a pattern for a time";
+        }
+    }
+
+    internal string PathOf(string network, string conversation, DateTimeOffset time)
+    {
+        var when = time.ToLocalTime();
+        string When(string format) => when.ToString(format, CultureInfo.InvariantCulture);
+        if (Files != LogFiles.Pattern)
+        {
+            var name = TextLog.FileName(conversation);
+            return Files switch
+            {
+                LogFiles.Month => Path.Combine(Folder, TextLog.FileName(network), name, When("yyyy-MM") + ".log"),
+                LogFiles.Day => Path.Combine(Folder, TextLog.FileName(network), name, When("yyyy-MM-dd") + ".log"),
+                _ => Path.Combine(Folder, TextLog.FileName(network), name + ".log"),
+            };
+        }
+
+        // Cut into folders first, so that a slash in a name of someone's choosing makes none.
+        var path = Folder;
+        foreach (var part in Pattern.Split('/', '\\').Where(p => p.Length > 0))
+        {
+            path = Path.Combine(path, TextLog.FileName(Regex.Replace(part, @"\{(\w+)\}", m => m.Groups[1].Value.ToUpperInvariant() switch
+            {
+                "NETWORK" => network,
+                "NAME" => conversation,
+                "YEAR" => When("yyyy"),
+                "MONTH" => When("MM"),
+                "DAY" => When("dd"),
+                _ => m.Value,
+            })));
+        }
+
+        return path;
+    }
 }
 
 /// <summary>
@@ -43,13 +147,17 @@ internal sealed class TextLog : IAsyncDisposable
 
     public TextLog() => _worker = Task.Run(WorkAsync);
 
-    private readonly record struct Entry(string Path, string Text);
+    private readonly record struct Entry(string Path, string Text, DateTime Day, bool HasMarks);
+
+    /// <summary>The logs written to since the start, with the newest day in each. Only the writer uses it.</summary>
+    private readonly Dictionary<string, (DateTime Day, bool HasMarks)> _open = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>What went wrong since this was last asked, or null.</summary>
     public string? TakeProblem() => Interlocked.Exchange(ref _problem, null);
 
-    public void Add(string folder, LogFiles files, string network, string conversation, StoredLine line) =>
-        _work.Writer.TryWrite(new Entry(PathOf(folder, files, network, conversation, line.Time), Write(line)));
+    public void Add(LogStyle style, string network, string conversation, StoredLine line) =>
+        _work.Writer.TryWrite(new Entry(
+            style.PathOf(network, conversation, line.Time), Write(line, style.Time, style.KeepsFormatting), line.Time.ToLocalTime().Date, style.HasMarks));
 
     public async ValueTask DisposeAsync()
     {
@@ -57,24 +165,13 @@ internal sealed class TextLog : IAsyncDisposable
         await _worker.ConfigureAwait(false);
     }
 
-    public static string PathOf(string folder, LogFiles files, string network, string conversation, DateTimeOffset time)
-    {
-        var name = FileName(conversation);
-        var when = time.ToLocalTime();
-        return files switch
-        {
-            LogFiles.Month => Path.Combine(folder, FileName(network), name, when.ToString("yyyy-MM", CultureInfo.InvariantCulture) + ".log"),
-            LogFiles.Day => Path.Combine(folder, FileName(network), name, when.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log"),
-            _ => Path.Combine(folder, FileName(network), name + ".log"),
-        };
-    }
-
     /// <summary>A line as it is in a log. The form is the one that is common.</summary>
-    public static string Write(StoredLine line)
+    public static string Write(StoredLine line, string time = LogStyle.UsualTime, bool keepsFormatting = false)
     {
-        var text = FormattedText.Strip(line.Text);
+        var text = keepsFormatting ? line.Text.ReplaceLineEndings(" ") : FormattedText.Strip(line.Text);
         var sender = line.RelayedBy.Length > 0 ? $"{line.Sender} via {line.RelayedBy}" : line.Sender;
-        return line.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss ", CultureInfo.InvariantCulture) + line.Kind switch
+        var when = time.Length == 0 ? "" : line.Time.ToLocalTime().DateTime.ToString(time, CultureInfo.InvariantCulture) + " ";
+        return when + line.Kind switch
         {
             LineKind.Message => $"<{line.OnlyFor}{sender}> {text}",
             LineKind.Action => $"* {sender} {text}",
@@ -124,21 +221,51 @@ internal sealed class TextLog : IAsyncDisposable
                     texts[entry.Path] = text = new StringBuilder();
                 }
 
+                Mark(text, entry);
                 text.Append(entry.Text).Append(Environment.NewLine);
             }
 
             foreach (var (path, text) in texts)
             {
-                try
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    await File.AppendAllTextAsync(path, text.ToString()).ConfigureAwait(false);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                    _problem = e.Message;
-                }
+                await AppendAsync(path, text.ToString()).ConfigureAwait(false);
             }
+        }
+
+        foreach (var (path, _) in _open.Where(o => o.Value.HasMarks))
+        {
+            await AppendAsync(path, $"--- Log closed {MarkTime(DateTime.Now)}{Environment.NewLine}").ConfigureAwait(false);
+        }
+    }
+
+    private void Mark(StringBuilder text, Entry entry)
+    {
+        var isOpen = _open.TryGetValue(entry.Path, out var last);
+        if (entry.HasMarks && !isOpen)
+        {
+            text.Append("--- Log opened ").Append(MarkTime(DateTime.Now)).Append(Environment.NewLine);
+        }
+
+        // What a bouncer plays from before is no new day.
+        if (entry.HasMarks && isOpen && entry.Day > last.Day)
+        {
+            text.Append("--- Day changed ").Append(entry.Day.ToString("ddd MMM dd yyyy", CultureInfo.InvariantCulture)).Append(Environment.NewLine);
+        }
+
+        _open[entry.Path] = (isOpen && last.Day > entry.Day ? last.Day : entry.Day, entry.HasMarks);
+    }
+
+    private static string MarkTime(DateTime time) => time.ToString("ddd MMM dd HH:mm:ss yyyy", CultureInfo.InvariantCulture);
+
+    private async Task AppendAsync(string path, string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.AppendAllTextAsync(path, text).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            _problem = e.Message;
         }
     }
 }

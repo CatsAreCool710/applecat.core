@@ -16,13 +16,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.IO.Enumeration;
 using System.Text.RegularExpressions;
 using AppleCat.Irc.Protocol;
 
 namespace AppleCat.Core;
 
 /// <summary>Finds a nick or another word in a message.</summary>
-public static class Mentions
+public static partial class Mentions
 {
     public static bool IsIn(string text, string nick, IEnumerable<string> words, CaseMapping mapping)
     {
@@ -37,6 +38,12 @@ public static class Mentions
             return false;
         }
 
+        if (word.Contains('*', StringComparison.Ordinal) || word.Contains('?', StringComparison.Ordinal))
+        {
+            // Such as *help*, which is in "helpful" too.
+            return Words().Matches(text).Any(m => FileSystemName.MatchesSimpleExpression(word, m.Value, ignoreCase: false));
+        }
+
         for (var i = text.IndexOf(word, StringComparison.Ordinal); i >= 0; i = text.IndexOf(word, i + 1, StringComparison.Ordinal))
         {
             // "ann" isn't in "anna", nor in "ann-marie" or "ann_", which are nicks of their own.
@@ -48,6 +55,9 @@ public static class Mentions
 
         return false;
     }
+
+    [GeneratedRegex(@"[\p{L}\p{N}\p{M}_\-|`]+")]
+    private static partial Regex Words();
 
     private static bool IsNickLetter(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or '|' or '`';
 }

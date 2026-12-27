@@ -67,6 +67,9 @@ public sealed class HistoryStore : IAsyncDisposable
     private readonly Channel<Action<SqliteConnection>> _work = Channel.CreateUnbounded<Action<SqliteConnection>>();
     private readonly Task _worker;
 
+    /// <summary>What is being written. Only the worker uses it.</summary>
+    private SqliteTransaction? _transaction;
+
     /// <summary>Opens the file, or makes it. With null, keeps everything in memory.</summary>
     public HistoryStore(string? path)
     {
@@ -77,8 +80,32 @@ public sealed class HistoryStore : IAsyncDisposable
     /// <summary>Set when the file can't be used, to tell the user. History then isn't kept.</summary>
     public string? Problem { get; private set; }
 
+    /// <summary>What to tell the user when the file was damaged and a new one was started, or null.</summary>
+    public string? Repaired { get; private set; }
+
     /// <summary>Finishes when the file is open, or can't be opened.</summary>
     public Task ReadyAsync() => Ask(static _ => true, false);
+
+    /// <summary>Writes all of it to a new file, while this one stays in use.</summary>
+    public async Task CopyToAsync(string path)
+    {
+        var isDone = await Ask(
+            db =>
+            {
+                // SQLite copies nothing in the middle of writing.
+                _transaction?.Commit();
+                _transaction?.Dispose();
+                _transaction = null;
+                using var copy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+                copy.Open();
+                db.BackupDatabase(copy);
+                return true;
+            }, false).ConfigureAwait(false);
+        if (!isDone)
+        {
+            throw new IOException("The history couldn't be copied" + (Problem is null ? "" : ": " + Problem));
+        }
+    }
 
     /// <summary>Keeps a message, unless it is there already.</summary>
     public void Add(string networkId, string conversation, StoredLine line) => Do(db =>
@@ -281,19 +308,15 @@ public sealed class HistoryStore : IAsyncDisposable
 
     private void Work(string source)
     {
-        SqliteConnection? db = null;
-        try
+        var db = Open(source, out var failure);
+        if (failure?.SqliteErrorCode is 11 or 26 && MoveAway(source))
         {
-            db = new SqliteConnection(source);
-            db.Open();
-            Prepare(db);
+            // Damaged, or no database at all.
+            db = Open(source, out failure);
+            Repaired = failure is null ? "The history file was damaged, so a new one was started. The old one is kept as history.db.broken" : null;
         }
-        catch (SqliteException e)
-        {
-            Problem = e.Message;
-            db?.Dispose();
-            db = null;
-        }
+
+        Problem = failure?.Message;
 
         var reader = _work.Reader;
         while (reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
@@ -310,18 +333,58 @@ public sealed class HistoryStore : IAsyncDisposable
 
             // Everything that is waiting goes to the disk at once, which is far quicker. When the
             // disk doesn't let it, each still gets its turn, as others wait for their answers.
-            SqliteTransaction? transaction = null;
-            Try(() => transaction = db.BeginTransaction());
+            Try(() => _transaction = db.BeginTransaction());
             for (var i = 0; i < 1000 && reader.TryRead(out var action); i++)
             {
                 action(db);
             }
 
-            Try(() => transaction?.Commit());
-            Try(() => transaction?.Dispose());
+            Try(() => _transaction?.Commit());
+            Try(() => _transaction?.Dispose());
+            _transaction = null;
         }
 
         db?.Dispose();
+    }
+
+    private static SqliteConnection? Open(string source, out SqliteException? failure)
+    {
+        var db = new SqliteConnection(source);
+        try
+        {
+            db.Open();
+            Prepare(db);
+            failure = null;
+            return db;
+        }
+        catch (SqliteException e)
+        {
+            db.Dispose();
+            failure = e;
+            return null;
+        }
+    }
+
+    /// <summary>Keeps a damaged file under another name, with what SQLite had beside it.</summary>
+    private static bool MoveAway(string source)
+    {
+        var path = new SqliteConnectionStringBuilder(source).DataSource;
+        try
+        {
+            foreach (var end in new[] { "-wal", "-shm", "" })
+            {
+                if (File.Exists(path + end))
+                {
+                    File.Move(path + end, $"{path}.broken{end}", overwrite: true);
+                }
+            }
+
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>One thread does all of this for as long as AppleCat runs, so nothing may end it.</summary>

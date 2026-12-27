@@ -127,7 +127,7 @@ internal sealed class SharedMarks(ChatNetwork network)
         {
             if (key == Muted)
             {
-                network.SetNotices(config, isOn ? NoticeLevel.Nothing : NoticeLevel.Usual);
+                network.SetNotices(config, isOn ? NoticeLevel.Nothing : NoticeLevel.Default);
             }
             else
             {

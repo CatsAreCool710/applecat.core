@@ -118,8 +118,8 @@ public sealed class ExtensionTests : IDisposable
     public async Task Commands_settings_and_actions_come_and_go_with_the_script()
     {
         await using var t = Start("""
-            const loud = applecat.setting("loud", { about: "Shouts", usual: false });
-            const size = applecat.setting("size", { about: "How big", usual: 3 });
+            const loud = applecat.setting("loud", { about: "Shouts", default: false });
+            const size = applecat.setting("size", { about: "How big", default: 3 });
             applecat.command("greet", {
               usage: "NICK", about: "Greets someone",
               complete: (words, where) => words.length === 1 ? ["ann", where.name + "2"] : null,
@@ -279,7 +279,7 @@ public sealed class ExtensionTests : IDisposable
             applecat.command("sly", () => globalThis["fet" + "ch"]("http://127.0.0.1:9/").catch(() => {}));
             applecat.command("secret", () => { secrets.set("key", "s3cret"); applecat.speak(secrets.get("key")); });
             applecat.action("wave", { title: "Wave", keys: "Ctrl+Alt+W", run() {} });
-            applecat.setting("size", { usual: 3 });
+            applecat.setting("size", { default: 3 });
             applecat.on("quit", () => {});
             """;
         await using var t = Start();

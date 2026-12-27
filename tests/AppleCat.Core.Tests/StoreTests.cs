@@ -168,10 +168,10 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public async Task A_file_that_is_no_history_is_a_problem_not_a_crash()
+    public async Task A_history_that_cant_be_opened_is_a_problem_not_a_crash()
     {
         var path = Path.Combine(_folder, "history.db");
-        await File.WriteAllTextAsync(path, new string('x', 5000), TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(path);
         await using var store = new HistoryStore(path);
         store.Add("n", "#a", Line(1, "x"));
         Assert.Empty(await store.LatestAsync("n", "#a", 5));

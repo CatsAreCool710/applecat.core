@@ -112,7 +112,7 @@ public sealed class SharingTests : IDisposable
         // Only what changed here is told, and what changed there is taken.
         Assert.Equal("METADATA #bees SET soju.im/pinned 1", (await server.Expect("METADATA #")).Replace(" :", " ", StringComparison.Ordinal));
         await t.Until(() => t.Conversation("#cats").IsPinned, "#cats pinned");
-        Assert.Equal((NoticeLevel.Usual, NoticeLevel.Nothing), (t.Conversation("#ants").Notices, t.Conversation("#cats").Notices));
+        Assert.Equal((NoticeLevel.Default, NoticeLevel.Nothing), (t.Conversation("#ants").Notices, t.Conversation("#cats").Notices));
         Assert.Equal(["", "#bees", "#cats", "#ants"], t.Network.Conversations.Select(c => c.Name));
         Assert.Contains("pinned", t.Conversation("#cats").Spoken, StringComparison.Ordinal);
 
@@ -121,7 +121,7 @@ public sealed class SharingTests : IDisposable
         t.Conversation("#ants").Notices = NoticeLevel.Nothing;
         Assert.Equal("METADATA #ants SET soju.im/muted 1", (await server.Expect("METADATA #ants")).Replace(" :", " ", StringComparison.Ordinal));
         await server.Send(":s METADATA #ants soju.im/muted * :0");
-        await t.Until(() => t.Conversation("#ants").Notices == NoticeLevel.Usual, "#ants heard again");
+        await t.Until(() => t.Conversation("#ants").Notices == NoticeLevel.Default, "#ants heard again");
         Assert.DoesNotContain(server.Received, l => l.Contains("*status", StringComparison.Ordinal));
         Assert.Equal(3, server.Received.Count(l => l.StartsWith("METADATA #", StringComparison.Ordinal)));
     });

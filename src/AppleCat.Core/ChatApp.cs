@@ -169,12 +169,61 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public async Task StartAsync()
     {
         await History.ReadyAsync();
+        if (Settings.IsRunning)
+        {
+            TellProblem("AppleCat didn't close properly last time");
+        }
+
+        if (History.Repaired is { } repaired)
+        {
+            TellProblem(repaired);
+        }
+
+        Settings.IsRunning = true;
         ForgetOld();
         SaveSoon();
+        await ReopenAsync();
         Extensions.Start();
         foreach (var network in Networks.Where(n => n.Config.ConnectAtStart).ToList())
         {
             _ = network.ConnectAsync();
+        }
+    }
+
+    /// <summary>Says a problem, and shows it with the network.</summary>
+    private void TellProblem(string text)
+    {
+        Announcer.Problem(text);
+        Networks.FirstOrDefault(n => n.IsShown)?.Tell(null, LineKind.Error, Levels.ClientError, text, isSaid: false);
+    }
+
+    /// <summary>Opens what was open when AppleCat closed, if that is still there.</summary>
+    private async Task ReopenAsync()
+    {
+        var (network, name) = (Settings.Window.OpenNetwork, Settings.Window.OpenName);
+        var before = Current;
+        var last = network.Length == 0 ? Windows.FirstOrDefault(w => name.Length > 0 && w.Name == name)
+            : Networks.FirstOrDefault(n => n.Config.Id == network && n.IsShown) is not { } its ? null : name.Length == 0 ? its.Server : its.Find(name);
+        if (last is not null)
+        {
+            await last.Loading;
+
+            // Unless the user was quicker.
+            if (Current == before)
+            {
+                Current = last;
+            }
+        }
+    }
+
+    /// <summary>Loads what was said since the line that the user was at, so that they can go back to it.</summary>
+    private async Task LoadPlaceAsync(Conversation where)
+    {
+        await where.Loading;
+        while (where.IsTalk && where.Place is null && where.Config?.PlaceTime is not null && !where.HasAllStored
+            && where.Lines.Count < Preferences.ScrollbackLines)
+        {
+            await where.Network.LoadStoredAsync(where);
         }
     }
 
@@ -231,10 +280,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     internal string LogPath(Conversation conversation) =>
-        TextLog.PathOf(LogFolder, Preferences.LogFiles, conversation.Network.Title, conversation.Name, Clock.GetUtcNow());
+        LogStyle.Of(Preferences, LogFolder).PathOf(conversation.Network.Title, conversation.Name, Clock.GetUtcNow());
 
     internal void Log(ChatNetwork network, string conversation, StoredLine line) =>
-        _log.Add(LogFolder, Preferences.LogFiles, network.Title, conversation, line);
+        _log.Add(LogStyle.Of(Preferences, LogFolder), network.Title, conversation, line);
 
     internal void GoToLine(Conversation conversation, ChatLine line)
     {
@@ -617,7 +666,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (_entered == conversation)
         {
             _entered = null;
-            Announcer.Entered(conversation, Wording.Count(conversation.People.Count, "person", "people")
+            Announcer.Entered(conversation, Wording.Count(conversation.People.Count, "user", "users")
                 + (Preferences.SpeaksTopicOnJoin && conversation.Topic is { Length: > 0 } topic ? $". Topic: {topic}" : ""));
             if (Preferences.SpeaksTopicOnJoin && conversation.TopicSetBy.Length > 0)
             {
@@ -709,6 +758,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             newValue.Network.IsShown = true;
         }
 
+        if (newValue is not null)
+        {
+            (Settings.Window.OpenNetwork, Settings.Window.OpenName) = newValue.Kind == ConversationKind.Window
+                ? ("", newValue.Name) : (newValue.Network.Config.Id, newValue.Kind == ConversationKind.Server ? "" : newValue.Name);
+            SaveSometime();
+            _ = newValue.Network.WatchAsync(LoadPlaceAsync(newValue));
+        }
+
         oldValue?.ForgetFirstUnread();
         if (oldValue is not null)
         {
@@ -749,7 +806,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Alert(AlertKind kind, Conversation where, ChatLine line)
     {
-        if (where.Notices != NoticeLevel.Nothing && !IsQuiet && where.NotificationsMutedUntil is null
+        if (where.HeardNotices != NoticeLevel.Nothing && !IsQuiet && !where.MutesNotifications
             && !(Preferences.QuietStopsNotifications && Quiet.Holds(line.Sender, kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None)))
         {
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where)));
@@ -761,9 +818,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         var info = Sounds.Of(sound);
         var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
-        if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound) && where?.SoundsMutedUntil is null && (isAboutUs || !Quiet.Holds(from, isPrivate))
+        if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound) && where?.MutesSounds != true && (isAboutUs || !Quiet.Holds(from, isPrivate))
             && (IsActive || Preferences.PlaysSoundsInBackground)
-            && (where is null || (info.HasPlace ? IsHeard(where) : where.Notices != NoticeLevel.Nothing || IsReading(where)))
+            && (where is null || (info.HasPlace ? IsHeard(where) : where.HeardNotices != NoticeLevel.Nothing || IsReading(where)))
             && !IsQuiet && _gate.Lets(sound, age) && Extensions.OnSound(sound))
         {
             Sounded?.Invoke(sound);
@@ -771,7 +828,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The messages and events of a conversation have their sounds.</summary>
-    internal bool IsHeard(Conversation where) => IsReading(where) || where.Notices switch
+    internal bool IsHeard(Conversation where) => IsReading(where) || where.HeardNotices switch
     {
         NoticeLevel.Nothing or NoticeLevel.Mentions => false,
         NoticeLevel.Everything => true,
@@ -841,7 +898,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if ((_saveAt is { } at && Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(2))
             || (_saveSometimeAt is { } since && Clock.GetElapsedTime(since) > TimeSpan.FromMinutes(1)))
         {
-            SaveNow();
+            _ = SaveAsync();
         }
     }
 
@@ -882,7 +939,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private string? _historyProblem;
     private string? _secretProblem;
 
-    public void SaveNow()
+    /// <summary>Saves the settings before going on, for when AppleCat closes.</summary>
+    public void SaveNow() => Save(static (store, settings) =>
+    {
+        store.Save(settings);
+        return Task.CompletedTask;
+    }).GetAwaiter().GetResult();
+
+    /// <summary>Saves the settings while the window goes on, however slow the disk is.</summary>
+    private Task SaveAsync() => Save(static (store, settings) => store.SaveAsync(settings));
+
+    private async Task Save(Func<SettingsStore, Settings, Task> save)
     {
         _saveAt = _saveSometimeAt = null;
         foreach (var network in Networks)
@@ -892,7 +959,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         try
         {
-            _store?.Save(WithoutSecrets());
+            if (_store is not null)
+            {
+                await save(_store, WithoutSecrets());
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         {
@@ -975,6 +1045,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         SaveSoon();
     }
 
+    /// <summary>How long servers may take to say goodbye.</summary>
+    public TimeSpan LeavingLimit { get; set; } = TimeSpan.FromSeconds(7);
+
+    /// <summary>
+    /// Puts what was said on the disk when AppleCat is about to crash. Nothing can be kept after
+    /// this. Any thread may call it, as the one that all else runs on may be the one that failed.
+    /// </summary>
+    public void Rescue(TimeSpan limit) => Task.WaitAll([History.DisposeAsync().AsTask(), _log.DisposeAsync().AsTask()], limit);
+
     /// <summary>Leaves every network and saves everything.</summary>
     public async ValueTask DisposeAsync()
     {
@@ -984,7 +1063,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         try
         {
-            await LeaveAllAsync().WaitAsync(TimeSpan.FromSeconds(7));
+            await LeaveAllAsync().WaitAsync(LeavingLimit);
         }
 #pragma warning disable CA1031 // However leaving goes wrong, what was said has to get to the disk.
         catch (Exception e)
@@ -993,6 +1072,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Report(e);
         }
 
+        Settings.IsRunning = false;
         SaveNow();
         try
         {

@@ -46,7 +46,7 @@ public sealed class CommandTests
             })), $"No command changes {property.Name}");
         }
 
-        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "300", Path.GetTempPath(), "cat", "JOINS", "0", "5000-5010", "203.0.113.5"];
+        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "150", "300", Path.GetTempPath(), "cat", "JOINS", "0", "5000-5010", "203.0.113.5", "{name}.txt"];
         static bool Same(object? a, object? b) => a is List<string> x && b is List<string> y ? x.SequenceEqual(y) : Equals(a, b);
     }
 
@@ -60,7 +60,7 @@ public sealed class CommandTests
             {
                 if (option.Write(config, value) is null)
                 {
-                    Assert.Equal(value, option.Read(config));
+                    Assert.Equal(value.Length == 0 && option.Name.EndsWith("_levels", StringComparison.Ordinal) ? "NONE" : value, option.Read(config));
                 }
             }
 
@@ -91,7 +91,7 @@ public sealed class CommandTests
         Assert.Equal(1.2, t.App.Preferences.TextScale);
         Assert.Equal("text_size: 100", await Type("/set -default text_size"));
         Assert.Equal("text_size is a number from 50 to 400", await Type("/set text_size 1", false));
-        Assert.Equal("show_people: off", await Type("/toggle show_people"));
+        Assert.Equal("show_nicklist: off", await Type("/toggle show_nicklist"));
         Assert.Equal("sound.mention: off", await Type("/set sound.mention off"));
         Assert.Equal("quit_message: gone fishing", await Type("/set quit_message gone fishing"));
         Assert.Equal("quit_message: nothing", await Type("/set -clear quit_message"));
@@ -136,7 +136,7 @@ public sealed class CommandTests
         Assert.True(await Commands.TypedAsync(t.App, here, "/bind larger F9"));
         Assert.Equal("larger: F9", t.App.Announcer.Last);
         Assert.True(await Commands.TypedAsync(t.App, here, "/bind larger none"));
-        Assert.Equal("larger: no keys", t.App.Announcer.Last);
+        Assert.Equal("larger: no shortcut", t.App.Announcer.Last);
         Assert.Equal("/larger ", Complete(here, "/larg"));
     });
 

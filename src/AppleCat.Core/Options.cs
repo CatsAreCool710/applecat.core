@@ -58,6 +58,7 @@ public static class Options
         Switch<Preferences>("speech_own", "Speaks your own messages", p => p.SpeaksOwnMessages, (p, v) => p.SpeaksOwnMessages = v),
         Switch<Preferences>("speech_connection", "Speaks connecting and losing the connection", p => p.SpeaksConnection, (p, v) => p.SpeaksConnection = v),
         Switch<Preferences>("speech_friends", "Speaks friends coming and going", p => p.SpeaksFriends, (p, v) => p.SpeaksFriends = v),
+        Choice<Preferences, SpokenNetwork>("speech_network", "When a conversation is spoken with its network: when it is on another one, always or never", p => p.SpeaksNetwork, (p, v) => p.SpeaksNetwork = v),
         Switch<Preferences>("speech_topic_on_join", "Speaks the topic when you join a channel, and who set it", p => p.SpeaksTopicOnJoin, (p, v) => p.SpeaksTopicOnJoin = v),
         Switch<Preferences>("speech_typing", "Speaks who is typing", p => p.SpeaksTyping, (p, v) => p.SpeaksTyping = v),
         Switch<Preferences>("speech_summary", "Counts messages instead of reading them when many come at once", p => p.SumsUpBusyChannels, (p, v) => p.SumsUpBusyChannels = v),
@@ -68,6 +69,7 @@ public static class Options
 
         // Times.
         Switch<Preferences>("timestamps", "The time in the list", p => p.ListTime != TimePlace.None, (p, v) => p.ListTime = v ? TimePlace.Before : TimePlace.None),
+        Switch<Preferences>("list_newest", "Coming back to the message list goes to the newest line, not to the one selected last", p => p.ListStartsAtNewest, (p, v) => p.ListStartsAtNewest = v),
         Choice<Preferences, TimePlace>("timestamp_list", "Where the time is in a line that is read in the list", p => p.ListTime, (p, v) => p.ListTime = v),
         Choice<Preferences, TimePlace>("timestamp_speech", "Where the time is in a line that is spoken as it comes", p => p.SpokenTime, (p, v) => p.SpokenTime = v),
         Choice<Preferences, TimePlace>("timestamp_screen", "Where the time is on screen", p => p.ShownTime, (p, v) => p.ShownTime = v),
@@ -103,6 +105,9 @@ public static class Options
             p.TimeFormat = format;
             return null;
         }),
+        Choice<Preferences, Brackets>("timestamp_brackets", "What is around the time on screen", p => p.TimeBrackets, (p, v) => p.TimeBrackets = v),
+        Choice<Preferences, TimeColor>("timestamp_color", "The color of the time on screen", p => p.TimeColor, (p, v) => p.TimeColor = v),
+        Switch<Preferences>("timestamp_once", "Shows the time on screen only when it changes", p => p.ShowsTimeOnce, (p, v) => p.ShowsTimeOnce = v),
         Switch<Preferences>("timestamp_seconds", "Seconds in the time", p => p.TimeHasSeconds, (p, v) => p.TimeHasSeconds = v),
         Switch<Preferences>("timestamp_own_clock", "When a line got here, instead of when the server says it was sent", p => p.UsesOwnClock, (p, v) => p.UsesOwnClock = v),
         Of("timestamp_level", "Lines that have a time", p => p.TimeLevels, (p, v) => p.TimeLevels = v, Levels.All),
@@ -110,6 +115,8 @@ public static class Options
 
         // Lines and windows.
         Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
+        Switch<Preferences>("smart_filter", "Hides joins, parts, quits and nick changes of those who haven't said anything lately", p => p.HidesIdleTraffic, (p, v) => p.HidesIdleTraffic = v),
+        Number<Preferences>("smart_filter_minutes", "How many minutes lately is for the smart filter", p => p.IdleMinutes, (p, v) => p.IdleMinutes = v, 1, 1440),
         Of("activity_levels", "Lines that count as unread", p => p.ActivityLevels, (p, v) => p.ActivityLevels = v, Preferences.UsualActivityLevels),
         Of("autocreate_query_level", "Private lines that open a chat", p => p.ChatLevels, (p, v) => p.ChatLevels = v, Preferences.UsualChatLevels),
         Of("window_default_level", "Levels of windows that have none of their own", p => p.DefaultLevels, (p, v) => p.DefaultLevels = v, Levels.None),
@@ -124,11 +131,21 @@ public static class Options
         // How it looks.
         Choice<Preferences, ThemeChoice>("theme", "The colors", p => p.Theme, (p, v) => p.Theme = v),
         Number<Preferences>("text_size", "The size of text in percent", p => (int)Math.Round(p.TextScale * 100), (p, v) => p.TextScale = v / 100d, 50, 400),
-        Text<Preferences>("font", "The font, or nothing for the usual one", p => p.Font, (p, v) => p.Font = v),
-        Switch<Preferences>("compact", "Less space between lines", p => p.IsCompact, (p, v) => p.IsCompact = v),
+        Text<Preferences>("font", "The font, or nothing for the default", p => p.Font, (p, v) => p.Font = v),
+        Switch<Preferences>("bold_text", "Bold text in messages", p => p.HasBoldText, (p, v) => p.HasBoldText = v),
+        Choice<Preferences, MessageLayout>("message_layout", "Messages in one line, with nicks in columns, or grouped under their nick", p => p.Layout, (p, v) => p.Layout = v),
+        Choice<Preferences, MessageSpacing>("message_spacing", "The space between messages", p => p.Spacing, (p, v) => p.Spacing = v),
+        Number<Preferences>("line_height", "The height of each line of text in percent", p => p.LineHeight, (p, v) => p.LineHeight = v, 100, 250),
+        Choice<Preferences, NickMarks>("nick_brackets", "What is around a nick before its message", p => p.NickMarks, (p, v) => p.NickMarks = v),
+        Switch<Preferences>("show_nickmode", "Shows op and voice signs before nicks", p => p.ShowsNickModes, (p, v) => p.ShowsNickModes = v),
         Switch<Preferences>("nick_colors", "A color for each nick", p => p.ColorsNicks, (p, v) => p.ColorsNicks = v),
-        Switch<Preferences>("show_formatting", "Shows bold, colors and the like in messages", p => p.ShowsFormatting, (p, v) => p.ShowsFormatting = v),
-        Switch<Preferences>("show_people", "Shows who is in the channel", p => p.ShowsPeople, (p, v) => p.ShowsPeople = v),
+        Switch<Preferences>("show_formatting", "Shows bold, italics and the like in messages", p => p.ShowsFormatting, (p, v) => p.ShowsFormatting = v),
+        Switch<Preferences>("show_colors", "Shows the colors that others put in their messages", p => p.ShowsColors, (p, v) => p.ShowsColors = v),
+        Switch<Preferences>("event_colors", "Colors for joins, and for parts, quits and kicks", p => p.ColorsEvents, (p, v) => p.ColorsEvents = v),
+        Switch<Preferences>("show_topicbar", "Shows the topic above the messages", p => p.ShowsTopic, (p, v) => p.ShowsTopic = v),
+        Switch<Preferences>("show_statusbar", "Shows the status bar", p => p.ShowsStatusBar, (p, v) => p.ShowsStatusBar = v),
+        Number<Preferences>("nicklist_size", "The size of the nick list in percent", p => p.NickListSize, (p, v) => p.NickListSize = v, 50, 200),
+        Switch<Preferences>("show_nicklist", "Shows the nick list", p => p.ShowsPeople, (p, v) => p.ShowsPeople = v),
 
         // Sounds and alerts.
         Switch<Preferences>("sounds", "Plays sounds", p => p.PlaysSounds, (p, v) => p.PlaysSounds = v),
@@ -162,7 +179,7 @@ public static class Options
         Switch<Preferences>("sent_history_apart", "The Up key goes through what you sent in that conversation, not everywhere", p => p.KeepsSentApart, (p, v) => p.KeepsSentApart = v),
         Switch<Preferences>("tab_completion", "Tab completes names and commands", p => p.TabCompletes, (p, v) => p.TabCompletes = v),
         Text<Preferences>("quit_message", "What others see when you leave", p => p.QuitMessage, (p, v) => p.QuitMessage = v),
-        Switch<Preferences>("answer_version", "Tells people who ask which program you use", p => p.AnswersVersion, (p, v) => p.AnswersVersion = v),
+        Switch<Preferences>("answer_version", "Answers CTCP VERSION, which asks which program you use", p => p.AnswersVersion, (p, v) => p.AnswersVersion = v),
 
         // History and the program.
         Switch<Preferences>("keep_history", "Keeps messages on this computer", p => p.KeepsHistory, (p, v) => p.KeepsHistory = v),
@@ -175,16 +192,23 @@ public static class Options
         Switch<Preferences>("keep_events", "Keeps joins, parts, modes and the like with the messages", p => p.KeepsEvents, (p, v) => p.KeepsEvents = v),
         Number<Preferences>("scrollback_lines", "How many lines of a conversation are held at most. The history on this computer has the rest", p => p.ScrollbackLines, (p, v) => p.ScrollbackLines = v, 200, 100000),
         Switch<Preferences>("log", "Writes conversations to text files too", p => p.WritesLogs, (p, v) => p.WritesLogs = v),
-        new("log_folder", "Where the text files go, or nothing for the usual folder", [], p => p.LogFolder,
+        new("log_folder", "Where the text files go, or nothing for the default folder", [], p => p.LogFolder,
             (p, v) => v.Length > 0 && !Path.IsPathFullyQualified(v) ? "Type the whole path of a folder" : Done(() => p.LogFolder = v)),
-        new("file_folder", "Where files from people go, or nothing for the usual folder", [], p => p.FileFolder,
+        new("file_folder", "Where received files go, or nothing for Downloads", [], p => p.FileFolder,
             (p, v) => v.Length > 0 && !Path.IsPathFullyQualified(v) ? "Type the whole path of a folder" : Done(() => p.FileFolder = v)),
-        Choice<Preferences, FileWay>("file_connection", "For files to people: listen for them to connect, or connect to them", p => p.FileWay, (p, v) => p.FileWay = v),
+        Choice<Preferences, FileWay>("file_connection", "For files you send: listen for them to connect, or connect to them", p => p.FileWay, (p, v) => p.FileWay = v),
         new("file_ports", "The ports to listen on for files, such as 5000-5010, or nothing for any", [], p => p.FilePorts,
             (p, v) => v.Length > 0 && FileTransfers.Ports(v) is null ? "Type ports from 1024 to 65535, such as 5000-5010" : Done(() => p.FilePorts = v)),
         new("file_address", "The address that others connect to for files, or nothing for this computer's own", [], p => p.FileAddress,
             (p, v) => v.Length > 0 && !System.Net.IPAddress.TryParse(v, out _) ? "Type an address in numbers, such as 203.0.113.5" : Done(() => p.FileAddress = v)),
-        Choice<Preferences, LogFiles>("log_files", "One text file for each conversation, or one for each month or day", p => p.LogFiles, (p, v) => p.LogFiles = v),
+        Choice<Preferences, LogFiles>("log_files", "One text file for each conversation, one for each month or day, or files named by log_pattern", p => p.LogFiles, (p, v) => p.LogFiles = v),
+        new("log_pattern", "Names for the text files, such as " + LogStyle.UsualPattern, [], p => p.LogPattern,
+            (p, v) => LogStyle.WhyNotPattern(v) ?? Done(() => (p.LogPattern, p.LogFiles) = (v, LogFiles.Pattern))),
+        new("log_timestamp", "The time before each line in the text files, or nothing for none", [], p => p.LogTime, (p, v) => LogStyle.WhyNotTime(v) ?? Done(() => p.LogTime = v)),
+        Of("log_levels", "Lines that go in the text files", p => p.LogLevels, (p, v) => p.LogLevels = v, Levels.All),
+        Switch<Preferences>("log_networks", "Writes what the network itself says to a text file too", p => p.LogsNetworks, (p, v) => p.LogsNetworks = v),
+        Switch<Preferences>("log_formatting", "Keeps the characters for colors, bold and the like in the text files", p => p.LogsFormatting, (p, v) => p.LogsFormatting = v),
+        Switch<Preferences>("log_marks", "A line in the text files when one is opened or closed, and when a new day starts", p => p.LogsMarks, (p, v) => p.LogsMarks = v),
         Switch<Preferences>("keep_running", "Closing the window leaves AppleCat running", p => p.KeepsRunning, (p, v) => p.KeepsRunning = v),
 
         .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound.{s.File}", $"The sound for: {s.Name}", OnOff,
@@ -228,6 +252,18 @@ public static class Options
         new("commands", "What to do after connecting, with ; between commands", [], c => string.Join("; ", c.CommandsOnConnect),
             (c, v) => Done(() => c.CommandsOnConnect = Parts(v))),
         Text<NetworkConfig>("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", c => c.OldEncoding, (c, v) => c.OldEncoding = v),
+        Text<NetworkConfig>("spoken_name", "What the network is called in speech, or nothing for its name", c => c.SpokenName, (c, v) => c.SpokenName = v),
+        Choice<NetworkConfig, SpeechChoice>("speech", "Whether its conversations are spoken: default is while one is open, on is always", c => c.Speech, (c, v) => c.Speech = v),
+        Choice<NetworkConfig, NoticeLevel>("notify", "What you hear from its conversations", c => c.Notices, (c, v) => c.Notices = v),
+        Switch<NetworkConfig>("sounds", "Its sounds", c => !c.MutesSounds, (c, v) => c.MutesSounds = !v),
+        Switch<NetworkConfig>("notifications", "Its notifications", c => !c.MutesNotifications, (c, v) => c.MutesNotifications = !v),
+        List<NetworkConfig>("highlight_words", "Words that count as a mention there, besides those everywhere", c => c.MentionWords, (c, v) => c.MentionWords = v),
+        new("filters", "Texts that hide what others say there, with ; between them", [], c => string.Join("; ", c.Filters), (c, v) => Done(() => c.Filters = Parts(v))),
+        Of<NetworkConfig>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
+        Maybe<NetworkConfig>("history", "Keeps what is said there on this computer", c => c.KeepsHistory, (c, v) => c.KeepsHistory = v),
+        Maybe<NetworkConfig>("log", "Writes what is said there to text files", c => c.Logs, (c, v) => c.Logs = v),
+        Maybe<NetworkConfig>("typing", "Tells others there when you are typing", c => c.SendsTyping, (c, v) => c.SendsTyping = v),
+        Text<NetworkConfig>("quit_message", "What others there see when you leave", c => c.QuitMessage, (c, v) => c.QuitMessage = v),
         List<NetworkConfig>("bridges", "Bots that pass on what others say in another chat. Their messages show who said them", c => c.Bridges, (c, v) => c.Bridges = v),
         List<NetworkConfig>("trusted_senders", "Accounts whose files are taken without asking, up to 1 GB", c => c.TrustedSenders, (c, v) => c.TrustedSenders = v),
         List<NetworkConfig>("upload_hosts", "Other hosts that may have your password when you send a file", c => c.UploadHosts, (c, v) => c.UploadHosts = v),
@@ -235,7 +271,7 @@ public static class Options
 
     public static ImmutableArray<NamedSetting<Conversation>> Here { get; } =
     [
-        Choice<Conversation, SpeechChoice>("speech", "Whether it is spoken: usual is while it is open, on is always", c => c.Speech, (c, v) => c.Speech = v),
+        Choice<Conversation, SpeechChoice>("speech", "Whether it is spoken: default is while it is open, on is always", c => c.Speech, (c, v) => c.Speech = v),
         Choice<Conversation, NoticeLevel>("notify", "What you hear from it", c => c.Notices, (c, v) => c.Notices = v),
         Muted("sounds", "Its sounds", c => c.SoundsMutedUntil, (c, v) => c.SoundsMutedUntil = v),
         Muted("notifications", "Its notifications", c => c.NotificationsMutedUntil, (c, v) => c.NotificationsMutedUntil = v),
@@ -245,6 +281,8 @@ public static class Options
         Of<Conversation>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
         Switch<Conversation>("pinned", "Keeps it above the others", c => c.IsPinned, (c, v) => c.IsPinned = v),
         Number<Conversation>("number", "Its window number, or 0 for the next free one", c => c.Number, (c, v) => c.Network.App.SetNumber(c, v), 0, 999),
+        new("highlight_words", "Words that count as a mention there, with ; between them", [], c => string.Join("; ", c.MentionWords),
+            (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that" : Done(() => c.MentionWords = Parts(v))),
         Usual("history", "Keeps what is said there on this computer", c => c.Config?.KeepsHistory, (c, v) => c.Remember().KeepsHistory = v),
         Usual("log", "Writes what is said there to a text file", c => c.Config?.Logs, (c, v) => c.Remember().Logs = v),
     ];
@@ -270,10 +308,14 @@ public static class Options
             Turned(text, read(c) is null) is { } isOn ? Done(() => write(c, isOn ? null : DoNotDisturb.Always)) : $"{name} is on or off");
 
     private static NamedSetting<Conversation> Usual(string name, string about, Func<Conversation, bool?> read, Action<Conversation, bool?> write) =>
-        new(name, about, ["on", "off", "usual"], c => read(c) switch { true => "on", false => "off", _ => "usual" }, (c, text) =>
-            c.IsTalk is false ? "Only channels and private chats have that"
-                : text.Equals("usual", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
-                : Turned(text, read(c) == true) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or usual");
+        Maybe(name, about, read, write, c => c.IsTalk ? null : "Only channels and private chats have that");
+
+    /// <summary>One that is as everywhere until it is set.</summary>
+    private static NamedSetting<T> Maybe<T>(string name, string about, Func<T, bool?> read, Action<T, bool?> write, Func<T, string?>? whyNot = null) =>
+        new(name, about, ["on", "off", "default"], c => read(c) switch { true => "on", false => "off", _ => "default" }, (c, text) =>
+            whyNot?.Invoke(c) is { } reason ? reason
+                : text.Equals("default", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
+                : Turned(text, read(c) == true) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default");
 
     private static string? Done(Action action)
     {

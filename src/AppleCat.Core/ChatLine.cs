@@ -87,6 +87,9 @@ public sealed class ChatLine : ObservableObject
     /// <summary>Who sent it, or empty.</summary>
     public string Sender { get; init; } = "";
 
+    /// <summary>The sign of the sender's status when they said it, such as "@", or empty.</summary>
+    public string SenderStatus { get; init; } = "";
+
     /// <summary>The text, with its formatting characters.</summary>
     public required string Text { get; init; }
 
@@ -138,6 +141,17 @@ public sealed class ChatLine : ObservableObject
 
     /// <summary>The first line that wasn't read when the conversation was opened.</summary>
     public bool IsFirstUnread { get; private set; }
+
+    /// <summary>The line above it, or null for the first.</summary>
+    public ChatLine? Previous { get; private set; }
+
+    /// <summary>The same nick goes on, so that it needn't be shown again.</summary>
+    public bool IsContinued => Kind == LineKind.Message && !IsFirstUnread && RepliesTo is null && Previous is { Kind: LineKind.Message } p
+        && p.Sender == Sender && p.From == From && p.RelayedBy == RelayedBy && p.OnlyFor == OnlyFor
+        && p.IsPrivateInChannel == IsPrivateInChannel && p.IsNotEncrypted == IsNotEncrypted && (Time - p.Time).Duration() < TimeSpan.FromMinutes(5);
+
+    /// <summary>The line above it shows the same time.</summary>
+    public bool HasTimeOfPrevious => !IsFirstUnread && Previous is { } p && ShownTime.Length > 0 && p.ShownTime == ShownTime;
 
     /// <summary>True for something a person said.</summary>
     public bool IsChat => Kind is LineKind.Message or LineKind.Action or LineKind.Notice;
@@ -201,6 +215,16 @@ public sealed class ChatLine : ObservableObject
             _ => Reactions.SetItem(index, new Reaction(reaction, nicks)),
         };
         Changed();
+    }
+
+    /// <summary>Another line is above it now.</summary>
+    internal void Follow(ChatLine? previous)
+    {
+        if (Previous != previous)
+        {
+            Previous = previous;
+            OnPropertyChanged(nameof(Previous));
+        }
     }
 
     internal void MarkFirstUnread(bool isFirst)
