@@ -27,12 +27,12 @@ public static partial class Commands
         new("setkey", "[CHANNEL OR NICK] KEY", "Encrypts a conversation with FiSH. Everyone in it needs the same key", c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
-            var (where, key) = rest.Length > 0 ? (first, rest) : (c.Conversation.IsTalk ? c.Conversation.Name : "", first);
+            var (where, key) = rest.Length > 0 ? (first, rest) : (c.Conversation is { IsTalk: true, Kind: not ConversationKind.Direct } ? c.Conversation.Name : "", first);
             return where.Length == 0 || key.Length == 0 || LineRedactor.IsService(where) ? Usage(c, "setkey") : Task.FromResult(SetKey(c.Network, where, key));
         }, "key"),
         new("delkey", "[CHANNEL OR NICK]", "Stops encrypting a conversation, and forgets its key", c =>
         {
-            var where = c.Rest.Length > 0 ? c.Rest : c.Conversation.IsTalk ? c.Conversation.Name : "";
+            var where = c.Rest.Length > 0 ? c.Rest : c.Conversation is { IsTalk: true, Kind: not ConversationKind.Direct } ? c.Conversation.Name : "";
             if (where.Length > 0 && !c.Network.Fish.Has(where))
             {
                 c.App.Announcer.Answer($"{where} isn't encrypted");
