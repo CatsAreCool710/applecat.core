@@ -102,7 +102,7 @@ internal static class CommandCompletion
             case "dehilight" when at == 1:
                 return app.Preferences.MentionWords;
             case "bouncer" when at == 1:
-                return ["list", "add", "change", "remove", "on", "off", "import", "login", "logout", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"];
+                return ["list", "use", "add", "change", "remove", "on", "off", "import", "login", "logout", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"];
             case "bouncer" when Word(1) == "IMPORT":
                 return Rest(here.Network.BouncerNetworks.Values.Select(n => n.Name).Append("all"), words, 2);
             case "bouncer" when Word(1) is "REMOVE" or "ON" or "OFF" or "LOGOUT":
@@ -121,7 +121,7 @@ internal static class CommandCompletion
             case "certificate" when at == 1:
                 return ["make", "add"];
             case "bouncer" when Word(1) is "ADD" or "CHANGE":
-                return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass="];
+                return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass=", .. Word(1) == "ADD" ? new[] { "import=yes" } : []];
             case "scrollback" when at == 1:
                 return ["goto", "home", "end", "older", "clear"];
             case "scrollback" when at == 2 && Word(1) == "GOTO":

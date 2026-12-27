@@ -324,7 +324,7 @@ public static partial class Commands
         Service("ms", "MemoServ"),
         Service("hs", "HostServ"),
         Service("bs", "BotServ"),
-        new("bouncer", "[add host=ADDRESS name=NAME…, change NAME WHAT=VALUE…, remove, on, off, import or logout NAME, login NAME ACCOUNT PASSWORD, commands NAME COMMAND; COMMAND, "
+        new("bouncer", "[use, add host=ADDRESS name=NAME… import=yes, change NAME WHAT=VALUE…, remove, on, off, import or logout NAME, login NAME ACCOUNT PASSWORD, commands NAME COMMAND; COMMAND, "
             + "away NAME on or off, channel [CHANNEL] relay=, reattach=, detach= or after=, certificate [add, list or remove FINGERPRINT], users, user add NAME PASSWORD [admin], "
             + "user remove, on or off NAME, notice TEXT, or status]",
             "Lists or changes the networks of soju or ZNC. Put quotes around a value with spaces", Bouncer),
@@ -683,14 +683,36 @@ public static partial class Commands
         if (what.Equals("add", StringComparison.OrdinalIgnoreCase))
         {
             var (values, left) = Values(rest);
-            if (isZnc)
+            var isWanted = values.Remove("import", out var import) && import.ToUpperInvariant() is "YES" or "ON" or "1" or "TRUE";
+            if (left.Length > 0 || !values.TryGetValue("host", out var host) || (isZnc && !values.ContainsKey("name")))
             {
-                return left.Length == 0 && values.ContainsKey("name") && values.ContainsKey("host") ? await AddToZnc(c, values) : await Usage(c, "bouncer");
+                return await Usage(c, "bouncer");
             }
 
-            return left.Length == 0 && values.TryGetValue("host", out var host)
-                ? await c.Network.SendAsync(irc => irc.AddBouncerNetworkAsync(values)) && await Answer(c, $"Added {values.GetValueOrDefault("name", host)}")
-                : await Usage(c, "bouncer");
+            var added = "";
+            var called = values.GetValueOrDefault("name", host);
+            if (!(isZnc ? await AddToZnc(c, values) : await c.Network.SendAsync(async irc => added = await irc.AddBouncerNetworkAsync(values))))
+            {
+                return false;
+            }
+
+            if (!isWanted)
+            {
+                return isZnc || await Answer(c, $"Added {called}");
+            }
+
+            // What came of it on ZNC shows in its list.
+            if (isZnc && (!await c.Network.ListBouncerNetworksAsync(isAsked: true)
+                || !c.Network.BouncerNetworks.Values.Any(n => n.Name.Equals(called, StringComparison.OrdinalIgnoreCase))))
+            {
+                return false;
+            }
+
+            var made = c.Network.BouncerNetworks.Values.FirstOrDefault(n => isZnc ? n.Name.Equals(called, StringComparison.OrdinalIgnoreCase) : n.Id == added)
+                ?? new BouncerNetwork(added, System.Collections.Immutable.ImmutableSortedDictionary<string, string>.Empty.Add("name", called));
+            var here = c.App.AddBouncerNetwork(c.Network, made);
+            await here.ConnectAsync();
+            return await Answer(c, $"Added {here.Title} to {c.Network.BouncerName} and to AppleCat");
         }
 
         // The name is what is left when the values are taken out, since it can have spaces.

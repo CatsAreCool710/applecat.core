@@ -100,12 +100,18 @@ public static partial class Commands
 {
     /// <summary>What /bouncer does besides listing, adding, changing and removing networks.</summary>
     private static readonly ImmutableArray<string> _bouncerWork =
-        ["on", "off", "import", "login", "logout", "certificate", "commands", "away", "channel", "users", "user", "notice", "status"];
+        ["use", "on", "off", "import", "login", "logout", "certificate", "commands", "away", "channel", "users", "user", "notice", "status"];
 
     private static async Task<bool> WorkOnBouncer(CommandCall c, string what)
     {
         var (_, rest) = CommandCall.Split(c.Rest);
         var kind = c.Network.Config.Bouncer;
+        if (what == "use")
+        {
+            return c.Network.UseBouncer() is { } wrong ? await Problem(c, wrong)
+                : await c.Network.ListBouncerNetworksAsync(isAsked: true) && await Answer(c, $"Set up as {c.Network.BouncerName}. {c.Network.BouncerSummary()}");
+        }
+
         if (kind == BouncerKind.None)
         {
             return await Problem(c, "This network doesn't go through a bouncer");
@@ -209,6 +215,11 @@ public static partial class Commands
     {
         var (changes, left) = Values(rest);
         var channel = left.Length > 0 ? left : c.Conversation.Kind == ConversationKind.Channel ? c.Conversation.Name : "";
+        if (channel.Length > 0 && c.Network.WhyNotOnBouncer(channel) is { } unclear)
+        {
+            return await Problem(c, unclear);
+        }
+
         if (channel.Length == 0 || changes.Count == 0 || changes.Keys.Except(["relay", "reattach", "detach", "after", "buffer"]).Any())
         {
             return await Usage(c, "bouncer");
@@ -318,6 +329,96 @@ public sealed partial class ChatNetwork
     public event Action? BouncerChanged;
 
     internal void ToldOfBouncer() => BouncerChanged?.Invoke();
+
+    /// <summary>This connection is to the bouncer itself, and to none of its networks.</summary>
+    public bool IsWholeBouncer => Config.Bouncer != BouncerKind.None && Config.BouncerNetwork.Length == 0 && Config.BouncerNetworkId.Length == 0;
+
+    /// <summary>What is wrong with a channel's name for the bouncer, or null. Without a network of its own, soju needs to know which.</summary>
+    public string? WhyNotOnBouncer(string channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return Config.Bouncer == BouncerKind.Soju && IsWholeBouncer && !channel.Contains('/', StringComparison.Ordinal)
+            ? $"Type the network too, such as {channel}/{BouncerNetworks.Values.Select(n => n.Name).Order(StringComparer.CurrentCultureIgnoreCase).FirstOrDefault() ?? "libera"}" : null;
+    }
+
+    /// <summary>
+    /// Sets a network that turned out to be a bouncer up as one. What it logs in with now is the
+    /// bouncer's login, so the connection can stay. Gives what is wrong, or null.
+    /// </summary>
+    public string? UseBouncer()
+    {
+        if (Config.Bouncer != BouncerKind.None)
+        {
+            return $"This network is set up as {BouncerName} already";
+        }
+
+        if (FoundBouncer == BouncerKind.None)
+        {
+            return IsConnected ? "This server isn't a bouncer that AppleCat knows" : "Not connected";
+        }
+
+        // Written as user/network@device with one of them, and user@device/network:password with the other.
+        var (login, password) = Config.Login is LoginKind.Password or LoginKind.Certificate
+            ? (Config.Account, App.Secrets.Find(Core.Secrets.Account(Config.Id))) : ("", null);
+        if (login.Length == 0 && App.Secrets.Find(Core.Secrets.Server(Config.Id)) is { } whole)
+        {
+            var at = whole.IndexOf(':', StringComparison.Ordinal);
+            (login, password) = at > 0 ? (whole[..at], whole[(at + 1)..]) : (Config.UserName, whole);
+        }
+
+        var parts = BouncerUser().Match(login);
+        var usesCertificate = Config.Login == LoginKind.Certificate;
+        if (!parts.Success || (string.IsNullOrEmpty(password) && !usesCertificate))
+        {
+            return $"AppleCat can't tell your login on {NameOf(FoundBouncer)}. Choose {NameOf(FoundBouncer)} and fill it in on the Bouncer tab of the network's settings";
+        }
+
+        var changed = Config.Copy();
+        changed.Bouncer = FoundBouncer;
+        changed.BouncerUser = parts.Groups["user"].Value;
+        changed.BouncerNetwork = parts.Groups["network"].Value;
+        changed.Device = parts.Groups["device"].Success ? parts.Groups["device"].Value : Config.Device;
+        changed.UsesBouncerCertificate = usesCertificate;
+        (changed.Login, changed.Account) = (LoginKind.None, "");
+        App.Secrets.Keep(Core.Secrets.Bouncer(Config.Id), password);
+        App.Secrets.Keep(Core.Secrets.Account(Config.Id), null);
+        App.Secrets.Keep(Core.Secrets.Server(Config.Id), null);
+        App.ChangeNetwork(this, changed);
+        return null;
+    }
+
+    [GeneratedRegex(@"^(?<user>[^/@\s]+)(?:/(?<network>[^@\s]+)|@(?<device>[^/\s]+)){0,2}$")]
+    private static partial Regex BouncerUser();
+
+    /// <summary>What the bouncer has, and how to get it here.</summary>
+    public string BouncerSummary()
+    {
+        var missing = BouncerNetworks.Values.Where(n => NetworkEdits.FindBouncerNetwork(App, this, n) is null).Select(n => n.Name).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+        return BouncerNetworks.Count == 0 ? $"{BouncerName} has no networks yet. To add one, {App.BouncerPlace}type /bouncer add host=irc.libera.chat name=libera import=yes"
+            : missing.Count == 0 ? $"All of {BouncerName}'s networks are in AppleCat"
+            : $"{BouncerName} has {Wording.Count(missing.Count, "network that isn't", "networks that aren't")} in AppleCat yet: {Wording.Names(missing)}. To add {(missing.Count == 1 ? "it" : "them")}, "
+                + $"{App.BouncerPlace}type /bouncer import all";
+    }
+
+    /// <summary>On the bouncer itself there is nothing to talk in, so it says what is next.</summary>
+    private async Task TellOfBouncerNetworksAsync()
+    {
+        if (!IsWholeBouncer)
+        {
+            // soju tells of its networks by itself.
+            if (Config.Bouncer == BouncerKind.Znc)
+            {
+                await ListZncNetworksAsync(isAsked: false);
+            }
+
+            return;
+        }
+
+        if (await ListBouncerNetworksAsync(isAsked: false) && (BouncerNetworks.Count == 0 || BouncerNetworks.Values.Any(n => NetworkEdits.FindBouncerNetwork(App, this, n) is null)))
+        {
+            Tell(null, LineKind.Info, Levels.ClientNotice, BouncerSummary(), isSaid: true);
+        }
+    }
 
     /// <summary>Makes a certificate for this network, unless it has one. Gives what went wrong, or null.</summary>
     public string? MakeCertificate()

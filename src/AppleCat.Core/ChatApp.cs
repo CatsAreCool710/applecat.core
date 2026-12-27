@@ -195,6 +195,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The folder for text logs when the user chose none.</summary>
     public string UsualLogFolder { get; init; } = Path.Combine(Path.GetTempPath(), "AppleCat logs");
 
+    /// <summary>Where this program looks after bouncers, for sentences such as "open Bouncer in the menu, or type /bouncer". Empty when only commands do.</summary>
+    public string BouncerPlace { get; init; } = "";
+
     /// <summary>Where AppleCat keeps its things, and scripts and plugins are.</summary>
     public string DataFolder { get; init; } = Path.Combine(Path.GetTempPath(), "AppleCat");
 

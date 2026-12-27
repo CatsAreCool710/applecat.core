@@ -102,7 +102,7 @@ public sealed class BouncerTests : IDisposable
         await t.Until(() => t.Network.IsConnected, "connected");
 
         // Logging in to one needs more of a server than this. The commands are the same.
-        config.Bouncer = BouncerKind.Soju;
+        (config.Bouncer, config.BouncerNetwork) = (BouncerKind.Soju, "net");
         async Task<string> Type(string text, bool isSent = true)
         {
             Assert.Equal(isSent, await Commands.TypedAsync(t.App, t.Network.Server, text));
@@ -114,6 +114,62 @@ public sealed class BouncerTests : IDisposable
         Assert.Contains("relay is one of", await Type("/bouncer channel #a relay=some", false), StringComparison.Ordinal);
         Assert.Equal("PRIVMSG BouncerServ :server notice \"Back soon\"", await Type("/bouncer notice Back soon"));
         Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("pa55", StringComparison.Ordinal));
+    });
+
+    private const string Soju = "sasl batch labeled-response soju.im/bouncer-networks soju.im/bouncer-networks-notify";
+
+    [Fact]
+    public void Soju_without_a_network_says_what_it_has_and_takes_a_first_one() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.SecureConfig();
+        (config.Name, config.Bouncer, config.BouncerUser) = ("soju", BouncerKind.Soju, "me");
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.Bouncer(config.Id), "pa55");
+        await t.App.StartAsync();
+        await server.Accept(Soju);
+        Assert.Equal("me@applecat me@applecat pa55", server.Login);
+        await TellStatus();
+        await t.Until(() => t.Listener.Said.Exists(s => s.Contains("soju has no networks yet", StringComparison.Ordinal)), "told that there are none");
+
+        var typing = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer add host=irc.libera.chat name=libera import=yes");
+        await TellStatus();
+        var asked = await server.Expect("BOUNCER ADDNETWORK ");
+        Assert.Contains("host=irc.libera.chat", asked, StringComparison.Ordinal);
+        Assert.DoesNotContain("import", asked, StringComparison.Ordinal);
+        await server.Send(":s BOUNCER ADDNETWORK 7");
+        Assert.True(await typing, t.App.Announcer.Last);
+        var added = Assert.Single(t.App.Networks, n => n != t.Network);
+        Assert.Equal(("libera", "libera", "7", "me"), (added.Config.Name, added.Config.BouncerNetwork, added.Config.BouncerNetworkId, added.Config.BouncerUser));
+        Assert.Equal("pa55", t.Secrets.Find(Secrets.Bouncer(added.Config.Id)));
+        await added.DisconnectAsync();
+
+        // Answers as a soju that doesn't tell more about its networks than their list does.
+        async Task TellStatus()
+        {
+            await server.Expect("PRIVMSG BouncerServ :network status");
+            await server.Send(":s PONG s " + (await server.Expect("PING applecat"))[5..]);
+        }
+    });
+
+    [Fact]
+    public void A_server_that_turns_out_to_be_soju_can_be_set_up_as_one() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.Server(config.Id), "me/libera@desk:pa55");
+        await t.App.StartAsync();
+        await server.Accept(Soju["sasl ".Length..]);
+        await t.Until(() => t.Listener.Said.Exists(s => s.Contains("This is soju, a bouncer", StringComparison.Ordinal)), "told what it is");
+        Assert.Null(t.Network.UseBouncer());
+        var now = t.Network.Config;
+        Assert.Equal((BouncerKind.Soju, "me", "libera", "desk"), (now.Bouncer, now.BouncerUser, now.BouncerNetwork, now.Device));
+        Assert.Equal("pa55", t.Secrets.Find(Secrets.Bouncer(now.Id)));
+        Assert.Null(t.Secrets.Find(Secrets.Server(now.Id)));
+        Assert.Null(t.Network.WhyNotOnBouncer("#cats"));
+        now.BouncerNetwork = "";
+        Assert.Contains("#cats/", t.Network.WhyNotOnBouncer("#cats"), StringComparison.Ordinal);
     });
 
     [Fact]

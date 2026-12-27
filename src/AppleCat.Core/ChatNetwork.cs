@@ -139,11 +139,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public string ServerSoftware => ServerProgram?.Split(' ') is [_, var software, ..] ? software : "";
 
     /// <summary>The bouncer in between, or empty.</summary>
-    public string BouncerName => Config.Bouncer switch
+    public string BouncerName => NameOf(Config.Bouncer);
+
+    /// <summary>The bouncer that the server showed itself to be, also when the settings don't say so.</summary>
+    public BouncerKind FoundBouncer { get; private set; }
+
+    public static string NameOf(BouncerKind bouncer) => bouncer switch
     {
         BouncerKind.None => "",
         BouncerKind.Znc => "ZNC",
-        var other => other.ToString().ToLowerInvariant(),
+        _ => "soju",
     };
 
     /// <summary>How long it has been connected, or null when it isn't.</summary>
@@ -2517,13 +2522,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         _ = WatchAsync(RunOwnCommandsAsync());
         _ = WatchAsync(FindMissedChatsAsync(e.Time));
-        if (Config.Bouncer == BouncerKind.Znc)
+        FoundBouncer = e.Bouncer;
+        if (Config.Bouncer != BouncerKind.None)
         {
-            _ = WatchAsync(ListZncNetworksAsync(isAsked: false));
+            _ = WatchAsync(TellOfBouncerNetworksAsync());
+        }
+        else if (e.Bouncer != BouncerKind.None)
+        {
+            Tell(null, LineKind.Info, Levels.ClientNotice, $"This is {NameOf(e.Bouncer)}, a bouncer. To look after its networks here, {App.BouncerPlace}type /bouncer use", isSaid: true);
         }
 
         // Someone new to a network would otherwise be left in the server's window.
-        if (Config is { Bouncer: BouncerKind.None, Channels.Count: 0, CommandsOnConnect.Count: 0 } && !Conversations.Any(c => c.IsTalk))
+        else if (Config is { Channels.Count: 0, CommandsOnConnect.Count: 0 } && !Conversations.Any(c => c.IsTalk))
         {
             Tell(null, LineKind.Info, Levels.ClientNotice, "To join a channel, type /join and its name, such as /join #cats. To see which there are, type /list", isSaid: true);
         }

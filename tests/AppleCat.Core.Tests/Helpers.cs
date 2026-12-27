@@ -17,7 +17,10 @@
 
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using AppleCat.Core;
 
@@ -180,21 +183,56 @@ internal sealed class ScriptedServer : IDisposable
         Channels = [.. channels.Select(c => new ChannelConfig { Name = c })],
     };
 
+    private X509Certificate2? _certificate;
+
+    /// <summary>The same, with encryption, which passwords need.</summary>
+    public NetworkConfig SecureConfig()
+    {
+        using var key = RSA.Create(2048);
+        using var made = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+
+        // Windows can only use the key for a connection after this.
+        _certificate = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pkcs12), null);
+        var config = Config();
+        (config.UseTls, config.AcceptedCertificates) = (true, [OwnCertificate.FingerprintsOf(_certificate).Sha256]);
+        return config;
+    }
+
     public List<string> Received { get; } = [];
+
+    /// <summary>The name and password that the client logged in with.</summary>
+    public string Login { get; private set; } = "";
 
     public async Task Accept(string capabilities = "")
     {
         _client?.Dispose();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         _client = await _listener.AcceptTcpClientAsync(limit.Token);
-        _reader = new StreamReader(_client.GetStream(), Encoding.UTF8);
-        _writer = new StreamWriter(_client.GetStream(), new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true };
+        Stream stream = _client.GetStream();
+        if (_certificate is not null)
+        {
+            var tls = new SslStream(stream);
+            await tls.AuthenticateAsServerAsync(_certificate);
+            stream = tls;
+        }
+
+        _reader = new StreamReader(stream, Encoding.UTF8);
+        _writer = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true };
         await Expect("USER");
-        await Send($":s CAP * LS :{capabilities}");
+        await Send($":s CAP * LS :{(capabilities.StartsWith("sasl ", StringComparison.Ordinal) ? "sasl=PLAIN" + capabilities[4..] : capabilities)}");
         if (capabilities.Length > 0)
         {
             await Expect("CAP REQ");
             await Send($":s CAP * ACK :{capabilities}");
+        }
+
+        if (capabilities.Split(' ').Contains("sasl"))
+        {
+            await Expect("AUTHENTICATE PLAIN");
+            await Send("AUTHENTICATE +");
+            Login = Encoding.UTF8.GetString(Convert.FromBase64String((await Expect("AUTHENTICATE ")).Split(' ')[1])).Replace('\0', ' ').Trim();
+            await Send(":s 900 me me!u@h me :You are logged in", ":s 903 me :Done");
         }
 
         await Send(":s 001 me :Welcome me!u@h", ":s 005 me CHANTYPES=# PREFIX=(ov)@+ MODES=4 :ok", ":s 376 me :End");
@@ -234,5 +272,6 @@ internal sealed class ScriptedServer : IDisposable
     {
         _client?.Dispose();
         _listener.Dispose();
+        _certificate?.Dispose();
     }
 }
