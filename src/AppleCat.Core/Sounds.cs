@@ -275,7 +275,7 @@ internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider cloc
             _personal.Clear();
         }
 
-        if (age > TimeSpan.FromMinutes(p.MissedMinutes))
+        if (age > TimeSpan.FromMinutes(p.MissedMinutes) && !p.PlaysEveryMissed)
         {
             var isFirst = Since(_lastMissed) >= CatchUpEnd;
             _lastMissed = clock.GetTimestamp();

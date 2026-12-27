@@ -295,6 +295,33 @@ public sealed partial class Conversation : ObservableObject
     }
 
     /// <summary>This channel is told when the user goes away with /away, and when they are back.</summary>
+    public TypingNews Typing
+    {
+        get => Config?.Typing ?? TypingNews.Usual;
+        set
+        {
+            if (value != Typing)
+            {
+                Remember().Typing = value;
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
+    /// <summary>Comings and goings of those who haven't said anything lately are hidden.</summary>
+    public bool HidesIdleTraffic
+    {
+        get => Config?.HidesIdleTraffic ?? Network.Preferences.HidesIdleTraffic;
+        set
+        {
+            if (value != HidesIdleTraffic)
+            {
+                Remember().HidesIdleTraffic = Own(value, Network.Preferences.HidesIdleTraffic);
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
     public bool TellsAway
     {
         get => Kind == ConversationKind.Channel && Config?.TellsAway == true;
@@ -1208,7 +1235,7 @@ public sealed partial class Conversation : ObservableObject
     private void TellTyping()
     {
         var nicks = _typing.Keys.Order(StringComparer.OrdinalIgnoreCase).ToList();
-        TypingText = nicks.Count == 0 ? "" : $"{Wording.Names(nicks)} {(nicks.Count == 1 ? "is" : "are")} typing";
+        TypingText = nicks.Count == 0 || !Network.App.Preferences.ShowsTyping ? "" : $"{Wording.Names(nicks)} {(nicks.Count == 1 ? "is" : "are")} typing";
     }
 
     // ---- Details.

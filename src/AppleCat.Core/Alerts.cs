@@ -29,6 +29,8 @@ public enum AlertKind
     Friend,
     Kick,
     Connection,
+    Login,
+    File,
 
     /// <summary>A script or plugin wants to tell something.</summary>
     Script,
@@ -84,6 +86,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
 public sealed partial class ChatApp
 {
     private long? _remindedAt;
+    private int _reminded;
 
     /// <summary>Tells of something if the user wants to know of its kind, there and now.</summary>
     internal void Alert(AlertKind kind, Conversation where, ChatLine line, bool isSpoken = false, string? from = null)
@@ -95,28 +98,35 @@ public sealed partial class ChatApp
             AlertKind.Reaction => p.NotifiesReactions,
             AlertKind.Friend => p.NotifiesFriends,
             AlertKind.Kick => p.NotifiesKicks,
-            AlertKind.Connection => p.NotifiesConnection,
+            AlertKind.Mention => p.NotifiesMentions,
+            AlertKind.PrivateMessage => p.NotifiesPrivateMessages,
+            AlertKind.Login => p.NotifiesFailedLogins,
+            AlertKind.File => p.NotifiesFiles,
+
+            // One that is lost, or there again.
+            AlertKind.Connection => line.Kind == LineKind.Error ? p.NotifiesConnection : p.NotifiesReconnects,
             _ => true,
         };
         if (isWanted && !where.IsMuted && !IsQuiet && !where.MutesNotifications
             && !(p.QuietStopsNotifications && Quiet.Holds(from ?? line.Sender, from is not null || kind == AlertKind.PrivateMessage || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None)))
         {
-            _remindedAt = Clock.GetTimestamp();
+            (_remindedAt, _reminded) = (Clock.GetTimestamp(), 0);
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where), isSpoken && Announcer.IsHeard));
         }
     }
 
     /// <summary>The same about something that nobody said.</summary>
-    internal void Alert(AlertKind kind, Conversation where, string text) =>
-        Alert(kind, where, where.Network.NewLine(LineKind.Info, Levels.ClientNotice, text, Clock.GetUtcNow()));
+    internal void Alert(AlertKind kind, Conversation where, string text, bool isProblem = false) =>
+        Alert(kind, where, where.Network.NewLine(isProblem ? LineKind.Error : LineKind.Info, Levels.ClientNotice, text, Clock.GetUtcNow()));
 
     /// <summary>Sounds again while a mention or private message waits, for who missed it the first time.</summary>
     private void Remind()
     {
-        if (Preferences.RemindMinutes > 0 && !IsActive && _remindedAt is { } at && Clock.GetElapsedTime(at) >= TimeSpan.FromMinutes(Preferences.RemindMinutes)
+        if (Preferences.RemindMinutes > 0 && !IsActive && (Preferences.RemindTimes == 0 || _reminded < Preferences.RemindTimes) && _remindedAt is { } at && Clock.GetElapsedTime(at) >= TimeSpan.FromMinutes(Preferences.RemindMinutes)
             && Networks.SelectMany(n => n.Conversations).Any(c => c is { Mentions: > 0, IsMuted: false, MutesSounds: false }))
         {
             _remindedAt = Clock.GetTimestamp();
+            _reminded++;
             Sound(SoundEvent.Mention, null);
         }
     }

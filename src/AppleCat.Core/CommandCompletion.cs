@@ -86,7 +86,9 @@ internal static class CommandCompletion
             case "connect" when at >= 1:
                 return Rest(networks, words, 1);
             case "bind" when at == 1:
-                return app.Client?.Actions.Select(a => a.Name) ?? [];
+                return [.. app.Client?.Actions.Select(a => a.Name) ?? [], "Ctrl+", "Alt+", "Ctrl+Shift+", "-list", "-delete", "-reset"];
+            case "requests" when at == 1:
+                return ["accept", "refuse", "ignore"];
             case "bind" when at == 2:
                 return ["none", "default", "Ctrl+", "Alt+", "Shift+"];
             case "window" when at == 1:

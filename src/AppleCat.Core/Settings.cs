@@ -37,6 +37,29 @@ public enum LoginKind
     Key,
 }
 
+/// <summary>The keys that go with the numbers.</summary>
+public enum NumberKeys
+{
+    Alt,
+    Ctrl,
+    AltShift,
+    CtrlShift,
+
+    /// <summary>The numbers do nothing.</summary>
+    None,
+}
+
+/// <summary>How one conversation tells that someone is typing in it.</summary>
+public enum TypingNews
+{
+    /// <summary>As everywhere else.</summary>
+    Usual,
+    Nothing,
+    Sound,
+    Speech,
+    Both,
+}
+
 /// <summary>How the password is used to log in.</summary>
 public enum SaslMethod
 {
@@ -140,6 +163,11 @@ public sealed class ConversationConfig
 
     /// <summary>What was typed there and not sent yet.</summary>
     public string Draft { get; set; } = "";
+
+    public TypingNews Typing { get; set; }
+
+    /// <summary>Whether comings and goings of those who said nothing are hidden. Null for as everywhere else.</summary>
+    public bool? HidesIdleTraffic { get; set; }
 
     /// <summary>A channel that isn't joined when AppleCat connects, only when the user joins it.</summary>
     public bool SkipsJoin { get; set; }
@@ -516,6 +544,15 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Joins channels that others invite the user to.</summary>
     public bool JoinsOnInvite { get; set; }
 
+    /// <summary>Asks whether to join a channel that someone invites the user to.</summary>
+    public bool AsksOnInvite { get; set; }
+
+    /// <summary>The topic of a channel is written into it when it is joined.</summary>
+    public bool ShowsTopicOnJoin { get; set; } = true;
+
+    /// <summary>What someone away says is shown once, and then only when it is another.</summary>
+    public bool ShowsAwayReplyOnce { get; set; } = true;
+
     /// <summary>Lists who is in a channel after joining it.</summary>
     public bool ListsNicksOnJoin { get; set; }
 
@@ -647,7 +684,7 @@ public sealed class Preferences : ISoundChoice
     /// <summary>What servers say while another conversation is open.</summary>
     public bool SpeaksServerWindows { get; set; } = true;
 
-    /// <summary>The two of them as one choice, where what is open is always spoken.</summary>
+    /// <summary>The two of them as one choice, besides the conversation that is open.</summary>
     [JsonIgnore]
     public SpokenPlaces SpokenPlaces
     {
@@ -660,7 +697,6 @@ public sealed class Preferences : ISoundChoice
         };
         set
         {
-            SpeaksOpenConversation = true;
             SpeaksOtherChannels = value is SpokenPlaces.All or SpokenPlaces.AllButServers;
             SpeaksServerWindows = value is SpokenPlaces.All or SpokenPlaces.CurrentAndServers;
         }
@@ -671,10 +707,24 @@ public sealed class Preferences : ISoundChoice
     /// <summary>For a nick that is a common word: it counts as a mention only where a message starts with it.</summary>
     public bool IsNickAtStartOnly { get; set; }
 
+    /// <summary>The user's nick in a message is a mention. Without it only highlight words are.</summary>
+    public bool HighlightsNick { get; set; } = true;
+
     public bool SpeaksPrivateMessages { get; set; } = true;
 
     /// <summary>Whether what is spoken still is while another program is in front.</summary>
     public bool SpeaksInBackground { get; set; } = true;
+
+    /// <summary>In the background only what is meant for the user is spoken: mentions, private messages and notices to them.</summary>
+    public bool SpeaksOnlyPersonalInBackground { get; set; }
+
+    /// <summary>Speech goes on while the computer is locked.</summary>
+    public bool SpeaksWhenLocked { get; set; } = true;
+
+    /// <summary>With more messages than this from one channel in <see cref="BusySeconds"/>, the rest are counted and not read.</summary>
+    public int BusyCount { get; set; } = 6;
+
+    public int BusySeconds { get; set; } = 8;
 
     public bool SpeaksOwnMessages { get; set; } = true;
 
@@ -705,6 +755,9 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>From 0 to 100. In the middle, the voice speaks at its own speed.</summary>
     public int VoiceSpeed { get; set; } = 50;
+
+    /// <summary>How high the voice of the system is, from 0 to 100.</summary>
+    public int VoicePitch { get; set; } = 50;
 
     public int VoiceVolume { get; set; } = 100;
 
@@ -939,6 +992,20 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Minutes until the sound for a mention or private message that still waits comes again, or 0 for never.</summary>
     public int RemindMinutes { get; set; }
 
+    /// <summary>How many times at most, or 0 for until it is read.</summary>
+    public int RemindTimes { get; set; }
+
+    public bool NotifiesMentions { get; set; } = true;
+    public bool NotifiesPrivateMessages { get; set; } = true;
+    public bool NotifiesFailedLogins { get; set; } = true;
+    public bool NotifiesReconnects { get; set; }
+
+    /// <summary>When a file transfer is over, whether it worked or not.</summary>
+    public bool NotifiesFiles { get; set; } = true;
+
+    /// <summary>Notifications come while AppleCat is in front too, for conversations that aren't on screen.</summary>
+    public bool NotifiesInFront { get; set; }
+
     /// <summary>Shows what each sound is for in the status bar.</summary>
     public bool ShowsSounds { get; set; }
 
@@ -1031,6 +1098,12 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Mentions and private messages that were missed have one sound together, or none.</summary>
     public bool PlaysMissedSound { get; set; } = true;
 
+    /// <summary>Every one that was missed has its sound, as if it were new.</summary>
+    public bool PlaysEveryMissed { get; set; }
+
+    /// <summary>Mentions and private messages sound in the conversation that the user is reading too.</summary>
+    public bool PlaysWhenReading { get; set; } = true;
+
     /// <summary>How many minutes old a message is when it counts as missed.</summary>
     public int MissedMinutes { get; set; } = 2;
 
@@ -1078,6 +1151,35 @@ public sealed class Preferences : ISoundChoice
     public string KickMessage { get; set; } = "";
 
     public string AwayMessage { get; set; } = "Away";
+
+    /// <summary>What others see when AppleCat marks the user away by itself, or empty for the same.</summary>
+    public string AutoAwayMessage { get; set; } = "";
+
+    /// <summary>Networks connect when AppleCat starts, those that are set to.</summary>
+    public bool ConnectsAtStart { get; set; } = true;
+
+    /// <summary>Seconds until the first try to connect again.</summary>
+    public int ReconnectSeconds { get; set; } = 5;
+
+    /// <summary>Others can offer files. Off, offers are refused.</summary>
+    public bool TakesFileOffers { get; set; } = true;
+
+    /// <summary>Who is typing is shown.</summary>
+    public bool ShowsTyping { get; set; } = true;
+
+    public bool ShowsConversations { get; set; } = true;
+
+    /// <summary>Enter sends. Off, it starts a new line and Ctrl+Enter sends.</summary>
+    public bool SendsOnEnter { get; set; } = true;
+
+    /// <summary>Opening a conversation goes to its first unread message.</summary>
+    public bool OpensAtUnread { get; set; }
+
+    /// <summary>What is held with the numbers to go to a conversation.</summary>
+    public NumberKeys ConversationKeys { get; set; } = NumberKeys.Alt;
+
+    /// <summary>What is held with the numbers to read one of the newest messages.</summary>
+    public NumberKeys MessageKeys { get; set; } = NumberKeys.Ctrl;
 
     // ---- History.
 
@@ -1135,6 +1237,18 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>How long to keep it, or 0 for always.</summary>
     public int HistoryDays { get; set; }
+
+    /// <summary>How many days joins, parts, modes and the like are kept, or 0 for as long as messages.</summary>
+    public int EventDays { get; set; }
+
+    /// <summary>How many megabytes the history may take, or 0 for any number. The oldest goes first.</summary>
+    public int HistoryMegabytes { get; set; }
+
+    /// <summary>Closing a conversation deletes its history from this computer.</summary>
+    public bool DeletesClosedHistory { get; set; }
+
+    /// <summary>How many messages of each conversation are asked of the server after being away, or 0 for none.</summary>
+    public int HistoryFetch { get; set; } = 1000;
 
     // ---- The program.
 
@@ -1378,6 +1492,7 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.PartMessage ??= "";
         settings.Preferences.KickMessage ??= "";
         settings.Preferences.AwayMessage ??= "";
+        settings.Preferences.AutoAwayMessage ??= "";
         settings.Preferences.AwayNews ??= "";
         settings.Preferences.BackNews ??= "";
         settings.Preferences.AwayAnswer ??= "";

@@ -31,6 +31,9 @@ internal sealed class AutoAway(ChatApp app)
     private readonly Dictionary<ChatNetwork, DateTimeOffset> _until = [];
     private bool _isLocked;
 
+    /// <summary>The computer is locked now.</summary>
+    public bool IsLocked => _isLocked;
+
     /// <summary>The user goes away on a network, for a time or until they say so.</summary>
     public void ReturnAfter(ChatNetwork network, TimeSpan? time)
     {
@@ -76,7 +79,7 @@ internal sealed class AutoAway(ChatApp app)
                 && (n.Config.Bouncer == BouncerKind.None || app.Preferences.AutoAwayOnBouncers)))
             {
                 _away[network] = app.Clock.GetTimestamp();
-                _ = network.SendAsync("AWAY", network.AwayMessage);
+                _ = network.SendAsync("AWAY", app.Preferences.AutoAwayMessage is { Length: > 0 } own ? own : network.AwayMessage);
             }
         }
         else

@@ -40,10 +40,6 @@ public interface ISpeaker
 /// <summary>Decides what is spoken, and when. Works from the settings and from what is open.</summary>
 public sealed class Announcer(ChatApp app, ISpeaker speaker)
 {
-    /// <summary>More than this many messages from one channel in <see cref="BusyTime"/> are counted, not read.</summary>
-    internal const int BusyCount = 6;
-
-    internal static readonly TimeSpan BusyTime = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan JoinTime = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(15);
@@ -55,6 +51,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     private long _joinedAt;
 
     private Preferences Preferences => app.Preferences;
+
+    private TimeSpan BusyTime => TimeSpan.FromSeconds(Preferences.BusySeconds);
 
     /// <summary>An answer to something the user just did. Always spoken, and at once.</summary>
     public void Answer(string text) => Answer(text, null);
@@ -108,7 +106,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
 
         var isWanted = where.Speaks && (isOpen ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.SpeaksWhenNotOpen);
-        if (isWanted && IsSpoken(where, line) && !IsTooBusy(where, isTraffic: false))
+        if (isWanted && !IsOnlyPersonal && IsSpoken(where, line) && !IsTooBusy(where, isTraffic: false))
         {
             Say(Whole(where, line), interrupts: false, line);
             return true;
@@ -134,11 +132,14 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Whether speech is wanted now, for a conversation that may be left out while another program is in front.</summary>
     private bool IsAudible(Conversation where) => app.IsActive || (Preferences.SpeaksInBackground && where.SpeaksInBackground);
 
+    /// <summary>In the background, only what is meant for the user is spoken now.</summary>
+    private bool IsOnlyPersonal => !app.IsActive && Preferences.SpeaksOnlyPersonalInBackground;
+
     /// <summary>
     /// Whether what happens in a conversation is spoken, such as joins. In one that isn't open only
     /// when that was asked for it: the setting for other channels is about their messages.
     /// </summary>
-    internal bool Hears(Conversation where) => Preferences.Speaks && where.Speaks && !where.IsMuted && IsAudible(where)
+    internal bool Hears(Conversation where) => Preferences.Speaks && !IsOnlyPersonal && where.Speaks && !where.IsMuted && IsAudible(where)
         && (app.Current == where ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.IsAskedWhenNotOpen == true);
 
     /// <summary>
@@ -232,7 +233,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Somebody types in the conversation that is open, which can be heard while another program is in front too.</summary>
     internal void Typing(Conversation where, string nick)
     {
-        if (Preferences.Speaks && where.Network.Preferences.SpeaksTyping && !app.Quiet.IsOn && app.Current == where && where is { Speaks: true, IsMuted: false }
+        var isWanted = where.Typing == TypingNews.Usual ? where.Network.Preferences.SpeaksTyping : where.Typing is TypingNews.Speech or TypingNews.Both;
+        if (Preferences.Speaks && isWanted && !app.Quiet.IsOn && app.Current == where && where is { Speaks: true, IsMuted: false }
             && (app.IsActive || (Preferences.SpeaksTypingInBackground && IsAudible(where))))
         {
             Say($"{nick} is typing", interrupts: false);
@@ -299,7 +301,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         // Most answers don't say what they are about, and then it can be anything in the open conversation.
         var isSecret = app.HidesFromScripts && (about?.IsSecret ?? app.Current?.HasSecrets ?? false);
-        if (app.IsQuiet || (isSecret ? text : app.Extensions.OnSpoken(text)) is not { Length: > 0 } changed)
+        if (app.IsQuiet || (app.AutoAway.IsLocked && !Preferences.SpeaksWhenLocked) || (isSecret ? text : app.Extensions.OnSpoken(text)) is not { Length: > 0 } changed)
         {
             return;
         }
@@ -368,7 +370,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
 
         // Once some are held, the rest are too, until they are summed up. Otherwise the order is lost.
-        if (pace.Held == 0 && pace.Spoken.Count < BusyCount)
+        if (pace.Held == 0 && pace.Spoken.Count < Preferences.BusyCount)
         {
             pace.Spoken.Enqueue(now);
             return false;

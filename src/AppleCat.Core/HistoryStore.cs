@@ -74,6 +74,7 @@ public sealed class HistoryStore : IAsyncDisposable
     private SqliteTransaction? _transaction;
 
     private bool _isForgetting;
+    private bool _isShrinking;
 
     /// <summary>Opens the file, or makes it. With null, keeps everything in memory.</summary>
     public HistoryStore(string? path)
@@ -332,11 +333,38 @@ public sealed class HistoryStore : IAsyncDisposable
         _isForgetting = true;
     });
 
-    /// <summary>Forgets everything from before a time.</summary>
-    public void ForgetBefore(DateTimeOffset time) => Do(db =>
+    /// <summary>Forgets everything from before a time, or only what nobody said, such as joins.</summary>
+    public void ForgetBefore(DateTimeOffset time, bool onlyEvents = false) => Do(db =>
     {
-        using var command = Command(db, "DELETE FROM lines WHERE time < $time", ("$time", time.ToUnixTimeMilliseconds()));
+        var which = onlyEvents ? $" AND kind NOT IN ({(int)LineKind.Message}, {(int)LineKind.Action}, {(int)LineKind.Notice})" : "";
+        using var command = Command(db, "DELETE FROM lines WHERE time < $time" + which, ("$time", time.ToUnixTimeMilliseconds()));
         _isForgetting |= command.ExecuteNonQuery() > 0;
+    });
+
+    /// <summary>Forgets the oldest until the rest takes no more than this many bytes.</summary>
+    public void ShrinkTo(long bytes) => Do(db =>
+    {
+        long Ask(string what)
+        {
+            using var command = Command(db, what);
+            return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var page = Ask("PRAGMA page_size");
+        long Used() => (Ask("PRAGMA page_count") - Ask("PRAGMA freelist_count")) * page;
+        var hasForgotten = false;
+        while (Used() is var used && used > bytes && Ask("SELECT COUNT(*) FROM lines") is > 0 and var count)
+        {
+            // A little more than its share, so that it doesn't start again with the next message.
+            var some = Math.Max(100, (long)(count * (1.02 - ((double)bytes / used))));
+            using var command = Command(db, "DELETE FROM lines WHERE id IN (SELECT id FROM lines ORDER BY time, id LIMIT $some)", ("$some", some));
+            hasForgotten |= command.ExecuteNonQuery() > 0;
+        }
+
+        if (hasForgotten)
+        {
+            _isForgetting = _isShrinking = true;
+        }
     });
 
     /// <summary>Finishes what was asked for, then closes the file.</summary>
@@ -399,6 +427,17 @@ public sealed class HistoryStore : IAsyncDisposable
             _transaction = null;
             if (_isForgetting)
             {
+                if (_isShrinking)
+                {
+                    // Only this makes the file smaller, and it can't be part of the changes above.
+                    _isShrinking = false;
+                    Try(() =>
+                    {
+                        using var pack = Command(db, "VACUUM");
+                        pack.ExecuteNonQuery();
+                    });
+                }
+
                 // What was forgotten would otherwise stay in the file beside the history for a while.
                 _isForgetting = false;
                 Try(() =>

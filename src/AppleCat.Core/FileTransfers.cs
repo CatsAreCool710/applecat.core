@@ -585,6 +585,7 @@ public sealed class FileTransfers(ChatApp app)
             app.Announcer.Problem(text);
         }
 
+        app.Alert(AlertKind.File, transfer.Network.Server, text, isProblem: sound == SoundEvent.DccFailed);
         app.Sound(sound, null);
     }
 

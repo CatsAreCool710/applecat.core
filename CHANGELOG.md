@@ -6,6 +6,12 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/names` uses all the width of the message list, with as many columns as fit. `names_max_columns` and `names_max_width` set a limit.
+- Settings for speech (`speech_background_personal`, `speech_locked`, `speech_busy_count`, `speech_busy_seconds`, `voice_pitch`), notifications (`notify_mentions`, `notify_private`, `notify_login`, `notify_reconnect`, `notify_files`, `notify_in_front`, `remind_times`) and sounds (`sound_missed_all`, `sound_reading`).
+- Settings for what is kept (`event_days`, `history_size`, `history_delete_closed`, `history_fetch`), for connecting (`connect_on_start`, `reconnect_seconds`, `services_host`) and for being away (`autoaway_message`, `away_reply_once`).
+- Settings for channels and windows: `highlight_nick`, `invite_ask`, `show_topic_on_join`, `show_typing`, `show_conversations`, `file_offers`, `send_on_enter`, `open_at_unread`, `keys_conversations` and `keys_messages`. Many of them can differ from network to network.
+- `/chanset typing` and `/chanset smart_filter`: how one conversation tells that someone is typing, and whether it hides those who never talk.
+- `known_people`: people on a network whose messages never wait as requests.
 - Scripts and plugins can show windows with lists, ask questions, show pages with headings, put a text in the status bar, copy, open web pages, and work with files that people send. Their menu items can be in any menu, in menus of their own, with a check mark, and only where they fit. They can also decide whether a message is spoken, sounds or is counted before it's shown.
 - Hold private messages from people you don't know until you accept them, with `/set hold_strangers on` and `/requests`.
 - `/bans` with a nick or a text searches the bans of a channel for those that fit.

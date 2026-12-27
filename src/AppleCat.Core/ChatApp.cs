@@ -301,7 +301,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         SaveSoon();
         await ReopenAsync();
         Extensions.Start();
-        foreach (var network in Networks.Where(n => n.Config.ConnectAtStart).ToList())
+        foreach (var network in Networks.Where(n => n.Config.ConnectAtStart && Preferences.ConnectsAtStart).ToList())
         {
             _ = network.ConnectAsync();
         }
@@ -355,15 +355,27 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private void ForgetOld()
     {
         _forgotAt = Clock.GetTimestamp();
-        _forgotDays = Preferences.HistoryDays;
-        if (_forgotDays > 0)
+        _forgot = Forgetting;
+        if (_forgot.Days > 0)
         {
-            History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgotDays));
+            History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgot.Days));
+        }
+
+        if (_forgot.EventDays > 0)
+        {
+            History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgot.EventDays), onlyEvents: true);
+        }
+
+        if (_forgot.Megabytes > 0)
+        {
+            History.ShrinkTo(_forgot.Megabytes * 1024L * 1024);
         }
     }
 
     private long _forgotAt;
-    private int _forgotDays;
+    private (int Days, int EventDays, int Megabytes) _forgot;
+
+    private (int Days, int EventDays, int Megabytes) Forgetting => (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes);
 
     /// <summary>The nick that is used already, to start others with. Empty when there is none yet.</summary>
     public string UsualNick => Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
@@ -1070,11 +1082,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Plays the sound for something, if it is on, wanted here and not one too many.</summary>
-    internal void Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false)
+    /// <param name="isChosen">The user wants it in this place, whatever the profile says.</param>
+    internal void Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false, bool isChosen = false)
     {
         var info = Sounds.Of(sound);
         var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
-        if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound) && where is not { MutesSounds: true } and not { IsMuted: true } && (isAboutUs || !Quiet.Holds(from, isPrivate))
+        if (Preferences.PlaysSounds && (isChosen || Sounds.IsOn(Preferences, sound)) && where is not { MutesSounds: true } and not { IsMuted: true } && (isAboutUs || !Quiet.Holds(from, isPrivate))
             && (IsActive || (Preferences.PlaysSoundsInBackground && (sound != SoundEvent.Typing || Preferences.PlaysTypingInBackground)))
             && (where is null || !info.HasPlace || IsHeard(where))
             && !IsQuiet && _gate.Lets(sound, age) && Extensions.OnSound(sound))
@@ -1376,7 +1389,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
         }
 
-        if (_forgotDays != Preferences.HistoryDays)
+        if (_forgot != Forgetting)
         {
             ForgetOld();
         }

@@ -37,8 +37,14 @@ namespace AppleCat.Core;
 /// </summary>
 public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 {
-    /// <summary>The most pages to get of what was missed.</summary>
-    private const int MostPages = 10;
+    /// <summary>What everyone who is away said last, to say it once.</summary>
+    private readonly Dictionary<string, string> _awayReplies = [];
+
+    private bool _isAskingToJoin;
+
+    /// <summary>The connection broke, and isn't there again yet.</summary>
+    private bool _wasLost;
+
 
     private const int HistoryPage = 100;
 
@@ -647,6 +653,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             AddressKind = c.AddressKind,
             LocalAddress = System.Net.IPAddress.TryParse(c.LocalAddress, out var local) ? local : null,
             ReconnectsAutomatically = c.Reconnects,
+            ReconnectDelay = TimeSpan.FromSeconds(Preferences.ReconnectSeconds),
             ArrivalDelay = TimeSpan.FromSeconds(c.JoinDelay),
             UnwantedCapabilities = [.. c.UnwantedCapabilities],
             SendEncoding = c.SendsOldEncoding && c.OldEncoding.Length > 0 ? Encoding(c.OldEncoding) : Irc.Text.TextEncodings.Utf8,
@@ -755,6 +762,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         App.Closing(conversation);
         Conversations.Remove(conversation);
+        if (conversation.IsTalk && App.Preferences.DeletesClosedHistory)
+        {
+            App.DeleteHistory(Config.Id, HistoryKey(conversation.Name));
+        }
+
         App.SaveSoon();
     }
 
@@ -970,14 +982,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         try
         {
             await conversation.Loading;
+            var most = Preferences.HistoryFetch;
+            if (most == 0)
+            {
+                HasAll(conversation, arrivedAt);
+                return;
+            }
+
+            var (atOnce, mostPages) = (Math.Min(HistoryPage, most), (most + HistoryPage - 1) / HistoryPage);
             var known = conversation.Config?.CaughtUpTo;
             var point = known is { } time ? new HistoryPoint(time, null) : conversation.NewestBefore(arrivedAt);
             for (var i = 0; ; i++)
             {
-                if (point is null || i == MostPages)
+                if (point is null || i == mostPages)
                 {
                     // New to us, or away for so long that the newest matter more than everything in between.
-                    var newest = await irc.GetHistoryAsync(conversation.Name, limit: HistoryPage);
+                    var newest = await irc.GetHistoryAsync(conversation.Name, limit: atOnce);
                     if (!Conversations.Contains(conversation))
                     {
                         return;
@@ -992,7 +1012,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     break;
                 }
 
-                var page = await irc.GetHistoryAsync(conversation.Name, HistoryRange.After, point, HistoryPage);
+                var page = await irc.GetHistoryAsync(conversation.Name, HistoryRange.After, point, atOnce);
                 if (!Conversations.Contains(conversation))
                 {
                     return;
@@ -2028,6 +2048,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case LoginFailedEvent e:
                 Tell(null, LineKind.Error, Levels.ClientError, Wording.LoginFailed(e), e, isSaid: false, Preferences.ErrorsGo);
                 App.Announcer.Problem(Wording.LoginFailed(e));
+                App.Alert(AlertKind.Login, Server, Wording.LoginFailed(e), isProblem: true);
                 SoundOnce(SoundEvent.IdentifyFailed, "", 5);
                 break;
             case NickRefusedEvent e:
@@ -2094,7 +2115,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 // A bouncer passes on what the server says, and then says it itself.
                 var isRepeated = _toldSetBy.TryGetValue(e.Channel, out var told) && told.Text == topicSetBy && App.Clock.GetElapsedTime(told.At) < TimeSpan.FromSeconds(3);
                 _toldSetBy[e.Channel] = (topicSetBy, App.Clock.GetTimestamp());
-                if (isRepeated)
+                if (isRepeated || (!Preferences.ShowsTopicOnJoin && Find(e.Channel)?.IsEntering == true))
                 {
                     break;
                 }
@@ -2115,7 +2136,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                         App.Announcer.Typing(typedIn, e.Sender.Name);
                     }
 
-                    App.Sound(SoundEvent.Typing, typedIn);
+                    if (typedIn.Typing is TypingNews.Usual or TypingNews.Sound or TypingNews.Both)
+                    {
+                        App.Sound(SoundEvent.Typing, typedIn, isChosen: typedIn.Typing != TypingNews.Usual);
+                    }
                 }
 
                 break;
@@ -2173,6 +2197,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 break;
             case AwayReplyEvent e:
+                var hadReply = _awayReplies.TryGetValue(Key(e.Nick), out var before) && before == (e.Away?.Reason ?? e.Reason);
+                _awayReplies[Key(e.Nick)] = e.Away?.Reason ?? e.Reason;
+                if (hadReply && Preferences.ShowsAwayReplyOnce && !e.IsHistory)
+                {
+                    break;
+                }
+
                 Tell(Find(e.Nick), LineKind.Info, Levels.Crap, Wording.IsAway(e.Nick, e.Away ?? new AwayInfo(e.Reason, e.Time, IsExact: false), App.Clock.GetUtcNow()), e, place: RoutePlace.ServerAndCurrent);
                 if (Find(e.Nick) is { Kind: ConversationKind.Chat } awayChat)
                 {
@@ -2420,7 +2451,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         own?.Spoke(e.Sender.Name, e.Time);
         var mentions = !e.IsOwn && name is not null && !ignoring.IsNoMention;
-        var isNickIn = mentions && Mentions.IsFor(text, Nick, Rules.CaseMapping, n => own?.FindPerson(n) is not null, Preferences.IsNickAtStartOnly);
+        var isNickIn = mentions && Preferences.HighlightsNick && Mentions.IsFor(text, Nick, Rules.CaseMapping, n => own?.FindPerson(n) is not null, Preferences.IsNickAtStartOnly);
         var unreadable = e.IsEncrypted ? null : Fish.Unreadable(name, e.Text);
         var answersUs = mentions && own?.Find(e.ReplyTo) is { IsOwn: true };
         var isMention = isNickIn || answersUs || (mentions && Mentions.IsIn(text, "", [.. App.Preferences.MentionWords, .. Config.MentionWords, .. own?.MentionWords ?? []], Rules.CaseMapping));
@@ -2601,6 +2632,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         else if (isPrivate && Remarks.FromService(e.Sender.Name, Irc.Text.FormattedText.Strip(e.Text)) is { } remark)
         {
             SoundOnce(remark, "", 5);
+        }
+        else if ((isMention || isPrivate) && !App.Preferences.PlaysWhenReading && App.IsReading(where))
+        {
+            // It is being read already.
         }
         else if (isMention)
         {
@@ -2809,7 +2844,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             App.Sound(_wasConnected ? SoundEvent.Disconnected : SoundEvent.ConnectFailed, null);
             if (_wasConnected && e.Reason != DisconnectReason.Requested)
             {
-                App.Alert(AlertKind.Connection, Server, text);
+                _wasLost = true;
+                App.Alert(AlertKind.Connection, Server, text, isProblem: true);
             }
         }
 
@@ -2843,6 +2879,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _readyAt = App.Clock.GetTimestamp();
         App.Announcer.Connection(this, "Connected");
         App.Sound(SoundEvent.Connected, null);
+        if (_wasLost)
+        {
+            _wasLost = false;
+            App.Alert(AlertKind.Connection, Server, "Connected again");
+        }
+
         App.Quiet.Connected(this);
         _replay = (Config.SeenUpTo ?? SeenBefore) is { } there ? new Replay { Since = there, LastAt = App.Clock.GetTimestamp() } : null;
         if (IdentifyLine() is not null)
@@ -3194,7 +3236,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         var p = App.Preferences;
         var isHeld = HoldSplit(where, who, e);
-        if (!isHeld && p.HidesIdleTraffic && where.Kind == ConversationKind.Channel && !Names.Equals(who.Nick, Nick)
+        if (!isHeld && where.HidesIdleTraffic && where.Kind == ConversationKind.Channel && !Names.Equals(who.Nick, Nick)
             && !where.HasSpoken(who.Nick, e.Time, TimeSpan.FromMinutes(p.IdleMinutes)))
         {
             return;
@@ -3347,7 +3389,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
-        Tell(where, LineKind.Channel, Levels.Topics, Wording.Topic(e), e, isSaid: e.IsNew || !where.IsEntering);
+        if (e.IsNew || !where.IsEntering || Preferences.ShowsTopicOnJoin)
+        {
+            Tell(where, LineKind.Channel, Levels.Topics, Wording.Topic(e), e, isSaid: e.IsNew || !where.IsEntering);
+        }
+
         if (!e.IsHistory && e.IsNew)
         {
             App.Sound(SoundEvent.Topic, where);
@@ -3495,6 +3541,32 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 _ = WatchAsync(JoinAsync(e.Channel, null));
             }
+            else if (Preferences.AsksOnInvite && !App.Quiet.Holds(by, isPrivate: true))
+            {
+                _ = WatchAsync(AskToJoinAsync(e.Channel, by));
+            }
+        }
+    }
+
+    /// <summary>One question at a time, however many invite us.</summary>
+    private async Task AskToJoinAsync(string channel, string by)
+    {
+        if (_isAskingToJoin || App.Client is not { } client || Find(channel)?.IsIn == true)
+        {
+            return;
+        }
+
+        _isAskingToJoin = true;
+        try
+        {
+            if (await client.AskAsync(new Question("Invitation", $"{by} invited you to {channel} on {Title}. Do you want to join it?", []) { Yes = "Join" }) is not null)
+            {
+                await JoinAsync(channel, null);
+            }
+        }
+        finally
+        {
+            _isAskingToJoin = false;
         }
     }
 
@@ -3502,6 +3574,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (App.Files.Take(this, e) is not var (text, isOffer))
         {
+            return;
+        }
+
+        if (isOffer && !App.Preferences.TakesFileOffers
+            && App.Files.All.LastOrDefault(t => t is { IsSending: false, IsOver: false } && t.Network == this && Names.Equals(t.Nick, e.Sender.Name)) is { } unwanted)
+        {
+            App.Files.Stop(unwanted);
+            Tell(null, LineKind.Info, Levels.Dcc, $"{text}. It was refused, because file offers are off", e, isSaid: false);
             return;
         }
 
