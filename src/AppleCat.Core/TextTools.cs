@@ -31,6 +31,83 @@ public static partial class Mentions
         return Has(mapping.Fold(plain), mapping.Fold(nick), StringComparison.Ordinal) || words.Any(w => Has(plain, w.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// Whether a message is for someone by this nick. A nick with only signs added, such as `ann` or
+    /// ann-, still means ann, and "ann: hi" also reaches ann_, unless someone else has that very nick.
+    /// Links and channels that have the nick in them don't count.
+    /// </summary>
+    /// <param name="isTaken">Whether someone else here has a nick.</param>
+    /// <param name="isStartOnly">Only at the start counts, where people write whom they mean.</param>
+    public static bool IsFor(string text, string nick, CaseMapping mapping, Func<string, bool> isTaken, bool isStartOnly = false)
+    {
+        ArgumentNullException.ThrowIfNull(isTaken);
+        if (nick.Length == 0)
+        {
+            return false;
+        }
+
+        var plain = Irc.Text.FormattedText.Strip(text).TrimStart();
+        var bare = nick.Trim(Signs);
+        if (bare.Length > 0 && bare != nick && AddressedTo(plain).Any(n => mapping.Fold(n) == mapping.Fold(bare) && !isTaken(n)))
+        {
+            return true;
+        }
+
+        var links = isStartOnly ? [] : Links.Find(plain, ServerRules.Default);
+        var (folded, wanted) = (mapping.Fold(plain), mapping.Fold(nick));
+        for (var i = folded.IndexOf(wanted, StringComparison.Ordinal); i >= 0; i = i + 1 < folded.Length ? folded.IndexOf(wanted, i + 1, StringComparison.Ordinal) : -1)
+        {
+            // All of the word that it is in.
+            var (start, end) = (i, i + wanted.Length);
+            while (start > 0 && IsNickLetter(plain[start - 1]))
+            {
+                start--;
+            }
+
+            while (end < plain.Length && IsNickLetter(plain[end]))
+            {
+                end++;
+            }
+
+            var isOnlySigns = plain[start..i].All(Signs.Contains) && plain[(i + wanted.Length)..end].All(Signs.Contains);
+            if (isOnlySigns && (end - start == wanted.Length || !isTaken(plain[start..end]))
+                && (!isStartOnly || start == 0 || (start == 1 && plain[0] == '@') || AddressedTo(plain).Contains(plain[start..end]))
+                && !links.Any(l => i >= l.Start && i < l.Start + l.Length))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static readonly char[] Signs = ['_', '-', '|', '`'];
+
+    /// <summary>The nicks that a message starts with, as in "ann: hi", "@ann, hi" and "ann, bob: hi".</summary>
+    private static IEnumerable<string> AddressedTo(string plain)
+    {
+        for (var i = 0; i < plain.Length;)
+        {
+            var end = plain.IndexOfAny([':', ',', ' '], i);
+            if (end <= i || plain[end] == ' ')
+            {
+                yield break;
+            }
+
+            yield return plain[i..end].TrimStart('@');
+            i = end + 1;
+            while (plain[end] == ',' && i < plain.Length && plain[i] == ' ')
+            {
+                i++;
+            }
+
+            if (plain[end] == ':')
+            {
+                yield break;
+            }
+        }
+    }
+
     private static bool Has(string text, string word, StringComparison how)
     {
         if (word.Length == 0)

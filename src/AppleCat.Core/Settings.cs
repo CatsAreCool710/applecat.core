@@ -537,6 +537,9 @@ public sealed class Preferences
 
     public bool SpeaksMentions { get; set; } = true;
 
+    /// <summary>For a nick that is a common word: it counts as a mention only where a message starts with it.</summary>
+    public bool IsNickAtStartOnly { get; set; }
+
     public bool SpeaksPrivateMessages { get; set; } = true;
 
     /// <summary>Whether what is spoken still is while another program is in front.</summary>

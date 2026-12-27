@@ -35,6 +35,46 @@ public sealed class ToolTests
         Assert.Equal(isMention, Mentions.IsIn(text, "ann", ["cats", ""], CaseMapping.Rfc1459));
 
     [Theory]
+    [InlineData("apple", "I like apples", false)]
+    [InlineData("apple", "pineapple", false)]
+    [InlineData("apple", "I like Apple!", true)]
+    [InlineData("apple", "apple: hi", true)]
+    [InlineData("apple", "ask (apple) or \"apple\"", true)]
+    [InlineData("apple", "is that apple's?", true)]
+    [InlineData("apple", "thanks `apple`", true)]
+    [InlineData("apple", "hey apple- look", true)]
+    [InlineData("apple", "ask _apple_ then", true)]
+    [InlineData("apple", "apple-pie", false)]
+    [InlineData("apple", "apple|work", false)]
+    [InlineData("apple", "apple_: hi", true)]
+    [InlineData("apple", "bob_ and apple", true)]
+    [InlineData("apple", "see #apple", false)]
+    [InlineData("apple", "see https://example.org/apple", false)]
+    [InlineData("apple", "https://example.org/apple is yours, apple", true)]
+    [InlineData("bob", "bob_: hi", false)]
+    [InlineData("bob", "bob: hi", true)]
+    [InlineData("apple_", "apple: hi", true)]
+    [InlineData("apple_", "@apple, hi", true)]
+    [InlineData("apple_", "ann, apple: hi", true)]
+    [InlineData("apple_", "I like apple", false)]
+    [InlineData("bob_", "bob: hi", true)]
+    [InlineData("bob__", "bob_: hi", false)]
+    [InlineData("a[b]", "A{B}: hi", true)]
+    [InlineData("", "hi", false)]
+    public void Knows_a_nick_from_other_words(string nick, string text, bool isMention) =>
+        Assert.Equal(isMention, Mentions.IsFor(text, nick, CaseMapping.Rfc1459, n => n == "bob_"));
+
+    [Theory]
+    [InlineData("apple: hi", true)]
+    [InlineData("@apple hi", true)]
+    [InlineData("apple hi", true)]
+    [InlineData("ann, apple: hi", true)]
+    [InlineData("I ate an apple", false)]
+    [InlineData("ask apple: they know", false)]
+    public void A_nick_can_count_only_at_the_start(string text, bool isMention) =>
+        Assert.Equal(isMention, Mentions.IsFor(text, "apple", CaseMapping.Rfc1459, _ => false, isStartOnly: true));
+
+    [Theory]
     [InlineData("see https://example.org/a_(b).", "https://example.org/a_(b)")]
     [InlineData("(https://example.org/x)", "https://example.org/x")]
     [InlineData("www.example.org, and #cats!", "https://www.example.org|#cats")]

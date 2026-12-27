@@ -146,6 +146,7 @@ public static class Options
             Switch<Preferences>("join_on_invite", "Joins channels that you are invited to", p => p.JoinsOnInvite, (p, v) => p.JoinsOnInvite = v),
             Switch<Preferences>("names_on_join", "Lists who is in a channel after you join it", p => p.ListsNicksOnJoin, (p, v) => p.ListsNicksOnJoin = v),
             Switch<Preferences>("show_motd", "Shows the server's message of the day", p => p.ShowsMessageOfTheDay, (p, v) => p.ShowsMessageOfTheDay = v),
+            Switch<Preferences>("nick_at_start_only", "Your nick counts as a mention only at the start of a message", p => p.IsNickAtStartOnly, (p, v) => p.IsNickAtStartOnly = v),
             List<Preferences>("highlight_words", "Words that count as a mention, with spaces or commas between them", p => p.MentionWords, (p, v) => p.MentionWords = v),
         ]),
 

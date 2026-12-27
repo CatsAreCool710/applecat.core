@@ -445,7 +445,7 @@ public static partial class Commands
     public static Task<bool> KeyedAsync(ChatApp app, Conversation where, string command) => TypedAsync(app, where, FillTyped(command, where));
 
     /// <summary>The same for a command of the user's own.</summary>
-    internal static bool HasSecret(string body) =>
+    public static bool HasSecret(string body) =>
         SplitCommands(body).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
 
     /// <summary>It is said in an encrypted conversation, or to one, as with /msg.</summary>

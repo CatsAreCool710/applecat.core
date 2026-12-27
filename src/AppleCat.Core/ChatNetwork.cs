@@ -2102,7 +2102,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         own?.Spoke(e.Sender.Name, e.Time);
         var mentions = !e.IsOwn && name is not null && !ignoring.IsNoMention;
-        var isNickIn = mentions && Mentions.IsIn(text, Nick, [], Rules.CaseMapping);
+        var isNickIn = mentions && Mentions.IsFor(text, Nick, Rules.CaseMapping, n => own?.FindPerson(n) is not null, Preferences.IsNickAtStartOnly);
         var unreadable = e.IsEncrypted ? null : Fish.Unreadable(name, e.Text);
         var answersUs = mentions && own?.Find(e.ReplyTo) is { IsOwn: true };
         var isMention = isNickIn || answersUs || (mentions && Mentions.IsIn(text, "", [.. App.Preferences.MentionWords, .. Config.MentionWords, .. own?.MentionWords ?? []], Rules.CaseMapping));
