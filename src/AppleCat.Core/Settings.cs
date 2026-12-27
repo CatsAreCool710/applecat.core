@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AppleCat.Irc.Net;
@@ -298,8 +299,17 @@ public sealed class NetworkConfig
     /// <summary>Whether others see that the user is typing, or null for as everywhere.</summary>
     public bool? SendsTyping { get; set; }
 
-    /// <summary>What others see when the user leaves, or empty for the same as everywhere.</summary>
+    /// <summary>Replies to CTCP requests that differ there. One without a text isn't sent.</summary>
+    public ImmutableDictionary<string, string> CtcpReplies { get; set; } = CtcpText.None;
+
+    /// <summary>What others see when the user leaves the network, or empty for the same as everywhere.</summary>
     public string QuitMessage { get; set; } = "";
+
+    public string PartMessage { get; set; } = "";
+
+    public string KickMessage { get; set; } = "";
+
+    public string AwayMessage { get; set; } = "";
 
     /// <summary>What older messages that aren't UTF-8 are written in. Empty for Western European.</summary>
     public string OldEncoding { get; set; } = "";
@@ -589,11 +599,18 @@ public sealed class Preferences
     /// <summary>Who gets an answer when they want an Off-the-Record conversation.</summary>
     public OtrAnswer OtrAnswer { get; set; }
 
-    // ---- Leaving.
+    // ---- What others get to see. All of it can have variables in it.
 
-    public string QuitMessage { get; set; } = "";
+    /// <summary>Replies to CTCP requests by name. One without a text isn't sent.</summary>
+    public ImmutableDictionary<string, string> CtcpReplies { get; set; } = CtcpText.Usual;
 
-    public bool AnswersVersion { get; set; } = true;
+    public string QuitMessage { get; set; } = "Leaving";
+
+    public string PartMessage { get; set; } = "";
+
+    public string KickMessage { get; set; } = "";
+
+    public string AwayMessage { get; set; } = "Away";
 
     // ---- History.
 
@@ -852,6 +869,11 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.SoundSwitches ??= [];
         settings.Preferences.SoundFiles ??= [];
         settings.Preferences.TimePattern ??= "";
+        settings.Preferences.CtcpReplies = CtcpText.Checked(settings.Preferences.CtcpReplies ?? CtcpText.Usual);
+        settings.Preferences.QuitMessage ??= "";
+        settings.Preferences.PartMessage ??= "";
+        settings.Preferences.KickMessage ??= "";
+        settings.Preferences.AwayMessage ??= "";
         settings.Preferences.LogPattern = LogStyle.WhyNotPattern(settings.Preferences.LogPattern ?? "") is null ? settings.Preferences.LogPattern! : LogStyle.UsualPattern;
         settings.Preferences.LogTime = LogStyle.WhyNotTime(settings.Preferences.LogTime ??= "") is null ? settings.Preferences.LogTime : LogStyle.UsualTime;
         settings.Window ??= new WindowPlace();
@@ -885,6 +907,10 @@ public sealed class SettingsStore(string folder)
             network.Filters ??= [];
             network.SpokenName ??= "";
             network.QuitMessage ??= "";
+            network.PartMessage ??= "";
+            network.KickMessage ??= "";
+            network.AwayMessage ??= "";
+            network.CtcpReplies = CtcpText.Checked(network.CtcpReplies ?? CtcpText.None);
             network.Conversations.ForEach(c => c.MentionWords ??= []);
         }
 

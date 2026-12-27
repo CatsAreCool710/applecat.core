@@ -276,7 +276,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public Task DisconnectAsync(string? message = null)
     {
         _wish++;
-        return _irc?.DisconnectAsync(OneLine(message ?? (Config.QuitMessage.Length > 0 ? Config.QuitMessage : App.Preferences.QuitMessage))) ?? Task.CompletedTask;
+        return _irc?.DisconnectAsync(message is null ? Ours(Config.QuitMessage, App.Preferences.QuitMessage) : OneLine(message)) ?? Task.CompletedTask;
+    }
+
+    /// <summary>What others see when no other reason was given: the network's own text or that for all, filled in.</summary>
+    private string Ours(string own, string usual) => OneLine(Variables.Fill(own.Length > 0 ? own : usual, this));
+
+    internal string KickMessage => Ours(Config.KickMessage, App.Preferences.KickMessage);
+
+    /// <summary>Never empty, as that would mean that we are back.</summary>
+    internal string AwayMessage => Ours(Config.AwayMessage, App.Preferences.AwayMessage) is { Length: > 0 } text ? text : "Away";
+
+    /// <summary>The reply to a program that asked something. The connection's own thread asks, so it only reads what is replaced whole.</summary>
+    private string? CtcpReply(CtcpQuestion question)
+    {
+        var (own, usual) = (Config.CtcpReplies, App.Preferences.CtcpReplies);
+        return CtcpReplies.Answer(question, usual.Keys.Union(own.Keys), n => own.GetValueOrDefault(n) ?? usual.GetValueOrDefault(n), t => Variables.Fill(t, this));
     }
 
     /// <summary>Puts into the settings how far the bouncer came.</summary>
@@ -403,7 +418,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Pace = App.Pace,
             FallbackEncoding = Encoding(c.OldEncoding),
             MayAnswer = who => !IsIgnored(who, Levels.Ctcps),
-            VersionReply = App.Preferences.AnswersVersion ? "AppleCat " + ChatApp.Version : null,
+            CtcpReply = CtcpReply,
         };
 
         static X509Certificate2 FromPem(string file, string? password)
@@ -476,7 +491,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (conversation is { Kind: ConversationKind.Channel, IsIn: true } && IsConnected)
         {
             _closing.Add(conversation.Name);
-            await SendAsync(irc => irc.PartAsync(conversation.Name, OneLine(reason)));
+            await SendAsync(irc => irc.PartAsync(conversation.Name, reason.Length > 0 ? OneLine(reason) : Ours(Config.PartMessage, App.Preferences.PartMessage)));
         }
         else if (conversation.Kind == ConversationKind.Channel)
         {

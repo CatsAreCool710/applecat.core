@@ -19,6 +19,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using AppleCat.Irc.Net;
+using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 
 namespace AppleCat.Core;
@@ -178,8 +179,12 @@ public static class Options
         Switch<Preferences>("spelling", "Checks spelling", p => p.ChecksSpelling, (p, v) => p.ChecksSpelling = v),
         Switch<Preferences>("sent_history_apart", "The Up key goes through what you sent in that conversation, not everywhere", p => p.KeepsSentApart, (p, v) => p.KeepsSentApart = v),
         Switch<Preferences>("tab_completion", "Tab completes names and commands", p => p.TabCompletes, (p, v) => p.TabCompletes = v),
-        Text<Preferences>("quit_message", "What others see when you leave", p => p.QuitMessage, (p, v) => p.QuitMessage = v),
-        Switch<Preferences>("answer_version", "Answers CTCP VERSION, which asks which program you use", p => p.AnswersVersion, (p, v) => p.AnswersVersion = v),
+        Text<Preferences>("quit_message", "What others see when you leave a network", p => p.QuitMessage, (p, v) => p.QuitMessage = v),
+        Text<Preferences>("part_message", "What others see when you leave a channel", p => p.PartMessage, (p, v) => p.PartMessage = v),
+        Text<Preferences>("kick_message", "The reason for a kick when you type none", p => p.KickMessage, (p, v) => p.KickMessage = v),
+        Text<Preferences>("away_message", "What others see when you are away and typed no reason", p => p.AwayMessage, (p, v) => p.AwayMessage = v),
+        .. CtcpReplies.Known.Where(n => n != "CLIENTINFO").Select(n => Text<Preferences>(
+            CtcpText.SettingOf(n), $"The reply to CTCP {n}, or nothing for none", p => p.CtcpReplies.GetValueOrDefault(n) ?? "", (p, v) => p.CtcpReplies = p.CtcpReplies.SetItem(n, v))),
 
         // History and the program.
         Switch<Preferences>("keep_history", "Keeps messages on this computer", p => p.KeepsHistory, (p, v) => p.KeepsHistory = v),
@@ -263,7 +268,13 @@ public static class Options
         Maybe<NetworkConfig>("history", "Keeps what is said there on this computer", c => c.KeepsHistory, (c, v) => c.KeepsHistory = v),
         Maybe<NetworkConfig>("log", "Writes what is said there to text files", c => c.Logs, (c, v) => c.Logs = v),
         Maybe<NetworkConfig>("typing", "Tells others there when you are typing", c => c.SendsTyping, (c, v) => c.SendsTyping = v),
-        Text<NetworkConfig>("quit_message", "What others there see when you leave", c => c.QuitMessage, (c, v) => c.QuitMessage = v),
+        Text<NetworkConfig>("quit_message", "What others there see when you leave the network", c => c.QuitMessage, (c, v) => c.QuitMessage = v),
+        Text<NetworkConfig>("part_message", "What others there see when you leave a channel", c => c.PartMessage, (c, v) => c.PartMessage = v),
+        Text<NetworkConfig>("kick_message", "The reason for a kick there when you type none", c => c.KickMessage, (c, v) => c.KickMessage = v),
+        Text<NetworkConfig>("away_message", "What others there see when you are away and typed no reason", c => c.AwayMessage, (c, v) => c.AwayMessage = v),
+        .. CtcpReplies.Known.Where(n => n != "CLIENTINFO").Select(n => new NamedSetting<NetworkConfig>(
+            CtcpText.SettingOf(n), $"The reply to CTCP {n} there, nothing for none, or default", ["default"], c => c.CtcpReplies.GetValueOrDefault(n) ?? "default",
+            (c, v) => Done(() => c.CtcpReplies = v.Equals("default", StringComparison.OrdinalIgnoreCase) ? c.CtcpReplies.Remove(n) : c.CtcpReplies.SetItem(n, v)))),
         List<NetworkConfig>("bridges", "Bots that pass on what others say in another chat. Their messages show who said them", c => c.Bridges, (c, v) => c.Bridges = v),
         List<NetworkConfig>("trusted_senders", "Accounts whose files are taken without asking, up to 1 GB", c => c.TrustedSenders, (c, v) => c.TrustedSenders = v),
         List<NetworkConfig>("upload_hosts", "Other hosts that may have your password when you send a file", c => c.UploadHosts, (c, v) => c.UploadHosts = v),

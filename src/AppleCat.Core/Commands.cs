@@ -103,6 +103,7 @@ public static partial class Commands
             + "hidelevel [LEVELS], server [NETWORK or all], number N, goto NAME, last, next, prev, active, list", Window, "win"),
         .. SettingCommands(),
         .. EncryptionCommands(),
+        .. ReplyCommands(),
         .. ExtensionCommands(),
 
         new("msg", "NAME MESSAGE", "Sends a message to a nick or channel", c => Send(c, MessageKind.Message), "m", "tell"),
@@ -184,7 +185,7 @@ public static partial class Commands
         new("nick", "NICK", "Changes your nick", c => c.Rest.Length == 0 ? Usage(c, "nick")
             : c.Network.SendAsync(irc => irc.ChangeNickAsync(CommandCall.Split(c.Rest).First))),
         new("away", "[REASON]", "Says you are away, or that you are back", c => c.Rest.Length == 0
-            ? c.Network.IsAway ? c.Network.SendAsync("AWAY") : c.Network.SendAsync("AWAY", "Away")
+            ? c.Network.IsAway ? c.Network.SendAsync("AWAY") : c.Network.SendAsync("AWAY", c.Network.AwayMessage)
             : c.Network.SendAsync("AWAY", ChatNetwork.OneLine(c.Rest))),
         new("back", "", "Says you are back", c => c.Network.SendAsync("AWAY")),
 
@@ -458,17 +459,21 @@ public static partial class Commands
         }
 
         var words = CommandCall.Words(rest);
-        return Places().Replace(part, m => m.Value switch
+        return Filled().Replace(part, m => m.Value switch
         {
             "$$" => "$",
             "$*" or "$0-" => rest,
             "$C" => conversation.Name,
-            "$N" => conversation.Network.Nick,
+            var name when char.IsAsciiLetter(name[1]) => Variables.ValueOf(name[1..], conversation.Network) ?? name,
             var place when place[^1] == '-' => string.Join(' ', words.Skip(int.Parse(place.AsSpan(1..^1), CultureInfo.InvariantCulture))),
             var place => words.ElementAtOrDefault(int.Parse(place.AsSpan(1), CultureInfo.InvariantCulture)) ?? "",
         });
     }
 
+    [GeneratedRegex(@"\$(?:\$|\*|[0-9]-?|[A-Za-z]+\b)")]
+    private static partial Regex Filled();
+
+    /// <summary>Only the places for what is typed after an alias, to see what it says without any.</summary>
     [GeneratedRegex(@"\$(?:\$|\*|[CN]\b|[0-9]-?)")]
     private static partial Regex Places();
 
@@ -769,6 +774,7 @@ public static partial class Commands
             return false;
         }
 
+        reason = reason.Length > 0 ? reason : c.Network.KickMessage;
         return await (reason.Length == 0
             ? c.Network.SendAsync("KICK", channel, nick) : c.Network.SendAsync("KICK", channel, nick, ChatNetwork.OneLine(reason)));
     }

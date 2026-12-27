@@ -132,6 +132,67 @@ public sealed class PerNetworkTests : IDisposable
         Assert.False(a.Lines.Single(l => l.Text == "three").IsContinued);
     });
 
+    [Fact]
+    public void Ctcp_replies_and_default_messages_are_the_users_own() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "joined");
+        var a = t.Conversation("#a");
+        t.App.Current = a;
+        async Task<string> Type(string text)
+        {
+            await Commands.TypedAsync(t.App, a, text);
+            return t.App.Announcer.Last;
+        }
+
+        async Task<string> Ask(string what)
+        {
+            await server.Send($":ann!u@h PRIVMSG me :\u0001{what}\u0001");
+            return await server.Expect("NOTICE ann");
+        }
+
+        // Three at most, as no more are answered within half a minute.
+        Assert.Contains("PING $N 5", await Ask("PING $N 5"), StringComparison.Ordinal);
+
+        // What is changed counts at once, and the network's own goes first.
+        Assert.Equal("ctcp_version_reply: terminal of $N", await Type("/set ctcp_version_reply terminal of $N"));
+        Assert.Contains("VERSION terminal of me", await Ask("VERSION"), StringComparison.Ordinal);
+        Assert.Equal("CTCP VERSION on Net: cats", await Type("/ctcpreplies -network version cats"));
+        Assert.Contains("VERSION cats", await Ask("VERSION"), StringComparison.Ordinal);
+        Assert.StartsWith("There is no reply", await Type("/ctcpreplies nothing"), StringComparison.Ordinal);
+
+        Assert.Equal("AppleCat " + ChatApp.Version, Variables.Fill(CtcpText.Usual["VERSION"], t.Network));
+        await Type("/network set away_message asleep on $network");
+        await Type("/away");
+        Assert.EndsWith("asleep on Net", await server.Expect("AWAY"), StringComparison.Ordinal);
+        await Type("/set kick_message shoo $$5");
+        await Type("/kick bob");
+        Assert.EndsWith("shoo $5", await server.Expect("KICK"), StringComparison.Ordinal);
+        await Type("/kick bob as $N typed");
+        Assert.EndsWith("as $N typed", await server.Expect("KICK"), StringComparison.Ordinal);
+        await Type("/set part_message bye from $app");
+        await Type("/part");
+        Assert.EndsWith($"bye from AppleCat {ChatApp.Version}", await server.Expect("PART"), StringComparison.Ordinal);
+        await t.Network.DisconnectAsync();
+        Assert.EndsWith("Leaving", await server.Expect("QUIT"), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Ctcp_replies_read_and_write_as_text_and_come_back_from_a_file()
+    {
+        var read = CtcpText.Read("version terminal 1.4\r\n\r\ndcc no\r\nTIME\nx-cat  meow $N ");
+        Assert.Equal("TIME\nVERSION terminal 1.4\nX-CAT meow $N", CtcpText.Write(read).ReplaceLineEndings("\n"));
+        var store = new SettingsStore(_folder);
+        store.Save(new Settings { Preferences = new() { CtcpReplies = read }, Networks = [new() { Name = "Net", Host = "h", CtcpReplies = read }] });
+        var back = new SettingsStore(_folder).Load();
+        Assert.Equal("terminal 1.4", back.Preferences.CtcpReplies["version"]);
+        Assert.Equal("", back.Networks.First(n => n.Name == "Net").CtcpReplies["Time"]);
+    }
+
     [Theory]
     [InlineData("{network}/{year}/{name} {month}-{day}.txt", null)]
     [InlineData("{network}/{nick}.log", "There is no {nick}")]
