@@ -224,7 +224,12 @@ See: urls, copy
 ## copy
 - `/copy`: copies the last message, in the format that Settings has
 - `/copy 3`: copies the third last
-See: last, urls
+See: last, urls, view
+
+## view
+- `/view`: opens the last message in a window, to read by letter, word and line or to copy a part
+- `/view 3`: opens the third last
+See: copy, last
 
 ## clear
 What is cleared stays in the history. Going up from the first message loads it again.

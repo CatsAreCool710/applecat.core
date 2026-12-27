@@ -576,6 +576,31 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string Muted(DateTimeOffset? until, DateTimeOffset now) =>
         until is not { } time ? "on" : time == DoNotDisturb.Always ? "off" : $"off until {Until(time, now)}";
 
+    /// <summary>A line by itself: who wrote it for the title of a window, and what it says, what it answers, its reactions and when it came.</summary>
+    public static (string Title, string Text) Viewed(ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (!line.IsChat || line.IsDeleted)
+        {
+            return ("Message", line.IsSeparator || line.IsDeleted ? line.Listed : $"{line.PlainText}\n\n{Moment(line.Time)}");
+        }
+
+        List<string> parts = [line.ShownPlainText];
+        if (line.RepliesTo is { } first)
+        {
+            parts.Add($"Reply to {first.Sender}: {first.ShownPlainText}");
+        }
+
+        if (!line.Reactions.IsEmpty)
+        {
+            parts.Add("Reactions: " + string.Join(", ", line.Reactions.Select(r => $"{r.Text} {And(r.Nicks)}")));
+        }
+
+        parts.Add(Moment(line.Time));
+        var kind = line.Kind switch { LineKind.Notice => "Notice", LineKind.Action => "Action", _ => "Message" };
+        return ($"{kind} from {(line.IsOwn ? "you" : line.Sender)}", string.Join("\n\n", parts));
+    }
+
     public static string Moment(DateTimeOffset time) => time.ToLocalTime().ToString("f", Culture);
 
     /// <summary>What the server knows about someone, a line for each thing.</summary>

@@ -42,6 +42,9 @@ public enum WindowRequest
 
     /// <summary>Show the report about faults, for the user to read and copy.</summary>
     DebugReport,
+
+    /// <summary>Open a message by itself, to read by letter, word and line. The text is its number, 1 for the newest.</summary>
+    View,
 }
 
 /// <summary>What a command was given: where it was typed, and what came after its name.</summary>
@@ -144,6 +147,13 @@ public static partial class Commands
             c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var back) && back > 0) ? Usage(c, "copy")
                 : RecentMessages.At(c.Conversation, c.Rest.Length == 0 ? 1 : int.Parse(c.Rest, System.Globalization.CultureInfo.InvariantCulture)) is { } line
                     ? Ask(c.With(c.App.Wording.Copied(line)), WindowRequest.Copy) : Problem(c, "No message")),
+        new("view", "[NUMBER]", "Opens the last message, or the one that many back, in a window where you can read it by letter, word and line", c =>
+        {
+            var back = 1;
+            return c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out back) && back > 0) ? Usage(c, "view")
+                : RecentMessages.At(c.Conversation, back) is null ? Problem(c, "No message")
+                : Ask(c.With(back.ToString(System.Globalization.CultureInfo.InvariantCulture)), WindowRequest.View);
+        }),
         new("cancel", "", "Cancels queued messages", c => c.Network.CancelSendingAsync()),
 
         new("topic", "[CHANNEL] [TOPIC]", "Shows or changes the topic. A - alone removes it", Topic),

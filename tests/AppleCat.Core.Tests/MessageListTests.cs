@@ -154,6 +154,16 @@ public sealed class MessageListTests
         Assert.True(await Commands.TypedAsync(t.App, a, "/copy 2"));
         Assert.Equal("[12:00] ann: first", copied);
         Assert.False(await Commands.TypedAsync(t.App, a, "/copy cats"));
+
+        // By itself, to read by letter and word.
+        var time = Wording.Moment(line.Time);
+        Assert.Equal([("Message from ann", "first\n\n" + time), ("Action from ann", "waves\n\n" + time), ("Message", "bob joined\n\n" + time)],
+            new[] { line, action, joined }.Select(Wording.Viewed));
+        string? viewed = null;
+        t.App.WindowAsked += (request, _, text) => viewed = request == WindowRequest.View ? text : null;
+        Assert.True(await Commands.TypedAsync(t.App, a, "/view"));
+        Assert.Equal("1", viewed);
+        Assert.False(await Commands.TypedAsync(t.App, a, "/view 9000"));
     });
 
     [Fact]
