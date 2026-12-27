@@ -676,6 +676,28 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Scripts_go_through_the_proxy_of_the_network() => OneThread.Run(async () =>
+    {
+        using var proxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        proxy.Start();
+        var got = Task.Run(async () =>
+        {
+            using var client = await proxy.AcceptTcpClientAsync();
+            var buffer = new byte[4096];
+            var asked = Encoding.UTF8.GetString(buffer, 0, await client.GetStream().ReadAsync(buffer));
+            await client.GetStream().WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"u8.ToArray());
+            return asked;
+        });
+        await using var t = Start("""applecat.command("look", () => { fetch("http://example.invalid/cat").then(async a => applecat.print(await a.text())); });""");
+        t.App.Current = t.Network.Server;
+        var c = t.Network.Config;
+        (c.UseProxy, c.ProxyKind, c.ProxyHost, c.ProxyPort) = (true, Irc.Net.ProxyKind.Http, "127.0.0.1", ((System.Net.IPEndPoint)proxy.LocalEndpoint).Port);
+        Assert.True(await Type(t, "/look"));
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.PlainText == "ok"), "the answer");
+        Assert.StartsWith("GET http://example.invalid/cat", await got, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void A_secret_setting_is_kept_as_passwords_are() => OneThread.Run(async () =>
     {
         await using var t = Start("""

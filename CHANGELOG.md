@@ -99,6 +99,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- What a script gets from the web goes through the network's proxy, so sites no longer see an address that the proxy hides.
 - `Conversation.ModeText`, `HasMode` and `$M` follow what people change, and `KnowsModes` says whether the server has told them at all.
 - A password that NickServ refused for a new account doesn't replace the one that works, and a wrong channel key doesn't either.
 - Passwords in `/bind` and `/network set commands` are kept as secrets, and aren't shown.

@@ -20,6 +20,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 using AppleCat.Irc.Text;
@@ -48,12 +49,20 @@ internal sealed class ScriptRunner : IDisposable
         return Engine.PrepareScript(reader.ReadToEnd(), "AppleCat");
     });
 
-    private static readonly Lazy<HttpClient> Web = new(() =>
+    private static readonly Lazy<HttpClient> Web = new(() => Client(new SocketsHttpHandler()));
+
+    private static HttpClient Client(HttpMessageHandler handler)
     {
-        var web = new HttpClient { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = LongestAnswer };
+        var web = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = LongestAnswer };
         web.DefaultRequestHeaders.UserAgent.ParseAdd($"AppleCat/{ChatApp.Version}");
         return web;
-    });
+    }
+
+    /// <summary>
+    /// The proxy that a script's requests go through: that of the open conversation's network, or of any
+    /// that is connected. Someone who hides their address there doesn't want a script to show it.
+    /// </summary>
+    private ProxySettings? Proxy => App.Current?.Network.Proxy ?? App.Networks.Where(n => n.IsConnected).Select(n => n.Proxy).FirstOrDefault(p => p is not null);
 
     private readonly Extension _extension;
     private readonly string _source;
@@ -837,7 +846,10 @@ internal sealed class ScriptRunner : IDisposable
             }
         }
 
-        using var answer = await Web.Value.SendAsync(request, _ending.Token);
+        // This computer itself is out of a proxy's reach.
+        var proxy = uri.IsLoopback ? null : Proxy;
+        using var own = proxy is null ? null : Client(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy) });
+        using var answer = await (own ?? Web.Value).SendAsync(request, _ending.Token);
         return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await answer.Content.ReadAsStringAsync(_ending.Token),
             [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);
     }

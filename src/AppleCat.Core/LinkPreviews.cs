@@ -335,15 +335,18 @@ public sealed class LinkPreviews(ChatApp app)
         .Where(c => !char.IsControl(c) || char.IsWhiteSpace(c)).Where(c => c is not ((>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')))])
         .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), 200);
 
+    /// <summary>A network's proxy, for the web.</summary>
+    internal static WebProxy Through(ProxySettings proxy) => new(new UriBuilder(proxy.Kind == ProxyKind.Http ? "http" : "socks5", proxy.Host, proxy.Port).Uri)
+    {
+        Credentials = proxy.UserName is null ? null : new NetworkCredential(proxy.UserName, proxy.Password),
+    };
+
     private static SocketsHttpHandler HandlerFor(ProxySettings? proxy)
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = proxy is not null, ConnectTimeout = TimeSpan.FromSeconds(8), AutomaticDecompression = DecompressionMethods.All };
         if (proxy is not null)
         {
-            handler.Proxy = new WebProxy(new UriBuilder(proxy.Kind == ProxyKind.Http ? "http" : "socks5", proxy.Host, proxy.Port).Uri)
-            {
-                Credentials = proxy.UserName is null ? null : new NetworkCredential(proxy.UserName, proxy.Password),
-            };
+            handler.Proxy = Through(proxy);
             return handler;
         }
 

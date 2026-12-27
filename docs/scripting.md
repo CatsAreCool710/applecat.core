@@ -197,7 +197,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 All of these return promises.
 
-- `fetch(address, { method, headers, body, form })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`.
+- `fetch(address, { method, headers, body, form })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
 
