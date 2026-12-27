@@ -51,6 +51,9 @@ public sealed class WindowConfig
 
     public bool IsMuted { get; set; }
 
+    /// <summary>When that ends, or null for when it is turned off.</summary>
+    public DateTimeOffset? MutedUntil { get; set; }
+
     public SpeechRules Spoken { get; set; } = new();
 
     /// <summary>Its sounds are off until then, or null when they aren't.</summary>

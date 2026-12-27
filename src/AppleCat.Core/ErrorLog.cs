@@ -30,6 +30,29 @@ public static class ErrorLog
         Write(e.ToString());
     }
 
+    /// <summary>The end of what was written down, from the start of an entry.</summary>
+    internal static string Latest(int most)
+    {
+        lock (Lock)
+        {
+            try
+            {
+                var text = Path is not null && File.Exists(Path) ? File.ReadAllText(Path) : "";
+                if (text.Length <= most)
+                {
+                    return text;
+                }
+
+                var end = text[^most..];
+                return end[(end.IndexOf('\n', StringComparison.Ordinal) + 1)..];
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return e.Message;
+            }
+        }
+    }
+
     public static void Write(string text)
     {
         if (Path is null)

@@ -50,6 +50,7 @@ public static partial class Commands
         new("log", "[on, off, where, file NAME, list, open FILE [LEVELS] or close NUMBER]",
             "Shows or changes whether this conversation is logged to a text file, or keeps more logs: open [-network NAME] [-targets #a,#b] FILE [LEVELS]", Log),
         new("export", "[FILE]", "Writes everything kept from this conversation to a text file", Export),
+        new("deletehistory", "[CONVERSATION] [-yes]", "Deletes everything kept from a conversation on this computer. Without -yes it only says how much there is", DeleteHistory),
         new("urls", "[COUNT]", "Lists the newest links here", c =>
         {
             var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 10;
@@ -389,7 +390,7 @@ public static partial class Commands
         var path = c.Rest.Trim('"', ' ');
         if (path.Length == 0)
         {
-            path = Path.Combine(c.App.LogFolder, $"{TextLog.FileName(c.Network.Title)} {TextLog.FileName(here.Name)}.txt");
+            path = c.App.ExportPath(c.Network.Title, here.Name);
         }
 
         if (File.Exists(path))
@@ -397,26 +398,34 @@ public static partial class Commands
             return await Problem(c, $"There is a file {path} already");
         }
 
-        var all = await c.App.History.FindAsync(c.Network.Config.Id, c.Network.HistoryKey(here.Name), l => !l.IsDeleted, null, 0, 0, int.MaxValue);
-        if (all.Count == 0)
+        var (count, problem) = await c.App.ExportAsync(c.Network.Config.Id, c.Network.HistoryKey(here.Name), path);
+        return problem is null ? await Answer(c, $"{Wording.Count(count, "line", "lines")} written to {path}") : await Problem(c, problem);
+    }
+
+    /// <summary>It can't be undone, so the word for it is asked for.</summary>
+    private static async Task<bool> DeleteHistory(CommandCall c)
+    {
+        var words = CommandCall.Words(c.Rest).ToList();
+        var isSure = words.RemoveAll(w => w.Equals("-yes", StringComparison.OrdinalIgnoreCase)) > 0;
+        var key = words.Count > 0 ? c.Network.HistoryKey(words[0]) : c.Conversation.IsTalk ? c.Network.HistoryKey(c.Conversation.Name) : null;
+        if (key is null || words.Count > 1)
         {
-            return await Problem(c, "No history for this conversation");
+            return await Usage(c, "deletehistory");
         }
 
-        try
+        var name = words.Count > 0 ? words[0] : c.Conversation.Name;
+        var count = (await c.App.History.ListAsync()).FirstOrDefault(s => s.NetworkId == c.Network.Config.Id && s.Name == key)?.Count ?? 0;
+        if (count == 0)
         {
-            if (Path.GetDirectoryName(Path.GetFullPath(path)) is { } folder)
-            {
-                Directory.CreateDirectory(folder);
-            }
-
-            await File.WriteAllLinesAsync(path, all.Lines.Select(l => TextLog.Write(l!)));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return await Problem(c, e.Message);
+            return await Problem(c, $"No history for {name}");
         }
 
-        return await Answer(c, $"{Wording.Count(all.Count, "line", "lines")} written to {path}");
+        if (!isSure)
+        {
+            return await Answer(c, $"{name} has {Wording.Count(count, "line", "lines")} in the history. To delete them for good, type /deletehistory {name} -yes");
+        }
+
+        c.App.DeleteHistory(c.Network.Config.Id, key);
+        return await Answer(c, $"{Wording.Count(count, "line", "lines")} deleted from the history of {name}");
     }
 }

@@ -133,6 +133,7 @@ public static class Options
         .. In("windows",
         [
             Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
+            Switch<Preferences>("fold_netsplits", "Tells of a netsplit in one line for each channel, not one for each person", p => p.FoldsNetsplits, (p, v) => p.FoldsNetsplits = v),
             Switch<Preferences>("smart_filter", "Hides joins, parts, quits and nick changes of those who haven't said anything lately", p => p.HidesIdleTraffic, (p, v) => p.HidesIdleTraffic = v),
             Number<Preferences>("smart_filter_minutes", "How many minutes lately is for the smart filter", p => p.IdleMinutes, (p, v) => p.IdleMinutes = v, 1, 1440),
             Of("activity_levels", "Lines that count as unread", p => p.ActivityLevels, (p, v) => p.ActivityLevels = v, Preferences.UsualActivityLevels),
@@ -268,6 +269,7 @@ public static class Options
             Number<Preferences>("auto_away", "After how many minutes without the keyboard or mouse you are marked away, or 0 for never", p => p.AutoAwayMinutes, (p, v) => p.AutoAwayMinutes = v, 0, 1440),
             Switch<Preferences>("auto_away_bouncers", "Marks you away on bouncers too", p => p.AutoAwayOnBouncers, (p, v) => p.AutoAwayOnBouncers = v),
             Switch<Preferences>("rejoin_after_kick", "Joins a channel again after a kick, once", p => p.RejoinsAfterKick, (p, v) => p.RejoinsAfterKick = v),
+            Switch<Preferences>("keep_left_channels", "Keeps a channel open after you leave it. /close closes it", p => p.KeepsLeftChannels, (p, v) => p.KeepsLeftChannels = v),
             Choice<Preferences, Irc.Protocol.BanKind>("ban_type", "What bans go by when you don't say", p => p.BanType, (p, v) => p.BanType = v),
             .. CtcpReplies.Known.Where(n => n != "CLIENTINFO").Select(n => Text<Preferences>(
                 CtcpText.SettingOf(n), $"The reply to CTCP {n}, or nothing for none", p => p.CtcpReplies.GetValueOrDefault(n) ?? "", (p, v) => p.CtcpReplies = p.CtcpReplies.SetItem(n, v))),
@@ -457,6 +459,9 @@ public static class Options
         Number<Conversation>("number", "Its window number, or 0 for the next free one", c => c.Number, (c, v) => c.Network.App.SetNumber(c, v), 0, 999),
         new("highlight_words", "Words that count as a mention there, with ; between them", [], c => string.Join("; ", c.MentionWords),
             (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that" : Done(() => c.MentionWords = Parts(v))),
+        new("join_on_connect", "Joins the channel when AppleCat connects. A bouncer has its own list", OnOff, c => c.JoinsOnConnect ? "on" : "off",
+            (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that"
+                : Turned(v, c.JoinsOnConnect) is { } isOn ? Done(() => c.JoinsOnConnect = isOn) : "join_on_connect is on or off") { IsSwitch = true },
         Kept("history", "Saves its message history", c => c.IsKept, (c, v) => c.IsKept = v),
         new("log_name", "What its text file is called, or nothing for the same as elsewhere", [], c => c.LogName ?? "",
             (c, v) => v.Length == 0 ? Done(() => c.LogName = null) : LogStyle.WhyNotName(v) ?? Done(() => c.LogName = v)),

@@ -9,7 +9,7 @@ Without a #, AppleCat adds one. Alone, it joins the channel that you were last i
 See: part, cycle, list, invite, knock
 
 ## part
-Closes the conversation too. The reason is optional, and the one from your default messages is used without it.
+Closes the conversation too, unless `/set keep_left_channels` is on. Then it stays open to read, and `/part` once more closes it. The reason is optional, and the one from your default messages is used without it.
 - `/part`: leaves this channel
 - `/part #cats Good night`: leaves #cats with a reason
 See: join, wc, partall, detach
@@ -176,6 +176,11 @@ See: search, lastlog
 - `/search`: opens the search without words
 See: find, gsearch, lastlog
 
+## debugreport
+It has the versions, the settings that you changed and the latest errors. Nicks, channels, networks, addresses, messages and passwords are left out. Read it before you send it.
+- `/debugreport`: shows the report
+See: help, set
+
 ## gsearch
 - `/gsearch dinner`: lists the messages from every conversation here
 See: search, lastlog
@@ -265,7 +270,8 @@ See: pin
 Shows and changes the settings that the Alt+Enter window has.
 - `/chanset`: lists the settings of this conversation
 - `/chanset muted on`: changes one
-See: set, network, sounds, ftts
+- `/chanset join_on_connect off`: this channel is only joined when you join it
+See: set, network, sounds, alerts
 
 # Speech and alerts
 
@@ -303,6 +309,14 @@ See: soundtheme, notifications, dnd, times
 - `/notifications on`: turns them on again
 - `/notifications #cats off 2h`: none from #cats for two hours
 See: sounds, dnd, times
+
+## alerts
+Speech, sounds and notifications at once, mentions included.
+- `/alerts off`: you hear nothing of this conversation
+- `/alerts off 2h`: for two hours
+- `/alerts #cats off until 18:00`: another conversation, until a time
+- `/alerts on`: you hear it again
+See: sounds, notifications, ftts, dnd
 
 ## soundtheme
 - `/soundtheme`: lists your sound themes
@@ -859,6 +873,13 @@ See: export, lastlog, levels
 - `/export`: writes everything kept from here to a text file in the logs folder, and says where
 - `/export C:\Logs\cats.txt`: writes it to that file
 See: log, search
+
+## deletehistory
+This can't be undone. Text logs stay, and so does what the server or your bouncer keeps.
+- `/deletehistory`: says how much there is from this conversation
+- `/deletehistory -yes`: deletes it
+- `/deletehistory #cats -yes`: the same for another conversation, which needn't be open
+See: export, clear, history
 
 # Encryption
 

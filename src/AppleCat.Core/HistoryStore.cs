@@ -53,6 +53,9 @@ public sealed record StoredLine(
     public long Id { get; init; }
 }
 
+/// <summary>A conversation that something is kept from.</summary>
+public sealed record SavedConversation(string NetworkId, string Name, int Count, DateTimeOffset First, DateTimeOffset Last);
+
 /// <summary>A message found by searching, and where it was.</summary>
 public sealed record FoundLine(string NetworkId, string Conversation, StoredLine Line);
 
@@ -278,6 +281,22 @@ public sealed class HistoryStore : IAsyncDisposable
             ("$network", networkId), ("$from", from), ("$to", to));
         command.ExecuteNonQuery();
     });
+
+    /// <summary>Every conversation that something is kept from, with how much, the latest first.</summary>
+    public Task<ImmutableArray<SavedConversation>> ListAsync() => Ask(db =>
+    {
+        using var command = Command(db,
+            "SELECT network, conversation, COUNT(*), MIN(time), MAX(time) FROM lines WHERE is_deleted = 0 GROUP BY network, conversation ORDER BY MAX(time) DESC");
+        using var reader = command.ExecuteReader();
+        var found = ImmutableArray.CreateBuilder<SavedConversation>();
+        while (reader.Read())
+        {
+            found.Add(new SavedConversation(reader.GetString(0), reader.GetString(1), reader.GetInt32(2),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4))));
+        }
+
+        return found.ToImmutable();
+    }, []);
 
     /// <summary>Forgets a conversation, or a whole network when that is null.</summary>
     public void Forget(string networkId, string? conversation) => Do(db =>

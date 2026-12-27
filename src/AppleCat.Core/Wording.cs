@@ -362,6 +362,18 @@ public sealed class Wording(Func<Preferences> preferences)
 
     public static string Quit(QuitEvent e, bool hasHost = false) => $"{Who(e.User, hasHost)} quit{(e.IsNetsplit ? " (netsplit)" : Because(e.Reason))}";
 
+    /// <summary>Those who are gone or back because servers lost each other, in one line.</summary>
+    internal static string Netsplit(string servers, IReadOnlyList<string> nicks, bool areBack)
+    {
+        const int Most = 10;
+        var who = nicks.Count <= Most + 1 ? And(nicks) : $"{string.Join(", ", nicks.Take(Most))} and {nicks.Count - Most} others";
+
+        // Some servers hide their names.
+        var names = servers.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var between = names.Length == 2 && !servers.Contains('*', StringComparison.Ordinal) ? $" between {names[0]} and {names[1]}" : "";
+        return areBack ? $"Netsplit{between} over: {who} joined again" : $"Netsplit{between}: {who} quit";
+    }
+
     public static string NickChanged(NickChangedEvent e) => e.IsSelf ? $"You are now {e.NewNick}" : $"{e.OldNick} is now {e.NewNick}";
 
     public static string Topic(TopicEvent e) => (e.Topic, e.IsNew) switch
@@ -512,7 +524,7 @@ public sealed class Wording(Func<Preferences> preferences)
             _ => "AppleCat error",
         };
         what += Because(e.Detail);
-        return e.RetryIn is { } wait ? $"{what}. Trying again in {Duration(wait)}" : what;
+        return e.RetryIn is { } wait ? $"{what.TrimEnd('.')}. Trying again in {Duration(wait)}" : what;
     }
 
     public static string LoginFailed(LoginFailedEvent e) => e.Failure switch

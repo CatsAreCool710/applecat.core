@@ -1,0 +1,81 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>What came of making an account.</summary>
+/// <param name="IsDone">The account is there, and we are logged in to it.</param>
+/// <param name="NeedsCode">A code was sent to the user, who has to give it back.</param>
+/// <param name="Text">What the server said.</param>
+public sealed record AccountAnswer(bool IsDone, bool NeedsCode, string Text);
+
+/// <summary>Making an account with the server itself. Other networks have NickServ for that.</summary>
+public sealed partial class ChatNetwork
+{
+    private static readonly string[] RegisterProblems =
+    [
+        "ACCOUNT_EXISTS", "BAD_ACCOUNT_NAME", "ACCOUNT_NAME_MUST_BE_NICK", "NEED_NICK", "ALREADY_AUTHENTICATED", "WEAK_PASSWORD", "UNACCEPTABLE_PASSWORD",
+        "INVALID_EMAIL", "UNACCEPTABLE_EMAIL", "INVALID_CODE", "COMPLETE_CONNECTION_REQUIRED", "TEMPORARILY_UNAVAILABLE", "INVALID_PARAMS", "DISALLOWED",
+    ];
+
+    private TaskCompletionSource<AccountAnswer>? _registering;
+
+    /// <summary>The server makes accounts itself.</summary>
+    public bool MakesAccounts => Can("draft/account-registration");
+
+    /// <summary>Makes an account. Without a name it is that of our nick.</summary>
+    public Task<AccountAnswer> MakeAccountAsync(string account, string email, string password) =>
+        AskForAccountAsync("REGISTER", OrStar(account), OrStar(email), password);
+
+    /// <summary>Gives back the code that was sent for an account.</summary>
+    public Task<AccountAnswer> VerifyAccountAsync(string account, string code) => AskForAccountAsync("VERIFY", OrStar(account), code);
+
+    private static string OrStar(string text) => text.Length == 0 ? "*" : text;
+
+    private async Task<AccountAnswer> AskForAccountAsync(string command, params string[] words)
+    {
+        var answer = new TaskCompletionSource<AccountAnswer>();
+        _registering?.TrySetCanceled();
+        _registering = answer;
+        try
+        {
+            return await SendAsync(command, words) ? await answer.Task.WaitAsync(TimeSpan.FromSeconds(60), App.Clock)
+                : new AccountAnswer(false, false, "There is no connection");
+        }
+        catch (Exception e) when (e is TimeoutException or OperationCanceledException)
+        {
+            return new AccountAnswer(false, false, "The server didn't answer");
+        }
+        finally
+        {
+            if (_registering == answer)
+            {
+                _registering = null;
+            }
+        }
+    }
+
+    /// <summary>Whether that is what a window waits for.</summary>
+    private bool TakeAccountAnswer(IrcEvent e) => _registering is { } waiting && e switch
+    {
+        AccountCreatedEvent made => waiting.TrySetResult(new AccountAnswer(!made.NeedsVerification, made.NeedsVerification, made.Text)),
+        ServerReplyEvent { Severity: ReplySeverity.Error } no when RegisterProblems.Contains(no.Code) => waiting.TrySetResult(new AccountAnswer(false, false, no.Text)),
+        _ => false,
+    };
+}

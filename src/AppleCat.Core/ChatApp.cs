@@ -1043,6 +1043,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Quiet.Tick();
+        foreach (var conversation in Conversations.ToList())
+        {
+            conversation.EndMute();
+        }
+
         _autoAway.Tick();
         CloseOldChats();
         var now = Clock.GetUtcNow();

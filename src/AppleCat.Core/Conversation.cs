@@ -468,19 +468,61 @@ public sealed partial class Conversation : ObservableObject
         {
             if (IsMuted != value)
             {
-                if (Window is not null)
-                {
-                    Window.IsMuted = value;
-                }
-                else
-                {
-                    Remember().IsMuted = value;
-                    Network.Shared.Changed(Remember());
-                }
-
-                Network.App.SaveSoon();
-                OnPropertyChanged();
+                MutedUntil = value ? DoNotDisturb.Always : null;
             }
+        }
+    }
+
+    /// <summary>Nothing of it is heard until then, or null when it is heard.</summary>
+    public DateTimeOffset? MutedUntil
+    {
+        get => IsMuted ? Ending ?? DoNotDisturb.Always : null;
+        set
+        {
+            if (MutedUntil == value)
+            {
+                return;
+            }
+
+            var ends = value == DoNotDisturb.Always ? null : value;
+            if (Window is not null)
+            {
+                (Window.IsMuted, Window.MutedUntil) = (value is not null, ends);
+            }
+            else
+            {
+                (Remember().IsMuted, Remember().MutedUntil) = (value is not null, ends);
+                Network.Shared.Changed(Remember());
+            }
+
+            Network.App.SaveSoon();
+            OnPropertyChanged(nameof(IsMuted));
+        }
+    }
+
+    /// <summary>When being muted ends, if it does by itself.</summary>
+    private DateTimeOffset? Ending => Window is null ? Config?.MutedUntil : Window.MutedUntil;
+
+    /// <summary>Whether this channel is joined when AppleCat connects.</summary>
+    public bool JoinsOnConnect
+    {
+        get => Kind == ConversationKind.Channel && Network.JoinsOnConnect(this);
+        set
+        {
+            if (Kind == ConversationKind.Channel)
+            {
+                Network.SetJoinsOnConnect(this, value);
+            }
+        }
+    }
+
+    /// <summary>Lets it be heard again when its time has come.</summary>
+    internal void EndMute()
+    {
+        if (IsMuted && Ending is { } end && end <= Network.App.Clock.GetUtcNow())
+        {
+            MutedUntil = null;
+            Network.App.Announcer.Answer($"{Title} no longer muted");
         }
     }
 
@@ -931,7 +973,7 @@ public sealed partial class Conversation : ObservableObject
     }
 
     /// <summary>The last list of bans, quiets and the like that was asked for, by its mode.</summary>
-    internal Dictionary<char, ImmutableArray<string>> Listings { get; } = [];
+    internal Dictionary<char, ImmutableArray<ChannelListEntry>> Listings { get; } = [];
 
     /// <summary>What a window asked for and waits for: a list by its mode, or \0 for the modes.</summary>
     internal HashSet<char> Asked { get; } = [];
@@ -950,7 +992,10 @@ public sealed partial class Conversation : ObservableObject
     public string? ModeValue(char mode) => _modes.FirstOrDefault(m => m.Mode == mode)?.Value;
 
     /// <summary>One of the channel's lists as it was last told, such as 'b' for the bans.</summary>
-    public IReadOnlyList<string> ListOf(char mode) => Listings.TryGetValue(mode, out var masks) ? masks : [];
+    public IReadOnlyList<string> ListOf(char mode) => [.. EntriesOf(mode).Select(e => e.Mask)];
+
+    /// <summary>The same with who added each and when, where the server tells.</summary>
+    public IReadOnlyList<ChannelListEntry> EntriesOf(char mode) => Listings.TryGetValue(mode, out var entries) ? entries : [];
 
     /// <summary>The user can change things in this channel.</summary>
     public bool IsOperator => FindPerson(Network.Nick)?.Status.AsSpan().ContainsAny("~&!@%") == true;
@@ -963,9 +1008,9 @@ public sealed partial class Conversation : ObservableObject
         return Asked.Remove('\0');
     }
 
-    internal bool TakeList(char mode, ImmutableArray<string> masks)
+    internal bool TakeList(char mode, ImmutableArray<ChannelListEntry> entries)
     {
-        Listings[mode] = masks;
+        Listings[mode] = entries;
         RulesChanged?.Invoke();
         return Asked.Remove(mode);
     }

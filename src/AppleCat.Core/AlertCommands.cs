@@ -28,6 +28,8 @@ public static partial class Commands
             Turn(c, "sounds", "Sounds", w => w.SoundsMutedUntil, (w, v) => w.SoundsMutedUntil = v)),
         new("notifications", "[CHANNEL] [on, off or off TIME]", "Turns the notifications of a conversation off or on, for a time as with /sounds", c =>
             Turn(c, "notifications", "Notifications", w => w.NotificationsMutedUntil, (w, v) => w.NotificationsMutedUntil = v)),
+        new("alerts", "[CHANNEL] [on, off or off TIME]", "Turns everything you would hear of a conversation off or on, mentions too, for a time as with /sounds", c =>
+            Turn(c, "alerts", "Alerts", w => w.MutedUntil, (w, v) => w.MutedUntil = v)),
         new("dnd", "[TIME, on, off, allow NICK, deny NICK or list] [-a]",
             "Do not disturb: holds back speech, sounds and notifications. A time is 30 for minutes, 2h, 1d or until 14:30. -a says you are away meanwhile. Alone, it turns it on or off", Quiet),
     ];

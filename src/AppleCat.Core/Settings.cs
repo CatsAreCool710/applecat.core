@@ -122,6 +122,9 @@ public sealed class ChannelConfig
 
     /// <summary>It has a key, which is kept with the passwords.</summary>
     public bool HasKey { get; set; }
+
+    /// <summary>We left it, and it only stays open.</summary>
+    public bool IsLeft { get; set; }
 }
 
 /// <summary>What is remembered about one conversation.</summary>
@@ -131,6 +134,12 @@ public sealed class ConversationConfig
 
     /// <summary>Nothing of it is heard, mentions included.</summary>
     public bool IsMuted { get; set; }
+
+    /// <summary>When that ends, or null for when it is turned off.</summary>
+    public DateTimeOffset? MutedUntil { get; set; }
+
+    /// <summary>A channel that isn't joined when AppleCat connects, only when the user joins it.</summary>
+    public bool SkipsJoin { get; set; }
 
     public SpeechRules Spoken { get; set; } = new();
 
@@ -509,6 +518,9 @@ public sealed class Preferences
 
     public bool RejoinsAfterKick { get; set; }
 
+    /// <summary>A channel that was left stays open until it is closed.</summary>
+    public bool KeepsLeftChannels { get; set; }
+
     /// <summary>After how many minutes without the keyboard or mouse to be away, or 0 for never.</summary>
     public int AutoAwayMinutes { get; set; }
 
@@ -721,6 +733,9 @@ public sealed class Preferences
 
     /// <summary>The size of the nick list in percent of the rest.</summary>
     public int NickListSize { get; set; } = 100;
+
+    /// <summary>Tells of a netsplit in one line for each channel, and the same when they are back.</summary>
+    public bool FoldsNetsplits { get; set; } = true;
 
     /// <summary>Hides joins, parts, quits and nick changes of those who haven't said anything lately.</summary>
     public bool HidesIdleTraffic { get; set; }

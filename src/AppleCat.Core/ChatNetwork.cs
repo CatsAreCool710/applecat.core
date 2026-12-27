@@ -309,7 +309,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     internal void SetMuted(ConversationConfig config, bool isMuted)
     {
-        config.IsMuted = isMuted;
+        (config.IsMuted, config.MutedUntil) = (isMuted, null);
         Find(config.Name)?.NoticesChanged();
     }
 
@@ -572,7 +572,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
-            Channels = [.. c.Channels.Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
+            Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = !c.UseProxy ? null : new ProxySettings
             {
@@ -2017,9 +2017,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 break;
             case ServerReplyEvent e:
+                TakeAccountAnswer(e);
                 ServerSaid(e);
                 break;
             case AccountCreatedEvent e:
+                TakeAccountAnswer(e);
                 Tell(null, LineKind.Info, Levels.Crap, e.NeedsVerification
                     ? $"Account {e.Account} needs the code that was sent to you: {e.Text}" : $"Account {e.Account} was made", e);
                 break;
@@ -2465,6 +2467,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void Disconnected(DisconnectedEvent e)
     {
         var text = Wording.Disconnected(e);
+        TellSplits(all: true);
+        _splitUsers.Clear();
+        _registering?.TrySetResult(new AccountAnswer(false, false, "The connection was lost"));
         foreach (var conversation in Conversations.ToList())
         {
             conversation.ForgetReplayed();
@@ -2584,7 +2589,41 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         known.HasKey = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel)) is not null;
+        known.IsLeft = false;
         App.SaveSoon();
+    }
+
+    /// <summary>Whether a channel is joined when AppleCat connects. One that was left and stays open isn't.</summary>
+    private bool JoinsOnConnect(ChannelConfig channel) =>
+        !channel.IsLeft && Config.Conversations.Find(c => Names.Equals(c.Name, channel.Name)) is not { SkipsJoin: true };
+
+    internal bool JoinsOnConnect(Conversation channel) =>
+        Config.Channels.Find(c => Names.Equals(c.Name, channel.Name)) is { } known ? JoinsOnConnect(known) : channel.Config is not { SkipsJoin: true };
+
+    internal void SetJoinsOnConnect(Conversation channel, bool joins)
+    {
+        if (joins != JoinsOnConnect(channel))
+        {
+            channel.Remember().SkipsJoin = !joins;
+            if (joins)
+            {
+                RememberChannel(channel.Name);
+            }
+
+            App.SaveSoon();
+        }
+    }
+
+    /// <summary>Leaves a channel. It stays open when the settings say so, and is closed when we aren't in it any more.</summary>
+    public async Task LeaveAsync(Conversation channel, string reason = "")
+    {
+        if (channel is not { Kind: ConversationKind.Channel, IsIn: true } || !IsConnected || !App.Preferences.KeepsLeftChannels)
+        {
+            await CloseAsync(channel, reason);
+            return;
+        }
+
+        await SendAsync(irc => irc.PartAsync(channel.Name, reason.Length > 0 ? OneLine(reason) : Ours(Config.PartMessage, App.Preferences.PartMessage, channel)));
     }
 
     /// <summary>Joins a channel whenever the network connects.</summary>
@@ -2628,7 +2667,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else if (e is PartedEvent)
         {
-            ForgetChannel(channel);
+            if (App.Preferences.KeepsLeftChannels && Find(channel) is not null && Config.Channels.Find(c => Names.Equals(c.Name, channel)) is { } left)
+            {
+                left.IsLeft = true;
+                App.SaveSoon();
+            }
+            else
+            {
+                ForgetChannel(channel);
+            }
         }
 
         if (kick is null)
@@ -2749,14 +2796,20 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         var p = App.Preferences;
-        if (p.HidesIdleTraffic && where.Kind == ConversationKind.Channel && !Names.Equals(who.Nick, Nick)
+        var isHeld = HoldSplit(where, who, e);
+        if (!isHeld && p.HidesIdleTraffic && where.Kind == ConversationKind.Channel && !Names.Equals(who.Nick, Nick)
             && !where.HasSpoken(who.Nick, e.Time, TimeSpan.FromMinutes(p.IdleMinutes)))
         {
             return;
         }
 
-        Tell(where, LineKind.Traffic, level, text, e);
-        if (!e.IsHistory && sound is { } made && !where.Hides(level))
+        if (!isHeld)
+        {
+            Tell(where, LineKind.Traffic, level, text, e);
+        }
+
+        // Everyone who comes back at once would be a burst of sounds.
+        if (!e.IsHistory && sound is { } made && !where.Hides(level) && !(isHeld && e is JoinedEvent))
         {
             if (made == SoundEvent.Netsplit)
             {
@@ -3183,7 +3236,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             'q' => ("quiet", "quiets"),
             _ => ($"entry for mode {e.Mode}", $"entries for mode {e.Mode}"),
         };
-        if (Find(e.Channel)?.TakeList(e.Mode, [.. e.Entries.Select(entry => entry.Mask)]) == true)
+        if (Find(e.Channel)?.TakeList(e.Mode, e.Entries) == true)
         {
             return;
         }
@@ -3276,6 +3329,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void Tick()
     {
         Otr.Tick();
+        TellSplits();
         DoLater();
         EndReplay();
         foreach (var conversation in Conversations.ToList())

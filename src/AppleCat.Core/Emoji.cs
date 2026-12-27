@@ -25,6 +25,40 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
 {
     private static readonly Lazy<ImmutableArray<Emoji>> List = new(Load);
 
+    /// <summary>Names that chat programs share, where the words of the emoji's own name would give another.</summary>
+    private static readonly Dictionary<string, string> Shared = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["smile"] = "grinning face with smiling eyes",
+        ["grin"] = "beaming face with smiling eyes",
+        ["laughing"] = "grinning squinting face",
+        ["joy"] = "face with tears of joy",
+        ["rofl"] = "rolling on the floor laughing",
+        ["sob"] = "loudly crying face",
+        ["cry"] = "crying face",
+        ["wink"] = "winking face",
+        ["blush"] = "smiling face with smiling eyes",
+        ["heart"] = "red heart",
+        ["heart_eyes"] = "smiling face with heart-eyes",
+        ["sunglasses"] = "smiling face with sunglasses",
+        ["thinking"] = "thinking face",
+        ["smirk"] = "smirking face",
+        ["rage"] = "enraged face",
+        ["angry"] = "angry face",
+        ["weary"] = "weary face",
+        ["scream"] = "face screaming in fear",
+        ["rolling_eyes"] = "face with rolling eyes",
+        ["tada"] = "party popper",
+        ["pray"] = "folded hands",
+        ["wave"] = "waving hand",
+        ["thumbsup"] = "thumbs up",
+        ["thumbsdown"] = "thumbs down",
+        ["ok_hand"] = "OK hand",
+        ["muscle"] = "flexed biceps",
+        ["poop"] = "pile of poo",
+        ["shrug"] = "person shrugging",
+        ["facepalm"] = "person facepalming",
+    };
+
     /// <summary>The words of the name, and the name as one word: "red heart" and "redheart".</summary>
     private readonly string[] _words = Words(Name);
 
@@ -53,7 +87,8 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
             return [];
         }
 
-        var found = All.Select(e => (Emoji: e, Rank: e.Rank(name, whole, typed))).Where(e => e.Rank > 0).ToList();
+        var shared = Shared.GetValueOrDefault(name);
+        var found = All.Select(e => (Emoji: e, Rank: e.Name == shared ? 1 : e.Rank(name, whole, typed) is 1 && shared is not null ? 2 : e.Rank(name, whole, typed))).Where(e => e.Rank > 0).ToList();
         return found.Count > 0 ? [.. found.OrderBy(e => e.Rank).ThenBy(e => e.Rank < 5 ? e.Emoji._whole.Length : 0).Select(e => e.Emoji)]
             : whole.Length < 2 ? [] : [.. All.Where(e => e._whole[0] == whole[0] && IsInOrder(whole, e._whole)).OrderBy(e => e._whole.Length)];
     }

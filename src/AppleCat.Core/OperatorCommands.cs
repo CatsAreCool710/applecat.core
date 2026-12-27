@@ -203,7 +203,7 @@ public static partial class Commands
     private static async Task<bool> TakeBack(CommandCall c, BanRequest request, string channel, char list, string[] names, Func<string, (char Mode, string Value)> form)
     {
         var where = c.Network.Find(channel);
-        string[] known = where is not null && where.Listings.TryGetValue(list, out var listed) ? [.. listed] : [];
+        string[] known = where is not null && where.Listings.TryGetValue(list, out var listed) ? [.. listed.Select(e => e.Mask)] : [];
         var values = new List<string>();
         foreach (var name in names)
         {

@@ -39,6 +39,9 @@ public enum WindowRequest
 
     /// <summary>Open the settings, at the page with this title if there is one.</summary>
     Settings,
+
+    /// <summary>Show the report about faults, for the user to read and copy.</summary>
+    DebugReport,
 }
 
 /// <summary>What a command was given: where it was typed, and what came after its name.</summary>
@@ -254,6 +257,7 @@ public static partial class Commands
         }),
         new("raw", "LINE", "Sends a raw IRC line", Raw, "quote"),
 
+        new("debugreport", "", "Shows a report about AppleCat to send to whoever looks into a fault. It has no messages, names or passwords", c => Ask(c, WindowRequest.DebugReport)),
         new("search", "[WORDS]", "Searches the history on this computer", c => Ask(c, WindowRequest.Search)),
         new("history", "", "Loads older messages", async c =>
         {
@@ -927,7 +931,7 @@ public static partial class Commands
             return await Usage(c, "part");
         }
 
-        await c.Network.CloseAsync(where, reason);
+        await c.Network.LeaveAsync(where, reason);
         return true;
     }
 

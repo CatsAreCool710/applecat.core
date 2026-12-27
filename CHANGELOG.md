@@ -37,3 +37,11 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `ExtensionPackage`: a script or plugin in one `.applecat` file, with its version, author and license. `/script` and `/plugin` can `install`, `remove` and `pack`, and `tools/AppleCat.Pack` packs many at once.
 - `ServerBans`: the commands that ban from a server, for each kind of server.
 - `SoundPresets`, `SoundThemes` with `/soundtheme`, and `SkinTones` for emoji.
+- A netsplit is told in one line for each channel, and so is its end (`Preferences.FoldsNetsplits`).
+- `Conversation.MutedUntil` and `/alerts off 2h`: a mute that ends by itself.
+- `Preferences.KeepsLeftChannels`: a channel that was left stays open. `Conversation.JoinsOnConnect`: whether a channel is joined on connecting.
+- `Conversation.EntriesOf`: who set each ban and when.
+- `HistoryStore.ListAsync`, `ChatApp.ExportAsync`, `ChatApp.DeleteHistory` and `/deletehistory`, for one conversation's history.
+- `ChatNetwork.MakeAccountAsync` and `VerifyAccountAsync`, for a window that makes an account.
+- `DebugReport`, `/debugreport` and `WindowRequest.DebugReport`: a report about faults without anything about the user.
+- `:smile:`, `:joy:` and other shared names give the emoji that they do elsewhere.
