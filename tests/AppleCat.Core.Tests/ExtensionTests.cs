@@ -612,4 +612,24 @@ public sealed class ExtensionTests : IDisposable
         Assert.Contains("filename=cat.png", sent, StringComparison.Ordinal);
         Assert.Contains("files", t.App.Extensions.Describe("own", isPlugin: false), StringComparison.Ordinal);
     });
+
+    [Fact]
+    public void A_secret_setting_is_kept_as_passwords_are() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            const key = applecat.setting("api_key", { about: "API key", secret: true });
+            applecat.command("length", () => String(key.value.length));
+            """);
+        t.App.Current = t.Network.Server;
+        Assert.True(await Type(t, "/set own.api_key abc123"));
+        Assert.Equal("abc123", t.Secrets.Find("script/own/api_key"));
+        Assert.DoesNotContain(Said(t), s => s.Contains("abc123", StringComparison.Ordinal));
+        Assert.False(await Type(t, "/length"));
+        Assert.Equal("6", Said(t)[^1]);
+        await Type(t, "/set own.api_key");
+        Assert.Contains("(hidden)", Said(t)[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain("abc123", System.Text.Json.JsonSerializer.Serialize(t.App.Settings.Extensions), StringComparison.Ordinal);
+        await Type(t, "/set -default own.api_key");
+        Assert.Null(t.Secrets.Find("script/own/api_key"));
+    });
 }

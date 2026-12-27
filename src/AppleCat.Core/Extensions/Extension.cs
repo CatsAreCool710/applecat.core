@@ -194,7 +194,8 @@ public sealed class Extension
         Settings.Add(new(full, setting.Label, isSwitch ? ["on", "off"] : setting.Choices,
 
             // The usual ones are asked for with a fresh set of preferences.
-            p => ReferenceEquals(p, App.Preferences) ? Read(setting) : setting.Usual,
+            p => !ReferenceEquals(p, App.Preferences) ? setting.Usual
+                : setting.Kind != ExtensionSettingKind.Secret ? Read(setting) : Read(setting).Length > 0 ? "(hidden)" : "",
             (_, value) => Change(setting, isSwitch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting) == "on" ? "off" : "on" : value))
         {
             IsSwitch = isSwitch,
@@ -214,8 +215,16 @@ public sealed class Extension
     public string Read(ExtensionSetting setting)
     {
         ArgumentNullException.ThrowIfNull(setting);
+        if (setting.Kind == ExtensionSettingKind.Secret)
+        {
+            return App.Secrets.Find(SecretName(setting.Name)) ?? "";
+        }
+
         return (_config ??= Config).Values.TryGetValue(setting.Name, out var value) && setting.Take(value).Problem is null ? value : setting.Usual;
     }
+
+    /// <summary>What a secret of this extension is kept as. It gets no others.</summary>
+    internal string SecretName(string name) => $"script/{Name}/{name}";
 
     /// <summary>What is wrong with a value for a setting, or null.</summary>
     public string? WhyNot(ExtensionSetting setting, string value)
@@ -233,6 +242,11 @@ public sealed class Extension
         }
 
         value = setting.Take(value).Value;
+        if (setting.Kind == ExtensionSettingKind.Secret)
+        {
+            App.Secrets.Keep(SecretName(setting.Name), value);
+            return null;
+        }
 
         // A new list, because another thread may be reading the old one.
         var values = new Dictionary<string, string>(Config.Values);

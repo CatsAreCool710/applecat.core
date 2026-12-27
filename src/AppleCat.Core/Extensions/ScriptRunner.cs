@@ -663,7 +663,7 @@ internal sealed class ScriptRunner : IDisposable
     private string SecretName(string name)
     {
         _extension.Uses.Add(ScriptFacts.Secrets);
-        return $"script/{_extension.Name}/{name}";
+        return _extension.SecretName(name);
     }
 
     private string StorePath => Path.Combine(_extension.DataFolder, "store.json");

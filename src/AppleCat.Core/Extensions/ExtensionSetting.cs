@@ -36,6 +36,9 @@ public enum ExtensionSettingKind
 
     /// <summary>A whole number from <see cref="ExtensionSetting.Least"/> to <see cref="ExtensionSetting.Most"/>.</summary>
     Number,
+
+    /// <summary>A password or key. It is kept as the user's own passwords are, and shown nowhere.</summary>
+    Secret,
 }
 
 /// <summary>

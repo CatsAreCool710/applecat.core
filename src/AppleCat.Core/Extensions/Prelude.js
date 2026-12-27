@@ -199,7 +199,7 @@
       const isSwitch = typeof usual === "boolean";
       const named = options.choices && !Array.isArray(options.choices);
       const choices = named ? Object.keys(options.choices) : Array.from(options.choices ?? [], String);
-      const kind = isSwitch ? "Switch" : choices.length > 0 ? "Choice" : options.lines ? "Lines"
+      const kind = options.secret ? "Secret" : isSwitch ? "Switch" : choices.length > 0 ? "Choice" : options.lines ? "Lines"
         : typeof usual === "number" && (options.least !== undefined || options.most !== undefined) ? "Number" : "Text";
       const read = host.addSetting(String(name), String(options.about ?? name), isSwitch ? (usual ? "on" : "off") : String(usual), kind,
         choices, named ? Object.values(options.choices).map(String) : [], options.least ?? 0, options.most ?? 2147483647, String(options.tab ?? ""));
