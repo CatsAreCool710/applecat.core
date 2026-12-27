@@ -37,7 +37,7 @@ public enum ConversationKind
 }
 
 /// <summary>Someone in a channel.</summary>
-public sealed class Person(ChannelMember member) : ObservableObject
+public sealed class Person(ChannelMember member, Conversation where) : ObservableObject
 {
     public ChannelMember Member { get; private set; } = member;
 
@@ -47,7 +47,10 @@ public sealed class Person(ChannelMember member) : ObservableObject
 
     public bool IsAway => Member.User.IsAway;
 
-    public string Spoken => Wording.Person(Member);
+    public string Spoken => Wording.Person(Member, where.Network.App.Preferences.ReadsRolesFirst);
+
+    /// <summary>It is worded another way now.</summary>
+    public void Reword() => OnPropertyChanged("");
 
     internal void Update(ChannelMember member)
     {
@@ -263,6 +266,17 @@ public sealed partial class Conversation : ObservableObject
 
     /// <summary>What was looked for last, and the line it was found in.</summary>
     internal (string Text, ChatLine? At)? Search { get; set; }
+
+    /// <summary>Every message in it gets a notification, not only mentions.</summary>
+    public bool NotifiesAll
+    {
+        get => IsTalk && Config?.NotifiesAll == true;
+        set
+        {
+            Remember().NotifiesAll = value;
+            Network.App.SaveSoon();
+        }
+    }
 
     /// <summary>What is said in it goes to a text file.</summary>
     public bool IsLogged
@@ -797,7 +811,7 @@ public sealed partial class Conversation : ObservableObject
     }
 
     /// <summary>It was opened, or the window came to the front with it open.</summary>
-    internal void MarkAllRead()
+    public void MarkAllRead()
     {
         Unread = 0;
         Mentions = 0;
@@ -847,7 +861,7 @@ public sealed partial class Conversation : ObservableObject
         {
             foreach (var member in now.Values.Order(Comparer<ChannelMember>.Create(Compare)))
             {
-                People.Add(new Person(member));
+                People.Add(new Person(member, this));
             }
 
             return;
@@ -855,7 +869,7 @@ public sealed partial class Conversation : ObservableObject
 
         foreach (var member in now.Values)
         {
-            PutIn(new Person(member));
+            PutIn(new Person(member, this));
         }
     }
 
@@ -863,7 +877,7 @@ public sealed partial class Conversation : ObservableObject
     {
         if (FindPerson(member.User.Nick) is not { } known)
         {
-            PutIn(new Person(member));
+            PutIn(new Person(member, this));
         }
         else if (known.Status == member.Status && known.Nick == member.User.Nick)
         {

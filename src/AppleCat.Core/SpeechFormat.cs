@@ -48,13 +48,13 @@ public enum SpokenLinks
 public sealed record SpeechFormat(string Name, string Label, string Default, Func<SpeechFormats, string> Read, Action<SpeechFormats, string> Write);
 
 /// <summary>
-/// How messages are put into words, with {nick}, {channel}, {network}, {time} and {message}. What is
+/// How messages are put into words, with {nick}, {role}, {channel}, {network}, {time} and {message}. What is
 /// in square brackets is left out when the names in it are empty. An empty format is the one of the
 /// settings, or in the settings the default.
 /// </summary>
 public sealed class SpeechFormats
 {
-    private static readonly string[] Names = ["nick", "channel", "network", "time", "message"];
+    private static readonly string[] Names = ["nick", "role", "channel", "network", "time", "message"];
 
     public string Message { get; set; } = "";
 
@@ -167,7 +167,7 @@ public sealed class SpeechFormats
             var name = end < 0 ? format[at..] : format[(at + 1)..end];
             if (end < 0 || !Names.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
-                return $"There is no {{{name.Trim('{', '}')}}}. Use {{nick}}, {{channel}}, {{network}}, {{time}} and {{message}}";
+                return $"There is no {{{name.Trim('{', '}')}}}. Use {{nick}}, {{role}}, {{channel}}, {{network}}, {{time}} and {{message}}";
             }
 
             hasMessage |= name.Equals("message", StringComparison.OrdinalIgnoreCase);

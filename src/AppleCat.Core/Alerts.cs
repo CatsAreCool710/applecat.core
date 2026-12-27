@@ -1,0 +1,107 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace AppleCat.Core;
+
+/// <summary>What a notification is about.</summary>
+public enum AlertKind
+{
+    Mention,
+    PrivateMessage,
+
+    /// <summary>Any other message, in a conversation that the user wants to know everything of.</summary>
+    Message,
+    Reaction,
+    Friend,
+    Kick,
+    Connection,
+}
+
+/// <summary>
+/// Something that the user may want to know while doing something else.
+/// <paramref name="IsSeen"/> is for what is on screen already, and
+/// <paramref name="IsSpoken"/> for what a screen reader has just read.
+/// </summary>
+public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine Line, bool IsSeen, bool IsSpoken = false)
+{
+    /// <summary>It can be answered right there.</summary>
+    public bool CanReply => Kind is AlertKind.Mention or AlertKind.PrivateMessage or AlertKind.Message && Conversation.IsTalk && Line.IsChat
+        && (!Line.IsEncrypted || Conversation.Network.App.Preferences.NotifiesEncrypted);
+
+    public string Title => Kind switch
+    {
+        AlertKind.Mention or AlertKind.Message when Line.IsChat && Conversation.Kind != ConversationKind.Chat => $"{Wording.Shorten(Line.Sender)} in {Conversation.Title}",
+        AlertKind.Mention or AlertKind.PrivateMessage or AlertKind.Message when Line.Sender.Length > 0 => Wording.Shorten(Line.Sender),
+        _ => Conversation.Title,
+    };
+
+    public string Text =>
+        (Line.IsEncrypted && !Conversation.Network.App.Preferences.NotifiesEncrypted ? "Encrypted message" : Wording.Shorten(Line.PlainText, 200)) is { Length: > 0 } text
+            ? text : "Empty message";
+
+    /// <summary>Answers it from outside the window, where nothing is a command.</summary>
+    public Task<bool> ReplyAsync(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var where = Conversation;
+        where.MarkAllRead();
+        return text.Trim().Length == 0 ? Task.FromResult(false)
+            : where.Kind == ConversationKind.Chat ? where.Network.SayAsync(where, text)
+            : where.Network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId);
+    }
+}
+
+public sealed partial class ChatApp
+{
+    private long? _remindedAt;
+
+    /// <summary>Tells of something if the user wants to know of its kind, there and now.</summary>
+    internal void Alert(AlertKind kind, Conversation where, ChatLine line, bool isSpoken = false)
+    {
+        var p = Preferences;
+        var isWanted = kind switch
+        {
+            AlertKind.Message => where.NotifiesAll && !line.IsOwn,
+            AlertKind.Reaction => p.NotifiesReactions,
+            AlertKind.Friend => p.NotifiesFriends,
+            AlertKind.Kick => p.NotifiesKicks,
+            AlertKind.Connection => p.NotifiesConnection,
+            _ => true,
+        };
+        if (isWanted && !where.IsMuted && !IsQuiet && !where.MutesNotifications
+            && !(p.QuietStopsNotifications && Quiet.Holds(line.Sender, kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None)))
+        {
+            _remindedAt = Clock.GetTimestamp();
+            Alerted?.Invoke(new Alert(kind, where, line, IsReading(where), isSpoken && Announcer.IsHeard));
+        }
+    }
+
+    /// <summary>The same about something that nobody said.</summary>
+    internal void Alert(AlertKind kind, Conversation where, string text) =>
+        Alert(kind, where, where.Network.NewLine(LineKind.Info, Levels.ClientNotice, text, Clock.GetUtcNow()));
+
+    /// <summary>Sounds again while a mention or private message waits, for who missed it the first time.</summary>
+    private void Remind()
+    {
+        if (Preferences.RemindMinutes > 0 && !IsActive && _remindedAt is { } at && Clock.GetElapsedTime(at) >= TimeSpan.FromMinutes(Preferences.RemindMinutes)
+            && Networks.SelectMany(n => n.Conversations).Any(c => c is { Mentions: > 0, IsMuted: false, MutesSounds: false }))
+        {
+            _remindedAt = Clock.GetTimestamp();
+            Sound(SoundEvent.Mention, null);
+        }
+    }
+}

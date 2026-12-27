@@ -114,6 +114,9 @@ public sealed class ConversationConfig
     /// <summary>Its notifications are off until then, or null when they aren't.</summary>
     public DateTimeOffset? NotificationsMutedUntil { get; set; }
 
+    /// <summary>Every message there gets a notification.</summary>
+    public bool NotifiesAll { get; set; }
+
     /// <summary>Texts that hide what others say there, unless it mentions the user.</summary>
     public List<string> Filters { get; set; } = [];
 
@@ -584,6 +587,35 @@ public sealed class Preferences
 
     /// <summary>Words that count as a mention, as well as the nick.</summary>
     public List<string> MentionWords { get; set; } = [];
+
+    /// <summary>Notifications pop up also for what a screen reader has just read.</summary>
+    public bool PopsUpSpoken { get; set; }
+
+    public bool NotifiesKicks { get; set; } = true;
+
+    public bool NotifiesConnection { get; set; }
+
+    public bool NotifiesFriends { get; set; }
+
+    public bool NotifiesReactions { get; set; }
+
+    /// <summary>Minutes until the sound for a mention or private message that still waits comes again, or 0 for never.</summary>
+    public int RemindMinutes { get; set; }
+
+    /// <summary>Shows what each sound is for in the status bar.</summary>
+    public bool ShowsSounds { get; set; }
+
+    /// <summary>Says "op", "bot" and the like before the nick of who speaks.</summary>
+    public bool SpeaksRoles { get; set; }
+
+    /// <summary>The nick list says what someone is before the nick, not after it.</summary>
+    public bool ReadsRolesFirst { get; set; }
+
+    /// <summary>Nothing is in a paler color than the rest.</summary>
+    public bool HasFullContrast { get; set; }
+
+    /// <summary>The outline around what has the keyboard is twice as thick.</summary>
+    public bool HasThickFocus { get; set; }
 
     public bool PlaysSounds { get; set; } = true;
 

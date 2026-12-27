@@ -137,6 +137,12 @@ public sealed class ChatLine : ObservableObject
 
     public bool IsFromBot { get; init; }
 
+    /// <summary>The sender runs the network.</summary>
+    public bool IsFromServerOperator { get; init; }
+
+    /// <summary>What the sender is there, such as "op" or "bot", or nothing.</summary>
+    public string Role => Wording.Role(SenderStatus, IsFromBot, IsFromServerOperator);
+
     /// <summary>The user doesn't want to hear who wrote it.</summary>
     internal bool IsUnspoken { get; init; }
 

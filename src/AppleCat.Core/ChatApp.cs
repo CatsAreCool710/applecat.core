@@ -25,16 +25,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AppleCat.Core;
 
-/// <summary>Things worth a notification.</summary>
-public enum AlertKind
-{
-    Mention,
-    PrivateMessage,
-}
-
-/// <summary>Something worth a notification.</summary>
-public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine Line, bool IsSeen);
-
 /// <summary>A certificate that nobody vouches for, for the user to decide about.</summary>
 public sealed record CertificateQuestion(ChatNetwork Network, CertificateRefusedException Certificate);
 
@@ -830,19 +820,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Arrived(Conversation where, ChatLine line)
     {
-        Announcer.Message(where, line);
-        if (line.IsMention || (line.Level & Levels.Msgs) != Levels.None)
+        var isSpoken = Announcer.Message(where, line);
+        var isPrivate = (line.Level & Levels.Msgs) != Levels.None;
+        if (!(isPrivate && LineRedactor.IsService(line.Sender)))
         {
-            Alert(line.IsMention ? AlertKind.Mention : AlertKind.PrivateMessage, where, line);
-        }
-    }
-
-    internal void Alert(AlertKind kind, Conversation where, ChatLine line)
-    {
-        if (!where.IsMuted && !IsQuiet && !where.MutesNotifications
-            && !(Preferences.QuietStopsNotifications && Quiet.Holds(line.Sender, kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None)))
-        {
-            Alerted?.Invoke(new Alert(kind, where, line, IsReading(where)));
+            Alert(line.IsMention ? AlertKind.Mention : isPrivate ? AlertKind.PrivateMessage : AlertKind.Message, where, line, isSpoken);
         }
     }
 
@@ -904,6 +886,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Announcer.Tick();
+        Remind();
         RunTimers();
         Extensions.Tick();
         Uploads.Tick();

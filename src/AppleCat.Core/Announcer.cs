@@ -24,6 +24,9 @@ public interface ISpeaker
 {
     /// <summary>Speaks, and shows in braille. Interrupting is only for answers to what the user just did.</summary>
     void Say(string text, bool interrupts);
+
+    /// <summary>A screen reader or a voice is there to speak. False when that isn't known.</summary>
+    bool IsHeard => false;
 }
 
 /// <summary>Decides what is spoken, and when. Works from the settings and from what is open.</summary>
@@ -60,14 +63,17 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Says again what was spoken last.</summary>
     public void Repeat() => speaker.Say(Last.Length > 0 ? Last : "Nothing yet", interrupts: true);
 
-    /// <summary>A message arrived.</summary>
-    internal void Message(Conversation where, ChatLine line)
+    /// <summary>Somebody hears what is said.</summary>
+    internal bool IsHeard => speaker.IsHeard;
+
+    /// <summary>A message arrived. Returns whether it is spoken.</summary>
+    internal bool Message(Conversation where, ChatLine line)
     {
         var isPrivate = (line.Level & Levels.Msgs) != Levels.None;
         if (!Preferences.Speaks || line.IsUnspoken || where.IsMuted || !IsAudible(where)
             || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && LineRedactor.IsService(line.Sender))))
         {
-            return;
+            return false;
         }
 
         var isOpen = app.Current == where;
@@ -77,14 +83,17 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         if (isPersonal)
         {
             Say(Whole(where, line), interrupts: false, line);
-            return;
+            return true;
         }
 
         var isWanted = where.Speaks && (isOpen ? Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.SpeaksWhenNotOpen);
         if (isWanted && IsSpoken(line) && !IsTooBusy(where, isTraffic: false))
         {
             Say(Whole(where, line), interrupts: false, line);
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>Something happened, or the server said something.</summary>

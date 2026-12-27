@@ -149,7 +149,7 @@ public static partial class Commands
             string Many(char sign, string one, string many) => people.Count(p => p.Status.StartsWith(sign)) is > 0 and var n ? ", " + Wording.Count(n, one, many) : "";
             return c.Conversation.Kind != ConversationKind.Channel ? Problem(c, "This isn't a channel")
                 : Answer(c, Wording.Count(people.Count, "user", "users") + Many('~', "owner", "owners") + Many('&', "admin", "admins")
-                    + Many('@', "operator", "operators") + Many('%', "half operator", "half operators") + Many('+', "with voice", "with voice"));
+                    + Many('@', "op", "ops") + Many('%', "halfop", "halfops") + Many('+', "voiced", "voiced"));
         }),
         new("unreact", "EMOJI", "Takes back your reaction to the last message that has it", c =>
         {

@@ -111,7 +111,8 @@ public sealed class Wording(Func<Preferences> preferences)
     {
         string Fill(string nick, string message) => SpeechFormats.Fill(format, name => name switch
         {
-            "nick" => nick,
+            "nick" => choice.SpeaksRoles && nick.Length > 0 && line.Role.Length > 0 && !SpeechFormats.Has(format, "role") ? $"{line.Role} {nick}" : nick,
+            "role" => line.Role,
             "message" => message,
             "channel" => channel,
             "network" => network,
@@ -254,7 +255,12 @@ public sealed class Wording(Func<Preferences> preferences)
         if (rules.StatusModes.Contains(change.Mode, StringComparison.Ordinal))
         {
             var status = StatusName(rules.StatusSymbols[rules.StatusModes.IndexOf(change.Mode, StringComparison.Ordinal)]);
-            return change.IsAdded ? $"made {value} {status}" : $"took {status} from {value}";
+            return (change.IsAdded, status) switch
+            {
+                (true, "voice") => $"gave voice to {value}",
+                (true, _) => $"made {value} {status}",
+                _ => $"took {status} from {value}",
+            };
         }
 
         return (change.Mode, change.IsAdded) switch
@@ -287,21 +293,42 @@ public sealed class Wording(Func<Preferences> preferences)
     {
         '~' => "owner",
         '&' => "admin",
-        '@' => "operator",
-        '%' => "half operator",
+        '@' => "op",
+        '%' => "halfop",
         '+' => "voice",
         _ => symbol.ToString(),
     };
 
-    public static string Person(ChannelMember member)
+    /// <summary>What someone is in a channel and on the network, as words.</summary>
+    public static string Role(string status, bool isBot, bool isServerOperator)
     {
-        var text = member.User.Nick;
-        if (member.Status.Length > 0)
+        ArgumentNullException.ThrowIfNull(status);
+        var words = new List<string>();
+        if (status.Length > 0)
         {
-            text += ", " + StatusName(member.Status[0]);
+            words.Add(status[0] == '+' ? "voiced" : StatusName(status[0]));
         }
 
-        return member.User.IsAway ? text + ", away" : text;
+        if (isServerOperator)
+        {
+            words.Add("server operator");
+        }
+
+        if (isBot)
+        {
+            words.Add("bot");
+        }
+
+        return string.Join(", ", words);
+    }
+
+    public static string Person(ChannelMember member, bool hasRoleFirst = false)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var user = member.User;
+        var role = Role(member.Status, user.IsBot, user.IsServerOperator);
+        var text = role.Length == 0 ? user.Nick : hasRoleFirst ? $"{role}, {user.Nick}" : $"{user.Nick}, {role}";
+        return user.IsAway ? text + ", away" : text;
     }
 
     public static string State(ConnectionState state) => state switch

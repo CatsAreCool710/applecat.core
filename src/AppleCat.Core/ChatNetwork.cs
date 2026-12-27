@@ -1860,6 +1860,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         level |= isMention ? Levels.Hilight : Levels.None;
+        var who = relayed is null ? own?.FindPerson(sender)?.Member.User : null;
         var line = new ChatLine(App.Wording)
         {
             Time = e.Time,
@@ -1878,7 +1879,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             IsMention = isMention,
             OnlyFor = e.OnlyFor,
             IsPrivateInChannel = e.IsPrivateInChannel,
-            IsFromBot = e.IsFromBot,
+            IsFromBot = e.IsFromBot || who?.IsBot == true,
+            IsFromServerOperator = who?.IsServerOperator == true,
             IsUnspoken = ignoring.IsNoSpeech,
         };
 
@@ -2204,6 +2206,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (_wasConnected || e.Reason != DisconnectReason.Requested)
         {
             App.Sound(_wasConnected ? SoundEvent.Disconnected : SoundEvent.ConnectFailed, null);
+            if (_wasConnected && e.Reason != DisconnectReason.Requested)
+            {
+                App.Alert(AlertKind.Connection, Server, text);
+            }
         }
 
         _wasConnected = false;
@@ -2351,6 +2357,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             App.Announcer.Problem($"{text}, {channel}");
             App.Sound(SoundEvent.Kicked, null);
+            App.Alert(AlertKind.Kick, where, text);
             RejoinAfter(channel);
         }
     }
@@ -2597,7 +2604,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         else if (line.IsOwn && Find(e.Conversation) is { } where)
         {
             App.Sound(SoundEvent.Reacted, null);
-            App.Announcer.Reaction(where, $"{e.Sender.Name} reacted {e.Reaction} to {Wording.Shorten(line.PlainText)}");
+            var text = $"{e.Sender.Name} reacted {e.Reaction} to {Wording.Shorten(line.PlainText)}";
+            App.Announcer.Reaction(where, text);
+            if (!line.IsSecret)
+            {
+                App.Alert(AlertKind.Reaction, where, text);
+            }
         }
     }
 
@@ -2629,6 +2641,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (!e.IsHistory)
         {
             App.Sound(e.IsOnline ? SoundEvent.NotifyOnline : SoundEvent.NotifyOffline, null);
+            if (e.IsOnline)
+            {
+                App.Alert(AlertKind.Friend, Server, text);
+            }
         }
     }
 
