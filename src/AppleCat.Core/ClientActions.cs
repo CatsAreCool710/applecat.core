@@ -114,6 +114,9 @@ public interface IClientActions
     /// <summary>Shows a window with texts and buttons, or brings it up. False when the program has none.</summary>
     bool ShowScreen(ScreenContent screen) => false;
 
+    /// <summary>Opens a script to change it. False when the program has no editor.</summary>
+    bool EditScript(string name) => false;
+
     /// <summary>Asks something. Gives what was filled in, in the order of the fields, or null when it was canceled.</summary>
     Task<IReadOnlyList<string>?> AskAsync(Question question) => Task.FromResult<IReadOnlyList<string>?>(null);
 

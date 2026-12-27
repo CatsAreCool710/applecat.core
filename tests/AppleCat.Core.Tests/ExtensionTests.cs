@@ -72,6 +72,37 @@ public sealed class ExtensionTests : IDisposable
     private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
 
     [Fact]
+    public void Scripts_can_be_begun_saved_and_checked() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        Assert.Null(all.Make("two-times"));
+        Assert.Null(all.Load("two-times", isPlugin: false));
+        Assert.Contains(all.Commands, c => c.Command.Name == "two_times");
+        Assert.StartsWith("There is already a script called two-times", all.Make("TWO-times"), StringComparison.Ordinal);
+        Assert.NotNull(all.Make("../two"));
+        Assert.NotNull(all.Save("a/b", ""));
+
+        Assert.Null(ExtensionList.FindMistake(File.ReadAllText(all.ScriptPath("two-times"))));
+        Assert.Equal((2, 7), ExtensionList.FindMistake("let a = 1;\nlet b ! 2;") is { } wrong ? (wrong.Line, wrong.Column) : default);
+
+        // What is loaded goes on until it is loaded again.
+        Assert.Null(all.Save("two-times", "applecat.command(\"thrice\", { about: \"Three\", run() {} });"));
+        Assert.Contains(all.Commands, c => c.Command.Name == "two_times");
+        Assert.Null(all.Load("two-times", isPlugin: false));
+        Assert.Contains(all.Commands, c => c.Command.Name == "thrice");
+
+        // Without an editor, the command tells where the file is.
+        t.App.Current = t.Network.Server;
+        t.Listener.Take();
+        await Commands.TypedAsync(t.App, t.Network.Server, "/script edit nothing");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/script new hello");
+        Assert.True(File.Exists(all.ScriptPath("hello")));
+        Assert.Contains(t.Listener.Said, s => s.Contains("hello.js", StringComparison.Ordinal));
+        t.Failures.Clear();
+    });
+
+    [Fact]
     public void A_script_changes_and_stops_messages() => OneThread.Run(async () =>
     {
         await using var t = Start("""

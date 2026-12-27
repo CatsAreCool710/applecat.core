@@ -1110,6 +1110,8 @@ Scripts are small and written in JavaScript. Plugins are programs that can do an
 - `/script install later`: gets one and installs it
 - `/script about later`: says what it does, and what it uses, such as the web
 - `/script news`: says what is new in those with an update
+- `/script new hello`: begins a script of your own and opens it
+- `/script edit later`: opens a script to change it
 - `/script update`: updates all of them
 - `/script folder`: opens the folder for scripts of your own
 See: eval, plugin, timer

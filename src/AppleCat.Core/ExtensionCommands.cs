@@ -24,8 +24,8 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
-            "Loads, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
+            "Loads, writes, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
         new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
@@ -109,6 +109,11 @@ public static partial class Commands
                 return all.Remove(name, isPlugin) is { } kept ? Problem(c, kept) : Answer(c, $"{name} removed");
             case "PACK":
                 return Pack(c, name, isPlugin);
+            case "NEW" when !isPlugin:
+                return all.Make(name) is { } wrong ? Problem(c, wrong) : Edit(c, name, $"{name} is new");
+            case "EDIT" when !isPlugin:
+                return all.Available(isPlugin: false).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } there
+                    ? Problem(c, $"There is no script {name}. /script new {name} makes one") : Edit(c, there, there);
             case "LOAD" or "RELOAD":
                 return all.Load(name, isPlugin) is { } problem ? Problem(c, problem) : Answer(c, all.Greeting(name));
             case "UNLOAD":
@@ -131,6 +136,19 @@ public static partial class Commands
             default:
                 return Usage(c, kind);
         }
+    }
+
+    /// <summary>Opens the editor, or tells where the file is.</summary>
+    private static Task<bool> Edit(CommandCall c, string name, string what)
+    {
+        if (c.App.Client?.EditScript(name) == true)
+        {
+            return Yes;
+        }
+
+        var path = c.App.Extensions.ScriptPath(name);
+        Show(c, path);
+        return Answer(c, $"{what}. Its file is {path}");
     }
 
     /// <summary>Lists what is on AppleCat's site, all of it or what has a text in its name or what it does.</summary>

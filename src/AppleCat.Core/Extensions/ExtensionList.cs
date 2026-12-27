@@ -178,6 +178,83 @@ public sealed class ExtensionList(ChatApp app)
         return null;
     }
 
+    /// <summary>Where a script is, or would be.</summary>
+    public string ScriptPath(string name) => Path.Combine(ScriptFolder, name + ".js");
+
+    /// <summary>
+    /// Makes a new script with a little in it to begin with, which isn't loaded. Returns what is wrong, or null.
+    /// </summary>
+    public string? Make(string name)
+    {
+        if (!ExtensionInfo.IsName(name))
+        {
+            return "A name can have letters, digits, - and _, and begins with a letter or digit";
+        }
+
+        if (Available(isPlugin: false).Concat(Available(isPlugin: true)).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } same)
+        {
+            return $"There is already {(Available(isPlugin: true).Contains(same) ? "a plugin" : "a script")} called {same}";
+        }
+
+        return Save(name, $$"""
+            // Says what it does, for the list of scripts.
+            // @version 1.0.0
+
+            applecat.command("{{name.ToLowerInvariant().Replace('-', '_')}}", {
+              usage: "[TEXT]",
+              about: "Says a text twice",
+              run(text, where) {
+                if (!text) return false;
+                where.say(`${text} ${text}`);
+              },
+            });
+
+            """.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>Writes a script, all of it or nothing. A loaded one goes on as it was until it is loaded again. Returns what is wrong, or null.</summary>
+    public string? Save(string name, string text)
+    {
+        if (!ExtensionInfo.IsName(name) && !Available(isPlugin: false).Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"{name} can't be the name of a script";
+        }
+
+        var path = ScriptPath(name);
+        try
+        {
+            Directory.CreateDirectory(ScriptFolder);
+            var half = path + ".new";
+            File.WriteAllText(half, text);
+            File.Move(half, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            app.Report(e);
+            return $"{name} couldn't be saved: {e.Message}";
+        }
+
+        Change();
+        return null;
+    }
+
+    /// <summary>
+    /// The first place where a text isn't JavaScript, or null when all of it is. Only running it
+    /// shows whether it does what it should. Lines and columns start at 1.
+    /// </summary>
+    public static (int Line, int Column, string What)? FindMistake(string text)
+    {
+        try
+        {
+            _ = new Acornima.Parser(new Acornima.ParserOptions { Tolerant = false }).ParseScript(text);
+            return null;
+        }
+        catch (Acornima.ParseErrorException wrong)
+        {
+            return (Math.Max(1, wrong.LineNumber), wrong.Column + 1, wrong.Description);
+        }
+    }
+
     /// <summary>Unloads it, and doesn't load it the next time either.</summary>
     public void TurnOff(string name)
     {
