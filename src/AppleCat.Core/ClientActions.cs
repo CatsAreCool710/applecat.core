@@ -22,7 +22,26 @@ namespace AppleCat.Core;
 /// <param name="About">What it does, in a few words.</param>
 /// <param name="Keys">The keys for it now, or empty.</param>
 /// <param name="Run">Does it, and returns false when it can't be done just now.</param>
-public sealed record ClientAction(string Name, string About, string Keys, Func<bool> Run);
+public sealed record ClientAction(string Name, string About, string Keys, Func<bool> Run)
+{
+    /// <summary>The menu that a script or plugin wants it in.</summary>
+    public ActionPlace Place { get; init; }
+
+    /// <summary>The same as <see cref="Run"/>, for what a menu was opened on.</summary>
+    public Func<ActionTarget, bool>? RunOn { get; init; }
+}
+
+/// <summary>The menus that scripts and plugins can add to: Tools, or that of a message, a nick or a conversation.</summary>
+public enum ActionPlace
+{
+    Tools,
+    Message,
+    Nick,
+    Conversation,
+}
+
+/// <summary>What the menu was opened on. The nick is that of the message's sender too.</summary>
+public sealed record ActionTarget(Conversation? Conversation, string Nick = "", ChatLine? Message = null);
 
 /// <summary>What the interface adds to the commands. A window has much of it, and a terminal little.</summary>
 public interface IClientActions

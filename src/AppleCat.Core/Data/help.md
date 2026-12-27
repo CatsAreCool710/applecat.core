@@ -107,11 +107,13 @@ See: msg, echo
 ## reply
 On servers and in programs that show replies, yours is shown with the message it answers. The General page of Settings can quote the message too, for older programs.
 - `/reply Yes, I am`: answers the last message that mentions you
+- `/reply -3 That works`: answers the third newest message, the one that Ctrl+3 reads
 See: react, redact
 
 ## react
 - `/react :thumbsup:`: reacts to the last message
 - `/react 😀`: the same with the emoji itself
+- `/react -3 😀`: reacts to the third newest message
 See: unreact, reply
 
 ## unreact
@@ -121,6 +123,7 @@ See: react
 ## redact
 Others may have read it already, and older programs keep showing it.
 - `/redact`: deletes the last message you sent here
+- `/redact 3`: deletes the third newest message, if it is yours or you are an op
 See: reply
 
 ## amsg
@@ -166,8 +169,10 @@ See: hilight, last
 See: unread, catchup
 
 ## find
-Each time, it goes to one further back.
+Each time, it goes to one further back. F3 and Shift+F3 go on with it.
 - `/find dinner`: goes to the last message with dinner in it
+- `/find -newer`: goes to the next newer one with the same words
+- `/find -older`: goes to the next older one
 - `/find`: goes to the last one that mentions you
 See: search, lastlog
 
@@ -197,6 +202,7 @@ See: find, search, log, levels
 - `/scrollback goto yesterday`: goes to the first message of yesterday
 - `/scrollback goto 14:05`: goes to a time today
 - `/scrollback goto 2026-11-30`: goes to a day
+- `/scrollback unread`: goes to the first message you haven't read
 - `/scrollback end`: goes back to the newest message
 See: history, clear
 
@@ -742,7 +748,15 @@ See: reconnect, disconnect
 - `/network next`: goes to the next connected one
 - `/network add Example irc.example.org`: adds one, encrypted on port 6697
 - `/network set nick ann`: changes a setting of this network
-See: connect, set, login, chanset
+- `/network move up`: moves this network up in the list. Down, first and last work too
+See: server, connect, set, login, chanset
+
+## server
+Without a port it is 6697, which is encrypted.
+- `/server irc.example.org`: connects to it, and adds it to your networks
+- `/server irc.example.org 6697 PASSWORD`: the same for a server with a password
+- `/server -notls irc.example.org`: connects without encryption, on port 6667
+See: network, connect, disconnect
 
 ## login
 Better set it under Login in the network's settings, and then it happens by itself.

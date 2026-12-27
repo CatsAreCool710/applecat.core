@@ -186,6 +186,7 @@ public sealed class ExtensionTests : IDisposable
             });
             applecat.command("clear", (text, where) => { where.print("mine"); where.run("/clear"); where.print("after"); });
             applecat.action("wave", { title: "Wave", keys: "Ctrl+Alt+W", run: () => applecat.speak("waved") });
+            applecat.action("hug", { title: "Greet", menu: "nick", run: ({ conversation, nick, message }) => applecat.speak(`greeted ${nick} in ${conversation?.name}, ${message?.text ?? "no message"}`) });
             """);
         Assert.False(await Type(t, "/greet"));
         Assert.True(await Type(t, "/greet bob"));
@@ -207,7 +208,11 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(["mood"], own.Variables.Select(v => v.Name));
         Assert.Equal([("Short", "$mood"), ("Long", "I am $mood")], own.OwnSettings.Single(s => s.Name == "says").Presets);
 
-        var wave = Assert.Single(t.App.Extensions.Actions);
+        var hug = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Nick, t.App.Current!));
+        Assert.True(hug.RunOn!(new(t.App.Current, "bob")));
+        Assert.Contains($"greeted bob in {t.App.Current!.Name}, no message", Said(t));
+        Assert.Empty(t.App.Extensions.ActionsFor(ActionPlace.Message, t.App.Current!));
+        var wave = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Tools, t.App.Current!));
         Assert.Equal("Ctrl+Alt+W", wave.Keys);
         Assert.True(wave.Run());
         Assert.Contains("waved", Said(t));

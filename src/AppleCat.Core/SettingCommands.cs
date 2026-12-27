@@ -51,7 +51,8 @@ public static partial class Commands
             return SetOption(other is null ? c : c.With(rest), Options.Here, other ?? c.Conversation, null, c.App.SaveSoon);
         }, "here"),
         new("network", "[list, add NAME ADDRESS [PORT], remove NAME, connect NAME, disconnect NAME, next, previous, or set [NAME] [VALUE]]",
-            "Lists or changes your networks. Its set changes the one that is open", Network, "server"),
+            "Lists or changes your networks. Its set changes the one that is open. Move changes their order", Network),
+        new("server", "[-notls] ADDRESS [PORT] [PASSWORD]", "Connects to a server, and adds it to your networks when it isn't there. The words of /network work here too", Server),
         new("bind", "[ACTION] [KEYS, none or default], or KEYS /COMMAND", "Shows or changes a keyboard shortcut. Alone, it lists them", Bind),
     ];
 
@@ -220,6 +221,71 @@ public static partial class Commands
         ? $"There is no setting {CommandCall.Split(c.Rest).First}"
         : $"Which one: {string.Join(", ", found.Take(10).Select(o => o.Name))}{(found.Length > 10 ? " and more" : "")}?");
 
+    private static bool IsNetworkWord(string word) => word.ToUpperInvariant()
+        is "" or "LIST" or "ADD" or "REMOVE" or "MOVE" or "NEXT" or "PREVIOUS" or "PREV" or "CONNECT" or "DISCONNECT" or "SET";
+
+    /// <summary>Whether something typed after /server has a password in it, as its third word.</summary>
+    private static bool HasServerPassword(string typed) =>
+        CommandCall.Words(typed).SkipWhile(w => w.StartsWith('-')).ToList() is { Count: > 1 } words && !IsNetworkWord(words[0])
+        && (words.Count > 2 || !int.TryParse(words[1].TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out _));
+
+    /// <summary>Goes to a server right away. One that is known by its name or address is connected to as it is set.</summary>
+    private static async Task<bool> Server(CommandCall c)
+    {
+        var words = CommandCall.Words(c.Rest).ToList();
+        if (words.Count == 0 || IsNetworkWord(words[0]))
+        {
+            return await Network(c);
+        }
+
+        var isPlain = words.RemoveAll(w => w.Equals("-notls", StringComparison.OrdinalIgnoreCase)) > 0;
+        if (words.Count is 0 or > 3 || words[0].StartsWith('-'))
+        {
+            return await Usage(c, "server");
+        }
+
+        // As in host:port, but an address with more than one colon is one of IPv6.
+        if (words[0].Count(l => l == ':') == 1)
+        {
+            words = [.. words[0].Split(':'), .. words.Skip(1)];
+        }
+
+        var port = 0;
+        if (words.Count > 1 && !(int.TryParse(words[1].TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is > 0 and < 65536))
+        {
+            return await Problem(c, "The port has to be a number up to 65535. A password comes after it");
+        }
+
+        if (port == 6667 && !isPlain)
+        {
+            return await Problem(c, $"Port 6667 is for connections without encryption. To connect that way, type /server -notls {words[0]}");
+        }
+
+        port = port > 0 ? port : isPlain ? 6667 : 6697;
+        var app = c.App;
+        var network = app.Networks.FirstOrDefault(n => n.Title.Equals(words[0], StringComparison.OrdinalIgnoreCase))
+            ?? app.Networks.FirstOrDefault(n => n.Config.Host.Equals(words[0], StringComparison.OrdinalIgnoreCase) && (words.Count == 1 || n.Config.Port == port));
+        if (network is null)
+        {
+            if (Uri.CheckHostName(words[0]) == UriHostNameType.Unknown)
+            {
+                return await Problem(c, $"{words[0]} isn't an address");
+            }
+
+            var config = new NetworkConfig { Name = words[0], Host = words[0], Port = port, UseTls = !isPlain, Nick = app.UsualNick, ConnectAtStart = false };
+            network = NetworkEdits.Add(app, config, words.Count > 2 ? new Dictionary<string, string> { [Secrets.Server(config.Id)] = words[2] } : new Dictionary<string, string>());
+            app.Announcer.Answer($"Added {words[0]} to your networks");
+        }
+
+        app.Current = network.Server;
+        if (!network.IsConnected)
+        {
+            await network.ConnectAsync();
+        }
+
+        return true;
+    }
+
     private static async Task<bool> Network(CommandCall c)
     {
         var app = c.App;
@@ -266,6 +332,14 @@ public static partial class Commands
 
                 await app.RemoveNetworkAsync(unwanted, forgetsHistory: false);
                 return await Answer(c, $"Removed {unwanted.Title}. Its history stays");
+            case "MOVE":
+                var (place, title) = CommandCall.Split(rest);
+                var moved = title.Length == 0 ? c.Network : app.Networks.FirstOrDefault(n => n.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
+                int? by = place.ToUpperInvariant() switch { "UP" => -1, "DOWN" => 1, "FIRST" => -app.Networks.Count, "LAST" => app.Networks.Count, _ => null };
+                return by is null ? await Usage(c, "network")
+                    : moved is null ? await Problem(c, $"There is no network {title}")
+                    : !app.MoveNetwork(moved, by.Value) ? await Problem(c, $"{moved.Title} is {(by < 0 ? "first" : "last")} already")
+                    : await Answer(c, $"{moved.Title} is number {app.Networks.IndexOf(moved) + 1} of {app.Networks.Count}");
             case "NEXT" or "PREVIOUS" or "PREV":
                 if (app.NeighborNetwork(what.Equals("next", StringComparison.OrdinalIgnoreCase) ? 1 : -1) is not { } neighbor)
                 {

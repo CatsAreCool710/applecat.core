@@ -85,6 +85,20 @@ public sealed class Uploads(ChatApp app)
         return SendAsync(where, content, Path.GetFileName(path));
     }
 
+    /// <summary>Sends a long text as a file, for one link in place of many messages.</summary>
+    public Task<bool> SendTextAsync(Conversation where, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return SendAsync(where, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n"))), "text.txt");
+    }
+
+    /// <summary>Several lines as one, with a space between them.</summary>
+    public static string JoinLines(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return string.Join(' ', text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+    }
+
     /// <summary>Sends what is in a stream, and closes it.</summary>
     public async Task<bool> SendAsync(Conversation where, Stream content, string name)
     {

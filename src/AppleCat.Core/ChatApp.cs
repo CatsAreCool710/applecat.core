@@ -197,6 +197,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public Uploads Uploads => field ??= new Uploads(this);
 
+    /// <summary>Mentions, links, and going from one message with some words to the next.</summary>
+    public Finding Finding => field ??= new Finding(this);
+
     public FileTransfers Files => field ??= new FileTransfers(this);
 
     /// <summary>Commands that run again and again, until AppleCat closes.</summary>
@@ -375,6 +378,23 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         PlaceWindows();
         SaveSoon();
         return network;
+    }
+
+    /// <summary>Moves a network so many places down in the list, or up when negative. False at the end of it.</summary>
+    public bool MoveNetwork(ChatNetwork network, int by)
+    {
+        var from = Networks.IndexOf(network);
+        var to = Math.Clamp(from + by, 0, Networks.Count - 1);
+        if (from < 0 || from == to)
+        {
+            return false;
+        }
+
+        Networks.Move(from, to);
+        Settings.Networks.Remove(network.Config);
+        Settings.Networks.Insert(to, network.Config);
+        SaveSoon();
+        return true;
     }
 
     /// <summary>Gives a network changed settings. Its passwords are kept elsewhere, and stay.</summary>
@@ -770,6 +790,13 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
 
             await network.LoadStoredAsync(where, 1000);
+            line = Look();
+        }
+
+        if (line is null && where.IsTalk && network.IsConnected)
+        {
+            // What only the bouncer or the server has, as when it was searched there.
+            await network.LoadBackToAsync(where, found.Line.Time);
             line = Look();
         }
 

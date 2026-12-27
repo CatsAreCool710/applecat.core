@@ -136,13 +136,21 @@ public static partial class Commands
             ? Usage(c, "me") : c.Network.SayAsync(c.Conversation, c.Rest, MessageKind.Action)),
         new("notice", "NAME MESSAGE", "Sends a notice", c => Send(c, MessageKind.Notice)),
         new("say", "MESSAGE", "Sends text without running it as a command", c => c.Rest.Length == 0 && c.Conversation.IsTalk ? Usage(c, "say") : Say(c.Conversation, c.Rest, null)),
-        new("reply", "MESSAGE", "Replies to the last message that mentions you, or the last one", c => Latest(c) is { } line && ChatApp.ReplyPlace(c.Conversation, line) is { } where
-            ? c.Rest.Length > 0 ? Say(where, c.Rest, line) : Usage(c, "reply")
-            : Problem(c, "There is nothing here to reply to")),
-        new("react", "EMOJI", "Reacts to the last message", c => c.Rest.Length == 0 ? Usage(c, "react")
-            : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null }) is { } line
-                ? c.Network.ReactAsync(c.Conversation, line, CommandCall.Split(c.Rest).First)
-                : Problem(c, "There is nothing here to react to")),
+        new("reply", "[-NUMBER] MESSAGE", "Replies to the last message that mentions you, or the last one. With a number, such as -3, to the one that many back", c =>
+        {
+            var (number, text) = Numbered(c.Rest);
+            return text.Length == 0 ? Usage(c, "reply")
+                : (number is { } back ? RecentMessages.At(c.Conversation, back) : Latest(c)) is { IsChat: true, IsDeleted: false } line && ChatApp.ReplyPlace(c.Conversation, line) is { } where
+                    ? Say(where, text, line) : Problem(c, number is null ? "There is nothing here to reply to" : $"Message {number} can't be replied to");
+        }),
+        new("react", "[-NUMBER] EMOJI", "Reacts to the last message, or to the one that many back", c =>
+        {
+            var (number, text) = Numbered(c.Rest);
+            return text.Length == 0 ? Usage(c, "react")
+                : (number is { } back ? RecentMessages.At(c.Conversation, back) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null }))
+                    is { IsChat: true, IsDeleted: false } line ? c.Network.ReactAsync(c.Conversation, line, CommandCall.Split(text).First)
+                    : Problem(c, number is null ? "There is nothing here to react to" : $"Message {number} can't be reacted to");
+        }),
         new("copy", "[NUMBER]", "Copies the last message, or the one that many back", c =>
             c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var back) && back > 0) ? Usage(c, "copy")
                 : RecentMessages.At(c.Conversation, c.Rest.Length == 0 ? 1 : int.Parse(c.Rest, System.Globalization.CultureInfo.InvariantCulture)) is { } line
@@ -522,6 +530,7 @@ public static partial class Commands
 
     private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call
         && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
+            || (call.First.Equals("server", StringComparison.OrdinalIgnoreCase) && HasServerPassword(call.After))
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "LOGIN" or "USER" or "COMMANDS")
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && Values(call.After).Values.ContainsKey("pass"))
             || (call.First.Equals("otr", StringComparison.OrdinalIgnoreCase) && call.After.StartsWith("auth", StringComparison.OrdinalIgnoreCase)));
@@ -915,6 +924,14 @@ public static partial class Commands
     {
         c.App.AskWindow(request, c.Conversation, c.Rest);
         return Yes;
+    }
+
+    /// <summary>A number for a message at the start, as in -3, and what comes after it. 1 is the newest, as with Ctrl+1.</summary>
+    private static (int? Number, string After) Numbered(string text)
+    {
+        var (first, rest) = CommandCall.Split(text);
+        return first.StartsWith('-') && int.TryParse(first.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
+            && number > 0 ? (number, rest) : (null, text);
     }
 
     private static ChatLine? Latest(CommandCall c) =>

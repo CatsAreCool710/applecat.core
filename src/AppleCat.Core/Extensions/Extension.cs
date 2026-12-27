@@ -163,13 +163,29 @@ public sealed class Extension
     /// <summary>Adds something to the menus, with keys if it has any. The user can change those.</summary>
     public void AddAction(string name, string title, string keys, Action run)
     {
+        ArgumentNullException.ThrowIfNull(run);
+        AddAction(name, title, keys, ActionPlace.Tools, _ => run());
+    }
+
+    /// <summary>
+    /// The same in the menu of messages, nicks or conversations, with what the menu was opened on. By
+    /// its keys and as a command it is about the open conversation, and in a private chat about that nick.
+    /// </summary>
+    public void AddAction(string name, string title, string keys, ActionPlace place, Action<ActionTarget> run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
         CheckName(name);
         Actions.RemoveAll(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        Actions.Add(new ClientAction(name, title, keys, () => Guard(() =>
+        bool RunOn(ActionTarget target) => Guard(() =>
         {
-            run();
+            run(target);
             return true;
-        }, false)));
+        }, false);
+        Actions.Add(new ClientAction(name, title, keys, () => RunOn(new(App.Current, App.Current is { Kind: ConversationKind.Chat } chat ? chat.Name : "")))
+        {
+            Place = place,
+            RunOn = RunOn,
+        });
         _all.Change();
     }
 

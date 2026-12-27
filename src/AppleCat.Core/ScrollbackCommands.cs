@@ -27,7 +27,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ScrollbackCommands() =>
     [
-        new("find", "[WORDS]", "Goes to the last message here with these words, and further back each time. Alone, to the last that mentions you", FindHere),
+        new("find", "[-older or -newer] [WORDS]", "Goes to the last message here with these words, and further back each time, or forward with -newer. Alone, to the last that mentions you", FindHere),
         new("lastlog", "[-before N] [-after N] [-count] [-case] [-regex] [-events] [-server] [-LEVEL] [TEXT] [COUNT]",
             "Lists what was said here with a text, oldest first, from as far back as is kept. With -server, from what a soju bouncer keeps", LastLog),
         new("gsearch", "WORDS", "Lists the messages with these words from every conversation, oldest first", async c =>
@@ -46,7 +46,7 @@ public static partial class Commands
 
             return await Answer(c, found.IsEmpty ? "Nothing found" : Listed(c, (found.Length == 100 ? "The newest " : "") + Wording.Count(found.Length, "message", "messages")));
         }),
-        new("scrollback", "goto TIME OR DAY, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first or last line", Scrollback),
+        new("scrollback", "goto TIME OR DAY, unread, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first unread, first or last line", Scrollback),
         new("log", "[on, off, where, file NAME, list, open FILE [LEVELS] or close NUMBER]",
             "Shows or changes whether this conversation is logged to a text file, or keeps more logs: open [-network NAME] [-targets #a,#b] FILE [LEVELS]", Log),
         new("export", "[FILE]", "Writes everything kept from this conversation to a text file", Export),
@@ -77,37 +77,16 @@ public static partial class Commands
 
     private static async Task<bool> FindHere(CommandCall c)
     {
-        var here = c.Conversation;
-        if (here.Search?.Text != c.Rest)
+        var (flag, after) = CommandCall.Split(c.Rest);
+        var isNewer = flag.Equals("-newer", StringComparison.OrdinalIgnoreCase);
+        var isAgain = isNewer || flag.Equals("-older", StringComparison.OrdinalIgnoreCase);
+        var words = isAgain ? after : c.Rest;
+        if ((!isAgain || words.Length > 0 || !Finding.HasStarted(c.Conversation)) && c.Conversation.Search?.Text != words)
         {
-            here.Search = (c.Rest, null);
+            Finding.Start(c.Conversation, words);
         }
 
-        bool Fits(ChatLine l) => l is { IsChat: true, IsDeleted: false } && (c.Rest.Length == 0 ? l.IsMention
-            : Irc.Text.FormattedText.Strip(l.Text).Contains(c.Rest, StringComparison.CurrentCultureIgnoreCase));
-        var from = here.Search?.At is { } at && here.Lines.IndexOf(at) is >= 0 and var i ? i : here.Lines.Count;
-        while (true)
-        {
-            for (i = from - 1; i >= 0; i--)
-            {
-                if (Fits(here.Lines[i]))
-                {
-                    here.Search = (c.Rest, here.Lines[i]);
-                    c.App.GoToLine(here, here.Lines[i]);
-                    return true;
-                }
-            }
-
-            // Past the oldest line that is in, the history goes on.
-            var oldest = here.Lines.FirstOrDefault(l => !l.IsSeparator);
-            if (!here.IsTalk || await c.Network.LoadStoredAsync(here, 1000) == 0)
-            {
-                here.Search = null;
-                return await Problem(c, from < here.Lines.Count ? "No more. The next one starts over" : "Not found");
-            }
-
-            from = oldest is null ? here.Lines.Count : Math.Max(0, here.Lines.IndexOf(oldest));
-        }
+        return await c.App.Finding.AgainAsync(c.Conversation, isNewer) is not { } problem || await Problem(c, problem);
     }
 
     private static async Task<bool> LastLog(CommandCall c)
@@ -299,6 +278,8 @@ public static partial class Commands
 
                 c.App.GoToLine(here, line);
                 return true;
+            case "UNREAD":
+                return c.App.Finding.GoToFirstUnread(here) || await Problem(c, "Nothing unread here");
             case "HOME":
                 await c.Network.LoadBackToAsync(here, DateTimeOffset.MinValue);
                 if (here.Lines.FirstOrDefault() is not { } first)

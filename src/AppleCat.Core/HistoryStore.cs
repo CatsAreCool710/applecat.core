@@ -199,18 +199,36 @@ public sealed class HistoryStore : IAsyncDisposable
         }
 
         var parts = string.Concat(unspaced.Select((_, i) => $" AND l.text LIKE $part{i} ESCAPE '\\'"));
-        var columns = string.Join(", ", Columns.Split(", ").Select(c => "l." + c));
-        using var command = Command(db, $"""
-            SELECT l.network, l.conversation, {columns}
-            FROM {(query.Length > 0 ? "words JOIN lines l ON l.id = words.rowid" : "lines l")}
-            WHERE {(query.Length > 0 ? "words MATCH $query AND " : "")}l.is_deleted = 0 AND l.kind <= 2{parts}
+        return Found(db, query.Length > 0 ? "words JOIN lines l ON l.id = words.rowid" : "lines l", $"""
+            {(query.Length > 0 ? "words MATCH $query" : "1")}{parts}
                 AND ($network IS NULL OR l.network = $network)
                 AND ($conversation IS NULL OR l.conversation = $conversation)
                 AND ($sender IS NULL OR l.sender = $sender COLLATE NOCASE)
-            ORDER BY l.time DESC, l.id DESC LIMIT $limit
-            """, [("$query", query), ("$network", networkId), ("$conversation", conversation), ("$sender", sender), ("$limit", limit),
+            """, limit, [("$query", query), ("$network", networkId), ("$conversation", conversation), ("$sender", sender),
                 .. unspaced.Select((w, i) => ($"$part{i}", (object?)("%" + w.Replace(@"\", @"\\", StringComparison.Ordinal)
                     .Replace("%", @"\%", StringComparison.Ordinal).Replace("_", @"\_", StringComparison.Ordinal) + "%")))]);
+    }, []);
+
+    /// <summary>The newest messages that mention the user, newest first.</summary>
+    public Task<ImmutableArray<FoundLine>> MentionsAsync(int limit = 500) =>
+        Ask(db => Found(db, "lines l", "l.is_mention = 1 AND l.is_own = 0", limit, []), []);
+
+    /// <summary>The newest messages that can have a link in them, newest first.</summary>
+    internal Task<ImmutableArray<FoundLine>> WithLinksAsync(string? networkId, string? conversation, int limit) => Ask(db => Found(db, "lines l", """
+        (l.text LIKE '%://%' OR l.text LIKE '%www.%')
+            AND ($network IS NULL OR l.network = $network)
+            AND ($conversation IS NULL OR l.conversation = $conversation)
+        """, limit, [("$network", networkId), ("$conversation", conversation)]), []);
+
+    /// <summary>What people said that fits, newest first.</summary>
+    private static ImmutableArray<FoundLine> Found(SqliteConnection db, string from, string where, int limit, (string, object?)[] values)
+    {
+        var columns = string.Join(", ", Columns.Split(", ").Select(c => "l." + c));
+        using var command = Command(db, $"""
+            SELECT l.network, l.conversation, {columns} FROM {from}
+            WHERE l.is_deleted = 0 AND l.kind <= 2 AND {where}
+            ORDER BY l.time DESC, l.id DESC LIMIT $limit
+            """, [.. values, ("$limit", limit)]);
         using var reader = command.ExecuteReader();
         var found = ImmutableArray.CreateBuilder<FoundLine>();
         while (reader.Read())
@@ -219,7 +237,7 @@ public sealed class HistoryStore : IAsyncDisposable
         }
 
         return found.ToImmutable();
-    }, []);
+    }
 
     /// <summary>
     /// Goes through everything kept from a conversation, or what is before a line, and gives the
@@ -506,6 +524,7 @@ public sealed class HistoryStore : IAsyncDisposable
                 secrecy INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS by_time ON lines (network, conversation, time);
+            CREATE INDEX IF NOT EXISTS mentions ON lines (time) WHERE is_mention = 1;
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_text ON lines (network, conversation, time, sender, text) WHERE message_id IS NULL;
             CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (

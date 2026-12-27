@@ -199,7 +199,7 @@ public sealed class ScrollbackTests : IDisposable
         }
 
         Assert.Equal(["needle 500", "needle 400", "needle 300", "needle 200", "needle 100", "needle 0"], asked);
-        Assert.StartsWith("No more", await Type("/find NEEDLE"), StringComparison.Ordinal);
+        Assert.StartsWith("No older one", await Type("/find NEEDLE"), StringComparison.Ordinal);
         asked.Clear();
         await Type("/scrollback home");
         await Type("/scrollback end");

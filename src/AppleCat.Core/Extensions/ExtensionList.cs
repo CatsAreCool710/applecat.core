@@ -43,6 +43,13 @@ public sealed class ExtensionList(ChatApp app)
 
     public IEnumerable<ClientAction> Actions => Loaded.SelectMany(e => e.Actions);
 
+    /// <summary>What scripts and plugins have for the menu of a message, nick or conversation. Nothing where they can't see what is said.</summary>
+    public IReadOnlyList<ClientAction> ActionsFor(ActionPlace place, Conversation where)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        return where.Network.IsHiddenFromScripts(where.Name) ? [] : [.. Actions.Where(a => a.Place == place)];
+    }
+
     internal IEnumerable<NamedSetting<Preferences>> Settings => Loaded.SelectMany(e => e.Settings);
 
     /// <summary>The commands that scripts and plugins added.</summary>
@@ -206,7 +213,12 @@ public sealed class ExtensionList(ChatApp app)
             }
 
             Add("Commands", loaded.Commands.Select(c => "/" + c.Command.Name));
-            Add("In the Tools menu", loaded.Actions.Select(a => a.Keys.Length > 0 ? $"{a.About} ({a.Keys})" : a.About));
+            foreach (var place in Enum.GetValues<ActionPlace>())
+            {
+                Add(place switch { ActionPlace.Tools => "In the Tools menu", ActionPlace.Message => "In the menu of messages", ActionPlace.Nick => "In the menu of nicks", _ => "In the menu of conversations" },
+                    loaded.Actions.Where(a => a.Place == place).Select(a => a.Keys.Length > 0 ? $"{a.About} ({a.Keys})" : a.About));
+            }
+
             Add("Settings", loaded.Settings.Select(s => s.Name));
             Add("Listens to", loaded.ListensTo);
         }

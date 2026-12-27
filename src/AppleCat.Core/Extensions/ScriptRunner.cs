@@ -188,7 +188,10 @@ internal sealed class ScriptRunner : IDisposable
         Do("on", a => Listen(Text(a, 0), a[1], (int)TypeConverter.ToNumber(a[2])));
         Do("addCommand", a => _extension.AddCommand(Text(a, 0).TrimStart('/'), Text(a, 1), Text(a, 2), call => Command(a[3], call), a[4].IsNull() ? null : (where, words) =>
             _extension.Guard(() => Call(a[4], List(words.Select(w => (JsValue)w)), Number(where)), JsValue.Null) is JsArray found ? [.. found.Select(f => f.ToString())] : null));
-        Do("addAction", a => _extension.AddAction(Text(a, 0), Text(a, 1), Text(a, 2), () => Call(a[3])));
+        Do("addAction", a => _extension.AddAction(Text(a, 0), Text(a, 1), Text(a, 2),
+            Enum.TryParse<ActionPlace>(Text(a, 4), ignoreCase: true, out var place) ? place : throw new ArgumentException("menu is tools, message, nick or conversation"),
+            on => Call(a[3], on.Conversation is { } where && !IsHidden(where) ? Number(where) : JsValue.Null, on.Nick,
+                on.Message is { } message && !(message.IsSecret && App.HidesFromScripts) ? Line(message) : JsValue.Null)));
         Give("addSetting", a =>
         {
             var read = _extension.AddSetting(SettingOf(a));

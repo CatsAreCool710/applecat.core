@@ -287,6 +287,29 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     public bool CanDelete => Can("draft/message-redaction");
 
+    /// <summary>The bouncer can search what it keeps.</summary>
+    public bool CanSearch => Can("soju.im/search");
+
+    /// <summary>
+    /// Searches what the bouncer keeps, in one conversation or in all of this network, newest first.
+    /// Null when it couldn't be asked, which the user was told.
+    /// </summary>
+    public async Task<ImmutableArray<FoundLine>?> SearchBouncerAsync(string text, string? conversation = null, string? sender = null, int most = 100)
+    {
+        var answer = ImmutableArray<MessageEvent>.Empty;
+        if (!await SendAsync(async irc => answer = await irc.SearchAsync(text, conversation, sender, most)))
+        {
+            return null;
+        }
+
+        return [.. answer.OrderByDescending(e => e.Time).Select(e => new FoundLine(Config.Id, Key(e.Conversation ?? e.Sender.Name),
+            new StoredLine(e.Time, e.Kind switch { MessageKind.Action => LineKind.Action, MessageKind.Notice => LineKind.Notice, _ => LineKind.Message },
+                e.Sender.Name, e.Text, e.MessageId, IsOwn: e.IsOwn)))];
+    }
+
+    /// <summary>A bouncer that can stay in a channel that is left here.</summary>
+    public bool CanDetach => IsConnected && FoundBouncer is BouncerKind.Soju or BouncerKind.Znc;
+
     /// <summary>The server takes files, and gives links to them.</summary>
     public bool CanUpload => IsConnected && Rules.FileHost is not null;
 

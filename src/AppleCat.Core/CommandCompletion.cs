@@ -72,7 +72,13 @@ internal static class CommandCompletion
             case "script" or "plugin" when at == 2:
                 return Word(1) == "INSTALL" ? app.Catalog.Items.Where(i => i.Info.IsPlugin == (name == "plugin")).Select(i => i.Info.Name) : Word(1) == "UNLOAD" ? app.Extensions.Loaded.Where(e => e.IsPlugin == (name == "plugin")).Select(e => e.Name) : app.Extensions.Available(name == "plugin");
             case "network" when at == 1:
-                return ["list", "add", "remove", "connect", "disconnect", "next", "previous", "set"];
+                return ["list", "add", "remove", "connect", "disconnect", "move", "next", "previous", "set"];
+            case "network" when Word(1) == "MOVE":
+                return at == 2 ? ["up", "down", "first", "last"] : Rest(networks, words, 3);
+            case "server" when at == 1:
+                return networks;
+            case "find" when at == 1:
+                return ["-older", "-newer"];
             case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT":
                 return Rest(networks, words, 2);
             case "network" when Word(1) == "SET":
@@ -130,7 +136,7 @@ internal static class CommandCompletion
             case "bouncer" when Word(1) is "ADD" or "CHANGE":
                 return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass=", .. Word(1) == "ADD" ? new[] { "import=yes" } : []];
             case "scrollback" when at == 1:
-                return ["goto", "home", "end", "older", "clear"];
+                return ["goto", "unread", "home", "end", "older", "clear"];
             case "scrollback" when at == 2 && Word(1) == "GOTO":
                 return ["today", "yesterday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
             case "lastlog":

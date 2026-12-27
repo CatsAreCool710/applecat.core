@@ -208,7 +208,8 @@
 
     action(name, options) {
       const run = functionFor("An action", options?.run);
-      host.addAction(String(name), String(options.title ?? name), options.keys ?? "", () => { run(); });
+      host.addAction(String(name), String(options.title ?? name), options.keys ?? "",
+        (where, nick, message) => { run({ conversation: conversation(where), nick, message }); }, String(options.menu ?? "tools"));
     },
 
     setting(name, options = {}) {

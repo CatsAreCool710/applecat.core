@@ -158,9 +158,18 @@ public static partial class Commands
                 : c.Conversation.Lines.LastOrDefault(l => l.Reactions.Any(r => r.Text == reaction && r.Nicks.Contains(ChatApp.HomeOf(c.Conversation, l).Network.Nick, c.Network.Names))) is { } line
                     ? c.Network.ReactAsync(c.Conversation, line, reaction) : Problem(c, "You haven't reacted with that here");
         }),
-        new("redact", "", "Deletes your last message, on servers that can", c =>
-            c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: true, IsDeleted: false, MessageId: not null }) is { } line && c.Network.CanDelete
-                ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, "There is nothing of yours here that can be deleted")),
+        new("redact", "[NUMBER]", "Deletes your last message, on servers that can. With a number, the one that many back, which can be someone else's when you are an op", c =>
+        {
+            var hasNumber = int.TryParse(c.Rest.TrimStart('-'), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0;
+            if (c.Rest.Length > 0 && !hasNumber)
+            {
+                return Usage(c, "redact");
+            }
+
+            var line = hasNumber ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: true, IsDeleted: false, MessageId: not null });
+            return line is { IsChat: true, IsDeleted: false, MessageId: not null } && ChatApp.HomeOf(c.Conversation, line) is var home && home.Network.CanDelete && (line.IsOwn || home.IsOperator)
+                ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, hasNumber ? $"Message {number} can't be deleted" : "There is nothing of yours here that can be deleted");
+        }),
 
         new("upload", "[FILE, or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
         {
