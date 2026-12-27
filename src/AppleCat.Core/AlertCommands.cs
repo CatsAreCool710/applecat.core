@@ -33,7 +33,7 @@ public static partial class Commands
             Turn(c, "notifications", "Notifications", w => w.NotificationsMutedUntil, (w, v) => w.NotificationsMutedUntil = v)),
         new("alerts", "[CHANNEL] [on, off or off TIME]", "Turns everything you would hear of a conversation off or on, mentions too, for a time as with /sounds", c =>
             Turn(c, "alerts", "Alerts", w => w.MutedUntil, (w, v) => w.MutedUntil = v)),
-        new("personsound", "[NICK [SOUND, FILE or off]]", "A sound of their own for the messages of someone: one of AppleCat's, such as private, or a file. Alone, it lists them", PersonSound),
+        new("personsound", "[NICK [SOUND, FILE, choose or off]]", "A sound of their own for the messages of someone: one of AppleCat's, such as private, or a file, which choose finds in a window. Alone, it lists them", PersonSound),
         new("dnd", "[TIME, on, off, hours FROM-TO, hours off, allow NICK, deny NICK or list] [-a]",
             "Do not disturb: holds back speech, sounds and notifications. A time is 30 for minutes, 2h, 1d or until 14:30. -a says you are away meanwhile. Alone, it turns it on or off", Quiet),
     ];
@@ -150,7 +150,7 @@ public static partial class Commands
         return Answer(c, $"{where.Title}: {name.ToLowerInvariant()} {Wording.Muted(read(where), now)}");
     }
 
-    private static Task<bool> PersonSound(CommandCall c)
+    private static async Task<bool> PersonSound(CommandCall c)
     {
         var its = c.App.Preferences.PersonSounds;
         var (nick, sound) = CommandCall.Split(c.Rest);
@@ -158,18 +158,28 @@ public static partial class Commands
         sound = sound.Trim().Trim('"');
         if (nick.Length == 0)
         {
-            return Answer(c, its.Count == 0 ? "Nobody has a sound of their own" : PersonSounds.Write(its, ", "));
+            return await Answer(c, its.Count == 0 ? "Nobody has a sound of their own" : PersonSounds.Write(its, ", "));
         }
 
         if (sound.Length == 0)
         {
-            return Answer(c, known is null ? $"{nick} has no sound of their own" : $"{known}: {its[known]}");
+            return await Answer(c, known is null ? $"{nick} has no sound of their own" : $"{known}: {its[known]}");
+        }
+
+        if (sound.Equals("choose", StringComparison.OrdinalIgnoreCase))
+        {
+            if (await (c.App.Client?.PickFileAsync($"A sound for {nick}", PersonSounds.Kinds) ?? Task.FromResult<string?>(null)) is not { Length: > 0 } file)
+            {
+                return await Problem(c, "No sound was chosen. /personsound NICK FILE takes one by its name");
+            }
+
+            sound = file;
         }
 
         var isOff = sound.Equals("off", StringComparison.OrdinalIgnoreCase);
         if (!isOff && PersonSounds.WhyNot(sound) is { } wrong)
         {
-            return Problem(c, wrong);
+            return await Problem(c, wrong);
         }
 
         its.Remove(known ?? nick);
@@ -179,7 +189,12 @@ public static partial class Commands
         }
 
         c.App.ApplyPreferences();
-        return Answer(c, isOff ? $"{nick} has the usual sounds" : $"{nick}: {sound}");
+        if (!isOff)
+        {
+            c.App.TryPersonSound(sound, nick);
+        }
+
+        return await Answer(c, isOff ? $"{nick} has the usual sounds" : $"{nick}: {sound}");
     }
 
     private static Task<bool> Quiet(CommandCall c)

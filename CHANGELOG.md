@@ -22,9 +22,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `speech_own` and `speech_summary` for one conversation, `speech_levels`, `speech_servers`, `speech_busy_count` and `speech_busy_seconds` for one network.
 - `Bookmarks` (`/bookmark`, `/bookmarks`): messages kept for later with a note, even when the history forgets them.
 - `Layouts` (`/layout`, `/window move`): other numbers for windows, and named layouts of numbers, pins and windows of their own. Pins that soju keeps the same everywhere stay as soju has them, unless `share_pins` is off for the network.
-- `Missed` (`/missed`, `speech_missed`): what came while the user was gone, also by itself on coming back.
+- `Missed` (`/missed`, `speech_missed`): what came while the user was gone, also by itself on coming back, or in one conversation after it was read. `missed_people`, `missed_most`, `missed_mentions`, `missed_links` and `missed_times` choose what is told.
 - Hours of the day for Do not disturb (`/dnd hours`, `dnd_hours`).
-- `PersonSounds` (`/personsound`, `person_sounds`): a sound of their own for messages of someone.
+- `PersonSounds` (`/personsound`, `person_sounds`): a sound of their own for messages of someone, from a file chosen in a window if you like. `person_sounds_everywhere`, `person_sounds_muted` and `person_sounds_mention` say where they play.
 - `ChatLine.MorePictures`: a message shows the pictures of up to four links, also one that the user sent. `link_picture_width` says how wide, and `pictures` turns them on or off for one conversation.
 - `/find from:ann` and `Finding.SamePersonAsync`: the messages of one person.
 - `speech_nick_once`: a nick is said once when the same person goes on. `absent_nicks`: writing to someone who left the channel is told.

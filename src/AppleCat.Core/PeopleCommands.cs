@@ -130,8 +130,15 @@ public static partial class Commands
             var unread = c.App.Conversations.Where(w => w.Unread > 0).Select(w => w.Spoken).ToList();
             return Answer(c, unread.Count == 0 ? "Nothing unread" : string.Join(". ", unread));
         }),
-        new("missed", "", "Says how much came while you were gone, from whom, and how often you were mentioned", c =>
-            Answer(c, Missed.List(c.App) is { Count: > 0 } all ? string.Join(". ", all) : "Nothing missed")),
+        new("missed", "[CHANNEL or NICK]", "Says how much came while you were gone, from whom, and how often you were mentioned. With a channel or nick, what you missed there last, also after opening it", c =>
+        {
+            if (c.Rest.Length == 0)
+            {
+                return Answer(c, Missed.List(c.App) is { Count: > 0 } all ? string.Join(". ", all) : Missed.In(c.Conversation) is { } last ? "Nothing new. Before that, " + last : "Nothing missed");
+            }
+
+            return c.Network.Find(c.Rest) is not { } where ? Problem(c, $"{c.Rest} isn't open") : Answer(c, Missed.In(where) ?? $"Nothing missed in {where.Title}");
+        }),
         new("bookmark", "[NUMBER] [NOTE]", "Keeps the last message, or the line that many back, in your bookmarks, with a note if you like", c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);

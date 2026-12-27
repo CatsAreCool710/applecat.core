@@ -114,7 +114,9 @@ internal static class CommandCompletion
             case "personsound" when at == 1:
                 return here.People.Select(p => p.Nick).Concat(app.Preferences.PersonSounds.Keys).Distinct(here.Network.Names);
             case "personsound":
-                return Sounds.All.Select(s => s.File).Append("off");
+                return Sounds.All.Select(s => s.File).Concat(["choose", "off"]);
+            case "missed" when at == 1:
+                return here.Network.Conversations.Select(c => c.Name);
             case "bookmarks" when at == 1:
                 return ["goto", "note", "remove"];
             case "goto":

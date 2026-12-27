@@ -2813,7 +2813,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else if (isMention)
         {
-            App.Sound(isNickIn ? SoundEvent.Mention : SoundEvent.HighlightWord, where, default, e.Sender.Name, isPrivate);
+            // One who writes a mention may have a sound too, in its place or with it.
+            var how = Preferences.PersonSoundsOnMention;
+            if (how == MentionSound.Person && App.PersonSound(e.Sender.Name, where, isPrivate))
+            {
+                return;
+            }
+
+            if (App.Sound(isNickIn ? SoundEvent.Mention : SoundEvent.HighlightWord, where, default, e.Sender.Name, isPrivate) && how == MentionSound.Both)
+            {
+                App.PersonSound(e.Sender.Name, where, isPrivate, isWithAnother: true);
+            }
         }
         else
         {

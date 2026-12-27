@@ -212,6 +212,14 @@ public enum SpokenHere
     Nothing,
 }
 
+/// <summary>What plays for a mention by someone who has a sound of their own: the usual one, theirs, or both.</summary>
+public enum MentionSound
+{
+    Mention,
+    Person,
+    Both,
+}
+
 /// <summary>Where the time goes in what is said and shown.</summary>
 public enum TimePlace
 {
@@ -1067,8 +1075,30 @@ public sealed class Preferences : ISoundChoice
     /// <summary>After how many minutes in other programs it says what was missed, or 0 for never.</summary>
     public int CatchUpMinutes { get; set; }
 
+    /// <summary>What is told about missed messages, besides how many there were: who wrote them.</summary>
+    public bool MissedPeople { get; set; } = true;
+
+    /// <summary>Who wrote most of them.</summary>
+    public bool MissedMost { get; set; }
+
+    public bool MissedMentions { get; set; } = true;
+
+    public bool MissedLinks { get; set; }
+
+    /// <summary>When the first and the last one came.</summary>
+    public bool MissedTimes { get; set; }
+
     /// <summary>Sounds for messages of certain people: one of AppleCat's by name, or a file.</summary>
     public Dictionary<string, string> PersonSounds { get; set; } = [];
+
+    /// <summary>People with a sound of their own are heard from conversations that aren't open too, whatever else is.</summary>
+    public bool PersonSoundsEverywhere { get; set; }
+
+    /// <summary>And from where the user turned sounds off.</summary>
+    public bool PersonSoundsWhereMuted { get; set; }
+
+    /// <summary>What plays when one of them mentions the user.</summary>
+    public MentionSound PersonSoundsOnMention { get; set; }
 
     /// <summary>Says a nick only once when the same person goes on.</summary>
     public bool SpeaksNickOnce { get; set; }

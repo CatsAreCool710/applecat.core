@@ -1135,40 +1135,78 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>Plays the sound for something, if it is on, wanted here and not one too many.</summary>
     /// <param name="isChosen">The user wants it in this place, whatever the profile says.</param>
-    internal void Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false, bool isChosen = false)
+    /// <param name="isWithAnother">It goes with one that played just now, so it isn't one too many.</param>
+    /// <returns>Whether it played.</returns>
+    internal bool Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false, bool isChosen = false, bool isWithAnother = false)
     {
         var info = Sounds.Of(sound);
         var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
         if (Preferences.PlaysSounds && (isChosen || Sounds.IsOn(Preferences, sound)) && where is not { MutesSounds: true } and not { IsMuted: true } && (isAboutUs || !Quiet.Holds(from, isPrivate))
             && (IsActive || (Preferences.PlaysSoundsInBackground && (sound != SoundEvent.Typing || Preferences.PlaysTypingInBackground)))
             && (where is null || !info.HasPlace || IsHeard(where))
-            && !IsQuiet && _gate.Lets(sound, age) && Extensions.OnSound(sound))
+            && !IsQuiet && (isWithAnother || _gate.Lets(sound, age)) && Extensions.OnSound(sound))
         {
             Sounded?.Invoke(sound);
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>
     /// Plays the sound that the user chose for a person, where one for a message would be. It is chosen,
     /// so the profile doesn't matter. False when they have none.
     /// </summary>
-    internal bool PersonSound(string nick, Conversation where, bool isPrivate)
+    internal bool PersonSound(string nick, Conversation where, bool isPrivate, bool isWithAnother = false)
     {
         if (Preferences.PersonSounds.FirstOrDefault(p => p.Key.Equals(nick, StringComparison.OrdinalIgnoreCase)).Value is not { Length: > 0 } sound)
         {
             return false;
         }
 
+        // One who is wanted everywhere plays as if it were about no conversation.
+        var isAnywhere = Preferences.PersonSoundsEverywhere || IsHeard(where);
+        if (where.IsMuted || !isAnywhere || (where.MutesSounds && !Preferences.PersonSoundsWhereMuted))
+        {
+            return true;
+        }
+
         if (PersonSounds.Named(sound) is { } known)
         {
-            Sound(known, where, default, nick, isPrivate, isChosen: true);
+            Sound(known, null, default, nick, isPrivate, isChosen: true, isWithAnother);
         }
-        else if (!where.MutesSounds && IsHeard(where) && !Quiet.Holds(nick, isPrivate) && File.Exists(sound))
+        else if (!File.Exists(sound))
+        {
+            if (_lostSounds.Add(sound))
+            {
+                News(where, $"The sound of {nick} is gone: {sound}. /personsound {nick} choose finds another");
+            }
+
+            return false;
+        }
+        else if (!Quiet.Holds(nick, isPrivate))
         {
             SoundFile(sound, nick);
         }
 
         return true;
+    }
+
+    /// <summary>Files of sounds that the user was told are missing.</summary>
+    private readonly HashSet<string> _lostSounds = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Plays the sound that someone was just given, for the user to hear which it is.</summary>
+    internal void TryPersonSound(string sound, string nick)
+    {
+        _lostSounds.Remove(sound);
+        if (PersonSounds.Named(sound) is { } known)
+        {
+            Sound(known, null, isChosen: true);
+        }
+        else
+        {
+            SoundFile(sound, nick);
+        }
     }
 
     /// <summary>The links in a line, as the user wants them. Only what people say has e-mail addresses: in other lines it is where someone is from.</summary>

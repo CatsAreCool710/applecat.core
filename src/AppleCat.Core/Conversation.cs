@@ -1204,9 +1204,29 @@ public sealed partial class Conversation : ObservableObject
             Mentions++;
         }
 
+        if (line.IsChat)
+        {
+            // After it was read, the next one begins anew. History can come later than what is newer.
+            var isMore = MissedCount > 0 && !_wasMissedSeen;
+            (MissedSince, MissedUntil, MissedCount) = isMore
+                ? (line.Time < MissedSince ? line.Time : MissedSince, line.Time > MissedUntil ? line.Time : MissedUntil, MissedCount + 1) : (line.Time, line.Time, 1);
+            _wasMissedSeen = false;
+        }
+
         MissedFrom(line);
         OnPropertyChanged(nameof(Spoken));
     }
+
+    private bool _wasMissedSeen;
+
+    /// <summary>How many messages were missed the last time, which is still known after they are read.</summary>
+    public int MissedCount { get; private set; }
+
+    /// <summary>When the first of them came.</summary>
+    public DateTimeOffset MissedSince { get; private set; }
+
+    /// <summary>When the last of them came.</summary>
+    public DateTimeOffset MissedUntil { get; private set; }
 
     /// <summary>Marks where the lines that were missed start.</summary>
     internal void MissedFrom(ChatLine line) => MissedFromShown(line.ShownIn ?? line);
@@ -1231,6 +1251,7 @@ public sealed partial class Conversation : ObservableObject
         }
 
         Unread = Math.Min(Unread, rest.Count);
+        _wasMissedSeen |= Unread == 0;
         Mentions = Math.Min(Mentions, IsPrivate ? rest.Count : rest.Count(l => l.IsMention));
         OnPropertyChanged(nameof(Spoken));
     }
@@ -1240,6 +1261,7 @@ public sealed partial class Conversation : ObservableObject
     {
         Unread = 0;
         Mentions = 0;
+        _wasMissedSeen = true;
         OnPropertyChanged(nameof(Spoken));
         if (Kind == ConversationKind.Window)
         {

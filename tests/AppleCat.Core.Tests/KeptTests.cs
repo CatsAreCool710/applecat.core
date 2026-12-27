@@ -127,7 +127,7 @@ public sealed class KeptTests
         t.App.IsActive = true;
         Assert.Empty(t.Listener.Take());
         Assert.True(await Type(t, "/missed"));
-        Assert.Contains("Nothing missed", t.Listener.Take()[^1], StringComparison.Ordinal);
+        Assert.StartsWith("! Nothing new. Before that, #cats: 2 messages", t.Listener.Take()[^1], StringComparison.Ordinal);
         Assert.Equal(0, cats.Unread);
     });
 
@@ -157,6 +157,89 @@ public sealed class KeptTests
         clock.Advance(TimeSpan.FromHours(9));
         t.App.Tick();
         Assert.False(t.App.Quiet.IsOn);
+    });
+
+    [Fact]
+    public void What_was_missed_can_be_told_in_detail_and_after_it_was_read() => OneThread.Run(async () =>
+    {
+        await using var t = App(out _);
+        var cats = t.Network.Open("#cats", ConversationKind.Channel);
+        t.App.Current = t.Network.Server;
+        var its = t.App.Preferences;
+        string Last() => t.Listener.Take()[^1];
+        Assert.True(await Type(t, "/missed #cats"));
+        Assert.Contains("Nothing missed in #cats", Last(), StringComparison.Ordinal);
+        foreach (var (nick, text) in new[] { ("ann", "see https://example.org and https://example.com"), ("bob", "me: hi"), ("ann", "more") })
+        {
+            t.Network.Handle(Said(nick, "#cats", text));
+        }
+
+        (its.MissedMost, its.MissedLinks) = (true, true);
+        Assert.True(await Type(t, "/missed"));
+        Assert.Equal("! #cats: 3 messages, 1 mention, from ann and bob, mostly ann, 2 links", Last());
+        (its.MissedPeople, its.MissedMentions, its.MissedMost, its.MissedTimes) = (false, false, false, true);
+        Assert.True(await Type(t, "/missed #cats"));
+        Assert.Matches("^! #cats: 3 messages, 2 links, (at|between) ", Last());
+
+        // Still known when it was opened, until something new is missed there.
+        its.MissedTimes = false;
+        t.App.Current = cats;
+        Assert.True(await Type(t, "/missed #cats"));
+        Assert.Equal("! #cats: 3 messages, 2 links", Last());
+        t.App.Current = t.Network.Server;
+        t.Network.Handle(Said("ann", "#cats", "once more"));
+        Assert.True(await Type(t, "/missed #cats"));
+        Assert.Equal("! #cats: 1 message", Last());
+        Assert.False(await Type(t, "/missed #dogs"));
+    });
+
+    [Fact]
+    public void Sounds_of_people_play_where_the_user_wants_them() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = App(out _, clock);
+        var (sounds, its) = (new List<SoundEvent>(), t.App.Preferences);
+        t.App.Sounded += sounds.Add;
+        var cats = t.Network.Open("#cats", ConversationKind.Channel);
+        t.App.Current = cats;
+        List<SoundEvent> Heard(string text)
+        {
+            clock.Advance(TimeSpan.FromSeconds(30));
+            sounds.Clear();
+            t.Network.Handle(Said("ann", "#cats", text));
+            return [.. sounds];
+        }
+
+        // It is heard when it is chosen.
+        Assert.True(await Type(t, "/personsound ann private"));
+        Assert.Equal([SoundEvent.Private], sounds);
+        Assert.Equal([SoundEvent.Private], Heard("hi"));
+        Assert.Equal([SoundEvent.Mention], Heard("me: hi"));
+        its.PersonSoundsOnMention = MentionSound.Person;
+        Assert.Equal([SoundEvent.Private], Heard("me: hi"));
+        its.PersonSoundsOnMention = MentionSound.Both;
+        Assert.Equal([SoundEvent.Mention, SoundEvent.Private], Heard("me: hi"));
+
+        t.App.Current = t.Network.Server;
+        its.SoundPlace = SoundPlace.Current;
+        Assert.Empty(Heard("hi"));
+        its.PersonSoundsEverywhere = true;
+        Assert.Equal([SoundEvent.Private], Heard("hi"));
+        cats.SoundsMutedUntil = DoNotDisturb.Always;
+        Assert.Empty(Heard("hi"));
+        its.PersonSoundsWhereMuted = true;
+        Assert.Equal([SoundEvent.Private], Heard("hi"));
+        cats.IsMuted = true;
+        Assert.Empty(Heard("hi"));
+        cats.IsMuted = false;
+
+        // A file that is gone is told of once, and the usual sound plays.
+        its.PersonSounds["ann"] = Path.Combine(Path.GetTempPath(), "applecat-nothing-here.wav");
+        (cats.SoundsMutedUntil, t.App.Current) = (null, cats);
+        Assert.Equal([SoundEvent.Message], Heard("hi"));
+        Heard("hi");
+        Assert.Single(cats.Lines, l => l.Text.Contains("The sound of ann is gone", StringComparison.Ordinal));
+        Assert.False(await Type(t, "/personsound ann choose"));
     });
 
     [Fact]

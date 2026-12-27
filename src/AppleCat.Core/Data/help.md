@@ -179,7 +179,9 @@ See: hilight, last, missed
 ## missed
 What came while you were in other programs. AppleCat can say it when you come back: turn that on with /set speech_missed 10, for after ten minutes.
 - `/missed`: says how much came, from whom, and how often you were mentioned
-See: mentions, unread
+- `/missed #cats`: what you missed there last, also when you have opened it since
+It can also say who wrote most, how many links there were, and between which times: `/set missed_most on`, `/set missed_links on` and `/set missed_times on`. `/set missed_people off` and `/set missed_mentions off` leave the others out.
+See: mentions, unread, set
 
 ## bookmark
 Keeps a message for later, even when the history forgets it.
@@ -415,9 +417,11 @@ See: dehilight, mentions, filter, personsound
 
 ## personsound
 - `/personsound ann private`: messages from ann have the sound of a private message
-- `/personsound ann C:\Sounds\ann.wav`: or a file
+- `/personsound ann choose`: finds a file for it in a window
+- `/personsound ann C:\Sounds\ann.wav`: or takes one by its name
 - `/personsound ann off`: ann has the usual sounds again
 - `/personsound`: lists them
+You hear the sound when you choose it. The settings `person_sounds_everywhere`, `person_sounds_muted` and `person_sounds_mention` say where these sounds play, and what plays when someone with one mentions you.
 See: hilight, sounds, soundprofile
 
 ## dehilight

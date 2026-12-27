@@ -20,6 +20,9 @@ namespace AppleCat.Core;
 /// <summary>Sounds for messages of certain people, so that they can be told by ear: one of AppleCat's own by name, or a file.</summary>
 public static class PersonSounds
 {
+    /// <summary>The files that can be chosen for one.</summary>
+    internal static readonly string[] Kinds = ["wav", "mp3", "ogg", "flac", "m4a"];
+
     /// <summary>One of AppleCat's sounds by its name or that of its file, such as "private", or null.</summary>
     internal static SoundEvent? Named(string sound) =>
         Sounds.All.Where(s => s.File.Equals(sound, StringComparison.OrdinalIgnoreCase) || s.Name.Equals(sound, StringComparison.OrdinalIgnoreCase)).Select(s => (SoundEvent?)s.Event).FirstOrDefault();
