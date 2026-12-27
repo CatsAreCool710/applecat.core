@@ -25,6 +25,39 @@ namespace AppleCat.Core.Tests;
 public sealed class ConnectedTests
 {
     [Fact]
+    public void A_certificate_that_nobody_vouches_for_needs_the_user() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.SecureConfig();
+        var print = config.AcceptedCertificates[0].ToUpperInvariant();
+        config.AcceptedCertificates = [];
+        await using var t = new TestApp(config) { Server = server };
+        CertificateQuestion? asked = null;
+        t.App.CertificateAsked += q => asked = q;
+        await t.App.StartAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => server.Accept());
+        await t.Until(() => asked is not null, "the question");
+        Assert.Equal((print, print), (asked!.Certificate.Fingerprint, t.Network.RefusedCertificate));
+        Assert.Equal(ConnectionState.Disconnected, t.Network.State);
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("the server made it itself", StringComparison.Ordinal));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains(print, StringComparison.Ordinal));
+
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/certificate trust 12:34"));
+        Assert.Empty(t.Network.Config.AcceptedCertificates);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/certificate trust"));
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.Equal([print], t.Network.Config.AcceptedCertificates);
+
+        var setting = Options.Network.Single(o => o.Name == "trusted_certificates");
+        Assert.NotNull(setting.Write(t.Network.Config, "12"));
+        Assert.Null(setting.Write(t.Network.Config, string.Join(':', print.ToLowerInvariant().Chunk(2).Select(p => new string(p))) + " " + print + print));
+        Assert.Equal([print, print + print], t.Network.Config.AcceptedCertificates);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/certificate trust none"));
+        Assert.Empty(t.Network.Config.AcceptedCertificates);
+    });
+
+    [Fact]
     public void Leaving_to_come_back_keeps_the_key() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

@@ -94,9 +94,10 @@ public static partial class NetworkEdits
 
     /// <summary>
     /// Takes over changed settings with their secrets, and logs in again where that is enough. True
-    /// when the network is connected with settings that only count after connecting again.
+    /// when the network is connected with settings that only count after connecting again. The
+    /// certificates to trust are apart, because one may be accepted while the settings are open.
     /// </summary>
-    public static bool Change(ChatNetwork network, NetworkConfig config, IReadOnlyDictionary<string, string> secrets, bool forgetsCertificates)
+    public static bool Change(ChatNetwork network, NetworkConfig config, IReadOnlyDictionary<string, string> secrets, List<string>? trusted = null)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(config);
@@ -117,9 +118,9 @@ public static partial class NetworkEdits
         }
 
         app.ChangeNetwork(network, config);
-        if (forgetsCertificates)
+        if (trusted is not null)
         {
-            config.AcceptedCertificates = [];
+            config.AcceptedCertificates = trusted;
         }
 
         app.UseNick(config.Nick);

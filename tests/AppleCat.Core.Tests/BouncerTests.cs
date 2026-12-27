@@ -83,8 +83,16 @@ public sealed class BouncerTests : IDisposable
             }
         }
 
+        // It asks by itself first, after connecting.
+        await Tell();
+        await t.Until(() => t.Network.BouncerNetworks.Count == 2, "the networks");
         await Type("/bouncer off my net", "ZNC *controlpanel :Disconnect $me my net");
         await Type("/bouncer login libera meow hunter2", "ZNC *status :LoadMod --type=network sasl", "ZNC *sasl :Set meow hunter2");
+        var print = string.Concat(Enumerable.Repeat("AB", 32));
+        await Type("/bouncer trust libera " + print, "ZNC *status :AddTrustedServerFingerprint " + string.Join(':', Enumerable.Repeat("AB", 32)));
+        await Type("/bouncer trust libera " + print + print);
+        await Type("/bouncer trust libera 12:34");
+        Assert.Equal($"network update \"my net\" -certfp \"{print}\"", SojuCommands.TrustCertificate("my net", OwnCertificate.ReadFingerprint(string.Join(':', Enumerable.Repeat("AB", 32)))!));
         await Type("/bouncer login my net meow hunter2");
         Assert.Contains("only does that on my net", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.True(Commands.HasSecret(t.App, t.Network.Server, "/bouncer login libera meow hunter2"));

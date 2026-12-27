@@ -102,13 +102,17 @@ internal static class CommandCompletion
             case "dehilight" when at == 1:
                 return app.Preferences.MentionWords;
             case "bouncer" when at == 1:
-                return ["list", "use", "add", "change", "remove", "on", "off", "import", "login", "logout", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"];
+                return ["list", "use", "add", "change", "remove", "on", "off", "import", "login", "logout", "trust", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"];
             case "bouncer" when Word(1) == "IMPORT":
                 return Rest(here.Network.BouncerNetworks.Values.Select(n => n.Name).Append("all"), words, 2);
             case "bouncer" when Word(1) is "REMOVE" or "ON" or "OFF" or "LOGOUT":
                 return Rest(here.Network.BouncerNetworks.Values.Select(n => n.Name), words, 2);
             case "bouncer" when at == 2 && Word(1) is "CHANGE" or "LOGIN" or "COMMANDS" or "AWAY":
                 return here.Network.BouncerNetworks.Values.Select(n => n.Name);
+            case "certificate" when at == 1:
+                return ["make", "add", "trust"];
+            case "certificate" when at == 2 && Word(1) == "TRUST":
+                return ["none"];
             case "bouncer" when at == 2 && Word(1) == "CERTIFICATE":
                 return ["add", "list", "remove"];
             case "bouncer" when at == 2 && Word(1) == "USER":

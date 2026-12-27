@@ -446,10 +446,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.SaveSoon();
     }
 
+    /// <summary>The fingerprint of the certificate that the last connection failed for, or null.</summary>
+    public string? RefusedCertificate { get; private set; }
+
     /// <summary>Trusts a certificate from now on, and connects.</summary>
     public Task AcceptCertificateAsync(string fingerprint)
     {
         Config.AcceptedCertificates = [fingerprint];
+        RefusedCertificate = null;
         App.SaveSoon();
         return ConnectAsync();
     }
@@ -2526,6 +2530,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         _wasConnected = false;
+        RefusedCertificate = e.Certificate is { Fingerprint.Length: > 0 } ? e.Certificate.Fingerprint : null;
+        if (RefusedCertificate is not null)
+        {
+            Tell(null, LineKind.Info, Levels.ClientNotice, $"Its SHA-256 fingerprint is {RefusedCertificate}. To trust it from now on, if you know that it is right, type /certificate trust", isSaid: false);
+        }
+
         (_readyAt, _askedAt) = (null, null);
         _hasAllChats = false;
         _listedAt = null;

@@ -729,6 +729,9 @@ See: certificate, register, ns
 Logs you in without a password, on networks that support it.
 - `/certificate make`: makes one for this network
 - `/certificate add`: has your account take it. Log in first
+- `/certificate trust`: trusts the server's certificate that was just refused, such as an expired one, and connects
+- `/certificate trust 54:39:3F…`: trusts the one with this fingerprint, and no other
+- `/certificate trust none`: needs a valid certificate again
 See: login, bouncer
 
 ## register
@@ -829,6 +832,8 @@ A bouncer stays connected for you and keeps what you miss. Bouncer networks in t
 - `/bouncer`: lists the bouncer's networks
 - `/bouncer add host=irc.example.org name=Example`: adds one
 - `/bouncer off Example`: disconnects the bouncer from it
+- `/bouncer trust Example 54:39:3F…`: accepts the certificate with this fingerprint from its server, even when it has expired or signed itself
+- `/bouncer trust Example none`: goes back to the usual check, on soju
 - `/bouncer status`: asks soju how it is
 See: bouncerserv, network, detach, certificate
 

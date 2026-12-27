@@ -91,6 +91,25 @@ public static class OwnCertificate
     }
 
     /// <summary>What accounts know it by. Networks differ in which of the two they take.</summary>
+    /// <summary>What to say to someone whose text isn't one.</summary>
+    public const string NoFingerprint = "That isn't a certificate's fingerprint. It has 64 or 128 digits and letters from A to F";
+
+    /// <summary>A SHA-256 or SHA-512 fingerprint without its colons, or null when it is neither.</summary>
+    public static string? ReadFingerprint(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var digits = text.Replace(":", "", StringComparison.Ordinal).Trim().ToUpperInvariant();
+        return digits.Length is 64 or 128 && digits.All(char.IsAsciiHexDigit) ? digits : null;
+    }
+
+    /// <summary>Several, with spaces or commas between them. Null when one of them is wrong.</summary>
+    public static List<string>? ReadFingerprints(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var all = text.Split([' ', ',', ';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(ReadFingerprint).ToList();
+        return all.Contains(null) ? null : [.. all.OfType<string>().Distinct()];
+    }
+
     public static (string Sha256, string Sha512) FingerprintsOf(X509Certificate2 certificate)
     {
         ArgumentNullException.ThrowIfNull(certificate);

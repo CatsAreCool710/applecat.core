@@ -22,6 +22,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
 - `/set -section`, and `/set -clear` turns a switch off.
 - Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
+- `/certificate trust` and the setting `trusted_certificates`: certificates of a server to accept by their fingerprint. `NetworkEdits.Change` takes them in place of whether to forget them.
+- `/bouncer trust`, and `SojuCommands.TrustCertificate`: a certificate that the bouncer accepts from one of its networks.
 - `speech_typing_background` and `sound_typing_background`: whether typing in the current conversation is heard while the program is in the background.
 - `ExtensionSetting.Presets`, and `presets` in scripts: texts to choose from. `Extension.Variables` has those that an extension adds.
 - `{mention}` in formats, so that the word can come first, last or not at all.

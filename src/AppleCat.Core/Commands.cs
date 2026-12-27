@@ -334,12 +334,12 @@ public static partial class Commands
         Service("ms", "MemoServ"),
         Service("hs", "HostServ"),
         Service("bs", "BotServ"),
-        new("bouncer", "[use, add host=ADDRESS name=NAME… import=yes, change NAME WHAT=VALUE…, remove, on, off, import or logout NAME, login NAME ACCOUNT PASSWORD, commands NAME COMMAND; COMMAND, "
+        new("bouncer", "[use, add host=ADDRESS name=NAME… import=yes, change NAME WHAT=VALUE…, remove, on, off, import or logout NAME, login NAME ACCOUNT PASSWORD, trust NAME FINGERPRINT or none, commands NAME COMMAND; COMMAND, "
             + "away NAME on or off, channel [CHANNEL] relay=, reattach=, detach= or after=, certificate [add, list or remove FINGERPRINT], users, user add NAME PASSWORD [admin], "
             + "user remove, on or off NAME, notice TEXT, or status]",
             "Lists or changes the networks of soju or ZNC. Put quotes around a value with spaces", Bouncer),
         new("soundtheme", "[NAME, default, add FILE or remove NAME]", "Lists your sound themes, chooses one, or adds one from a zip file", SoundThemeOf),
-        new("certificate", "[make or add]", "Shows this network's certificate, makes one, or has your account take it as a login", Certificate, "cert"),
+        new("certificate", "[make, add, or trust [FINGERPRINT or none]]", "Shows your certificate for this network, makes one, has your account take it as a login, or trusts the server's", Certificate, "cert"),
         new("bouncerserv", "COMMAND", "Sends a command to soju", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")
             : c.Network.SayToAsync("BouncerServ", c.Rest, MessageKind.Message, null), "soju"),
         new("znc", "COMMAND", "Sends a command to ZNC", c => c.Rest.Length == 0 ? Usage(c, "znc")

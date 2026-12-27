@@ -48,6 +48,9 @@ public static partial class SojuCommands
         return $"network update {Quote(network)}{(lines.Count == 0 ? " -connect-command \"\"" : string.Concat(lines.Select(l => " -connect-command " + Quote(l))))}";
     }
 
+    /// <summary>Has soju accept only this certificate from a network's server, whoever signed it and whenever it ends. Empty goes back to the usual check.</summary>
+    public static string TrustCertificate(string network, string fingerprint) => $"network update {Quote(network)} -certfp {Quote(fingerprint)}";
+
     public static string LogIn(string network, string account, string password) => $"sasl set-plain -network {Quote(network)} {Quote(account)} {Quote(password)}";
 
     public static string LogOut(string network) => $"sasl reset -network {Quote(network)}";
@@ -100,7 +103,7 @@ public static partial class Commands
 {
     /// <summary>What /bouncer does besides listing, adding, changing and removing networks.</summary>
     private static readonly ImmutableArray<string> _bouncerWork =
-        ["use", "on", "off", "import", "login", "logout", "certificate", "commands", "away", "channel", "users", "user", "notice", "status"];
+        ["use", "on", "off", "import", "login", "logout", "certificate", "trust", "commands", "away", "channel", "users", "user", "notice", "status"];
 
     private static async Task<bool> WorkOnBouncer(CommandCall c, string what)
     {
@@ -171,6 +174,21 @@ public static partial class Commands
                     : await OnZnc(c, name, async n => await n.SendAsync("ZNC", "*status", "LoadMod --type=network sasl") && await n.SendAsync("ZNC", "*sasl", $"Set {login.First} {login.After}"));
             case "logout" when left.Length == 0:
                 return !isZnc ? await Tell(c, SojuCommands.LogOut(name)) : await OnZnc(c, name, n => n.SendAsync("ZNC", "*status", "UnloadMod --type=network sasl"));
+            case "trust" when left.Length > 0:
+                var isNone = left.Equals("none", StringComparison.OrdinalIgnoreCase);
+                if (OwnCertificate.ReadFingerprint(left) is var fingerprint && fingerprint is null && !isNone)
+                {
+                    return await Problem(c, OwnCertificate.NoFingerprint);
+                }
+
+                if (!isZnc)
+                {
+                    return await Tell(c, SojuCommands.TrustCertificate(name, fingerprint ?? ""));
+                }
+
+                // ZNC only knows the shorter kind, with colons, and has a list of them.
+                return fingerprint is not { Length: 64 } ? await Problem(c, isNone ? "On ZNC, take a fingerprint away with /znc DelTrustedServerFingerprint" : "ZNC needs a SHA-256 fingerprint, which has 64 digits")
+                    : await OnZnc(c, name, n => n.SendAsync("ZNC", "*status", "AddTrustedServerFingerprint " + string.Join(':', fingerprint.Chunk(2).Select(p => new string(p)))));
             case "commands":
                 var lines = left.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => l.TrimStart('/')).ToList();
                 return !isZnc ? await Tell(c, SojuCommands.ConnectCommands(name, lines)) : await OnZnc(c, name, async n =>
@@ -273,9 +291,42 @@ public static partial class Commands
         }
     }
 
+    /// <summary>Trusts the server's certificate: the one that was refused, or the one with a fingerprint.</summary>
+    private static async Task<bool> TrustCertificate(CommandCall c, string text)
+    {
+        var network = c.Network;
+        if (text.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            network.Config.AcceptedCertificates = [];
+            c.App.SaveSoon();
+            return await Answer(c, $"{network.Title} needs a valid certificate again");
+        }
+
+        if ((text.Length > 0 ? OwnCertificate.ReadFingerprint(text) : network.RefusedCertificate) is not { } fingerprint)
+        {
+            return await Problem(c, text.Length > 0 ? OwnCertificate.NoFingerprint : "No certificate was refused here. To trust one, type its fingerprint after /certificate trust");
+        }
+
+        if (network.State != ConnectionState.Disconnected)
+        {
+            network.Config.AcceptedCertificates = [fingerprint];
+            c.App.SaveSoon();
+            return await Answer(c, "Trusted from the next connection on");
+        }
+
+        await network.AcceptCertificateAsync(fingerprint);
+        return true;
+    }
+
     private static async Task<bool> Certificate(CommandCall c)
     {
         var network = c.Network;
+        var (first, after) = CommandCall.Split(c.Rest);
+        if (first.Equals("trust", StringComparison.OrdinalIgnoreCase))
+        {
+            return await TrustCertificate(c, after.Trim());
+        }
+
         switch (c.Rest.Trim().ToUpperInvariant())
         {
             case "":
