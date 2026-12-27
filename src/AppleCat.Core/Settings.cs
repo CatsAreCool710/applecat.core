@@ -745,6 +745,9 @@ public sealed class Preferences
     /// <summary>Joins, parts and quits say where someone connects from.</summary>
     public bool ShowsHosts { get; set; }
 
+    /// <summary>Tells in channels when people go away and come back.</summary>
+    public bool ShowsAway { get; set; }
+
     /// <summary>The language to check spelling in, such as "de-DE", or empty for that of Windows.</summary>
     public string SpellingLanguage { get; set; } = "";
 

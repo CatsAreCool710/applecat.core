@@ -93,6 +93,27 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public void RemoveVariable(string name) => _variables.TryRemove(name, out _);
 
+    /// <summary>Every variable there is, AppleCat's own first.</summary>
+    public IReadOnlyList<Variable> AllVariables => [.. Variables.All, .. AddedVariables];
+
+    /// <summary>
+    /// Fills in the variables of a text and says it in a conversation, as an action when it starts
+    /// with /me. What is in [brackets] is left out when a variable in it is empty. Only the user
+    /// hears it when asked for, and where there is nobody to say it to.
+    /// </summary>
+    public async Task<bool> TellAsync(Conversation where, string text, bool isOnlyForUser = false)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        var (said, isAction) = Variables.Compose(text, where.Network, where);
+        if (!isOnlyForUser && where.IsTalk)
+        {
+            return await where.Network.SayAsync(where, said, isAction ? MessageKind.Action : MessageKind.Message);
+        }
+
+        Announcer.Answer(isAction ? $"{where.Network.Nick} {said}" : said);
+        return true;
+    }
+
     internal string? AddedVariable(string name) => _variables.TryGetValue(name, out var found) ? found.Read() : null;
 
     public static string Version { get; } = ProgramVersion.Of(typeof(ChatApp).Assembly);
@@ -633,6 +654,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         return all[(((at + step) % all.Count) + all.Count) % all.Count];
     }
 
+    /// <summary>The next or previous network in the list, at the conversation that was open there last.</summary>
+    public Conversation? NeighborNetwork(int step)
+    {
+        var all = Networks.Where(n => n.IsShown).ToList();
+        if (all.Count == 0 || (all.Count == 1 && Current?.Network == all[0]))
+        {
+            return null;
+        }
+
+        var at = Current is null ? 0 : all.IndexOf(Current.Network);
+        var to = all[(((at + step) % all.Count) + all.Count) % all.Count];
+        return to.LastOpen is { } last && Conversations.Contains(last) ? last : to.Server;
+    }
+
     /// <summary>The next conversation with something unread: mentions and private messages first.</summary>
     public Conversation? NextWithActivity()
     {
@@ -894,6 +929,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (newValue is { Kind: not ConversationKind.Window })
         {
             newValue.Network.IsShown = true;
+            newValue.Network.LastOpen = newValue;
         }
 
         if (newValue is not null)

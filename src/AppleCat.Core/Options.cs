@@ -202,6 +202,7 @@ public static class Options
             Switch<Preferences>("sound_missed", "Plays one sound for mentions and private messages that were missed", p => p.PlaysMissedSound, (p, v) => p.PlaysMissedSound = v),
             Number<Preferences>("missed_minutes", "How many minutes old a message is when it counts as missed", p => p.MissedMinutes, (p, v) => p.MissedMinutes = v, 0, 1440),
             Switch<Preferences>("notifications", "Shows notifications", p => p.ShowsNotifications, (p, v) => p.ShowsNotifications = v),
+            Switch<Preferences>("show_away", "Shows in channels when people go away and come back", p => p.ShowsAway, (p, v) => p.ShowsAway = v),
             Switch<Preferences>("show_hosts", "Shows hosts in joins, parts and quits", p => p.ShowsHosts, (p, v) => p.ShowsHosts = v),
             Text<Preferences>("spelling_language", "Language to check spelling in, such as en-US, or empty for that of Windows", p => p.SpellingLanguage, (p, v) => p.SpellingLanguage = v.Trim()),
             List<Preferences>("spelling_words", "Words that are spelled right", p => p.SpellingWords, (p, v) => p.SpellingWords = v),
@@ -321,7 +322,7 @@ public static class Options
         {
             "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_summary", "speech_topic_on_join",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
-            "show_hosts", "show_motd", "names_on_join", "names_columns", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
+            "show_hosts", "show_away", "show_motd", "names_on_join", "names_columns", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "ban_type", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
         }.Select(n => Program.First(o => o.Name == n)),
     ];

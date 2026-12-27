@@ -405,13 +405,33 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string Role(string status, bool isBot, bool isServerOperator) =>
         string.Join(", ", RoleMark.Of(status, isServerOperator, isBot).Select(r => r.Name));
 
-    public static string Person(ChannelMember member, bool hasRoleFirst = false)
+    /// <summary>"away for 2 hours", or only "away" while nobody told since when.</summary>
+    public static string Away(AwayInfo? away, DateTimeOffset now, bool hasReason = false)
+    {
+        // Those who were away as we came have been so for longer than we know.
+        var time = away is null ? TimeSpan.Zero : now - away.Since;
+        var text = away is null || time < TimeSpan.FromMinutes(1) ? "away" : $"away for {(away.IsExact ? "" : "at least ")}{Duration(time)}";
+        return hasReason ? text + Because(away?.Reason ?? "") : text;
+    }
+
+    /// <summary>"ann is away: lunch", or "ann has been away for 2 hours: lunch".</summary>
+    public static string IsAway(string nick, AwayInfo? away, DateTimeOffset now)
+    {
+        var text = Away(away, now, hasReason: true);
+        return $"{nick} {(Away(away, now) == "away" ? "is" : "has been")} {text}";
+    }
+
+    /// <summary>"ann is back, after 2 hours".</summary>
+    public static string IsBack(string who, AwayInfo? away, DateTimeOffset now) =>
+        away is null || now - away.Since < TimeSpan.FromMinutes(1) ? who + " back" : $"{who} back, after {(away.IsExact ? "" : "at least ")}{Duration(now - away.Since)}";
+
+    public static string Person(ChannelMember member, DateTimeOffset now, bool hasRoleFirst = false)
     {
         ArgumentNullException.ThrowIfNull(member);
         var user = member.User;
         var role = Role(member.Status, user.IsBot, user.IsServerOperator);
         var text = role.Length == 0 ? user.Nick : hasRoleFirst ? $"{role}, {user.Nick}" : $"{user.Nick}, {role}";
-        return user.IsAway ? text + ", away" : text;
+        return user.IsAway ? $"{text}, {Away(user.Away, now)}" : text;
     }
 
     /// <summary>How a network is doing: the nick and account there, and whether the user is away.</summary>
@@ -430,7 +450,7 @@ public sealed class Wording(Func<Preferences> preferences)
             text += $", logged in to {account}";
         }
 
-        return text + (network.IsAway ? ", away" : "") + (network.Lag is { } lag ? ", lag " + Lag(lag) : "");
+        return text + (network.IsAway ? ", " + Away(network.OwnAway, network.App.Clock.GetUtcNow()) : "") + (network.Lag is { } lag ? ", lag " + Lag(lag) : "");
     }
 
     public static string Lag(TimeSpan lag) => lag < TimeSpan.FromSeconds(1)
@@ -507,7 +527,7 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string Moment(DateTimeOffset time) => time.ToLocalTime().ToString("f", Culture);
 
     /// <summary>What the server knows about someone, a line for each thing.</summary>
-    public static ImmutableArray<string> Whois(WhoisEvent e)
+    public static ImmutableArray<string> Whois(WhoisEvent e, DateTimeOffset now)
     {
         var lines = ImmutableArray.CreateBuilder<string>();
         var user = e.User;
@@ -530,7 +550,8 @@ public sealed class Wording(Func<Preferences> preferences)
 
         if (e.AwayReason is not null || user.IsAway)
         {
-            lines.Add($"Away{Because(e.AwayReason ?? "")}");
+            var away = Away(user.Away, now);
+            lines.Add($"{char.ToUpperInvariant(away[0])}{away[1..]}{Because(e.AwayReason ?? user.Away?.Reason ?? "")}");
         }
 
         if (e.Idle is { } idle)

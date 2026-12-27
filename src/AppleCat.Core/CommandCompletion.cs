@@ -67,7 +67,7 @@ internal static class CommandCompletion
             case "script" or "plugin" when at == 2:
                 return Word(1) == "INSTALL" ? app.Catalog.Items.Where(i => i.Info.IsPlugin == (name == "plugin")).Select(i => i.Info.Name) : Word(1) == "UNLOAD" ? app.Extensions.Loaded.Where(e => e.IsPlugin == (name == "plugin")).Select(e => e.Name) : app.Extensions.Available(name == "plugin");
             case "network" when at == 1:
-                return ["list", "add", "remove", "connect", "disconnect", "set"];
+                return ["list", "add", "remove", "connect", "disconnect", "next", "previous", "set"];
             case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT":
                 return Rest(networks, words, 2);
             case "network" when Word(1) == "SET":

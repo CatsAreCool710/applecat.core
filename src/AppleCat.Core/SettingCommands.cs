@@ -50,7 +50,7 @@ public static partial class Commands
 
             return SetOption(other is null ? c : c.With(rest), Options.Here, other ?? c.Conversation, null, c.App.SaveSoon);
         }, "here"),
-        new("network", "[list, add NAME ADDRESS [PORT], remove NAME, connect NAME, disconnect NAME, or set [NAME] [VALUE]]",
+        new("network", "[list, add NAME ADDRESS [PORT], remove NAME, connect NAME, disconnect NAME, next, previous, or set [NAME] [VALUE]]",
             "Lists or changes your networks. Its set changes the one that is open", Network, "server"),
         new("bind", "[ACTION] [KEYS, none or default], or KEYS /COMMAND", "Shows or changes a keyboard shortcut. Alone, it lists them", Bind),
     ];
@@ -225,6 +225,14 @@ public static partial class Commands
 
                 await app.RemoveNetworkAsync(unwanted, forgetsHistory: false);
                 return await Answer(c, $"Removed {unwanted.Title}. Its history stays");
+            case "NEXT" or "PREVIOUS" or "PREV":
+                if (app.NeighborNetwork(what.Equals("next", StringComparison.OrdinalIgnoreCase) ? 1 : -1) is not { } neighbor)
+                {
+                    return await Problem(c, "There is no other network open");
+                }
+
+                app.Current = neighbor;
+                return neighbor.Kind == ConversationKind.Server || await Answer(c, neighbor.Network.SpokenName);
             case "CONNECT" when Named() is { } network:
                 await network.ConnectAsync();
                 app.Current = network.Server;

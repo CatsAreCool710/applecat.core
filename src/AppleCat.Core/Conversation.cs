@@ -47,7 +47,10 @@ public sealed class Person(ChannelMember member, Conversation where) : Observabl
 
     public bool IsAway => Member.User.IsAway;
 
-    public string Spoken => Wording.Person(Member, where.Network.App.Preferences.ReadsRolesFirst);
+    public string Spoken => Wording.Person(Member, where.Network.App.Clock.GetUtcNow(), where.Network.App.Preferences.ReadsRolesFirst);
+
+    /// <summary>"away for 2 hours", or empty when they are here.</summary>
+    public string Away => IsAway ? Wording.Away(Member.User.Away, where.Network.App.Clock.GetUtcNow()) : "";
 
     /// <summary>It is worded another way now.</summary>
     public void Reword() => OnPropertyChanged("");
@@ -343,6 +346,21 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>It is encrypted, or shows lines of conversations that are.</summary>
     internal bool HasSecrets => IsEncrypted || (!IsTalk && Lines.Any(l => l.IsSecret));
 
+    /// <summary>In a private chat, since when the other is away and why, or null when they aren't as far as we know.</summary>
+    public AwayInfo? Away
+    {
+        get;
+        internal set
+        {
+            if (field != value)
+            {
+                field = value;
+                OnPropertyChanged(nameof(Away));
+                OnPropertyChanged(nameof(Spoken));
+            }
+        }
+    }
+
     /// <summary>How far it is encrypted, in words, or empty.</summary>
     public string Encryption => !IsTalk ? "" : Network.Otr.StateOf(Name) switch
     {
@@ -363,6 +381,7 @@ public sealed partial class Conversation : ObservableObject
                 ConversationKind.Server => ", " + Wording.State(Network.State).ToLowerInvariant(),
                 ConversationKind.Channel when !IsIn => ", not joined",
                 ConversationKind.Chat when IsOnline == false => ", offline",
+                ConversationKind.Chat when Away is not null => ", " + Wording.Away(Away, Network.App.Clock.GetUtcNow()),
                 _ => "",
             };
             if (Encryption is { Length: > 0 } encryption)

@@ -131,6 +131,28 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>We were when the connection was lost, and will be again when it is back.</summary>
     internal bool WasAway { get; private set; }
 
+    /// <summary>What the server runs, as it said on connecting.</summary>
+    public string ServerSoftware => ServerProgram?.Split(' ') is [_, var software, ..] ? software : "";
+
+    /// <summary>The bouncer in between, or empty.</summary>
+    public string BouncerName => Config.Bouncer switch
+    {
+        BouncerKind.None => "",
+        BouncerKind.Znc => "ZNC",
+        var other => other.ToString().ToLowerInvariant(),
+    };
+
+    /// <summary>How long it has been connected, or null when it isn't.</summary>
+    public TimeSpan? ConnectedFor => IsConnected && _readyAt is { } since ? App.Clock.GetElapsedTime(since) : null;
+
+    /// <summary>Since when the user is away there, and why.</summary>
+    public AwayInfo? OwnAway { get; private set; }
+
+    private long _awayShownAt;
+
+    /// <summary>The conversation that was open here last.</summary>
+    internal Conversation? LastOpen { get; set; }
+
     /// <summary>
     /// It is among the conversations: it connects by itself, or was connected to since AppleCat
     /// started. The others are only in the list of networks.
@@ -317,6 +339,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         IsShown = true;
         WasAway &= State != ConnectionState.Disconnected;
+        OwnAway = WasAway ? OwnAway : null;
         var wish = ++_wish;
         try
         {
@@ -541,7 +564,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
             Channels = [.. c.Channels.Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
-            CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. c.CommandsOnConnect.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
+            CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = !c.UseProxy ? null : new ProxySettings
             {
                 Kind = c.ProxyKind,
@@ -664,6 +687,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var made = new Conversation(this, name, kind) { OpenedAt = App.Clock.GetUtcNow(), IsIn = kind == ConversationKind.Chat && IsConnected, IsCaughtUp = kind == ConversationKind.Chat && _hasAllChats };
         if (kind == ConversationKind.Chat)
         {
+            made.Away = Conversations.Where(c => c.Kind == ConversationKind.Channel).Select(c => c.FindPerson(name)).FirstOrDefault(p => p is not null)?.Member.User.Away;
             made.IsOnline = OnlineFriends.Contains(name, Names) ? true : null;
         }
 
@@ -1862,10 +1886,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case OwnAwayChangedEvent e:
                 IsAway = e.IsAway;
-                App.Announcer.Answer(e.IsAway ? "You are away" : "You are back");
+                var wasAway = OwnAway;
+                OwnAway = e.IsAway ? OwnAway ?? new AwayInfo(AwayText, App.Clock.GetUtcNow(), IsExact: true) : null;
+                App.Announcer.Answer(e.IsAway ? "You are away" : Wording.IsBack("You are", wasAway, App.Clock.GetUtcNow()));
                 break;
             case AwayReplyEvent e:
-                Tell(Find(e.Nick), LineKind.Info, Levels.Crap, $"{e.Nick} is away: {Irc.Text.FormattedText.Strip(e.Reason)}", e, place: RoutePlace.ServerAndCurrent);
+                Tell(Find(e.Nick), LineKind.Info, Levels.Crap, Wording.IsAway(e.Nick, e.Away ?? new AwayInfo(e.Reason, e.Time, IsExact: false), App.Clock.GetUtcNow()), e, place: RoutePlace.ServerAndCurrent);
+                if (Find(e.Nick) is { Kind: ConversationKind.Chat } awayChat)
+                {
+                    awayChat.Away = e.Away;
+                }
+
                 if (!e.IsHistory)
                 {
                     App.Sound(SoundEvent.Away, null);
@@ -1882,7 +1913,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 asked.TrySetResult(null);
                 break;
             case WhoisEvent e:
-                foreach (var text in Wording.Whois(e))
+                foreach (var text in Wording.Whois(e, App.Clock.GetUtcNow()))
                 {
                     Tell(null, LineKind.Info, Levels.Crap, text, e, isSaid: !_wantsWhoisWindow);
                 }
@@ -2359,7 +2390,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Tell(null, LineKind.Info, Levels.ClientNotice, "Connected", isSaid: false);
 
             // The library sends the others, as they are.
-            foreach (var line in Config.CommandsOnConnect.Take(FirstOwnCommand(App, Config.CommandsOnConnect)).Select(ConnectLine).Where(IsForEncrypted))
+            foreach (var line in ConnectCommands.Take(FirstOwnCommand(App, Config.CommandsOnConnect)).Select(ConnectLine).Where(IsForEncrypted))
             {
                 if (IrcMessage.TryParse(line, out var message))
                 {
@@ -2384,6 +2415,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 conversation.StopTyping(null);
                 conversation.IsOnline = null;
+                conversation.Away = null;
             }
 
             if (conversation.Kind == ConversationKind.Chat)
@@ -2712,7 +2744,55 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 person.Update(person.Member with { User = e.After });
             }
+
+            if (conversation.Kind == ConversationKind.Chat && Names.Equals(conversation.Name, e.Before.Nick))
+            {
+                conversation.Away = e.After.Away;
+            }
         }
+
+        // One we only heard of now was away before, which is no news.
+        if (e.Before.IsAway != e.After.IsAway && e.After.Away?.IsExact != false)
+        {
+            AwayChanged(e);
+        }
+    }
+
+    /// <summary>Someone went away or came back. Told in their private chat and for friends, and in channels only if the user wants it.</summary>
+    private void AwayChanged(UserChangedEvent e)
+    {
+        var nick = e.After.Nick;
+        var now = App.Clock.GetUtcNow();
+        var text = e.After.IsAway ? Wording.IsAway(nick, e.After.Away, now) : Wording.IsBack(nick + " is", e.Before.Away, now);
+        var isFriend = Config.Friends.Exists(f => Names.Equals(f, nick));
+        var chat = Find(nick) is { Kind: ConversationKind.Chat } open ? open : null;
+        if (chat is not null)
+        {
+            Tell(chat, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend);
+        }
+
+        if (Preferences.ShowsAway)
+        {
+            foreach (var channel in Conversations.Where(c => c.Kind == ConversationKind.Channel && c.FindPerson(nick) is not null).ToList())
+            {
+                Tell(channel, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend);
+            }
+        }
+
+        if (isFriend && !e.IsHistory)
+        {
+            Tell(null, LineKind.Info, Levels.ClientNotice, text, e, isSaid: false);
+            App.Announcer.Friend(this, text);
+        }
+    }
+
+    /// <summary>Lists who is away in a channel, the longest first.</summary>
+    internal int ListAway(Conversation where, Action<string> show)
+    {
+        var now = App.Clock.GetUtcNow();
+        var away = where.People.Where(p => p.IsAway).OrderBy(p => p.Member.User.Away?.Since ?? now).ThenBy(p => p.Nick, StringComparer.OrdinalIgnoreCase).ToList();
+        away.ForEach(p => show($"{p.Nick}, {Wording.Away(p.Member.User.Away, now, hasReason: true)}"));
+        return away.Count;
     }
 
     private void ModeChanged(ChannelModeChangedEvent e)
@@ -2841,6 +2921,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (Find(e.Nick) is { Kind: ConversationKind.Chat } chat)
         {
             chat.IsOnline = e.IsOnline;
+            chat.Away = e.IsOnline ? chat.Away : null;
         }
 
         var known = OnlineFriends.FirstOrDefault(f => Names.Equals(f, e.Nick));
@@ -3164,6 +3245,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             conversation.Tick();
         }
+
+        // How long someone is away changes on screen by the minute.
+        if (App.Current is { } shown && shown.Network == this && App.Clock.GetElapsedTime(_awayShownAt) >= TimeSpan.FromMinutes(1))
+        {
+            _awayShownAt = App.Clock.GetTimestamp();
+            foreach (var person in shown.People.Where(p => p.IsAway).ToList())
+            {
+                person.Reword();
+            }
+
+            if (shown.Away is not null)
+            {
+                shown.StateChanged();
+            }
+        }
     }
 
     /// <summary>
@@ -3194,8 +3290,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private async Task RunOwnCommandsAsync()
     {
         var at = _readyAt;
-        var commands = Config.CommandsOnConnect.ToList();
-        foreach (var command in commands.Skip(FirstOwnCommand(App, commands)))
+        var commands = ConnectCommands.ToList();
+        foreach (var command in commands.Skip(FirstOwnCommand(App, Config.CommandsOnConnect)))
         {
             // It is about this connection only.
             if (!IsConnected || _readyAt != at)
@@ -3259,6 +3355,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             App.SaveSoon();
         }
     }
+
+    private IEnumerable<string> ConnectCommands => Config.CommandsOnConnect.Select(c => Commands.FillTyped(c, Server));
 
     private void DoLater()
     {

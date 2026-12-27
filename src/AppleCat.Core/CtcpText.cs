@@ -53,9 +53,9 @@ public static partial class Commands
     private static IEnumerable<Command> ReplyCommands() =>
     [
         new("ctcpreplies", "[-network] [NAME [REPLY]]", "Sets what is sent when someone's program asks yours something. A - before the name takes it off the list", CtcpReply),
-        new("variables", "", "Lists what can be in replies, messages and aliases, such as $N for your nick", c =>
+        new("variables", "[TEXT]", "Lists what can be in replies, messages and aliases, such as $N for your nick", c =>
         {
-            var all = Variables.All.Concat(c.App.AddedVariables).ToList();
+            var all = c.App.AllVariables.Where(v => v.Name.Contains(c.Rest.TrimStart('$'), StringComparison.OrdinalIgnoreCase) || v.About.Contains(c.Rest, StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var one in all)
             {
                 var value = Variables.ValueOf(one.Name, c.Network, c.Conversation) is { Length: > 0 } text ? Wording.Shorten(text) : "nothing";

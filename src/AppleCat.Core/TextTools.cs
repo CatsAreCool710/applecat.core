@@ -176,7 +176,8 @@ public sealed class Completion
 
     /// <summary>What a choice is, beside its text, or nothing.</summary>
     public string About(int index) => _abouts.Count > 0 ? _abouts[index]
-        : _choices[index] is ['/', .. var command] ? Commands.Find(_app, command)?.About ?? "" : "";
+        : _choices[index] is ['/', .. var command] ? Commands.Find(_app, command)?.About ?? ""
+        : _choices[index] is ['$', .. var variable] ? _app?.AllVariables.FirstOrDefault(v => v.Name == variable)?.About ?? "" : "";
 
     /// <summary>A choice as it is spoken. Emoji go by their names.</summary>
     public string Spoken(int index) => _abouts.Count > 0 ? _abouts[index] : _choices[index];
@@ -224,6 +225,12 @@ public sealed class Completion
         IReadOnlyList<string> Offer(IEnumerable<string> found, IEqualityComparer<string> names) =>
             network.App.HidesFromScripts && (conversation.IsEncrypted || Commands.HasSecret(network.App, conversation, text)) ? [.. found.Distinct(names)]
                 : network.App.Extensions.OnComplete(conversation, text[..start], word, [.. found.Distinct(names)]);
+        if (start > 0 && isCommand && word.StartsWith('$'))
+        {
+            var variables = network.App.AllVariables.Select(v => "$" + v.Name).Where(v => v.StartsWith(word, StringComparison.OrdinalIgnoreCase)).ToList();
+            return variables.Count == 0 ? null : new Completion(variables, text[..start], text[caret..], isFirst: false) { _app = network.App };
+        }
+
         if (start > 0 && isCommand && CommandCompletion.After(conversation, CommandCall.Words(text[1..start]), word) is { } next)
         {
             // Here an empty word is fine: Tab goes through all that can come.

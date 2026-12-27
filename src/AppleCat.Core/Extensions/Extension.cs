@@ -172,6 +172,15 @@ public sealed class Extension
     /// <summary>What the page with its settings is called. Its name, unless it gives another.</summary>
     public string Title { get; set; }
 
+    /// <summary>Opens the settings at its page.</summary>
+    public void OpenSettings()
+    {
+        if ((App.Current ?? App.Networks.FirstOrDefault()?.Server) is { } here)
+        {
+            App.AskWindow(WindowRequest.Settings, here, Title);
+        }
+    }
+
     /// <summary>The settings it added, in that order.</summary>
     public IReadOnlyList<ExtensionSetting> OwnSettings => _settings;
 

@@ -36,6 +36,9 @@ public enum WindowRequest
 
     /// <summary>Put text on the clipboard.</summary>
     Copy,
+
+    /// <summary>Open the settings, at the page with this title if there is one.</summary>
+    Settings,
 }
 
 /// <summary>What a command was given: where it was typed, and what came after its name.</summary>
@@ -64,21 +67,12 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     /// <summary>
     /// Fills in the variables of a text and says it here, as an action when it starts with /me. What
     /// is in [brackets] is left out when a variable in it is empty. Only the user hears it with -me
-    /// after the command, and where there is nobody to say it to.
+    /// somewhere after the command, and where there is nobody to say it to.
     /// </summary>
-    public async Task<bool> TellAsync(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        var isAction = text.StartsWith("/me ", StringComparison.OrdinalIgnoreCase);
-        text = Variables.Fill(Variables.WithoutEmpty(isAction ? text[4..] : text, Network, conversation), Network, conversation);
-        if (!Rest.Equals("-me", StringComparison.OrdinalIgnoreCase) && conversation.IsTalk)
-        {
-            return await Network.SayAsync(conversation, text, isAction ? MessageKind.Action : MessageKind.Message);
-        }
+    public Task<bool> TellAsync(string text) => app.TellAsync(conversation, text, Words(Rest).Contains("-me", StringComparer.OrdinalIgnoreCase));
 
-        app.Announcer.Answer(isAction ? $"{Network.Nick} {text}" : text);
-        return true;
-    }
+    /// <summary>Adds a line here that only the user sees, without speaking it.</summary>
+    public void Show(string text) => Network.Tell(conversation, LineKind.Info, Levels.ClientCrap, text, isSaid: false);
 
     internal static (string First, string After) Split(string text)
     {
@@ -212,6 +206,16 @@ public static partial class Commands
         new("away", "[REASON]", "Sets you away, or back when you give no reason", c => c.Rest.Length == 0
             ? c.Network.IsAway ? c.Network.SendAsync("AWAY") : c.Network.SendAsync("AWAY", c.Network.AwayMessage)
             : c.Network.SendAsync("AWAY", ChatNetwork.OneLine(c.Rest))),
+        new("awaylist", "[CHANNEL]", "Lists who is away in a channel, for how long and why", c =>
+        {
+            if ((c.Rest.Length == 0 ? c.Conversation : c.Network.Find(c.Rest)) is not { Kind: ConversationKind.Channel, IsIn: true } where)
+            {
+                return Usage(c, "awaylist");
+            }
+
+            var count = c.Network.ListAway(where, t => Show(c, t));
+            return Answer(c, count == 0 ? $"Nobody is known to be away in {where.Title}" : $"{count} away in {where.Title}");
+        }),
         new("back", "", "Sets you back from away", c => c.Network.SendAsync("AWAY")),
 
         new("connect", "[NETWORK]", "Connects to this network, or another of yours", async c =>
@@ -425,6 +429,15 @@ public static partial class Commands
     /// channel's key. Scripts don't see it then, and it isn't remembered for the Up key.
     /// </summary>
     public static bool HasSecret(ChatApp app, Conversation conversation, string text) => HasSecret(app, conversation, text.Trim(), 0);
+
+    /// <summary>
+    /// Fills in the variables of a command that was written down before, such as one for keys. One
+    /// with a password stays as it is, which can have a $ in it.
+    /// </summary>
+    internal static string FillTyped(string text, Conversation where) => HasSecret(text) ? text : Variables.Fill(text, where.Network, where);
+
+    /// <summary>Does what keys were set to do.</summary>
+    public static Task<bool> KeyedAsync(ChatApp app, Conversation where, string command) => TypedAsync(app, where, FillTyped(command, where));
 
     /// <summary>The same for a command of the user's own.</summary>
     internal static bool HasSecret(string body) =>

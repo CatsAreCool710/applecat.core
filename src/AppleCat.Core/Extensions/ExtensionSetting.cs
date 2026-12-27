@@ -64,6 +64,9 @@ public sealed record ExtensionSetting(string Name, string Label, string Usual = 
     /// <summary>The tab that it is on, for an extension with many settings.</summary>
     public string Tab { get; init; } = "";
 
+    /// <summary>It is a text with variables such as $N in it. The settings show what it comes to, and list the variables.</summary>
+    public bool HasVariables { get; init; }
+
     /// <summary>What is wrong with a value, or null.</summary>
     public Func<string, string?>? WhyNot { get; init; }
 
