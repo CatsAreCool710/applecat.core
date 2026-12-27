@@ -484,7 +484,10 @@ public sealed class Preferences
 
     public bool TimeHasSeconds { get; set; }
 
-    /// <summary>When it got here by this computer's clock, instead of when the server says it was sent.</summary>
+    /// <summary>
+    /// New messages show when they got here by this computer's clock, instead of when the server says
+    /// they were sent. Older ones always have the server's time. Both are shown in the local time zone.
+    /// </summary>
     public bool UsesOwnClock { get; set; }
 
     /// <summary>The lines that have a time.</summary>

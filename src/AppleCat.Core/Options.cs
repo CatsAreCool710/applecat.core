@@ -115,7 +115,7 @@ public static class Options
         Choice<Preferences, TimeColor>("timestamp_color", "The color of the time on screen", p => p.TimeColor, (p, v) => p.TimeColor = v),
         Switch<Preferences>("timestamp_once", "Shows the time on screen only when it changes", p => p.ShowsTimeOnce, (p, v) => p.ShowsTimeOnce = v),
         Switch<Preferences>("timestamp_seconds", "Seconds in the time", p => p.TimeHasSeconds, (p, v) => p.TimeHasSeconds = v),
-        Switch<Preferences>("timestamp_own_clock", "When a line got here, instead of when the server says it was sent", p => p.UsesOwnClock, (p, v) => p.UsesOwnClock = v),
+        Switch<Preferences>("timestamp_own_clock", "Shows when new messages reached this computer, instead of the server's time. For servers whose clock is wrong", p => p.UsesOwnClock, (p, v) => p.UsesOwnClock = v),
         Of("timestamp_level", "Lines that have a time", p => p.TimeLevels, (p, v) => p.TimeLevels = v, Levels.All),
         Switch<Preferences>("show_days", "A line for each new day", p => p.ShowsDays, (p, v) => p.ShowsDays = v),
 

@@ -102,6 +102,23 @@ public sealed class SuggestionTests
     });
 
     [Fact]
+    public void Times_are_the_servers_unless_the_user_wants_when_it_got_here() => OneThread.Run(async () =>
+    {
+        // The server is ten minutes ahead.
+        await using var t = new TestApp(clock: new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Noon));
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        ChatLine Said(bool isHistory) => new(t.App.Wording) { Kind = LineKind.Message, Level = Levels.Public, Time = Noon.AddMinutes(10), Sender = "ann", Text = "hi", IsHistory = isHistory };
+        var (line, older) = (Said(false), Said(true));
+        a.Add(line);
+        a.Add(older);
+        string At(int minutes) => t.App.Wording.Time(Noon.AddMinutes(minutes));
+        Assert.False(t.App.Preferences.UsesOwnClock);
+        Assert.Equal((At(10), At(10)), (t.App.Wording.Time(line), t.App.Wording.Time(older)));
+        t.App.Preferences.UsesOwnClock = true;
+        Assert.Equal((At(0), At(10)), (t.App.Wording.Time(line), t.App.Wording.Time(older)));
+    });
+
+    [Fact]
     public void A_quote_is_sent_with_a_linked_reply_too_and_read_only_once() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
