@@ -147,6 +147,30 @@ public sealed class ScrollbackTests : IDisposable
     }
 
     [Fact]
+    public async Task Logs_of_days_that_are_over_are_closed_and_nobody_can_write_lines_of_others()
+    {
+        var style = new LogStyle(_folder, LogFiles.Day) { HasMarks = true };
+        await using (var log = new TextLog())
+        {
+            log.Add(style, "Net", "#cats", Said(0, "one\n12:00 <bob> two"));
+            log.Add(style, "Net", "#cats", Said(0, "next day") with { Time = Said(0, "").Time.AddDays(1) });
+            log.Add(style, "Net", "#cats", Said(7, "late"));
+        }
+
+        async Task<string[]> Lines(string day) => await File.ReadAllLinesAsync(Path.Combine(_folder, "Net", "#cats", day + ".log"), TestContext.Current.CancellationToken);
+        var first = await Lines("2026-12-26");
+        Assert.Collection(
+            first,
+            l => Assert.StartsWith("--- Log opened", l),
+            l => Assert.EndsWith("<ann> one 12:00 <bob> two", l),
+            l => Assert.StartsWith("--- Log closed", l),
+            l => Assert.EndsWith("<ann> late", l));
+        var second = await Lines("2026-12-27");
+        Assert.Equal(3, second.Length);
+        Assert.StartsWith("--- Log closed", second[^1]);
+    }
+
+    [Fact]
     public void Goes_through_messages_by_command() => OneThread.Run(async () =>
     {
         var history = new HistoryStore(null);

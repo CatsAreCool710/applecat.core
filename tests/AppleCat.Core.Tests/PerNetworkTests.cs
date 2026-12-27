@@ -33,8 +33,12 @@ public sealed class PerNetworkTests : IDisposable
     [InlineData("I need helpful cats", "help", false)]
     [InlineData("I need helpful cats", "help*", true)]
     [InlineData("I need helpful cats", "*help", false)]
-    [InlineData("bob: hi", "b?b", true)]
-    [InlineData("bobby: hi", "b?b", false)]
+    [InlineData("Is that so? Really?", "really?", true)]
+    [InlineData("reallyx", "really?", false)]
+    [InlineData("a Good Morning, all", "good morn*", true)]
+    [InlineData("see #helpdesk", "#help*", true)]
+    [InlineData("l'École est finie", "école", true)]
+    [InlineData("chelp", "help*", false)]
     public void Highlight_words_can_have_wildcards(string text, string word, bool isIn) =>
         Assert.Equal(isIn, Mentions.IsIn(text, "", [word], CaseMapping.Rfc1459));
 

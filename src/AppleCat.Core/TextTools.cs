@@ -15,8 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using System.IO.Enumeration;
 using System.Text.RegularExpressions;
 using AppleCat.Irc.Protocol;
 
@@ -27,24 +27,24 @@ public static partial class Mentions
 {
     public static bool IsIn(string text, string nick, IEnumerable<string> words, CaseMapping mapping)
     {
-        var plain = mapping.Fold(Irc.Text.FormattedText.Strip(text));
-        return Has(plain, mapping.Fold(nick)) || words.Any(w => Has(plain, mapping.Fold(w.Trim())));
+        var plain = Irc.Text.FormattedText.Strip(text);
+        return Has(mapping.Fold(plain), mapping.Fold(nick), StringComparison.Ordinal) || words.Any(w => Has(plain, w.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool Has(string text, string word)
+    private static bool Has(string text, string word, StringComparison how)
     {
         if (word.Length == 0)
         {
             return false;
         }
 
-        if (word.Contains('*', StringComparison.Ordinal) || word.Contains('?', StringComparison.Ordinal))
+        if (word.Contains('*', StringComparison.Ordinal))
         {
             // Such as *help*, which is in "helpful" too.
-            return Words().Matches(text).Any(m => FileSystemName.MatchesSimpleExpression(word, m.Value, ignoreCase: false));
+            return Patterns.GetOrAdd(word, PatternOf).IsMatch(text);
         }
 
-        for (var i = text.IndexOf(word, StringComparison.Ordinal); i >= 0; i = text.IndexOf(word, i + 1, StringComparison.Ordinal))
+        for (var i = text.IndexOf(word, how); i >= 0; i = i + 1 < text.Length ? text.IndexOf(word, i + 1, how) : -1)
         {
             // "ann" isn't in "anna", nor in "ann-marie" or "ann_", which are nicks of their own.
             if ((i == 0 || !IsNickLetter(text[i - 1])) && (i + word.Length == text.Length || !IsNickLetter(text[i + word.Length])))
@@ -56,8 +56,12 @@ public static partial class Mentions
         return false;
     }
 
-    [GeneratedRegex(@"[\p{L}\p{N}\p{M}_\-|`]+")]
-    private static partial Regex Words();
+    private static readonly ConcurrentDictionary<string, Regex> Patterns = new();
+
+    /// <summary>A star is any letters and signs up to a space. This kind of pattern takes no longer for text that is made to be slow.</summary>
+    private static Regex PatternOf(string word) => new(
+        $@"(?:^|[^\p{{L}}\p{{N}}_\-|`]){string.Join(@"\S*", word.Split('*').Select(Regex.Escape))}(?:$|[^\p{{L}}\p{{N}}_\-|`])",
+        RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static bool IsNickLetter(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or '|' or '`';
 }

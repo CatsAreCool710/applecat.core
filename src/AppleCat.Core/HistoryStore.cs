@@ -70,6 +70,8 @@ public sealed class HistoryStore : IAsyncDisposable
     /// <summary>What is being written. Only the worker uses it.</summary>
     private SqliteTransaction? _transaction;
 
+    private bool _isForgetting;
+
     /// <summary>Opens the file, or makes it. With null, keeps everything in memory.</summary>
     public HistoryStore(string? path)
     {
@@ -279,13 +281,14 @@ public sealed class HistoryStore : IAsyncDisposable
             "DELETE FROM lines WHERE network = $network AND ($conversation IS NULL OR conversation = $conversation)",
             ("$network", networkId), ("$conversation", conversation));
         command.ExecuteNonQuery();
+        _isForgetting = true;
     });
 
     /// <summary>Forgets everything from before a time.</summary>
     public void ForgetBefore(DateTimeOffset time) => Do(db =>
     {
         using var command = Command(db, "DELETE FROM lines WHERE time < $time", ("$time", time.ToUnixTimeMilliseconds()));
-        command.ExecuteNonQuery();
+        _isForgetting |= command.ExecuteNonQuery() > 0;
     });
 
     /// <summary>Finishes what was asked for, then closes the file.</summary>
@@ -342,6 +345,16 @@ public sealed class HistoryStore : IAsyncDisposable
             Try(() => _transaction?.Commit());
             Try(() => _transaction?.Dispose());
             _transaction = null;
+            if (_isForgetting)
+            {
+                // What was forgotten would otherwise stay in the file beside the history for a while.
+                _isForgetting = false;
+                Try(() =>
+                {
+                    using var empty = Command(db, "PRAGMA wal_checkpoint(TRUNCATE)");
+                    empty.ExecuteNonQuery();
+                });
+            }
         }
 
         db?.Dispose();
@@ -413,6 +426,8 @@ public sealed class HistoryStore : IAsyncDisposable
             throw new SqliteException("This history was made by a newer AppleCat.", 1);
         }
 
+        // All of it or nothing: half of it would never be finished by the next start.
+        using var changes = db.BeginTransaction();
         if (made == 1)
         {
             // The first version kept no events, and so no levels.
@@ -428,12 +443,15 @@ public sealed class HistoryStore : IAsyncDisposable
 
         if (made is > 0 and < 4)
         {
-            using var change = Command(db, "ALTER TABLE lines ADD COLUMN secrecy INTEGER NOT NULL DEFAULT 0");
+            using var change = Command(db, "ALTER TABLE lines ADD COLUMN secrecy INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 4");
             change.ExecuteNonQuery();
         }
 
+        changes.Commit();
+
         using var command = Command(db, """
             PRAGMA journal_mode = WAL;
+            PRAGMA secure_delete = ON;
             PRAGMA synchronous = NORMAL;
             CREATE TABLE IF NOT EXISTS lines (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -468,6 +486,7 @@ public sealed class HistoryStore : IAsyncDisposable
                 INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
                 INSERT INTO words (rowid, text) VALUES (new.id, new.text);
             END;
+            INSERT INTO words (words, rank) VALUES ('secure-delete', 1);
             PRAGMA user_version = 4;
             """);
         command.ExecuteNonQuery();

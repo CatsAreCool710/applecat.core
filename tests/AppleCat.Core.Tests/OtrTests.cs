@@ -102,6 +102,54 @@ public sealed class OtrTests
         Assert.Equal(LibOtr.MessageState.Plain, ann.StateOf("1"));
     }
 
+    /// <summary>Whoever takes a nick must not get what was meant for the one who had it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_nick_that_changes_hands_ends_it_and_keeps_plain_text_in(bool isTheTalkerWhoMoves) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.OtrAnswer = OtrAnswer.Everyone;
+        t.App.Secrets.Keep(Secrets.OtrKey(t.Network.Config.Id), AnnKey.Value);
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Listener.Said.Contains("Net: Connected"), "connected");
+
+        using var peer = new OtrEngine(BobKey.Value, 0xfedcba98, _ => 400);
+        await server.Send(":alice!u@h PRIVMSG me :?OTRv23?");
+        while (t.Network.Otr.StateOf("alice") != OtrState.On)
+        {
+            var line = await server.Expect("PRIVMSG alice");
+            foreach (var answer in peer.Receive("1", line["PRIVMSG alice ".Length..].TrimStart(':')).Lines)
+            {
+                await server.Send(":alice!u@h PRIVMSG me :" + answer);
+            }
+
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        if (isTheTalkerWhoMoves)
+        {
+            // Bob is somebody we talked with before.
+            t.Network.OpenChat("bob");
+            await server.Send(":alice!u@h NICK bob");
+        }
+        else
+        {
+            await server.Send(":mallory!u@h PRIVMSG me :?OTR Error: hi", ":alice!u@h QUIT :gone", ":mallory!u@h NICK alice");
+        }
+
+        await t.Until(() => t.Network.Otr.StateOf("alice") == OtrState.Ended, "ended");
+        Assert.Contains(t.Listener.Said, s => s.Contains("changed hands", StringComparison.Ordinal));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.OpenChat("alice"), "secret"));
+        Assert.Equal(isTheTalkerWhoMoves ? OtrState.Off : OtrState.Ended, t.Network.Otr.StateOf(isTheTalkerWhoMoves ? "bob" : "alice"));
+        Assert.DoesNotContain(server.Received, l => l.Contains("secret", StringComparison.Ordinal));
+
+        await Commands.TypedAsync(t.App, t.Conversation("alice"), "/otr finish");
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "in the open"));
+    });
+
     [Fact]
     public void Knows_keys_from_before()
     {

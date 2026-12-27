@@ -66,6 +66,69 @@ public sealed class PlaceTests : IDisposable
     });
 
     [Fact]
+    public void A_place_that_was_not_kept_comes_back_near_it_without_loading_everything() => OneThread.Run(async () =>
+    {
+        var config = Cats();
+        var history = new HistoryStore(null);
+        for (var i = 0; i < 1500; i++)
+        {
+            history.Add(config.Id, "#cats", Said(i, $"line {i}"));
+        }
+
+        config.Conversations.Add(new ConversationConfig { Name = "#cats", PlaceTime = Noon.AddSeconds(1200.5) });
+        await using var t = new TestApp(config, history);
+        await t.App.StartAsync();
+        t.App.Current = t.Conversation("#cats");
+        await t.Until(() => t.Conversation("#cats").Place is not null, "the place");
+        Assert.Equal("line 1200", t.Conversation("#cats").Place!.Text);
+        Assert.InRange(t.Conversation("#cats").Lines.Count, 300, 500);
+    });
+
+    [Fact]
+    public void Unread_starts_at_the_oldest_missed_line_and_moves_on_when_read_elsewhere() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(Cats(), new HistoryStore(null));
+        await t.App.StartAsync();
+        var cats = t.Conversation("#cats");
+        await cats.Loading;
+        t.App.Current = t.Network.Server;
+        ChatLine Line(int second) => new(t.App.Wording) { Time = Noon.AddSeconds(second), Kind = LineKind.Message, Sender = "ann", Text = $"line {second}", Level = Levels.Public, IsHistory = true };
+        ChatLine[] lines = [Line(9), Line(3), Line(5)];
+        foreach (var line in lines)
+        {
+            cats.Add(line);
+            cats.CountUnread(line);
+        }
+
+        Assert.Same(lines[1], cats.FirstUnread);
+        cats.ReadUpTo(Noon.AddSeconds(4));
+        Assert.Same(lines[2], cats.FirstUnread);
+        Assert.Equal(2, cats.Unread);
+        cats.ReadUpTo(Noon.AddSeconds(20));
+        Assert.Null(cats.FirstUnread);
+    });
+
+    [Fact]
+    public void Two_people_stay_apart_when_one_takes_the_nick_of_the_other() => OneThread.Run(async () =>
+    {
+        var config = Cats();
+        var history = new HistoryStore(null);
+        history.Add(config.Id, "bob", Said(0, "the real bob"));
+        history.Add(config.Id, "ann", Said(1, "from ann"));
+        config.Conversations.AddRange([new() { Name = "bob" }, new() { Name = "ann", IsOpenChat = true }]);
+        await using var t = new TestApp(config, history);
+        await t.App.StartAsync();
+        await t.Conversation("ann").Loading;
+        t.Network.Handle(new Irc.Session.NickChangedEvent("ann", "bob", [], IsSelf: false));
+        await t.Conversation("bob").Loading;
+        Assert.Contains(t.Conversation("ann").Lines, l => l.Text == "from ann");
+        Assert.Contains(t.Conversation("bob").Lines, l => l.Text == "the real bob");
+        Assert.DoesNotContain(t.Conversation("bob").Lines, l => l.Text == "from ann");
+        Assert.Equal("from ann", Assert.Single(await history.LatestAsync(config.Id, "ann", 9), l => l.Kind == LineKind.Message).Text);
+        Assert.Contains(config.Conversations, c => c.Name == "ann");
+    });
+
+    [Fact]
     public void Loading_older_lines_leaves_the_date_at_the_top_behind() => OneThread.Run(async () =>
     {
         var config = Cats();

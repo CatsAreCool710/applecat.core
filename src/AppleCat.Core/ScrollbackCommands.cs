@@ -41,7 +41,7 @@ public static partial class Commands
             foreach (var one in found.Reverse())
             {
                 var network = c.App.Networks.FirstOrDefault(n => n.Config.Id == one.NetworkId)?.Title;
-                Show(c, $"{(network is null ? "" : network + " ")}{one.Conversation}: {TextLog.Write(one.Line)}");
+                Show(c, $"{(network is null ? "" : network + " ")}{one.Conversation}: {TextLog.Write(one.Line)}", one.Line.Secrecy != Secrecy.None);
             }
 
             return await Answer(c, found.IsEmpty ? "Nothing found" : $"{(found.Length == 100 ? "The newest " : "")}{Wording.Count(found.Length, "message", "messages")} listed");
@@ -76,7 +76,7 @@ public static partial class Commands
                 .SelectMany(l => Links.Find(Irc.Text.FormattedText.Strip(l.Text), c.Network.Rules).Select(k => (Line: l, Link: k))).TakeLast(most).ToList();
             foreach (var (line, link) in links)
             {
-                Show(c, $"{line.Sender}: {link.Target}");
+                Show(c, $"{line.Sender}: {link.Target}", line.IsSecret);
             }
 
             return Answer(c, links.Count == 0 ? "No links here" : $"{Wording.Count(links.Count, "link", "links")} listed");
@@ -217,7 +217,7 @@ public static partial class Commands
 
             foreach (var e in answer.OrderBy(e => e.Time))
             {
-                Show(c, (here.IsTalk ? "" : e.Conversation + " ") + TextLog.Write(new StoredLine(e.Time, LineKind.Message, e.Sender.Name, e.Text)));
+                Show(c, (here.IsTalk ? "" : e.Conversation + " ") + TextLog.Write(new StoredLine(e.Time, LineKind.Message, e.Sender.Name, e.Text)), e.IsEncrypted);
             }
 
             return await Answer(c, answer.IsEmpty ? "Nothing found" : $"{Wording.Count(answer.Length, "line", "lines")} listed");
@@ -241,8 +241,12 @@ public static partial class Commands
         var found = Around(shown, Fits, before, after, isCount ? int.MaxValue : most, out var count);
         if (here.IsTalk && (isCount || count < most))
         {
+            // The oldest line here can be kept from the same moment as some that aren't.
+            var oldest = shown.FirstOrDefault();
+            bool FitsToo(StoredLine l) => Fits(l) && !(oldest is not null && l.Time.ToUnixTimeMilliseconds() == oldest.Time.ToUnixTimeMilliseconds()
+                && shown.TakeWhile(o => o.Time <= l.Time.AddMilliseconds(1)).Any(o => o.Kind == l.Kind && o.Sender == l.Sender && o.Text == l.Text));
             var older = await c.App.History.FindAsync(
-                c.Network.Config.Id, c.Network.HistoryKey(here.Name), Fits, here.OldestStored ?? shown.FirstOrDefault(), before, after, isCount ? int.MaxValue : most - count);
+                c.Network.Config.Id, c.Network.HistoryKey(here.Name), FitsToo, here.OldestStored ?? shown.FirstOrDefault(), before, after, isCount ? int.MaxValue : most - count);
             count += older.Count;
             found.InsertRange(0, older.Lines);
         }
@@ -251,7 +255,7 @@ public static partial class Commands
         {
             foreach (var line in found)
             {
-                Show(c, line is null ? "--" : TextLog.Write(line));
+                Show(c, line is null ? "--" : TextLog.Write(line), line is { Secrecy: not Secrecy.None });
             }
         }
 

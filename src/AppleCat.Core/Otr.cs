@@ -68,6 +68,7 @@ public sealed class Otr : IDisposable
     private const string Tag = "\x20\x09\x20\x20\x09\x09\x09\x09\x20\x09\x20\x09\x20\x09\x20\x20";
 
     private static readonly TimeSpan WaitFor = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan AgreedFor = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan TellEvery = TimeSpan.FromMinutes(1);
 
     private readonly ChatNetwork _network;
@@ -95,6 +96,15 @@ public sealed class Otr : IDisposable
         /// <summary>We asked them, or agreed to when they asked.</summary>
         public bool IsWanted { get; set; }
 
+        /// <summary>When we did. They can still answer a while later, but not days after.</summary>
+        public long? WantedAt { get; set; }
+
+        /// <summary>
+        /// There was a conversation under this nick, and someone else may have the nick now. Nothing
+        /// goes there as ordinary text until the user says so.
+        /// </summary>
+        public bool IsLost { get; set; }
+
         public long? AskedAt { get; set; }
 
         /// <summary>What they asked to verify us, empty for only a secret, or null.</summary>
@@ -116,6 +126,7 @@ public sealed class Otr : IDisposable
             LibOtr.MessageState.Encrypted => OtrState.On,
             _ when person.AskedAt is not null => OtrState.Waiting,
             LibOtr.MessageState.Finished => OtrState.Ended,
+            _ when person.IsLost => OtrState.Ended,
             _ => OtrState.Off,
         };
 
@@ -135,7 +146,7 @@ public sealed class Otr : IDisposable
 
         var person = PersonOf(nick);
         person.IsWanted = true;
-        person.AskedAt = _network.App.Clock.GetTimestamp();
+        person.AskedAt = person.WantedAt = _network.App.Clock.GetTimestamp();
         person.ToldAt = null;
         if (!await _network.SendAsync("PRIVMSG", nick, "?OTRv23?"))
         {
@@ -158,6 +169,7 @@ public sealed class Otr : IDisposable
 
         var lines = _engine?.End(person.Id) ?? [];
         person.IsWanted = false;
+        person.IsLost = false;
         person.AskedAt = null;
         person.Question = null;
         Tell(person, $"Off-the-Record with {nick} is off. What you say isn't encrypted any more", SoundEvent.Unencrypted);
@@ -236,6 +248,7 @@ public sealed class Otr : IDisposable
         var trouble = state switch
         {
             OtrState.Waiting => $"Not sent, because Off-the-Record with {nick} hasn't started yet. To send it without, type /otr finish first",
+            OtrState.Ended when Find(nick) is { IsLost: true } => $"Not sent, because the nick {nick} changed hands during Off-the-Record. Type /otr finish to go on without it, or /otr init to start again",
             OtrState.Ended => $"Not sent, because {nick} ended Off-the-Record. Type /otr finish to go on without it, or /otr init to start again",
             _ when kind == MessageKind.Notice => "Not sent, because Off-the-Record has no notices",
             _ when !_network.IsConnected => "Not connected",
@@ -325,32 +338,74 @@ public sealed class Otr : IDisposable
             Handle(person, happened, isNewKey: news.Any(n => n.News == OtrNews.NewFingerprint));
         }
 
-        return text is null ? null
-            : text.StartsWith(Action, StringComparison.Ordinal) ? e with { Text = text[Action.Length..], Kind = MessageKind.Action, IsEncrypted = true }
+        if (text is null)
+        {
+            return null;
+        }
+
+        // Pieces that aren't Off-the-Record at all come back as they were.
+        if (StateOf(nick) != OtrState.On || news.Any(n => n.News == OtrNews.NotEncrypted))
+        {
+            return e;
+        }
+
+        return text.StartsWith(Action, StringComparison.Ordinal) ? e with { Text = text[Action.Length..], Kind = MessageKind.Action, IsEncrypted = true }
             : e with { Text = text, IsEncrypted = true };
     }
 
-    /// <summary>The person is still the same, so the conversation goes along.</summary>
-    internal void Rename(string from, string to)
+    /// <summary>
+    /// The person is still the same, so the conversation goes along. Not when the new nick was
+    /// somebody else's (<paramref name="isTaken"/>): what is typed there is for that person.
+    /// </summary>
+    internal void Rename(string from, string to, bool isTaken)
     {
-        if (Find(from) is not { } person || _network.Names.Equals(from, to))
+        if (_network.Names.Equals(from, to))
         {
             return;
         }
 
-        // Whoever had that nick before is someone else.
-        if (Find(to) is { } other)
+        // Whoever had that nick before is someone else. If we were talking, the user has to know.
+        if (Find(to) is not null && StateOf(to) != OtrState.Off)
+        {
+            Lose(to);
+            isTaken = true;
+        }
+        else if (Find(to) is { } other)
         {
             _people.Remove(other);
+        }
+
+        if (Find(from) is not { } person)
+        {
+            return;
         }
 
         if (StateOf(from) == OtrState.Off)
         {
             _people.Remove(person);
-            return;
         }
+        else if (isTaken)
+        {
+            Lose(from);
+        }
+        else
+        {
+            person.Nick = to;
+        }
+    }
 
-        person.Nick = to;
+    /// <summary>Ends what we had under a nick, and keeps ordinary text from going there unnoticed.</summary>
+    private void Lose(string nick)
+    {
+        var person = Find(nick)!;
+        if (!person.IsLost)
+        {
+            _engine?.End(person.Id);
+            _people.Remove(person);
+            person = PersonOf(nick);
+            person.IsLost = true;
+            Tell(person, $"Off-the-Record with {nick} ended, because the nick {nick} changed hands. Nothing you type is sent until you type /otr finish to go on without it, or /otr init to start again", SoundEvent.Unencrypted);
+        }
     }
 
     /// <summary>Other programs may not know that we are still the same.</summary>
@@ -371,14 +426,35 @@ public sealed class Otr : IDisposable
             _engine.Poll();
         }
 
+        ForgetOld();
+
         foreach (var person in _people.Where(p => p.AskedAt is { } at && clock.GetElapsedTime(at) > WaitFor).ToList())
         {
             person.AskedAt = null;
+            person.IsLost = false;
             if (StateOf(person.Nick) != OtrState.On)
             {
                 Tell(person, StateOf(person.Nick) == OtrState.Ended
                     ? $"{person.Nick} didn't answer. Off-the-Record is still ended"
                     : $"{person.Nick} didn't answer, so Off-the-Record isn't on. What you say isn't encrypted", SoundEvent.Unencrypted);
+            }
+        }
+    }
+
+    /// <summary>Forgets that we agreed, and those that nothing came of, or anyone could fill the memory.</summary>
+    private void ForgetOld()
+    {
+        var clock = _network.App.Clock;
+        foreach (var person in _people.Where(p => p.AskedAt is null && !p.IsLost).ToList())
+        {
+            if (person.WantedAt is { } at && clock.GetElapsedTime(at) > AgreedFor && StateOf(person.Nick) == OtrState.Off)
+            {
+                (person.IsWanted, person.WantedAt) = (false, null);
+            }
+
+            if (!person.IsWanted && (person.ToldAt is not { } told || clock.GetElapsedTime(told) > TellEvery) && StateOf(person.Nick) == OtrState.Off)
+            {
+                _people.Remove(person);
             }
         }
     }
@@ -459,6 +535,7 @@ public sealed class Otr : IDisposable
             case OtrNews.Started:
                 person.AskedAt = null;
                 person.IsWanted = true;
+                person.IsLost = false;
                 var isVerified = _engine!.Current(person.Id) is { IsVerified: true };
                 Tell(person, isVerified ? $"Off-the-Record with {nick} is on, and it is verified that it is {nick}"
                     : isNewKey && _engine.Known(person.Id).Length > 1 ? $"Off-the-Record with {nick} is on, but with another key than before. It may be someone else"
@@ -468,6 +545,9 @@ public sealed class Otr : IDisposable
                 person.IsWanted = false;
                 person.Question = null;
                 Tell(person, $"{nick} ended Off-the-Record. Nothing you type is sent until you type /otr finish to go on without it, or /otr init to start again", SoundEvent.Unencrypted);
+                break;
+            case OtrNews.NotEncrypted:
+                Tell(person, $"The next message of {nick} wasn't encrypted");
                 break;
             case OtrNews.Resent:
                 Tell(person, $"Your last message to {nick} was sent again, encrypted");

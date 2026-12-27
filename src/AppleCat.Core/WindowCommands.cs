@@ -181,6 +181,11 @@ public static partial class Commands
     }
 
     /// <summary>Puts an answer of several lines where the command was typed, to be read there.</summary>
-    private static void Show(CommandCall c, string text) =>
-        c.Conversation.Add(c.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, c.App.Clock.GetUtcNow()));
+    /// <summary>Lists something. What was encrypted isn't for scripts here either (<paramref name="isSecret"/>).</summary>
+    private static void Show(CommandCall c, string text, bool isSecret = false)
+    {
+        var line = c.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, c.App.Clock.GetUtcNow());
+        line.IsCopyOfSecret = isSecret;
+        c.Conversation.Add(line);
+    }
 }

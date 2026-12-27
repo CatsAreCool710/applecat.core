@@ -33,11 +33,16 @@ public sealed partial class ChatNetwork
     /// <summary>The address of the first NickServ on this connection. Another one may be somebody else.</summary>
     private string? _nickServ;
 
+    /// <summary>When NickServ last got the password on this connection, whoever sent it.</summary>
+    private long? _toldNickServAt;
+
     /// <summary>Whether there is an account to log in to, apart from what a bouncer does.</summary>
     public bool HasLogin => Config is { Login: not LoginKind.None, Bouncer: BouncerKind.None };
 
     /// <summary>Logs in now: with these, or as this network's settings say. Says what came of it.</summary>
-    public async Task<bool> LogInAsync(string? account = null, string? password = null)
+    public Task<bool> LogInAsync(string? account = null, string? password = null) => LogInAsync(account, password, mayTellNickServ: true);
+
+    private async Task<bool> LogInAsync(string? account, string? password, bool mayTellNickServ)
     {
         if (!IsConnected || _irc is not { } irc)
         {
@@ -58,7 +63,7 @@ public sealed partial class ChatNetwork
         {
             if (account is null && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Model.Secrets.Account(Config.Id)) is { Length: > 0 } saved)
             {
-                return await IdentifyAsync(Config.Account, saved);
+                return mayTellNickServ ? await IdentifyAsync(Config.Account, saved) : NotKnown();
             }
 
             return Failed(Config.Bouncer == BouncerKind.None
@@ -99,7 +104,10 @@ public sealed partial class ChatNetwork
             }
         }
 
-        return await IdentifyAsync(details.Account, details.Password!);
+        return mayTellNickServ ? await IdentifyAsync(details.Account, details.Password!) : NotKnown();
+
+        // Anyone can take the nick while the services are away, so the first time is up to the user.
+        bool NotKnown() => Failed($"NickServ at {_nickServ} asks you to log in. AppleCat hasn't logged in with it before, so it got nothing. If it is the real one, type /login");
 
         bool Failed(string text)
         {
@@ -111,7 +119,7 @@ public sealed partial class ChatNetwork
 
     private async Task<bool> IdentifyAsync(string account, string password)
     {
-        _identifiedAt = App.Clock.GetTimestamp();
+        _identifiedAt = _toldNickServAt = App.Clock.GetTimestamp();
         return await SendAsync("PRIVMSG", NickServName, Identify(account, password, Nick));
     }
 
@@ -132,6 +140,17 @@ public sealed partial class ChatNetwork
         _nickServ = null;
         _identifiedAt = null;
         _answered = 0;
+        _toldNickServAt = IdentifyLine() is null ? null : App.Clock.GetTimestamp();
+    }
+
+    /// <summary>A login just worked. If NickServ did that, it is the real one, and is known by its address from now on.</summary>
+    private void NickServWasRight()
+    {
+        if (_nickServ is { } address && _toldNickServAt is { } at && App.Clock.GetElapsedTime(at) < TimeSpan.FromMinutes(1) && Config.NickServAddress != address)
+        {
+            Config.NickServAddress = address;
+            App.SaveSoon();
+        }
     }
 
     /// <summary>Someone wrote to us. If that is NickServ asking who we are, tell it again.</summary>
@@ -144,7 +163,13 @@ public sealed partial class ChatNetwork
 
         var address = $"{e.Sender.User}@{e.Sender.Host}";
         _nickServ ??= address;
-        if (Remarks.FromService(e.Sender.Name, Irc.Text.FormattedText.Strip(e.Text)) != SoundEvent.Identify
+        var remark = Remarks.FromService(e.Sender.Name, Irc.Text.FormattedText.Strip(e.Text));
+        if (remark == SoundEvent.Identified && address == _nickServ)
+        {
+            NickServWasRight();
+        }
+
+        if (remark != SoundEvent.Identify
             || !HasLogin || !Config.AnswersNickServ || Config.Login == LoginKind.Certificate || Account is not null || _answered >= MostAnswers
             || (_identifiedAt is { } at && App.Clock.GetElapsedTime(at) < AnswerGap))
         {
@@ -154,16 +179,21 @@ public sealed partial class ChatNetwork
         // Services aren't in channels, and don't move. Whoever does is a person with that nick.
         if (address != _nickServ || Conversations.Any(c => c.FindPerson(e.Sender.Name) is not null))
         {
-            Trouble($"Someone who calls themselves {e.Sender.Name}, at {address}, asked for your password. They don't look like the real one, so they got nothing");
+            Trouble($"Someone who calls themselves {e.Sender.Name}, at {address}, asked for your password, but isn't the NickServ seen before. Nothing was sent");
             return;
         }
 
         _answered++;
         _identifiedAt = App.Clock.GetTimestamp();
-        const string Text = "NickServ asked, so logging in again";
-        Tell(null, LineKind.Info, Levels.ClientNotice, Text, e, isSaid: false);
-        App.Announcer.Connection(this, Text);
-        _ = WatchAsync(LogInAsync());
+        var isKnown = address == Config.NickServAddress;
+        if (isKnown)
+        {
+            const string Text = "NickServ asked, so logging in again";
+            Tell(null, LineKind.Info, Levels.ClientNotice, Text, e, isSaid: false);
+            App.Announcer.Connection(this, Text);
+        }
+
+        _ = WatchAsync(LogInAsync(null, null, mayTellNickServ: isKnown));
     }
 
     // ---- What came while we were gone.
@@ -175,7 +205,7 @@ public sealed partial class ChatNetwork
     /// <summary>Counts a message from before we connected.</summary>
     private void Replayed(Conversation where, ChatLine line)
     {
-        if (_replay is { } replay && !App.IsLoadingOlder && !line.IsOwn && line.Time > replay.Since)
+        if (_replay is { } replay && !where.IsStayingWhole && !line.IsOwn && line.Time > replay.Since)
         {
             replay.Messages++;
             replay.Mentions += line.IsMention ? 1 : 0;

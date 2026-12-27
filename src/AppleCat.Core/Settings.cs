@@ -185,6 +185,9 @@ public sealed class NetworkConfig
     /// <summary>Logs in again when NickServ asks who we are.</summary>
     public bool AnswersNickServ { get; set; } = true;
 
+    /// <summary>The user and host of the NickServ that a login worked with, the only one that is answered by itself.</summary>
+    public string NickServAddress { get; set; } = "";
+
     public string Account { get; set; } = "";
 
     /// <summary>A PFX or PEM file that says who we are.</summary>
@@ -1030,7 +1033,7 @@ public sealed class PromiseStore : ISecurePromiseStore
             {
                 SafeFile.Write(_path, JsonSerializer.Serialize(_promises, SettingsJson.Default.Promises));
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // Kept until the program closes, at least.
             }

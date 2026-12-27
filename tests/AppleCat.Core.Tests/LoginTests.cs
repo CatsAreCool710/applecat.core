@@ -54,6 +54,18 @@ public class LoginTests
             Assert.DoesNotContain(server.Received.Skip(count), l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
         }
 
+        // Nobody knows yet whether that was the real one, so it gets nothing more until the user says so.
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await server.Send(Asks);
+        await t.Until(() => t.Listener.Said.Exists(s => s.Contains("If it is the real one, type /login", StringComparison.Ordinal)), "asked the user");
+        await NothingSent();
+        Assert.Empty(t.Network.Config.NickServAddress);
+        await Commands.TypedAsync(t.App, t.App.Current!, "/login");
+        Assert.Equal("PRIVMSG NickServ :IDENTIFY hunter2", await server.Expect("PRIVMSG"));
+        await server.Send(":NickServ!NickServ@services.test NOTICE me :You are now identified for me.");
+        await t.Until(() => t.Network.Config.NickServAddress == "NickServ@services.test", "known");
+        t.Listener.Take();
+
         // It asks while our answer is on its way.
         await server.Send(Asks);
         await t.Until(() => t.Listener.Said.Exists(s => s.Contains("Please identify", StringComparison.Ordinal)), "asked");

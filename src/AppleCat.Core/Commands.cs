@@ -757,7 +757,7 @@ public static partial class Commands
             return Yes;
         }
 
-        return c.Network.SendAsync("TOPIC", channel, text == "-" ? "" : ChatNetwork.OneLine(text));
+        return c.Network.SetTopicAsync(channel, text == "-" ? "" : text);
     }
 
     private static async Task<bool> Kick(CommandCall c, bool bans)

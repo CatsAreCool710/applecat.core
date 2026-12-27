@@ -162,6 +162,10 @@ public sealed class Fish : IMessageCipher
     /// <summary>What is said there is encrypted.</summary>
     public bool Has(string? conversation) => KeyOf(conversation) is not null;
 
+    /// <summary>A text as it goes to a conversation, encrypted if that is. Null when its key couldn't be read.</summary>
+    internal string? Cover(string conversation, string text) =>
+        KeyOf(conversation) is not { } key ? text : key.Length == 0 ? null : FishText.Encrypt(key, text);
+
     /// <summary>
     /// Encrypts a conversation from now on, or stops doing that when the key is null. Returns what
     /// is wrong with the key, or null.

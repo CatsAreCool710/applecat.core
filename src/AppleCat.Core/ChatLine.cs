@@ -91,7 +91,14 @@ public sealed class ChatLine : ObservableObject
     public string SenderStatus { get; init; } = "";
 
     /// <summary>The text, with its formatting characters.</summary>
-    public required string Text { get; init; }
+    public required string Text
+    {
+        get;
+
+        // Characters that turn the direction around can make a link look like it goes somewhere else.
+        init => field = value.AsSpan().ContainsAny('\u202D', '\u202E')
+            ? value.Replace("\u202D", "", StringComparison.Ordinal).Replace("\u202E", "", StringComparison.Ordinal) : value;
+    }
 
     public string? MessageId { get; set; }
 
@@ -123,7 +130,10 @@ public sealed class ChatLine : ObservableObject
     public bool IsNotEncrypted { get; init; }
 
     /// <summary>It is from an encrypted conversation.</summary>
-    internal bool IsSecret => IsEncrypted || IsNotEncrypted;
+    internal bool IsSecret => IsEncrypted || IsNotEncrypted || IsCopyOfSecret;
+
+    /// <summary>A command listed something that was encrypted.</summary>
+    internal bool IsCopyOfSecret { get; set; }
 
     public bool IsFromBot { get; init; }
 

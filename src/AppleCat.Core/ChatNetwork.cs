@@ -556,6 +556,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal async Task LoadBackToAsync(Conversation conversation, DateTimeOffset time)
     {
         await conversation.Loading;
+        using var whole = conversation.StayWhole();
         bool IsThere() => conversation.Lines.FirstOrDefault(l => l.Kind != LineKind.Day)?.Time <= time;
         while (!IsThere() && conversation.IsTalk && await LoadStoredAsync(conversation, 1000) > 0)
         {
@@ -616,6 +617,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
 
             added++;
+            if (shown.IsChat)
+            {
+                conversation.Spoke(shown.Sender, shown.Time);
+            }
+
             if (shown is { IsChat: true, IsOwn: false } && shown.Time > readUpTo && conversation.HasActivity(shown.Level))
             {
                 conversation.CountUnread(shown);
@@ -649,14 +655,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return 0;
         }
 
-        App.IsLoadingOlder = true;
-        try
+        using (conversation.StayWhole())
         {
             return await LoadFromServerAsync(irc, conversation);
-        }
-        finally
-        {
-            App.IsLoadingOlder = false;
         }
     }
 
@@ -669,6 +670,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             var page = await irc.GetHistoryAsync(
                 conversation.Name, point is null ? HistoryRange.Latest : HistoryRange.Before, point, HistoryPage);
+            if (!Conversations.Contains(conversation))
+            {
+                // It was closed meanwhile, and would come back.
+                break;
+            }
+
             added = ShowPage(conversation, page);
             if (page.IsEnd || page.Events.IsEmpty)
             {
@@ -718,6 +725,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 {
                     // New to us, or away for so long that the newest matter more than everything in between.
                     var newest = await irc.GetHistoryAsync(conversation.Name, limit: HistoryPage);
+                    if (!Conversations.Contains(conversation))
+                    {
+                        return;
+                    }
+
                     if (point is not null && newest.Events is [var first, ..] && first.Time > point.Time)
                     {
                         conversation.Add(NewLine(LineKind.Info, Levels.ClientNotice, "Some messages are missing here, because there were too many", first.Time.AddTicks(-1), isHistory: true));
@@ -728,6 +740,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 var page = await irc.GetHistoryAsync(conversation.Name, HistoryRange.After, point, HistoryPage);
+                if (!Conversations.Contains(conversation))
+                {
+                    return;
+                }
+
                 ShowPage(conversation, page);
                 if (page.IsEnd || page.Events.IsEmpty)
                 {
@@ -1036,6 +1053,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         return SendAsync(irc => irc.JoinAsync(channel, string.IsNullOrEmpty(key) ? null : key));
+    }
+
+    /// <summary>Changes a topic, or takes it away when the text is empty. In an encrypted channel it is encrypted too.</summary>
+    public Task<bool> SetTopicAsync(string channel, string text)
+    {
+        if (Fish.Cover(channel, OneLine(text)) is not { } covered)
+        {
+            App.Announcer.Answer($"Not changed, because the key of {channel} couldn't be read");
+            return Task.FromResult(false);
+        }
+
+        return SendAsync("TOPIC", channel, text.Length == 0 ? "" : covered);
     }
 
     /// <summary>Leaves a channel and joins it again, with the key it had.</summary>
@@ -1474,6 +1503,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Account = e.Account;
                 if (e.Account is not null)
                 {
+                    NickServWasRight();
                     SoundOnce(SoundEvent.Identified, "", 5);
                 }
 
@@ -2314,14 +2344,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        Otr.Rename(e.OldNick, e.NewNick);
+        // Settings or a chat under the new nick are somebody else's, as far as anyone can tell.
+        var isTaken = !Names.Equals(e.OldNick, e.NewNick)
+            && (Find(e.NewNick) is not null || Config.Conversations.Exists(c => Names.Equals(c.Name, e.NewNick)));
+        Otr.Rename(e.OldNick, e.NewNick, isTaken);
         App.Files.Renamed(this, e.OldNick, e.NewNick);
 
-        // The chat follows the person, unless there is one under the new name already.
+        // The chat follows the person, unless there was one under the new name already.
         if (Find(e.OldNick) is { Kind: ConversationKind.Chat } chat)
         {
             Tell(chat, LineKind.Traffic, Levels.Nicks, Wording.NickChanged(e), e);
-            if (Find(e.NewNick) is null || Names.Equals(e.OldNick, e.NewNick))
+            if (isTaken)
+            {
+                // Two people's messages must not end up as one conversation.
+                Tell(OpenChat(e.NewNick), LineKind.Traffic, Levels.Nicks, Wording.NickChanged(e), e, isSaid: false);
+            }
+            else
             {
                 if (chat.Config is { } config)
                 {

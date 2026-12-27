@@ -173,7 +173,9 @@ public sealed partial class Conversation : ObservableObject
             {
                 // The history file has no more than milliseconds.
                 var at = time.ToUnixTimeMilliseconds();
-                _place = Find(config.PlaceId) ?? Lines.FirstOrDefault(l => l.Kind != LineKind.Day && l.Time.ToUnixTimeMilliseconds() == at);
+
+                // Lines that aren't kept, such as "Not connected", are gone. What was before one stands in.
+                _place = Find(config.PlaceId) ?? Lines.LastOrDefault(l => l.Kind != LineKind.Day && l.Time.ToUnixTimeMilliseconds() <= at);
             }
 
             return _place;
@@ -577,6 +579,12 @@ public sealed partial class Conversation : ObservableObject
         }
 
         line.Confirm(time, messageId);
+        if (_place == line)
+        {
+            // The server's time and name are what it can be found by later.
+            Place = line;
+        }
+
         return true;
     }
 
@@ -621,6 +629,22 @@ public sealed partial class Conversation : ObservableObject
 
     internal bool HasSpoken(string nick, DateTimeOffset until, TimeSpan within) => _spoke.TryGetValue(nick, out var last) && until - last <= within;
 
+    /// <summary>Older lines are being loaded, for as long as what this returns isn't disposed. Nothing is taken off the top meanwhile.</summary>
+    internal IDisposable StayWhole()
+    {
+        _loads++;
+        return new Load(this);
+    }
+
+    internal bool IsStayingWhole => _loads > 0;
+
+    private int _loads;
+
+    private sealed class Load(Conversation where) : IDisposable
+    {
+        public void Dispose() => where._loads--;
+    }
+
     /// <summary>Takes lines off the top when there are too many. Not while someone reads there.</summary>
     internal void Trim()
     {
@@ -640,6 +664,7 @@ public sealed partial class Conversation : ObservableObject
 
             _replayed.Remove(line);
             _place = _place == line ? null : _place;
+            FirstUnread = FirstUnread == line ? Lines[0] : FirstUnread;
             HasAllStored = false;
             HasAllFromServer = false;
             OldestStored = new StoredLine(Lines[0].Time, LineKind.Message, "", "") { Id = long.MaxValue };
@@ -705,12 +730,12 @@ public sealed partial class Conversation : ObservableObject
             Mentions++;
         }
 
-        FirstUnread ??= line;
+        MissedFrom(line);
         OnPropertyChanged(nameof(Spoken));
     }
 
     /// <summary>Marks where the lines that were missed start.</summary>
-    internal void MissedFrom(ChatLine line) => FirstUnread ??= line;
+    internal void MissedFrom(ChatLine line) => FirstUnread = FirstUnread is { } first && first.Time <= line.Time ? first : line;
 
     /// <summary>Everything up to a time was read, here or on another device.</summary>
     internal void ReadUpTo(DateTimeOffset time)
@@ -724,6 +749,11 @@ public sealed partial class Conversation : ObservableObject
         config.ReadUpTo = time;
         Network.App.SaveSoon();
         var rest = Lines.Where(l => l.IsChat && !l.IsOwn && l.Time > time).ToList();
+        if (FirstUnread?.Time <= time)
+        {
+            FirstUnread = rest.FirstOrDefault();
+        }
+
         Unread = Math.Min(Unread, rest.Count);
         Mentions = Math.Min(Mentions, Kind == ConversationKind.Chat ? rest.Count : rest.Count(l => l.IsMention));
         OnPropertyChanged(nameof(Spoken));

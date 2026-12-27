@@ -147,17 +147,20 @@ internal sealed class TextLog : IAsyncDisposable
 
     public TextLog() => _worker = Task.Run(WorkAsync);
 
-    private readonly record struct Entry(string Path, string Text, DateTime Day, bool HasMarks);
+    private readonly record struct Entry(string Conversation, string Path, string Text, DateTime Day, bool HasMarks);
 
-    /// <summary>The logs written to since the start, with the newest day in each. Only the writer uses it.</summary>
+    /// <summary>The logs that are open, with the newest day in each. Only the writer uses it.</summary>
     private readonly Dictionary<string, (DateTime Day, bool HasMarks)> _open = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The log that each conversation goes to now. With one for each day, the old ones are closed.</summary>
+    private readonly Dictionary<string, string> _current = [];
 
     /// <summary>What went wrong since this was last asked, or null.</summary>
     public string? TakeProblem() => Interlocked.Exchange(ref _problem, null);
 
     public void Add(LogStyle style, string network, string conversation, StoredLine line) =>
         _work.Writer.TryWrite(new Entry(
-            style.PathOf(network, conversation, line.Time), Write(line, style.Time, style.KeepsFormatting), line.Time.ToLocalTime().Date, style.HasMarks));
+            $"{network}\n{conversation}", style.PathOf(network, conversation, line.Time), Write(line, style.Time, style.KeepsFormatting), line.Time.ToLocalTime().Date, style.HasMarks));
 
     public async ValueTask DisposeAsync()
     {
@@ -168,7 +171,8 @@ internal sealed class TextLog : IAsyncDisposable
     /// <summary>A line as it is in a log. The form is the one that is common.</summary>
     public static string Write(StoredLine line, string time = LogStyle.UsualTime, bool keepsFormatting = false)
     {
-        var text = keepsFormatting ? line.Text.ReplaceLineEndings(" ") : FormattedText.Strip(line.Text);
+        // A line end in a message would look like a line that someone else wrote.
+        var text = (keepsFormatting ? line.Text : FormattedText.Strip(line.Text)).ReplaceLineEndings(" ");
         var sender = line.RelayedBy.Length > 0 ? $"{line.Sender} via {line.RelayedBy}" : line.Sender;
         var when = time.Length == 0 ? "" : line.Time.ToLocalTime().DateTime.ToString(time, CultureInfo.InvariantCulture) + " ";
         return when + line.Kind switch
@@ -216,13 +220,18 @@ internal sealed class TextLog : IAsyncDisposable
             var texts = new Dictionary<string, StringBuilder>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < 1000 && _work.Reader.TryRead(out var entry); i++)
             {
-                if (!texts.TryGetValue(entry.Path, out var text))
+                StringBuilder TextOf(string path)
                 {
-                    texts[entry.Path] = text = new StringBuilder();
+                    if (!texts.TryGetValue(path, out var text))
+                    {
+                        texts[path] = text = new StringBuilder();
+                    }
+
+                    return text;
                 }
 
-                Mark(text, entry);
-                text.Append(entry.Text).Append(Environment.NewLine);
+                Mark(TextOf, entry);
+                TextOf(entry.Path).Append(entry.Text).Append(Environment.NewLine);
             }
 
             foreach (var (path, text) in texts)
@@ -237,8 +246,25 @@ internal sealed class TextLog : IAsyncDisposable
         }
     }
 
-    private void Mark(StringBuilder text, Entry entry)
+    private void Mark(Func<string, StringBuilder> textOf, Entry entry)
     {
+        if (_current.TryGetValue(entry.Conversation, out var old) && !old.Equals(entry.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            if (_open.TryGetValue(old, out var its) && its.Day > entry.Day)
+            {
+                // From before, such as what a bouncer kept. The newer log stays open.
+                return;
+            }
+
+            _current[entry.Conversation] = entry.Path;
+            if (!_current.ContainsValue(old) && _open.Remove(old, out its) && its.HasMarks)
+            {
+                textOf(old).Append("--- Log closed ").Append(MarkTime(DateTime.Now)).Append(Environment.NewLine);
+            }
+        }
+
+        _current[entry.Conversation] = entry.Path;
+        var text = textOf(entry.Path);
         var isOpen = _open.TryGetValue(entry.Path, out var last);
         if (entry.HasMarks && !isOpen)
         {

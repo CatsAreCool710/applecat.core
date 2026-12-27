@@ -209,7 +209,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             await last.Loading;
 
             // Unless the user was quicker.
-            if (Current == before)
+            if (Current == before && MayOpen())
             {
                 Current = last;
             }
@@ -375,7 +375,6 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal bool IsQuiet { get; set; }
 
     /// <summary>Older messages are coming in at the top, which is where the oldest are taken away.</summary>
-    internal bool IsLoadingOlder { get; set; }
 
     /// <summary>How fast lines go out. Tests on a server of their own don't have to wait.</summary>
     internal Irc.Net.SendPace Pace { get; init; } = Irc.Net.SendPace.Usual;
@@ -618,6 +617,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         await where.Loading;
+        using var whole = where.StayWhole();
         ChatLine? Look() => found.Line.MessageId is { } id ? where.Find(id)
             : where.Lines.FirstOrDefault(l => l.IsChat && l.Time.ToUnixTimeMilliseconds() == found.Line.Time.ToUnixTimeMilliseconds()
                 && l.Sender == found.Line.Sender && l.Text == found.Line.Text);
@@ -751,6 +751,16 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Remembers what is open, by the name it has now.</summary>
+    private void RememberOpen()
+    {
+        if (Current is { } open)
+        {
+            (Settings.Window.OpenNetwork, Settings.Window.OpenName) = open.Kind == ConversationKind.Window
+                ? ("", open.Name) : (open.Network.Config.Id, open.Kind == ConversationKind.Server ? "" : open.Name);
+        }
+    }
+
     partial void OnCurrentChanged(Conversation? oldValue, Conversation? newValue)
     {
         if (newValue is { Kind: not ConversationKind.Window })
@@ -760,8 +770,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         if (newValue is not null)
         {
-            (Settings.Window.OpenNetwork, Settings.Window.OpenName) = newValue.Kind == ConversationKind.Window
-                ? ("", newValue.Name) : (newValue.Network.Config.Id, newValue.Kind == ConversationKind.Server ? "" : newValue.Name);
+            RememberOpen();
             SaveSometime();
             _ = newValue.Network.WatchAsync(LoadPlaceAsync(newValue));
         }
@@ -837,7 +846,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Trim(Conversation conversation)
     {
-        if (conversation.Lines.Count > Preferences.ScrollbackLines && !IsLoadingOlder && !IsBeingReadAbove(conversation))
+        if (conversation.Lines.Count > Preferences.ScrollbackLines && !conversation.IsStayingWhole && !IsBeingReadAbove(conversation))
         {
             conversation.Trim();
         }
@@ -952,6 +961,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private async Task Save(Func<SettingsStore, Settings, Task> save)
     {
         _saveAt = _saveSometimeAt = null;
+        RememberOpen();
         foreach (var network in Networks)
         {
             network.Remember();

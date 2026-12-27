@@ -138,7 +138,7 @@ public static partial class Commands
                 .OrderByDescending(m => m.Line.Time).Take(20).Reverse().ToList();
             foreach (var (where, line) in found)
             {
-                Show(c, $"{where.Title}: {line.Listed}");
+                Show(c, $"{where.Title}: {line.Listed}", line.IsSecret);
             }
 
             return Answer(c, found.Count == 0 ? "No mentions" : $"{Wording.Count(found.Count, "mention", "mentions")} listed");
