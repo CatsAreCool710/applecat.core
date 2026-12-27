@@ -212,6 +212,25 @@ public sealed class Extension
         return Read;
     }
 
+    private readonly HashSet<string> _variables = [];
+
+    /// <summary>Sets a variable such as $song, for aliases, messages and CTCP replies. Null takes it away.</summary>
+    public void SetVariable(string name, string? value, string about = "")
+    {
+        if (value is null)
+        {
+            if (_variables.Remove(name))
+            {
+                App.RemoveVariable(name);
+            }
+
+            return;
+        }
+
+        App.AddVariable(name, about.Length > 0 ? about : "from " + Name, () => value);
+        _variables.Add(name);
+    }
+
     /// <summary>Does something every so often, or once. Returns a number to stop it with.</summary>
     public int AddTimer(TimeSpan time, Action run, bool isRepeated)
     {
@@ -263,6 +282,12 @@ public sealed class Extension
         }
 
         IsUnloaded = true;
+        foreach (var variable in _variables)
+        {
+            App.RemoveVariable(variable);
+        }
+
+        _variables.Clear();
         Events.Clear();
         Typed.Clear();
         Sending.Clear();

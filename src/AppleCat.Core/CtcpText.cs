@@ -55,12 +55,14 @@ public static partial class Commands
         new("ctcpreplies", "[-network] [NAME [REPLY]]", "Sets what is sent when someone's program asks yours something. A - before the name takes it off the list", CtcpReply),
         new("variables", "", "Lists what can be in replies, messages and aliases, such as $N for your nick", c =>
         {
-            foreach (var (name, about) in Variables.All)
+            var all = Variables.All.Concat(c.App.AddedVariables).ToList();
+            foreach (var one in all)
             {
-                Show(c, $"${name}: {about}, now {Variables.ValueOf(name, c.Network)}");
+                var value = Variables.ValueOf(one.Name, c.Network, c.Conversation) is { Length: > 0 } text ? Wording.Shorten(text) : "nothing";
+                Show(c, $"${one.Name}: {one.About}{(one.NeedsPlace ? ", not in CTCP replies" : "")}. Now {value}");
             }
 
-            return Answer(c, Wording.Count(Variables.All.Count, "variable", "variables") + " listed");
+            return Answer(c, Wording.Count(all.Count, "variable", "variables") + " listed");
         }),
     ];
 

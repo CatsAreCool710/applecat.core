@@ -184,6 +184,12 @@
       return Object.freeze({ get value() { return as(read()); } });
     },
 
+    // $song in aliases, messages and CTCP replies. Null takes it away.
+    variable(name, value, about = "") {
+      host.setVariable(String(name).replace(/^\$/, ""), value === null || value === undefined ? null : String(value), String(about));
+    },
+    fill: (text, where = applecat.current) => host.fill(String(text), where.id),
+
     every: (seconds, run) => timer(run, seconds * 1000, true, []),
     after: (seconds, run) => timer(run, seconds * 1000, false, []),
     stop: number => host.stopTimer(Number(number)),

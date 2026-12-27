@@ -25,6 +25,11 @@ public interface ISpeaker
     /// <summary>Speaks, and shows in braille. Interrupting is only for answers to what the user just did.</summary>
     void Say(string text, bool interrupts);
 
+    /// <summary>Stops speaking.</summary>
+    void Silence()
+    {
+    }
+
     /// <summary>A screen reader or a voice is there to speak. False when that isn't known.</summary>
     bool IsHeard => false;
 }
@@ -61,6 +66,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     public string Last { get; private set; } = "";
 
     /// <summary>Says again what was spoken last.</summary>
+    /// <summary>Stops what is being spoken, and says nothing itself.</summary>
+    public void Silence() => speaker.Silence();
+
     public void Repeat() => speaker.Say(Last.Length > 0 ? Last : "Nothing yet", interrupts: true);
 
     /// <summary>Somebody hears what is said.</summary>

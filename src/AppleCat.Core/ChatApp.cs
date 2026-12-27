@@ -52,6 +52,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Promises = promises;
         History = history;
         Clock = clock ?? TimeProvider.System;
+        StartedAt = Clock.GetTimestamp();
         Wording = new Wording(() => Preferences);
         Announcer = new Announcer(this, speaker);
         FindSecrets();
@@ -64,6 +65,35 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         _current = Networks.FirstOrDefault(n => n.IsShown)?.Server;
         PlaceWindows();
     }
+
+    /// <summary>When this began, as a timestamp of the clock.</summary>
+    internal long StartedAt { get; }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string About, Func<string> Read)> _variables = [];
+
+    /// <summary>The variables that the program and scripts added, in order of their names.</summary>
+    public IReadOnlyList<Variable> AddedVariables => [.. _variables.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => new Variable(v.Key, v.Value.About))];
+
+    /// <summary>
+    /// Adds a variable such as $song, or changes it. Threads of connections read it, for CTCP
+    /// replies. Its name has letters only, two or more, and can't be one of AppleCat's.
+    /// </summary>
+    public void AddVariable(string name, string about, Func<string> read)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length < 2 || !name.All(char.IsAsciiLetter) || Variables.All.Any(v => v.Name == name))
+        {
+            throw new ArgumentException($"${name} can't be the name of a new variable. Use two letters or more, and not one that AppleCat has.");
+        }
+
+        _variables[name] = (about, read);
+    }
+
+    internal bool HasVariable(string name) => _variables.ContainsKey(name);
+
+    public void RemoveVariable(string name) => _variables.TryRemove(name, out _);
+
+    internal string? AddedVariable(string name) => _variables.TryGetValue(name, out var found) ? found.Read() : null;
 
     public static string Version { get; } = typeof(ChatApp).Assembly.GetName().Version?.ToString(3) ?? "";
 

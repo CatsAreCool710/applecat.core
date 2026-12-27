@@ -264,6 +264,25 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string Reactions(ImmutableArray<Reaction> reactions) =>
         string.Join(", ", reactions.Select(r => $"{r.Text} from {Names(r.Nicks)}"));
 
+    /// <summary>A word one character at a time, with names for the signs that nicks have and speech leaves out.</summary>
+    public static string Spell(string word) => string.Join(", ", word.EnumerateRunes().Select(r => r.ToString() switch
+    {
+        "_" => "underscore",
+        "-" => "dash",
+        "[" => "left bracket",
+        "]" => "right bracket",
+        "{" => "left brace",
+        "}" => "right brace",
+        "|" => "bar",
+        "\\" => "backslash",
+        "^" => "caret",
+        "`" => "backtick",
+        "." => "dot",
+        "/" => "slash",
+        " " => "space",
+        var other => System.Text.Rune.IsUpper(r) ? "cap " + other : other,
+    }));
+
     public static string Shorten(string text, int length = 60)
     {
         text = text.ReplaceLineEndings(" ");
@@ -411,8 +430,11 @@ public sealed class Wording(Func<Preferences> preferences)
             text += $", logged in to {account}";
         }
 
-        return network.IsAway ? text + ", away" : text;
+        return text + (network.IsAway ? ", away" : "") + (network.Lag is { } lag ? ", lag " + Lag(lag) : "");
     }
+
+    public static string Lag(TimeSpan lag) => lag < TimeSpan.FromSeconds(1)
+        ? string.Create(Culture, $"{lag.TotalMilliseconds:0} ms") : string.Create(Culture, $"{lag.TotalSeconds:0.0} seconds");
 
     public static string State(ConnectionState state) => state switch
     {

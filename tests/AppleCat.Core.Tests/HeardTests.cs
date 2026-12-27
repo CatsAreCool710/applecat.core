@@ -167,8 +167,8 @@ public class HeardTests
         var asked = 0;
         t.App.WindowAsked += (_, _, _) => asked++;
 
-        // Closing goes to another conversation, and the window says which.
-        foreach (var command in Commands.All.Where(c => c.Name != "close"))
+        // Closing goes to another conversation, and the window says which. Hush is there for silence.
+        foreach (var command in Commands.All.Where(c => c.Name is not ("close" or "hush")))
         {
             asked = 0;
             t.Listener.Take();
@@ -192,7 +192,7 @@ public class HeardTests
         var where = t.Conversation("#a");
         t.App.WindowAsked += (_, _, _) => t.App.Announcer.Answer("window");
         var silent = new List<string>();
-        foreach (var command in Commands.All.Where(c => c.Name is not ("close" or "quit" or "exit" or "disconnect" or "reconnect" or "part" or "cycle")))
+        foreach (var command in Commands.All.Where(c => c.Name is not ("close" or "quit" or "exit" or "disconnect" or "reconnect" or "part" or "partall" or "cycle" or "hush")))
         {
             t.App.Current = where;
             t.Listener.Take();
@@ -209,6 +209,13 @@ public class HeardTests
                 await Commands.TypedAsync(t.App, where, "/quote " + mark);
                 var before = server.Received.Count;
                 await server.Expect(mark);
+                if (command.Name == "lag")
+                {
+                    // It asks with a PING, and tells how long the answer took.
+                    Assert.Contains(server.Received, l => l.StartsWith("PING", StringComparison.Ordinal));
+                    continue;
+                }
+
                 if (server.Received.Skip(before).All(l => l == mark || l.StartsWith("PING", StringComparison.Ordinal)))
                 {
                     silent.Add(command.Name);

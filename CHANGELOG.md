@@ -14,4 +14,6 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - The sounds, and libotr for Windows.
 - `Backup`: settings, scripts and history in one zip file, with passwords and encryption keys only when a password protects them.
 - `SpeechFormats.Reading`: how the message list reads, with roles, whatever it looks like.
+- Many more variables, for CTCP replies, messages, aliases and scripts, and `ChatApp.AddVariable` for those of a program.
+- `/dns`, `/spell`, `/hush`, `/partall`, `/rmreconns`, `/sysinfo`, `/np`, `/clear all`, and `/lag` measures when it is asked.
 - Networks on one server connect one after the other.

@@ -85,6 +85,20 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Scripts_fill_in_variables_and_have_their_own() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.variable("$song", "Cats", "what is playing");
+            applecat.command("filled", { run: (text, where) => where.print(applecat.fill("$song for $Q", where)) });
+            """);
+        Assert.True(await Type(t, "/filled"));
+        Assert.Equal("Cats for ann", Texts(t)[^1]);
+        Assert.Equal("Cats", Variables.Fill("$song", t.Network));
+        t.App.Extensions.Unload(t.App.Extensions.Loaded.Single());
+        Assert.Equal("$song", Variables.Fill("$song", t.Network));
+    });
+
+    [Fact]
     public void Priorities_order_scripts_and_everything_can_be_heard() => OneThread.Run(async () =>
     {
         await using var t = Start("""

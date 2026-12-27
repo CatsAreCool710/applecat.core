@@ -143,6 +143,9 @@ internal sealed class ScriptRunner : IDisposable
             var read = _extension.AddSetting(Text(a, 0), Text(a, 1), Text(a, 2), [.. a[3].AsArray().Select(c => c.ToString())]);
             return new ClrFunction(_engine, "read", (_, _) => read());
         });
+        Do("setVariable", a => _extension.SetVariable(Text(a, 0), a[1].IsNull() ? null : Text(a, 1), Text(a, 2)));
+        Give("fill", a => Thing<Conversation>(a[1]) is var where && IsHidden(where) ? throw new ArgumentException("That conversation is hidden from scripts")
+            : Variables.Fill(Text(a, 0), where.Network, where));
         Give("addTimer", a => _extension.AddTimer(TimeSpan.FromMilliseconds(Math.Min(TypeConverter.ToNumber(a[0]), int.MaxValue)), () => Call(a[1]), a[2].AsBoolean()));
         Do("stopTimer", a => _extension.StopTimer(TypeConverter.ToInt32(a[0])));
 

@@ -173,6 +173,65 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The channel we were last invited to.</summary>
     public string? LastInvitation { get; private set; }
 
+    // For the variables. They hold what happened since AppleCat started, and nothing that is encrypted.
+    internal string AwayText { get; private set; } = "";
+
+    internal string LastSaid { get; private set; } = "";
+
+    internal string LastTold { get; private set; } = "";
+
+    internal string LastTeller { get; private set; } = "";
+
+    internal string LastSpeaker { get; private set; } = "";
+
+    internal string LastJoined { get; private set; } = "";
+
+    internal string LastFriend { get; private set; } = "";
+
+    private TaskCompletionSource<TimeSpan>? _measuring;
+
+    /// <summary>Measures the lag now. Null when not connected, or when no answer comes for a while.</summary>
+    public async Task<TimeSpan?> MeasureLagAsync()
+    {
+        if (!IsConnected || _irc is not { } irc)
+        {
+            return null;
+        }
+
+        var measuring = _measuring ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+        irc.MeasureLag();
+        try
+        {
+            return await measuring.Task.WaitAsync(TimeSpan.FromSeconds(15), App.Clock);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    private void Noticed(MessageEvent e, string sender, string text, bool isPrivate)
+    {
+        if (e.IsHistory || e.Conversation is not { } name)
+        {
+            return;
+        }
+
+        if (e.IsOwn)
+        {
+            LastSaid = e.IsEncrypted || Encrypts(name) ? "" : LineRedactor.RedactMessage(name, text);
+            LastTold = isPrivate ? name : LastTold;
+        }
+        else if (!isPrivate)
+        {
+            LastSpeaker = sender;
+        }
+        else if (!LineRedactor.IsService(name))
+        {
+            LastTeller = sender;
+        }
+    }
+
     /// <summary>Friends who are online.</summary>
     public ObservableCollection<string> OnlineFriends { get; } = [];
 
@@ -294,7 +353,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>What others see when no other reason was given: the network's own text or that for all, filled in.</summary>
-    private string Ours(string own, string usual) => OneLine(Variables.Fill(own.Length > 0 ? own : usual, this));
+    private string Ours(string own, string usual, Conversation? where = null) => OneLine(Variables.Fill(own.Length > 0 ? own : usual, this, where ?? Server));
 
     internal string KickMessage => Ours(Config.KickMessage, App.Preferences.KickMessage);
 
@@ -505,7 +564,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (conversation is { Kind: ConversationKind.Channel, IsIn: true } && IsConnected)
         {
             _closing.Add(conversation.Name);
-            await SendAsync(irc => irc.PartAsync(conversation.Name, reason.Length > 0 ? OneLine(reason) : Ours(Config.PartMessage, App.Preferences.PartMessage)));
+            await SendAsync(irc => irc.PartAsync(conversation.Name, reason.Length > 0 ? OneLine(reason) : Ours(Config.PartMessage, App.Preferences.PartMessage, conversation)));
         }
         else if (conversation.Kind == ConversationKind.Channel)
         {
@@ -1081,6 +1140,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             _asked[asked] = App.Clock.GetTimestamp();
         }
 
+        if (message.Command.Equals("AWAY", StringComparison.OrdinalIgnoreCase))
+        {
+            AwayText = message.Parameters.FirstOrDefault() ?? "";
+        }
+
         if (!IsForEncrypted(message))
         {
             return await SendAsync(irc => irc.SendAsync(message));
@@ -1615,6 +1679,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case LagEvent e:
                 Lag = e.Lag;
+                _measuring?.TrySetResult(e.Lag);
+                _measuring = null;
                 if (e.Lag >= TimeSpan.FromSeconds(5) && !_isSlow)
                 {
                     _isSlow = true;
@@ -1767,7 +1833,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 App.SaveSoon();
                 break;
             case OwnModeChangedEvent { IsHistory: false } e:
-                OwnModes(e);
+                ChangeOwnModes(e);
                 break;
             case JoinFailedEvent e:
                 Tell(Find(e.Channel), LineKind.Error, Levels.ClientError, $"Couldn't join {e.Channel}: {e.Detail}", e, isSaid: false, App.Preferences.ChannelErrorsGo);
@@ -1868,6 +1934,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        Noticed(e, sender, text, isPrivate);
         if (e.SendId is { } sendId && FindSent(sendId) is { } sent)
         {
             if (sent.Where.Confirm(sent.Line, e.Time, e.MessageId))
@@ -2299,6 +2366,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         WasAway = false;
         _ownModes.Clear();
+        OwnModes = "";
         if (Config.UserModes.Trim() is { Length: > 0 } modes)
         {
             _ = SendAsync("MODE", [Nick, .. CommandCall.Words(modes)]);
@@ -2329,6 +2397,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             if (!e.IsHistory)
             {
                 Find(e.Channel)?.SetPerson(new ChannelMember(e.User, ""));
+                LastJoined = e.User.Nick;
             }
 
             Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e, App.Preferences.ShowsHosts), e, SoundEvent.Join);
@@ -2689,6 +2758,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (e.IsOnline)
         {
             OnlineFriends.Add(e.Nick);
+            LastFriend = e.Nick;
         }
         else
         {
@@ -3025,17 +3095,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Our own modes on the network, as /umode has them.</summary>
-    private void OwnModes(OwnModeChangedEvent e)
+    private void ChangeOwnModes(OwnModeChangedEvent e)
     {
         foreach (var change in e.Changes)
         {
             _ = change.IsAdded ? _ownModes.Add(change.Mode) : _ownModes.Remove(change.Mode);
         }
 
+        OwnModes = _ownModes.Count == 0 ? "" : "+" + string.Concat(_ownModes);
         Tell(null, LineKind.Info, Levels.Modes, OwnModeText, e, isSaid: IsSettled);
     }
 
     private readonly SortedSet<char> _ownModes = [];
+
+    /// <summary>Our modes, such as +iw. Replaced whole, as connections read it too.</summary>
+    internal string OwnModes { get; private set; } = "";
 
     public string OwnModeText => _ownModes.Count == 0 ? "You have no modes" : "Your modes: +" + string.Concat(_ownModes);
 

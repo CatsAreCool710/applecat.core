@@ -136,6 +136,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` returns `false` when it couldn't be done, and can be `async`. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
 - `action(name, { title, keys, run })` adds an item to the Scripts menu, with keys such as `"Ctrl+Alt+W"`.
 - `setting(name, { about, default, choices })` returns an object whose `value` is the setting now. With `default: true` or `false` it is a switch.
+- `variable(name, value, about)` sets a variable such as `$song` for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `fill(text, conversation)` fills in the variables that `/variables` lists.
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`

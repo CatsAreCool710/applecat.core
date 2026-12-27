@@ -902,6 +902,9 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>The channel's modes or one of its lists arrived.</summary>
     public event Action? RulesChanged;
 
+    /// <summary>The modes that are on, without their values: one of them is the key.</summary>
+    public string ModeText => _modes.IsEmpty ? "" : "+" + string.Concat(_modes.Select(m => m.Mode));
+
     public bool HasMode(char mode) => _modes.Any(m => m.Mode == mode);
 
     /// <summary>What goes with a mode, such as the key for 'k', or null.</summary>

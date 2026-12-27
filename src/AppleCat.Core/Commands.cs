@@ -151,8 +151,8 @@ public static partial class Commands
         }),
         new("kick", "[CHANNEL] NICK [REASON]", "Kicks someone from the channel", Kick, "k"),
         new("bans", "[CHANNEL]", "Lists the bans of a channel", c => ListOf(c, 'b', "bans"), "banlist"),
-        new("quiets", "[CHANNEL]", "Lists the mutes of a channel (+q)", c => ListOf(c, 'q', "quiets")),
-        new("exceptions", "[CHANNEL]", "Lists the ban exceptions of a channel (+e)", c => ListOf(c, 'e', "exceptions")),
+        new("quiets", "[CHANNEL]", "Lists the mutes of a channel (+q)", c => ListOf(c, 'q', "quiets"), "quietlist"),
+        new("exceptions", "[CHANNEL]", "Lists the ban exceptions of a channel (+e)", c => ListOf(c, 'e', "exceptions"), "exceptlist"),
         new("op", "[CHANNEL] NICK…", "Gives op (+o)", c => Status(c, 'o', true)),
         new("deop", "[CHANNEL] NICK…", "Removes op (-o)", c => Status(c, 'o', false), "dop"),
         new("halfop", "[CHANNEL] NICK…", "Gives halfop (+h)", c => Status(c, 'h', true)),
@@ -216,18 +216,13 @@ public static partial class Commands
             await c.Network.ConnectAsync();
             return true;
         }),
-        new("lag", "", "Shows the lag to the server", c =>
-        {
-            c.App.Announcer.Answer(c.Network.Lag is { } lag
-                ? string.Create(CultureInfo.CurrentCulture, $"{lag.TotalMilliseconds:N0} milliseconds") : "Not known yet");
-            return Yes;
-        }),
+        new("lag", "[all]", "Measures the lag to the server, or to every connected network", LagAsync, "lagcheck"),
         new("setname", "NAME", "Changes your real name, on servers that allow it", c => c.Rest.Length == 0
             ? Usage(c, "setname") : c.Network.SendAsync("SETNAME", ChatNetwork.OneLine(c.Rest))),
         new("lusers", "", "Asks how many users are on the network", c => c.Network.SendAsync("LUSERS")),
         new("motd", "", "Asks for the server's message of the day", c => c.Network.SendAsync("MOTD")),
         new("alias", "[NAME] [TEXT]", "Makes a command. $0 is the first word after it, $1- the second and all after, $* all, "
-            + "$C the channel and $N your nick; a ; goes between commands. Alone, it lists them", Alias),
+            + "$C the channel, $N your nick and more in /variables; a ; goes between commands. Alone, it lists them", Alias),
         new("unalias", "NAME", "Removes an alias", c =>
         {
             var name = c.Rest.TrimStart('/');
@@ -242,10 +237,15 @@ public static partial class Commands
             var count = await LoadOlderAsync(c.App, c.Conversation);
             return count >= 0;
         }),
-        new("clear", "", "Clears what is on screen. The history stays", c =>
+        new("clear", "[all]", "Clears what is on screen here, or in every conversation. The history stays", c =>
         {
-            c.Conversation.Clear();
-            c.App.Announcer.Answer("Cleared");
+            var all = c.Rest.Equals("all", StringComparison.OrdinalIgnoreCase);
+            foreach (var one in all ? [.. c.App.Conversations] : new[] { c.Conversation })
+            {
+                one.Clear();
+            }
+
+            c.App.Announcer.Answer(all ? "All cleared" : "Cleared");
             return Yes;
         }),
         new("ftts", "[on, off, here or background]", "Turns all speech on or off. With here, only for this conversation, and with background, only while AppleCat is in the background", c =>
@@ -520,14 +520,13 @@ public static partial class Commands
         {
             "$$" => "$",
             "$*" or "$0-" => rest,
-            "$C" => conversation.Name,
-            var name when char.IsAsciiLetter(name[1]) => Variables.ValueOf(name[1..], conversation.Network) ?? name,
+            var name when char.IsAsciiLetter(name[1]) || name[1] == '{' => Variables.ValueOf(Variables.NameIn(name), conversation.Network, conversation) ?? name,
             var place when place[^1] == '-' => string.Join(' ', words.Skip(int.Parse(place.AsSpan(1..^1), CultureInfo.InvariantCulture))),
             var place => words.ElementAtOrDefault(int.Parse(place.AsSpan(1), CultureInfo.InvariantCulture)) ?? "",
         });
     }
 
-    [GeneratedRegex(@"\$(?:\$|\*|[0-9]-?|[A-Za-z]+\b)")]
+    [GeneratedRegex(@"\$(?:\$|\*|[0-9]-?|\{[A-Za-z]+\}|[A-Za-z]+\b)")]
     private static partial Regex Filled();
 
     /// <summary>Only the places for what is typed after an alias, to see what it says without any.</summary>
