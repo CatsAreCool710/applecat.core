@@ -1,0 +1,150 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Globalization;
+using System.Net;
+using System.Text;
+
+namespace AppleCat.Core;
+
+/// <summary>
+/// Help as a page with headings: a level 2 heading for each category, and a level 3 heading for each
+/// command. Every version of AppleCat, the help file and the website show the same.
+/// </summary>
+public static class HelpPage
+{
+    /// <summary>Every command by category, and what the user's own copy has besides them.</summary>
+    /// <param name="app">Whose aliases and scripts to add, or null for only what comes with AppleCat.</param>
+    public static string Commands(ChatApp? app)
+    {
+        var page = new StringBuilder();
+        page.Append("<p>What is in square brackets can be left out. /help and a name, such as /help join, tells about one command.</p>");
+        foreach (var category in Help.Categories)
+        {
+            Heading(page, 2, category.Name);
+            category.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
+            foreach (var section in category.Sections)
+            {
+                Write(page, section);
+            }
+        }
+
+        if (app is null)
+        {
+            return page.ToString();
+        }
+
+        var added = app.Extensions.Commands.OrderBy(c => c.Command.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        if (added.Count > 0)
+        {
+            Heading(page, 2, "From scripts and plugins");
+            foreach (var (command, _) in added)
+            {
+                Heading(page, 3, $"/{command.Name} {command.Usage}".TrimEnd());
+                Paragraph(page, command.About);
+            }
+        }
+
+        Heading(page, 2, "Aliases");
+        Paragraph(page, "Names of your own for commands, those that came with AppleCat among them.");
+        List(page, app.Settings.Aliases.OrderBy(a => a.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(a => ("/" + a.Key, Core.Commands.HasSecret(a.Value) ? "has a password in it" : a.Value)));
+        return page.ToString();
+    }
+
+    /// <summary>Keyboard shortcuts or anything else that is a name and what it does, by category.</summary>
+    public static string Lists(string? intro, IEnumerable<(string Category, IEnumerable<(string Name, string About)> Entries)> categories)
+    {
+        ArgumentNullException.ThrowIfNull(categories);
+        var page = new StringBuilder();
+        if (intro is not null)
+        {
+            Paragraph(page, intro);
+        }
+
+        foreach (var (category, entries) in categories)
+        {
+            var all = entries.ToList();
+            if (all.Count > 0)
+            {
+                Heading(page, 2, category);
+                List(page, all);
+            }
+        }
+
+        return page.ToString();
+    }
+
+    /// <summary>A whole page around what the others write.</summary>
+    /// <param name="style">The colors and sizes, as CSS.</param>
+    public static string Document(string title, string body, string style) =>
+        $"""
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <title>{Encode(title)}</title>
+        <style>{style}</style>
+        </head>
+        <body>
+        <h1>{Encode(title)}</h1>
+        {body}
+        </body>
+        </html>
+        """;
+
+    private static void Write(StringBuilder page, HelpSection section)
+    {
+        if (section.Command is { } command)
+        {
+            Heading(page, 3, $"/{command.Name} {command.Usage}".TrimEnd(), command.Name);
+            Paragraph(page, command.About + ".");
+            if (command.Aliases.Length > 0)
+            {
+                Paragraph(page, $"Also /{string.Join(", /", command.Aliases)}.");
+            }
+        }
+        else
+        {
+            Heading(page, 3, section.Title, "topic-" + section.Name);
+        }
+
+        section.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
+        List(page, section.Examples.Select(e => (e.Text, e.About)));
+    }
+
+    private static void Heading(StringBuilder page, int level, string text, string? id = null) =>
+        page.Append(CultureInfo.InvariantCulture, $"<h{level}{(id is null ? "" : $" id=\"{Encode(id)}\"")}>{Encode(text)}</h{level}>\n");
+
+    private static void Paragraph(StringBuilder page, string text) => page.Append("<p>").Append(Encode(text)).Append("</p>\n");
+
+    private static void List(StringBuilder page, IEnumerable<(string Name, string About)> entries)
+    {
+        var all = entries.ToList();
+        if (all.Count == 0)
+        {
+            return;
+        }
+
+        page.Append("<ul>\n");
+        all.ForEach(e => page.Append("<li><b>").Append(Encode(e.Name)).Append("</b>: ").Append(Encode(e.About)).Append("</li>\n"));
+        page.Append("</ul>\n");
+    }
+
+    private static string Encode(string text) => WebUtility.HtmlEncode(text);
+}

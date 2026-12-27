@@ -91,18 +91,7 @@ public static partial class Commands
 {
     public static ImmutableArray<Command> All { get; } =
     [
-        new("help", "[COMMAND]", "Lists the commands, or says how to use one", c =>
-        {
-            var name = CommandCall.Split(c.Rest).First.TrimStart('/');
-            var stands = c.App.Settings.Aliases.FirstOrDefault(a => a.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Key: { } alias, Value: var text } && !HasSecret(text)
-                ? $"/{alias} stands for {text}. " : "";
-            name = DefaultAliases.NamedBy(c.App.Settings, name) ?? name;
-            return name.Length == 0 ? Ask(c, WindowRequest.Help)
-                : Find(c.App, name) is { } command ? Answer(c, $"{stands}/{command.Name} {command.Usage}".TrimEnd() + $". {command.About}"
-                    + (command.Aliases.Length > 0 ? $". Also /{string.Join(", /", command.Aliases)}" : ""))
-                : stands.Length > 0 ? Answer(c, stands.TrimEnd())
-                : Problem(c, $"There is no command {Wording.Shorten(name, 30)}");
-        }, "commands"),
+        new("help", "[COMMAND or TOPIC, or topics]", "Lists the commands by category, or tells how to use one, with examples", HelpWith, "commands"),
 
         new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join),
         new("part", "[CHANNEL] [REASON]", "Parts a channel and closes it", Part),
@@ -790,6 +779,39 @@ public static partial class Commands
     private static Command Service(string name, string service) =>
         new(name, "COMMAND", $"Tells {service} something", c => c.Rest.Length == 0
             ? Usage(c, name) : c.Network.SayToAsync(service, c.Rest, MessageKind.Message, null));
+
+    private static Task<bool> HelpWith(CommandCall c)
+    {
+        var name = CommandCall.Split(c.Rest).First.TrimStart('/');
+        if (name.Length == 0)
+        {
+            return Ask(c, WindowRequest.Help);
+        }
+
+        if (name.Equals("topics", StringComparison.OrdinalIgnoreCase))
+        {
+            return Answer(c, "Topics: " + string.Join(", ", Help.AllTopics.Select(t => $"{t.Name}")) + ". For one of them, type /help and its name");
+        }
+
+        // What an alias stands for, and then the command, if it is only another name for one.
+        var stands = c.App.Settings.Aliases.FirstOrDefault(a => a.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Key: { } alias, Value: var text }
+            ? HasSecret(text) ? $"/{alias} is an alias with a password in it. " : $"/{alias} stands for {text}. " : "";
+        name = DefaultAliases.NamedBy(c.App.Settings, name) ?? name;
+        var command = Find(c.App, name);
+        var topic = Help.Topic(name);
+        if (command is null && topic is null)
+        {
+            return stands.Length > 0 ? Answer(c, stands.TrimEnd()) : Problem(c, $"There is no command or topic {Wording.Shorten(name, 30)}");
+        }
+
+        var first = command is null ? topic!.Title
+            : $"{stands}/{command.Name} {command.Usage}".TrimEnd() + $". {command.About}" + (command.Aliases.Length > 0 ? $". Also /{string.Join(", /", command.Aliases)}" : "");
+        var more = new[] { command is null ? null : Help.For(command), topic }.OfType<HelpSection>()
+            .SelectMany(s => s.Paragraphs.Concat(s.Examples.Select(e => $"{e.Text}: {e.About}"))).ToList();
+        Show(c, first);
+        more.ForEach(m => Show(c, m));
+        return Answer(c, first + (more.Count == 0 ? "" : $". {Wording.Count(more.Count, "more line", "more lines")} in the messages"));
+    }
 
     private static Task<bool> Answer(CommandCall c, string text)
     {

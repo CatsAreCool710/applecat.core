@@ -21,6 +21,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Extensions/Prelude.js" LogicalName="Prelude.js" />
     <EmbeddedResource Include="Data/emoji.tsv" LogicalName="emoji.tsv" />
+    <EmbeddedResource Include="Data/help.md" LogicalName="help.md" />
     <None Include="Sounds/*.wav" CopyToOutputDirectory="PreserveNewest" LinkBase="Sounds" />
   </ItemGroup>
   <!-- Mac and Linux have libotr in their own packages. -->

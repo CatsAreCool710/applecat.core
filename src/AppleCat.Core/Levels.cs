@@ -199,6 +199,9 @@ public static class LevelText
         Levels.ClientCrap => "Other lines from AppleCat",
         Levels.ClientError => "Errors",
         Levels.Hilight => "Mentions",
+        Levels.NoAct => "Lines of the levels beside it don't count as unread",
+        Levels.NoHilight => "Lines of the levels beside it are never mentions",
+        Levels.NoSpeech => "Lines of the levels beside it aren't spoken",
         _ => Name(level),
     };
 }

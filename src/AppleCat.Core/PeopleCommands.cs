@@ -108,7 +108,7 @@ public static partial class Commands
             return Yes;
         }),
         new("speak", "TEXT", "Speaks a text", c => c.Rest.Length == 0 ? Usage(c, "speak") : Answer(c, c.Rest)),
-        new("hilight", "[-network or -channel] [WORD or -WORD]", "Adds a word that counts as a mention everywhere, on this network or in this channel, takes one away, or lists them. *help* is in helpful too", Highlight, "highlight"),
+        new("hilight", "[-network or -channel] [WORD or -WORD]", "Adds a word that counts as a mention everywhere, on this network or in this channel, takes one away, or lists them", Highlight, "highlight"),
         new("dehilight", "WORD", "Takes away a word that counts as a mention", c => c.Rest.Length == 0
             ? Usage(c, "dehilight") : Highlight(c.With("-" + c.Rest)), "dehighlight"),
 
