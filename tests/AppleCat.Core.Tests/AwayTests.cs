@@ -180,6 +180,20 @@ public class AwayTests
         await server.Send(":s 305 me :Back");
         Assert.EndsWith("PRIVMSG #a :\u0001ACTION is back after 3h 0m\u0001", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
 
+        // Three hours later it is told again, but not once more right after that, nor is coming back from it.
+        await GoAway(t, server, "coffee");
+        Assert.EndsWith("ACTION is away: coffee\u0001", await Next(server), StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/back"));
+        Assert.Equal("AWAY", await Next(server));
+        await server.Send(":s 305 me :Back");
+        Assert.Contains("ACTION is back", await Next(server), StringComparison.Ordinal);
+        await t.Until(() => !t.Network.IsAway, "back from coffee");
+        await GoAway(t, server, "tea");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/back"));
+        Assert.Equal("AWAY", await Next(server));
+        await server.Send(":s 305 me :Back");
+        await t.Until(() => !t.Network.IsAway, "back from tea");
+
         // Being marked away by the computer isn't told.
         t.App.Preferences.IsAwayWhenLocked = true;
         t.App.ComputerLocked(true);
@@ -190,7 +204,7 @@ public class AwayTests
         Assert.Equal("AWAY", await server.Expect("AWAY"));
         await server.Send(":s 305 me :Back", ":ann!a@h PRIVMSG #a :marker");
         await t.Until(() => !t.Network.IsAway && t.Conversation("#a").Lines.Any(l => l.Text == "marker"), "back");
-        Assert.Equal(2, t.Conversation("#a").Lines.Count(l => l.IsOwn));
+        Assert.Equal(4, t.Conversation("#a").Lines.Count(l => l.IsOwn));
         Assert.DoesNotContain(t.Conversation("#b").Lines, l => l.IsOwn);
         Assert.Empty(t.Failures);
     });

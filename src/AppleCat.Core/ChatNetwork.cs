@@ -1278,6 +1278,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The channels that know that the user is away.</summary>
     private readonly List<Conversation> _toldAway = [];
 
+    /// <summary>Going away and coming back again and again tells a channel only once in this time.</summary>
+    private static readonly TimeSpan _awayNewsGap = TimeSpan.FromMinutes(5);
+    private readonly Dictionary<Conversation, long> _toldAwayAt = [];
+
     /// <summary>When the server was last asked to mark the user back because they wrote something.</summary>
     private long? _returningAt;
 
@@ -1324,6 +1328,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if (!isBack)
             {
+                if (_toldAwayAt.TryGetValue(channel, out var last) && App.Clock.GetElapsedTime(last) < _awayNewsGap)
+                {
+                    continue;
+                }
+
+                _toldAwayAt[channel] = App.Clock.GetTimestamp();
                 _toldAway.Add(channel);
             }
 
@@ -1367,11 +1377,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return false;
         }
 
-        if (text.Length > 0)
-        {
-            Wrote(place, kind);
-        }
-
         ForgetNewPassword(new IrcMessage("PRIVMSG", target, text));
         if (LineRedactor.RedactMessage(target, text) == text && !IsHiddenFromScripts(place))
         {
@@ -1381,6 +1386,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
 
             text = changed;
+        }
+
+        // Only what really goes out: a script may keep it, and an ended OTR chat sends nothing.
+        if (text.Length > 0 && Otr.StateOf(target) != OtrState.Ended)
+        {
+            Wrote(place, kind);
         }
 
         if (DirectChats.IsName(target))

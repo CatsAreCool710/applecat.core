@@ -533,7 +533,7 @@ With the setting away_answer on, each person who writes to you privately gets on
 See: awaytell, aaway, back, awaylist, dnd
 
 ## awaytell
-Many channels don't welcome such messages, so none is told until you turn it on there. Being marked away by itself, as when the computer is locked, is never told.
+Many channels don't welcome such messages, so none is told until you turn it on there. Being marked away by itself, as when the computer is locked, is never told. Going away again within five minutes isn't told either.
 - `/awaytell`: turns it on or off for this channel
 - `/awaytell off`: turns it off
 - `/awaytell list`: says which channels are told
