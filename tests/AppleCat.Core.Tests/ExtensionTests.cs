@@ -258,16 +258,26 @@ public sealed class ExtensionTests : IDisposable
 
     [Theory]
     [InlineData("while (true) {}")]
+    [InlineData("while (true) applecat.current.run('/inner');")]
     [InlineData("const all = []; while (true) all.push('x'.repeat(100000) + all.length);")]
     [InlineData("const deeper = () => deeper() + 1; deeper();")]
     public void An_endless_script_is_stopped_and_unloaded(string body) => OneThread.Run(async () =>
     {
-        await using var t = Start("applecat.on('message', () => { " + body + " });");
+        await using var t = Start("applecat.command('inner', () => {}); applecat.on('message', () => { " + body + " });");
         t.Network.Handle(From("ann", "one"));
         t.Network.Handle(From("ann", "two"));
         Assert.Equal(["one", "two"], Texts(t));
         Assert.Null(t.App.Extensions.Find("own"));
         Assert.False(t.App.Settings.Extensions["own"].IsOn);
+        t.Failures.Clear();
+    });
+
+    [Fact]
+    public void An_endless_script_is_stopped_after_waiting_too() => OneThread.Run(async () =>
+    {
+        await using var t = Start("applecat.command('own', async () => { await files.write('a.txt', 'x'); while (true) {} });");
+        _ = Type(t, "/own");
+        await t.Until(() => t.App.Extensions.Find("own") is null, "stopped");
         t.Failures.Clear();
     });
 

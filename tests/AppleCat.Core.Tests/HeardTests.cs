@@ -50,6 +50,7 @@ public class HeardTests
     {
         using var server = new ScriptedServer();
         await using var t = await Connect(server);
+        Assert.Contains(t.Listener.Take(), s => s.Contains("To join a channel, type /join", StringComparison.Ordinal));
         await Join(t, server, "#a");
         Assert.Equal("#a", t.App.Current?.Name);
         var entering = t.Listener.Take().Where(s => !s.StartsWith("Net:", StringComparison.Ordinal)).ToList();

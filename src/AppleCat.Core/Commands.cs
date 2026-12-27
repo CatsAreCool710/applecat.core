@@ -105,7 +105,7 @@ public static partial class Commands
         {
             if (c.Rest.Length == 0 || c.App.Search(c.Rest) is not [{ } found, ..])
             {
-                return Problem(c, "No conversation by that name");
+                return Problem(c, $"There is no conversation {Wording.Shorten(c.Rest, 40)}");
             }
 
             c.App.Current = found;
@@ -191,8 +191,8 @@ public static partial class Commands
             ? Usage(c, "slap") : c.Network.SayAsync(c.Conversation, $"slaps {c.Rest} around a bit with a large trout", MessageKind.Action)),
         new("bridge", "[NICK]", "Marks a nick as a relay bot, so its messages show who sent them, or lists relay bots", c => Bridge(c, true)),
         new("unbridge", "NICK", "Unmarks a relay bot", c => Bridge(c, false)),
-        new("friend", "[NICK]", "Adds a friend and tells you when they go online or offline, or lists friends", c => Friend(c, true), "notify"),
-        new("unfriend", "NICK", "Removes a friend", c => Friend(c, false)),
+        new("friend", "[NICKS]", "Adds friends and tells you when they go online or offline, or lists friends", c => Friend(c, true), "notify"),
+        new("unfriend", "NICKS", "Removes friends", c => Friend(c, false)),
 
         new("nick", "NICK", "Changes your nick", c => c.Rest.Length == 0 ? Usage(c, "nick")
             : c.Network.SendAsync(irc => irc.ChangeNickAsync(CommandCall.Split(c.Rest).First))),
@@ -530,7 +530,7 @@ public static partial class Commands
         var isHidden = app.HidesFromScripts && (HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text));
         if (((isHidden ? ByName.GetValueOrDefault(name) : null) ?? Find(app, name)) is not { } command)
         {
-            app.Announcer.Answer($"There is no command {Wording.Shorten(name, 30)}");
+            app.Announcer.Answer($"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
             return Task.FromResult(false);
         }
 
@@ -998,11 +998,17 @@ public static partial class Commands
 
     private static Task<bool> Friend(CommandCall c, bool isFriend)
     {
-        var who = CommandCall.Split(c.Rest).First;
-        if (who.Length > 0)
+        var nicks = c.Rest.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
+        if (nicks.Length > 0)
         {
-            c.Network.SetFriend(who, isFriend);
-            c.App.Announcer.Answer(isFriend ? $"{who} is a friend" : $"{who} is no longer a friend");
+            foreach (var nick in nicks)
+            {
+                c.Network.SetFriend(nick, isFriend);
+            }
+
+            var who = Wording.Names(nicks);
+            c.App.Announcer.Answer(nicks.Length == 1 ? isFriend ? $"{who} is a friend" : $"{who} is no longer a friend"
+                : isFriend ? $"{who} are friends" : $"{who} are no longer friends");
             return Yes;
         }
 

@@ -134,7 +134,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 - `on(event, handler, priority)`
 - `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` can be `async`. When it couldn't be done it returns `false`, or a text that tells the user why. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
-- `action(name, { title, keys, run })` adds an item to the Tools menu, with keys such as `"Ctrl+Alt+W"`.
+- `action(name, { title, keys, run })` adds an item to the Tools menu, with keys such as `"Ctrl+Shift+F9"`.
 - `setting(name, { about, default, choices, least, most, lines, secret, tab, variables })` returns an object whose `value` is the setting now. Each script with settings has a page in the settings window, and `/set` has them too. `about` is what the setting is called there. With `variables: true` it is a text for `fill` with variables such as `$N` in it, so the settings list them and show an example.
   - `default: true` or `false` makes it a check box.
   - `choices` is a list, or an object with what each value is called, such as `{ short: "Short", long: "With seconds" }`.

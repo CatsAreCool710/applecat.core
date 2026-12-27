@@ -147,12 +147,12 @@ public sealed class ConnectedTests
         await using var t = new TestApp();
         foreach (var (typed, answer) in new[]
         {
-            ("/nosuch thing", "! There is no command nosuch"),
+            ("/nosuch thing", "! There is no command nosuch. To send it as a message, start with //"),
             ("hello", "! Messages go to a channel or a nick. Only commands work here"),
             ("/kick", "! /kick [CHANNEL] NICK [REASON]"),
             ("/msg ann", "! /msg NAME MESSAGE"),
             ("/msg ann hi", "! Not connected"),
-            ("/goto zzz", "! No conversation by that name"),
+            ("/goto zzz", "! There is no conversation zzz"),
             ("/reply x", "! There is nothing here to reply to"),
         })
         {
@@ -168,6 +168,18 @@ public sealed class ConnectedTests
             await Commands.TypedAsync(t.App, t.Network.Server, "/" + command.Name);
             await Commands.TypedAsync(t.App, t.App.Current!, $"/{command.Name} # , x");
         }
+    });
+
+    [Fact]
+    public void Several_friends_can_be_added_at_once() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        await Commands.TypedAsync(t.App, t.Network.Server, "/friend ann, bob,cat");
+        Assert.Equal(["ann", "bob", "cat"], t.Network.Config.Friends);
+        Assert.Equal("! ann, bob and cat are friends", t.Listener.Take()[^1]);
+        await Commands.TypedAsync(t.App, t.Network.Server, "/unfriend bob");
+        Assert.Equal("! bob is no longer a friend", t.Listener.Take()[^1]);
+        Assert.Equal(["ann", "cat"], t.Network.Config.Friends);
     });
 
     [Fact]

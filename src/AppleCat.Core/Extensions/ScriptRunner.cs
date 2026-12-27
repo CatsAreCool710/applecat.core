@@ -58,6 +58,7 @@ internal sealed class ScriptRunner : IDisposable
     private readonly Extension _extension;
     private readonly string _source;
     private readonly Engine _engine;
+    private readonly RunLimit _limit = new();
     private readonly CancellationTokenSource _ending = new();
     private readonly ConditionalWeakTable<object, StrongBox<int>> _numbers = [];
     private readonly Dictionary<int, WeakReference<object>> _things = [];
@@ -71,7 +72,7 @@ internal sealed class ScriptRunner : IDisposable
         _extension = extension;
         _source = source;
         _engine = new Engine(options => options
-            .TimeoutInterval(LongestRun)
+            .Constraint(_limit)
             .LimitMemory(MostMemory)
             .LimitRecursion(500)
             .MaxArraySize(5_000_000)
@@ -84,6 +85,7 @@ internal sealed class ScriptRunner : IDisposable
 
     public void Start()
     {
+        using var run = _limit.Begin();
         var api = _engine.Call(_engine.Evaluate(Prelude.Value), Host()).AsObject();
         foreach (var name in new[] { "applecat", "store", "files", "secrets", "fetch", "console", "programs", "setTimeout", "setInterval", "clearTimeout", "clearInterval" })
         {
@@ -95,7 +97,11 @@ internal sealed class ScriptRunner : IDisposable
     }
 
     /// <summary>Runs something else in it, and gives the result as text.</summary>
-    public string Evaluate(string text) => Call(_show, _engine.Evaluate(text, "eval")).ToString();
+    public string Evaluate(string text)
+    {
+        using var run = _limit.Begin();
+        return Call(_show, _engine.Evaluate(text, "eval")).ToString();
+    }
 
     public void Dispose()
     {
@@ -115,6 +121,46 @@ internal sealed class ScriptRunner : IDisposable
 
     /// <summary>It would do the same again, and the interface would wait for it every time.</summary>
     public static bool IsRunaway(Exception e) => e is TimeoutException or MemoryLimitExceededException or RecursionDepthOverflowException or StatementsCountOverflowException;
+
+    /// <summary>
+    /// Stops a script that runs for too long at once. What it runs of its own through AppleCat, such
+    /// as its commands, is part of the same time, or it could go on forever by running those.
+    /// </summary>
+    private sealed class RunLimit : Constraint
+    {
+        private int _depth;
+        private long _startedAt;
+
+        public override bool IsAmortizable => true;
+
+        public Run Begin()
+        {
+            if (_depth++ == 0)
+            {
+                _startedAt = Stopwatch.GetTimestamp();
+            }
+
+            return new Run(this);
+        }
+
+        public override void Check()
+        {
+            if (_depth > 0 && Stopwatch.GetElapsedTime(_startedAt) > LongestRun)
+            {
+                throw new TimeoutException();
+            }
+        }
+
+        /// <summary>Jint calls this for each call into the script, also for those within another.</summary>
+        public override void Reset()
+        {
+        }
+
+        public readonly struct Run(RunLimit limit) : IDisposable
+        {
+            public void Dispose() => limit._depth--;
+        }
+    }
 
     // ---- What a script can do.
 
@@ -340,6 +386,7 @@ internal sealed class ScriptRunner : IDisposable
     /// <summary>Calls something of the script's, and what waits for that.</summary>
     private JsValue Call(JsValue run, params JsValue[] given)
     {
+        using var limit = _limit.Begin();
         var result = _engine.Call(run, given);
         _engine.Advanced.ProcessTasks();
         return result;
@@ -551,6 +598,7 @@ internal sealed class ScriptRunner : IDisposable
             _extension.Guard(() =>
             {
                 // The time that the script waited isn't time that it took.
+                using var limit = _limit.Begin();
                 _engine.Constraints.Reset();
                 if (wrong is null)
                 {

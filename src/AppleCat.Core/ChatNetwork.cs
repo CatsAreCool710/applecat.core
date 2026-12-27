@@ -2521,6 +2521,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             _ = WatchAsync(ListZncNetworksAsync(isAsked: false));
         }
+
+        // Someone new to a network would otherwise be left in the server's window.
+        if (Config is { Bouncer: BouncerKind.None, Channels.Count: 0, CommandsOnConnect.Count: 0 } && !Conversations.Any(c => c.IsTalk))
+        {
+            Tell(null, LineKind.Info, Levels.ClientNotice, "To join a channel, type /join and its name, such as /join #cats. To see which there are, type /list", isSaid: true);
+        }
     }
 
     private void NickRefused(NickRefusedEvent e)

@@ -48,7 +48,7 @@ public class AliasTests
         Assert.True(await Type(t, "/alias remove t"));
         Assert.True(await Type(t, "/alias k me kicks $*"));
         Assert.False(await Type(t, "/j #a"));
-        Assert.Equal("! There is no command j", t.Listener.Said[^1]);
+        Assert.Equal("! There is no command j. To send it as a message, start with //", t.Listener.Said[^1]);
 
         // Loaded again, those that are gone stay gone.
         DefaultAliases.Offer(t.App.Settings);

@@ -499,7 +499,7 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string LoginFailed(LoginFailedEvent e) => e.Failure switch
     {
         LoginFailure.NotOffered => "SASL login isn't available",
-        LoginFailure.NoUsableMethod => "The server offers no way of logging in with these details",
+        LoginFailure.NoUsableMethod => "The server has no login of the kind that was chosen. If it has NickServ, choose that in the network's settings",
         LoginFailure.Unavailable => "The login service isn't answering",
         LoginFailure.NotSafe => "Not logged in: the password would be sent without encryption",
         LoginFailure.ServerNotProven => "Not logged in: the server couldn't prove that it knows the password, so it may not be the real one",

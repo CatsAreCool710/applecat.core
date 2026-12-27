@@ -33,6 +33,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how it is put together, and [CHANGELO
 - [.NET's cryptography packages](https://learn.microsoft.com/dotnet/api/system.security.cryptography.pkcs), for passwords in backups: MIT.
 - [libotr](https://otr.cypherpunks.ca/), and [libgcrypt and libgpg-error](https://gnupg.org/) which it needs, for Off-the-Record: LGPL 2.1. [Where these files are from](src/AppleCat.Core/native/README.md).
 - [Bouncy Castle](https://www.bouncycastle.org/) for FiSH, and [MimeMapping](https://github.com/zone117x/MimeMapping) for the kinds of files: MIT.
+- [Markdig](https://github.com/xoofx/markdig) by Alexandre Mutel, for the help: BSD 2-Clause.
+- [NuGet.Versioning](https://github.com/NuGet/NuGet.Client), for comparing versions: Apache 2.0.
 - [Jint](https://github.com/sebastienros/jint) by Sebastien Ros, for scripts: BSD 2-Clause.
 - The [sounds](src/AppleCat.Core/Sounds/README.md) by Jeremiah Ticket and Storm Dragon: WTFPL, and some GPL 3 or later.
 - [Unicode's names for emoji](src/AppleCat.Core/Data/README.md): Unicode License.
