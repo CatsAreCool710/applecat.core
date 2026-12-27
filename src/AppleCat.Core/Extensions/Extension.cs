@@ -91,7 +91,10 @@ public sealed class Extension
 
     internal List<Hook<Func<Conversation, string, string, IReadOnlyList<string>, IReadOnlyList<string>>>> Completing { get; } = [];
 
-    internal List<ExtensionCommand> Commands { get; } = [];
+    internal List<ExtensionCommand> OwnCommands { get; } = [];
+
+    /// <summary>The commands it added.</summary>
+    public IReadOnlyList<ExtensionCommand> Commands => OwnCommands;
 
     internal List<ClientAction> Actions { get; } = [];
 
@@ -151,8 +154,8 @@ public sealed class Extension
         string name, string usage, string about, Func<CommandCall, Task<bool>> run, Func<Conversation, IReadOnlyList<string>, IEnumerable<string>?>? complete = null)
     {
         CheckName(name);
-        Commands.RemoveAll(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        Commands.Add(new(new Command(name, usage, about, run), complete));
+        OwnCommands.RemoveAll(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        OwnCommands.Add(new(new Command(name, usage, about, run), complete));
         _all.Change();
     }
 
@@ -380,7 +383,7 @@ public sealed class Extension
         Lines.Clear();
         Switched.Clear();
         Completing.Clear();
-        Commands.Clear();
+        OwnCommands.Clear();
         Actions.Clear();
         Settings.Clear();
         Timers.Clear();

@@ -44,7 +44,8 @@ public sealed class ExtensionList(ChatApp app)
 
     internal IEnumerable<NamedSetting<Preferences>> Settings => Loaded.SelectMany(e => e.Settings);
 
-    internal IEnumerable<ExtensionCommand> Commands => Loaded.SelectMany(e => e.Commands);
+    /// <summary>The commands that scripts and plugins added.</summary>
+    public IEnumerable<ExtensionCommand> Commands => Loaded.SelectMany(e => e.Commands);
 
     internal ExtensionConfig ConfigOf(string name)
     {
@@ -570,7 +571,7 @@ public sealed class ExtensionList(ChatApp app)
 
         foreach (var extension in Loaded)
         {
-            if (extension.Commands.Find(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } found)
+            if (extension.OwnCommands.Find(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } found)
             {
                 return found.Command with { Run = c => Run(extension, found.Command, c) };
             }

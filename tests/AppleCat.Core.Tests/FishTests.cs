@@ -153,13 +153,20 @@ public sealed class FishTests
     public void Encrypted_messages_are_only_kept_when_wanted(bool isKept) => OneThread.Run(async () =>
     {
         var folder = Directory.CreateTempSubdirectory("applecat-fish-").FullName;
-        await using var t = new TestApp(history: new HistoryStore(Path.Combine(folder, "history.db")));
-        t.App.Preferences.KeepsEncrypted = isKept;
-        Commands.SetKey(t.Network, "#cats", "correct-horse");
-        t.Network.Handle(From("ann", "#cats", "secret", isEncrypted: true));
-        t.Network.Handle(From("ann", "#dogs", "public"));
-        Assert.Single(await t.App.History.SearchAsync("public"));
-        Assert.Equal(isKept ? 1 : 0, (await t.App.History.SearchAsync("secret")).Length);
+        try
+        {
+            await using var t = new TestApp(history: new HistoryStore(Path.Combine(folder, "history.db")));
+            t.App.Preferences.KeepsEncrypted = isKept;
+            Commands.SetKey(t.Network, "#cats", "correct-horse");
+            t.Network.Handle(From("ann", "#cats", "secret", isEncrypted: true));
+            t.Network.Handle(From("ann", "#dogs", "public"));
+            Assert.Single(await t.App.History.SearchAsync("public"));
+            Assert.Equal(isKept ? 1 : 0, (await t.App.History.SearchAsync("secret")).Length);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     });
 
     [Fact]
