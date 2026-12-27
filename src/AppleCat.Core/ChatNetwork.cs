@@ -203,9 +203,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return config;
     }
 
-    internal void SetNotices(ConversationConfig config, NoticeLevel level)
+    internal void SetMuted(ConversationConfig config, bool isMuted)
     {
-        config.Notices = level;
+        config.IsMuted = isMuted;
         Find(config.Name)?.NoticesChanged();
     }
 
@@ -2442,7 +2442,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         foreach (var change in e.Changes.Where(c => c.Kind == ModeKind.Status && c.Value is { } nick && Names.Equals(nick, Nick)))
         {
             var at = Rules.StatusModes.IndexOf(change.Mode, StringComparison.Ordinal);
-            if (!App.IsReading(where) && where.HeardSpeech == SpeechChoice.Default && !where.IsNew)
+            if (where.Speaks && !App.Announcer.Hears(where) && !where.IsNew)
             {
                 App.Announcer.Personal($"{App.Announcer.NameOf(where)}, {Wording.Modes(e, Rules)}");
             }

@@ -103,7 +103,7 @@ internal sealed class SharedMarks(ChatNetwork network)
     /// <summary>Those of the bouncer itself are nobody's channels or chats.</summary>
     private static bool IsShared(string name) => name.Length > 0 && name[0] != '*';
 
-    private static bool IsOn(ConversationConfig config, string key) => key == Muted ? config.Notices == NoticeLevel.Nothing : config.IsPinned;
+    private static bool IsOn(ConversationConfig config, string key) => key == Muted ? config.IsMuted : config.IsPinned;
 
     private static bool Agreed(ConversationConfig config, string key) => key == Muted ? config.WasSharedMuted : config.WasSharedPinned;
 
@@ -127,7 +127,7 @@ internal sealed class SharedMarks(ChatNetwork network)
         {
             if (key == Muted)
             {
-                network.SetNotices(config, isOn ? NoticeLevel.Nothing : NoticeLevel.Default);
+                network.SetMuted(config, isOn);
             }
             else
             {

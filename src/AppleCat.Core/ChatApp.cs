@@ -815,7 +815,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Alert(AlertKind kind, Conversation where, ChatLine line)
     {
-        if (where.HeardNotices != NoticeLevel.Nothing && !IsQuiet && !where.MutesNotifications
+        if (!where.IsMuted && !IsQuiet && !where.MutesNotifications
             && !(Preferences.QuietStopsNotifications && Quiet.Holds(line.Sender, kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None)))
         {
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where)));
@@ -827,9 +827,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         var info = Sounds.Of(sound);
         var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
-        if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound) && where?.MutesSounds != true && (isAboutUs || !Quiet.Holds(from, isPrivate))
+        if (Preferences.PlaysSounds && Sounds.IsOn(Preferences, sound) && where is not { MutesSounds: true } and not { IsMuted: true } && (isAboutUs || !Quiet.Holds(from, isPrivate))
             && (IsActive || Preferences.PlaysSoundsInBackground)
-            && (where is null || (info.HasPlace ? IsHeard(where) : where.HeardNotices != NoticeLevel.Nothing || IsReading(where)))
+            && (where is null || !info.HasPlace || IsHeard(where))
             && !IsQuiet && _gate.Lets(sound, age) && Extensions.OnSound(sound))
         {
             Sounded?.Invoke(sound);
@@ -837,12 +837,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The messages and events of a conversation have their sounds.</summary>
-    internal bool IsHeard(Conversation where) => IsReading(where) || where.HeardNotices switch
-    {
-        NoticeLevel.Nothing or NoticeLevel.Mentions => false,
-        NoticeLevel.Everything => true,
-        _ => Preferences.SoundsFrom == SoundPlace.Every || (Preferences.SoundsFrom == SoundPlace.Current && Current == where),
-    };
+    internal bool IsHeard(Conversation where) => !where.IsMuted && (Current == where || Preferences.SoundPlace == SoundPlace.All);
 
     internal void Trim(Conversation conversation)
     {

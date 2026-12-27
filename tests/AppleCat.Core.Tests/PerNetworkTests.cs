@@ -69,13 +69,13 @@ public sealed class PerNetworkTests : IDisposable
 
         // Speech for the whole network, and a channel that differs.
         t.Listener.Take();
-        t.Network.Config.Speech = SpeechChoice.On;
+        t.Network.Config.Spoken.WhenNotOpen = true;
         t.Network.Config.Filters = ["spam"];
         await server.Send(":ann!u@h PRIVMSG #b :spam spam", ":ann!u@h PRIVMSG #b :heard");
         await t.Until(() => t.Listener.Said.Exists(s => s.Contains("heard", StringComparison.Ordinal)), "heard");
         Assert.DoesNotContain(b.Lines, l => l.Text.Contains("spam", StringComparison.Ordinal));
         t.Listener.Take();
-        b.Speech = SpeechChoice.Off;
+        b.Speaks = false;
         await server.Send(":ann!u@h PRIVMSG #b :not heard", ":ann!u@h PRIVMSG #a :last");
         await t.Until(() => t.Listener.Said.Exists(s => s.Contains("last", StringComparison.Ordinal)), "last");
         Assert.DoesNotContain(t.Listener.Said, s => s.Contains("not heard", StringComparison.Ordinal));
@@ -109,11 +109,11 @@ public sealed class PerNetworkTests : IDisposable
         t.Listener.Take();
         await two.Send(":ann!u@h PRIVMSG #b :me: hello");
         await t.Until(() => t.Listener.Said.Exists(s => s.Contains("hello", StringComparison.Ordinal)), "the mention");
-        Assert.Contains(t.Listener.Take(), s => s.Contains("#b on Oh", StringComparison.Ordinal));
-        t.App.Preferences.SpeaksNetwork = SpokenNetwork.Never;
+        Assert.Contains(t.Listener.Take(), s => s.Contains("ann on #b, Oh: me: hello", StringComparison.Ordinal));
+        other.Config.SpeechFormats.Channel = "{nick} says {message}";
         await two.Send(":ann!u@h PRIVMSG #b :me: again");
         await t.Until(() => t.Listener.Said.Exists(s => s.Contains("again", StringComparison.Ordinal)), "the second");
-        Assert.DoesNotContain(t.Listener.Said, s => s.Contains(" on Oh", StringComparison.Ordinal));
+        Assert.Contains("ann says me: again", t.Listener.Said);
         two.Hang();
     });
 

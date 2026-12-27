@@ -242,37 +242,54 @@ public static partial class Commands
             c.App.Announcer.Answer("Cleared");
             return Yes;
         }),
-        new("speech", "[CHANNEL] [on, off or default]", "Chooses whether a conversation is spoken: on also in the background, default while it is open", c =>
+        new("ftts", "[on, off, here or background]", "Turns all speech on or off. With here, only for this conversation, and with background, only while AppleCat is in the background", c =>
+        {
+            var p = c.App.Preferences;
+            var word = c.Rest.ToUpperInvariant();
+            if (word == "HERE")
+            {
+                c.Conversation.Speaks = !c.Conversation.Speaks;
+                c.App.Announcer.Answer(c.Conversation.SpeechText);
+                return Yes;
+            }
+
+            if (word is not ("" or "ON" or "OFF" or "BACKGROUND"))
+            {
+                return Usage(c, "ftts");
+            }
+
+            if (word == "BACKGROUND")
+            {
+                p.SpeaksInBackground = !p.SpeaksInBackground;
+            }
+            else
+            {
+                p.Speaks = word == "ON" || (word.Length == 0 && !p.Speaks);
+            }
+
+            c.App.ApplyPreferences();
+            c.App.Announcer.Answer(word == "BACKGROUND" ? $"Speech in the background {(p.SpeaksInBackground ? "on" : "off")}" : $"Speech {(p.Speaks ? "on" : "off")}");
+            return Yes;
+        }, "tts"),
+        new("speech", "[CHANNEL] [on or off]", "Turns speech on or off for this conversation or another. Mentions are still spoken", c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
-            var where = Enum.TryParse<SpeechChoice>(first, ignoreCase: true, out _) && rest.Length == 0 ? null : c.Network.Find(first);
-            var word = where is null ? c.Rest : rest;
+            var where = c.Network.Find(first);
+            var word = (where is null ? c.Rest : rest).ToUpperInvariant();
             where ??= c.Conversation;
-            if (word.Length > 0)
+            if (word is not ("" or "ON" or "OFF"))
             {
-                if (!Enum.TryParse<SpeechChoice>(word, ignoreCase: true, out var choice) || int.TryParse(word, out _))
-                {
-                    return Usage(c, "speech");
-                }
+                return Usage(c, "speech");
+            }
 
-                where.Speech = choice;
+            if (c.Rest.Length == 0 || word.Length > 0)
+            {
+                where.Speaks = word.Length == 0 ? !where.Speaks : word == "ON";
             }
 
             c.App.Announcer.Answer(where.SpeechText);
             return Yes;
         }),
-        new("notify", "everything, mentions, nothing or default", "Chooses what you hear from this conversation", c =>
-        {
-            if (!Enum.TryParse<NoticeLevel>(c.Rest, ignoreCase: true, out var level) || int.TryParse(c.Rest, out _))
-            {
-                return Usage(c, "notify");
-            }
-
-            c.Conversation.Notices = level;
-            c.App.Announcer.Answer($"{c.Conversation.Title}: {c.Rest.ToLowerInvariant()}");
-            return Yes;
-        }),
-
         new("login", "[ACCOUNT PASSWORD]", "Logs in to your account now, without connecting again. Alone, it uses the login that is set for the network", c =>
         {
             var (account, password) = CommandCall.Split(c.Rest);

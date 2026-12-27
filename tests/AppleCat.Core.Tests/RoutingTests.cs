@@ -267,10 +267,10 @@ public sealed class RoutingTests
         var b = t.Network.Open("#b", ConversationKind.Channel);
         Next();
         t.Network.Handle(Said("ann", "hi", "#b"));
-        t.App.Preferences.SoundsFrom = SoundPlace.Every;
+        t.App.Preferences.SoundPlace = SoundPlace.All;
         Next();
         t.Network.Handle(Said("ann", "hi", "#b", MessageKind.Notice));
-        b.Notices = NoticeLevel.Nothing;
+        b.IsMuted = true;
         Next();
         t.Network.Handle(Said("ann", "me", "#b"));
         t.App.Preferences.SoundSwitches[SoundEvent.Message] = false;
@@ -331,7 +331,7 @@ public sealed class RoutingTests
         Assert.True(gate.Lets(SoundEvent.Private, old));
         _clock.Advance(TimeSpan.FromSeconds(20));
         Assert.False(gate.Lets(SoundEvent.Private, old));
-        p.CatchUpSound = CatchUpSound.None;
+        p.PlaysMissedSound = false;
         _clock.Advance(TimeSpan.FromMinutes(5));
         Assert.False(gate.Lets(SoundEvent.Private, old));
         p.LimitsSounds = false;
@@ -517,6 +517,6 @@ public sealed class RoutingTests
         t.Network.Handle(Said("ann", "hi", "#my_cats"));
         t.App.Announcer.Repeat();
         t.App.Announcer.Repeat();
-        Assert.Equal(["my cats, ann: hi", "! my cats, ann: hi", "! my cats, ann: hi"], t.Listener.Take());
+        Assert.Equal(["ann on my cats: hi", "! ann on my cats: hi", "! ann on my cats: hi"], t.Listener.Take());
     }
 }

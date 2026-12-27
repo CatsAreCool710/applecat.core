@@ -103,11 +103,11 @@ public sealed class ModelTests
         t.App.Preferences.ListTime = TimePlace.None;
         t.App.ApplyPreferences();
         Assert.Equal(line.Spoken, line.ToString());
-        t.App.Preferences.TextComesFirst = true;
+        t.App.Preferences.SpeechFormats.Message = "{message}, {nick}";
         t.App.Preferences.SpokenTime = TimePlace.After;
         t.App.ApplyPreferences();
         Assert.Equal($"hi all, ann, {t.App.Wording.Time(Noon)}", line.Spoken);
-        t.App.Preferences.TextComesFirst = false;
+        t.App.Preferences.SpeechFormats.Message = "";
         t.App.Preferences.SpokenTime = TimePlace.None;
         t.App.ApplyPreferences();
 
@@ -213,24 +213,29 @@ public sealed class ModelTests
         t.Network.Handle(Said("ann", "old me", "#b", "9", -9, isHistory: true));
         t.Network.Handle(new JoinedEvent("#a", new("cy"), false));
         t.Network.Handle(new TopicEvent("#a", "Cats", "ann", true));
-        Assert.Equal(["ann: hi", "#b, ann: me!", "Private message, bob: psst", "ann changed the topic: Cats"], said.Take());
+        Assert.Equal(["ann: hi", "ann on #b: me!", "Private message from bob: psst", "ann changed the topic: Cats"], said.Take());
 
         t.App.IsActive = false;
         t.Network.Handle(Said("ann", "hi"));
         t.Network.Handle(Said("ann", "hi me"));
-        Assert.Equal(["#a, ann: hi me"], said.Take());
+        Assert.Equal(["ann on #a: hi", "ann on #a: hi me"], said.Take());
+        a.SpeaksInBackground = false;
+        t.Network.Handle(Said("ann", "hi me"));
+        t.Network.Handle(Said("ann", "me!", "#b"));
+        Assert.Equal(["ann on #b: me!"], said.Take());
+        a.SpeaksInBackground = true;
         t.App.Preferences.SpeaksInBackground = false;
         t.Network.Handle(Said("ann", "hi me"));
         Assert.Empty(said.Take());
         t.App.IsActive = true;
 
-        a.Notices = NoticeLevel.Mentions;
-        b.Notices = NoticeLevel.Everything;
+        a.Speaks = false;
+        b.SpeaksWhenNotOpen = true;
         t.Network.Handle(Said("ann", "hi"));
         t.Network.Handle(Said("ann", "hi", "#b"));
         t.Network.Handle(Said("ann", "me"));
-        Assert.Equal(["#b, ann: hi", "ann: me"], said.Take());
-        a.Notices = NoticeLevel.Nothing;
+        Assert.Equal(["ann on #b: hi", "ann: me"], said.Take());
+        a.IsMuted = true;
         t.Network.Handle(Said("ann", "me"));
         t.App.Preferences.Speaks = false;
         t.Network.Handle(Said("ann", "me", "#b"));

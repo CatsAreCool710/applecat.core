@@ -63,15 +63,6 @@ public enum TimeColor
     Accent,
 }
 
-/// <summary>When a conversation is spoken with the network it is on.</summary>
-public enum SpokenNetwork
-{
-    /// <summary>When several are connected, and it isn't on the one that is open.</summary>
-    WhenOther,
-    Always,
-    Never,
-}
-
 /// <summary>Lines to show what chat looks like with some settings.</summary>
 public static class SampleLines
 {

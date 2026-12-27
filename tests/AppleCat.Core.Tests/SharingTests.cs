@@ -99,7 +99,7 @@ public sealed class SharingTests : IDisposable
         using var server = new ScriptedServer();
         var config = server.Config("#ants", "#bees", "#cats");
         config.Conversations.AddRange([
-            new() { Name = "#ants", Notices = NoticeLevel.Nothing, WasSharedMuted = true }, // Unmuted elsewhere since.
+            new() { Name = "#ants", IsMuted = true, WasSharedMuted = true }, // Unmuted elsewhere since.
             new() { Name = "#bees", IsPinned = true }, // Pinned here while offline.
             new() { Name = "*status", IsPinned = true },
         ]);
@@ -112,16 +112,16 @@ public sealed class SharingTests : IDisposable
         // Only what changed here is told, and what changed there is taken.
         Assert.Equal("METADATA #bees SET soju.im/pinned 1", (await server.Expect("METADATA #")).Replace(" :", " ", StringComparison.Ordinal));
         await t.Until(() => t.Conversation("#cats").IsPinned, "#cats pinned");
-        Assert.Equal((NoticeLevel.Default, NoticeLevel.Nothing), (t.Conversation("#ants").Notices, t.Conversation("#cats").Notices));
+        Assert.Equal((false, true), (t.Conversation("#ants").IsMuted, t.Conversation("#cats").IsMuted));
         Assert.Equal(["", "#bees", "#cats", "#ants"], t.Network.Conversations.Select(c => c.Name));
         Assert.Contains("pinned", t.Conversation("#cats").Spoken, StringComparison.Ordinal);
 
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#cats"), "/unpin"));
         Assert.Equal("METADATA #cats SET soju.im/pinned 0", (await server.Expect("METADATA #cats")).Replace(" :", " ", StringComparison.Ordinal));
-        t.Conversation("#ants").Notices = NoticeLevel.Nothing;
+        t.Conversation("#ants").IsMuted = true;
         Assert.Equal("METADATA #ants SET soju.im/muted 1", (await server.Expect("METADATA #ants")).Replace(" :", " ", StringComparison.Ordinal));
         await server.Send(":s METADATA #ants soju.im/muted * :0");
-        await t.Until(() => t.Conversation("#ants").Notices == NoticeLevel.Default, "#ants heard again");
+        await t.Until(() => !t.Conversation("#ants").IsMuted, "#ants heard again");
         Assert.DoesNotContain(server.Received, l => l.Contains("*status", StringComparison.Ordinal));
         Assert.Equal(3, server.Received.Count(l => l.StartsWith("METADATA #", StringComparison.Ordinal)));
     });

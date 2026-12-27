@@ -93,8 +93,12 @@ public class HeardTests
 
         Assert.Empty(await Hear(":bob!u@h PRIVMSG #a :hi", ":cat!u@h JOIN #a"));
         Assert.True(await Commands.TypedAsync(t.App, t.App.Current!, "/speech #a on"));
-        Assert.Equal(["! #a: speech on, also in the background"], t.Listener.Take());
-        Assert.Equal(["#a, bob: hi", "#a, dan joined"], await Hear(":bob!u@h PRIVMSG #a :hi", ":dan!u@h JOIN #a"));
+        Assert.Equal(["! #a: speech on"], t.Listener.Take());
+        // Speech is on or off. Whether it goes on while another is open is a choice of its own.
+        Assert.Empty(await Hear(":bob!u@h PRIVMSG #a :hi"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/chanset speech_not_open on"));
+        t.Listener.Take();
+        Assert.Equal(["bob on #a: hi", "#a, dan joined"], await Hear(":bob!u@h PRIVMSG #a :hi", ":dan!u@h JOIN #a"));
 
         await Commands.TypedAsync(t.App, t.App.Current!, "/speech #a off");
         t.Listener.Take();
@@ -248,7 +252,7 @@ public class HeardTests
         t.App.Preferences.SpeaksTopicOnJoin = false;
         await Join(t, server, "#a");
         Assert.DoesNotContain(t.Listener.Take(), s => s.Contains("opic", StringComparison.Ordinal));
-        t.Conversation("#a").Speech = SpeechChoice.Off;
+        t.Conversation("#a").Speaks = false;
         await server.Send(":me!u@h PART #a");
         await t.Until(() => !t.Conversation("#a").IsIn, "out");
         await Commands.TypedAsync(t.App, t.Network.Server, "/join #a");

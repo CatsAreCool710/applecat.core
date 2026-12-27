@@ -55,15 +55,20 @@ public static class Options
         Switch<Preferences>("speech_channels", "Speaks messages in other channels", p => p.SpeaksOtherChannels, (p, v) => p.SpeaksOtherChannels = v),
         Switch<Preferences>("speech_mentions", "Speaks mentions", p => p.SpeaksMentions, (p, v) => p.SpeaksMentions = v),
         Switch<Preferences>("speech_private", "Speaks private messages", p => p.SpeaksPrivateMessages, (p, v) => p.SpeaksPrivateMessages = v),
-        Switch<Preferences>("speech_background", "Speaks mentions and private messages while another program is in front", p => p.SpeaksInBackground, (p, v) => p.SpeaksInBackground = v),
+        Switch<Preferences>("speech_background", "Speaks incoming messages while AppleCat is in the background", p => p.SpeaksInBackground, (p, v) => p.SpeaksInBackground = v),
         Switch<Preferences>("speech_own", "Speaks your own messages", p => p.SpeaksOwnMessages, (p, v) => p.SpeaksOwnMessages = v),
         Switch<Preferences>("speech_connection", "Speaks connecting and losing the connection", p => p.SpeaksConnection, (p, v) => p.SpeaksConnection = v),
         Switch<Preferences>("speech_friends", "Speaks friends coming and going", p => p.SpeaksFriends, (p, v) => p.SpeaksFriends = v),
-        Choice<Preferences, SpokenNetwork>("speech_network", "When a conversation is spoken with its network: when it is on another one, always or never", p => p.SpeaksNetwork, (p, v) => p.SpeaksNetwork = v),
+        Switch<Preferences>("speech_network", "Always speaks the network with a conversation, not only when another is open", p => p.AlwaysSpeaksNetwork, (p, v) => p.AlwaysSpeaksNetwork = v),
         Switch<Preferences>("speech_topic_on_join", "Speaks the topic when you join a channel, and who set it", p => p.SpeaksTopicOnJoin, (p, v) => p.SpeaksTopicOnJoin = v),
         Switch<Preferences>("speech_typing", "Speaks who is typing", p => p.SpeaksTyping, (p, v) => p.SpeaksTyping = v),
         Switch<Preferences>("speech_summary", "Counts messages instead of reading them when many come at once", p => p.SumsUpBusyChannels, (p, v) => p.SumsUpBusyChannels = v),
-        Switch<Preferences>("speech_text_first", "Reads the message before who wrote it", p => p.TextComesFirst, (p, v) => p.TextComesFirst = v),
+        .. SpeechFormats.All.Select(f => new NamedSetting<Preferences>($"speech_format.{f.Name}", $"Speech format, {f.Label.ToLowerInvariant()}. Nothing for the default, {f.Default}", [],
+            p => f.Read(p.SpeechFormats), (p, v) => SpeechFormats.WhyNot(v) ?? Done(() => f.Write(p.SpeechFormats, v)))),
+        Choice<Preferences, SpokenEmoji>("speech_emoji", "Emoji in messages: all, count_repeats or none", p => p.SpokenEmoji, (p, v) => p.SpokenEmoji = v),
+        Choice<Preferences, SpokenLinks>("speech_links", "Links in messages: whole, only the site, or only the word link", p => p.SpokenLinks, (p, v) => p.SpokenLinks = v),
+        Switch<Preferences>("speech_replies", "Reads the message that a reply is to", p => p.SpeaksReplies, (p, v) => p.SpeaksReplies = v),
+        Switch<Preferences>("speech_reactions", "Reads reactions with their message", p => p.SpeaksReactions, (p, v) => p.SpeaksReactions = v),
         Switch<Preferences>("speech_plain_names", "Speaks channel names as words", p => p.SpeaksPlainNames, (p, v) => p.SpeaksPlainNames = v),
 
         Switch<Preferences>("speech_windows_voice", "Uses Windows' own voice when no screen reader is running", p => p.UsesWindowsVoice, (p, v) => p.UsesWindowsVoice = v),
@@ -151,8 +156,8 @@ public static class Options
         // Sounds and alerts.
         Switch<Preferences>("sounds", "Plays sounds", p => p.PlaysSounds, (p, v) => p.PlaysSounds = v),
         Number<Preferences>("sound_volume", "How loud sounds are, from 0 to 100", p => p.SoundVolume, (p, v) => p.SoundVolume = v, 0, 100),
-        Choice<Preferences, SoundPlace>("sound_conversations", "The conversations whose messages and events have a sound", p => p.SoundsFrom, (p, v) => p.SoundsFrom = v),
-        Switch<Preferences>("sound_background", "Plays sounds while another program is in front", p => p.PlaysSoundsInBackground, (p, v) => p.PlaysSoundsInBackground = v),
+        Choice<Preferences, SoundPlace>("sound_conversations", "Plays message and event sounds for the current conversation or all", p => p.SoundPlace, (p, v) => p.SoundPlace = v),
+        Switch<Preferences>("sound_background", "Plays sounds while AppleCat is in the background", p => p.PlaysSoundsInBackground, (p, v) => p.PlaysSoundsInBackground = v),
         Switch<Preferences>("sound_limit", "Keeps sounds from piling up", p => p.LimitsSounds, (p, v) => p.LimitsSounds = v),
         Number<Preferences>("sound_flood", "Milliseconds between sounds", p => p.SoundGap, (p, v) => p.SoundGap = v, 0, 5000),
         Number<Preferences>("alert_flood", "Milliseconds between sounds of mentions and private messages", p => p.AlertGap, (p, v) => p.AlertGap = v, 0, 5000),
@@ -161,7 +166,7 @@ public static class Options
         Number<Preferences>("sound_flood_count", "How many make a flood", p => p.FloodCount, (p, v) => p.FloodCount = v, 1, 100),
         Number<Preferences>("sound_flood_seconds", "The seconds they are counted in", p => p.FloodSeconds, (p, v) => p.FloodSeconds = v, 1, 600),
         Number<Preferences>("sound_flood_lull", "How many quiet seconds end a flood", p => p.FloodLull, (p, v) => p.FloodLull = v, 1, 600),
-        Choice<Preferences, CatchUpSound>("sound_catch_up", "Sounds for messages that were missed", p => p.CatchUpSound, (p, v) => p.CatchUpSound = v),
+        Switch<Preferences>("sound_missed", "Plays one sound for mentions and private messages that were missed", p => p.PlaysMissedSound, (p, v) => p.PlaysMissedSound = v),
         Number<Preferences>("missed_minutes", "How many minutes old a message is when it counts as missed", p => p.MissedMinutes, (p, v) => p.MissedMinutes = v, 0, 1440),
         Switch<Preferences>("notifications", "Shows notifications", p => p.ShowsNotifications, (p, v) => p.ShowsNotifications = v),
         Switch<Preferences>("flash_taskbar", "Flashes the taskbar button", p => p.FlashesTaskbar, (p, v) => p.FlashesTaskbar = v),
@@ -258,16 +263,19 @@ public static class Options
             (c, v) => Done(() => c.CommandsOnConnect = Parts(v))),
         Text<NetworkConfig>("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", c => c.OldEncoding, (c, v) => c.OldEncoding = v),
         Text<NetworkConfig>("spoken_name", "What the network is called in speech, or nothing for its name", c => c.SpokenName, (c, v) => c.SpokenName = v),
-        Choice<NetworkConfig, SpeechChoice>("speech", "Whether its conversations are spoken: default is while one is open, on is always", c => c.Speech, (c, v) => c.Speech = v),
-        Choice<NetworkConfig, NoticeLevel>("notify", "What you hear from its conversations", c => c.Notices, (c, v) => c.Notices = v),
+        Switch<NetworkConfig>("speech", "Speech. Mentions are spoken either way", c => c.Spoken.IsOn ?? true, (c, v) => c.Spoken.IsOn = v ? null : false),
+        Switch<NetworkConfig>("speech_background", "Speech while AppleCat is in the background, if it is on in the settings", c => c.Spoken.InBackground ?? true, (c, v) => c.Spoken.InBackground = v ? null : false),
+        Own("speech_channels", "Speaks messages in its channels that aren't open", p => p.SpeaksOtherChannels, c => c.Spoken.WhenNotOpen, (c, v) => c.Spoken.WhenNotOpen = v),
+        .. SpeechFormats.All.Select(f => new NamedSetting<NetworkConfig>($"speech_format.{f.Name}", $"Speech format there, {f.Label.ToLowerInvariant()}. Nothing for the one in the settings", [],
+            c => f.Read(c.SpeechFormats), (c, v) => SpeechFormats.WhyNot(v) ?? Done(() => f.Write(c.SpeechFormats, v)))),
         Switch<NetworkConfig>("sounds", "Its sounds", c => !c.MutesSounds, (c, v) => c.MutesSounds = !v),
         Switch<NetworkConfig>("notifications", "Its notifications", c => !c.MutesNotifications, (c, v) => c.MutesNotifications = !v),
         List<NetworkConfig>("highlight_words", "Words that count as a mention there, besides those everywhere", c => c.MentionWords, (c, v) => c.MentionWords = v),
         new("filters", "Texts that hide what others say there, with ; between them", [], c => string.Join("; ", c.Filters), (c, v) => Done(() => c.Filters = Parts(v))),
         Of<NetworkConfig>("hide_levels", "Lines that aren't shown there", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
-        Maybe<NetworkConfig>("history", "Keeps what is said there on this computer", c => c.KeepsHistory, (c, v) => c.KeepsHistory = v),
-        Maybe<NetworkConfig>("log", "Writes what is said there to text files", c => c.Logs, (c, v) => c.Logs = v),
-        Maybe<NetworkConfig>("typing", "Tells others there when you are typing", c => c.SendsTyping, (c, v) => c.SendsTyping = v),
+        Own("history", "Saves message history there", p => p.KeepsHistory, c => c.KeepsHistory, (c, v) => c.KeepsHistory = v),
+        Own("log", "Logs to text files there", p => p.WritesLogs, c => c.Logs, (c, v) => c.Logs = v),
+        Own("typing", "Sends typing notifications there", p => p.SendsTyping, c => c.SendsTyping, (c, v) => c.SendsTyping = v),
         Text<NetworkConfig>("quit_message", "What others there see when you leave the network", c => c.QuitMessage, (c, v) => c.QuitMessage = v),
         Text<NetworkConfig>("part_message", "What others there see when you leave a channel", c => c.PartMessage, (c, v) => c.PartMessage = v),
         Text<NetworkConfig>("kick_message", "The reason for a kick there when you type none", c => c.KickMessage, (c, v) => c.KickMessage = v),
@@ -282,8 +290,10 @@ public static class Options
 
     public static ImmutableArray<NamedSetting<Conversation>> Here { get; } =
     [
-        Choice<Conversation, SpeechChoice>("speech", "Whether it is spoken: default is while it is open, on is always", c => c.Speech, (c, v) => c.Speech = v),
-        Choice<Conversation, NoticeLevel>("notify", "What you hear from it", c => c.Notices, (c, v) => c.Notices = v),
+        Switch<Conversation>("speech", "Speech. Mentions are spoken either way", c => c.Speaks, (c, v) => c.Speaks = v),
+        Switch<Conversation>("speech_background", "Speech while AppleCat is in the background, if it is on in the settings", c => c.SpeaksInBackground, (c, v) => c.SpeaksInBackground = v),
+        Switch<Conversation>("speech_not_open", "Speech while another conversation is open", c => c.SpeaksWhenNotOpen, (c, v) => c.SpeaksWhenNotOpen = v),
+        Switch<Conversation>("muted", "Mutes all of it: speech, sounds and notifications, mentions included", c => c.IsMuted, (c, v) => c.IsMuted = v),
         Muted("sounds", "Its sounds", c => c.SoundsMutedUntil, (c, v) => c.SoundsMutedUntil = v),
         Muted("notifications", "Its notifications", c => c.NotificationsMutedUntil, (c, v) => c.NotificationsMutedUntil = v),
         new("filters", "Texts that hide what others say there, with ; between them. Mentions still show", [], c => string.Join("; ", c.Filters),
@@ -294,8 +304,8 @@ public static class Options
         Number<Conversation>("number", "Its window number, or 0 for the next free one", c => c.Number, (c, v) => c.Network.App.SetNumber(c, v), 0, 999),
         new("highlight_words", "Words that count as a mention there, with ; between them", [], c => string.Join("; ", c.MentionWords),
             (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that" : Done(() => c.MentionWords = Parts(v))),
-        Usual("history", "Keeps what is said there on this computer", c => c.Config?.KeepsHistory, (c, v) => c.Remember().KeepsHistory = v),
-        Usual("log", "Writes what is said there to a text file", c => c.Config?.Logs, (c, v) => c.Remember().Logs = v),
+        Kept("history", "Saves its message history", c => c.IsKept, (c, v) => c.IsKept = v),
+        Kept("log", "Logs it to a text file", c => c.IsLogged, (c, v) => c.IsLogged = v),
     ];
 
     /// <summary>
@@ -318,15 +328,18 @@ public static class Options
         new(name, about, ["on", "off"], c => read(c) is null ? "on" : "off", (c, text) =>
             Turned(text, read(c) is null) is { } isOn ? Done(() => write(c, isOn ? null : DoNotDisturb.Always)) : $"{name} is on or off");
 
-    private static NamedSetting<Conversation> Usual(string name, string about, Func<Conversation, bool?> read, Action<Conversation, bool?> write) =>
-        Maybe(name, about, read, write, c => c.IsTalk ? null : "Only channels and private chats have that");
+    private static NamedSetting<Conversation> Kept(string name, string about, Func<Conversation, bool> read, Action<Conversation, bool> write) =>
+        new(name, about, OnOff, c => read(c) ? "on" : "off", (c, text) =>
+            !c.IsTalk ? "Only channels and private chats have that"
+                : Turned(text, read(c)) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on or off")
+        { IsSwitch = true };
 
-    /// <summary>One that is as everywhere until it is set.</summary>
-    private static NamedSetting<T> Maybe<T>(string name, string about, Func<T, bool?> read, Action<T, bool?> write, Func<T, string?>? whyNot = null) =>
+    /// <summary>One of a network that is as in the settings until it is changed.</summary>
+    private static NamedSetting<NetworkConfig> Own(
+        string name, string about, Func<Preferences, bool> usual, Func<NetworkConfig, bool?> read, Action<NetworkConfig, bool?> write) =>
         new(name, about, ["on", "off", "default"], c => read(c) switch { true => "on", false => "off", _ => "default" }, (c, text) =>
-            whyNot?.Invoke(c) is { } reason ? reason
-                : text.Equals("default", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
-                : Turned(text, read(c) == true) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default");
+            text.Equals("default", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
+                : Turned(text, read(c) ?? usual(new())) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default");
 
     private static string? Done(Action action)
     {

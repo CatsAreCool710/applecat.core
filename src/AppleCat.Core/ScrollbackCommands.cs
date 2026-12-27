@@ -47,7 +47,7 @@ public static partial class Commands
             return await Answer(c, found.IsEmpty ? "Nothing found" : $"{(found.Length == 100 ? "The newest " : "")}{Wording.Count(found.Length, "message", "messages")} listed");
         }),
         new("scrollback", "goto TIME OR DAY, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first or last line", Scrollback, "sb"),
-        new("log", "[on, off, default or where]", "Says or changes whether this conversation is written to a text file", c =>
+        new("log", "[on, off or where]", "Says or changes whether this conversation is written to a text file", c =>
         {
             var what = CommandCall.Split(c.Rest).First.ToUpperInvariant();
             if (!c.Conversation.IsTalk)
@@ -55,10 +55,9 @@ public static partial class Commands
                 return Problem(c, "Only channels and private chats are logged");
             }
 
-            if (what is "ON" or "OFF" or "DEFAULT")
+            if (what is "ON" or "OFF")
             {
-                c.Conversation.Remember().Logs = what == "DEFAULT" ? null : what == "ON";
-                c.App.SaveSoon();
+                c.Conversation.IsLogged = what == "ON";
             }
             else if (what is not ("" or "WHERE"))
             {

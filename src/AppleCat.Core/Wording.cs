@@ -35,17 +35,38 @@ public sealed class Wording(Func<Preferences> preferences)
     public string Listed(ChatLine line) => Line(line, preferences().ListTime);
 
     /// <summary>A line as one sentence, with its time wherever it is wanted.</summary>
-    public string Line(ChatLine line, TimePlace place)
+    public string Line(ChatLine line, TimePlace place) => Whole(line, place, null, "", "", isPrivate: false);
+
+    /// <summary>
+    /// A line as it is spoken when it is from somewhere else, or when it isn't clear where the user is.
+    /// Private messages have no channel.
+    /// </summary>
+    internal string Spoken(ChatLine line, SpeechFormats? formats, string channel, string network, bool isPrivate) =>
+        Whole(line, preferences().SpokenTime, formats, channel, network, isPrivate);
+
+    private string Whole(ChatLine line, TimePlace place, SpeechFormats? formats, string channel, string network, bool isPrivate)
     {
-        var text = Body(line, preferences().TextComesFirst);
-        if (line.From.Length > 0)
+        var choice = preferences();
+        var format = SpeechFormats.Pick(Pick(line, isPrivate, channel.Length > 0), formats, choice.SpeechFormats);
+        var time = place == TimePlace.None ? "" : Time(line);
+        if (channel.Length == 0)
         {
-            text = $"{line.From}, {text}";
+            channel = line.From;
         }
 
-        return place == TimePlace.None || Time(line) is not { Length: > 0 } time ? text
+        var text = Body(line, format, time, channel, network, isPrivate, choice);
+        return time.Length == 0 || SpeechFormats.Has(format, "time") ? text
             : place == TimePlace.Before ? $"{time} {text}" : $"{text}, {time}";
     }
+
+    private static Func<SpeechFormats, string> Pick(ChatLine line, bool isPrivate, bool isElsewhere) => SpeechFormats.All[line.Kind switch
+    {
+        _ when !line.IsChat => 5,
+        LineKind.Notice => 4,
+        _ when isPrivate => 2,
+        LineKind.Action => 3,
+        _ => isElsewhere || line.From.Length > 0 ? 1 : 0,
+    }].Read;
 
     /// <summary>The time of a line, or empty when lines like it have none.</summary>
     public string Time(ChatLine line)
@@ -86,11 +107,19 @@ public sealed class Wording(Func<Preferences> preferences)
 
     public static string Day(DateTimeOffset time) => time.ToLocalTime().ToString("D", Culture);
 
-    private static string Body(ChatLine line, bool textComesFirst)
+    private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice)
     {
+        string Fill(string nick, string message) => SpeechFormats.Fill(format, name => name switch
+        {
+            "nick" => nick,
+            "message" => message,
+            "channel" => channel,
+            "network" => network,
+            _ => time,
+        });
         if (!line.IsChat)
         {
-            return line.PlainText;
+            return Fill("", line.PlainText);
         }
 
         // Always said, so that nobody in another chat passes for someone here.
@@ -104,6 +133,9 @@ public sealed class Wording(Func<Preferences> preferences)
             about += " to you only";
         }
 
+        var hasNick = SpeechFormats.Has(format, "nick");
+        var nickIsRightBefore = channel.Length == 0 && hasNick
+            && format.IndexOf("{nick}", StringComparison.OrdinalIgnoreCase) < format.IndexOf("{message}", StringComparison.OrdinalIgnoreCase);
         if (line.IsNotEncrypted)
         {
             about += ", not encrypted" + (line.ReplyTo is null ? "" : ",");
@@ -111,8 +143,8 @@ public sealed class Wording(Func<Preferences> preferences)
 
         if (line.RepliesTo is { } original)
         {
-            about += original.PlainText.Length > 0 && !textComesFirst
-                ? $" replying to {original.Sender}, {Shorten(original.PlainText)}"
+            about += original.PlainText.Length > 0 && nickIsRightBefore && choice.SpeaksReplies
+                ? $" replying to {original.Sender}, {Shorten(SpokenText.Clean(original.PlainText, choice))}"
                 : $" replying to {original.Sender}";
         }
         else if (line.ReplyTo is not null)
@@ -120,15 +152,14 @@ public sealed class Wording(Func<Preferences> preferences)
             about += " replying";
         }
 
-        var text = line.IsDeleted ? "deleted message" : line.PlainText;
-        var spoken = line.Kind switch
-        {
-            LineKind.Action => $"{line.Sender} {text}{about}",
-            _ when textComesFirst => $"{text}, {(line.Kind == LineKind.Notice ? "notice from " : "")}{line.Sender}{about}",
-            LineKind.Notice => $"Notice from {line.Sender}{about}: {text}",
-            _ => $"{line.Sender}{about}: {text}",
-        };
-        if (!line.Reactions.IsEmpty)
+        var text = line.IsDeleted ? "deleted message" : SpokenText.Clean(line.PlainText, choice);
+        var isAction = line.Kind == LineKind.Action;
+
+        // The format for private messages has no words of its own for an action.
+        var spoken = isAction && isPrivate ? Fill(line.Sender + about, $"{line.Sender} {text}")
+            : isAction ? Fill(line.Sender, text) + about
+            : Fill(line.Sender + about, text) + (hasNick ? "" : about);
+        if (!line.Reactions.IsEmpty && choice.SpeaksReactions)
         {
             spoken += ", " + Reactions(line.Reactions);
         }

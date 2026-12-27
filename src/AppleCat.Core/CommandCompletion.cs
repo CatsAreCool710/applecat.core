@@ -94,8 +94,6 @@ internal static class CommandCompletion
                 return here.Network.Config.Friends;
             case "dehilight" when at == 1:
                 return app.Preferences.MentionWords;
-            case "notify" when at == 1:
-                return Enum.GetValues<NoticeLevel>().Select(Options.NameOf);
             case "bouncer" when at == 1:
                 return ["list", "add", "change", "remove"];
             case "bouncer" when at == 2 && Word(1) is "CHANGE" or "REMOVE":
@@ -110,7 +108,13 @@ internal static class CommandCompletion
                 return LastLogFlags.Concat(LevelText.Each.Select(l => "-" + LevelText.Name(l)))
                     .Concat(here.People.Select(p => p.Nick));
             case "log" when at == 1:
-                return ["on", "off", "default", "where"];
+                return ["on", "off", "where"];
+            case "ftts" when at == 1:
+                return ["on", "off", "here", "background"];
+            case "speech" when at == 1:
+                return here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name).Concat(["on", "off"]);
+            case "speech" when at == 2:
+                return ["on", "off"];
             case "dcc" when at == 1:
                 return ["send", "get", "close", "list", "clear"];
             case "dcc" when Word(1) == "SEND" && at >= 3:

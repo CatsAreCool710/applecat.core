@@ -59,37 +59,26 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     internal void Message(Conversation where, ChatLine line)
     {
         var isPrivate = (line.Level & Levels.Msgs) != Levels.None;
-        if (!Preferences.Speaks || (where.HeardNotices == NoticeLevel.Nothing && where.HeardSpeech != SpeechChoice.On)
+        if (!Preferences.Speaks || where.IsMuted || !IsAudible(where)
             || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && ChatNetwork.IsService(line.Sender))))
         {
             return;
         }
 
         var isOpen = app.Current == where;
-        var isHeard = app.IsActive || Preferences.SpeaksInBackground;
         var isPersonal = (line.IsMention && Preferences.SpeaksMentions)
-            || (isPrivate && Preferences.SpeaksPrivateMessages && where.HeardSpeech != SpeechChoice.Off)
+            || (isPrivate && Preferences.SpeaksPrivateMessages && where.Speaks)
             || line.IsPrivateInChannel;
-        if (isPersonal && where.HeardNotices != NoticeLevel.Nothing)
+        if (isPersonal)
         {
-            if (isHeard)
-            {
-                Say(Whole(where, line, isOpen && app.IsActive), interrupts: false, line);
-            }
-
+            Say(Whole(where, line), interrupts: false, line);
             return;
         }
 
-        var isWanted = (where.HeardSpeech, where.HeardNotices) switch
-        {
-            (SpeechChoice.Off, _) => false,
-            (SpeechChoice.On, _) or (_, NoticeLevel.Everything) => isHeard,
-            (_, NoticeLevel.Mentions) => false,
-            _ => app.IsActive && (isOpen ? Preferences.SpeaksOpenConversation : IsServerHeard(where) || Preferences.SpeaksOtherChannels),
-        };
+        var isWanted = where.Speaks && (isOpen ? Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.SpeaksWhenNotOpen);
         if (isWanted && IsSpoken(line) && !IsTooBusy(where, isTraffic: false))
         {
-            Say(Whole(where, line, isOpen), interrupts: false, line);
+            Say(Whole(where, line), interrupts: false, line);
         }
     }
 
@@ -101,19 +90,21 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return;
         }
 
-        var isOpen = app.IsReading(where);
-        var isWanted = where.HeardSpeech switch
+        if (Hears(where) && IsSpoken(line) && !IsTooBusy(where, line.Kind == LineKind.Traffic))
         {
-            SpeechChoice.Off => false,
-            SpeechChoice.On => app.IsActive || Preferences.SpeaksInBackground,
-            _ => where.HeardNotices is not (NoticeLevel.Nothing or NoticeLevel.Mentions)
-                && (isOpen ? Preferences.SpeaksOpenConversation : app.IsActive && IsServerHeard(where)),
-        };
-        if (Preferences.Speaks && isWanted && IsSpoken(line) && !IsTooBusy(where, line.Kind == LineKind.Traffic))
-        {
-            Say(isOpen ? line.Spoken : $"{NameOf(where)}, {line.Spoken}", interrupts: false, line);
+            Say(Whole(where, line), interrupts: false, line);
         }
     }
+
+    /// <summary>Whether speech is wanted now, for a conversation that may be left out while another program is in front.</summary>
+    private bool IsAudible(Conversation where) => app.IsActive || (Preferences.SpeaksInBackground && where.SpeaksInBackground);
+
+    /// <summary>
+    /// Whether what happens in a conversation is spoken, such as joins. In one that isn't open only
+    /// when that was asked for it: the setting for other channels is about their messages.
+    /// </summary>
+    internal bool Hears(Conversation where) => Preferences.Speaks && where.Speaks && !where.IsMuted && IsAudible(where)
+        && (app.Current == where ? Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.IsAskedWhenNotOpen == true);
 
     /// <summary>
     /// What the server says has no channel, so it is heard wherever the user is. Not while
@@ -129,7 +120,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         if (Preferences.Speaks && Preferences.SpeaksOwnMessages && app.IsActive)
         {
-            Say(app.IsReading(where) ? line.Spoken : $"To {NameOf(where)}, {line.Spoken}", interrupts: false, line);
+            Say(app.IsReading(where) ? Whole(where, line) : $"To {NameOf(where)}, {line.Spoken}", interrupts: false, line);
         }
     }
 
@@ -139,7 +130,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     internal void Entered(Conversation where, string text, bool isResult = false)
     {
-        if (Preferences.Speaks && app.IsReading(where) && (isResult || where.HeardSpeech != SpeechChoice.Off))
+        if (Preferences.Speaks && app.IsReading(where) && (isResult || where.Speaks))
         {
             Say(text, interrupts: false);
         }
@@ -196,7 +187,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Whether others can read a private chat has changed, or could. Always worth knowing.</summary>
     internal void Encryption(Conversation where, string text)
     {
-        if (app.IsReading(where) || (Preferences.Speaks && where.HeardNotices != NoticeLevel.Nothing && (app.IsActive || Preferences.SpeaksInBackground)))
+        if (app.IsReading(where) || (Preferences.Speaks && !where.IsMuted && IsAudible(where)))
         {
             Say(text, interrupts: false);
         }
@@ -271,26 +262,33 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     private void InOpen(Conversation where, string text, bool isWanted)
     {
-        if (Preferences.Speaks && isWanted && !app.Quiet.IsOn && app.IsReading(where) && where.HeardSpeech != SpeechChoice.Off && where.HeardNotices is not (NoticeLevel.Nothing or NoticeLevel.Mentions))
+        if (Preferences.Speaks && isWanted && !app.Quiet.IsOn && app.IsReading(where) && where is { Speaks: true, IsMuted: false })
         {
             Say(text, interrupts: false);
         }
     }
 
     /// <summary>What a conversation that isn't open is called, with its network when it could be on another.</summary>
-    internal string NameOf(Conversation where) => where.IsTalk ? where.SpokenTitle + OnNetwork(where) : where.SpokenTitle;
+    internal string NameOf(Conversation where) => where.SpokenTitle + (where.IsTalk ? OnNetwork(where) : "");
 
-    private string OnNetwork(Conversation where) => Preferences.SpeaksNetwork switch
+    private string OnNetwork(Conversation where) => NetworkOf(where) is { Length: > 0 } network ? " on " + network : "";
+
+    /// <summary>The network, when it is said with a conversation, or empty.</summary>
+    private string NetworkOf(Conversation where) =>
+        Preferences.AlwaysSpeaksNetwork || (app.Current?.Network != where.Network && app.Networks.Count(n => n.IsConnected) > 1) ? where.Network.SpokenName : "";
+
+    /// <summary>
+    /// A line with where it is from, unless the user is looking at that. In the background that isn't
+    /// clear, so there it is always said.
+    /// </summary>
+    private string Whole(Conversation where, ChatLine line)
     {
-        SpokenNetwork.Always => " on " + where.Network.SpokenName,
-        SpokenNetwork.WhenOther when app.Current?.Network != where.Network && app.Networks.Count(n => n.IsConnected) > 1 => " on " + where.Network.SpokenName,
-        _ => "",
-    };
-
-    private string Whole(Conversation where, ChatLine line, bool isOpen) =>
-        isOpen ? line.Spoken
-        : (line.Level & Levels.Msgs) != Levels.None ? $"Private message{OnNetwork(where)}, {line.Spoken}"
-        : $"{NameOf(where)}, {line.Spoken}";
+        var isPrivate = where.Kind == ConversationKind.Chat || (line.Level & Levels.Msgs) != Levels.None;
+        var isHere = app.IsReading(where);
+        return app.Wording.Spoken(
+            line, where.Network.Config.SpeechFormats, isHere || (isPrivate && line.IsChat) ? "" : where.SpokenTitle,
+            isHere || !where.IsTalk ? "" : NetworkOf(where), isPrivate && line.IsChat && !isHere);
+    }
 
     /// <summary>
     /// Whether to count a line instead of reading it. Messages only when the user wants that.

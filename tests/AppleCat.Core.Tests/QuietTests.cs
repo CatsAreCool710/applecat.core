@@ -94,7 +94,7 @@ public class QuietTests
         Mention();
         Assert.Empty(t.Sounds);
         Assert.Single(t.Alerts);
-        Assert.Contains("#a, ann: me!", t.Listener.Take());
+        Assert.Contains("ann on #a: me!", t.Listener.Take());
 
         Assert.StartsWith("! #a: notifications off until ", await Type(t, "/notifications off 2h"), StringComparison.Ordinal);
         Assert.Equal("! #a: sounds on", await Type(t, "/sounds on"));
@@ -142,7 +142,7 @@ public class QuietTests
         await Type(t, "/dnd deny ann");
         t.App.Preferences.QuietAllowsPrivate = true;
         t.Network.Handle(Said("bob", "psst", "bob", second: 2));
-        Assert.Equal(["Private message, bob: psst"], t.Listener.Take());
+        Assert.Equal(["Private message from bob: psst"], t.Listener.Take());
 
         clock.Advance(TimeSpan.FromMinutes(31));
         t.App.Tick();

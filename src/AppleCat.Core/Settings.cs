@@ -34,27 +34,20 @@ public enum LoginKind
     NickServ,
 }
 
-/// <summary>What to be told about in a conversation.</summary>
-public enum NoticeLevel
+/// <summary>
+/// What is spoken of a network or conversation. What is null is as in the network or the settings:
+/// the user only ever sees whether something is on or off.
+/// </summary>
+public sealed class SpeechRules
 {
-    /// <summary>What the settings say for its kind.</summary>
-    Default,
-    Everything,
-    Mentions,
-    Nothing,
-}
+    /// <summary>Whether it is spoken at all. Mentions are either way.</summary>
+    public bool? IsOn { get; set; }
 
-/// <summary>Whether a conversation is spoken.</summary>
-public enum SpeechChoice
-{
-    /// <summary>While it is open, and otherwise as the settings say.</summary>
-    Default,
+    /// <summary>While another conversation is open.</summary>
+    public bool? WhenNotOpen { get; set; }
 
-    /// <summary>Always, also while another is open.</summary>
-    On,
-
-    /// <summary>Never, except when somebody mentions the user.</summary>
-    Off,
+    /// <summary>While another program is in front, if the settings have that on.</summary>
+    public bool? InBackground { get; set; }
 }
 
 /// <summary>Where the time goes in what is said and shown.</summary>
@@ -98,9 +91,10 @@ public sealed class ConversationConfig
 {
     public string Name { get; set; } = "";
 
-    public NoticeLevel Notices { get; set; }
+    /// <summary>Nothing of it is heard, mentions included.</summary>
+    public bool IsMuted { get; set; }
 
-    public SpeechChoice Speech { get; set; }
+    public SpeechRules Spoken { get; set; } = new();
 
     /// <summary>Its sounds are off until then, or null when they aren't.</summary>
     public DateTimeOffset? SoundsMutedUntil { get; set; }
@@ -273,11 +267,11 @@ public sealed class NetworkConfig
     /// <summary>What the network is called in speech, or empty for its name.</summary>
     public string SpokenName { get; set; } = "";
 
-    /// <summary>Whether its conversations are spoken that have no choice of their own.</summary>
-    public SpeechChoice Speech { get; set; }
+    /// <summary>What is spoken of its conversations that have no choice of their own.</summary>
+    public SpeechRules Spoken { get; set; } = new();
 
-    /// <summary>What is heard from its conversations that have no choice of their own.</summary>
-    public NoticeLevel Notices { get; set; }
+    /// <summary>How its messages are put into words, where that differs from the settings.</summary>
+    public SpeechFormats SpeechFormats { get; set; } = new();
 
     public bool MutesSounds { get; set; }
 
@@ -360,7 +354,7 @@ public sealed class Preferences
 
     public bool Speaks { get; set; } = true;
 
-    /// <summary>Messages in the conversation that is open, while the window is in front.</summary>
+    /// <summary>Messages in the conversation that is open.</summary>
     public bool SpeaksOpenConversation { get; set; } = true;
 
     /// <summary>Messages in other channels.</summary>
@@ -370,7 +364,7 @@ public sealed class Preferences
 
     public bool SpeaksPrivateMessages { get; set; } = true;
 
-    /// <summary>Mentions and private messages, even while another program is in front.</summary>
+    /// <summary>Whether what is spoken still is while another program is in front.</summary>
     public bool SpeaksInBackground { get; set; } = true;
 
     public bool SpeaksOwnMessages { get; set; } = true;
@@ -383,8 +377,8 @@ public sealed class Preferences
 
     public bool SpeaksFriends { get; set; } = true;
 
-    /// <summary>When a conversation is spoken with the network it is on.</summary>
-    public SpokenNetwork SpeaksNetwork { get; set; }
+    /// <summary>What is said from a conversation has its network with it. Otherwise only when another is open.</summary>
+    public bool AlwaysSpeaksNetwork { get; set; }
 
     public bool SpeaksTyping { get; set; } = true;
 
@@ -402,7 +396,17 @@ public sealed class Preferences
 
     // ---- How a message reads.
 
-    public bool TextComesFirst { get; set; }
+    public SpeechFormats SpeechFormats { get; set; } = new();
+
+    public SpokenEmoji SpokenEmoji { get; set; }
+
+    public SpokenLinks SpokenLinks { get; set; }
+
+    /// <summary>What a message replies to is read with it.</summary>
+    public bool SpeaksReplies { get; set; } = true;
+
+    /// <summary>Reactions are read with their message.</summary>
+    public bool SpeaksReactions { get; set; } = true;
 
     /// <summary>The time of a line that is spoken as it arrives.</summary>
     public TimePlace SpokenTime { get; set; } = TimePlace.None;
@@ -538,7 +542,7 @@ public sealed class Preferences
     public Dictionary<SoundEvent, string> SoundFiles { get; set; } = [];
 
     /// <summary>The conversations whose messages and events have a sound.</summary>
-    public SoundPlace SoundsFrom { get; set; }
+    public SoundPlace SoundPlace { get; set; }
 
     public bool PlaysSoundsInBackground { get; set; } = true;
 
@@ -565,7 +569,8 @@ public sealed class Preferences
     /// <summary>How many seconds without any end a flood.</summary>
     public int FloodLull { get; set; } = 5;
 
-    public CatchUpSound CatchUpSound { get; set; }
+    /// <summary>Mentions and private messages that were missed have one sound together, or none.</summary>
+    public bool PlaysMissedSound { get; set; } = true;
 
     /// <summary>How many minutes old a message is when it counts as missed.</summary>
     public int MissedMinutes { get; set; } = 2;

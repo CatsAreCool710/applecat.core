@@ -48,9 +48,9 @@ public sealed class WindowConfig
     [JsonConverter(typeof(LevelsConverter))]
     public Levels Hidden { get; set; }
 
-    public NoticeLevel Notices { get; set; }
+    public bool IsMuted { get; set; }
 
-    public SpeechChoice Speech { get; set; }
+    public SpeechRules Spoken { get; set; } = new();
 
     /// <summary>Its sounds are off until then, or null when they aren't.</summary>
     public DateTimeOffset? SoundsMutedUntil { get; set; }

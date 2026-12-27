@@ -81,20 +81,9 @@ public enum SoundEvent
 /// <summary>The conversations whose messages and events have a sound.</summary>
 public enum SoundPlace
 {
-    /// <summary>The one that is open, while the window is in front.</summary>
-    Open,
-
-    /// <summary>The one that is open, even while another program is in front.</summary>
+    /// <summary>The one that is open.</summary>
     Current,
-    Every,
-}
-
-/// <summary>What catching up on missed mentions and private messages sounds like.</summary>
-public enum CatchUpSound
-{
-    One,
-    None,
-    Every,
+    All,
 }
 
 /// <summary>How a sound is held back when many come at once.</summary>
@@ -278,11 +267,11 @@ internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider cloc
             _personal.Clear();
         }
 
-        if (p.CatchUpSound != CatchUpSound.Every && age > TimeSpan.FromMinutes(p.MissedMinutes))
+        if (age > TimeSpan.FromMinutes(p.MissedMinutes))
         {
             var isFirst = Since(_lastMissed) >= CatchUpEnd;
             _lastMissed = clock.GetTimestamp();
-            if (!isFirst || p.CatchUpSound == CatchUpSound.None)
+            if (!isFirst || !p.PlaysMissedSound)
             {
                 return false;
             }

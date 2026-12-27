@@ -72,6 +72,16 @@ public readonly record struct Link(int Start, int Length, string Target, bool Is
 /// <summary>Finds links in plain text.</summary>
 public static partial class Links
 {
+    /// <summary>Puts "link", or which site it goes to, where a link is.</summary>
+    internal static string Shorten(string text, bool keepsSite) => Web().Replace(text, match =>
+    {
+        var length = Trimmed(match.Value);
+        var target = match.Value[..length];
+        var site = keepsSite && Uri.TryCreate(target.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + target : target, UriKind.Absolute, out var uri)
+            ? " to " + (uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host) : "";
+        return $"link{site}{match.Value[length..]}";
+    });
+
     public static ImmutableArray<Link> Find(string text, ServerRules rules)
     {
         var found = ImmutableArray.CreateBuilder<Link>();

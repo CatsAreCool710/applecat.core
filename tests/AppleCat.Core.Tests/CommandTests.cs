@@ -97,8 +97,8 @@ public sealed class CommandTests
         Assert.Equal("quit_message: nothing", await Type("/set -clear quit_message"));
         Assert.StartsWith("Which one: speech_mentions, sound.mention", await Type("/set mention on", false), StringComparison.Ordinal);
         Assert.Equal("There is no setting cats", await Type("/set cats on", false));
-        Assert.Equal("notify: nothing", await Type("/chanset notify nothing"));
-        Assert.Equal(NoticeLevel.Nothing, here.Notices);
+        Assert.Equal("muted: on", await Type("/chanset muted on"));
+        Assert.True(here.IsMuted);
         Assert.Equal("cat counts as a mention", await Type("/hilight cat"));
         Assert.Equal("cat no longer counts as a mention", await Type("/dehilight cat"));
         Assert.StartsWith("/kickban [CHANNEL] NICK [REASON]. Bans", await Type("/help kb"), StringComparison.Ordinal);
@@ -184,7 +184,7 @@ public sealed class CommandTests
         Assert.Equal("/set hide_levels JOINS PARTS ", Complete(here, "/set hide_levels JOINS pa"));
         Assert.Equal("/set text_size 100 ", Complete(here, "/set text_size "));
         Assert.Equal("/window hidelevel ", Complete(here, "/window hi"));
-        Assert.Equal("/notify everything ", Complete(here, "/notify e"));
+        Assert.Equal("/speech off ", Complete(here, "/speech of"));
         Assert.Equal("/network set playback none ", Complete(here, "/network set playback n"));
         Assert.True(await Commands.TypedAsync(t.App, here, "/network add My big net irc.example.org"));
         Assert.Equal("/connect My big net ", Complete(here, "/connect m"));

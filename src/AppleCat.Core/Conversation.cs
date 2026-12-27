@@ -194,12 +194,6 @@ public sealed partial class Conversation : ObservableObject
 
     private ChatLine? _place;
 
-    /// <summary>Whether it is spoken, by its own choice or its network's.</summary>
-    internal SpeechChoice HeardSpeech => Speech == SpeechChoice.Default && Window is null ? Network.Config.Speech : Speech;
-
-    /// <summary>What is heard from it, by its own choice or its network's.</summary>
-    internal NoticeLevel HeardNotices => Notices == NoticeLevel.Default && Window is null ? Network.Config.Notices : Notices;
-
     internal bool MutesSounds => SoundsMutedUntil is not null || (Window is null && Network.Config.MutesSounds);
 
     internal bool MutesNotifications => NotificationsMutedUntil is not null || (Window is null && Network.Config.MutesNotifications);
@@ -269,7 +263,31 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>What was looked for last, and the line it was found in.</summary>
     internal (string Text, ChatLine? At)? Search { get; set; }
 
-    internal bool IsLogged => IsTalk && (Config?.Logs ?? Network.Config.Logs ?? Network.App.Preferences.WritesLogs);
+    /// <summary>What is said in it goes to a text file.</summary>
+    public bool IsLogged
+    {
+        get => IsTalk && (Config?.Logs ?? LogsByDefault);
+        set
+        {
+            Remember().Logs = Own(value, LogsByDefault);
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>What is said in it is kept in the message history.</summary>
+    public bool IsKept
+    {
+        get => IsTalk && (Config?.KeepsHistory ?? KeptByDefault);
+        set
+        {
+            Remember().KeepsHistory = Own(value, KeptByDefault);
+            Network.App.SaveSoon();
+        }
+    }
+
+    private bool LogsByDefault => Network.Config.Logs ?? Network.App.Preferences.WritesLogs;
+
+    private bool KeptByDefault => Network.Config.KeepsHistory ?? Network.App.Preferences.KeepsHistory;
 
     /// <summary>The server has nothing older.</summary>
     internal bool HasAllFromServer { get; set; }
@@ -337,40 +355,46 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
-    /// <summary>Whether it is spoken, apart from its sounds and notifications.</summary>
-    public SpeechChoice Speech
+    /// <summary>Whether it is spoken, apart from its sounds and notifications. Mentions are either way.</summary>
+    public bool Speaks
     {
-        get => Window?.Speech ?? Config?.Speech ?? SpeechChoice.Default;
-        set
-        {
-            if (Speech == value)
-            {
-                return;
-            }
+        get => Rules?.IsOn ?? NetworkRules?.IsOn ?? true;
+        set => Change(r => r.IsOn = Own(value, NetworkRules?.IsOn ?? true));
+    }
 
-            if (Window is not null)
-            {
-                Window.Speech = value;
-            }
-            else
-            {
-                Remember().Speech = value;
-            }
+    /// <summary>Whether it is spoken while another conversation is open.</summary>
+    public bool SpeaksWhenNotOpen
+    {
+        get => IsAskedWhenNotOpen ?? (Kind == ConversationKind.Channel && Network.App.Preferences.SpeaksOtherChannels);
+        set => Change(r => r.WhenNotOpen = value);
+    }
 
-            Network.App.SaveSoon();
-            OnPropertyChanged();
-        }
+    /// <summary>The same as far as it was chosen for it or its network, and null when it wasn't.</summary>
+    internal bool? IsAskedWhenNotOpen => Rules?.WhenNotOpen ?? NetworkRules?.WhenNotOpen;
+
+    /// <summary>Whether it is still spoken while another program is in front, when that is on in the settings.</summary>
+    public bool SpeaksInBackground
+    {
+        get => Rules?.InBackground ?? NetworkRules?.InBackground ?? true;
+        set => Change(r => r.InBackground = Own(value, NetworkRules?.InBackground ?? true));
+    }
+
+    private SpeechRules? Rules => Window is not null ? Window.Spoken : Config?.Spoken;
+
+    private SpeechRules? NetworkRules => Window is null ? Network.Config.Spoken : null;
+
+    /// <summary>What is as it would be anyway goes on following the network and the settings.</summary>
+    private static bool? Own(bool value, bool inherited) => value == inherited ? null : value;
+
+    private void Change(Action<SpeechRules> change)
+    {
+        change(Window?.Spoken ?? Remember().Spoken);
+        Network.App.SaveSoon();
+        OnPropertyChanged(nameof(Speaks));
     }
 
     /// <summary>Whether it is spoken, in words.</summary>
-    public string SpeechText => Speech switch
-    {
-        SpeechChoice.On => $"{SpokenTitle}: speech on, also in the background",
-        SpeechChoice.Off => $"{SpokenTitle}: speech off, except mentions",
-        _ when Window is null && Network.Config.Speech != SpeechChoice.Default =>
-            $"{SpokenTitle}: speech {Options.NameOf(Network.Config.Speech)}, as set for {Network.Title}",
-        _ => $"{SpokenTitle}: speech while it is open",
-    };
+    public string SpeechText => $"{SpokenTitle}: speech {(Speaks ? "on" : "off")}";
 
     /// <summary>When we came into the channel.</summary>
     internal long? EnteredAt { get; set; }
@@ -387,20 +411,21 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Who set the topic and when, in words, as told on coming in.</summary>
     internal string TopicSetBy { get; set; } = "";
 
-    public NoticeLevel Notices
+    /// <summary>Nothing of it is heard, mentions included.</summary>
+    public bool IsMuted
     {
-        get => Window?.Notices ?? Config?.Notices ?? NoticeLevel.Default;
+        get => Window?.IsMuted ?? Config?.IsMuted ?? false;
         set
         {
-            if (Notices != value)
+            if (IsMuted != value)
             {
                 if (Window is not null)
                 {
-                    Window.Notices = value;
+                    Window.IsMuted = value;
                 }
                 else
                 {
-                    Remember().Notices = value;
+                    Remember().IsMuted = value;
                     Network.Shared.Changed(Remember());
                 }
 
@@ -482,7 +507,7 @@ public sealed partial class Conversation : ObservableObject
 
     internal void PinChanged() => OnPropertyChanged(nameof(Spoken));
 
-    internal void NoticesChanged() => OnPropertyChanged(nameof(Notices));
+    internal void NoticesChanged() => OnPropertyChanged(nameof(IsMuted));
 
     /// <summary>The first line that wasn't read when it was opened, or null.</summary>
     public ChatLine? FirstUnread

@@ -1,0 +1,190 @@
+// AppleCat, an accessible IRC client for Windows
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Net;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>What is wrong with a network's settings. The field has the name of the setting it is about.</summary>
+public sealed record ConfigProblem(string Field, string Text);
+
+/// <summary>Checking and taking over what was changed in a network's settings, whatever window or command they come from.</summary>
+public static class NetworkEdits
+{
+    /// <summary>The field for the password of the account.</summary>
+    public const string Password = "Password";
+
+    /// <summary>The first thing that is wrong, or null when it can be used.</summary>
+    public static ConfigProblem? WhyNot(NetworkConfig config, bool hasPassword)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        static bool IsBad(string text) => text.Length == 0 || text.Any(char.IsWhiteSpace);
+        static bool IsPort(int port) => port is > 0 and < 65536;
+        var hasBouncer = config.Bouncer != BouncerKind.None;
+        return config switch
+        {
+            _ when IsBad(config.Host) => new(nameof(config.Host), "Type the server's address, such as irc.libera.chat"),
+            _ when !IsPort(config.Port) => new(nameof(config.Port), "The port is a number from 1 to 65535, usually 6697"),
+            _ when config.UseProxy && IsBad(config.ProxyHost) => new(nameof(config.ProxyHost), "Type the proxy's address"),
+            _ when config.UseProxy && !IsPort(config.ProxyPort) => new(nameof(config.ProxyPort), "The proxy port is a number from 1 to 65535"),
+            _ when IsBad(config.Nick) => new(nameof(config.Nick), "Type a nick, without spaces"),
+            _ when hasBouncer && config.BouncerUser.Length == 0 => new(nameof(config.BouncerUser), "Type your username on the bouncer"),
+            _ when !hasBouncer && config.Login is LoginKind.Password or LoginKind.NickServ && !hasPassword => new(Password, "Type the password"),
+            _ when !hasBouncer && config.Login == LoginKind.Certificate && !File.Exists(config.CertificateFile) =>
+                new(nameof(config.CertificateFile), "There is no such certificate file"),
+            _ => null,
+        };
+    }
+
+    /// <summary>Whether something changed that only matters while connecting.</summary>
+    public static bool NeedNewConnection(NetworkConfig a, NetworkConfig b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        static object Of(NetworkConfig c) => (
+            (c.Host, c.Port, c.UseTls, c.Nick, c.UserName, c.RealName, c.Device),
+            (c.Bouncer, c.BouncerUser, c.BouncerNetwork, c.BouncerNetworkId, c.Playback),
+            (c.UseProxy, c.ProxyKind, c.ProxyHost, c.ProxyPort, c.ProxyUser), c.OldEncoding, c.CertificateFile);
+        return !Of(a).Equals(Of(b)) || (a.Login == LoginKind.Certificate) != (b.Login == LoginKind.Certificate);
+    }
+
+    /// <summary>
+    /// Takes over changed settings with their secrets, and logs in again where that is enough. True
+    /// when the network is connected with settings that only count after connecting again.
+    /// </summary>
+    public static bool Change(ChatNetwork network, NetworkConfig config, IReadOnlyDictionary<string, string> secrets, bool forgetsCertificates)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(secrets);
+        var app = network.App;
+        var old = network.Config;
+        bool IsNew(string name) => secrets.TryGetValue(name, out var value) && value != (app.Secrets.Find(name) ?? "");
+        var hasNewPassword = IsNew(Secrets.Account(old.Id));
+        var needsConnecting = NeedNewConnection(old, config) || new[]
+        {
+            Secrets.Server(old.Id), Secrets.Bouncer(old.Id), Secrets.Proxy(old.Id), Secrets.Certificate(old.Id),
+        }.Any(IsNew);
+        Keep(app, secrets);
+        app.ChangeNetwork(network, config);
+        if (forgetsCertificates)
+        {
+            config.AcceptedCertificates = [];
+        }
+
+        app.UseNick(config.Nick);
+        if (network.State == ConnectionState.Disconnected)
+        {
+            return false;
+        }
+
+        if (needsConnecting || !network.IsConnected)
+        {
+            return true;
+        }
+
+        // An account can be logged in to on the connection there is.
+        if (network.HasLogin && (network.Account is null || old.Account != config.Account)
+            && (old.Login != config.Login || old.Account != config.Account || hasNewPassword))
+        {
+            _ = network.LogInAsync();
+        }
+
+        return false;
+    }
+
+    /// <summary>Adds a network with its secrets. It isn't connected to yet.</summary>
+    public static ChatNetwork Add(ChatApp app, NetworkConfig config, IReadOnlyDictionary<string, string> secrets)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(secrets);
+        Keep(app, secrets);
+        var network = app.AddNetwork(config);
+        app.UseNick(config.Nick);
+        return network;
+    }
+
+    private static void Keep(ChatApp app, IReadOnlyDictionary<string, string> secrets)
+    {
+        foreach (var (name, value) in secrets)
+        {
+            app.Secrets.Keep(name, value);
+        }
+    }
+
+    /// <summary>The network that goes through a bouncer to one of its networks, when it is in the list already.</summary>
+    public static ChatNetwork? FindBouncerNetwork(ChatApp app, ChatNetwork bouncer, BouncerNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(bouncer);
+        ArgumentNullException.ThrowIfNull(network);
+        return app.Networks.FirstOrDefault(n => n.Config.Bouncer == bouncer.Config.Bouncer && n.Config.Host == bouncer.Config.Host
+            && n.Config.BouncerNetwork.Equals(network.Name, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+/// <summary>What an irc: link leads to. Links can come from anywhere, so nothing is joined unasked.</summary>
+/// <param name="Place">Where to go right away, or null.</param>
+/// <param name="ToAdd">Settings of a network that isn't in the list yet, or null.</param>
+/// <param name="Network">The network that it is about, when it is in the list.</param>
+/// <param name="Question">What to ask before going on.</param>
+public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNetwork? Network, string Question)
+{
+    public static LinkPlan For(ChatApp app, IrcLink link)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(link);
+        if (app.Networks.FirstOrDefault(n => n.Config.Host.Equals(link.Host, StringComparison.OrdinalIgnoreCase)) is not { } network)
+        {
+            var config = new NetworkConfig { Host = link.Host, Port = link.Port, UseTls = link.UseTls };
+            if (link.Channel is not null)
+            {
+                config.Channels.Add(new ChannelConfig { Name = link.Channel, HasKey = link.Key is not null });
+            }
+
+            return new(null, config, null, "");
+        }
+
+        if (link.Channel is { } wanted && network.Find(wanted) is { IsIn: true } known)
+        {
+            return new(known, null, network, "");
+        }
+
+        return network.IsConnected && link.Channel is null ? new(network.Server, null, network, "")
+            : new(null, null, network, (network.IsConnected, link.Channel) switch
+            {
+                (true, _) => $"Join {link.Channel} on {network.Title}?",
+                (false, null) => $"Connect to {network.Title}?",
+                _ => $"Connect to {network.Title} and join {link.Channel}?",
+            });
+    }
+
+    /// <summary>Goes on once the user agreed.</summary>
+    public Task FollowAsync(IrcLink link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        return Network switch
+        {
+            null => Task.CompletedTask,
+            { IsConnected: true } => Network.App.JoinAsync(Network, link.Channel!, link.Key),
+            _ => link.Channel is { } channel ? Network.App.ConnectToJoinAsync(Network, channel, link.Key) : Network.ConnectAsync(),
+        };
+    }
+}
