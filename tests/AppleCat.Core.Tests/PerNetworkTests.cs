@@ -224,13 +224,19 @@ public sealed class PerNetworkTests : IDisposable
     [InlineData("{name", "has no }")]
     [InlineData("{network}.log", null)]
     [InlineData("C:/{name}.log", null)]
-    [InlineData("/{name}.log", "whole path")]
     [InlineData("", "Type a name")]
     [InlineData("{name}/", "end with a slash")]
     public void Names_for_logs_are_checked(string pattern, string? problem)
     {
         var got = LogStyle.WhyNotName(pattern);
         Assert.True(problem is null ? got is null : got?.Contains(problem, StringComparison.Ordinal) == true, got);
+    }
+
+    [Fact]
+    public void On_Windows_a_path_from_the_root_has_no_drive_and_isnt_whole()
+    {
+        var got = LogStyle.WhyNotName("/{name}.log");
+        Assert.Equal(OperatingSystem.IsWindows(), got?.Contains("whole path", StringComparison.Ordinal) == true);
     }
 
     [Fact]

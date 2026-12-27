@@ -127,11 +127,15 @@ internal static unsafe partial class LibOtr
         }
     }
 
-    // Only the ones that came with the program: a folder on the path could have anything in it.
-    private static nint Load(string windows, string mac, string other) =>
-        NativeLibrary.TryLoad(
-            OperatingSystem.IsWindows() ? Path.Combine(AppContext.BaseDirectory, windows) : OperatingSystem.IsMacOS() ? mac : other, out var library)
-            ? library : 0;
+    // Windows: only the ones that came with the program, as a folder on the path could have anything
+    // in it. Mac: those beside the program first, then where Homebrew and MacPorts put them.
+    private static nint Load(string windows, string mac, string other)
+    {
+        string[] places = OperatingSystem.IsWindows() ? [Path.Combine(AppContext.BaseDirectory, windows)]
+            : OperatingSystem.IsMacOS() ? [Path.Combine(AppContext.BaseDirectory, mac), "/opt/homebrew/lib/" + mac, "/usr/local/lib/" + mac, "/opt/local/lib/" + mac, mac]
+            : [other];
+        return places.Select(p => NativeLibrary.TryLoad(p, out var library) ? library : 0).FirstOrDefault(l => l != 0);
+    }
 
     [LibraryImport(Otr, EntryPoint = "otrl_init")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

@@ -49,5 +49,5 @@ dotnet restore --locked-mode -verbosity:quiet
 dotnet format --verify-no-changes --no-restore
 # shellcheck disable=SC2086 # Several options.
 dotnet build --no-restore --configuration Release $quiet
-"$(find tests/AppleCat.Core.Tests/bin/Release -name AppleCat.Core.Tests.exe | head -n 1)"
+dotnet tests/AppleCat.Core.Tests/bin/Release/net11.0/AppleCat.Core.Tests.dll
 echo "check: all good"
