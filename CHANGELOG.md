@@ -12,3 +12,6 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Formats, colors and roles for the message list: `SpeechFormats.List`, `ChatColors`, `RoleMark`.
 - `ChatLine.ShownText`: a reply without the quote that is there for older clients.
 - The sounds, and libotr for Windows.
+- `Backup`: settings, scripts and history in one zip file, with passwords and encryption keys only when a password protects them.
+- `SpeechFormats.Reading`: how the message list reads, with roles, whatever it looks like.
+- Networks on one server connect one after the other.

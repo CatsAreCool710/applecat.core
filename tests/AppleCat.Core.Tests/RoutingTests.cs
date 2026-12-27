@@ -232,7 +232,7 @@ public sealed class RoutingTests
         t.App.Preferences.TimeLevels = Levels.All & ~Levels.Joins;
         t.App.ApplyPreferences();
         var time = Noon.ToLocalTime().ToString("'at' HH:mm", System.Globalization.CultureInfo.CurrentCulture);
-        Assert.Equal($"{time} ann: hi", a.Lines[^2].Listed);
+        Assert.Equal($"{time} op ann: hi", a.Lines[^2].Listed);
         Assert.Equal("", a.Lines[^1].ShownTime);
         Assert.Equal(LineKind.Day, a.Lines[0].Kind);
 

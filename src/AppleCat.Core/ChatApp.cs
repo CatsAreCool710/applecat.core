@@ -73,6 +73,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public ISecretStore Secrets { get; }
 
+    /// <summary>Networks through one bouncer connect one after the other.</summary>
+    internal ConnectionTurns Turns { get; } = new();
+
     public ISecurePromiseStore Promises { get; }
 
     public HistoryStore History { get; }

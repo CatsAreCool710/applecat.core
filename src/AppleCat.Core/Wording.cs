@@ -31,12 +31,14 @@ public sealed class Wording(Func<Preferences> preferences)
     /// <summary>A line as one sentence, as it is spoken when it arrives.</summary>
     public string Line(ChatLine line) => Line(line, preferences().SpokenTime);
 
-    /// <summary>A line as one sentence, as it reads in the list.</summary>
+    /// <summary>A line as one sentence, as it reads in the list. That doesn't depend on what it looks like.</summary>
     public string Listed(ChatLine line)
     {
+        ArgumentNullException.ThrowIfNull(line);
         var choice = preferences();
-        return choice.Layout == MessageLayout.Custom
-            ? Body(line, ListFormat(line, choice), Time(line), line.From, "", isPrivate: false, choice, addsRole: false) : Line(line, choice.ListTime);
+        var format = SpeechFormats.InUse(SpeechFormats.Reading.Find(NameOf(line)), choice.ReadFormats);
+        var time = Time(line);
+        return AddTime(Body(line, format, time, line.From, "", isPrivate: false, choice, addsRole: false), format, time, choice.ListTime);
     }
 
     /// <summary>
@@ -97,13 +99,15 @@ public sealed class Wording(Func<Preferences> preferences)
         ("Time, nick and message, [14:05] ann: hello", "[[{time}]] {nick}: {message}"),
     ];
 
-    private static string ListFormat(ChatLine line, Preferences choice) => SpeechFormats.InUse(SpeechFormats.List.Find(line.Kind switch
+    private static string ListFormat(ChatLine line, Preferences choice) => SpeechFormats.InUse(SpeechFormats.List.Find(NameOf(line)), choice.ListFormats);
+
+    private static string NameOf(ChatLine line) => line.Kind switch
     {
         LineKind.Action => "action",
         LineKind.Notice => "notice",
         LineKind.Message => line.From.Length > 0 ? "channel" : "message",
         _ => "event",
-    }), choice.ListFormats);
+    };
 
     private static string Sign(ChatLine line) => line.SenderStatus.Length > 0 ? line.SenderStatus[..1] : "";
 
@@ -127,10 +131,12 @@ public sealed class Wording(Func<Preferences> preferences)
             channel = line.From;
         }
 
-        var text = Body(line, format, time, channel, network, isPrivate, choice);
-        return time.Length == 0 || SpeechFormats.Has(format, "time") ? text
-            : place == TimePlace.Before ? $"{time} {text}" : $"{text}, {time}";
+        return AddTime(Body(line, format, time, channel, network, isPrivate, choice), format, time, place);
     }
+
+    private static string AddTime(string text, string format, string time, TimePlace place) =>
+        time.Length == 0 || place == TimePlace.None || SpeechFormats.Has(format, "time") ? text
+            : place == TimePlace.Before ? $"{time} {text}" : $"{text}, {time}";
 
     private static SpeechFormat Pick(ChatLine line, bool isPrivate, bool isElsewhere) => SpeechFormats.Speech.Find(line.Kind switch
     {

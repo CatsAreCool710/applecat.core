@@ -51,7 +51,7 @@ public sealed class SpeechFormatTests
     [Fact]
     public void Every_preset_can_be_used()
     {
-        foreach (var (_, formats) in SpeechFormats.Speech.Presets.Concat(SpeechFormats.List.Presets))
+        foreach (var (_, formats) in SpeechFormats.Speech.Presets.Concat(SpeechFormats.List.Presets).Concat(SpeechFormats.Reading.Presets))
         {
             Assert.All(SpeechFormats.Speech.All.Concat(SpeechFormats.List.All), f => Assert.Null(SpeechFormats.WhyNot(f.Read(formats))));
         }

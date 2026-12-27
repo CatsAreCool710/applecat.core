@@ -539,8 +539,11 @@ public sealed class Preferences
     /// <summary>Icons for joins, parts and other events, for encrypted messages, and in the list of conversations.</summary>
     public bool ShowsIcons { get; set; } = true;
 
-    /// <summary>What lines look like and how they read in the list, when the layout is Custom.</summary>
+    /// <summary>What lines look like in the list when the layout is Custom.</summary>
     public SpeechFormats ListFormats { get; set; } = new();
+
+    /// <summary>How lines read in the list, in any layout.</summary>
+    public SpeechFormats ReadFormats { get; set; } = new();
 
     /// <summary>What is copied of a message, or empty for the default.</summary>
     public string CopyFormat { get; set; } = "";
@@ -981,6 +984,9 @@ public sealed class SettingsStore(string folder)
     private long _asked;
     private long _written;
 
+    /// <summary>Writes settings as they are in the file.</summary>
+    internal static void Write(Stream to, Settings settings) => JsonSerializer.Serialize(to, settings, SettingsJson.Default.Settings);
+
     public void Save(Settings settings) => Write(JsonSerializer.Serialize(settings, SettingsJson.Default.Settings), ++_asked);
 
     /// <summary>Saves the settings as they are now, without waiting for the disk.</summary>
@@ -1084,6 +1090,9 @@ public interface ISecretStore
     /// <summary>Keeps a secret, or forgets it when null or empty.</summary>
     void Keep(string name, string? value);
 
+    /// <summary>What secrets there are.</summary>
+    IReadOnlyCollection<string> Names { get; }
+
     /// <summary>What to tell the user when secrets couldn't be read or kept, or null.</summary>
     string? Problem => null;
 }
@@ -1122,6 +1131,8 @@ public sealed class MemorySecretStore : ISecretStore
     private readonly Dictionary<string, string> _secrets = [];
 
     public string? Find(string name) => _secrets.GetValueOrDefault(name);
+
+    public IReadOnlyCollection<string> Names => [.. _secrets.Keys];
 
     public void Keep(string name, string? value)
     {

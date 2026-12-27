@@ -30,6 +30,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how it is put together, and [CHANGELO
 ## Other people's work in it
 
 - [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) and [Microsoft.Data.Sqlite](https://learn.microsoft.com/dotnet/standard/data/sqlite/): MIT. SQLite itself is in the public domain.
+- [.NET's cryptography packages](https://learn.microsoft.com/dotnet/api/system.security.cryptography.pkcs), for passwords in backups: MIT.
 - [libotr](https://otr.cypherpunks.ca/), and [libgcrypt and libgpg-error](https://gnupg.org/) which it needs, for Off-the-Record: LGPL 2.1. [Where these files are from](src/AppleCat.Core/native/README.md).
 - [Bouncy Castle](https://www.bouncycastle.org/) for FiSH, and [MimeMapping](https://github.com/zone117x/MimeMapping) for the kinds of files: MIT.
 - [Jint](https://github.com/sebastienros/jint) by Sebastien Ros, for scripts: BSD 2-Clause.

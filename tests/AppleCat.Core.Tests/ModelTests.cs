@@ -99,10 +99,10 @@ public sealed class ModelTests
         t.Network.Handle(Said("ann", "hi \u0002all\u0002", id: "1"));
         var line = a.Lines[^1];
         Assert.Equal("ann: hi all", line.Spoken);
-        Assert.Equal($"{t.App.Wording.Time(Noon)} ann: hi all", line.ToString());
+        Assert.Equal($"{t.App.Wording.Time(Noon)} op ann: hi all", line.ToString());
         t.App.Preferences.ListTime = TimePlace.None;
         t.App.ApplyPreferences();
-        Assert.Equal(line.Spoken, line.ToString());
+        Assert.Equal("op ann: hi all", line.ToString());
         t.App.Preferences.SpeechFormats.Message = "{message}, {nick}";
         t.App.Preferences.SpokenTime = TimePlace.After;
         t.App.ApplyPreferences();

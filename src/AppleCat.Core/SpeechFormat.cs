@@ -112,7 +112,44 @@ public sealed class SpeechFormats
         }),
     ]);
 
-    /// <summary>For the lines of the message list, both as they are shown and as they read.</summary>
+    /// <summary>
+    /// For the lines of the message list as they read with a screen reader or in braille, whatever they
+    /// look like. The time is added where the user wants it, unless a format has it.
+    /// </summary>
+    public static FormatSet Reading { get; } = new(
+    [
+        new("message", "Messages", "[{role} ]{nick}: {message}", f => f.Message, (f, v) => f.Message = v),
+        new("channel", "Messages from other conversations", "[{role} ]{nick} on {channel}: {message}", f => f.Channel, (f, v) => f.Channel = v),
+        new("action", "Actions", "[{role} ]{nick}[ on {channel}] {message}", f => f.Action, (f, v) => f.Action = v),
+        new("notice", "Notices", "Notice from [{role} ]{nick}[ on {channel}]: {message}", f => f.Notice, (f, v) => f.Notice = v),
+        new("event", "Joins, parts and other events", "[{channel}, ]{message}", f => f.Event, (f, v) => f.Event = v),
+    ],
+    [
+        ("Default, op ann: hello", new()),
+        ("Nick, then role, ann, op: hello", new()
+        {
+            Message = "{nick}[, {role}]: {message}",
+            Channel = "{nick}[, {role}] on {channel}: {message}",
+            Action = "{nick}[, {role},][ on {channel}] {message}",
+            Notice = "Notice from {nick}[, {role}][ on {channel}]: {message}",
+        }),
+        ("Message first, hello, op ann", new()
+        {
+            Message = "{message}, [{role} ]{nick}",
+            Channel = "{message}, [{role} ]{nick} on {channel}",
+            Notice = "{message}, notice from [{role} ]{nick}[ on {channel}]",
+            Event = "{message}[, {channel}]",
+        }),
+        ("Without roles, ann: hello", new()
+        {
+            Message = "{nick}: {message}",
+            Channel = "{nick} on {channel}: {message}",
+            Action = "{nick}[ on {channel}] {message}",
+            Notice = "Notice from {nick}[ on {channel}]: {message}",
+        }),
+    ]);
+
+    /// <summary>For what the lines of the message list look like.</summary>
     public static FormatSet List { get; } = new(
     [
         new("message", "Messages", "{time} [{role} ]{nick}: {message}", f => f.Message, (f, v) => f.Message = v),
@@ -174,7 +211,7 @@ public sealed class SpeechFormats
         return string.Join(Environment.NewLine, set.All.Select(f => Fill(InUse(f, formats, inherited), name => name switch
         {
             "nick" => "ann",
-            "role" when set == List => "op",
+            "role" when set != Speech => "op",
             "sign" => "@",
             "channel" => f.Name == "channel" || (f.Name == "event" && set == Speech) ? "#cats" : "",
             "time" => DateTime.Now.ToString("t", CultureInfo.CurrentCulture),

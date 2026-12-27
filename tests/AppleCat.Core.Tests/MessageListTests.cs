@@ -44,7 +44,7 @@ public sealed class MessageListTests
     };
 
     [Fact]
-    public void The_users_formats_say_what_lines_look_like_and_how_they_read()
+    public void What_lines_look_like_and_how_they_read_are_two_choices()
     {
         var (wording, preferences) = Custom();
         var line = Line(wording);
@@ -55,15 +55,24 @@ public sealed class MessageListTests
         Assert.DoesNotContain("op", line.Spoken, StringComparison.Ordinal);
         preferences.ListFormats.Message = "[[{time}]] <{sign}{nick}> {message}";
         line.Changed();
-        Assert.Equal("[12:00] <@ann> hi all", line.Listed);
+        Assert.Equal("12:00 op ann: hi all", line.Listed);
         Assert.Equal("[12:00] <@ann> hi all", string.Concat(wording.Pieces(line).Select(p => p.Text)));
-        Assert.Equal("12:00 #b, op, bot ann: hi all", Line(wording, isBot: true, from: "#b").Listed);
+        Assert.Equal("12:00 op, bot ann on #b: hi all", Line(wording, isBot: true, from: "#b").Listed);
         Assert.Equal("12:00 bob joined", Line(wording, LineKind.Traffic, "bob joined").Listed);
 
-        // It is read the usual way with any other layout.
         preferences.Layout = MessageLayout.Line;
+        preferences.ReadFormats.Message = "{message}, {nick}[, {role}]";
         line.Changed();
-        Assert.StartsWith("12:00 ann: hi all", line.Listed, StringComparison.Ordinal);
+        Assert.Equal("12:00 hi all, ann, op", line.Listed);
+        Assert.Equal("12:00 hi all, ann", Line(wording, status: "").Listed);
+        preferences.ReadFormats.Message = "{nick}: {message}[, {time}]";
+        line.Changed();
+        Assert.Equal("ann: hi all, 12:00", line.Listed);
+
+        // Without the time there is none, unless a format asks for it.
+        (preferences.ReadFormats.Message, preferences.ListTime) = ("", TimePlace.None);
+        line.Changed();
+        Assert.Equal("op ann: hi all", line.Listed);
     }
 
     [Fact]

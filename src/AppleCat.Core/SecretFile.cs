@@ -50,6 +50,8 @@ public abstract class SecretFile : ISecretStore
 
     public string? Problem { get; private set; }
 
+    public IReadOnlyCollection<string> Names => [.. _secrets.Keys];
+
     protected abstract byte[] Protect(byte[] secret, byte[] name);
 
     /// <summary>Throws a <see cref="CryptographicException"/> for a secret from another computer or user.</summary>

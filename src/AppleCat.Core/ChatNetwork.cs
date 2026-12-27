@@ -269,7 +269,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     return;
                 }
 
-                _irc = new IrcNetwork(BuildSettings(Config.SeenUpTo ?? seen), App.Promises) { ReportsRawLines = App.NeedsRawLines };
+                _irc = new IrcNetwork(BuildSettings(Config.SeenUpTo ?? seen), App.Promises, App.Turns) { ReportsRawLines = App.NeedsRawLines };
                 _pump = PumpAsync(_irc);
             }
             else

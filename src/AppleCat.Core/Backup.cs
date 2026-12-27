@@ -1,0 +1,285 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
+using System.Text.Json;
+
+namespace AppleCat.Core;
+
+/// <summary>What is in a backup.</summary>
+public sealed record BackupContents(bool HasHistory, bool HasScripts, bool HasPasswords);
+
+/// <summary>The password isn't the one that the backup was made with.</summary>
+public sealed class WrongPasswordException : Exception
+{
+    public WrongPasswordException()
+        : base("The password is wrong")
+    {
+    }
+
+    public WrongPasswordException(string message)
+        : base(message)
+    {
+    }
+
+    public WrongPasswordException(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
+}
+
+/// <summary>
+/// The user's settings and scripts in one zip file, with the history and passwords if they want
+/// that. Passwords are encrypted with one of the user's own (PKCS #12), as what protects them on
+/// this computer works nowhere else.
+/// </summary>
+public static class Backup
+{
+    private const string SettingsName = "settings.json";
+    private const string HistoryName = "history.db";
+    private const string PasswordsName = "passwords.p12";
+    private static readonly string[] _scriptFolders = ["scripts", "plugins"];
+
+    /// <summary>Where a backup waits to be used by the next start.</summary>
+    private const string Waiting = "restore";
+
+    /// <summary>Where that puts what was there before.</summary>
+    public const string Replaced = "before-restore";
+
+    /// <summary>One that makes guessing the password slow.</summary>
+    private static readonly PbeParameters _encryption = new(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 600_000);
+
+    /// <summary>Marks the secret in the file as ours. From the numbers made of a random UUID.</summary>
+    private static readonly Oid _kind = new("2.25.187440964530821673359407265921768421937");
+
+    /// <summary>Makes a backup. Without a <paramref name="password"/> there are no passwords in it.</summary>
+    public static async Task CreateAsync(ChatApp app, string path, bool hasHistory, string? password)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        app.SaveNow();
+        var settings = app.Settings.Copy();
+        settings.IsRunning = false;
+        var secrets = string.IsNullOrEmpty(password) ? null
+            : app.Secrets.Names.Select(n => (Name: n, Secret: app.Secrets.Find(n))).Where(s => s.Secret is not null).ToDictionary(s => s.Name, s => s.Secret!);
+        var newer = path + ".new";
+        var history = path + ".history";
+        try
+        {
+            File.Delete(history);
+            if (hasHistory)
+            {
+                await app.History.CopyToAsync(history);
+            }
+
+            await Task.Run(() =>
+            {
+                using (var zip = new ZipArchive(new FileStream(newer, FileMode.Create, FileAccess.ReadWrite), ZipArchiveMode.Create))
+                {
+                    using (var entry = zip.CreateEntry(SettingsName).Open())
+                    {
+                        SettingsStore.Write(entry, settings);
+                    }
+
+                    foreach (var folder in _scriptFolders.Select(f => Path.Combine(app.DataFolder, f)).Where(Directory.Exists))
+                    {
+                        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                        {
+                            zip.CreateEntryFromFile(file, Path.GetRelativePath(app.DataFolder, file).Replace('\\', '/'));
+                        }
+                    }
+
+                    if (hasHistory)
+                    {
+                        zip.CreateEntryFromFile(history, HistoryName);
+                    }
+
+                    if (secrets is not null)
+                    {
+                        using var entry = zip.CreateEntry(PasswordsName, CompressionLevel.NoCompression).Open();
+                        entry.Write(Encrypt(secrets, password!));
+                    }
+                }
+
+                File.Move(newer, path, overwrite: true);
+            });
+        }
+        finally
+        {
+            File.Delete(history);
+            File.Delete(newer);
+        }
+    }
+
+    /// <summary>What is in a file. Throws an <see cref="InvalidDataException"/> when it isn't a backup.</summary>
+    public static BackupContents Look(string path)
+    {
+        using var zip = ZipFile.OpenRead(path);
+        return zip.GetEntry(SettingsName) is null ? throw new InvalidDataException("It isn't an AppleCat backup")
+            : new(zip.GetEntry(HistoryName) is not null, zip.Entries.Any(e => IsScript(e.FullName)), zip.GetEntry(PasswordsName) is not null);
+    }
+
+    /// <summary>
+    /// Gets a backup ready, for the next start to use: nothing that is in use can be replaced.
+    /// Without a password, those saved here stay.
+    /// </summary>
+    /// <param name="path">The backup.</param>
+    /// <param name="dataFolder">Where AppleCat keeps its data.</param>
+    /// <param name="password">What the passwords in it are encrypted with, or null to leave them.</param>
+    /// <param name="protect">Makes what keeps passwords in a folder on this computer.</param>
+    public static Task PrepareAsync(string path, string dataFolder, string? password, Func<string, ISecretStore> protect)
+    {
+        ArgumentNullException.ThrowIfNull(protect);
+        return Task.Run(() =>
+        {
+            var contents = Look(path);
+            var (unpacked, ready, waiting) = (Path.Combine(dataFolder, Waiting + ".zip"), Path.Combine(dataFolder, Waiting + ".new"), Path.Combine(dataFolder, Waiting));
+            Clear(unpacked, ready, waiting);
+            try
+            {
+                Directory.CreateDirectory(ready);
+
+                // .NET refuses names that would end up outside the folder.
+                ZipFile.ExtractToDirectory(path, unpacked);
+                foreach (var name in _scriptFolders.Append(SettingsName).Append(HistoryName))
+                {
+                    var from = Path.Combine(unpacked, name);
+                    if (Path.Exists(from))
+                    {
+                        Directory.Move(from, Path.Combine(ready, name));
+                    }
+                }
+
+                var store = new SettingsStore(ready);
+                _ = store.Load();
+                if (store.Problem is { } problem)
+                {
+                    throw new InvalidDataException("Its settings can't be read: " + problem);
+                }
+
+                if (contents.HasPasswords && !string.IsNullOrEmpty(password))
+                {
+                    var secrets = protect(ready);
+                    foreach (var (name, secret) in Decrypt(File.ReadAllBytes(Path.Combine(unpacked, PasswordsName)), password))
+                    {
+                        secrets.Keep(name, secret);
+                    }
+
+                    if (secrets.Problem is { } trouble)
+                    {
+                        throw new IOException(trouble);
+                    }
+                }
+
+                // What an earlier one replaced goes now, and not when this one is put in place:
+                // that can be broken off, and then what it did already must stay.
+                Clear(Path.Combine(dataFolder, Replaced));
+
+                // All of it is there from this moment on.
+                Directory.Move(ready, waiting);
+            }
+            finally
+            {
+                Clear(unpacked, ready);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Puts a backup that waits in place, and what it replaces in <see cref="Replaced"/>. For the
+    /// start, before anything is read. When it is broken off, the next start goes on with it.
+    /// </summary>
+    public static void Finish(string dataFolder)
+    {
+        var (waiting, replaced) = (Path.Combine(dataFolder, Waiting), Path.Combine(dataFolder, Replaced));
+        if (!Directory.Exists(waiting))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(replaced);
+        foreach (var from in Directory.EnumerateFileSystemEntries(waiting).ToList())
+        {
+            var name = Path.GetFileName(from);
+            foreach (var part in name == HistoryName ? [name, name + "-wal", name + "-shm"] : name == SettingsName ? [name, name + ".old"] : new[] { name })
+            {
+                var old = Path.Combine(dataFolder, part);
+                if (Path.Exists(old))
+                {
+                    Directory.Move(old, Path.Combine(replaced, part));
+                }
+            }
+
+            Directory.Move(from, Path.Combine(dataFolder, name));
+        }
+
+        Directory.Delete(waiting);
+    }
+
+    private static bool IsScript(string name) => _scriptFolders.Any(f => name.StartsWith(f + "/", StringComparison.Ordinal));
+
+    private static void Clear(params string[] folders)
+    {
+        foreach (var folder in folders.Where(Directory.Exists))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static byte[] Encrypt(Dictionary<string, string> secrets, string password)
+    {
+        var text = JsonSerializer.SerializeToUtf8Bytes(secrets);
+        var writer = new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.DER);
+        writer.WriteOctetString(text);
+        var contents = new Pkcs12SafeContents();
+        contents.AddSecret(_kind, writer.Encode());
+        var builder = new Pkcs12Builder();
+        builder.AddSafeContentsEncrypted(contents, password, _encryption);
+        builder.SealWithMac(password, _encryption.HashAlgorithm, _encryption.IterationCount);
+        return builder.Encode();
+    }
+
+    private static Dictionary<string, string> Decrypt(byte[] data, string password)
+    {
+        try
+        {
+            var file = Pkcs12Info.Decode(data, out _);
+            if (!file.VerifyMac(password))
+            {
+                throw new WrongPasswordException();
+            }
+
+            foreach (var contents in file.AuthenticatedSafe)
+            {
+                contents.Decrypt(password);
+                if (contents.GetBags().OfType<Pkcs12SecretBag>().FirstOrDefault(b => b.GetSecretType().Value == _kind.Value) is { } bag)
+                {
+                    var text = new System.Formats.Asn1.AsnReader(bag.SecretValue, System.Formats.Asn1.AsnEncodingRules.DER).ReadOctetString();
+                    return JsonSerializer.Deserialize<Dictionary<string, string>>(text) ?? [];
+                }
+            }
+        }
+        catch (Exception e) when (e is CryptographicException or JsonException or System.Formats.Asn1.AsnContentException)
+        {
+            throw new InvalidDataException("Its passwords can't be read: " + e.Message, e);
+        }
+
+        throw new InvalidDataException("There are no passwords in it that can be read");
+    }
+}
