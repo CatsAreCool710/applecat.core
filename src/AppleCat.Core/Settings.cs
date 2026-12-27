@@ -531,8 +531,25 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Shows what changed when AppleCat starts for the first time after an update.</summary>
     public bool ShowsWhatIsNew { get; set; } = true;
 
-    /// <summary>Updates to development builds too, for programs that update themselves.</summary>
-    public bool TakesDevBuilds { get; set; }
+    /// <summary>What programs that update themselves update to. Null for the kind that is installed now.</summary>
+    public UpdateChannel? UpdateChannel { get; set; }
+
+    /// <summary>Updates to development builds too.</summary>
+    [JsonIgnore]
+    public bool TakesDevBuilds
+    {
+        get => TakesDev(ChatApp.Version);
+        set
+        {
+            if (value != TakesDevBuilds)
+            {
+                UpdateChannel = value ? Core.UpdateChannel.Dev : Core.UpdateChannel.Stable;
+            }
+        }
+    }
+
+    /// <summary>Whoever has a development build wants the next one, unless they chose otherwise.</summary>
+    internal bool TakesDev(string version) => (UpdateChannel ?? (version.Contains('-', StringComparison.Ordinal) ? Core.UpdateChannel.Dev : Core.UpdateChannel.Stable)) == Core.UpdateChannel.Dev;
 
     /// <summary>Asks before AppleCat closes while it is connected.</summary>
     public bool AsksBeforeExit { get; set; }
@@ -1523,6 +1540,16 @@ public sealed class PromiseStore : ISecurePromiseStore
             }
         }
     }
+}
+
+/// <summary>The versions that AppleCat updates to.</summary>
+public enum UpdateChannel
+{
+    /// <summary>Only releases that are finished.</summary>
+    Stable,
+
+    /// <summary>Development builds too, which are newer and may have bugs.</summary>
+    Dev,
 }
 
 /// <summary>When to look for updates.</summary>

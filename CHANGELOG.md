@@ -8,6 +8,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 - `SpeechFilters` and `/speechfilter`: texts whose messages are shown and not spoken, everywhere, on a network or in one conversation.
 - `Conversation.SpokenLevels` (`speech_levels` with `/set here`): which lines are spoken in one conversation, such as no joins in a busy channel.
+- `Preferences.UpdateChannel` (`update_channel`), in place of `dev_builds`: a development build updates to the next one unless the user chose stable releases.
+- A test that every setting can be changed with a command.
 - A package without the file that AppleCat looks for says that it may be made for a newer AppleCat.
 - `Importing` and `/import`: networks from the settings files of other IRC programs and from a phone's backup, told by what is in the file. Commands for connecting aren't taken over, and nothing connects by itself.
 - `DirectChats` and `/dcc chat`: conversations straight between two people (`ConversationKind.Direct`), which are kept, spoken, ignored and filtered like private chats. With `-secure`, or `file_encryption`, they and files are encrypted, and both people are shown a fingerprint to compare.

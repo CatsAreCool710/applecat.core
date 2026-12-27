@@ -979,6 +979,7 @@ Everything in the Settings window can be changed by typing too.
 - `/set`: lists every setting
 - `/set speech`: lists those with speech in their name
 - `/set show_away off`: changes one
+- `/set update_channel dev`: AppleCat updates to development builds, and with `stable` only to finished releases
 - `/set -default quit_message`: puts one back as it was at first
 - `/set -clear quit_message`: empties it
 See: toggle, network, chanset
