@@ -101,6 +101,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _renamed = new Dictionary<string, (string, DateTimeOffset, bool)>(Names);
         _newKeys = new Dictionary<string, string>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
+        Strangers = new Strangers(this);
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
         Conversations.Add(Server);
         foreach (var chat in config.Conversations.Where(c => c.IsOpenChat && c.Name.Length > 0).ToList())
@@ -691,6 +692,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         var chat = Open(nick, ConversationKind.Chat);
+        Strangers.Opened(nick);
         if (!chat.Remember().IsOpenChat)
         {
             chat.Remember().IsOpenChat = true;
@@ -2317,6 +2319,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>A message that came or went straight, which the server knows nothing of.</summary>
     internal void HearDirect(MessageEvent e) => Handle(e);
 
+    /// <summary>A message that waited until the user took it. Scripts and OTR had it when it came.</summary>
+    internal void HearHeld(MessageEvent e) => Message(e);
+
+    /// <summary>Those whose private messages wait for the user.</summary>
+    public Strangers Strangers { get; }
+
     private void Message(MessageEvent e)
     {
         e = BouncerText.WithoutPassword(e.Sender.Name, e.Text) is var clean && clean != e.Text ? e with { Text = clean } : e;
@@ -2354,6 +2362,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (ignoring.IsHidden || (!e.IsOwn && name is not null && (Filters.Fits(App.Preferences.Filters, Irc.Text.FormattedText.Strip(text)) || Filters.Fits(Config.Filters, Irc.Text.FormattedText.Strip(text)))))
         {
             return;
+        }
+
+        if (isPrivate && !isDirect)
+        {
+            if (e.IsOwn)
+            {
+                Strangers.Meet(name!);
+            }
+            else if (Strangers.Hold(e))
+            {
+                return;
+            }
         }
 
         Noticed(e, sender, text, isPrivate);
@@ -2452,7 +2472,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         line.From = own is null && isPrivate && where.Kind != ConversationKind.Window ? "" : From(where, own);
-        var isShown = e.IsOwn || !where.Hides(level);
+        var treatment = e.IsOwn || IsHiddenFromScripts(name) ? Extensions.Treatment.Usual : App.Extensions.OnShowing(where, line);
+        line.IsUnspoken |= treatment.HasFlag(Extensions.Treatment.NotSpoken);
+        var isShown = e.IsOwn || (!where.Hides(level) && !treatment.HasFlag(Extensions.Treatment.Hidden));
         if (isShown && !where.Add(line))
         {
             return;
@@ -2496,15 +2518,20 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else
         {
-            if (App.IsReading(where) || (!line.IsOwn && !ignoring.IsNoActivity))
+            if (App.IsReading(where) || (!line.IsOwn && !ignoring.IsNoActivity && !treatment.HasFlag(Extensions.Treatment.NotCounted)))
             {
                 Count(where, line);
             }
 
             if (!e.IsOwn)
             {
-                App.Arrived(where, line);
-                MessageSound(e, where, isPrivate, isMention, isNickIn);
+                var isSilent = treatment.HasFlag(Extensions.Treatment.NoSound);
+                App.Arrived(where, line, isAlert: !isSilent);
+                if (!isSilent)
+                {
+                    MessageSound(e, where, isPrivate, isMention, isNickIn);
+                }
+
                 if (isPrivate && !isDirect)
                 {
                     AwayAnswers.Arrived(e);
@@ -3078,6 +3105,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void NickChanged(NickChangedEvent e)
     {
+        if (!e.IsHistory)
+        {
+            Strangers.Renamed(e.OldNick, e.NewNick);
+        }
+
         foreach (var channel in e.Channels)
         {
             if (!e.IsHistory)
@@ -3563,6 +3595,71 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(channel);
         channel.Asked.Add(mode);
         return SendAsync("MODE", channel.Name, "+" + mode);
+    }
+
+    /// <summary>
+    /// The entries of a channel's lists that keep someone out or quiet, or that have a text in them
+    /// when it isn't a person. Null when the server didn't answer.
+    /// </summary>
+    internal async Task<IReadOnlyList<(char Mode, ChannelListEntry Entry)>?> FindBansAsync(Conversation channel, string text)
+    {
+        List<(char, ChannelListEntry)> found = [];
+        var isMask = text.AsSpan().ContainsAny("*?!@");
+        var user = isMask ? null : channel.FindPerson(text)?.Member.User ?? channel.FindGone(text);
+        if (user is null or { Host: null } && !isMask && IsNick(text))
+        {
+            // The server knows the address of someone who isn't here.
+            user = await LookUpAsync(text) ?? user;
+        }
+
+        foreach (var mode in Rules.ListModes.Contains('q', StringComparison.Ordinal) ? "bq" : "b")
+        {
+            if (await FetchListAsync(channel, mode) is not { } entries)
+            {
+                return null;
+            }
+
+            found.AddRange(entries.Where(e => user is not null ? BanMasks.Fits(e.Mask, user, Rules.CaseMapping) : e.Mask.Contains(text.Replace("*", "", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase))
+                .Select(e => (mode, e)));
+        }
+
+        return found;
+    }
+
+    private static bool IsNick(string text) => text.Length > 0 && !char.IsAsciiDigit(text[0]) && !text.AsSpan().ContainsAny(" ,:.");
+
+    /// <summary>One of a channel's lists, asked for now. Null when it doesn't come.</summary>
+    private async Task<IReadOnlyList<ChannelListEntry>?> FetchListAsync(Conversation channel, char mode)
+    {
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Came()
+        {
+            if (!channel.Asked.Contains(mode))
+            {
+                answer.TrySetResult();
+            }
+        }
+
+        channel.RulesChanged += Came;
+        try
+        {
+            if (!await AskListAsync(channel, mode))
+            {
+                return null;
+            }
+
+            await answer.Task.WaitAsync(TimeSpan.FromSeconds(10), App.Clock);
+            return channel.EntriesOf(mode);
+        }
+        catch (TimeoutException)
+        {
+            channel.Asked.Remove(mode);
+            return null;
+        }
+        finally
+        {
+            channel.RulesChanged -= Came;
+        }
     }
 
     public async Task<bool> ChangeListAsync(Conversation channel, char mode, string mask, bool isAdded)

@@ -50,6 +50,21 @@ public sealed class ExtensionList(ChatApp app)
         return where.Network.IsHiddenFromScripts(where.Name) ? [] : [.. Actions.Where(a => a.Place == place)];
     }
 
+    /// <summary>Those for what the menu was opened on.</summary>
+    public IReadOnlyList<ClientAction> ActionsFor(ActionPlace place, ActionTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return target.Conversation is not { } where ? [] : [.. ActionsFor(place, where).Where(a => a.IsFor?.Invoke(target) != false)];
+    }
+
+    /// <summary>What scripts and plugins want in the status bar, each a short text.</summary>
+    public IReadOnlyList<string> StatusTexts => [.. Loaded.SelectMany(e => e.StatusTexts)];
+
+    /// <summary>One of the <see cref="StatusTexts"/> is another now.</summary>
+    public event Action? StatusChanged;
+
+    internal void ChangeStatus() => StatusChanged?.Invoke();
+
     internal IEnumerable<NamedSetting<Preferences>> Settings => Loaded.SelectMany(e => e.Settings);
 
     /// <summary>The commands that scripts and plugins added.</summary>
@@ -215,7 +230,14 @@ public sealed class ExtensionList(ChatApp app)
             Add("Commands", loaded.Commands.Select(c => "/" + c.Command.Name));
             foreach (var place in Enum.GetValues<ActionPlace>())
             {
-                Add(place switch { ActionPlace.Tools => "In the Tools menu", ActionPlace.Message => "In the menu of messages", ActionPlace.Nick => "In the menu of nicks", _ => "In the menu of conversations" },
+                Add(place switch
+                {
+                    ActionPlace.Message => "In the menu of messages",
+                    ActionPlace.Nick => "In the menu of nicks",
+                    ActionPlace.Conversation => "In the menu of conversations",
+                    ActionPlace.Program => "In the AppleCat menu",
+                    _ => $"In the {place} menu",
+                },
                     loaded.Actions.Where(a => a.Place == place).Select(a => a.Keys.Length > 0 ? $"{a.About} ({a.Keys})" : a.About));
             }
 
@@ -536,6 +558,20 @@ public sealed class ExtensionList(ChatApp app)
             _isOnLine = false;
         }
     }
+
+    /// <summary>What they want done with a message that is about to be shown.</summary>
+    internal Treatment OnShowing(Conversation where, ChatLine line)
+    {
+        var all = Treatment.Usual;
+        foreach (var (extension, run) in Hooks(e => e.Showing))
+        {
+            all |= extension.Guard(() => run(where, line), Treatment.Usual);
+        }
+
+        return all;
+    }
+
+    internal void OnFile(FileTransfer transfer) => Tell(Hooks(e => e.Files), h => h(transfer));
 
     internal IReadOnlyList<string> OnComplete(Conversation where, string before, string word, IReadOnlyList<string> choices)
     {

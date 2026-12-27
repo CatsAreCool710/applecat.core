@@ -550,6 +550,7 @@ public sealed class FileTransfers(ChatApp app)
         }
 
         Changed?.Invoke();
+        app.Extensions.OnFile(transfer);
     }
 
     private void To(FileTransfer transfer, TransferState state)
@@ -557,6 +558,7 @@ public sealed class FileTransfers(ChatApp app)
         transfer.State = state;
         (transfer.SaidAt, transfer.SaidPercent) = (app.Clock.GetTimestamp(), transfer.Percent ?? 0);
         Changed?.Invoke();
+        app.Extensions.OnFile(transfer);
     }
 
     private bool Fail(FileTransfer transfer, string problem, bool isStopped = false)

@@ -359,6 +359,9 @@ public sealed class NetworkConfig
 
     public List<string> Friends { get; set; } = [];
 
+    /// <summary>People whose private messages the user took, so that they never wait again.</summary>
+    public List<string> Known { get; set; } = [];
+
     /// <summary>How the server compares names, so that the history is found before it says so again.</summary>
     public string CaseMapping { get; set; } = "";
 
@@ -497,6 +500,12 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>Opens a private chat when the user writes to someone with a command.</summary>
     public bool OpensOwnChats { get; set; } = true;
+
+    /// <summary>Private messages from people the user doesn't know wait until the user takes them.</summary>
+    public bool HoldsStrangers { get; set; }
+
+    /// <summary>Whoever is in a channel with the user counts as known.</summary>
+    public bool KnowsChannels { get; set; } = true;
 
     /// <summary>Minutes after which a private chat that nothing happens in is closed, or 0 for never.</summary>
     public int ChatsCloseAfter { get; set; }

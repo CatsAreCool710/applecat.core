@@ -47,7 +47,7 @@ public sealed record ExtensionCommand(Command Command, Func<Conversation, IReadO
 /// One script or plugin, and everything that it added to AppleCat. All of it runs on the thread of
 /// the interface, so nothing here may take long. For everything else there is <see cref="App"/>.
 /// </summary>
-public sealed class Extension
+public sealed partial class Extension
 {
     private readonly ExtensionList _all;
     private readonly List<Action> _unloading = [];
@@ -91,6 +91,12 @@ public sealed class Extension
     internal List<Hook<Action<Conversation?>>> Switched { get; } = [];
 
     internal List<Hook<Func<Conversation, string, string, IReadOnlyList<string>, IReadOnlyList<string>>>> Completing { get; } = [];
+
+    internal List<Hook<Func<Conversation, ChatLine, Treatment>>> Showing { get; } = [];
+
+    internal List<Hook<Action<FileTransfer>>> Files { get; } = [];
+
+    internal List<Hook<Action<string, Conversation?>>> SettingChanged { get; } = [];
 
     internal List<ExtensionCommand> OwnCommands { get; } = [];
 
@@ -173,20 +179,41 @@ public sealed class Extension
     /// </summary>
     public void AddAction(string name, string title, string keys, ActionPlace place, Action<ActionTarget> run)
     {
-        ArgumentNullException.ThrowIfNull(run);
-        CheckName(name);
-        Actions.RemoveAll(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        AddAction(new ExtensionAction(name, title, run) { Keys = keys, Place = place });
+    }
+
+    /// <summary>The same with everything there is: a menu within the menu, a check mark, and when it is there.</summary>
+    public void AddAction(ExtensionAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        CheckName(action.Name);
+        Actions.RemoveAll(a => a.Name.Equals(action.Name, StringComparison.OrdinalIgnoreCase));
         bool RunOn(ActionTarget target) => Guard(() =>
         {
-            run(target);
+            action.Run(target);
             return true;
         }, false);
-        Actions.Add(new ClientAction(name, title, keys, () => RunOn(new(App.Current, App.Current is { Kind: ConversationKind.Chat } chat ? chat.Name : "")))
+        Func<ActionTarget, bool>? Asking(Func<ActionTarget, bool>? ask) => ask is null ? null : target => Guard(() => ask(target), false);
+        var isFor = Asking(action.IsFor);
+        Actions.Add(new ClientAction(action.Name, action.Title, action.Keys, () => new ActionTarget(App.Current, App.Current is { Kind: ConversationKind.Chat } chat ? chat.Name : "") is var here
+            && isFor?.Invoke(here) != false && RunOn(here))
         {
-            Place = place,
+            Place = action.Place,
+            Group = action.Group,
             RunOn = RunOn,
+            IsOn = Asking(action.IsOn),
+            IsFor = isFor,
         });
         _all.Change();
+    }
+
+    /// <summary>Takes something out of the menus again.</summary>
+    public void RemoveAction(string name)
+    {
+        if (Actions.RemoveAll(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0)
+        {
+            _all.Change();
+        }
     }
 
     /// <summary>What the page with its settings is called. Its name, unless it gives another.</summary>
@@ -274,8 +301,11 @@ public sealed class Extension
         if (setting.Kind == ExtensionSettingKind.Secret)
         {
             App.Secrets.Keep(SecretName(setting.Name), value);
+            TellChanged(setting, null);
             return null;
         }
+
+        var before = Read(setting);
 
         // A new list, because another thread may be reading the old one.
         var values = new Dictionary<string, string>(Config.Values);
@@ -290,6 +320,11 @@ public sealed class Extension
 
         Config.Values = values;
         App.SaveSoon();
+        if (before != value)
+        {
+            TellChanged(setting, null);
+        }
+
         return null;
     }
 
@@ -364,6 +399,7 @@ public sealed class Extension
 
             where.Remember().Added = values;
             App.SaveSoon();
+            TellChanged(setting, where);
         }
 
         return null;
@@ -479,6 +515,10 @@ public sealed class Extension
         Lines.Clear();
         Switched.Clear();
         Completing.Clear();
+        Showing.Clear();
+        Files.Clear();
+        SettingChanged.Clear();
+        CloseWindows();
         OwnCommands.Clear();
         Actions.Clear();
         Settings.Clear();

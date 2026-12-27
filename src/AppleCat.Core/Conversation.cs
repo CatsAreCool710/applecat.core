@@ -1081,15 +1081,17 @@ public sealed partial class Conversation : ObservableObject
     internal bool TakeModes(ImmutableArray<Irc.Protocol.ModeChange> modes)
     {
         _modes = modes;
+        var wasAsked = Asked.Remove('\0');
         RulesChanged?.Invoke();
-        return Asked.Remove('\0');
+        return wasAsked;
     }
 
     internal bool TakeList(char mode, ImmutableArray<ChannelListEntry> entries)
     {
         Listings[mode] = entries;
+        var wasAsked = Asked.Remove(mode);
         RulesChanged?.Invoke();
-        return Asked.Remove(mode);
+        return wasAsked;
     }
 
     /// <summary>Who left lately, so that a ban can still be made or lifted by their address.</summary>

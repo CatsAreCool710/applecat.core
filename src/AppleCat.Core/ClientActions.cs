@@ -29,15 +29,36 @@ public sealed record ClientAction(string Name, string About, string Keys, Func<b
 
     /// <summary>The same as <see cref="Run"/>, for what a menu was opened on.</summary>
     public Func<ActionTarget, bool>? RunOn { get; init; }
+
+    /// <summary>The menu within that menu, or empty for none.</summary>
+    public string Group { get; init; } = "";
+
+    /// <summary>For something that is on or off: which it is now.</summary>
+    public Func<ActionTarget, bool>? IsOn { get; init; }
+
+    /// <summary>Whether it is there for this at all. Null for always.</summary>
+    public Func<ActionTarget, bool>? IsFor { get; init; }
 }
 
-/// <summary>The menus that scripts and plugins can add to: Tools, or that of a message, a nick or a conversation.</summary>
+/// <summary>
+/// The menus that scripts and plugins can add to: that of a message, a nick or a conversation, or
+/// one of the menu bar. What is for a conversation is in the menu bar's menu for them too.
+/// </summary>
 public enum ActionPlace
 {
     Tools,
     Message,
     Nick,
     Conversation,
+
+    /// <summary>The first menu, about AppleCat, its networks and settings.</summary>
+    Program,
+
+    Edit,
+    View,
+    Go,
+    Speech,
+    Help,
 }
 
 /// <summary>What the menu was opened on. The nick is that of the message's sender too.</summary>
@@ -54,6 +75,9 @@ public interface IClientActions
     /// <summary>What is in the message box now.</summary>
     string Input { get; set; }
 
+    /// <summary>Puts a text where the cursor is in the message box.</summary>
+    void Insert(string text) => Input += text;
+
     /// <summary>
     /// Gives an action other keys: none when empty, and its usual ones for null. Returns what is
     /// wrong with them, or null.
@@ -63,6 +87,30 @@ public interface IClientActions
     /// <summary>Lets keys run a command, or nothing any more for null. Returns what is wrong, or null.</summary>
     string? BindCommand(string keys, string? command) => "This program has no shortcuts for commands";
 
+    /// <summary>
+    /// A shortcut as it is written here, such as "Ctrl+K, C" for ctrl+k,c, or null for what isn't
+    /// one. A program that knows this takes keys from whatever had them.
+    /// </summary>
+    string? KeyOf(string text) => null;
+
+    /// <summary>The action that has these keys now.</summary>
+    ClientAction? ActionWith(string keys) => null;
+
+    /// <summary>Gives keys back to what usually has them. Returns that action, or null when they usually do nothing.</summary>
+    ClientAction? ResetKeys(string keys) => null;
+
     /// <summary>Lets the user choose a file. Gives its path, or null when none was chosen. <paramref name="types"/> are endings such as "png", or nothing for all.</summary>
     Task<string?> PickFileAsync(string title, IReadOnlyList<string> types) => Task.FromResult<string?>(null);
+
+    /// <summary>Lets the user choose a folder. Gives its path, or null when none was chosen.</summary>
+    Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
+
+    /// <summary>Shows a list in a window of its own, or brings the window up. False when the program has none.</summary>
+    bool ShowList(ListContent list) => false;
+
+    /// <summary>Asks something. Gives what was filled in, in the order of the fields, or null when it was canceled.</summary>
+    Task<IReadOnlyList<string>?> AskAsync(Question question) => Task.FromResult<IReadOnlyList<string>?>(null);
+
+    /// <summary>Shows a text in Markdown as a page with headings. False when the program has none.</summary>
+    bool ShowPage(string title, string markdown) => false;
 }

@@ -54,7 +54,8 @@ public static partial class Commands
             "Lists or changes your networks. Its set changes the one that is open. Move changes their order", Network),
         new("server", "[-notls] ADDRESS [PORT] [PASSWORD]", "Connects to a server, and adds it to your networks when it isn't there. The words of /network work here too", Server),
         new("import", "[-all] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in", Import),
-        new("bind", "[ACTION] [KEYS, none or default], or KEYS /COMMAND", "Shows or changes a keyboard shortcut. Alone, it lists them", Bind),
+        new("input", "TEXT", "Puts text in the message box, where the cursor is or at the end. For shortcuts and aliases", Input),
+        new("bind", "[KEYS /COMMAND or ACTION], [ACTION KEYS], [-delete or -reset KEYS], or [-list] [TEXT]", "Shows, makes, changes or removes keyboard shortcuts. Alone, it lists them", Bind),
     ];
 
     private static Task<bool> SoundProfileOf(CommandCall c)
@@ -403,6 +404,124 @@ public static partial class Commands
         }
     }
 
+    private static Task<bool> Input(CommandCall c)
+    {
+        if (c.App.Client is not { } client)
+        {
+            return Problem(c, "There is no message box here");
+        }
+
+        if (c.Rest.Length == 0)
+        {
+            return Usage(c, "input");
+        }
+
+        client.Insert(c.Rest);
+        return Task.FromResult(true);
+    }
+
+    /// <summary>The shortcut that a text starts with, which can have spaces as in Ctrl+K, C, and what comes after it.</summary>
+    private static (string Keys, string After)? KeysIn(IClientActions client, string text)
+    {
+        var words = CommandCall.Words(text);
+        for (var count = Math.Min(words.Length, 6); count > 0; count--)
+        {
+            if (client.KeyOf(string.Join(' ', words[..count])) is { } keys)
+            {
+                return (keys, string.Join(' ', words[count..]));
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>-delete and -reset. Null for -list with a text, which is as without it.</summary>
+    private static Task<bool>? BindOption(CommandCall c, IClientActions client, string option, string text)
+    {
+        if (option.Equals("-list", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var isDelete = option.Equals("-delete", StringComparison.OrdinalIgnoreCase);
+        if (text.Length == 0)
+        {
+            return Usage(c, "bind");
+        }
+
+        if (client.Actions.FirstOrDefault(a => a.Name.Equals(text, StringComparison.OrdinalIgnoreCase)) is { } named)
+        {
+            return Bind(c.With($"{named.Name} {(isDelete ? "none" : "default")}"));
+        }
+
+        if (KeysIn(client, text) is not ({ } keys, ""))
+        {
+            return Problem(c, $"{text} isn't a shortcut or an action");
+        }
+
+        var hadCommand = c.App.Preferences.CommandKeys.ContainsKey(keys);
+        if (hadCommand)
+        {
+            client.BindCommand(keys, null);
+        }
+
+        if (isDelete)
+        {
+            var had = client.ActionWith(keys);
+            return had is null ? hadCommand ? Answer(c, $"{keys}: no command") : Problem(c, $"{keys} has no shortcut")
+                : client.Bind(had.Name, "") is { } wrong ? Problem(c, wrong) : Answer(c, $"{had.Name}: no shortcut");
+        }
+
+        return client.ResetKeys(keys) is { } usual ? Answer(c, $"{usual.Name}: {usual.Keys}") : Answer(c, $"{keys}: nothing, as usual");
+    }
+
+    /// <summary>What keys do, or another command or action for them.</summary>
+    private static Task<bool> BindKeys(CommandCall c, IClientActions client, string keys, string what)
+    {
+        var commands = c.App.Preferences.CommandKeys;
+        var had = client.ActionWith(keys);
+        var before = had?.Name ?? (commands.TryGetValue(keys, out var old) ? ShownCommand(old) : null);
+        if (what.Length == 0)
+        {
+            var longer = commands.Where(k => Shortcuts.IsStart(keys, k.Key)).ToList();
+            longer.ForEach(k => Show(c, $"{k.Key}: {ShownCommand(k.Value)}"));
+            return before is null && longer.Count > 0 ? Answer(c, Listed(c, Wording.Count(longer.Count, "shortcut", "shortcuts")))
+                : Answer(c, $"{keys}: {before ?? "nothing"}");
+        }
+
+        if (what.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return BindOption(c, client, "-delete", keys)!;
+        }
+
+        if (!what.StartsWith('/'))
+        {
+            var word = CommandCall.Split(what).First;
+            if (client.Actions.FirstOrDefault(a => a.Name.Equals(word, StringComparison.OrdinalIgnoreCase)) is not { } action)
+            {
+                return Problem(c, $"There is no action {word}. A command starts with a slash. /bind lists the actions");
+            }
+
+            if (action.Keys == keys)
+            {
+                return Answer(c, $"{keys}: {action.Name}");
+            }
+
+            // Its first keys are in the menu. Any more are kept as those of a command, which every action is.
+            if (action.Keys.Length == 0 && !keys.Contains(", ", StringComparison.Ordinal))
+            {
+                client.BindCommand(keys, null);
+                return client.Bind(action.Name, keys) is { } problem ? Problem(c, problem) : Answer(c, Bound(action.Name));
+            }
+
+            what = "/" + action.Name;
+        }
+
+        return client.BindCommand(keys, what) is { } wrong ? Problem(c, wrong) : Answer(c, Bound(ShownCommand(what)));
+
+        string Bound(string to) => before is null || before == to ? $"{keys}: {to}" : $"{keys}: {to}, no longer {before}";
+    }
+
     private static Task<bool> Bind(CommandCall c)
     {
         if (c.App.Client is not { } client)
@@ -412,6 +531,20 @@ public static partial class Commands
 
         var (name, keys) = CommandCall.Split(c.Rest);
         var ofCommands = c.App.Preferences.CommandKeys;
+        if (name.ToUpperInvariant() is "-DELETE" or "-RESET" or "-LIST" && BindOption(c, client, name, keys) is { } done)
+        {
+            return done;
+        }
+
+        if (name.Equals("-list", StringComparison.OrdinalIgnoreCase))
+        {
+            (name, keys) = (keys, "");
+        }
+        else if (!client.Actions.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) && KeysIn(client, c.Rest) is var (shortcut, rest))
+        {
+            return BindKeys(c, client, shortcut, rest);
+        }
+
         if (keys.StartsWith('/') || (keys.Equals("none", StringComparison.OrdinalIgnoreCase) && ofCommands.Keys.Any(k => k.Equals(name, StringComparison.OrdinalIgnoreCase))))
         {
             var command = keys.StartsWith('/') ? keys : null;

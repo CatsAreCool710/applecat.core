@@ -173,7 +173,7 @@ public sealed class ChatLine : ObservableObject
     public ImmutableArray<FormatPiece> Pieces => _wording.Pieces(this);
 
     /// <summary>The user doesn't want to hear who wrote it.</summary>
-    internal bool IsUnspoken { get; init; }
+    internal bool IsUnspoken { get; set; }
 
     /// <summary>The bridge that passed it on from another chat, or empty. The sender isn't on the network then.</summary>
     public string RelayedBy { get; init; } = "";

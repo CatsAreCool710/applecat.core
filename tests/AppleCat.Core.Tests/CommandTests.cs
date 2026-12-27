@@ -140,6 +140,109 @@ public sealed class CommandTests
         Assert.Equal("/larger ", Complete(here, "/larg"));
     });
 
+    [Fact]
+    public void Keys_run_commands_and_take_each_others_place() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Networks[0].Server;
+        var client = new KeyClient(t.App);
+        t.App.Client = client;
+        async Task<string> Bind(string text, bool isGood = true)
+        {
+            Assert.Equal(isGood, await Commands.TypedAsync(t.App, here, "/bind " + text));
+            return t.App.Announcer.Last;
+        }
+
+        // A command goes on any keys, and whatever had them hears that it lost them.
+        Assert.Equal("Ctrl+N: networks", await Bind("ctrl+n"));
+        Assert.Equal("Ctrl+N: /away Lunch, no longer networks", await Bind("ctrl+n /away Lunch"));
+        Assert.Equal("Ctrl+N: /away Lunch", await Bind("Ctrl+N"));
+        Assert.Equal("Ctrl+N: networks, no longer /away Lunch", await Bind("Ctrl+N networks"));
+
+        // More keys for something that has some already.
+        Assert.Equal("F9: /networks", await Bind("F9 networks"));
+        Assert.Equal("networks: Ctrl+N", await Bind("networks"));
+
+        // Two keys, with or without a space between them.
+        Assert.Equal("Ctrl+K, C: /clear", await Bind("ctrl+k,c /clear"));
+        Assert.Equal("Ctrl+K, D: /back", await Bind("ctrl+k, d /back"));
+        Assert.Contains("Ctrl+K, C: /clear", await Bind("ctrl+k"), StringComparison.Ordinal);
+        Assert.Equal("Ctrl+K, C: no command", await Bind("-delete ctrl+k, c"));
+        Assert.Equal("F8: nothing", await Bind("F8"));
+
+        Assert.Equal("networks: no shortcut", await Bind("-delete Ctrl+N"));
+        Assert.Equal("networks: Ctrl+N", await Bind("-reset Ctrl+N"));
+        Assert.Equal("networks: no shortcut", await Bind("networks none"));
+        Assert.Equal("networks: Ctrl+N", await Bind("-reset networks"));
+        Assert.Contains("nosuch", await Bind("F7 nosuch", isGood: false), StringComparison.Ordinal);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/bind -delete F7"));
+        Assert.Contains("Ctrl+K, D: /back", await Bind("-list"), StringComparison.Ordinal);
+
+        Assert.True(await Commands.TypedAsync(t.App, here, "/input be right back"));
+        Assert.Equal("be right back", client.Input);
+        Assert.True(await Commands.KeyedAsync(t.App, here, "/input  now; then; /input !"));
+        Assert.Equal("be right backnow; then!", client.Input);
+    });
+
+    [Theory]
+    [InlineData("Ctrl+K,C", "Ctrl+K|C")]
+    [InlineData("Ctrl+K, Ctrl+C", "Ctrl+K|Ctrl+C")]
+    [InlineData("Ctrl+,", "Ctrl+,")]
+    [InlineData("Ctrl+,,C", "Ctrl+,|C")]
+    [InlineData("Ctrl+K,,", "Ctrl+K|,")]
+    [InlineData("F9", "F9")]
+    public void Shortcuts_of_two_keys_are_split(string text, string parts) => Assert.Equal(parts.Split('|'), Shortcuts.Split(text));
+
+    /// <summary>A program whose shortcuts are any texts that look like some.</summary>
+    private sealed class KeyClient(ChatApp app) : IClientActions
+    {
+        private string _networks = "Ctrl+N";
+
+        public string Input { get; set; } = "";
+
+        public IReadOnlyList<ClientAction> Actions => [new("networks", "Networks", _networks, () => true)];
+
+        public string? Bind(string action, string? keys)
+        {
+            _networks = keys ?? "Ctrl+N";
+            app.Preferences.CommandKeys.Remove(_networks);
+            return null;
+        }
+
+        public string? BindCommand(string keys, string? command)
+        {
+            app.Preferences.CommandKeys.Remove(keys);
+            if (command is not null)
+            {
+                app.Preferences.CommandKeys[keys] = command;
+                _networks = _networks == keys ? "" : _networks;
+            }
+
+            return null;
+        }
+
+        public string? KeyOf(string text)
+        {
+            var parts = Shortcuts.Split(text);
+            return Array.TrueForAll(parts, p => p.Length < 7 && !p.Contains(' ', StringComparison.Ordinal) && !p.Contains('/', StringComparison.Ordinal)
+                && (p.Contains('+', StringComparison.Ordinal) || p.Length < 3)) && !text.StartsWith('-')
+                ? string.Join(", ", parts.Select(p => string.Join('+', p.Split('+').Select(w => char.ToUpperInvariant(w[0]) + w[1..])))) : null;
+        }
+
+        public ClientAction? ActionWith(string keys) => keys == _networks ? Actions[0] : null;
+
+        public ClientAction? ResetKeys(string keys)
+        {
+            if (keys != "Ctrl+N")
+            {
+                return null;
+            }
+
+            Bind("networks", null);
+            return Actions[0];
+        }
+    }
+
     private sealed class Client : IClientActions
     {
         public string Input { get; set; } = "";

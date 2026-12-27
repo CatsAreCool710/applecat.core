@@ -196,7 +196,8 @@ public static partial class Commands
             _ => Usage(c, "invite"),
         }),
         new("kick", "[CHANNEL] NICK [REASON]", "Kicks someone from the channel", Kick),
-        new("bans", "[CHANNEL]", "Lists the bans of a channel", c => ListOf(c, 'b', "bans"), "banlist"),
+        new("bans", "[CHANNEL] [NICK or TEXT]", "Lists the bans of a channel, or only those that fit someone or have a text in them",
+            c => c.TakeChannel().Text.Length > 0 ? FindBans(c) : ListOf(c, 'b', "bans"), "banlist"),
         new("quiets", "[CHANNEL]", "Lists the mutes of a channel (+q)", c => ListOf(c, 'q', "quiets"), "quietlist"),
         new("exceptions", "[CHANNEL]", "Lists the ban exceptions of a channel (+e)", c => ListOf(c, 'e', "exceptions"), "exceptlist"),
         new("op", "[CHANNEL] NICK…", "Gives op (+o)", c => Status(c, 'o', true)),
@@ -231,6 +232,7 @@ public static partial class Commands
             ? Usage(c, "slap") : c.Network.SayAsync(c.Conversation, $"slaps {c.Rest} around a bit with a large trout", MessageKind.Action)),
         new("bridge", "[NICK]", "Marks a nick as a relay bot, so its messages show who sent them, or lists relay bots", c => Bridge(c, true)),
         new("unbridge", "NICK", "Unmarks a relay bot", c => Bridge(c, false)),
+        new("requests", "[accept, refuse or ignore] [NICK]", "Shows who wrote to you without being known, and takes or refuses their messages", Requests, "request"),
         new("friend", "[NICKS]", "Adds friends and tells you when they go online or offline, or lists friends", c => Friend(c, true), "notify"),
         new("unfriend", "NICKS", "Removes friends", c => Friend(c, false)),
 
@@ -492,7 +494,20 @@ public static partial class Commands
     internal static string FillTyped(string text, Conversation where) => HasSecret(text) ? text : Variables.Fill(text, where.Network, where);
 
     /// <summary>Does what keys were set to do.</summary>
-    public static Task<bool> KeyedAsync(ChatApp app, Conversation where, string command) => TypedAsync(app, where, FillTyped(command, where));
+    public static async Task<bool> KeyedAsync(ChatApp app, Conversation where, string command)
+    {
+        // Several go one after the other. A ; that no command follows belongs to the text.
+        var isDone = true;
+        foreach (var one in NextCommand().Split(command))
+        {
+            isDone &= await TypedAsync(app, where, FillTyped(one, where));
+        }
+
+        return isDone;
+    }
+
+    [GeneratedRegex(@"\s*;\s*(?=/)")]
+    private static partial Regex NextCommand();
 
     /// <summary>The same for a command of the user's own.</summary>
     public static bool HasSecret(string body) =>
@@ -697,6 +712,62 @@ public static partial class Commands
         var nick = c.Rest.Length > 0 ? CommandCall.Split(c.Rest).First : c.Conversation.IsPrivate ? c.Conversation.Nick : null;
         var text = command == "ping" ? " " + c.App.Clock.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture) : "";
         return nick is null ? Usage(c, command) : c.Network.SendAsync("PRIVMSG", nick, $"\u0001{command.ToUpperInvariant()}{text}\u0001");
+    }
+
+    private static async Task<bool> FindBans(CommandCall c)
+    {
+        var (name, text) = c.TakeChannel();
+        if (name is null || c.Network.Find(name) is not { Kind: ConversationKind.Channel } channel)
+        {
+            return await Usage(c, "bans");
+        }
+
+        if (await c.Network.FindBansAsync(channel, text) is not { } found)
+        {
+            return await Problem(c, $"The bans of {name} didn't come");
+        }
+
+        foreach (var (mode, entry) in found)
+        {
+            Show(c, $"{(mode == 'b' ? "Ban" : "Quiet")} {entry.Mask}" + (entry.SetBy is { } by ? $", by {IrcSource.Parse(by).Name}" : "") + (entry.SetAt is { } at ? $", {at.ToLocalTime():g}" : ""));
+        }
+
+        return await Answer(c, found.Count == 0 ? $"No ban in {name} fits {text}" : Listed(c, $"{Wording.Count(found.Count, "ban", "bans")} in {name} for {text}"));
+    }
+
+    private static Task<bool> Requests(CommandCall c)
+    {
+        var (what, nick) = CommandCall.Split(c.Rest);
+        var strangers = c.Network.Strangers;
+        if (what.Length == 0)
+        {
+            c.App.ShowList(RequestList.For(c.App));
+            return Yes;
+        }
+
+        if (nick.Length == 0)
+        {
+            // The usual case is that one person waits.
+            if (strangers.Waiting is not [var only])
+            {
+                return strangers.Waiting.Count == 0 ? Problem(c, "Nobody is waiting") : Usage(c, "requests");
+            }
+
+            nick = only.Nick;
+        }
+
+        switch (what.ToUpperInvariant())
+        {
+            case "ACCEPT":
+                return Answer(c, strangers.Accept(nick) ? $"{nick} accepted" : $"{nick} is known from now on");
+            case "REFUSE":
+                return strangers.Refuse(nick) ? Answer(c, $"{nick} refused") : Problem(c, $"{nick} isn't waiting");
+            case "IGNORE":
+                strangers.Refuse(nick);
+                return RunAsync(c.App, c.Conversation, "/ignore " + nick, null, []);
+            default:
+                return Usage(c, "requests");
+        }
     }
 
     private static Task<bool> ListOf(CommandCall c, char mode, string command) => c.TakeChannel().Channel is { } channel

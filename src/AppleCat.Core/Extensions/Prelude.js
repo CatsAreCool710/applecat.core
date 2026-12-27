@@ -191,6 +191,10 @@
           });
         }
 
+        if (event === "file") {
+          transfer(given.transfer);
+        }
+
         return handler(given) !== false;
       }, Number(priority) || 0);
     },
@@ -208,9 +212,54 @@
 
     action(name, options) {
       const run = functionFor("An action", options?.run);
+      const on = (where, nick, message) => ({ conversation: conversation(where), nick, message });
+      const asking = ask => ask === undefined ? null : (...of) => Boolean(functionFor("An action", ask)(on(...of)));
       host.addAction(String(name), String(options.title ?? name), options.keys ?? "",
-        (where, nick, message) => { run({ conversation: conversation(where), nick, message }); }, String(options.menu ?? "tools"));
+        (...of) => { run(on(...of)); }, String(options.menu ?? "tools"), String(options.group ?? ""), asking(options.isOn), asking(options.isFor));
     },
+    removeAction: name => host.removeAction(String(name)),
+
+    // A window with a list. Its rows are texts, or objects with a text, whose key tells them apart.
+    list(title, options = {}) {
+      let rows = new Map();
+      const found = keys => keys.map(key => rows.get(key)).filter(row => row !== undefined);
+      const buttons = Object.entries(options.buttons ?? {}).map(([name, button]) => {
+        const about = typeof button === "function" ? { run: button } : button;
+        const run = functionFor(`The button ${name}`, about.run);
+        return [name, keys => { run(options.several ? found(keys) : found(keys)[0]); }, about.needsRow !== false, about.closes === true,
+          about.isFor === undefined ? null : key => rows.has(key) && Boolean(about.isFor(rows.get(key)))];
+      });
+      const [set, show, close, isOpen] = host.makeList(String(title), String(options.about ?? ""), String(options.empty ?? "Nothing here"),
+        options.filter === true, options.several === true, buttons, () => { options.closed?.(); });
+      const list = {
+        get rows() { return [...rows.values()]; },
+        set rows(given) {
+          rows = new Map(Array.from(given, row => [String(row?.key ?? row?.text ?? row), row]));
+          set([...rows].map(([key, row]) => [key, String(row?.text ?? row)]));
+        },
+        get isOpen() { return isOpen(); },
+        show(given) {
+          if (given !== undefined) list.rows = given;
+          show();
+        },
+        close,
+      };
+      list.rows = options.rows ?? [];
+      return list;
+    },
+
+    // Gives an object with what was filled in, or null when it was canceled.
+    async ask(title, fields = {}, { text = "", yes = "OK" } = {}) {
+      const all = Object.entries(fields).map(([name, options]) => [name, settingOf(name, options)]);
+      const answers = await host.ask(String(title), String(text), String(yes), all.map(([, field]) => field.parts));
+      return answers && Object.fromEntries(all.map(([name, field], at) => [name, field.as(answers[at])]));
+    },
+    confirm: async (title, text = "", yes = "OK") => await host.ask(String(title), String(text), String(yes), []) !== null,
+    page: (title, markdown) => host.page(String(title), String(markdown)),
+    status: (text, name = "status") => host.status(String(name), text === null || text === undefined ? null : String(text)),
+    copy: text => host.copy(String(text)),
+    browse: address => host.browse(String(address)),
+    openSettings: () => host.openSettings(),
 
     setting(name, options = {}) {
       const { parts, as } = settingOf(name, options);
@@ -249,6 +298,7 @@
     run: text => applecat.current.run(text),
     print: (text, options) => applecat.current.print(text, options),
     speak: text => host.speak(String(text)),
+    pickFolder: ({ title = "Choose a folder" } = {}) => host.pickFolder(String(title)),
     pickFile: ({ title = "Choose a file", types = [] } = {}) => host.pickFile(String(title), Array.from(types, String)),
     play: sound => host.play(String(sound)),
     plain: text => host.plain(String(text)),
@@ -256,7 +306,14 @@
     search: (words, options = {}) => host.search(String(words), options.conversation?.id ?? null, options.network?.id ?? null, options.count ?? 100),
   };
 
+  const transfer = given => Object.assign(given, {
+    accept: () => host.transferDo(given.id, "accept"),
+    decline: () => host.transferDo(given.id, "decline"),
+    stop: () => host.transferDo(given.id, "stop"),
+  });
+
   define(applecat, {
+    transfers: () => host.transfers().map(transfer),
     networks: () => host.networks().map(network),
     conversations: () => host.conversations().map(conversation),
     current: () => conversation(host.current()),

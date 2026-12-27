@@ -219,6 +219,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public event Action<ChatNetwork>? ChannelsListed;
 
+    /// <summary>Someone who isn't known wrote, or was accepted or refused.</summary>
+    public event Action? RequestsChanged;
+
+    internal void TellRequests() => RequestsChanged?.Invoke();
+
     public event Action<ChatNetwork, RawLineEvent>? RawLine;
 
     public event Action<CertificateQuestion>? CertificateAsked;
@@ -1053,12 +1058,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     // ---- What happened.
 
-    internal void Arrived(Conversation where, ChatLine line)
+    internal void Arrived(Conversation where, ChatLine line, bool isAlert = true)
     {
         var isSpoken = Announcer.Message(where, line);
         LinkPreviews.Arrived(where, line);
         var isPrivate = (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
-        if (!(isPrivate && LineRedactor.IsService(line.Sender)))
+        if (isAlert && !(isPrivate && LineRedactor.IsService(line.Sender)))
         {
             Alert(line.IsMention ? AlertKind.Mention : isPrivate ? AlertKind.PrivateMessage : AlertKind.Message, where, line, isSpoken);
         }
@@ -1097,6 +1102,47 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void AskAboutCertificate(ChatNetwork network, CertificateRefusedException certificate) =>
         CertificateAsked?.Invoke(new CertificateQuestion(network, certificate));
+
+    /// <summary>Shows a list in a window, or writes its rows into the open conversation where there are none.</summary>
+    public void ShowList(ListContent list)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        if (Client?.ShowList(list) == true)
+        {
+            return;
+        }
+
+        if ((Current ?? Networks.FirstOrDefault()?.Server) is { } here)
+        {
+            string[] lines = list.Rows.Count == 0 ? [list.Empty] : [.. list.Rows.Select(r => r.Text)];
+            Write(here, [$"{list.Title}:", .. lines]);
+        }
+    }
+
+    /// <summary>Shows a text in Markdown as a page, or as lines in the open conversation where there are no windows.</summary>
+    public void ShowPage(string title, string markdown)
+    {
+        ArgumentNullException.ThrowIfNull(markdown);
+        if (Client?.ShowPage(title, markdown) != true && (Current ?? Networks.FirstOrDefault()?.Server) is { } here)
+        {
+            Write(here, [title, .. markdown.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]);
+        }
+    }
+
+    /// <summary>Lines of an answer, which are read as one.</summary>
+    private void Write(Conversation here, IEnumerable<string> texts)
+    {
+        List<string> said = [];
+        foreach (var text in texts)
+        {
+            var line = here.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, Clock.GetUtcNow());
+            here.Add(line);
+            said.Add(Wording.Answered(line));
+        }
+
+        Trim(here);
+        Announcer.Answer(Wording.Sentences(said));
+    }
 
     internal void AskWindow(WindowRequest request, Conversation conversation, string text) => WindowAsked?.Invoke(request, conversation, text);
 

@@ -96,9 +96,9 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
                 Visit(node.Object);
             }
 
-            if (name is "pickFile" or "constructor")
+            if (name is "pickFile" or "pickFolder" or "transfers" or "constructor")
             {
-                Names.Add(name == "pickFile" ? "files" : name);
+                Names.Add(name == "constructor" ? name : "files");
             }
 
             if (node.Computed)

@@ -1,0 +1,230 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Core.Extensions;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>What scripts and plugins can show, ask and add to menus.</summary>
+public sealed class ExtensionWindowTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "applecat-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    private TestApp Start(string script, Program? program = null)
+    {
+        var t = new TestApp(folder: _folder);
+        t.App.Client = program;
+        t.Network.OpenChat("ann");
+        t.App.Current = t.Network.Find("ann");
+        Directory.CreateDirectory(t.App.Extensions.ScriptFolder);
+        File.WriteAllText(Path.Combine(t.App.Extensions.ScriptFolder, "own.js"), script);
+        Assert.Null(t.App.Extensions.Load("own", isPlugin: false));
+        return t;
+    }
+
+    private static MessageEvent From(string nick, string text) => new()
+    {
+        Sender = new IrcSource(nick, "u", "h"),
+        Conversation = nick,
+        Text = text,
+        Kind = MessageKind.Message,
+    };
+
+    private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
+
+    private static string Last(TestApp t) => t.Conversation("ann").Lines[^1].PlainText;
+
+    [Fact]
+    public void A_script_shows_a_list_and_works_on_its_rows() => OneThread.Run(async () =>
+    {
+        var program = new Program();
+        await using var t = Start("""
+            const list = applecat.list("Files", {
+              filter: true, several: true, closed: () => applecat.print("closed"),
+              buttons: {
+                "_Get": rows => applecat.print(rows.map(r => r.name).join()),
+                "_Clear": { needsRow: false, run() { list.rows = []; } },
+                "_Big": { isFor: row => row.size > 5, closes: true, run: rows => applecat.print("big " + rows.length) },
+              },
+            });
+            applecat.command("files", { run() { list.show([{ key: 1, text: "one, 3 MB", name: "one", size: 3 }, { key: 2, text: "two, 9 MB", name: "two", size: 9 }]); } });
+            """, program);
+        Assert.True(await Type(t, "/files"));
+        var list = program.Shown!;
+        Assert.Equal(["one, 3 MB", "two, 9 MB"], list.Rows.Select(r => r.Text));
+        Assert.Equal(["two, 9 MB"], list.Matching("mb TWO").Select(r => r.Text));
+        list.Use(list.Buttons[0], list.Rows);
+        Assert.Equal("one,two", Last(t));
+        Assert.False(ListContent.CanUse(list.Buttons[2], list.Rows[0]));
+        list.Use(list.Buttons[2], list.Rows);
+        Assert.False(list.IsOpen);
+        Assert.Equal(["big 1", "closed"], t.Conversation("ann").Lines.TakeLast(2).Select(l => l.PlainText));
+        list.Use(list.Buttons[1], []);
+        Assert.Empty(list.Rows);
+
+        // It is the script's window, so it goes with the script.
+        Assert.True(await Type(t, "/files"));
+        Assert.True(list.IsOpen);
+        t.App.Extensions.Unload(t.App.Extensions.Loaded.Single());
+        Assert.False(list.IsOpen);
+    });
+
+    [Fact]
+    public void Without_windows_lists_and_pages_are_lines() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("files", { run() { applecat.list("Files", { rows: ["one", "two"] }).show(); } });
+            applecat.command("about", { run() { applecat.page("About", "# Cats\n\nThey purr."); } });
+            applecat.command("sure", { run: async () => String(await applecat.confirm("Sure?")) });
+            """);
+        Assert.True(await Type(t, "/files"));
+        Assert.Equal(["Files:", "one", "two"], t.Conversation("ann").Lines.TakeLast(3).Select(l => l.PlainText));
+        Assert.Contains("one", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.True(await Type(t, "/about"));
+        Assert.Equal(["About", "# Cats", "They purr."], t.Conversation("ann").Lines.TakeLast(3).Select(l => l.PlainText));
+        Assert.False(await Type(t, "/sure"));
+        Assert.Equal("false", t.App.Announcer.Last);
+    });
+
+    [Fact]
+    public void A_script_asks_and_gets_values_of_their_kind() => OneThread.Run(async () =>
+    {
+        var program = new Program { Answers = ["bob", "on", "7"] };
+        await using var t = Start("""
+            applecat.command("who", { async run() {
+              const given = await applecat.ask("Who?", { nick: { about: "Nick" }, isLoud: { default: false }, count: { default: 3, least: 1, most: 9 } }, { text: "Say who", yes: "Go" });
+              applecat.print(given ? `${given.nick} ${given.isLoud === true} ${given.count + 1}` : "nobody");
+            } });
+            """, program);
+        Assert.True(await Type(t, "/who"));
+        Assert.Equal("bob True 8", Last(t).Replace("true", "True", StringComparison.Ordinal));
+        Assert.Equal(("Who?", "Say who", "Go"), (program.Asked!.Title, program.Asked.Text, program.Asked.Yes));
+        Assert.Equal([ExtensionSettingKind.Text, ExtensionSettingKind.Switch, ExtensionSettingKind.Number], program.Asked.Fields.Select(f => f.Kind));
+        Assert.NotNull(Question.WhyNot(program.Asked.Fields[2], "10"));
+        program.Answers = null;
+        Assert.True(await Type(t, "/who"));
+        Assert.Equal("nobody", Last(t));
+    });
+
+    [Fact]
+    public void Menu_items_know_where_they_belong_and_whether_they_are_on() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            let isOn = false;
+            applecat.action("loud", { title: "_Loud", menu: "nick", group: "Tricks", isOn: () => isOn, isFor: ({ nick }) => nick !== "ann", run() { isOn = !isOn; } });
+            applecat.action("wide", { title: "_Wide", menu: "view", run() {} });
+            applecat.command("less", { run() { applecat.removeAction("wide"); } });
+            """);
+        var ann = t.App.Current!;
+        Assert.Empty(t.App.Extensions.ActionsFor(ActionPlace.Nick, new ActionTarget(ann, "ann")));
+        var bob = new ActionTarget(ann, "bob");
+        var loud = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Nick, bob));
+        Assert.Equal(("Tricks", false), (loud.Group, loud.IsOn!(bob)));
+        Assert.True(loud.RunOn!(bob));
+        Assert.True(loud.IsOn(bob));
+
+        // The open chat is with ann, whom it isn't for.
+        Assert.False(loud.Run());
+        Assert.Equal(["wide"], t.App.Extensions.Actions.Where(a => a.Place == ActionPlace.View).Select(a => a.Name));
+        Assert.True(await Type(t, "/less"));
+        Assert.Equal(["loud"], t.App.Extensions.Actions.Select(a => a.Name));
+    });
+
+    [Fact]
+    public void Messages_can_be_shown_without_speech_or_sound_or_not_at_all() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.on("showing", e => {
+              if (e.line.text === "hidden") return false;
+              e.dontSpeak = e.dontSound = e.line.text.startsWith("quiet");
+            });
+            """);
+        t.Listener.Take();
+        t.Sounds.Clear();
+        t.Network.Handle(From("ann", "quiet please"));
+        Assert.Empty(t.Listener.Take());
+        Assert.Empty(t.Sounds);
+        Assert.Equal("quiet please", Last(t));
+        t.Network.Handle(From("ann", "hidden"));
+        Assert.Equal("quiet please", Last(t));
+        t.Network.Handle(From("ann", "hello"));
+        Assert.Contains("hello", Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
+        Assert.NotEmpty(t.Sounds);
+    });
+
+    [Fact]
+    public void The_status_bar_and_changed_settings_reach_scripts() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            const size = applecat.setting("size", { default: 3, least: 1, most: 9 });
+            applecat.on("settingChanged", e => applecat.status(`${e.name} is ${size.value}`));
+            """);
+        var changes = 0;
+        t.App.Extensions.StatusChanged += () => changes++;
+        Assert.True(await Type(t, "/set own.size 5"));
+        Assert.Equal(["size is 5"], t.App.Extensions.StatusTexts);
+        Assert.True(await Type(t, "/set own.size 5"));
+        Assert.Equal(1, changes);
+        t.App.Extensions.Unload(t.App.Extensions.Loaded.Single());
+        Assert.Empty(t.App.Extensions.StatusTexts);
+        Assert.Equal(2, changes);
+    });
+
+    /// <summary>A program that has windows, as far as the core can tell.</summary>
+    private sealed class Program : IClientActions
+    {
+        public IReadOnlyList<ClientAction> Actions => [];
+
+        public string Input { get; set; } = "";
+
+        public ListContent? Shown { get; private set; }
+
+        public Question? Asked { get; private set; }
+
+        public IReadOnlyList<string>? Answers { get; set; }
+
+        public string? Bind(string action, string? keys) => null;
+
+        public bool ShowList(ListContent list)
+        {
+            if (Shown != list)
+            {
+                Shown = list;
+                list.Closing += list.WasClosed;
+            }
+
+            list.Opened();
+            return true;
+        }
+
+        public Task<IReadOnlyList<string>?> AskAsync(Question question)
+        {
+            Asked = question;
+            return Task.FromResult(Answers);
+        }
+    }
+}

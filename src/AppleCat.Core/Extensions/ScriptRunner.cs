@@ -188,10 +188,42 @@ internal sealed class ScriptRunner : IDisposable
         Do("on", a => Listen(Text(a, 0), a[1], (int)TypeConverter.ToNumber(a[2])));
         Do("addCommand", a => _extension.AddCommand(Text(a, 0).TrimStart('/'), Text(a, 1), Text(a, 2), call => Command(a[3], call), a[4].IsNull() ? null : (where, words) =>
             _extension.Guard(() => Call(a[4], List(words.Select(w => (JsValue)w)), Number(where)), JsValue.Null) is JsArray found ? [.. found.Select(f => f.ToString())] : null));
-        Do("addAction", a => _extension.AddAction(Text(a, 0), Text(a, 1), Text(a, 2),
-            Enum.TryParse<ActionPlace>(Text(a, 4), ignoreCase: true, out var place) ? place : throw new ArgumentException("menu is tools, message, nick or conversation"),
-            on => Call(a[3], on.Conversation is { } where && !IsHidden(where) ? Number(where) : JsValue.Null, on.Nick,
-                on.Message is { } message && !(message.IsSecret && App.HidesFromScripts) ? Line(message) : JsValue.Null)));
+        Do("addAction", a => _extension.AddAction(new ExtensionAction(Text(a, 0), Text(a, 1), on => CallOn(a[3], on))
+        {
+            Keys = Text(a, 2),
+            Place = PlaceOf(Text(a, 4)),
+            Group = Text(a, 5),
+            IsOn = a[6].IsNull() ? null : on => CallOn(a[6], on).AsBoolean(),
+            IsFor = a[7].IsNull() ? null : on => CallOn(a[7], on).AsBoolean(),
+        }));
+        Do("removeAction", a => _extension.RemoveAction(Text(a, 0)));
+        Give("makeList", MakeList);
+        Give("ask", a => Later(_extension.AskAsync(new Question(Text(a, 0), Text(a, 1), [.. a[3].AsArray().Select(f => SettingOf([.. f.AsArray()]))]) { Yes = Text(a, 2) }),
+            answers => answers is null ? JsValue.Null : List(answers.Select(t => (JsValue)t))));
+        Do("page", a => _extension.ShowPage(Text(a, 0), Text(a, 1)));
+        Do("status", a => _extension.SetStatus(Text(a, 0), a[1].IsNull() ? null : Text(a, 1)));
+        Do("copy", a => _extension.Copy(Text(a, 0)));
+        Do("browse", a => _extension.Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var page) && page.Scheme is "https" or "http" ? page
+            : throw new ArgumentException($"{Text(a, 0)} isn't a web address")));
+        Do("openSettings", _ => _extension.OpenSettings());
+        Give("transfers", _ => List(App.Files.All.Select(Transfer)));
+        Do("transferDo", a =>
+        {
+            var transfer = Thing<FileTransfer>(a[0]);
+            _extension.Uses.Add(ScriptFacts.Files);
+            switch (Text(a, 1))
+            {
+                case "accept":
+                    _ = transfer.Network.WatchAsync(App.Files.AcceptAsync(transfer));
+                    break;
+                case "decline":
+                    App.Files.Decline(transfer);
+                    break;
+                default:
+                    App.Files.Stop(transfer);
+                    break;
+            }
+        });
         Give("addSetting", a =>
         {
             var read = _extension.AddSetting(SettingOf(a));
@@ -253,6 +285,11 @@ internal sealed class ScriptRunner : IDisposable
         {
             _extension.Uses.Add(ScriptFacts.Files);
             return Later(App.Client?.PickFileAsync(Text(a, 0), [.. a[1].AsArray().Select(t => t.ToString())]) ?? Task.FromResult<string?>(null), path => path ?? JsValue.Null);
+        });
+        Give("pickFolder", a =>
+        {
+            _extension.Uses.Add(ScriptFacts.Files);
+            return Later(App.Client?.PickFolderAsync(Text(a, 0)) ?? Task.FromResult<string?>(null), path => path ?? JsValue.Null);
         });
         Do("speak", a => App.Announcer.Say(Text(a, 0)));
         Do("play", a => App.Sound(Enum.TryParse<SoundEvent>(Text(a, 0), ignoreCase: true, out var sound) ? sound : throw new ArgumentException($"There is no sound {Text(a, 0)}"), null));
@@ -368,6 +405,29 @@ internal sealed class ScriptRunner : IDisposable
                         g.Set("choices", List(choices.Select(c => (JsValue)c)));
                     })?.Get("choices") is JsArray changed ? [.. changed.Select(c => c.ToString())] : [], priority);
                 break;
+            case "showing":
+                _extension.OnShowing((where, line) =>
+                {
+                    if (IsHidden(where) || (line.IsSecret && App.HidesFromScripts))
+                    {
+                        return Treatment.Usual;
+                    }
+
+                    if (Ask(where, g => g.Set("line", Line(line))) is not { } given)
+                    {
+                        return Treatment.Hidden;
+                    }
+
+                    return (Says(given, "hide") ? Treatment.Hidden : 0) | (Says(given, "dontSpeak") ? Treatment.NotSpoken : 0)
+                        | (Says(given, "dontSound") ? Treatment.NoSound : 0) | (Says(given, "dontCount") ? Treatment.NotCounted : 0);
+                }, priority);
+                break;
+            case "file":
+                _extension.OnFile(transfer => Ask(transfer.Network.Server, g => g.Set("transfer", Transfer(transfer))), priority);
+                break;
+            case "settingChanged":
+                _extension.OnSettingChanged((setting, where) => Ask(where, g => g.Set("name", setting)), priority);
+                break;
             case "unload":
                 _extension.OnUnload(() => Ask(null, _ => { }));
                 break;
@@ -389,6 +449,70 @@ internal sealed class ScriptRunner : IDisposable
                 App.UpdateRawLines();
                 break;
         }
+    }
+
+    private static bool Says(JsObject given, string name) => given.Get(name) is { } said && said.IsBoolean() && said.AsBoolean();
+
+    private static ActionPlace PlaceOf(string menu) => menu.Equals("applecat", StringComparison.OrdinalIgnoreCase) ? ActionPlace.Program
+        : Enum.TryParse<ActionPlace>(menu, ignoreCase: true, out var place) && Enum.IsDefined(place) ? place
+        : throw new ArgumentException("menu is tools, message, nick, conversation, applecat, edit, view, go, speech or help");
+
+    private JsValue CallOn(JsValue run, ActionTarget on) =>
+        Call(run, on.Conversation is { } where && !IsHidden(where) ? Number(where) : JsValue.Null, on.Nick,
+            on.Message is { } message && !(message.IsSecret && App.HidesFromScripts) ? Line(message) : JsValue.Null);
+
+    /// <summary>A list window: what fills it, shows it, closes it, and says whether it is open.</summary>
+    private JsArray MakeList(JsValue[] a)
+    {
+        var list = new ListContent(Text(a, 0))
+        {
+            About = Text(a, 1),
+            Empty = Text(a, 2),
+            HasFilter = a[3].AsBoolean(),
+            TakesSeveral = a[4].AsBoolean(),
+            Buttons = [.. a[5].AsArray().Select(b => b.AsArray()).Select(b => new ListCommand(b[0].ToString(), rows => Call(b[1], List(rows.Select(r => (JsValue)r.Key))))
+            {
+                NeedsRow = b[2].AsBoolean(),
+                Closes = b[3].AsBoolean(),
+                IsFor = b[4].IsNull() ? null : row => _extension.Guard(() => Call(b[4], row.Key).AsBoolean(), false),
+            })],
+        };
+        list.Closed += () => _extension.Guard(() => Call(a[6]), JsValue.Undefined);
+        return List([
+            new ClrFunction(_engine, "set", (_, of) =>
+            {
+                list.Set(of[0].AsArray().Select(r => r.AsArray()).Select(r => new ListEntry(r[0].ToString(), r[1].ToString().ReplaceLineEndings(" "))));
+                return JsValue.Undefined;
+            }),
+            new ClrFunction(_engine, "show", (_, _) =>
+            {
+                _extension.Show(list);
+                return JsValue.Undefined;
+            }),
+            new ClrFunction(_engine, "close", (_, _) =>
+            {
+                list.Close();
+                return JsValue.Undefined;
+            }),
+            new ClrFunction(_engine, "isOpen", (_, _) => list.IsOpen),
+        ]);
+    }
+
+    private JsValue Transfer(FileTransfer transfer)
+    {
+        var made = new JsObject(_engine);
+        made.Set("id", Number(transfer));
+        made.Set("network", transfer.Network.Title);
+        made.Set("nick", transfer.Nick);
+        made.Set("name", transfer.Name);
+        made.Set("size", ScriptValues.ToScript(_engine, transfer.Size));
+        made.Set("moved", (double)transfer.Moved);
+        made.Set("percent", ScriptValues.ToScript(_engine, transfer.Percent));
+        made.Set("state", ScriptValues.Lower(transfer.State.ToString()));
+        made.Set("isSending", transfer.IsSending);
+        made.Set("path", transfer.Path);
+        made.Set("problem", transfer.Problem);
+        return made;
     }
 
     /// <summary>Calls something of the script's, and what waits for that.</summary>

@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Scripts and plugins can show windows with lists, ask questions, show pages with headings, put a text in the status bar, copy, open web pages, and work with files that people send. Their menu items can be in any menu, in menus of their own, with a check mark, and only where they fit. They can also decide whether a message is spoken, sounds or is counted before it's shown.
+- Hold private messages from people you don't know until you accept them, with `/set hold_strangers on` and `/requests`.
+- `/bans` with a nick or a text searches the bans of a channel for those that fit.
+- `/bind` puts a command on any keys, whatever had them before, and an action can have several shortcuts. A shortcut can have two keys, such as `Ctrl+K, C`, and run several commands. `-delete`, `-reset` and `-list` work, and `/input` types a phrase.
 - `SpeechFilters` and `/speechfilter`: texts whose messages are shown and not spoken, everywhere, on a network or in one conversation.
 - `Conversation.SpokenLevels` (`speech_levels` with `/set here`): which lines are spoken in one conversation, such as no joins in a busy channel.
 - `Preferences.UpdateChannel` (`update_channel`), in place of `dev_builds`: a development build updates to the next one unless the user chose stable releases.

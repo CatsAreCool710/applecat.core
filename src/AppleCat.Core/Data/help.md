@@ -391,6 +391,14 @@ See: names, whois, masks
 - `/awaylist #cats`: the same for another channel
 See: away, whois
 
+## requests
+With `/set hold_strangers on`, private messages from people you don't know wait until you accept them. You hear once that someone wrote, and not what. Friends, people you wrote to and people in your channels aren't strangers. `/set hold_strangers_known_channels off` makes those in your channels strangers too.
+- `/requests`: shows who is waiting
+- `/requests accept bob`: opens the chat with bob, with what they wrote
+- `/requests refuse bob`: throws it away, and hears no more of bob
+- `/requests ignore bob`: ignores bob
+See: ignore, friend, set
+
 ## friend
 - `/friend ann`: tells you when ann goes online or offline
 - `/friend`: lists your friends and who is online
@@ -639,6 +647,8 @@ See: mute, quiets
 ## bans
 - `/bans`: lists the bans here with numbers
 - `/bans #cats`: the same for another channel
+- `/bans #cats bob`: only those that fit bob, by nick, address, account or real name
+- `/bans example.org`: only those with that text in them
 See: ban, unban, exceptions
 
 ## quiets
@@ -989,10 +999,23 @@ See: toggle, network, chanset
 See: set
 
 ## bind
-- `/bind`: lists the keyboard shortcuts
-- `/bind Ctrl+F2 /away Lunch`: Ctrl+F2 runs a command
-- `/bind Ctrl+F2 none`: takes it away
-See: alias, help
+- `/bind`: lists the keyboard shortcuts, those of the menus and your own
+- `/bind Ctrl+F2 /away Lunch`: Ctrl+F2 runs a command, whatever it did before
+- `/bind Ctrl+F2 /away Lunch; /disconnect Lunch`: one shortcut can run several
+- `/bind Ctrl+K,A /join #cats`: a shortcut of two keys, Ctrl+K and then A
+- `/bind F9 search`: F9 does what is in a menu, besides the keys that it has
+- `/bind Ctrl+F2`: tells what a shortcut does
+- `/bind -delete Ctrl+F2`: takes it away
+- `/bind -reset F9`: F9 does what it usually does
+- `/bind search default`: gives something its usual keys back
+See: alias, input, help
+
+## input
+- `/input brb`: puts brb in the message box
+- `/input $C`: puts the name of the channel there
+
+With /bind, a shortcut types a phrase, as in /bind Ctrl+F3 /input I'll be right back.
+See: bind, alias
 
 ## alias
 AppleCat comes with some, such as /j for /join. They can be changed and removed like your own, here or on the Aliases page of Settings. Between commands goes a ;. $* is all that you type after the name, $0 the first word, $1 the second, and $1- everything from the second on. See the variables topic for more.

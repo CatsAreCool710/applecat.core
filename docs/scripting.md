@@ -61,9 +61,12 @@ The first comment is what the list says about the script. More about it can foll
 - `typed`: you pressed Enter. `e.text`, `e.where`.
 - `sending`: a message is about to be sent, however it came about. `e.text`, `e.where`.
 - `complete`: Tab was pressed. `e.choices` is the list to change, `e.word` is the word and `e.before` is the text before it.
+- `showing`: a message from someone else is about to be shown. `e.line`, `e.where`. Set `e.dontSpeak`, `e.dontSound` or `e.dontCount` to `true` to show it without speech, without a sound and notification, or without making the conversation unread. `e.hide = true`, or returning `false`, leaves it out of the list. It is still in the history.
 - `line`: a line was added to a conversation. `e.line`, `e.where`. It can't be changed any more.
 - `spoken`: something is about to be spoken. `e.text`.
 - `sound`: a sound is about to play. `e.sound`.
+- `file`: a file was offered to you, or one that is being sent or received got to another state. `e.transfer`, as in `transfers`.
+- `settingChanged`: one of the script's own settings was changed. `e.name`, and `e.where` for one of a conversation.
 - `switched`: another conversation was opened. `e.where`.
 - `unload`: the script is being unloaded.
 
@@ -134,7 +137,19 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 - `on(event, handler, priority)`
 - `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` can be `async`. When it couldn't be done it returns `false`, or a text that tells the user why. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
-- `action(name, { title, keys, menu, run({ conversation, nick, message }) })` adds an item to a menu, with keys such as `"Ctrl+Shift+F9"`. `menu` is `"tools"`, or `"message"`, `"nick"` or `"conversation"` for the menu of those, and `run` gets what that menu was opened on. In the menu of a message, `nick` is who sent it.
+- `action(name, { title, keys, menu, group, isOn, isFor, run({ conversation, nick, message }) })` adds an item to a menu, with keys such as `"Ctrl+Shift+F9"`. It is a command and can have a shortcut from `/bind` too.
+  - `menu` is `"tools"`, or `"applecat"`, `"edit"`, `"view"`, `"go"`, `"speech"` or `"help"` for the others in the menu bar. With `"message"`, `"nick"` or `"conversation"` it is in the menu of those, and `run` gets what that menu was opened on. In the menu of a message, `nick` is who sent it.
+  - `group` puts it in a menu within that menu, with all that have the same one.
+  - `isOn({ conversation, nick, message })` is for something that is on or off. The menu shows a check mark when it returns `true`.
+  - `isFor({ conversation, nick, message })` says whether it is in the menu for this.
+  - `removeAction(name)` takes it out again.
+- `list(title, { about, empty, filter, several, buttons, rows, closed })` makes a window with a list. `show(rows)` opens it, `rows` can be set at any time while the user stays where they are, and there are `isOpen` and `close()`. A row is a text, or an object with a `text`, and a `key` if the text can change. `filter: true` adds a box to search the rows, and `several: true` lets the user choose more than one. `buttons` is an object such as `{ "Get": row => …, "Clear": { needsRow: false, run() {…} } }`. The first button is for Enter too, and all of them are in the row's menu. A button can also have `closes: true` and `isFor(row)`. With `several`, `run` gets a list of rows.
+- `ask(title, fields, { text, yes })` asks the user to fill in a few things. `fields` is an object with the same options as for `setting`, such as `{ nick: { about: "Nick" }, isLoud: { about: "In capitals", default: false } }`. It is a promise of an object with the values, or `null` when it was canceled.
+- `confirm(title, text, yes)` is a promise of `true` or `false`. `yes` is what the button says.
+- `page(title, markdown)` shows a text in Markdown in a window, with its headings.
+- `status(text, name)` puts a short text in the status bar, which Say status reads. `null` takes it away.
+- `copy(text)` puts a text on the clipboard. `browse(address)` opens a web page. `openSettings()` opens the script's page in the settings.
+- `transfers` are the files that were offered, sent and received: each with `nick`, `network`, `name`, `size`, `moved`, `percent`, `state` (`offered`, `waiting`, `running`, `done` or `failed`), `isSending`, `path`, `problem`, `accept()`, `decline()` and `stop()`.
 - `setting(name, { about, default, choices, least, most, lines, secret, tab, variables, presets })` returns an object whose `value` is the setting now. Each script with settings has a page in the settings window, and `/set` has them too. `about` is what the setting is called there. With `variables: true` it is a text for `fill` with variables such as `$N` in it, so the settings list those of the script, or all when it adds none, and show an example. `presets` has texts to choose from, as `{ "Short": "$artist" }`.
   - `default: true` or `false` makes it a check box.
   - `choices` is a list, or an object with what each value is called, such as `{ short: "Short", long: "With seconds" }`.
@@ -149,6 +164,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `run(command)`, `print(text, options)`: in the open conversation.
 - `speak(text)`, `play(sound)`
 - `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
+- `pickFolder({ title })` does the same for a folder.
 - `search(words, { conversation, network, count })`: the history on this computer, as a promise.
 - `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
 - `name`, `folder` (the script's own), `version` (AppleCat's)
@@ -221,6 +237,16 @@ applecat.AddCommand("roll", "", "Rolls a die", c => c.TellAsync(format()));
 ```
 
 `TellAsync` fills in the variables and says the text, as an action when it starts with `/me`. What is in `[brackets]` is left out when a variable in it is empty. With `-me` after the command only the user hears it.
+
+A window with a list, which the program shows in its own way:
+
+```csharp
+var list = new ListContent("Rolls") { HasFilter = true, Buttons = [new ListCommand("_Copy", rows => applecat.Copy(rows[0].Text))] };
+list.Set(rolls.Select(r => new ListEntry(r.Id, r.Text) { Tag = r }));
+applecat.Show(list);
+```
+
+`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `SetStatus` puts a text in the status bar, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a program without windows, lists and pages are written into the open conversation, and questions are answered with `null`.
 
 `Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
 
