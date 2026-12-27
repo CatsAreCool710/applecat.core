@@ -829,10 +829,15 @@ public sealed class WindowPlace
 
     public bool IsMaximized { get; set; }
 
-    /// <summary>The network of the conversation that was open last, or empty for a window of the user's.</summary>
+    public bool IsFullScreen { get; set; }
+
+    /// <summary>For a conversation with a window of its own: it is open, or was when AppleCat closed.</summary>
+    public bool IsOpen { get; set; }
+
+    /// <summary>The network of the conversation that is in it, or was last, or empty for a window of the user's.</summary>
     public string OpenNetwork { get; set; } = "";
 
-    /// <summary>The conversation that was open last, or empty for the network itself.</summary>
+    /// <summary>That conversation, or empty for the network itself.</summary>
     public string OpenName { get; set; } = "";
 }
 
@@ -861,6 +866,9 @@ public sealed class Settings
     public Preferences Preferences { get; set; } = new();
 
     public WindowPlace Window { get; set; } = new();
+
+    /// <summary>Where conversations with a window of their own have it, and those that had one.</summary>
+    public List<WindowPlace> OwnWindows { get; set; } = [];
 
     public Settings Copy() => JsonSerializer.Deserialize(
         JsonSerializer.Serialize(this, SettingsJson.Default.Settings), SettingsJson.Default.Settings)!;

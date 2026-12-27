@@ -762,7 +762,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (Current == conversation)
         {
-            var all = Conversations.ToList();
+            // Rather one in the same window than one that has its own.
+            var all = Conversations.Where(c => c == conversation || !HasOwnWindow(c)).ToList();
             var at = all.IndexOf(conversation);
             Current = at + 1 < all.Count && all[at + 1].Network == conversation.Network ? all[at + 1] : all[Math.Max(0, at - 1)];
         }
@@ -771,11 +772,71 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Remembers what is open, by the name it has now.</summary>
     private void RememberOpen()
     {
-        if (Current is { } open)
+        if (Current is { } open && !HasOwnWindow(open))
         {
-            (Settings.Window.OpenNetwork, Settings.Window.OpenName) = open.Kind == ConversationKind.Window
-                ? ("", open.Name) : (open.Network.Config.Id, open.Kind == ConversationKind.Server ? "" : open.Name);
+            (Settings.Window.OpenNetwork, Settings.Window.OpenName) = NamesOf(open);
         }
+    }
+
+    private static (string Network, string Name) NamesOf(Conversation conversation) => conversation.Kind == ConversationKind.Window
+        ? ("", conversation.Name) : (conversation.Network.Config.Id, conversation.Kind == ConversationKind.Server ? "" : conversation.Name);
+
+    /// <summary>How many places of closed windows are kept.</summary>
+    private const int MostPlaces = 100;
+
+    private WindowPlace? PlaceOf(Conversation conversation)
+    {
+        var (network, name) = NamesOf(conversation);
+        return Settings.OwnWindows.Find(p => p.OpenNetwork == network && conversation.Network.Names.Equals(p.OpenName, name));
+    }
+
+    /// <summary>The conversation is in a window of its own, and not in the one with all the others.</summary>
+    public bool HasOwnWindow(Conversation conversation)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        return Settings.OwnWindows.Count > 0 && PlaceOf(conversation) is { IsOpen: true };
+    }
+
+    /// <summary>Gives a conversation a window of its own, and says where that was the last time.</summary>
+    public WindowPlace GiveOwnWindow(Conversation conversation)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        if (PlaceOf(conversation) is not { } place)
+        {
+            var (network, name) = NamesOf(conversation);
+            place = new WindowPlace { OpenNetwork = network, OpenName = name, Width = 800, Height = 600 };
+            Settings.OwnWindows.Add(place);
+            if (Settings.OwnWindows.Count > MostPlaces && Settings.OwnWindows.FindIndex(p => !p.IsOpen && p != place) is >= 0 and var oldest)
+            {
+                Settings.OwnWindows.RemoveAt(oldest);
+            }
+        }
+
+        place.IsOpen = true;
+        SaveSometime();
+        return place;
+    }
+
+    /// <summary>The conversation of a window of its own has another name now, such as a new nick.</summary>
+    public void Rename(WindowPlace place, Conversation conversation)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(conversation);
+        if (PlaceOf(conversation) is { } other && other != place)
+        {
+            Settings.OwnWindows.Remove(other);
+        }
+
+        (place.OpenNetwork, place.OpenName) = NamesOf(conversation);
+        SaveSometime();
+    }
+
+    /// <summary>A window of its own was closed. Where it was is kept for the next time.</summary>
+    public void TakeOwnWindow(WindowPlace place)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        place.IsOpen = false;
+        SaveSometime();
     }
 
     partial void OnCurrentChanged(Conversation? oldValue, Conversation? newValue)
