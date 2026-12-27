@@ -76,7 +76,7 @@ public sealed class SuggestionTests
     });
 
     [Fact]
-    public void Replies_say_whom_they_are_for_and_quote_where_replies_are_not_known() => OneThread.Run(async () =>
+    public void Replies_say_whom_they_are_for_and_quote_for_older_clients() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var a = t.Network.Open("#a", ConversationKind.Channel);
@@ -99,5 +99,35 @@ public sealed class SuggestionTests
         Assert.Equal("ann: yes", Replies.Write(a, Said(chat, "private"), "yes"));
         t.App.Preferences.NamesInReplies = false;
         Assert.Equal("(are you around?) - yes", Replies.Write(a, hello, "yes"));
+    });
+
+    [Fact]
+    public void A_quote_is_sent_with_a_linked_reply_too_and_read_only_once() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        t.App.Preferences.QuotesReplies = true;
+        await t.App.StartAsync();
+        await server.Accept("message-tags");
+        await server.Send(":me!u@h JOIN #a", "@msgid=1 :ann!a@h PRIVMSG #a :are you around?");
+        await t.Until(() => t.Network.Find("#a")?.Find("1") is not null, "the question");
+        var a = t.Conversation("#a");
+        Assert.True(await Commands.TypedAsync(t.App, a, "yes", a.Find("1")));
+        var sent = await server.Expect("@");
+        Assert.Contains("+draft/reply=1", sent, StringComparison.Ordinal);
+        Assert.EndsWith("PRIVMSG #a :ann: (are you around?) - yes", sent, StringComparison.Ordinal);
+
+        // Bob's program does the same, and cy's doesn't link the reply.
+        await server.Send(
+            "@msgid=2;+draft/reply=1 :bob!b@h PRIVMSG #a :ann: (are you around?) - \u0002me\u0002 too",
+            "@msgid=3;+draft/reply=2 :ann!a@h PRIVMSG #a :bob: (ann: me too) - good",
+            "@msgid=4 :cy!c@h PRIVMSG #a :ann: (are you around?) - no");
+        await t.Until(() => a.Find("4") is not null, "the answers");
+        Assert.Equal("ann: \u0002me\u0002 too", a.Find("2")!.ShownText);
+        Assert.Equal("ann: (are you around?) - me too", a.Find("2")!.PlainText);
+        Assert.Contains("me too", a.Find("2")!.Spoken, StringComparison.Ordinal);
+        Assert.Equal(a.Find("2")!.Spoken.IndexOf("are you around", StringComparison.Ordinal), a.Find("2")!.Spoken.LastIndexOf("are you around", StringComparison.Ordinal));
+        Assert.Equal("bob: good", a.Find("3")!.ShownText);
+        Assert.Equal("ann: (are you around?) - no", a.Find("4")!.ShownText);
     });
 }

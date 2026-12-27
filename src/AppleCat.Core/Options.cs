@@ -199,7 +199,7 @@ public static class Options
         Switch<Preferences>("send_typing", "Tells others when you are typing", p => p.SendsTyping, (p, v) => p.SendsTyping = v),
         Switch<Preferences>("spelling", "Checks spelling", p => p.ChecksSpelling, (p, v) => p.ChecksSpelling = v),
         Switch<Preferences>("reply_nick", "Starts a reply in a channel with the nick it is for", p => p.NamesInReplies, (p, v) => p.NamesInReplies = v),
-        Switch<Preferences>("reply_quote", "Starts a reply with the message it answers, where the server can't pass on which one that is", p => p.QuotesReplies, (p, v) => p.QuotesReplies = v),
+        Switch<Preferences>("reply_quote", "Starts a reply with the message it answers, for people whose clients don't show that", p => p.QuotesReplies, (p, v) => p.QuotesReplies = v),
         Switch<Preferences>("suggestions", "Shows suggestions for commands, @nicks, #channels and :emoji as you type", p => p.ShowsSuggestions, (p, v) => p.ShowsSuggestions = v),
         Switch<Preferences>("speech_suggestions", "Speaks the first suggestion when you pause", p => p.SpeaksSuggestions, (p, v) => p.SpeaksSuggestions = v),
         Switch<Preferences>("emoji_names", "Turns names such as :heart: into emoji as you type", p => p.WritesEmoji, (p, v) => p.WritesEmoji = v),

@@ -144,8 +144,8 @@ public sealed class Wording(Func<Preferences> preferences)
 
         if (line.RepliesTo is { } original)
         {
-            about += original.PlainText.Length > 0 && nickIsRightBefore && choice.SpeaksReplies
-                ? $" replying to {original.Sender}, {Shorten(SpokenText.Clean(original.PlainText, choice))}"
+            about += original.ShownPlainText.Length > 0 && nickIsRightBefore && choice.SpeaksReplies
+                ? $" replying to {original.Sender}, {Shorten(SpokenText.Clean(original.ShownPlainText, choice))}"
                 : $" replying to {original.Sender}";
         }
         else if (line.ReplyTo is not null)
@@ -154,7 +154,7 @@ public sealed class Wording(Func<Preferences> preferences)
         }
 
         // Who it answers was just said, and is only in the text for programs that don't show that.
-        var said = line.PlainText;
+        var said = line.ShownPlainText;
         if (line.RepliesTo is { } answered && said.StartsWith(answered.Sender + ": ", StringComparison.OrdinalIgnoreCase))
         {
             said = said[(answered.Sender.Length + 2)..];

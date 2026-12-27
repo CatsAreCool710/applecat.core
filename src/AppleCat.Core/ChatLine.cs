@@ -105,7 +105,24 @@ public sealed class ChatLine : ObservableObject
     public string? ReplyTo { get; init; }
 
     /// <summary>Who and what it replies to, when known.</summary>
-    public ChatLine? RepliesTo { get; set; }
+    public ChatLine? RepliesTo
+    {
+        get;
+        set
+        {
+            field = value;
+            _shownText = value is null ? null : Replies.WithoutQuote(Text, value);
+            (_spoken, _listed) = (null, null);
+        }
+    }
+
+    private string? _shownText;
+
+    /// <summary>The text with its formatting, without a quote of the message it answers when that is known.</summary>
+    public string ShownText => _shownText ?? Text;
+
+    /// <summary>The same without formatting.</summary>
+    public string ShownPlainText => IsDeleted ? "" : _shownText is null ? PlainText : Irc.Text.FormattedText.Strip(_shownText);
 
     public bool IsOwn { get; init; }
 

@@ -183,9 +183,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     public bool CanReact => Can("message-tags") && Rules.AllowsTag("draft/react");
 
-    /// <summary>A reply can say which message it answers, for the programs that show it.</summary>
-    public bool CanLinkReplies => Can("message-tags") && Rules.AllowsTag("draft/reply");
-
     public bool CanDelete => Can("draft/message-redaction");
 
     /// <summary>The server takes files, and gives links to them.</summary>

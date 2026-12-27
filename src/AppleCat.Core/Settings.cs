@@ -358,7 +358,7 @@ public sealed class Preferences
     /// <summary>A reply in a channel starts with the nick it is for.</summary>
     public bool NamesInReplies { get; set; } = true;
 
-    /// <summary>A reply starts with the message it answers, where the server can't pass on which one that is.</summary>
+    /// <summary>A reply starts with the message it answers, for those whose programs don't show that.</summary>
     public bool QuotesReplies { get; set; }
 
     /// <summary>Shows what can come next as commands, nicks and emoji are typed.</summary>
