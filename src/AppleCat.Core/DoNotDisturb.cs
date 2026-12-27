@@ -78,6 +78,9 @@ public sealed class DoNotDisturb(ChatApp app)
     /// <summary>The user went away with a message of their own, which stays when this ends.</summary>
     internal void WentAway(ChatNetwork network) => _away.Remove(network);
 
+    /// <summary>Whether it marked the user away there.</summary>
+    internal bool IsAway(ChatNetwork network) => _away.Contains(network);
+
     internal void Connected(ChatNetwork network) => ShowAway(network, network.WasAway);
 
     /// <summary>Ends it when its time has come.</summary>

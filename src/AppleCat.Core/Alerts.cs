@@ -67,7 +67,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
             return false;
         }
 
-        if (await (where.Kind == ConversationKind.Chat ? where.Network.SayAsync(where, text)
+        if (await where.Network.App.AsUserAsync(() => where.Kind == ConversationKind.Chat ? where.Network.SayAsync(where, text)
             : where.Network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId)))
         {
             where.MarkAllRead();

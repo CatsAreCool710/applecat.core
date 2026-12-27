@@ -98,6 +98,34 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Every variable there is, AppleCat's own first.</summary>
     public IReadOnlyList<Variable> AllVariables => [.. Variables.All, .. AddedVariables];
 
+    private sealed class UserAct
+    {
+        public bool IsGoingOn { get; set; } = true;
+    }
+
+    private readonly AsyncLocal<UserAct?> _act = new();
+
+    /// <summary>
+    /// Whether what happens now is what the user just did, not something that a script, a timer or
+    /// the program does by itself.
+    /// </summary>
+    internal bool IsUserActing => _act.Value?.IsGoingOn == true;
+
+    /// <summary>Does what the user asked for. A connection or timer that starts then goes on without counting as the user.</summary>
+    internal async Task<T> AsUserAsync<T>(Func<Task<T>> what)
+    {
+        var act = new UserAct();
+        _act.Value = act;
+        try
+        {
+            return await what();
+        }
+        finally
+        {
+            act.IsGoingOn = false;
+        }
+    }
+
     /// <summary>
     /// Fills in the variables of a text and says it in a conversation, as an action when it starts
     /// with /me. What is in [brackets] is left out when a variable in it is empty. Only the user

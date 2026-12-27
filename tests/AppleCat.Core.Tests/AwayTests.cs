@@ -155,16 +155,19 @@ public class AwayTests
     });
 
     [Fact]
-    public void Channels_are_told_of_being_away_only_when_wanted() => OneThread.Run(async () =>
+    public void Only_the_chosen_channels_are_told_of_being_away() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var t = await Connect(server, clock);
         await server.Send(":me!u@h JOIN #b");
         await t.Until(() => t.Network.Find("#b") is not null, "the other channel");
-        t.App.Preferences.TellsChannelsAway = true;
         t.App.Preferences.ReturnsOnWriting = true;
-        t.App.Preferences.AwayNotToldIn = ["#B"];
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/awaytell"));
+        Assert.Contains("! #a is told when you go away and when you are back", t.Listener.Said);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/awaytell list"));
+        Assert.Contains("! Told when you go away: #a", t.Listener.Said);
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/awaytell on"));
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/away lunch"));
         await server.Expect("AWAY lunch");
         await server.Send(":s 306 me :Away");
@@ -189,6 +192,127 @@ public class AwayTests
         await t.Until(() => !t.Network.IsAway && t.Conversation("#a").Lines.Any(l => l.Text == "marker"), "back");
         Assert.Equal(2, t.Conversation("#a").Lines.Count(l => l.IsOwn));
         Assert.DoesNotContain(t.Conversation("#b").Lines, l => l.IsOwn);
+        Assert.Empty(t.Failures);
+    });
+
+    /// <summary>The next thing that was said, or about being away, without what else goes to a server.</summary>
+    private static async Task<string> Next(ScriptedServer server)
+    {
+        while (true)
+        {
+            var line = await server.Expect("");
+            if (line.StartsWith("PRIVMSG", StringComparison.Ordinal) || line.StartsWith("NOTICE", StringComparison.Ordinal) || line.StartsWith("AWAY", StringComparison.Ordinal))
+            {
+                return line;
+            }
+        }
+    }
+
+    private static async Task GoAway(TestApp t, ScriptedServer server, string reason = "lunch")
+    {
+        await Commands.TypedAsync(t.App, t.Network.Server, "/away " + reason);
+        await server.Expect("AWAY " + reason);
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => t.Network.IsAway, "away");
+    }
+
+    [Fact]
+    public void Only_what_the_user_says_marks_them_back() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var channel = t.Conversation("#a");
+        await GoAway(t, server);
+        Assert.True(await Commands.TypedAsync(t.App, channel, "off by default"));
+        Assert.StartsWith("PRIVMSG", await Next(server), StringComparison.Ordinal);
+
+        t.App.Preferences.ReturnsOnWriting = true;
+        Assert.True(await Commands.DoAsync(t.App, channel, "from a script"));
+        Assert.StartsWith("PRIVMSG", await Next(server), StringComparison.Ordinal);
+        Assert.True(await t.App.TellAsync(channel, "now playing"));
+        Assert.StartsWith("PRIVMSG", await Next(server), StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/notice bob hi"));
+        Assert.StartsWith("NOTICE", await Next(server), StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/msg ChanServ help"));
+        Assert.StartsWith("PRIVMSG", await Next(server), StringComparison.Ordinal);
+
+        // Two messages before the server answers ask it only once.
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/me returns"));
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/msg bob hi"));
+        Assert.Equal("AWAY", await Next(server));
+        Assert.StartsWith("PRIVMSG #a", await Next(server), StringComparison.Ordinal);
+        Assert.StartsWith("PRIVMSG bob", await Next(server), StringComparison.Ordinal);
+        await server.Send(":s 305 me :Back");
+        await t.Until(() => !t.Network.IsAway, "back");
+
+        // Being away for Do not disturb lasts as long as that.
+        t.App.Quiet.Set(DoNotDisturb.Always, isAway: true);
+        await server.Expect("AWAY");
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => t.Network.IsAway, "away for Do not disturb");
+        Assert.True(await Commands.TypedAsync(t.App, channel, "still away"));
+        Assert.StartsWith("PRIVMSG", await Next(server), StringComparison.Ordinal);
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
+    public void Each_person_is_answered_once_while_away() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = await Connect(server, clock);
+        t.App.Preferences.ReturnsOnWriting = true;
+        await server.Send(":ann!a@h PRIVMSG me :not away");
+        await GoAway(t, server);
+        await server.Send(":ann!a@h PRIVMSG me :off by default", ":ann!a@h PRIVMSG #a :marker");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "marker"), "marker");
+
+        t.App.Preferences.AnswersWhenAway = true;
+        var old = At(clock.GetUtcNow().AddHours(-1));
+        await server.Send(
+            ":ann!a@h NOTICE me :I'm away", ":ann!a@h PRIVMSG me :\u0001VERSION\u0001", ":ann!a@h PRIVMSG #a :me: hello", old + " :ann!a@h PRIVMSG me :old",
+            ":NickServ!s@services PRIVMSG me :hello", ":irc.test PRIVMSG me :hello", ":*status!z@znc PRIVMSG me :hello", ":me!u@h PRIVMSG carl :from another device",
+            ":carl!c@h PRIVMSG me :knows that somebody is there", ":bob!b@h PRIVMSG me :hi", ":bob!b@h PRIVMSG me :are you there?", ":bob!b@h NOTICE me :I'm away too",
+            ":bob!b@h NICK rob", ":rob!b@h PRIVMSG me :hello?", ":ann!a@h PRIVMSG me :hi");
+        List<string> sent = [];
+        while (sent.Count(l => l.Contains("away", StringComparison.Ordinal)) < 2)
+        {
+            sent.Add(await Next(server));
+        }
+
+        Assert.Equal(["NOTICE bob :I'm away: lunch", "NOTICE ann :I'm away: lunch"], sent.Where(l => l.Contains("away", StringComparison.Ordinal)));
+        Assert.True(t.Network.IsAway);
+        Assert.Contains(t.Conversation("ann").Lines, l => l is { IsOwn: true, Text: "I'm away: lunch" });
+
+        // Everyone is told anew after coming back.
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/back"));
+        Assert.Equal("AWAY", await Next(server));
+        await server.Send(":s 305 me :Back");
+        await t.Until(() => !t.Network.IsAway, "back");
+        await GoAway(t, server, "sleep");
+        await server.Send(":ann!a@h PRIVMSG me :hi");
+        Assert.Equal("NOTICE ann :I'm away: sleep", await Next(server));
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
+    public void Many_at_once_do_not_make_it_flood() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = await Connect(server, clock);
+        t.App.Preferences.AnswersWhenAway = true;
+        await GoAway(t, server);
+        await server.Send([.. Enumerable.Range(1, 9).Select(n => $":p{n}!p@h PRIVMSG me :hi")]);
+        await t.Until(() => t.Network.Find("p9") is not null, "all nine");
+        clock.Advance(TimeSpan.FromSeconds(11));
+        await server.Send(":p1!p@h PRIVMSG me :again", ":p9!p@h PRIVMSG me :again");
+        for (var n = 1; n <= 4; n++)
+        {
+            Assert.Equal($"NOTICE p{n} :I'm away: lunch", await Next(server));
+        }
+
+        Assert.Equal("NOTICE p9 :I'm away: lunch", await Next(server));
         Assert.Empty(t.Failures);
     });
 

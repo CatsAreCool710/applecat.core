@@ -285,6 +285,20 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
+    /// <summary>This channel is told when the user goes away with /away, and when they are back.</summary>
+    public bool TellsAway
+    {
+        get => Kind == ConversationKind.Channel && Config?.TellsAway == true;
+        set
+        {
+            if (Kind == ConversationKind.Channel && value != TellsAway)
+            {
+                Remember().TellsAway = value;
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
     /// <summary>What is said in it goes to a text file.</summary>
     public bool IsLogged
     {

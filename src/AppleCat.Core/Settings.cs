@@ -155,6 +155,9 @@ public sealed class ConversationConfig
     /// <summary>Every message there gets a notification.</summary>
     public bool NotifiesAll { get; set; }
 
+    /// <summary>The channel is told when the user goes away and comes back.</summary>
+    public bool TellsAway { get; set; }
+
     /// <summary>Texts that hide what others say there, unless it mentions the user.</summary>
     public List<string> Filters { get; set; } = [];
 
@@ -532,9 +535,14 @@ public sealed class Preferences : ISoundChoice
 
     public bool IsAwayWhenLocked { get; set; }
 
-    /// <summary>Tells the channels when the user goes away with /away, and when they come back from that.</summary>
-    public bool TellsChannelsAway { get; set; }
+    /// <summary>Answers those who write privately while the user is away, once each.</summary>
+    public bool AnswersWhenAway { get; set; }
 
+    public string AwayAnswer { get; set; } = UsualAwayAnswer;
+
+    public const string UsualAwayAnswer = "I'm away[: $A]";
+
+    /// <summary>What the channels with <see cref="ConversationConfig.TellsAway"/> are told.</summary>
     public string AwayNews { get; set; } = UsualAwayNews;
 
     public string BackNews { get; set; } = UsualBackNews;
@@ -542,9 +550,6 @@ public sealed class Preferences : ISoundChoice
     public const string UsualAwayNews = "/me is away[: $A]";
 
     public const string UsualBackNews = "/me is back[ after $awaytime]";
-
-    /// <summary>Channels that are never told.</summary>
-    public List<string> AwayNotToldIn { get; set; } = [];
 
     /// <summary>Also on networks that a bouncer stays connected to.</summary>
     public bool AutoAwayOnBouncers { get; set; }
@@ -1302,7 +1307,7 @@ public sealed class SettingsStore(string folder)
         settings.Preferences.AwayMessage ??= "";
         settings.Preferences.AwayNews ??= "";
         settings.Preferences.BackNews ??= "";
-        settings.Preferences.AwayNotToldIn ??= [];
+        settings.Preferences.AwayAnswer ??= "";
         settings.Preferences.LogName = LogStyle.WhyNotName(settings.Preferences.LogName ?? "") is null ? settings.Preferences.LogName! : LogStyle.UsualName;
         settings.Preferences.ExtraLogs ??= [];
         settings.Preferences.Ignored ??= [];

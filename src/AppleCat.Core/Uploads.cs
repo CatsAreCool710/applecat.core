@@ -138,7 +138,7 @@ public sealed class Uploads(ChatApp app)
             return true;
         }
 
-        return where.IsTalk ? await network.SayAsync(where, link.AbsoluteUri) : Told();
+        return where.IsTalk ? await app.AsUserAsync(() => network.SayAsync(where, link.AbsoluteUri)) : Told();
 
         bool Told()
         {

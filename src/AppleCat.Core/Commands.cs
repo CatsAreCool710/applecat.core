@@ -229,6 +229,7 @@ public static partial class Commands
             return Answer(c, count == 0 ? $"Nobody is known to be away in {where.Title}" : $"{count} away in {where.Title}");
         }),
         new("back", "", "Sets you back from away", c => c.Network.ComeBackAsync()),
+        new("awaytell", "[on, off or list]", "Tells this channel when you go away with /away and when you are back, or stops that. With list, says which channels are told", TellAway),
 
         new("connect", "[NETWORK]", "Connects to this network, or another of yours", async c =>
         {
@@ -420,8 +421,10 @@ public static partial class Commands
     /// text can stay there.
     /// </summary>
     public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo = null) =>
-        text.Trim().Length == 0 ? Task.FromResult(false)
-        : (Asks(conversation, text) || HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
+        text.Trim().Length == 0 ? Task.FromResult(false) : app.AsUserAsync(() => ReadAsync(app, conversation, text, replyTo));
+
+    private static Task<bool> ReadAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo) =>
+        (Asks(conversation, text) || HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
         : app.Preferences.ChecksCapsLock && conversation.IsTalk && IsShouted(text) ? ShoutAsync(app, conversation, changed, replyTo)
         : RunAsync(app, conversation, changed, replyTo, []);
 
@@ -970,6 +973,29 @@ public static partial class Commands
         var chat = c.Network.OpenChat(nick);
         c.App.Current = chat;
         return text.Length == 0 || await c.Network.SayAsync(chat, text);
+    }
+
+    private static Task<bool> TellAway(CommandCall c)
+    {
+        var word = c.Rest.Trim().ToUpperInvariant();
+        if (word == "LIST")
+        {
+            var told = c.Network.Conversations.Where(w => w.TellsAway).Select(w => w.Title).ToList();
+            return Answer(c, told.Count == 0 ? "No channels are told when you go away" : "Told when you go away: " + string.Join(", ", told));
+        }
+
+        if (word is not ("" or "ON" or "OFF"))
+        {
+            return Usage(c, "awaytell");
+        }
+
+        if (c.Conversation.Kind != ConversationKind.Channel)
+        {
+            return Problem(c, "Only channels can be told when you go away");
+        }
+
+        c.Conversation.TellsAway = word == "ON" || (word.Length == 0 && !c.Conversation.TellsAway);
+        return Answer(c, c.Conversation.TellsAway ? $"{c.Conversation.Title} is told when you go away and when you are back" : $"{c.Conversation.Title} isn't told when you go away");
     }
 
     private static Task<bool> Send(CommandCall c, MessageKind kind)

@@ -515,8 +515,17 @@ Others see it when they look you up or write to you.
 - `/away Lunch`: sets you away
 - `/away -time 30m Lunch`: for half an hour, and then you are back by yourself. `/awayfor 30m Lunch` does the same
 - `/away`: sets you back
-With the setting away_announce on, your channels are told when you go and when you are back.
-See: aaway, back, awaylist, dnd
+Channels that you chose with /awaytell are told when you go and when you are back.
+With the setting back_on_message on, sending a message marks you back.
+With the setting away_answer on, each person who writes to you privately gets one answer until you are back, as a notice. The server tells them too, but not every program shows that. Bots, services, people you ignore and OTR chats get no answer
+See: awaytell, aaway, back, awaylist, dnd
+
+## awaytell
+Many channels don't welcome such messages, so none is told until you turn it on there. Being marked away by itself, as when the computer is locked, is never told.
+- `/awaytell`: turns it on or off for this channel
+- `/awaytell off`: turns it off
+- `/awaytell list`: says which channels are told
+See: away, back, chanset
 
 ## aaway
 - `/aaway Lunch`: sets you away on every connected network

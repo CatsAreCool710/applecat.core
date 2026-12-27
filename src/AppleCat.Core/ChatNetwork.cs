@@ -90,6 +90,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Names = new NameComparer(this);
         Shared = new SharedMarks(this);
         Fish = new Fish(this);
+        AwayAnswers = new AwayAnswers(this);
         Otr = new Otr(this);
         _closing = new HashSet<string>(Names);
         _staying = new HashSet<string>(Names);
@@ -259,6 +260,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             LastSaid = e.IsEncrypted || Encrypts(name) ? "" : LineRedactor.RedactMessage(name, text);
             LastTold = isPrivate ? name : LastTold;
+            if (isPrivate)
+            {
+                AwayAnswers.Wrote(name);
+            }
         }
         else if (!isPrivate)
         {
@@ -1233,7 +1238,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     private bool _isTellingAway;
-    private bool _hasToldAway;
+
+    /// <summary>The channels that know that the user is away.</summary>
+    private readonly List<Conversation> _toldAway = [];
+
+    /// <summary>When the server was last asked to mark the user back because they wrote something.</summary>
+    private long? _returningAt;
+
+    internal AwayAnswers AwayAnswers { get; }
 
     /// <summary>
     /// Marks the user away, with the usual message when there is no reason. After <paramref name="time"/>
@@ -1242,7 +1254,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public async Task<bool> GoAwayAsync(string reason = "", TimeSpan? time = null)
     {
         ArgumentNullException.ThrowIfNull(reason);
-        _isTellingAway = App.Preferences.TellsChannelsAway && !IsAway;
+        _isTellingAway = App.IsUserActing && !IsAway;
         App.AutoAway.ReturnAfter(this, time);
         App.Quiet.WentAway(this);
         if (await SendAsync("AWAY", OneLine(reason) is { Length: > 0 } text ? text : AwayMessage))
@@ -1258,18 +1270,27 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Marks the user back.</summary>
     public Task<bool> ComeBackAsync() => SendAsync("AWAY");
 
-    /// <summary>Tells the channels, if the user wants that. Of coming back only where they know of being away.</summary>
+    /// <summary>
+    /// Tells the channels that were chosen for it. Only of what the user does themselves, not of
+    /// being marked away by the program, and of coming back only where they know of being away.
+    /// </summary>
     private void TellChannelsOfAway(bool isBack)
     {
-        if (!(isBack ? _hasToldAway : _isTellingAway))
+        var told = Conversations.Where(c => c is { TellsAway: true, IsIn: true } && (isBack ? _toldAway.Contains(c) : _isTellingAway)).ToList();
+        if (isBack || _isTellingAway)
         {
-            return;
+            _toldAway.Clear();
         }
 
-        (_isTellingAway, _hasToldAway) = (false, !isBack);
+        _isTellingAway = false;
         var p = App.Preferences;
-        foreach (var channel in Conversations.Where(c => c is { Kind: ConversationKind.Channel, IsIn: true } && !p.AwayNotToldIn.Exists(n => Names.Equals(n, c.Name))).ToList())
+        foreach (var channel in told)
         {
+            if (!isBack)
+            {
+                _toldAway.Add(channel);
+            }
+
             // Not SayAsync, which could take it for being back.
             var (text, isAction) = Variables.Compose(isBack ? p.BackNews : p.AwayNews, this, channel);
             if (text.Length > 0)
@@ -1282,12 +1303,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public Task<bool> SayAsync(Conversation conversation, string text, MessageKind kind = MessageKind.Message, string? replyTo = null)
     {
         ArgumentNullException.ThrowIfNull(conversation);
-        if (IsAway && App.Preferences.ReturnsOnWriting)
+        return SayToAsync(conversation.Name, text, kind, replyTo, conversation);
+    }
+
+    /// <summary>
+    /// Marks the user back when they write to people themselves, if they want that. What scripts
+    /// and the program say doesn't count, nor do notices and what goes to a service. Being away
+    /// for Do not disturb lasts as long as that.
+    /// </summary>
+    private void Wrote(string target, MessageKind kind)
+    {
+        if (IsAway && kind != MessageKind.Notice && Preferences.ReturnsOnWriting && App.IsUserActing && !LineRedactor.IsService(target) && !App.Quiet.IsAway(this)
+            && (_returningAt is not { } at || App.Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(10)))
         {
+            _returningAt = App.Clock.GetTimestamp();
             _ = ComeBackAsync();
         }
-
-        return SayToAsync(conversation.Name, text, kind, replyTo, conversation);
     }
 
     /// <summary>Says something to a channel or a person, whether there is a conversation or not.</summary>
@@ -1298,6 +1329,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             App.Announcer.Answer($"Not sent, because the key of {place} can't be read. Type /setkey with it again, or /delkey");
             return false;
+        }
+
+        if (text.Length > 0)
+        {
+            Wrote(place, kind);
         }
 
         ForgetNewPassword(new IrcMessage("PRIVMSG", target, text));
@@ -2054,6 +2090,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     // While it is still known for how long it was.
                     TellChannelsOfAway(isBack: true);
                     App.AutoAway.Returned(this);
+                    AwayAnswers.Returned();
+                    _returningAt = null;
                 }
 
                 IsAway = e.IsAway;
@@ -2388,6 +2426,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 App.Arrived(where, line);
                 MessageSound(e, where, isPrivate, isMention, isNickIn);
+                if (isPrivate)
+                {
+                    AwayAnswers.Arrived(e);
+                }
             }
             else if (App.IsReading(where))
             {
@@ -2983,6 +3025,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             && (Find(e.NewNick) is not null || (Config.Conversations.Exists(c => Names.Equals(c.Name, e.NewNick)) && !Fish.IsLeftBehind(e.NewNick, e.OldNick)));
         Otr.Rename(e.OldNick, e.NewNick, isTaken);
         App.Files.Renamed(this, e.OldNick, e.NewNick);
+        AwayAnswers.Renamed(e.OldNick, e.NewNick);
 
         // The chat follows the person, unless there was one under the new name already.
         if (Find(e.OldNick) is { Kind: ConversationKind.Chat } chat)

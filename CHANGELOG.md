@@ -6,6 +6,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `Preferences.AnswersWhenAway` (`away_answer`): people who write privately while the user is away get one notice each. Notices, bots and services are never answered.
+- `Conversation.TellsAway` and `/awaytell`: a channel is told of the user going away only when it was chosen.
+- `ChatApp.IsUserActing`: only what the user does marks them back with `back_on_message`, not what scripts say.
 - `Preferences.SkipsAnswerTimes` (`timestamp_skip_answers`). What commands list, such as `/help` and `/names`, is read with its times like the list unless this is on.
 - `Announcer.Answered`: answers and problems, for a program to show.
 - What was typed and not sent is kept until the next start. `/invite` by itself lists invitations, and `/topic` says who set it.
@@ -15,7 +18,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `Preferences.SpeaksServerWindows` (`speech_servers`), and `SpokenPlaces` for it and other channels as one choice.
 - `SoundProfiles` in place of the sound presets: AppleCat's, the user's own by name, and Custom, with `/soundprofile`.
 - Sounds for people and you going away and coming back: `GoneAway`, `Back`, `OwnAway` and `OwnBack`.
-- Being away for a time (`/away -time`, `ChatNetwork.GoAwayAsync`), while the computer is locked (`ChatApp.ComputerLocked`), and telling channels of it (`away_announce`).
+- Being away for a time (`/away -time`, `ChatNetwork.GoAwayAsync`), while the computer is locked (`ChatApp.ComputerLocked`), and telling chosen channels of it (`away_announce`).
 - `Wording.CopiesOf`: everything that can be copied of a line, with its own text. The examples in `Wording.CopyFormats` are apart from the names.
 - `/certificate trust` and the setting `trusted_certificates`: certificates of a server to accept by their fingerprint. `NetworkEdits.Change` takes them in place of whether to forget them.
 - `/bouncer trust`, and `SojuCommands.TrustCertificate`: a certificate that the bouncer accepts from one of its networks.
