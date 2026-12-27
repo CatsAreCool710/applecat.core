@@ -97,7 +97,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return true;
         }
 
-        var isWanted = where.Speaks && (isOpen ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.SpeaksWhenNotOpen);
+        var isWanted = where.Speaks && (isOpen ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.SpeaksWhenNotOpen);
         if (isWanted && IsSpoken(line) && !IsTooBusy(where, isTraffic: false))
         {
             Say(Whole(where, line), interrupts: false, line);
@@ -129,13 +129,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// when that was asked for it: the setting for other channels is about their messages.
     /// </summary>
     internal bool Hears(Conversation where) => Preferences.Speaks && where.Speaks && !where.IsMuted && IsAudible(where)
-        && (app.Current == where ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) || where.IsAskedWhenNotOpen == true);
+        && (app.Current == where ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.IsAskedWhenNotOpen == true);
 
     /// <summary>
     /// What the server says has no channel, so it is heard wherever the user is. Not while
-    /// connecting, when it says a lot that is the same each time.
+    /// connecting, when it says a lot that is the same each time. Null for what isn't a server window.
     /// </summary>
-    private static bool IsServerHeard(Conversation where) => where.Kind == ConversationKind.Server && where.Network.IsSettled;
+    private static bool? IsServerHeard(Conversation where) => where.Kind == ConversationKind.Server ? where.Network.IsSettled && where.SpeaksWhenNotOpen : null;
 
     /// <summary>Every one of its levels is spoken.</summary>
     private bool IsSpoken(ChatLine line) => (line.Level & ~Levels.Hilight & ~Preferences.SpokenLevels) == Levels.None;

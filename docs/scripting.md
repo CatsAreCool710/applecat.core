@@ -50,7 +50,7 @@ applecat.command("shout", {
 });
 ```
 
-The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, and `@needs` for the oldest version of AppleCat that it works with. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
+The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@systems` for a script that works only on some, such as `windows linux`, and `@needs` for the oldest version of AppleCat that it works with. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
 
 ## Events
 
@@ -242,6 +242,7 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
   "license": "GPL-3.0-or-later",
   "website": "https://example.org",
   "needs": "0.1.0",
+  "systems": ["windows", "linux"],
   "changes": [
     { "version": "1.0.0", "what": ["The first version"] }
   ]
@@ -249,3 +250,5 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 ```
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
+
+`systems` names those that it works on, of `windows`, `linux` and `macos`. Without it, it is for all of them. People are offered only what works on theirs. A plugin that has to be built for each has its libraries in folders of those names, such as `windows/NAME.dll` and `linux/NAME.dll`, in place of the one beside `package.json`.

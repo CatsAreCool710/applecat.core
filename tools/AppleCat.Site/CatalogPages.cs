@@ -95,6 +95,7 @@ internal static class CatalogPages
         Add("Author", Encode(info.Author));
         Add("License", Encode(info.License));
         Add("Website", Uri.TryCreate(info.Website, UriKind.Absolute, out var site) && site.Scheme is "https" or "http" ? $"<a href=\"{Encode(info.Website)}\">{Encode(info.Website)}</a>" : "");
+        Add("Works on", info.SystemNames.Length > 0 ? Encode(info.SystemNames) : "");
         Add("Needs AppleCat", info.Needs.Length > 0 ? Encode(info.Needs) + " or later" : "");
         Add("Uses", info.IsPlugin ? "anything, because it is a plugin" : item.Uses.Length > 0 ? Encode(string.Join(", ", item.Uses)) : "nothing besides AppleCat");
         Add("Size", $"{Math.Max(1, item.Size / 1024)} KB");

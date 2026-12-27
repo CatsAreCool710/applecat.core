@@ -261,7 +261,8 @@ public sealed class ExtensionList(ChatApp app)
 
     internal string? WhyNot(ExtensionInfo info)
     {
-        return info.Needs.Length > 0 && !ProgramVersion.Meets(info.Needs, ChatApp.Version) ? $"{info.Name} needs AppleCat {info.Needs} or later"
+        return !info.WorksHere ? $"{info.Name} works only on {info.SystemNames}"
+            : info.Needs.Length > 0 && !ProgramVersion.Meets(info.Needs, ChatApp.Version) ? $"{info.Name} needs AppleCat {info.Needs} or later"
             : Available(!info.IsPlugin).Contains(info.Name, StringComparer.OrdinalIgnoreCase) ? $"There is a {(info.IsPlugin ? "script" : "plugin")} called {info.Name} already"
             : null;
     }
@@ -399,7 +400,12 @@ public sealed class ExtensionList(ChatApp app)
         }
     }
 
-    private string PluginPath(string name) => Path.Combine(PluginFolder, name, name + ".dll");
+    /// <summary>The library of a plugin: the one for this system, when it has one of its own, or else the one for all.</summary>
+    private string PluginPath(string name)
+    {
+        var folder = Path.Combine(PluginFolder, name);
+        return ExtensionInfo.Here is { } system && Path.Combine(folder, system, name + ".dll") is var own && File.Exists(own) ? own : Path.Combine(folder, name + ".dll");
+    }
 
     internal void Change() => Changed?.Invoke();
 

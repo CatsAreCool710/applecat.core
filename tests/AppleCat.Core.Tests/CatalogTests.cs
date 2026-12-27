@@ -126,6 +126,40 @@ public sealed class CatalogTests : IDisposable
     });
 
     [Fact]
+    public void Only_what_works_on_this_system_is_offered() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Offer(("purr", "1.0.0", "purr"), ("meow", "1.0.0", "meow"), ("hiss", "1.0.0", "hiss"));
+        var all = CatalogIndex.Read(Encoding.UTF8.GetString(_site.Files["scripts/index.json"])).Items;
+        CatalogItem On(int i, params string[] systems) => all[i] with { Info = all[i].Info with { Systems = [.. systems] } };
+        var here = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "macos";
+        var other = here == "linux" ? "windows" : "linux";
+        _site.Files["scripts/index.json"] = Encoding.UTF8.GetBytes(new CatalogIndex([On(0, here, other), On(1, other), all[2]]).Write());
+        Assert.Null(await t.App.Catalog.RefreshAsync());
+        Assert.Equal(["hiss", "purr"], t.App.Catalog.Items.Select(i => i.Info.Name));
+
+        // A package that came some other way says why it can't be used.
+        var file = Path.Combine(_folder, "claw.js");
+        File.WriteAllText(file, $"// Claws.\n// @systems {other}\napplecat.print(\"claws\");");
+        var package = ExtensionPackage.OfScript(file);
+        Assert.Equal($"claw works only on {(other == "linux" ? "Linux" : "Windows")}", t.App.Extensions.Install(package, loads: true));
+        Assert.Equal(("", "Windows and Linux"), ((package.Info with { Systems = ["windows", "linux", "macos"] }).SystemNames, (package.Info with { Systems = ["windows", "linux"] }).SystemNames));
+    });
+
+    [Fact]
+    public void A_plugin_can_have_a_library_for_each_system()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "Two")).FullName;
+        File.WriteAllText(Path.Combine(folder, "package.json"), """{ "kind": "plugin", "name": "Two", "systems": ["windows", "linux"] }""");
+        Directory.CreateDirectory(Path.Combine(folder, "windows"));
+        File.WriteAllText(Path.Combine(folder, "windows", "Two.dll"), "");
+        Assert.Equal("The package has no Two.dll.", Assert.Throws<InvalidDataException>(() => ExtensionPackage.OfPlugin(folder)).Message);
+        Directory.CreateDirectory(Path.Combine(folder, "linux"));
+        File.WriteAllText(Path.Combine(folder, "linux", "Two.dll"), "");
+        Assert.Equal(["windows", "linux"], ExtensionPackage.OfPlugin(folder).Info.Systems);
+    }
+
+    [Fact]
     public void What_is_new_is_told_before_an_update() => OneThread.Run(async () =>
     {
         await using var t = App();

@@ -59,6 +59,7 @@ public static class Options
             Of("speech_levels", "Lines that are spoken in the open conversation", p => p.SpokenLevels, (p, v) => p.SpokenLevels = v, Preferences.UsualSpokenLevels),
             Switch<Preferences>("speech_open", "Speaks messages in the open conversation", p => p.SpeaksOpenConversation, (p, v) => p.SpeaksOpenConversation = v),
             Switch<Preferences>("speech_channels", "Speaks messages in other channels", p => p.SpeaksOtherChannels, (p, v) => p.SpeaksOtherChannels = v),
+            Switch<Preferences>("speech_servers", "Speaks what servers say while another conversation is open", p => p.SpeaksServerWindows, (p, v) => p.SpeaksServerWindows = v),
             Switch<Preferences>("speech_mentions", "Speaks mentions", p => p.SpeaksMentions, (p, v) => p.SpeaksMentions = v),
             Switch<Preferences>("speech_private", "Speaks private messages", p => p.SpeaksPrivateMessages, (p, v) => p.SpeaksPrivateMessages = v),
             Switch<Preferences>("speech_background", "Speaks incoming messages while AppleCat is in the background", p => p.SpeaksInBackground, (p, v) => p.SpeaksInBackground = v),

@@ -60,7 +60,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
     private bool _isChecking;
     private DateTimeOffset _retryAt;
 
-    /// <summary>What was on the site when it was last asked, scripts first, in order of their names.</summary>
+    /// <summary>What was on the site for this system when it was last asked, scripts first, in order of their names.</summary>
     public ImmutableArray<CatalogItem> Items { get; private set; } = [];
 
     /// <summary>The list or what is newer in it may have changed.</summary>
@@ -127,7 +127,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
         return CatalogIndex.Read(await answer.Content.ReadAsStringAsync(_ending.Token)).Items
             .Where(i => i is { Info: not null, Sha256: not null, Size: > 0 and <= MostBytes } && i.Info.Kind == kind)
             .Select(i => i with { Info = ExtensionInfo.Tidy(i.Info), Uses = i.Uses.IsDefault ? [] : i.Uses })
-            .Where(i => ExtensionInfo.IsName(i.Info.Name))
+            .Where(i => ExtensionInfo.IsName(i.Info.Name) && i.Info.WorksHere)
             .OrderBy(i => i.Info.Name, StringComparer.OrdinalIgnoreCase);
     }
 

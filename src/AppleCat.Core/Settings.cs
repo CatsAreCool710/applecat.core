@@ -578,6 +578,28 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Messages in other channels.</summary>
     public bool SpeaksOtherChannels { get; set; }
 
+    /// <summary>What servers say while another conversation is open.</summary>
+    public bool SpeaksServerWindows { get; set; } = true;
+
+    /// <summary>The two of them as one choice, where what is open is always spoken.</summary>
+    [JsonIgnore]
+    public SpokenPlaces SpokenPlaces
+    {
+        get => (SpeaksOtherChannels, SpeaksServerWindows) switch
+        {
+            (false, false) => SpokenPlaces.Current,
+            (false, true) => SpokenPlaces.CurrentAndServers,
+            (true, true) => SpokenPlaces.All,
+            _ => SpokenPlaces.AllButServers,
+        };
+        set
+        {
+            SpeaksOpenConversation = true;
+            SpeaksOtherChannels = value is SpokenPlaces.All or SpokenPlaces.AllButServers;
+            SpeaksServerWindows = value is SpokenPlaces.All or SpokenPlaces.CurrentAndServers;
+        }
+    }
+
     public bool SpeaksMentions { get; set; } = true;
 
     /// <summary>For a nick that is a common word: it counts as a mention only where a message starts with it.</summary>
@@ -1453,6 +1475,15 @@ public enum UpdateCheck
     AtStart,
     Daily,
     Weekly,
+}
+
+/// <summary>The conversations whose messages are spoken. Mentions and private messages have settings of their own.</summary>
+public enum SpokenPlaces
+{
+    Current,
+    CurrentAndServers,
+    All,
+    AllButServers,
 }
 
 /// <summary>When the network is said.</summary>

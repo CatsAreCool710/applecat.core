@@ -6,22 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
-- Everything that AppleCat for Windows did outside its windows, now in a library of its own that other systems can use.
-- `SecretFile`, for keeping passwords protected in the way of each system, and `ErrorLog`.
-- `/names` in columns with a summary, `/names -count` and the like, and `/copy`.
-- Formats, colors and roles for the message list: `SpeechFormats.List`, `ChatColors`, `RoleMark`.
-- `ChatLine.ShownText`: a reply without the quote that is there for older clients.
-- The sounds, and libotr for Windows.
-- `Backup`: settings, scripts and history in one zip file, with passwords and encryption keys only when a password protects them.
-- `SpeechFormats.Reading`: how the message list reads, with roles, whatever it looks like.
-- Many more variables, for CTCP replies, messages, aliases and scripts, and `ChatApp.AddVariable` for those of a program.
-- `/dns`, `/spell`, `/hush`, `/partall`, `/rmreconns`, `/clear all`, and `/lag` measures when it is asked.
-- Networks on one server connect one after the other.
-- Many more settings for a network: other servers, kind of address, SASL method, login by key, NickServ's name and command, encoding and speed of sending, extensions not to use, and its own values for settings of the program (`ChatNetwork.Preferences`).
-- `/certificate`, and all of looking after soju and ZNC with `/bouncer`: networks on and off, logins, certificates, channels, users and notices.
-- Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
-- `/set -section`, and `/set -clear` turns a switch off.
-- Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
+- `ExtensionInfo.Systems`, and `@systems` in scripts: which systems something works on. The catalogue offers only what works here, and a plugin can have a library for each system.
+- `Preferences.SpeaksServerWindows` (`speech_servers`), and `SpokenPlaces` for it and other channels as one choice.
 - `SoundProfiles` in place of the sound presets: AppleCat's, the user's own by name, and Custom, with `/soundprofile`.
 - Sounds for people and you going away and coming back: `GoneAway`, `Back`, `OwnAway` and `OwnBack`.
 - Being away for a time (`/away -time`, `ChatNetwork.GoAwayAsync`), while the computer is locked (`ChatApp.ComputerLocked`), and telling channels of it (`away_announce`).
@@ -30,21 +16,6 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `/bouncer trust`, and `SojuCommands.TrustCertificate`: a certificate that the bouncer accepts from one of its networks.
 - `speech_typing_background` and `sound_typing_background`: whether typing in the current conversation is heard while the program is in the background.
 - `ExtensionSetting.Presets`, and `presets` in scripts: texts to choose from. `Extension.Variables` has those that an extension adds.
-- `{mention}` in formats, so that the word can come first, last or not at all.
-- `Preferences.SpokenNetwork`: the network's name in speech always, never, or only while several are connected.
-- `Changelog`, for showing what is new, and settings for how often to look for updates.
-- High contrast for every color, shapes for nicks, a check for Caps Lock, and settings for larger targets, a frame for mentions and the system's own voice.
-- `ChatLine.IsSeparator`, for new days and the new `LineKind.NewMessages`, which moves with what was read. It takes the place of `IsFirstUnread`.
-- `/cycle` waits until the channel is left, as soju ignores a join before that. When a channel was made is told as a date.
-- `OwnData.Delete`: deletes everything of AppleCat's from its data folder, and nothing else.
-- `AppleCat.Site`, a tool that makes the guides, the pages of scripts and plugins, and the source of a Windows help file.
-- `ExtensionSetting`: scripts and plugins can have settings of every kind, for a page of their own in the settings.
-- Scripts can leave out parts of a WHOIS answer, and take away times and list entries of other events.
-- Settings of scripts and plugins can be secrets, which are kept as passwords are.
-- Scripts can `tell` something wherever they are, choose files, send web forms and show notifications, and say why a command couldn't be done. What they print is spoken in the open conversation.
-- `ExtensionPackage`: a script or plugin in one `.applecat` file, with its version, author and license. `/script` and `/plugin` can `install`, `remove` and `pack`, and `tools/AppleCat.Pack` packs many at once.
-- `ServerBans`: the commands that ban from a server, for each kind of server.
-- `SoundPresets`, `SoundThemes` with `/soundtheme`, and `SkinTones` for emoji.
 - A netsplit is told in one line for each channel, and so is its end (`Preferences.FoldsNetsplits`).
 - `Conversation.MutedUntil` and `/alerts off 2h`: a mute that ends by itself.
 - `Preferences.KeepsLeftChannels`: a channel that was left stays open. `Conversation.JoinsOnConnect`: whether a channel is joined on connecting.
@@ -53,3 +24,38 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `ChatNetwork.MakeAccountAsync` and `VerifyAccountAsync`, for a window that makes an account.
 - `DebugReport`, `/debugreport` and `WindowRequest.DebugReport`: a report about faults without anything about the user.
 - `:smile:`, `:joy:` and other shared names give the emoji that they do elsewhere.
+- `ChatLine.IsSeparator`, for new days and the new `LineKind.NewMessages`, which moves with what was read. It takes the place of `IsFirstUnread`.
+- `/cycle` waits until the channel is left, as soju ignores a join before that. When a channel was made is told as a date.
+- High contrast for every color, shapes for nicks, a check for Caps Lock, and settings for larger targets, a frame for mentions and the system's own voice.
+- `{mention}` in formats, so that the word can come first, last or not at all.
+- `Preferences.SpokenNetwork`: the network's name in speech always, never, or only while several are connected.
+- `Changelog`, for showing what is new, and settings for how often to look for updates.
+- `OwnData.Delete`: deletes everything of AppleCat's from its data folder, and nothing else.
+- `AppleCat.Site`, a tool that makes the guides, the pages of scripts and plugins, and the source of a Windows help file.
+- Scripts can leave out parts of a WHOIS answer, and take away times and list entries of other events.
+- Settings of scripts and plugins can be secrets, which are kept as passwords are.
+- Scripts can `tell` something wherever they are, choose files, send web forms and show notifications, and say why a command couldn't be done. What they print is spoken in the open conversation.
+- `ExtensionSetting`: scripts and plugins can have settings of every kind, for a page of their own in the settings.
+- `ExtensionPackage`: a script or plugin in one `.applecat` file, with its version, author and license. `/script` and `/plugin` can `install`, `remove` and `pack`, and `tools/AppleCat.Pack` packs many at once.
+- Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
+- `ServerBans`: the commands that ban from a server, for each kind of server.
+- Many more settings for a network: other servers, kind of address, SASL method, login by key, NickServ's name and command, encoding and speed of sending, extensions not to use, and its own values for settings of the program (`ChatNetwork.Preferences`).
+- `/certificate`, and all of looking after soju and ZNC with `/bouncer`: networks on and off, logins, certificates, channels, users and notices.
+- Whether writing to someone opens a private chat, when unused ones close, joining on invites, and what Tab puts after a nick.
+- `/set -section`, and `/set -clear` turns a switch off.
+- `SoundPresets`, `SoundThemes` with `/soundtheme`, and `SkinTones` for emoji.
+- Many more variables, for CTCP replies, messages, aliases and scripts, and `ChatApp.AddVariable` for those of a program.
+- `/dns`, `/spell`, `/hush`, `/partall`, `/rmreconns`, `/clear all`, and `/lag` measures when it is asked.
+- `Backup`: settings, scripts and history in one zip file, with passwords and encryption keys only when a password protects them.
+- `SpeechFormats.Reading`: how the message list reads, with roles, whatever it looks like.
+- Networks on one server connect one after the other.
+- `/names` in columns with a summary, `/names -count` and the like, and `/copy`.
+- Formats, colors and roles for the message list: `SpeechFormats.List`, `ChatColors`, `RoleMark`.
+- `ChatLine.ShownText`: a reply without the quote that is there for older clients.
+- Everything that AppleCat for Windows did outside its windows, now in a library of its own that other systems can use.
+- `SecretFile`, for keeping passwords protected in the way of each system, and `ErrorLog`.
+- The sounds, and libotr for Windows.
+
+### Fixed
+
+- A server window's own `speech_not_open` counts.

@@ -414,12 +414,17 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Whether it is spoken while another conversation is open.</summary>
     public bool SpeaksWhenNotOpen
     {
-        get => IsAskedWhenNotOpen ?? (Kind == ConversationKind.Channel && Network.App.Preferences.SpeaksOtherChannels);
+        get => IsAskedWhenNotOpen ?? Kind switch
+        {
+            ConversationKind.Channel => Network.App.Preferences.SpeaksOtherChannels,
+            ConversationKind.Server => Network.App.Preferences.SpeaksServerWindows,
+            _ => false,
+        };
         set => Change(r => r.WhenNotOpen = value);
     }
 
     /// <summary>The same as far as it was chosen for it or its network, and null when it wasn't.</summary>
-    internal bool? IsAskedWhenNotOpen => Rules?.WhenNotOpen ?? NetworkRules?.WhenNotOpen;
+    internal bool? IsAskedWhenNotOpen => Rules?.WhenNotOpen ?? (Kind == ConversationKind.Server ? null : NetworkRules?.WhenNotOpen);
 
     /// <summary>Whether it is still spoken while another program is in front, when that is on in the settings.</summary>
     public bool SpeaksInBackground

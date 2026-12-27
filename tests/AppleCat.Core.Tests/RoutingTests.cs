@@ -553,4 +553,45 @@ public sealed class RoutingTests
         t.App.Announcer.Repeat();
         Assert.Equal(["ann on my cats: hi", "! ann on my cats: hi", "! ann on my cats: hi"], t.Listener.Take());
     });
+
+    [Fact]
+    public void Reads_the_conversations_that_were_chosen() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _);
+        t.Network.Open("#b", ConversationKind.Channel);
+        t.Network.Handle(new ReadyEvent());
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        List<string> Heard()
+        {
+            t.Listener.Take();
+            t.Network.Handle(Said("ann", "here"));
+            t.Network.Handle(Said("ann", "there", "#b"));
+            t.Network.Handle(new ServerReplyEvent(ReplySeverity.Info, "265", [], "5 users online"));
+            return [.. t.Listener.Take().Select(s => s.Contains("there", StringComparison.Ordinal) ? "other" : s.Contains("here", StringComparison.Ordinal) ? "current" : "server")];
+        }
+
+        Assert.Equal(SpokenPlaces.CurrentAndServers, t.App.Preferences.SpokenPlaces);
+        foreach (var (places, heard) in new (SpokenPlaces, string[])[]
+        {
+            (SpokenPlaces.Current, ["current"]), (SpokenPlaces.CurrentAndServers, ["current", "server"]),
+            (SpokenPlaces.All, ["current", "other", "server"]), (SpokenPlaces.AllButServers, ["current", "other"]),
+        })
+        {
+            t.App.Preferences.SpokenPlaces = places;
+            Assert.Equal(places, t.App.Preferences.SpokenPlaces);
+            Assert.Equal(heard, Heard());
+        }
+
+        // What was chosen for one conversation goes first.
+        t.Network.Server.SpeaksWhenNotOpen = true;
+        Assert.Contains("server", Heard());
+        t.App.Preferences.SpokenPlaces = SpokenPlaces.All;
+        t.Network.Server.SpeaksWhenNotOpen = false;
+        Assert.DoesNotContain("server", Heard());
+
+        // Mentions are heard whatever was chosen.
+        t.App.Preferences.SpokenPlaces = SpokenPlaces.Current;
+        t.Network.Handle(Said("ann", "me!", "#b"));
+        Assert.Equal(["ann on #b: me!"], t.Listener.Take());
+    });
 }

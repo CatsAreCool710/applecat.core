@@ -57,6 +57,9 @@ public sealed partial record ExtensionInfo
     /// <summary>The oldest version of AppleCat that it works with, or empty.</summary>
     public string Needs { get; init; } = "";
 
+    /// <summary>The systems that it works on: windows, linux and macos. All of them when it names none.</summary>
+    public ImmutableArray<string> Systems { get; init; } = [];
+
     /// <summary>What it is among on AppleCat's site, such as Games.</summary>
     public string Group { get; init; } = "";
 
@@ -66,13 +69,27 @@ public sealed partial record ExtensionInfo
     [JsonIgnore]
     public bool IsPlugin => Kind == "plugin";
 
+    /// <summary>Whether it works on this computer's system, by what it says.</summary>
+    [JsonIgnore]
+    public bool WorksHere => Systems.IsDefaultOrEmpty || Systems.Any(OperatingSystem.IsOSPlatform);
+
+    /// <summary>The systems by their names, such as "Windows and Linux", or empty when it works on all.</summary>
+    [JsonIgnore]
+    public string SystemNames => Systems.IsDefaultOrEmpty || _systems.Keys.All(k => Systems.Contains(k, StringComparer.OrdinalIgnoreCase)) ? ""
+        : Wording.And(Systems.Select(s => _systems.GetValueOrDefault(s, s)));
+
+    /// <summary>What this computer's system is called in a package, or null for one that has no name there.</summary>
+    internal static string? Here => _systems.Keys.FirstOrDefault(OperatingSystem.IsOSPlatform);
+
+    private static readonly Dictionary<string, string> _systems = new(StringComparer.OrdinalIgnoreCase) { ["windows"] = "Windows", ["linux"] = "Linux", ["macos"] = "macOS" };
+
     /// <summary>A name that can be a file on every system, and is no folder of ours.</summary>
     public static bool IsName(string name) => NameShape().IsMatch(name) && !Reserved().IsMatch(name);
 
     internal static ExtensionInfo Read(ReadOnlySpan<byte> json) =>
         Tidy(JsonSerializer.Deserialize<ExtensionInfo>(json is [0xEF, 0xBB, 0xBF, .. var rest] ? rest : json, _json) ?? new());
 
-    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes }, _json);
+    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes, Systems = Systems.IsDefaultOrEmpty ? default : Systems }, _json);
 
     /// <summary>What the comments at the start of a script say.</summary>
     internal static ExtensionInfo OfScript(string name, string source)
@@ -119,6 +136,7 @@ public sealed partial record ExtensionInfo
             Website = Of("website"),
             Needs = Of("needs"),
             Group = Of("group"),
+            Systems = [.. Of("systems").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)],
             Changes = [.. changes],
         });
     }
@@ -143,6 +161,7 @@ public sealed partial record ExtensionInfo
             Website = One(info.Website, 500),
             Needs = One(info.Needs, 40),
             Group = One(info.Group, 40),
+            Systems = info.Systems.IsDefaultOrEmpty ? [] : [.. info.Systems.Take(10).Select(s => One(s, 40)).Where(s => s.Length > 0)],
             Changes = info.Changes.IsDefaultOrEmpty ? [] :
             [
                 .. info.Changes.Where(c => c is { Version.Length: > 0, What.IsDefaultOrEmpty: false }).Take(30)

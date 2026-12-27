@@ -223,7 +223,9 @@ public sealed class ExtensionPackage
             throw new InvalidDataException($"\"{Wording.Shorten(info.Name)}\" can't be the name of a {info.Kind}. Letters, digits, - and _ can be in it.");
         }
 
-        if (!package._files.ContainsKey(package.Main))
+        // A plugin can have a library for each system in place of one for all, in a folder such as linux.
+        if (!package._files.ContainsKey(package.Main)
+            && !(info.IsPlugin && !info.Systems.IsDefaultOrEmpty && info.Systems.All(s => package._files.ContainsKey($"{s}/{package.Main}"))))
         {
             throw new InvalidDataException($"The package has no {package.Main}.");
         }
