@@ -104,7 +104,7 @@ public static partial class Commands
         switch (what)
         {
             case "INSTALL":
-                return ExtensionInfo.IsName(rest) && !File.Exists(Uploads.PathOf(rest)) ? InstallFromCatalog(c, rest, isPlugin) : Install(c, rest);
+                return ExtensionInfo.IsName(rest) && !File.Exists(Uploads.PathOf(rest)) ? InstallFromCatalog(c, rest, isPlugin) : Install(c, rest, isPlugin);
             case "REMOVE":
                 return all.Remove(name, isPlugin) is { } kept ? Problem(c, kept) : Answer(c, $"{name} removed");
             case "PACK":
@@ -239,11 +239,17 @@ public static partial class Commands
             : await Answer(c, answer.Length > 0 ? answer : name.Length > 0 ? $"There is no update for {name}" : $"No updates for {(isPlugin ? "plugins" : "scripts")}");
     }
 
-    private static Task<bool> Install(CommandCall c, string file)
+    private static Task<bool> Install(CommandCall c, string file, bool isPlugin)
     {
         try
         {
             var package = ExtensionPackage.Open(Uploads.PathOf(file));
+            if (package.Info.IsPlugin != isPlugin)
+            {
+                // A plugin can do anything, which who asks for a script doesn't expect.
+                return Problem(c, $"That is a {package.Info.Kind}. To install it, type /{package.Info.Kind} install {file}");
+            }
+
             return c.App.Extensions.Install(package, loads: true) is { } problem ? Problem(c, problem) : Answer(c, "Installed. " + c.App.Extensions.Greeting(package.Info.Name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)

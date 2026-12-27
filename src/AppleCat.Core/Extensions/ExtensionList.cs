@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using AppleCat.Irc.Session;
 
 namespace AppleCat.Core.Extensions;
@@ -23,7 +24,7 @@ namespace AppleCat.Core.Extensions;
 public sealed class ExtensionList(ChatApp app)
 {
     private readonly List<(Extension Extension, IDisposable Runner)> _loaded = [];
-    private readonly HashSet<string> _running = new(StringComparer.OrdinalIgnoreCase);
+    private readonly AsyncLocal<ImmutableHashSet<string>?> _running = new();
     private readonly Dictionary<string, (string Text, long At)> _reported = [];
     private bool _isSending;
     private bool _isSpeaking;
@@ -570,7 +571,7 @@ public sealed class ExtensionList(ChatApp app)
     /// <summary>A command by its name, unless it is that command asking, which means AppleCat's own.</summary>
     internal Command? FindCommand(string name)
     {
-        if (_running.Contains(name))
+        if (_running.Value?.Contains(name) == true)
         {
             return null;
         }
@@ -588,14 +589,16 @@ public sealed class ExtensionList(ChatApp app)
 
     private Task<bool> Run(Extension extension, Command command, CommandCall call)
     {
-        _running.Add(command.Name);
+        // Goes along with whatever the command waits for, but not back to who runs it.
+        var before = _running.Value;
+        _running.Value = (before ?? ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase)).Add(command.Name);
         try
         {
             return Watch(extension, extension.Guard(() => command.Run(call), Task.FromResult(false)));
         }
         finally
         {
-            _running.Remove(command.Name);
+            _running.Value = before;
         }
     }
 

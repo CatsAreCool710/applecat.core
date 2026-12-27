@@ -189,22 +189,28 @@ public sealed class HistoryStore : IAsyncDisposable
     public Task<ImmutableArray<FoundLine>> SearchAsync(
         string text, string? networkId = null, string? conversation = null, string? sender = null, int limit = 500) => Ask(db =>
     {
-        var query = Query(text);
-        if (query.Length == 0)
+        // The index only knows the beginnings of what stands between spaces, which some languages don't use.
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var unspaced = words.Where(HasUnspaced).ToList();
+        var query = Query(string.Join(' ', words.Where(w => !HasUnspaced(w))));
+        if (query.Length == 0 && unspaced.Count == 0)
         {
             return [];
         }
 
+        var parts = string.Concat(unspaced.Select((_, i) => $" AND l.text LIKE $part{i} ESCAPE '\\'"));
         var columns = string.Join(", ", Columns.Split(", ").Select(c => "l." + c));
         using var command = Command(db, $"""
             SELECT l.network, l.conversation, {columns}
-            FROM words JOIN lines l ON l.id = words.rowid
-            WHERE words MATCH $query AND l.is_deleted = 0 AND l.kind <= 2
+            FROM {(query.Length > 0 ? "words JOIN lines l ON l.id = words.rowid" : "lines l")}
+            WHERE {(query.Length > 0 ? "words MATCH $query AND " : "")}l.is_deleted = 0 AND l.kind <= 2{parts}
                 AND ($network IS NULL OR l.network = $network)
                 AND ($conversation IS NULL OR l.conversation = $conversation)
                 AND ($sender IS NULL OR l.sender = $sender COLLATE NOCASE)
             ORDER BY l.time DESC, l.id DESC LIMIT $limit
-            """, ("$query", query), ("$network", networkId), ("$conversation", conversation), ("$sender", sender), ("$limit", limit));
+            """, [("$query", query), ("$network", networkId), ("$conversation", conversation), ("$sender", sender), ("$limit", limit),
+                .. unspaced.Select((w, i) => ($"$part{i}", (object?)("%" + w.Replace(@"\", @"\\", StringComparison.Ordinal)
+                    .Replace("%", @"\%", StringComparison.Ordinal).Replace("_", @"\_", StringComparison.Ordinal) + "%")))]);
         using var reader = command.ExecuteReader();
         var found = ImmutableArray.CreateBuilder<FoundLine>();
         while (reader.Read())
@@ -321,6 +327,10 @@ public sealed class HistoryStore : IAsyncDisposable
         _work.Writer.TryComplete();
         await _worker.ConfigureAwait(false);
     }
+
+    /// <summary>Whether it is in a language that is written without spaces, such as Chinese, Japanese or Thai.</summary>
+    private static bool HasUnspaced(string word) => word.Any(c => c is >= '\u0E00' and <= '\u0EFF' or >= '\u1000' and <= '\u109F'
+        or >= '\u1780' and <= '\u17FF' or >= '\u3005' and <= '\u30FF' or >= '\u3400' and <= '\u9FFF' or >= '\uF900' and <= '\uFAFF');
 
     /// <summary>What was typed, as FTS5 wants it: every word quoted, so that none is taken for a command.</summary>
     internal static string Query(string text)

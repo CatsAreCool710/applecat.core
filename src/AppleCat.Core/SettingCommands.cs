@@ -154,7 +154,7 @@ public static partial class Commands
             var within = options.Where(o => o.Section.Length > 0 && o.Section.Equals(value, StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var option in within)
             {
-                Show(c, $"{option.Name} = {Shown(option.Read(on))}");
+                Show(c, $"{option.Name} = {Shown(option, on)}");
             }
 
             return sections.Count == 0 ? Problem(c, "These settings have no sections")
@@ -186,15 +186,15 @@ public static partial class Commands
             var all = options.Where(o => found.Contains(o) || o.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var option in all)
             {
-                Show(c, $"{option.Name} = {Shown(option.Read(on))}. {option.About}"
+                Show(c, $"{option.Name} = {Shown(option, on)}. {option.About}"
                     + (option.Choices.IsEmpty || option.IsSwitch ? "" : $" ({string.Join(", ", option.Choices)})"));
             }
 
             return all.Count switch
             {
                 0 => Problem(c, $"There is no setting {name}"),
-                1 => Answer(c, $"{all[0].Name}: {Shown(all[0].Read(on))}"),
-                _ => Answer(c, (found.Length == 1 && all.Count > MostRead ? $"{found[0].Name}: {Shown(found[0].Read(on))}. " : "") + Listed(c, $"{all.Count} settings")),
+                1 => Answer(c, $"{all[0].Name}: {Shown(all[0], on)}"),
+                _ => Answer(c, (found.Length == 1 && all.Count > MostRead ? $"{found[0].Name}: {Shown(found[0], on)}. " : "") + Listed(c, $"{all.Count} settings")),
             };
         }
 
@@ -210,10 +210,11 @@ public static partial class Commands
         }
 
         changed();
-        return Answer(c, $"{found[0].Name}: {Shown(found[0].Read(on))}");
+        return Answer(c, $"{found[0].Name}: {Shown(found[0], on)}");
     }
 
-    private static string Shown(string value) => value.Length > 0 ? value : "nothing";
+    private static string Shown<T>(NamedSetting<T> option, T on) => option.Read(on) is not { Length: > 0 } value ? "nothing"
+        : option.Name == "commands" ? ShownCommand(value) : value;
 
     private static Task<bool> Which<T>(CommandCall c, ImmutableArray<NamedSetting<T>> found) => Problem(c, found.IsEmpty
         ? $"There is no setting {CommandCall.Split(c.Rest).First}"
@@ -304,7 +305,7 @@ public static partial class Commands
         {
             var command = keys.StartsWith('/') ? keys : null;
             return client.BindCommand(name, command) is { } problem ? Problem(c, problem)
-                : Answer(c, command is null ? $"{name}: no command" : $"{name}: {command}");
+                : Answer(c, command is null ? $"{name}: no command" : $"{name}: {ShownCommand(command)}");
         }
 
         if (client.Actions.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } action)
@@ -324,7 +325,7 @@ public static partial class Commands
 
             foreach (var (chord, command) in commands)
             {
-                Show(c, $"{chord}: {command}");
+                Show(c, $"{chord}: {ShownCommand(command)}");
             }
 
             return Answer(c, Listed(c, Wording.Count(found.Count + commands.Count, "shortcut", "shortcuts")));

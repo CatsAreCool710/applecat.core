@@ -120,6 +120,8 @@ internal sealed class TestApp : IAsyncDisposable
             DataFolder = folder ?? Path.Combine(Path.GetTempPath(), "applecat-tests-none"),
             UsualLogFolder = _logs,
         };
+        // The time is another one each time that a test runs.
+        App.Preferences.SkipsAnswerTimes = true;
         App.Alerted += Alerts.Add;
         App.Failed += Failures.Add;
         App.Sounded += Sounds.Add;
@@ -149,7 +151,7 @@ internal sealed class TestApp : IAsyncDisposable
     {
         for (var i = 0; !isSo(); i++)
         {
-            if (i > seconds * 100)
+            if (i > seconds * 60)
             {
                 Assert.Fail($"Never: {what}. Failures: {string.Join("\n", Failures)}\n"
                     + string.Join("\n", App.Conversations.SelectMany(c => c.Lines.TakeLast(6).Select(l => $"{c.Name}: {l}"))));
@@ -258,7 +260,7 @@ internal sealed class ScriptedServer : IDisposable
     public async Task<string> Expect(string start)
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
-        while (await _reader!.ReadLineAsync(limit.Token) is { } line)
+        while (await Read(limit.Token) is { } line)
         {
             Received.Add(line);
             if (line.StartsWith("PING ", StringComparison.Ordinal) && !start.StartsWith("PING", StringComparison.Ordinal))
@@ -273,6 +275,18 @@ internal sealed class ScriptedServer : IDisposable
         }
 
         throw new IOException("Closed before " + start);
+    }
+
+    private async Task<string?> Read(CancellationToken cancellation)
+    {
+        try
+        {
+            return await _reader!.ReadLineAsync(cancellation);
+        }
+        catch (OperationCanceledException e)
+        {
+            throw new TimeoutException("Nothing more came after: " + string.Join(" | ", Received.TakeLast(8)), e);
+        }
     }
 
     public void Hang() => _client?.Dispose();

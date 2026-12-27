@@ -44,6 +44,7 @@ public sealed partial class ChatNetwork
 
     private async Task<bool> LogInAsync(string? account, string? password, bool mayTellNickServ)
     {
+        _newPassword = null;
         if (!IsConnected || _irc is not { } irc)
         {
             return Failed("Not connected");
@@ -138,6 +139,7 @@ public sealed partial class ChatNetwork
 
     private void ForgetNickServ()
     {
+        _newPassword = null;
         _nickServ = null;
         _identifiedAt = null;
         _answered = 0;

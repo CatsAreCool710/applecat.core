@@ -119,12 +119,15 @@ public sealed class Catalog(ChatApp app) : IDisposable
 
     private async Task<IEnumerable<CatalogItem>> ListAsync(string kind)
     {
-        using var answer = await _web!.GetAsync(new Uri(Site, kind + "s/index.json"), HttpCompletionOption.ResponseHeadersRead, _ending.Token);
+        // The client's own limit ends with the headers.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(_ending.Token);
+        limit.CancelAfter(TimeSpan.FromMinutes(1));
+        using var answer = await _web!.GetAsync(new Uri(Site, kind + "s/index.json"), HttpCompletionOption.ResponseHeadersRead, limit.Token);
         answer.EnsureSuccessStatusCode();
-        await answer.Content.LoadIntoBufferAsync(LongestList, _ending.Token);
+        await answer.Content.LoadIntoBufferAsync(LongestList, limit.Token);
 
         // Whoever could change the site still can't reach another folder with a name, or hide the rest with a long text.
-        return CatalogIndex.Read(await answer.Content.ReadAsStringAsync(_ending.Token)).Items
+        return CatalogIndex.Read(await answer.Content.ReadAsStringAsync(limit.Token)).Items
             .Where(i => i is { Info: not null, Sha256: not null, Size: > 0 and <= MostBytes } && i.Info.Kind == kind)
             .Select(i => i with { Info = ExtensionInfo.Tidy(i.Info), Uses = i.Uses.IsDefault ? [] : i.Uses })
             .Where(i => ExtensionInfo.IsName(i.Info.Name) && i.Info.WorksHere)

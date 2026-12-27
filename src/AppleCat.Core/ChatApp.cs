@@ -467,6 +467,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Scripts and plugins don't see encrypted conversations.</summary>
     internal bool HidesFromScripts => !Preferences.ScriptsReadEncrypted;
 
+    /// <summary>While something is filled in that mustn't have what is being typed.</summary>
+    internal bool HidesInput { get; set; }
+
     /// <summary>A script stopped the event that is being worked on: what it changes still counts, but it isn't told.</summary>
     internal bool IsQuiet { get; set; }
 
@@ -721,12 +724,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var where = network.Find(found.Conversation);
         if (where is null)
         {
-            if (network.Rules.IsChannel(found.Conversation))
-            {
-                return null;
-            }
-
-            where = network.OpenChat(found.Conversation);
+            // A channel that we are no longer in can still be read.
+            where = network.Rules.IsChannel(found.Conversation) ? network.OpenLeft(found.Conversation) : network.OpenChat(found.Conversation);
         }
 
         await where.Loading;
@@ -735,9 +734,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             : where.Lines.FirstOrDefault(l => l.IsChat && l.Time.ToUnixTimeMilliseconds() == found.Line.Time.ToUnixTimeMilliseconds()
                 && l.Sender == found.Line.Sender && l.Text == found.Line.Text);
         var line = Look();
-        while (line is null && !where.HasAllStored)
+        for (var i = 0; line is null && !where.HasAllStored; i++)
         {
-            await network.LoadStoredAsync(where);
+            if (i == 1)
+            {
+                Announcer.Answer("Loading older messages");
+            }
+
+            await network.LoadStoredAsync(where, 1000);
             line = Look();
         }
 
@@ -1131,6 +1135,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     private long? _saveSometimeAt;
     private (string Text, long At)? _historyProblem;
+    private (string Text, long At)? _savingProblem;
 
     /// <summary>What keeps going wrong is said again after a while: messages are being lost.</summary>
     private bool IsNews(string problem, ref (string Text, long At)? told)
@@ -1170,12 +1175,18 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             if (_store is not null)
             {
                 await save(_store, WithoutSecrets());
+                _savingProblem = null;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         {
-            Report(e);
-            Announcer.Problem("Settings couldn't be saved: " + e.Message);
+            // A virus scanner can be in the way for a moment.
+            _saveSometimeAt ??= Clock.GetTimestamp();
+            if (IsNews(e.Message, ref _savingProblem))
+            {
+                Report(e);
+                Announcer.Problem("Settings couldn't be saved: " + e.Message);
+            }
         }
     }
 
@@ -1198,6 +1209,13 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         foreach (var name in hidden.Keys)
         {
             safe.Aliases.Remove(name);
+        }
+
+        var keys = safe.Preferences.CommandKeys.Where(k => Commands.HasSecret(k.Value)).ToDictionary(k => k.Key, k => k.Value);
+        KeepSecret(Core.Secrets.CommandKeys, keys.Count == 0 ? null : string.Join('\n', keys.Select(k => $"{k.Key} {k.Value}")));
+        foreach (var name in keys.Keys)
+        {
+            safe.Preferences.CommandKeys.Remove(name);
         }
 
         return safe;
@@ -1225,6 +1243,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             var (name, body) = CommandCall.Split(alias);
             Settings.Aliases.TryAdd(name, body);
+        }
+
+        foreach (var key in (Secrets.Find(Core.Secrets.CommandKeys) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var (chord, command) = CommandCall.Split(key);
+            Preferences.CommandKeys.TryAdd(chord, command);
         }
     }
 

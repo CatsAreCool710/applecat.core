@@ -71,13 +71,18 @@ internal sealed class ScriptRunner : IDisposable
     {
         _extension = extension;
         _source = source;
-        _engine = new Engine(options => options
-            .Constraint(_limit)
-            .LimitMemory(MostMemory)
-            .LimitRecursion(500)
-            .MaxArraySize(5_000_000)
-            .RegexTimeoutInterval(TimeSpan.FromSeconds(1))
-            .CatchClrExceptions(e => e is not (TimeoutException or JintException)));
+        _engine = new Engine(options =>
+        {
+            options.Constraint(_limit)
+                .LimitMemory(MostMemory)
+                .LimitRecursion(500)
+                .MaxArraySize(5_000_000)
+                .RegexTimeoutInterval(TimeSpan.FromSeconds(1))
+                .CatchClrExceptions(e => e is not (TimeoutException or JintException));
+
+            // The other limit counts each function apart, and several that call each other could use up the stack.
+            options.Constraints.StackOverflowGuard = true;
+        });
         _engine.Advanced.PromiseRejectionTracker += OnRejected;
     }
 
@@ -200,7 +205,7 @@ internal sealed class ScriptRunner : IDisposable
         });
         Do("setVariable", a => _extension.SetVariable(Text(a, 0), a[1].IsNull() ? null : Text(a, 1), Text(a, 2)));
         Give("fill", a => Thing<Conversation>(a[1]) is var where && IsHidden(where) ? throw new ArgumentException("That conversation is hidden from scripts")
-            : Variables.Fill(Text(a, 0), where.Network, where));
+            : FillFor(where, Text(a, 0)));
         Give("addTimer", a => _extension.AddTimer(TimeSpan.FromMilliseconds(Math.Min(TypeConverter.ToNumber(a[0]), int.MaxValue)), () => Call(a[1]), a[2].AsBoolean()));
         Do("stopTimer", a => _extension.StopTimer(TypeConverter.ToInt32(a[0])));
 
@@ -714,10 +719,41 @@ internal sealed class ScriptRunner : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         }) ?? throw new InvalidOperationException($"{program} couldn't be started");
-        var output = running.StandardOutput.ReadToEndAsync(_ending.Token);
-        var errors = running.StandardError.ReadToEndAsync(_ending.Token);
-        await running.WaitForExitAsync(_ending.Token);
-        return (running.ExitCode, await output, await errors);
+        try
+        {
+            var output = running.StandardOutput.ReadToEndAsync(_ending.Token);
+            var errors = running.StandardError.ReadToEndAsync(_ending.Token);
+            await running.WaitForExitAsync(_ending.Token);
+            return (running.ExitCode, await output, await errors);
+        }
+        catch (OperationCanceledException)
+        {
+            // The script is gone, and nobody else would end it.
+            try
+            {
+                running.Kill(entireProcessTree: true);
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+            {
+                // It ended just now, or doesn't let us.
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Fills in variables, without what is being typed in a conversation that is hidden from scripts.</summary>
+    private string FillFor(Conversation where, string text)
+    {
+        App.HidesInput = App.Current is { } open && IsHidden(open);
+        try
+        {
+            return Variables.Fill(text, where.Network, where);
+        }
+        finally
+        {
+            App.HidesInput = false;
+        }
     }
 
     // ---- What it keeps.

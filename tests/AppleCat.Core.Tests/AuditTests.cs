@@ -148,6 +148,17 @@ public sealed class AuditTests : IDisposable
             {
                 Assert.True(await t.Network.JoinAsync("#b", "cats"));
                 await server.Expect("JOIN #b cats");
+
+                // A key that turns out to be wrong doesn't take the place of one that works.
+                await server.Send(":me!u@h JOIN #b");
+                await t.Until(() => t.Secrets.Find(Secrets.ChannelKey(t.Network.Config.Id, "#b")) == "cats", "kept");
+                await server.Send(":ann!u@h KICK #b me :out");
+                await t.Until(() => t.Network.Find("#b") is { IsIn: false }, "out");
+                Assert.True(await t.Network.JoinAsync("#b", "dogs"));
+                await server.Expect("JOIN #b dogs");
+                await server.Send(":s 475 me #b :Cannot join channel (+k)");
+                await t.Until(() => t.Listener.Said.Exists(s => s.Contains("Couldn't join #b", StringComparison.Ordinal)), "refused");
+                Assert.Equal("cats", t.Secrets.Find(Secrets.ChannelKey(t.Network.Config.Id, "#b")));
                 Assert.True(await t.Network.JoinAsync("#b"));
                 await server.Expect("JOIN #b cats");
             }

@@ -57,14 +57,27 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
             ? text : "Empty message";
 
     /// <summary>Answers it from outside the window, where nothing is a command.</summary>
-    public Task<bool> ReplyAsync(string text)
+    public async Task<bool> ReplyAsync(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         var where = Conversation;
-        where.MarkAllRead();
-        return text.Trim().Length == 0 ? Task.FromResult(false)
-            : where.Kind == ConversationKind.Chat ? where.Network.SayAsync(where, text)
-            : where.Network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId);
+        if (text.Trim().Length == 0)
+        {
+            where.MarkAllRead();
+            return false;
+        }
+
+        if (await (where.Kind == ConversationKind.Chat ? where.Network.SayAsync(where, text)
+            : where.Network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId)))
+        {
+            where.MarkAllRead();
+            return true;
+        }
+
+        // It was typed outside the message box, and would be gone.
+        where.Draft = where.Draft.Length == 0 ? text : $"{where.Draft.TrimEnd()} {text}";
+        where.Network.App.Announcer.Say($"What you wrote is in the message box of {where.SpokenTitle}");
+        return false;
     }
 }
 
@@ -73,7 +86,7 @@ public sealed partial class ChatApp
     private long? _remindedAt;
 
     /// <summary>Tells of something if the user wants to know of its kind, there and now.</summary>
-    internal void Alert(AlertKind kind, Conversation where, ChatLine line, bool isSpoken = false)
+    internal void Alert(AlertKind kind, Conversation where, ChatLine line, bool isSpoken = false, string? from = null)
     {
         var p = where.Network.Preferences;
         var isWanted = kind switch
@@ -86,7 +99,7 @@ public sealed partial class ChatApp
             _ => true,
         };
         if (isWanted && !where.IsMuted && !IsQuiet && !where.MutesNotifications
-            && !(p.QuietStopsNotifications && Quiet.Holds(line.Sender, kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None)))
+            && !(p.QuietStopsNotifications && Quiet.Holds(from ?? line.Sender, from is not null || kind == AlertKind.PrivateMessage || (line.Level & Levels.Msgs) != Levels.None)))
         {
             _remindedAt = Clock.GetTimestamp();
             Alerted?.Invoke(new Alert(kind, where, line, IsReading(where), isSpoken && Announcer.IsHeard));

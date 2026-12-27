@@ -172,6 +172,7 @@ public static partial class Commands
         {
             [var nick, var channel, ..] => c.Network.SendAsync("INVITE", nick, channel),
             [var nick] when c.Conversation.Kind == ConversationKind.Channel => c.Network.SendAsync("INVITE", nick, c.Conversation.Name),
+            [] => Invitations(c),
             _ => Usage(c, "invite"),
         }),
         new("kick", "[CHANNEL] NICK [REASON]", "Kicks someone from the channel", Kick),
@@ -503,7 +504,8 @@ public static partial class Commands
         var skipped = name.ToUpperInvariant() switch
         {
             "ALLCHAN" or "ALLSERV" => 0,
-            "ALIAS" => 1,
+            "ALIAS" or "BIND" => 1,
+            "NETWORK" when CommandCall.Split(rest) is { After: var set } && CommandCall.Split(set).First.Equals("commands", StringComparison.OrdinalIgnoreCase) => 2,
             "TIMER" => 3,
             _ => -1,
         };
@@ -620,7 +622,7 @@ public static partial class Commands
         {
             foreach (var (known, text) in aliases.OrderBy(a => a.Key, StringComparer.OrdinalIgnoreCase))
             {
-                Show(c, $"/{known}: {Shown(text)}{(DefaultAliases.Has(known, text) ? "" : ", yours")}");
+                Show(c, $"/{known}: {ShownCommand(text)}{(DefaultAliases.Has(known, text) ? "" : ", yours")}");
             }
 
             return Answer(c, aliases.Count == 0 ? "No aliases" : Listed(c, Wording.Count(aliases.Count, "alias", "aliases")));
@@ -644,7 +646,7 @@ public static partial class Commands
 
         if (body.Length == 0)
         {
-            return old is null ? Problem(c, $"You have no command {name}") : Answer(c, $"/{old}: {Shown(aliases[old])}");
+            return old is null ? Problem(c, $"You have no command {name}") : Answer(c, $"/{old}: {ShownCommand(aliases[old])}");
         }
 
         if (old is not null)
@@ -653,10 +655,11 @@ public static partial class Commands
         }
 
         aliases[name] = body;
-        return Saved(c, $"/{name}: {Shown(body)}");
-
-        static string Shown(string body) => HasSecret(body) ? "has a password in it" : body;
+        return Saved(c, $"/{name}: {ShownCommand(body)}");
     }
+
+    /// <summary>What a command is, for the screen and speech, where a password has no place.</summary>
+    public static string ShownCommand(string body) => HasSecret(body) ? "has a password in it" : body;
 
     private static Task<bool> Saved(CommandCall c, string text)
     {
@@ -874,7 +877,7 @@ public static partial class Commands
         ];
         Show(c, first);
         more.ForEach(m => Show(c, m));
-        return Answer(c, Wording.Sentences([first, .. more]));
+        return Answer(c, Wording.Sentences(c.Listed));
     }
 
     /// <summary>
@@ -914,6 +917,17 @@ public static partial class Commands
     private static ChatLine? Latest(CommandCall c) =>
         c.Conversation.Lines.LastOrDefault(l => l is { IsMention: true, IsChat: true })
         ?? c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false });
+
+    private static Task<bool> Invitations(CommandCall c)
+    {
+        var got = c.Network.Invitations;
+        foreach (var (channel, by, at) in got)
+        {
+            Show(c, $"{channel}: invited by {by}, {Wording.Moment(at)}");
+        }
+
+        return Answer(c, got.Count == 0 ? "No invitations. To invite someone, type /invite with a nick" : Listed(c, Wording.Count(got.Count, "invitation", "invitations")));
+    }
 
     private static async Task<bool> Join(CommandCall c)
     {
@@ -979,7 +993,7 @@ public static partial class Commands
                 return c.Network.SendAsync("TOPIC", channel);
             }
 
-            c.App.Announcer.Answer(where.Topic.Length > 0 ? where.Topic : "No topic");
+            c.App.Announcer.Answer(where.Topic.Length == 0 ? "No topic" : where.TopicSetBy.Length == 0 ? where.Topic : $"{where.Topic}. {where.TopicSetBy}");
             return Yes;
         }
 

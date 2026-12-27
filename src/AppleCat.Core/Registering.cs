@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 
 namespace AppleCat.Core;
@@ -72,13 +73,24 @@ public sealed partial class ChatNetwork
     }
 
     /// <summary>The password of an account that is being made with NickServ. It is kept once we are in.</summary>
-    private string? _newPassword;
+    private (string Password, string Nick, long At)? _newPassword;
 
     /// <summary>Has NickServ make an account for our nick. What NickServ says about it arrives as a notice.</summary>
     public Task<bool> AskNickServForAccountAsync(string email, string password)
     {
-        _newPassword = password;
+        _newPassword = (password, Nick, App.Clock.GetTimestamp());
         return SendAsync("PRIVMSG", NickServName, $"REGISTER {password} {email}".TrimEnd());
+    }
+
+    /// <summary>A login with a password that was typed says nothing about the one of a new account.</summary>
+    private void ForgetNewPassword(IrcMessage message)
+    {
+        var text = string.Join(' ', message.Parameters.Skip(message.Command.Equals("PRIVMSG", StringComparison.OrdinalIgnoreCase) ? 1 : 0));
+        if (message.Command.ToUpperInvariant() is "PRIVMSG" or "NS" or "NICKSERV" or "AUTHSERV"
+            && CommandCall.Split(text).First.ToUpperInvariant() is "IDENTIFY" or "LOGIN" or "AUTH" or "ID")
+        {
+            _newPassword = null;
+        }
     }
 
     /// <summary>Logs in to an account whenever the network connects.</summary>
@@ -91,9 +103,11 @@ public sealed partial class ChatNetwork
 
     private void LoggedIn(string account)
     {
-        if (_newPassword is { } password)
+        // NickServ may have refused it, and then a login that works is with another password.
+        var made = _newPassword;
+        _newPassword = null;
+        if (made is var (password, nick, at) && Names.Equals(account, nick) && App.Clock.GetElapsedTime(at) < TimeSpan.FromMinutes(10))
         {
-            _newPassword = null;
             KeepLogin(account, password);
             Tell(null, LineKind.Info, Levels.ClientNotice, $"The account {account} is yours, and AppleCat logs in to it from now on");
         }

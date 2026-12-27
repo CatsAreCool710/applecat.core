@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `Preferences.SkipsAnswerTimes` (`timestamp_skip_answers`). What commands list, such as `/help` and `/names`, is read with its times like the list unless this is on.
+- `Announcer.Answered`: answers and problems, for a program to show.
+- What was typed and not sent is kept until the next start. `/invite` by itself lists invitations, and `/topic` says who set it.
+- Search finds words in languages that are written without spaces, and opens channels that you have left.
 - Scripts and plugins can add settings to each channel and private chat: `applecat.conversationSetting` and `AddConversationSetting`.
 - `ExtensionInfo.Systems`, and `@systems` in scripts: which systems something works on. The catalogue offers only what works here, and a plugin can have a library for each system.
 - `Preferences.SpeaksServerWindows` (`speech_servers`), and `SpokenPlaces` for it and other channels as one choice.
@@ -59,4 +63,15 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- A password that NickServ refused for a new account doesn't replace the one that works, and a wrong channel key doesn't either.
+- Passwords in `/bind` and `/network set commands` are kept as secrets, and aren't shown.
+- Bans for a time stay until you are an operator and can take them off.
+- Away while the computer is locked ends after a lost connection too, and the end of Do not disturb leaves an away of your own alone.
+- Joining again after a kick doesn't take you out of the conversation that you are in.
+- People who are ignored for speech aren't spoken when they type, react, join or leave. Invitations wait during Do not disturb.
+- Your own encrypted messages don't count as unread. Scripts don't see what is typed while encryption is being set up, or `$L` of a hidden conversation.
+- A chat that went along with a nick such as Guest12 goes back when the nick does.
+- Going to an old message found by a search takes a moment, not minutes.
+- A script whose functions call each other without end is stopped, not the program. `/script install` doesn't install a plugin.
+- A channel list, a WHOIS or saving the settings that failed once can be tried again.
 - A server window's own `speech_not_open` counts.

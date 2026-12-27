@@ -307,6 +307,7 @@ public sealed class ExtensionTests : IDisposable
     [InlineData("while (true) applecat.current.run('/inner');")]
     [InlineData("const all = []; while (true) all.push('x'.repeat(100000) + all.length);")]
     [InlineData("const deeper = () => deeper() + 1; deeper();")]
+    [InlineData("const f = []; for (let i = 0; i < 400; i++) f.push(n => f[(i + 1) % 400](n + 1) + 1); f[0](0);")]
     public void An_endless_script_is_stopped_and_unloaded(string body) => OneThread.Run(async () =>
     {
         await using var t = Start("applecat.command('inner', () => {}); applecat.on('message', () => { " + body + " });");
@@ -360,7 +361,7 @@ public sealed class ExtensionTests : IDisposable
         Assert.True(File.Exists(Path.Combine(t.App.Extensions.ScriptFolder, "data", "own", "a", "b.txt")));
 
         Assert.True(await Type(t, "/script reload own"));
-        Assert.Contains("own loaded. It uses files and secrets of its own", Said(t));
+        Assert.Contains("own loaded. It uses files, secrets of its own and things that can't be told beforehand", Said(t));
         Assert.True(await Type(t, "/secret"));
         Assert.Contains("s3cret", Said(t));
         Assert.Equal("s3cret", t.Secrets.Find("script/own/key"));
@@ -368,11 +369,11 @@ public sealed class ExtensionTests : IDisposable
         // What its text didn't show counts once it did it.
         Assert.True(await Type(t, "/sly"));
         Assert.Equal(
-            "Notes things down, for the test. Loaded. Uses files, secrets of its own and the web. Commands: /own, /sly, /secret. In the Tools menu: Wave (Ctrl+Alt+W). "
+            "Notes things down, for the test. Loaded. Uses files, secrets of its own, the web and things that can't be told beforehand. Commands: /own, /sly, /secret. In the Tools menu: Wave (Ctrl+Alt+W). "
             + "Settings: own.size. Listens to: quit.",
             t.App.Extensions.Describe("own", isPlugin: false));
         Assert.True(await Type(t, "/script unload own"));
-        Assert.Equal("Notes things down, for the test. Not loaded. Uses files and secrets of its own.", t.App.Extensions.Describe("own", isPlugin: false));
+        Assert.Equal("Notes things down, for the test. Not loaded. Uses files, secrets of its own and things that can't be told beforehand.", t.App.Extensions.Describe("own", isPlugin: false));
     });
 
     [Theory]

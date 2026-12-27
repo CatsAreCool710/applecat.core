@@ -31,12 +31,19 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
     public const string Programs = "other programs";
     public const string Secrets = "secrets of its own";
 
+    /// <summary>It makes code or names while it runs, so what it uses can't be seen before.</summary>
+    public const string Hidden = "things that can't be told beforehand";
+
     private static readonly Dictionary<string, string> Outside = new(StringComparer.Ordinal)
     {
         ["fetch"] = Web,
         ["files"] = Files,
         ["programs"] = Programs,
         ["secrets"] = Secrets,
+        ["eval"] = Hidden,
+        ["Function"] = Hidden,
+        ["constructor"] = Hidden,
+        ["globalThis"] = Hidden,
     };
 
     public static ScriptFacts Of(string source)
@@ -64,19 +71,41 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
             return base.VisitIdentifier(node);
         }
 
+        protected override object? VisitObjectProperty(ObjectProperty node)
+        {
+            // What something is called within an object isn't the thing itself.
+            if (node.Computed)
+            {
+                Visit(node.Key);
+            }
+
+            Visit(node.Value);
+            return node;
+        }
+
         protected override object? VisitMemberExpression(MemberExpression node)
         {
-            if (node.Computed || node.Object is Identifier { Name: "globalThis" })
+            var name = node.Computed ? (node.Property as StringLiteral)?.Value : (node.Property as Identifier)?.Name;
+            if (node.Object is Identifier { Name: "globalThis" } or ThisExpression)
             {
-                return base.VisitMemberExpression(node);
+                // By these, what stands by itself elsewhere can be reached too.
+                Names.Add(name ?? "globalThis");
+            }
+            else
+            {
+                Visit(node.Object);
             }
 
-            if (node.Property is Identifier { Name: "pickFile" })
+            if (name is "pickFile" or "constructor")
             {
-                Names.Add("files");
+                Names.Add(name == "pickFile" ? "files" : name);
             }
 
-            Visit(node.Object);
+            if (node.Computed)
+            {
+                Visit(node.Property);
+            }
+
             return node;
         }
     }

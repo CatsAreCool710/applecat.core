@@ -57,13 +57,23 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     private Preferences Preferences => app.Preferences;
 
     /// <summary>An answer to something the user just did. Always spoken, and at once.</summary>
-    public void Answer(string text) => Say(text, interrupts: true);
+    public void Answer(string text) => Answer(text, null);
+
+    /// <summary>
+    /// An answer or a problem, whether or not anything speaks it, for a program to show. Without
+    /// that, someone who sees and has no screen reader never learns why a command did nothing.
+    /// </summary>
+    public event Action<string>? Answered;
 
     /// <summary>Something about what the user is typing, which waits for its turn.</summary>
     public void Hint(string text) => Say(text, interrupts: false);
 
     /// <summary>The same, about a line.</summary>
-    public void Answer(string text, ChatLine? about) => Say(text, interrupts: true, about);
+    public void Answer(string text, ChatLine? about)
+    {
+        Answered?.Invoke(text);
+        Say(text, interrupts: true, about);
+    }
 
     /// <summary>What was spoken last, whether an answer or something that happened.</summary>
     public string Last { get; private set; } = "";
@@ -117,7 +127,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
         if (Hears(where) && IsSpoken(line) && !IsTooBusy(where, line.Kind == LineKind.Traffic))
         {
-            Say(Whole(where, line), interrupts: false, line);
+            Say(Whole(where, line, isAnswer), interrupts: false, line);
         }
     }
 
@@ -179,6 +189,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Something went wrong.</summary>
     internal void Problem(string text, ChatLine? about = null)
     {
+        Answered?.Invoke(text);
         if (Preferences.Speaks && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text, interrupts: false, about);
@@ -265,7 +276,12 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             var quiet = app.Clock.GetElapsedTime(pace.LastAt);
             if (pace.Held > 0 && (quiet > QuietTime || app.Clock.GetElapsedTime(pace.HeldSince) > LongestWait))
             {
-                Say($"{Wording.Count(pace.Held, "more line", "more lines")} in {NameOf(where)}", interrupts: false);
+                // Speech there may have been turned off since.
+                if (Preferences.Speaks && where is { Speaks: true, IsMuted: false } && IsAudible(where) && !app.Quiet.IsOn)
+                {
+                    Say($"{Wording.Count(pace.Held, "more line", "more lines")} in {NameOf(where)}", interrupts: false);
+                }
+
                 pace.Held = 0;
             }
 
@@ -315,7 +331,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// A line with where it is from, unless the user is looking at that. In the background that isn't
     /// clear, so there it is always said.
     /// </summary>
-    private string Whole(Conversation where, ChatLine line)
+    private string Whole(Conversation where, ChatLine line, bool isAnswer = false)
     {
         var isPrivate = where.Kind == ConversationKind.Chat || (line.Level & Levels.Msgs) != Levels.None;
         var isHere = app.IsReading(where);
@@ -323,9 +339,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         // The format for messages of the open conversation is only for those, so a {network} in it is
         // meant. The formats for actions and events serve everywhere, and would only repeat it here.
         var hasNetwork = where.IsTalk && (!isHere || line.Kind == LineKind.Message);
-        return app.Wording.Spoken(
-            line, where.Network.Config.SpeechFormats, isHere || (isPrivate && line.IsChat) ? "" : where.SpokenTitle,
-            hasNetwork ? NetworkOf(where) : "", isPrivate && line.IsChat && !isHere);
+        var (channel, network) = (isHere || (isPrivate && line.IsChat) ? "" : where.SpokenTitle, hasNetwork ? NetworkOf(where) : "");
+        return isAnswer ? app.Wording.Answered(line, where.Network.Config.SpeechFormats, channel, network, isPrivate && line.IsChat && !isHere)
+            : app.Wording.Spoken(line, where.Network.Config.SpeechFormats, channel, network, isPrivate && line.IsChat && !isHere);
     }
 
     /// <summary>

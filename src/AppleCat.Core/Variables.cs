@@ -147,7 +147,7 @@ public static partial class Variables
             "friends" => string.Join(", ", network.OnlineFriends),
             "P" => where.FindPerson(network.Nick)?.Status ?? "",
             "window" => where.Number > 0 ? where.Number.ToString(CultureInfo.InvariantCulture) : "",
-            "L" => network.App.Client?.Input ?? "",
+            "L" => network.App.HidesInput ? "" : network.App.Client?.Input ?? "",
             "address" => network.Conversations.Select(c => c.FindPerson(network.Nick)?.Member.User).FirstOrDefault(u => u?.Host is not null) is { } user
                 ? $"{user.User}@{user.Host}" : "",
             "idle" => network.App.Client?.IdleTime is { } idle ? Length(idle) : "",

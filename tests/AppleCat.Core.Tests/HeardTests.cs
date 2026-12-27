@@ -60,7 +60,7 @@ public class HeardTests
 
         // Asked for right away, it is read again.
         await Commands.TypedAsync(t.App, t.App.Current!, "/topic");
-        Assert.Contains("! Welcome here", t.Listener.Take());
+        Assert.Contains(t.Listener.Take(), s => s.StartsWith("! Welcome here. Topic set by ann", StringComparison.Ordinal));
 
         await Commands.TypedAsync(t.App, t.App.Current!, "hello all");
         await server.Expect("PRIVMSG #a");

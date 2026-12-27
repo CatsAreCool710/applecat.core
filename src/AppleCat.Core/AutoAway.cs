@@ -26,12 +26,15 @@ namespace AppleCat.Core;
 /// </summary>
 internal sealed class AutoAway(ChatApp app)
 {
-    private readonly HashSet<ChatNetwork> _away = [];
+    /// <summary>The networks that it marked away, and when.</summary>
+    private readonly Dictionary<ChatNetwork, long> _away = [];
     private readonly Dictionary<ChatNetwork, DateTimeOffset> _until = [];
     private bool _isLocked;
 
+    /// <summary>The user goes away on a network, for a time or until they say so.</summary>
     public void ReturnAfter(ChatNetwork network, TimeSpan? time)
     {
+        _away.Remove(network);
         if (time is { } wait)
         {
             _until[network] = app.Clock.GetUtcNow() + wait;
@@ -69,21 +72,28 @@ internal sealed class AutoAway(ChatApp app)
         if ((_isLocked && app.Preferences.IsAwayWhenLocked) || (minutes > 0 && app.Client?.IdleTime >= TimeSpan.FromMinutes(minutes)))
         {
             // Others who use the same bouncer from elsewhere aren't away.
-            foreach (var network in app.Networks.Where(n => n is { IsConnected: true, IsAway: false } && !_away.Contains(n)
+            foreach (var network in app.Networks.Where(n => n is { IsConnected: true, IsAway: false } && !_away.ContainsKey(n)
                 && (n.Config.Bouncer == BouncerKind.None || app.Preferences.AutoAwayOnBouncers)))
             {
-                _away.Add(network);
+                _away[network] = app.Clock.GetTimestamp();
                 _ = network.SendAsync("AWAY", network.AwayMessage);
             }
         }
-        else if (_away.Count > 0)
+        else
         {
-            foreach (var network in _away.Where(n => n is { IsConnected: true, IsAway: true }))
+            foreach (var (network, at) in _away.ToList())
             {
-                _ = network.ComeBackAsync();
+                if (network is { IsConnected: true, IsAway: true })
+                {
+                    _away.Remove(network);
+                    _ = network.ComeBackAsync();
+                }
+                else if (!app.Networks.Contains(network) || (network.IsSettled && app.Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(30)))
+                {
+                    // Back already. Until then the server may not have answered yet, or we are away again once it is reached.
+                    _away.Remove(network);
+                }
             }
-
-            _away.Clear();
         }
     }
 }

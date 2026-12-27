@@ -684,17 +684,10 @@ public sealed partial class Conversation : ObservableObject
         }
 
         line.ArrivedAt ??= line.IsHistory ? null : Network.App.Clock.GetUtcNow();
-        var index = Lines.Count;
-        if (line.IsHistory)
-        {
-            while (index > 0 && Lines[index - 1].Time > line.Time)
-            {
-                index--;
-            }
-        }
-
+        var index = line.IsHistory ? PlaceOf(line.Time) : Lines.Count;
         AddDay(ref index, line);
         Lines.Insert(index, line);
+        _lastPlace = index;
         line.RepliesTo ??= Find(line.ReplyTo);
         if (!line.IsHistory && !(line.IsSecret && Network.App.HidesFromScripts))
         {
@@ -702,6 +695,31 @@ public sealed partial class Conversation : ObservableObject
         }
 
         return true;
+    }
+
+    /// <summary>Where the last line went. Older ones are loaded in order, so the next is likely to belong right after it.</summary>
+    private int _lastPlace;
+
+    private int PlaceOf(DateTimeOffset time)
+    {
+        var index = _lastPlace + 1;
+        if (index < Lines.Count && Lines[index - 1].Time <= time && Lines[index].Time > time)
+        {
+            return index;
+        }
+
+        if (Lines.Count == 0 || Lines[0].Time > time)
+        {
+            return 0;
+        }
+
+        index = Lines.Count;
+        while (Lines[index - 1].Time > time)
+        {
+            index--;
+        }
+
+        return index;
     }
 
     /// <summary>The server confirmed a message of ours. Returns false when it was here already.</summary>
@@ -781,10 +799,13 @@ public sealed partial class Conversation : ObservableObject
         public void Dispose() => where._loads--;
     }
 
-    /// <summary>Takes lines off the top when there are too many. Not while someone reads there.</summary>
+    /// <summary>
+    /// Takes lines off the top when there are too many. Not while someone reads there. After years
+    /// of them were loaded that is a lot, so the rest go with the next messages.
+    /// </summary>
     internal void Trim()
     {
-        while (Lines.Count > Network.App.Preferences.ScrollbackLines)
+        for (var i = 0; i < 1000 && Lines.Count > Network.App.Preferences.ScrollbackLines; i++)
         {
             var line = Lines[0];
             Lines.RemoveAt(0);

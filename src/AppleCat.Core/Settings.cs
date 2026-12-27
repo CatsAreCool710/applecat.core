@@ -138,6 +138,9 @@ public sealed class ConversationConfig
     /// <summary>When that ends, or null for when it is turned off.</summary>
     public DateTimeOffset? MutedUntil { get; set; }
 
+    /// <summary>What was typed there and not sent yet.</summary>
+    public string Draft { get; set; } = "";
+
     /// <summary>A channel that isn't joined when AppleCat connects, only when the user joins it.</summary>
     public bool SkipsJoin { get; set; }
 
@@ -357,7 +360,7 @@ public sealed class NetworkConfig
     internal void KeepStateOf(NetworkConfig other)
     {
         (Conversations, OtrKeys, OtrFingerprint, OtrInstance) = (other.Conversations, other.OtrKeys, other.OtrFingerprint, other.OtrInstance);
-        (CaseMapping, ChatsSeenUpTo, SeenUpTo) = (other.CaseMapping, other.ChatsSeenUpTo, other.SeenUpTo);
+        (CaseMapping, ChatsSeenUpTo, SeenUpTo, TimedModes) = (other.CaseMapping, other.ChatsSeenUpTo, other.SeenUpTo, other.TimedModes);
     }
 
     /// <summary>Bots that pass on what others say in another chat.</summary>
@@ -667,6 +670,9 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>The time of a line that is spoken as it arrives.</summary>
     public TimePlace SpokenTime { get; set; } = TimePlace.None;
+
+    /// <summary>What a command lists, such as /help and /names, is read without the times that it has in the list.</summary>
+    public bool SkipsAnswerTimes { get; set; }
 
     /// <summary>The time of a line that is read in the list or by its keys.</summary>
     public TimePlace ListTime { get; set; } = TimePlace.Before;
@@ -1380,6 +1386,7 @@ public static class Secrets
 
     /// <summary>The user's own commands that have passwords in them.</summary>
     public const string Aliases = "aliases";
+    public const string CommandKeys = "command-keys";
 
     /// <summary>What encrypts a conversation.</summary>
     public static string FishKey(string networkId, string conversation) => networkId + "/fish/" + conversation.ToUpperInvariant();

@@ -91,6 +91,7 @@ public static class Options
             Switch<Preferences>("list_newest", "Coming back to the message list goes to the newest line, not to the one selected last", p => p.ListStartsAtNewest, (p, v) => p.ListStartsAtNewest = v),
             Choice<Preferences, TimePlace>("timestamp_list", "Where the time is in a line that is read in the list", p => p.ListTime, (p, v) => p.ListTime = v),
             Choice<Preferences, TimePlace>("timestamp_speech", "Where the time is in a line that is spoken as it comes", p => p.SpokenTime, (p, v) => p.SpokenTime = v),
+            Switch<Preferences>("timestamp_skip_answers", "Reads what commands list, such as /help and /names, without the time that it has in the list", p => p.SkipsAnswerTimes, (p, v) => p.SkipsAnswerTimes = v),
             Choice<Preferences, TimePlace>("timestamp_screen", "Where the time is on screen", p => p.ShownTime, (p, v) => p.ShownTime = v),
             new("timestamp_format", "How the time is written: system, 24, 12 or a pattern such as HH:mm:ss", ["system", "24", "12", "HH:mm:ss"], p => p.TimeFormat switch
             {

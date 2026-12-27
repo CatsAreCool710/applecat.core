@@ -1,0 +1,241 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Diagnostics;
+using AppleCat.Core.Extensions;
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>What the user wrote, chose or is looking for isn't lost, said twice or given away.</summary>
+public sealed class KeepingTests : IDisposable
+{
+    private static readonly DateTimeOffset Noon = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+    private readonly string _folder = Directory.CreateTempSubdirectory("applecat-test-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private static async Task<(ScriptedServer Server, TestApp App)> In(string symbol = "@", FakeTimeProvider? clock = null, Action<NetworkConfig>? change = null)
+    {
+        var server = new ScriptedServer();
+        var config = server.Config("#a");
+        change?.Invoke(config);
+        var t = new TestApp(config, clock: clock) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a", $":s 353 me = #a :{symbol}me ann", ":s 366 me #a :End");
+        await t.Until(() => t.Network.Find("#a") is { IsIn: true, KnowsPeople: true }, "in");
+        t.App.Current = t.Network.Find("#a");
+        return (server, t);
+    }
+
+    private static MessageEvent From(string nick, string text, string where = "#a") => new()
+    {
+        Sender = new IrcSource(nick, "u", "h"),
+        Conversation = where,
+        Text = text,
+        Kind = MessageKind.Message,
+        Time = Noon,
+    };
+
+    [Fact]
+    public void A_refused_registration_does_not_replace_a_password() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                t.Secrets.Keep(Secrets.Account(t.Network.Config.Id), "good");
+                await t.Network.AskNickServForAccountAsync("me@example.org", "new");
+                await server.Expect("PRIVMSG NickServ");
+                await server.Send(":NickServ!n@services NOTICE me :Nick me is already registered.");
+                await t.Network.SayToAsync("NickServ", "IDENTIFY good", MessageKind.Message, null);
+                await server.Expect("PRIVMSG NickServ");
+                await server.Send(":s 900 me me!u@h me :You are now logged in as me");
+                await t.Until(() => t.Network.Account == "me", "logged in");
+                Assert.Equal("good", t.Secrets.Find(Secrets.Account(t.Network.Config.Id)));
+
+                // One that worked is kept.
+                await t.Network.AskNickServForAccountAsync("me@example.org", "new");
+                await server.Expect("PRIVMSG NickServ");
+                await server.Send(":s 901 me me!u@h :You are now logged out", ":s 900 me me!u@h me :You are now logged in as me");
+                await t.Until(() => t.Secrets.Find(Secrets.Account(t.Network.Config.Id)) == "new", "kept");
+            }
+        }
+    });
+
+    [Fact]
+    public void Passwords_in_keys_are_kept_as_secrets_and_never_shown() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        const string Command = "/msg NickServ IDENTIFY hunter2";
+        Assert.True(Commands.HasSecret(t.App, t.Network.Server, "/bind F9 " + Command));
+        Assert.True(Commands.HasSecret(t.App, t.Network.Server, "/network set commands " + Command));
+        Assert.False(Commands.HasSecret(t.App, t.Network.Server, "/bind F9 /join #a"));
+        t.App.Preferences.CommandKeys["F9"] = Command;
+        t.Network.Config.CommandsOnConnect = [Command];
+        await Commands.TypedAsync(t.App, t.Network.Server, "/network set commands");
+        Assert.DoesNotContain(t.Listener.Said.Concat(t.Network.Server.Lines.Select(l => l.Text)), s => s.Contains("hunter", StringComparison.Ordinal));
+        Assert.DoesNotContain("F9", t.App.WithoutSecrets().Preferences.CommandKeys.Keys);
+        Assert.Equal("F9 " + Command, t.Secrets.Find(Secrets.CommandKeys));
+        Assert.Equal(Command, t.App.Preferences.CommandKeys["F9"]);
+    });
+
+    [Fact]
+    public void A_ban_stays_on_the_list_until_it_can_be_taken_off() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In(symbol: "");
+        using (server)
+        {
+            await using (t)
+            {
+                t.Network.Config.TimedModes.Add(new TimedMode { Channel = "#a", Mode = 'b', Mask = "x!*@*", At = t.App.Clock.GetUtcNow().AddMinutes(-1) });
+                t.App.Tick();
+                Assert.Single(t.Network.Config.TimedModes);
+                await server.Send(":ann!u@h MODE #a +o me");
+                await t.Until(() => t.Conversation("#a").IsOperator, "op");
+                t.App.Tick();
+                await server.Expect("MODE #a -b x!*@*");
+                Assert.Empty(t.Network.Config.TimedModes);
+            }
+        }
+    });
+
+    [Fact]
+    public void What_was_typed_survives_closing_and_a_lost_connection() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var where = t.Network.OpenChat("ann");
+        where.Draft = "half a sentence";
+        t.Network.OpenChat("NickServ").Draft = "IDENTIFY hunter2";
+        t.Network.Remember();
+        Assert.Equal("half a sentence", t.Network.Config.Conversations.Find(c => c.Name == "ann")!.Draft);
+        Assert.DoesNotContain(t.Network.Config.Conversations, c => c.Draft.Contains("hunter", StringComparison.Ordinal));
+
+        // A reply from a notification, without a connection, waits in the message box.
+        t.App.IsActive = false;
+        t.Network.Handle(From("bob", "psst", "bob"));
+        Assert.False(await t.Alerts[^1].ReplyAsync("one moment"));
+        Assert.Equal("one moment", t.Conversation("bob").Draft);
+        Assert.True(t.Conversation("bob").Unread > 0);
+    });
+
+    [Fact]
+    public void A_chat_goes_back_to_a_nick_that_returns() => OneThread.Run(async () =>
+    {
+        await using var history = new HistoryStore(null);
+        await using var t = new TestApp(history: history);
+        t.Network.Handle(From("ann", "hello", "ann"));
+        t.Network.Handle(new NickChangedEvent("ann", "Guest12", ["#a"], false) { Time = Noon });
+        Assert.NotNull(t.Network.Find("Guest12"));
+        t.Network.Handle(new QuitEvent(new UserInfo("Guest12"), "ping timeout", ["#a"], false) { Time = Noon });
+        t.Network.Handle(From("ann", "back", "ann"));
+        Assert.Null(t.Network.Find("Guest12"));
+        Assert.Contains(t.Conversation("ann").Lines, l => l.Text == "hello");
+
+        // While the other is still there, it is someone else.
+        t.Network.Handle(new NickChangedEvent("ann", "ann2", ["#a"], false) { Time = Noon });
+        t.Network.Handle(From("ann", "who?", "ann"));
+        Assert.Contains(t.Conversation("ann2").Lines, l => l.Text == "hello");
+        Assert.DoesNotContain(t.Conversation("ann").Lines, l => l.Text == "hello");
+    });
+
+    [Fact]
+    public void Invitations_can_be_read_again_and_wait_during_do_not_disturb() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        await Commands.TypedAsync(t.App, t.Network.Server, "/invite");
+        Assert.StartsWith("! No invitations", t.Listener.Take()[^1], StringComparison.Ordinal);
+        t.Network.Handle(new InvitedEvent("#cats", "me", new IrcSource("ann", "u", "h"), true) { Time = Noon });
+        Assert.Contains(t.Listener.Take(), s => s.Contains("#cats", StringComparison.Ordinal));
+        t.App.Quiet.Toggle();
+        t.Network.Handle(new InvitedEvent("#dogs", "me", new IrcSource("bob", "u", "h"), true) { Time = Noon });
+        Assert.DoesNotContain(t.Listener.Take(), s => s.Contains("#dogs", StringComparison.Ordinal));
+        Assert.Equal("#dogs", t.Network.LastInvitation);
+        await Commands.TypedAsync(t.App, t.Network.Server, "/invite");
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith("#cats: invited by ann", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void What_a_command_lists_is_read_as_it_stands() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(clock: new FakeTimeProvider(Noon));
+        t.App.Preferences.SkipsAnswerTimes = false;
+        (t.App.Preferences.TimeFormat, t.App.Preferences.TimePattern) = (TimeFormat.Custom, "'at' yyyy");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/help levels");
+        var said = t.Listener.Take()[^1];
+        var rows = t.Network.Server.Lines.Where(l => l.Kind == LineKind.Info).ToList();
+        Assert.Equal(rows.Count, said.Split("at 2026 ").Length - 1);
+        Assert.StartsWith("! " + rows[0].Listed, said, StringComparison.Ordinal);
+
+        await Commands.TypedAsync(t.App, t.Network.Server, "/set timestamp_skip_answers on");
+        t.Listener.Take();
+        await Commands.TypedAsync(t.App, t.Network.Server, "/help levels");
+        Assert.DoesNotContain("2026", t.Listener.Take()[^1], StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Search_finds_words_that_are_not_set_apart() => OneThread.Run(async () =>
+    {
+        await using var store = new HistoryStore(null);
+        store.Add("n", "#a", new StoredLine(Noon, LineKind.Message, "ann", "今日は猫が好きです cats"));
+        store.Add("n", "#a", new StoredLine(Noon.AddMinutes(1), LineKind.Message, "ann", "สวัสดีแมวครับ 100%"));
+        Assert.Single(await store.SearchAsync("猫"));
+        Assert.Single(await store.SearchAsync("猫 cat"));
+        Assert.Empty(await store.SearchAsync("猫 dog"));
+        Assert.Single(await store.SearchAsync("แมว"));
+        Assert.Empty(await store.SearchAsync("猫% _"));
+    });
+
+    [Fact]
+    public void An_old_message_is_found_fast_and_also_where_we_no_longer_are() => OneThread.Run(async () =>
+    {
+        await using var history = new HistoryStore(null);
+        await using var t = new TestApp(history: history);
+        var id = t.Network.Config.Id;
+        for (var i = 0; i < 30_000; i++)
+        {
+            history.Add(id, "#old", new StoredLine(Noon.AddMinutes(i - 40_000), LineKind.Message, "ann", i == 50 ? "needle" : $"line {i}", $"i{i}"));
+        }
+
+        var found = Assert.Single(await history.SearchAsync("needle"));
+        var watch = Stopwatch.StartNew();
+        var line = await t.App.OpenAsync(found);
+        watch.Stop();
+        Assert.Equal("needle", line?.Text);
+        Assert.Equal("#old", t.App.Current?.Name);
+        Assert.False(t.App.Current!.IsIn);
+        Assert.Contains("! Loading older messages", t.Listener.Said);
+        var lines = t.App.Current.Lines.Where(l => l.IsChat).ToList();
+        Assert.True(lines.Zip(lines.Skip(1)).All(p => p.First.Time <= p.Second.Time), "in order");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), watch.Elapsed.ToString());
+        TestContext.Current.TestOutputHelper?.WriteLine($"30,000 lines in {watch.Elapsed}");
+    });
+
+    [Fact]
+    public void A_script_reads_no_hidden_text_and_installs_no_plugin() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var script = ScriptFacts.Of("this.fetch('https://example.org'); globalThis['fe' + 'tch'](''); a.fetch(1);");
+        Assert.Equal([ScriptFacts.Web, ScriptFacts.Hidden], script.Uses.OrderByDescending(u => u == ScriptFacts.Web));
+        Assert.Empty(ScriptFacts.Of("const a = { files: 1 }; a['files']++; a.secrets = 2;").Uses);
+        Assert.Contains(ScriptFacts.Hidden, ScriptFacts.Of("(() => {}).constructor('return 1')();").Uses);
+    });
+}

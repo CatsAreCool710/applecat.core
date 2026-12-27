@@ -186,7 +186,7 @@ public static partial class Commands
         var line = c.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, c.App.Clock.GetUtcNow());
         line.IsCopyOfSecret = isSecret;
         c.Conversation.Add(line);
-        c.Listed.Add(text);
+        c.Listed.Add(c.App.Wording.Answered(line));
         c.HasListedSecrets |= isSecret;
     }
 }

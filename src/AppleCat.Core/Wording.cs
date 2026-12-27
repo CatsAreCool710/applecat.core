@@ -141,6 +141,17 @@ public sealed class Wording(Func<Preferences> preferences)
     internal string Spoken(ChatLine line, SpeechFormats? formats, string channel, string network, bool isPrivate) =>
         Whole(line, preferences().SpokenTime, formats, channel, network, isPrivate);
 
+    /// <summary>The same for what a command asked for, which has its time as in the list unless the user leaves that out.</summary>
+    internal string Answered(ChatLine line, SpeechFormats? formats, string channel, string network, bool isPrivate)
+    {
+        var choice = preferences();
+        return Whole(line, choice.SkipsAnswerTimes ? TimePlace.None : choice.SpokenTime == TimePlace.None ? choice.ListTime : choice.SpokenTime,
+            formats, channel, network, isPrivate);
+    }
+
+    /// <summary>A line that a command of AppleCat's own listed.</summary>
+    internal string Answered(ChatLine line) => preferences() is { SkipsAnswerTimes: false } choice ? AddTime(line.Text, "", Time(line), choice.ListTime) : line.Text;
+
     private string Whole(ChatLine line, TimePlace place, SpeechFormats? formats, string channel, string network, bool isPrivate)
     {
         var choice = preferences();
