@@ -53,7 +53,7 @@ public static partial class DebugReport
 
         report.AddRange(["", "Changed settings"]);
         var usual = new Preferences();
-        foreach (var option in Options.Program)
+        foreach (var option in Options.Program.AddRange(app.OwnSettings))
         {
             var now = option.Read(app.Preferences);
             if (now != option.Read(usual))

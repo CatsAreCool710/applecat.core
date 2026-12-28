@@ -59,7 +59,7 @@ internal static class CommandCompletion
             case "set" when at == 1:
                 return Options.All(app).Select(o => o.Name).Concat(["-default", "-clear", "-section"]);
             case "set" when Word(1) == "-SECTION":
-                return at == 2 ? Options.Program.Select(o => o.Section).Distinct() : null;
+                return at == 2 ? Options.All(app).Select(o => o.Section).Where(s => s.Length > 0).Distinct() : null;
             case "set" when Word(1) is "-DEFAULT" or "-CLEAR":
                 return at == 2 ? Options.All(app).Select(o => o.Name) : null;
             case "set":

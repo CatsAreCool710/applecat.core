@@ -54,8 +54,12 @@ public static class Options
 
     private static IEnumerable<NamedSetting<Preferences>> In(string section, NamedSetting<Preferences>[] settings) => settings.Select(s => s with { Section = section });
 
-    /// <summary>Those of the program and of the scripts and plugins that are loaded.</summary>
-    public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app) => [.. Program, .. app.Extensions.Settings];
+    /// <summary>Those of the program, those that it has only on this system, and those of the scripts and plugins that are loaded.</summary>
+    public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return [.. Program, .. app.OwnSettings, .. app.Extensions.Settings];
+    }
 
     public static ImmutableArray<NamedSetting<Preferences>> Program { get; } =
     [

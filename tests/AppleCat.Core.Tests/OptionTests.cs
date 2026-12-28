@@ -55,9 +55,9 @@ public class OptionTests
     [Fact]
     public void Every_setting_has_a_command()
     {
-        // These have commands of their own: /bind, /log, /ignore, /dnd, /soundprofile and /soundtheme. DeletesClosedHistory is only read from old files.
+        // These have commands of their own: /bind, /log, /ignore, /dnd, /soundprofile and /soundtheme. Own is what one system adds. DeletesClosedHistory is only read from old files.
         Assert.Empty(Missing<Preferences>(
-            Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "QuietHours", "QuietHoursBegan", "SoundsOfPeople", "OldPersonSounds", "IsQuietAway", "OwnSoundProfiles", "SoundTheme", "DeletesClosedHistory"));
+            Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "QuietHours", "QuietHoursBegan", "SoundsOfPeople", "OldPersonSounds", "IsQuietAway", "OwnSoundProfiles", "Own", "SoundTheme", "DeletesClosedHistory"));
 
         // And these /join, /friend and /ignore. The others are what AppleCat keeps for itself.
         Assert.Empty(Missing<NetworkConfig>(
@@ -72,6 +72,37 @@ public class OptionTests
     [InlineData(UpdateChannel.Dev, "0.1.0", true)]
     public void Updates_are_of_the_kind_that_is_installed_or_was_chosen(UpdateChannel? chosen, string version, bool takesDev) =>
         Assert.Equal(takesDev, new Preferences { UpdateChannel = chosen }.TakesDev(version));
+
+    [Fact]
+    public void A_system_can_have_settings_of_its_own() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        var usual = DebugReport.Of(t.App, "");
+        t.App.OwnSettings = [new("own_speech", "Speaks through", ["reader", "service"], p => p.Own.GetValueOrDefault("test.speech", "reader"), (p, v) =>
+        {
+            if (v is not ("reader" or "service"))
+            {
+                return "reader or service";
+            }
+
+            p.Own["test.speech"] = v;
+            return null;
+        }) { Section = "tests" }];
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+
+        Assert.DoesNotContain("own_speech", usual, StringComparison.Ordinal);
+        Assert.False(await Type("/set own_speech nothing"));
+        Assert.True(await Type("/set own_speech service"));
+        Assert.Equal("service", t.App.Preferences.Own["test.speech"]);
+        Assert.Contains("own_speech: service", DebugReport.Of(t.App, ""), StringComparison.Ordinal);
+        var completion = Completion.Start(t.Network.Server, "/set -section te", 16)!;
+        completion.Move(1);
+        Assert.StartsWith("tests", completion.Chosen, StringComparison.Ordinal);
+        Assert.Equal("service", t.App.Preferences.Copy().Own["test.speech"]);
+        Assert.True(await Type("/set -default own_speech"));
+        Assert.Equal("reader", t.App.OwnSettings[0].Read(t.App.Preferences));
+    });
 
     [Fact]
     public void The_update_channel_is_set_by_name()

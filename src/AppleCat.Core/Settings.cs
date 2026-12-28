@@ -993,6 +993,12 @@ public sealed class Preferences : ISoundChoice
 
     public TimeFormat TimeFormat { get; set; }
 
+    /// <summary>
+    /// Settings that AppleCat has only on one system, by names such as "linux.speech". What isn't
+    /// here is as usual, and a version that doesn't know one keeps it.
+    /// </summary>
+    public Dictionary<string, string> Own { get; set; } = [];
+
     /// <summary>What /exec runs commands with on Windows.</summary>
     public ExecShell ExecShell { get; set; }
 
@@ -2014,6 +2020,7 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.TreeSize = Math.Clamp(settings.Preferences.TreeSize, 50, 300);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
         settings.Preferences.SoundSwitches ??= [];
+        settings.Preferences.Own = (settings.Preferences.Own ?? []).Where(o => o.Value is not null).ToDictionary(o => o.Key, o => o.Value);
         Options.CheckNumbers(settings.Preferences);
         settings.Preferences.SoundProfile ??= "";
         settings.Preferences.OwnSoundProfiles = (settings.Preferences.OwnSoundProfiles ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
