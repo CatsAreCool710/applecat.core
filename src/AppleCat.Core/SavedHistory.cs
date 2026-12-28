@@ -137,7 +137,7 @@ public sealed partial class ChatApp
         return (files, trouble ?? (files == 0 ? NothingKept : null));
     }
 
-    private const string NothingKept = "No history for this conversation";
+    private const string NothingKept = "No history for this buffer";
 
     /// <summary>Where someone connects from, behind their nick.</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@" ?\([^()\s@]+@[^()\s]+\)")]

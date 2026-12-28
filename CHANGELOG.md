@@ -6,6 +6,11 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Buffer is the word for conversations in everything that people read. The command is `/buffer`, and `/window`, `/w`, `/win`, `/wc`, `/wn`, `/wl` and `/wg` are aliases that come with AppleCat. Names in settings, scripts and plugins stay as they were.
+- A buffer of the user's can hold channels and private chats: `/buffer new NAME #cats #dogs`, `add`, `remove`, `talk`, `next_channel` and `previous_channel`. `ChatApp.Current` is the one that the user types to, `Conversation.Buffer` what it is shown in, and `Conversation.Parts` what a buffer has. `ChatApp.Hold` and `Release` put one in and take it out, `NeighborPart` finds the next, and `AllConversations` has those in buffers too. Programs show the lines of `Current.Buffer`.
+- `CommonNetworks` has 86 networks. Settings from before get the new ones once. `ChatApp.ListedNetworks` is what to list, and `networks_used_only` leaves out those that were never used.
+- EFnet, QuakeNet and Undernet are reached without TLS, as they have none or no valid certificate. They never connected before.
+- A network of a bouncer that is in the list without it isn't added again. `ChatApp.AddBouncerNetwork` lets that one go through the bouncer, with its history and settings.
 - A bouncer itself is only among `ChatApp.Conversations` while it is open, can't connect or is the only network, and so are chats with its services. `show_bouncers` keeps them there, also for one network. `ChatNetwork.IsListed` and `Conversation.IsListed` say what is.
 - `/soju`, `/znc` and `/bouncer` work on any network, and the answers come where they were typed. `ChatApp.Bouncers` has the bouncers there are.
 - What goes wrong between a bouncer and one of its networks is told on that network, and `ChatNetwork.StateText` says how a network is and why.
@@ -22,8 +27,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Presets for what is spoken have the word "mention" before or after a message, a short form, only the message and the time last. Those for how the list reads have it after the nick, first or not at all, and the time last. `/format list` tells them all.
 - No comma follows a period, question mark or exclamation mark in what is read, as in "hello., mention". Screen readers say the name of a period that has one after it.
 - Window text can be read on any background color of your own, also on those between light and dark.
-- `ChatApp.Splits` has the conversations that are beside each other in the window, with `/window beside`, `below`, `next_split`, `previous_split`, `swap_splits`, `close_split` and `split_size`. Layouts and the settings keep them. A program that shows one at a time answers no to `ClientAbility.Splits`, and the commands say so.
-- `ChatApp.ListOrder` moves conversations and networks in the list by hand, and says where a dragged one would land. `/window order` does so by command. `/window move` still changes only the number.
+- `ChatApp.Splits` has the buffers that are beside each other in the window, with `/buffer beside`, `below`, `next_split`, `previous_split`, `swap_splits`, `close_split` and `split_size`. Layouts and the settings keep them. A program that shows one at a time answers no to `ClientAbility.Splits`, and the commands say so.
+- `ChatApp.ListOrder` moves buffers and networks in the list by hand, and says where a dragged one would land. `/buffer order` does so by command. `/buffer move` still changes only the number.
 - `ChatApp.TimersChanged` tells when a timer was started, has run or has ended. `StopTimer` and `StopTimers` stop them.
 - On a Mac, Option+Shift with a number does more with recent messages, since Command+Shift+3 to 5 take pictures of the screen. `always_on_top` isn't offered on Linux, where it isn't possible.
 - A search for an emoji with half a character in it finds nothing instead of failing.
@@ -46,7 +51,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - An upload to PrivateBin that failed is no longer taken for a link.
 - The debug report says only that a nick or user name was changed, also when it has only digits.
 - Old text logs are only deleted by `log_days` when AppleCat surely wrote them.
-- Scripts that run for long use less memory. They have `line` of conversations and `keepsHistory` of networks (API 7).
+- Scripts that run for long use less memory. They have `line` of buffers and `keepsHistory` of networks (API 7).
 - A script or plugin can say which files come with it, such as a list of words, where they are from and under which license: `// @file` in a script, and `files` in `package.json` (`ExtensionInfo.Files`). `/script about` and `/script check` tell of them.
 - When a command needs a module that ZNC hasn't loaded, you hear how to load it.
 - `account_max_chase`, `notify_check_time` and `notify_whois_time`: accounts of people who join, and friends who go away, are noticed on servers that don't tell of them. A network can have its own.
@@ -77,7 +82,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - AppleCat starts faster with a long history.
 - `/portable_copy` is only on Windows. On Linux and Mac, AppleCat comes in packages.
 - A script can be updated or removed while it reads one of its files.
-- Scripts get older messages with `loadOlder` of a conversation, and what a line answers with its `replyTo` (API 6).
+- Scripts get older messages with `loadOlder` of a buffer, and what a line answers with its `replyTo` (API 6).
 - `/network` and `/server` add, change and remove networks and their servers with options such as `-nick` and `-sasl_username`, and `/channel` does so for channels, with a command to run when a bot is there. A server can be typed in any usual way, such as irc.example.org:+6697 or an ircs: link. A network can be added without a server.
 - Each server of a network can have its own password, kind of address and local address (`NetworkConfig.Servers`, `ServerEntry`, `NetworkEdits.PlaceServers`). `ChatNetwork.ReadServer` is gone.
 - `/exec` sends all that a program writes to others, and no longer stops at 100 lines (`exec_sent`). It is in the list of programs until the last line went out, and `/exec -close` alone ends everything and sends no more. Nothing could stop it. `-limit 10` limits one command.
@@ -92,9 +97,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Whom the server holds messages back for is told again when a bouncer reaches its network again.
 - A connection that breaks every few minutes is retried more slowly each time, a ban on the network behind your bouncer no longer cuts you off from the bouncer, and a server that wants you to wait is given that time.
 - A private chat that was closed opens again only when someone else writes something new there, which wasn't read on another device either. It came back when it was closed before all that was missed had arrived, for what the user sent from another device, for old notices, and each time when this computer's clock was slow.
-- What the user sends from another device is spoken wherever the messages of others are, also in the background. It was only heard with the conversation open and the program in front. It has its sound too.
+- What the user sends from another device is spoken wherever the messages of others are, also in the background. It was only heard with the buffer open and the program in front. It has its sound too.
 - Reactions, deleted messages, what links lead to, and that a channel was joined are spoken in the background as messages are. That the user left a channel no longer depends on the setting for mentions.
-- Messages, the message box and the conversation list have text sizes of their own (`message_size`, `box_size`, `tree_size`), as the nick list has. The setting for the zoom is called `zoom`, not `text_size`.
+- Messages, the message box and the buffer list have text sizes of their own (`message_size`, `box_size`, `tree_size`), as the nick list has. The setting for the zoom is called `zoom`, not `text_size`.
 - `Preferences.PersonSounds` is the list `SoundsOfPeople` now. What was saved before is taken over. Many messages at once no longer play the file of someone for each.
 - Off-the-Record that is answered by itself always starts, also when the connection is slow. AppleCat could forget the other one halfway.
 - What strangers wrote who still wait (`hold_strangers`) is there again after a restart.
@@ -110,8 +115,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - On Linux and Mac, only the user can read the settings, passwords, history and logs.
 - Mentions and private messages go quiet only after 8 in 10 seconds, not 3, and come back after 3 quiet seconds. Who chose other numbers keeps them.
 - Scripts don't get messages of people the user ignores, and a channel's key is hidden from them. A variable belongs to the script or plugin that added it first.
-- A channel or network can show what is hidden more widely (`Conversation.AllHidden`, `show_levels` for a network), and `/window hidelevel -JOINS` does so. What happens to the user themself is always shown.
-- Speech in one conversation is all, only mentions, or nothing (`Conversation.Speech`). `on` and `off` go on working.
+- A channel or network can show what is hidden more widely (`Conversation.AllHidden`, `show_levels` for a network), and `/buffer hidelevel -JOINS` does so. What happens to the user themself is always shown.
+- Speech in one buffer is all, only mentions, or nothing (`Conversation.Speech`). `on` and `off` go on working.
 - Commands for server bans take the time before or after the address, and send it in the order that the server wants. `/unban` lifts every ban that fits.
 - A mention or a flood of invites from elsewhere no longer drowns speech: five a minute are heard.
 - Two uses of the number keys can no longer have the same keys (`NumberKeyUses`).
@@ -130,7 +135,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `Conversation.Found` has what is searched for, to mark it in the messages (`mark_found`, `color.found`). `/find -clear` ends a search.
 - `ScrollMarks` says where mentions, bookmarks, found messages and the first unread one are, for marks beside the scroll bar (`scroll_marks`). `Conversation.FirstUnread` tells when it changes.
 - `window_font`, `color_title_bar` and `message_buttons`, with `TitleBarColors` and `MessageButtons`, which say what to draw.
-- `background_picture`, `background_strength` and `window_opacity`, with `Backdrop`, which keeps text readable on any picture, and `WindowOpacity`. `/chanset background_picture` is for one conversation (`Conversation.BackgroundPicture`).
+- `background_picture`, `background_strength` and `window_opacity`, with `Backdrop`, which keeps text readable on any picture, and `WindowOpacity`. `/chanset background_picture` is for one buffer (`Conversation.BackgroundPicture`).
 - `animations` lets pictures move. `MovingPicture` reads the frames of GIF files safely and says when they move, and `MovingCanvas` puts them on each other.
 - **More settings for chatting:** `query_track_nick_changes` keeps a private chat with someone who writes from another nick, `auto_whowas` looks for who left when `/whois` finds nobody, `show_away_once` and `show_own_nickchange_once` tell in one channel, `show_extended_join` and `show_account_notify` tell accounts and real names, `names_on_join_limit` leaves out long lists, and `notice_channel_context` puts a notice about a channel in that channel.
 - `join_auto_chans_on_invite` and `channels_rejoin_unavailable` for joining, `channel_sync` and `channel_max_who_sync` for what is asked about the people in a channel, and `usermode` and `opermode` for your own modes.
@@ -141,14 +146,14 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `show_quit_once` shows a quit in one channel in place of all, `show_nickmode_empty` keeps nicks in line with a space where others have a sign, and `lag_min_show` hides a small lag from the status bar.
 - **Sections of settings:** settings are in about 60 small sections, such as `sound_flood`, `link_guard` or `voice`. `/set -section` lists them, `/set -section sound_flood` lists what is in one, and `/set -default -section sound_flood` puts only that back as it came.
 - **Commands that show nothing:** with a ^ before its name, as in `/^msg NickServ …`, a command shows and speaks nothing, and what it sends isn't shown either. This works in aliases, shortcuts, timers and the commands to run on connecting. What goes wrong is told anyway.
-- `/foreach` runs a command in every channel, private chat, network or conversation. `/cat` shows a text file, `/beep` plays a sound, `/save` saves the settings, `/rmrejoins` stops going back after a kick, and `/close` takes a name.
+- `/foreach` runs a command in every channel, private chat, network or buffer. `/cat` shows a text file, `/beep` plays a sound, `/save` saves the settings, `/rmrejoins` stops going back after a kick, and `/close` takes a name.
 - For server operators: `/sconnect`, `/squit`, `/trace`, `/die`, `/restart`, `/servlist` and `/squery`.
 - Short names: `/load`, `/unload`, `/ts` for all topics, `/levels`, `/unquery`, `/unnotify` and `/unsilence`.
 - `/network add` and `modify` take a proxy and a bouncer with their passwords (`-proxy_address`, `-bouncer soju` and so on). `/network remove -history` deletes what was saved too, and `/network register` and `verify` make an account (`ChatNetwork.RegisterAsync`, `FinishAccountAsync`). `/server modify -first` makes a server the first to try.
 - `/bouncer add` and `modify` have the options of `/network`, for soju and ZNC, in place of values such as `host=`. `/bouncer channel modify` and `/bouncer user add -admin` go with that, and removing a network or user needs `-yes`. A window calls `Commands.AddToBouncerAsync`, `ChangeOnBouncerAsync`, `RemoveFromBouncerAsync` and `AddBouncerUserAsync` with a `BouncerDraft`.
 - `/exceptions` and `/invites` add and remove too, `/kick` and `/kickban` take several nicks with commas, `/dcc trust` has the accounts whose files are taken (`ChatNetwork.SetTrustedSender`), `/import` has `-list` and `-network`, and `/chanset` has the settings of scripts and plugins, with `-default` (`Options.For`).
 - `/set -add` and `-remove` change one entry of a setting that is a list, such as `spelling_words` or `link_trusted`. `/network set` and `/chanset` do so too, and Tab goes through what is in the list.
-- `/history list` lists all conversations that something is kept from. `/export` and `/deletehistory` reach them with `-network`, also those of networks that were removed (`ChatApp.KeptAsync`, `ChatApp.Describe`).
+- `/history list` lists all buffers that something is kept from. `/export` and `/deletehistory` reach them with `-network`, also those of networks that were removed (`ChatApp.KeptAsync`, `ChatApp.Describe`).
 - `/backup create` and `/backup restore`, `/portable_copy FOLDER`, and `/update -install` and `-skip`. A program does its part in `IClientActions.RestoreBackupAsync`, `CopyPortableAsync`, `UpdateAsync` and `SkipUpdateAsync`, and answers with a `ClientAnswer`. Typed alone, they open the program's window for it.
 - `/copy -words`, `-time` and `-nick`, and `-last 5` for several messages. `/bookmarks copy 2` copies a bookmark.
 - `/resend` sends a message again that didn't go out (`ChatApp.SendAgainAsync`).
@@ -185,7 +190,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `/rawlog` writes the lines to and from the servers to a file, without passwords. `/recv` acts as if the server had sent one.
 - `/script` and `/plugin` have `check`, which says what to mend, and `watch`, which loads one again when it is saved. `/plugin new` begins a plugin.
 - `/soundtheme` has `new`, `check`, `pack` and `play`, and `add` takes a folder too.
-- `/exec` runs a program and shows what it writes, or sends it to a conversation or a person. `/set exec_` has its settings.
+- `/exec` runs a program and shows what it writes, or sends it to a buffer or a person. `/set exec_` has its settings.
 - `timestamp_speech_when`: the time of a line is spoken always, only in the foreground, or only in the background.
 - Scripts and plugins can add what AppleCat doesn't know about a server: extensions to use (`WantCapability`), the details sent with every line (`Tags`), commands with everything in them, what someone is besides op or voice (`SenderRoles`), a note on a message (`Note`), and a new password before each connection (`OnConnecting`, `applecat.password`). This is API 4.
 - `ChatApp.AskBeforeRemovingAsync` tells what to ask before a network is removed, and whether it has history here.
@@ -194,18 +199,18 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Variables of scripts and plugins begin with whose they are, such as `$np.track` and `$sysinfo.cpu`. In the plugin's own settings `$track` is enough. The names without that are gone everywhere else.
 - Keys for sites (`Extension.AddKey`, `applecat.key`): the command of a script or plugin gets `signin`, which opens the site's page, asks for the key and tries it, and `signout`. `Extension.SendAsync` asks a site through the user's proxy.
 - Packages can say `"needs": "0.1.0, API 2"`, so that nobody gets a script or plugin that uses more than their AppleCat has.
-- For scripts: `isPublic` of a message, `letters`, `rekey`, `fold` and the `key` of a conversation, `network.key`, `keepsHistory` of a conversation, `redirect: "manual"` for `fetch`, and `say` and `notice` tell whether it went out.
+- For scripts: `isPublic` of a message, `letters`, `rekey`, `fold` and the `key` of a buffer, `network.key`, `keepsHistory` of a buffer, `redirect: "manual"` for `fetch`, and `say` and `notice` tell whether it went out.
 - `/plugin refresh` and `/script refresh` get the list from AppleCat's site again, and say what is new and which of yours have an update.
 - `/cap` and `ServerCapabilities`: what a server offers besides plain IRC, what is used, refused or turned off, and turning one on or off while connected. `show_capabilities` tells it as lines on connecting, and `show_greeting` hides what servers say to everyone.
 - `/again`: speaks again what was spoken last, or a number of times back (`Announcer.Again`).
-- `speech_own` and `speech_summary` for one conversation, `speech_levels`, `speech_servers`, `speech_busy_count` and `speech_busy_seconds` for one network.
+- `speech_own` and `speech_summary` for one buffer, `speech_levels`, `speech_servers`, `speech_busy_count` and `speech_busy_seconds` for one network.
 - `Bookmarks` (`/bookmark`, `/bookmarks`): messages kept for later with a note, even when the history forgets them.
-- `Layouts` (`/layout`, `/window move`): other numbers for windows, and named layouts of numbers, pins and windows of their own. Pins that soju keeps the same everywhere stay as soju has them, unless `share_pins` is off for the network.
-- `Missed` (`/missed`, `speech_missed`): what came while the user was gone, also by itself on coming back, or in one conversation after it was read. `missed_people`, `missed_most`, `missed_mentions`, `missed_links` and `missed_times` choose what is told.
+- `Layouts` (`/layout`, `/buffer move`): other numbers for windows, and named layouts of numbers, pins and windows of their own. Pins that soju keeps the same everywhere stay as soju has them, unless `share_pins` is off for the network.
+- `Missed` (`/missed`, `speech_missed`): what came while the user was gone, also by itself on coming back, or in one buffer after it was read. `missed_people`, `missed_most`, `missed_mentions`, `missed_links` and `missed_times` choose what is told.
 - Hours of the day for Do not disturb (`/dnd hours`, `dnd_hours`).
 - `SoundsOfPeople` (`/personsound`, `person_sounds`): sounds of their own for messages of a nick or mask, everywhere or only in private messages, some channels or a network. They can be paused. `person_sounds_everywhere`, `person_sounds_muted` and `person_sounds_mention` say where they play.
 - `OwnSounds` (`/own_sounds`): sounds that the user imported, one by one or from a zip file. AppleCat keeps copies, which backups have too.
-- `ChatLine.MorePictures`: a message shows the pictures of up to four links, also one that the user sent. `link_picture_width` says how wide, and `pictures` turns them on or off for one conversation.
+- `ChatLine.MorePictures`: a message shows the pictures of up to four links, also one that the user sent. `link_picture_width` says how wide, and `pictures` turns them on or off for one buffer.
 - `/find from:ann` and `Finding.SamePersonAsync`: the messages of one person.
 - `speech_nick_once`: a nick is said once when the same person goes on. `absent_nicks`: writing to someone who left the channel is told.
 - Formats in variables: `${time:h:mm tt}`, `${topic:40}`, `${C:upper}`.
@@ -225,7 +230,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - An offer to log in when NickServ asks who the user is (`offer_login`), logging in to QuakeNet without sending the password, and `/bitlbee`, `/bot` and `/typing`.
 - `ignore_on_server`: the server holds back messages from people who are ignored, where it can.
 - Joins, parts and quits in a row as one line (`group_traffic`, `ChatLine.Group`, `Conversation.ShowEach`, `/unfold`), and joins that come back when the person talks.
-- `ChatApp.NextWithActivity(isBack)` and `/window active back`: the last conversation with something new.
+- `ChatApp.NextWithActivity(isBack)` and `/buffer active back`: the last buffer with something new.
 - Settings for what is kept and sent: `history_closed` (keep, delete or ask, in place of `history_delete_closed`), `history_messages_only`, `log_days`, `upload_site`, `upload_field` and `paste_commands`.
 - Settings for speech and alerts: `speech_encrypted`, `speech_scripts`, `speech_scripts_limit`, `sound_hidden`, `sound_device`, `notify_errors`, `notify_friends_offline`, `show_server_support`, `list_channel_modes` and `keep_awake`.
 - `/pin up` and `/pin down`, and `/export` with `-days`, `-messages`, `-nohosts` and `-all`.
@@ -238,20 +243,20 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Settings for speech (`speech_background_personal`, `speech_locked`, `speech_busy_count`, `speech_busy_seconds`, `voice_pitch`), notifications (`notify_mentions`, `notify_private`, `notify_login`, `notify_reconnect`, `notify_files`, `notify_in_front`, `remind_times`) and sounds (`sound_missed_all`, `sound_reading`).
 - Settings for what is kept (`event_days`, `history_size`, `history_fetch`), for connecting (`connect_on_start`, `reconnect_seconds`, `services_host`) and for being away (`autoaway_message`, `away_reply_once`).
 - Settings for channels and windows: `highlight_nick`, `invite_ask`, `show_topic_on_join`, `show_typing`, `show_conversations`, `file_offers`, `send_on_enter`, `open_at_unread`, `keys_conversations` and `keys_messages`. Many of them can differ from network to network.
-- `/chanset typing` and `/chanset smart_filter`: how one conversation tells that someone is typing, and whether it hides those who never talk.
+- `/chanset typing` and `/chanset smart_filter`: how one buffer tells that someone is typing, and whether it hides those who never talk.
 - `known_people`: people on a network whose messages never wait as requests.
 - Scripts and plugins can show windows with lists, ask questions, show pages with headings, put a text in the status bar, copy, open web pages, and work with files that people send. Their menu items can be in any menu, in menus of their own, with a check mark, and only where they fit. They can also decide whether a message is spoken, sounds or is counted before it's shown.
 - Hold private messages from people you don't know until you accept them, with `/set hold_strangers on` and `/requests`.
 - `/bans` with a nick or a text searches the bans of a channel for those that fit.
 - `/bind` puts a command on any keys, whatever had them before, and an action can have several shortcuts. A shortcut can have two keys, such as `Ctrl+K, C`, and run several commands. `-delete`, `-reset` and `-list` work, and `/input` types a phrase.
-- `SpeechFilters` and `/speechfilter`: texts whose messages are shown and not spoken, everywhere, on a network or in one conversation.
-- `Conversation.SpokenLevels` (`speech_levels` with `/set here`): which lines are spoken in one conversation, such as no joins in a busy channel.
+- `SpeechFilters` and `/speechfilter`: texts whose messages are shown and not spoken, everywhere, on a network or in one buffer.
+- `Conversation.SpokenLevels` (`speech_levels` with `/set here`): which lines are spoken in one buffer, such as no joins in a busy channel.
 - `Preferences.UpdateChannel` (`update_channel`), in place of `dev_builds`: a development build updates to the next one unless the user chose stable releases.
 - A test that every setting can be changed with a command.
 - A package without the file that AppleCat looks for says that it may be made for a newer AppleCat.
 - `Importing` and `/import`: networks from the settings files of other IRC programs and from a phone's backup, told by what is in the file. Commands for connecting aren't taken over, and nothing connects by itself.
-- `DirectChats` and `/dcc chat`: conversations straight between two people (`ConversationKind.Direct`), which are kept, spoken, ignored and filtered like private chats. With `-secure`, or `file_encryption`, they and files are encrypted, and both people are shown a fingerprint to compare.
-- `Finding` (`ChatApp.Finding`): mentions and links from every conversation, the next older or newer message with the same words, and the first unread one. `/find -older`, `/find -newer` and `/scrollback unread` do the same.
+- `DirectChats` and `/dcc chat`: buffers straight between two people (`ConversationKind.Direct`), which are kept, spoken, ignored and filtered like private chats. With `-secure`, or `file_encryption`, they and files are encrypted, and both people are shown a fingerprint to compare.
+- `Finding` (`ChatApp.Finding`): mentions and links from every buffer, the next older or newer message with the same words, and the first unread one. `/find -older`, `/find -newer` and `/scrollback unread` do the same.
 - `/reply -3`, `/react -3` and `/redact 3`: the message that Ctrl+3 reads.
 - `/server ADDRESS [PORT] [PASSWORD]`: connects to a server and adds it when it is new. A password in it isn't kept.
 - `ChatApp.MoveNetwork` and `/network move`: the order of networks.
@@ -260,7 +265,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `ServerNotices`: sorts what servers tell their operators into ten kinds, each of which can go to the server window, one of its own, or nowhere.
 - `ChatNetwork.Lists`: the server's own lists of who is silenced and who may write, without lines about them.
 - `ChatNetwork.CanDetach`, `Uploads.SendTextAsync` and `Uploads.JoinLines`, for menus and long pastes.
-- `AddAction` with an `ActionPlace`, and `menu` in scripts: items in the menu of messages, nicks and conversations, with what the menu was opened on.
+- `AddAction` with an `ActionPlace`, and `menu` in scripts: items in the menu of messages, nicks and buffers, with what the menu was opened on.
 - `Preferences.AnswersWhenAway` (`away_answer`): people who write privately while the user is away get one notice each. Notices, bots and services are never answered.
 - `Conversation.TellsAway` and `/awaytell`: a channel is told of the user going away only when it was chosen, and at most every five minutes.
 - `away_answer_again`, `away_answer_most`, `away_answer_seconds`, `away_answer_newer` and `away_announce_gap`: the limits of both.
@@ -278,13 +283,13 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `Wording.CopiesOf`: everything that can be copied of a line, with its own text. The examples in `Wording.CopyFormats` are apart from the names.
 - `/certificate trust` and the setting `trusted_certificates`: certificates of a server to accept by their fingerprint. `NetworkEdits.Change` takes them in place of whether to forget them.
 - `/bouncer trust`, and `SojuCommands.TrustCertificate`: a certificate that the bouncer accepts from one of its networks.
-- `speech_typing_background` and `sound_typing_background`: whether typing in the current conversation is heard while the program is in the background.
+- `speech_typing_background` and `sound_typing_background`: whether typing in the current buffer is heard while the program is in the background.
 - `ExtensionSetting.Presets`, and `presets` in scripts: texts to choose from. `Extension.Variables` has those that an extension adds.
 - A netsplit is told in one line for each channel, and so is its end (`Preferences.FoldsNetsplits`).
 - `Conversation.MutedUntil` and `/alerts off 2h`: a mute that ends by itself.
 - `Preferences.KeepsLeftChannels`: a channel that was left stays open. `Conversation.JoinsOnConnect`: whether a channel is joined on connecting.
 - `Conversation.EntriesOf`: who set each ban and when.
-- `HistoryStore.ListAsync`, `ChatApp.ExportAsync`, `ChatApp.DeleteHistory` and `/deletehistory`, for one conversation's history.
+- `HistoryStore.ListAsync`, `ChatApp.ExportAsync`, `ChatApp.DeleteHistory` and `/deletehistory`, for one buffer's history.
 - `ChatNetwork.MakeAccountAsync` and `VerifyAccountAsync`, for a window that makes an account.
 - `DebugReport`, `/debugreport` and `WindowRequest.DebugReport`: a report about faults without anything about the user.
 - `:smile:`, `:joy:` and other shared names give the emoji that they do elsewhere.
@@ -298,7 +303,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `AppleCat.Site`, a tool that makes the guides, the pages of scripts and plugins, and the source of a Windows help file.
 - Scripts can leave out parts of a WHOIS answer, and take away times and list entries of other events.
 - Settings of scripts and plugins can be secrets, which are kept as passwords are.
-- Scripts can `tell` something wherever they are, choose files, send web forms and show notifications, and say why a command couldn't be done. What they print is spoken in the open conversation.
+- Scripts can `tell` something wherever they are, choose files, send web forms and show notifications, and say why a command couldn't be done. What they print is spoken in the open buffer.
 - `ExtensionSetting`: scripts and plugins can have settings of every kind, for a page of their own in the settings.
 - `ExtensionPackage`: a script or plugin in one `.applecat` file, with its version, author and license. `/script` and `/plugin` can `install`, `remove` and `pack`, and `tools/AppleCat.Pack` packs many at once.
 - Plugins can add variables that are worked out each time they are asked for, with `Extension.AddVariable`, and scripts can read them.
@@ -338,9 +343,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Passwords in `/bind` and `/network set commands` are kept as secrets, and aren't shown.
 - Bans for a time stay until you are an operator and can take them off.
 - Away while the computer is locked ends after a lost connection too, and the end of Do not disturb leaves an away of your own alone.
-- Joining again after a kick doesn't take you out of the conversation that you are in.
+- Joining again after a kick doesn't take you out of the buffer that you are in.
 - People who are ignored for speech aren't spoken when they type, react, join or leave. Invitations wait during Do not disturb.
-- Your own encrypted messages don't count as unread. Scripts don't see what is typed while encryption is being set up, or `$L` of a hidden conversation.
+- Your own encrypted messages don't count as unread. Scripts don't see what is typed while encryption is being set up, or `$L` of a hidden buffer.
 - A chat that went along with a nick such as Guest12 goes back when the nick does.
 - Going to an old message found by a search takes a moment, not minutes.
 - A script whose functions call each other without end is stopped, not the program. `/script install` doesn't install a plugin.

@@ -65,13 +65,62 @@ public sealed class StoreTests : IDisposable
     {
         var store = new SettingsStore(_folder);
         var settings = store.Load();
-        Assert.Equal(
-            ["Stormux", "AfterNET", "Libera.Chat", "Rizon", "Undernet", "EFnet", "QuakeNet", "DALnet"], settings.Networks.Select(n => n.Name));
-        Assert.All(settings.Networks, n => Assert.Equal((6697, true, false, ""), (n.Port, n.UseTls, n.ConnectAtStart, n.Nick)));
-        settings.Networks.RemoveRange(1, 7);
+        Assert.Equal(CommonNetworks.Count, settings.Networks.Count);
+        Assert.Equal(settings.Networks.OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase), settings.Networks);
+        Assert.Equal(settings.Networks.Count, settings.Networks.DistinctBy(n => n.Host).DistinctBy(n => n.Name.ToUpperInvariant()).Count());
+        Assert.All(settings.Networks, n => Assert.Equal((n.UseTls ? 6697 : 6667, false, "", UriHostNameType.Dns), (n.Port, n.ConnectAtStart, n.Nick, Uri.CheckHostName(n.Host))));
+        Assert.All(new[] { "Libera.Chat", "OFTC", "Rizon", "Stormux" }, name => Assert.True(settings.Networks.Single(n => n.Name == name).UseTls));
+        settings.Networks.RemoveAll(n => n.Name != "Stormux");
         store.Save(settings);
         Assert.Equal(["Stormux"], new SettingsStore(_folder).Load().Networks.Select(n => n.Name));
     }
+
+    [Fact]
+    public void The_longer_list_is_added_once_and_mends_what_never_connected()
+    {
+        // As the first list was, without DALnet, which the user removed.
+        var store = new SettingsStore(_folder);
+        store.Save(new Settings
+        {
+            Version = 5,
+            Networks =
+        [
+            new() { Name = "Work", Host = "irc.oftc.net", Nick = "ann" }, new() { Name = "QuakeNet", Host = "irc.quakenet.org", ConnectAtStart = false },
+            new() { Name = "Undernet", Host = "irc.undernet.org", ConnectAtStart = false, Account = "ann" }, new() { Name = "Rizon", Host = "irc.rizon.net", ConnectAtStart = false },
+        ]
+        });
+        var read = store.Load();
+        Assert.Equal(["Work", "QuakeNet", "Undernet", "Rizon", "2600net"], read.Networks.Take(5).Select(n => n.Name));
+        Assert.Equal((false, 6667), (read.Networks[1].UseTls, read.Networks[1].Port));
+        Assert.Equal((true, 6697), (read.Networks[2].UseTls, read.Networks[2].Port));
+        Assert.True(read.Networks[3].UseTls);
+        Assert.DoesNotContain(read.Networks, n => n.Name is "DALnet" or "OFTC");
+        Assert.Contains(read.Networks, n => n.Name == "hackint");
+        read.Networks.RemoveRange(1, read.Networks.Count - 1);
+        store.Save(read);
+        Assert.Equal(["Work"], new SettingsStore(_folder).Load().Networks.Select(n => n.Name));
+    }
+
+    [Fact]
+    public void The_list_can_have_only_the_networks_in_use() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(settings: new Settings
+        {
+            Networks =
+        [
+            new() { Name = "Rizon", Host = "irc.rizon.net", ConnectAtStart = false }, new() { Name = "Mine", Host = "irc.test", ConnectAtStart = false },
+            new() { Name = "OFTC", Host = "irc.oftc.net", ConnectAtStart = false }, new() { Name = "Libera.Chat", Host = "irc.libera.chat", ConnectAtStart = false, Login = LoginKind.Password },
+        ]
+        });
+        Assert.Equal(4, t.App.ListedNetworks.Count);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set networks_used_only on"));
+        Assert.Equal(["Mine", "Libera.Chat"], t.App.ListedNetworks.Select(n => n.Title));
+
+        // Past the one that isn't listed.
+        Assert.True(t.App.MoveListedNetwork(t.App.ListedNetworks[1], -1));
+        Assert.Equal(["Rizon", "Libera.Chat", "Mine", "OFTC"], t.App.Networks.Select(n => n.Title));
+        Assert.False(t.App.MoveListedNetwork(t.App.ListedNetworks[0], -1));
+    });
 
     [Fact]
     public void Settings_from_before_the_common_networks_get_them_without_doubles()
@@ -79,7 +128,7 @@ public sealed class StoreTests : IDisposable
         var store = new SettingsStore(_folder);
         store.Save(new Settings { Networks = [new NetworkConfig { Name = "Mine", Host = "IRC.libera.chat", Nick = "ann" }] });
         var networks = new SettingsStore(_folder).Load().Networks;
-        Assert.Equal((8, "Mine"), (networks.Count, networks[0].Name));
+        Assert.Equal((CommonNetworks.Count, "Mine"), (networks.Count, networks[0].Name));
         Assert.DoesNotContain(networks, n => n.Name == "Libera.Chat");
     }
 
@@ -96,7 +145,7 @@ public sealed class StoreTests : IDisposable
         Assert.NotNull(second.Problem);
         Assert.True(File.Exists(path + ".broken"));
 
-        File.WriteAllText(path, """{ "Version": 2, "Networks": [null, { "Channels": null }], "Preferences": { "TextScale": 1e9 } }""");
+        File.WriteAllText(path, """{ "Version": 6, "Networks": [null, { "Channels": null }], "Preferences": { "TextScale": 1e9 } }""");
         var odd = new SettingsStore(_folder).Load();
         Assert.Empty(Assert.Single(odd.Networks).Channels);
         Assert.Equal(4, odd.Preferences.TextScale);

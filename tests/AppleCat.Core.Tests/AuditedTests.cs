@@ -70,7 +70,7 @@ public sealed class AuditedTests : IDisposable
     public void A_setting_that_cant_be_read_costs_only_itself()
     {
         var path = Path.Combine(_folder, "settings.json");
-        var settings = new Settings { Networks = [new NetworkConfig { Name = "Net", Host = "irc.example.org" }], Version = 2 };
+        var settings = new Settings { Networks = [new NetworkConfig { Name = "Net", Host = "irc.example.org" }], Version = 6 };
         settings.Preferences.TextScale = 1.5;
         new SettingsStore(_folder).Save(settings);
         var text = File.ReadAllText(path).Replace("\"Login\": \"None\"", "\"Login\": \"Telepathy\"", StringComparison.Ordinal)
@@ -95,7 +95,7 @@ public sealed class AuditedTests : IDisposable
         var settings = new Settings { Version = version, Preferences = new() { FloodCount = before, FloodLull = 5 } };
         new SettingsStore(_folder).Save(settings);
         var read = new SettingsStore(_folder).Load();
-        Assert.Equal((5, after, version == 1), (read.Version, read.Preferences.FloodCount, read.Networks.Count > 0));
+        Assert.Equal((6, after), (read.Version, read.Preferences.FloodCount));
     }
 
     [Theory]
@@ -112,7 +112,7 @@ public sealed class AuditedTests : IDisposable
     [Fact]
     public void Settings_that_something_else_has_open_are_waited_for()
     {
-        new SettingsStore(_folder).Save(new Settings { Version = 2, Networks = [new NetworkConfig { Name = "Net" }] });
+        new SettingsStore(_folder).Save(new Settings { Version = 6, Networks = [new NetworkConfig { Name = "Net" }] });
         var held = new FileStream(Path.Combine(_folder, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None);
         _ = Task.Delay(300, TestContext.Current.CancellationToken).ContinueWith(_ => held.Dispose(), TaskScheduler.Default);
         Assert.Equal("Net", new SettingsStore(_folder).Load().Networks.Single().Name);
@@ -255,7 +255,7 @@ public sealed class AuditedTests : IDisposable
         await using var t = new TestApp();
         var (a, b) = (t.Network.Open("#a", ConversationKind.Channel), t.Network.Open("#b", ConversationKind.Channel));
         t.App.Preferences.HiddenLevels = Levels.Joins | Levels.Parts;
-        Assert.True(await Type(t, a, "/window hidelevel -JOINS +NICKS"));
+        Assert.True(await Type(t, a, "/buffer hidelevel -JOINS +NICKS"));
         Assert.Equal((false, true, true), (a.Hides(Levels.Joins), a.Hides(Levels.Parts), a.Hides(Levels.Nicks)));
         Assert.Equal((true, true, false), (b.Hides(Levels.Joins), b.Hides(Levels.Parts), b.Hides(Levels.Nicks)));
 
@@ -295,7 +295,7 @@ public sealed class AuditedTests : IDisposable
 
         Assert.Equal(SpokenHere.Default, a.Speech);
         Assert.Equal(2, Heard("hi", "me: hi").Count);
-        Assert.True(await Type(t, a, "/window goto #a"));
+        Assert.True(await Type(t, a, "/buffer goto #a"));
         a.Speech = SpokenHere.Mentions;
         Assert.Contains("me: hi", Assert.Single(Heard("hi", "me: hi")), StringComparison.Ordinal);
         a.Speech = SpokenHere.Nothing;

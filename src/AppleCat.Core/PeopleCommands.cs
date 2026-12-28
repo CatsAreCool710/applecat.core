@@ -101,7 +101,7 @@ public static partial class Commands
         new("ame", "ACTION", "Does something in every channel you are in on this network", c => Everywhere(c, MessageKind.Action)),
         new("allchan", "COMMAND", "Runs a command in every channel you are in on this network", c =>
             RunIn(c, "allchan", c.Network.Conversations.Where(w => w is { Kind: ConversationKind.Channel, IsIn: true }))),
-        new("foreach", "channel, query, server or window COMMAND", "Runs a command in every channel, private chat, network or conversation there is", ForEach),
+        new("foreach", "channel, query, server or buffer COMMAND", "Runs a command in every channel, private chat, network or buffer there is", ForEach),
         new("allserv", "COMMAND", "Runs a command on every network you are connected to", c =>
             RunIn(c, "allserv", c.App.Networks.Where(n => n.IsConnected).Select(n => n.Server))),
         new("timer", "[NAME TIMES SECONDS COMMAND, NAME off, or off]", "Runs a command every so often, that many times, or with 0 until stopped. Alone, it lists them", Timer),
@@ -124,18 +124,18 @@ public static partial class Commands
         {
             var number = c.Rest.Length == 0 ? 1 : int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
             return number == 0 ? Usage(c, "last")
-                : c.Conversation.Lines.Where(l => l.IsChat).Reverse().ElementAtOrDefault(number - 1) is { } line
+                : c.Conversation.Buffer.Lines.Where(l => l.IsChat).Reverse().ElementAtOrDefault(number - 1) is { } line
                     ? Answer(c, line.Listed) : Problem(c, "There aren't that many messages here");
         }),
         new("catchup", "[NUMBER]", "Reads what you haven't read here, up to 20 messages or as many as you say", c =>
         {
             var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 20;
-            var first = c.Conversation.FirstUnread is { } unread ? c.Conversation.Lines.IndexOf(unread) : -1;
-            var lines = first < 0 ? [] : c.Conversation.Lines.Skip(first).Where(l => l.IsChat).ToList();
+            var first = c.Conversation.Buffer.FirstUnread is { } unread ? c.Conversation.Buffer.Lines.IndexOf(unread) : -1;
+            var lines = first < 0 ? [] : c.Conversation.Buffer.Lines.Skip(first).Where(l => l.IsChat).ToList();
             return lines.Count == 0 ? Answer(c, "Nothing unread here")
                 : Answer(c, string.Join(". ", lines.Take(most).Select(l => l.Spoken)) + (lines.Count > most ? $". {lines.Count - most} more" : ""));
         }),
-        new("unread", "", "Says which conversations have unread messages", c =>
+        new("unread", "", "Says which buffers have unread messages", c =>
         {
             var unread = c.App.Conversations.Where(w => w.Unread > 0).Select(w => w.Spoken).ToList();
             return Answer(c, unread.Count == 0 ? "Nothing unread" : string.Join(". ", unread));
@@ -153,7 +153,7 @@ public static partial class Commands
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var hasNumber = int.TryParse(first.TrimStart('-'), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0;
-            return (hasNumber ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsDeleted: false })) is not { } line ? Problem(c, hasNumber ? $"There is no message {number}" : "No message")
+            return (hasNumber ? RecentMessages.At(c.Conversation, number) : c.Conversation.Buffer.Lines.LastOrDefault(l => l is { IsChat: true, IsDeleted: false })) is not { } line ? Problem(c, hasNumber ? $"There is no message {number}" : "No message")
                 : c.App.Bookmarks.Add(c.Conversation, line, hasNumber ? rest : c.Rest) is { } wrong ? Problem(c, wrong) : Answer(c, $"Bookmarked: {Wording.Shorten(c.App.Wording.Line(line, TimePlace.None), 80)}");
         }),
         new("bookmarks", "[TEXT, goto NUMBER, copy NUMBER, note NUMBER TEXT or remove NUMBER]", "Lists your bookmarks, the newest first, or goes to one or copies it", SavedMessages),
@@ -171,7 +171,7 @@ public static partial class Commands
         {
             var reaction = CommandCall.Split(c.Rest).First;
             return reaction.Length == 0 ? Usage(c, "unreact")
-                : c.Conversation.Lines.LastOrDefault(l => l.Reactions.Any(r => r.Text == reaction && r.Nicks.Contains(ChatApp.HomeOf(c.Conversation, l).Network.Nick, c.Network.Names))) is { } line
+                : c.Conversation.Buffer.Lines.LastOrDefault(l => l.Reactions.Any(r => r.Text == reaction && r.Nicks.Contains(ChatApp.HomeOf(c.Conversation, l).Network.Nick, c.Network.Names))) is { } line
                     ? c.Network.ReactAsync(c.Conversation, line, reaction) : Problem(c, "You haven't reacted with that here");
         }),
         new("redact", "[NUMBER]", "Deletes your last message, on servers that can. With a number, the one that many back, which can be someone else's when you are an op", c =>
@@ -182,7 +182,7 @@ public static partial class Commands
                 return Usage(c, "redact");
             }
 
-            var line = hasNumber ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: true, IsDeleted: false, MessageId: not null });
+            var line = hasNumber ? RecentMessages.At(c.Conversation, number) : c.Conversation.Buffer.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: true, IsDeleted: false, MessageId: not null });
             return line is { IsChat: true, IsDeleted: false, MessageId: not null } && ChatApp.HomeOf(c.Conversation, line) is var home && home.Network.CanDelete && (line.IsOwn || home.IsOperator)
                 ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, hasNumber ? $"Message {number} can't be deleted" : "There is nothing of yours here that can be deleted");
         }),
@@ -215,8 +215,8 @@ public static partial class Commands
                 : await c.App.Uploads.PasteFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
         new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], show [NICK] [FILE], trust [[-remove] ACCOUNT], list, or clear]", "Talks straight to someone, or sends and receives files, over DCC. show opens the folder of a file. Alone, lists them", Files),
-        new("pin", "[up or down]", "Keeps this conversation above the others, or moves it among those that are", c => Pin(c, true)),
-        new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
+        new("pin", "[up or down]", "Keeps this buffer above the others, or moves it among those that are", c => Pin(c, true)),
+        new("unpin", "", "Puts this buffer back among the others", c => Pin(c, false)),
         new("invites", ExceptionUsage, "Lists the invite exceptions of a channel (+I), or adds or removes some", c => Exceptions(c, 'I', "invites"), "invexlist"),
         .. Tables.Questions.Select(n => new Command(n, "[NICK]", $"Asks someone's program for its {n.ToUpperInvariant()} answer", c => Ctcp(c, n))),
         new("nctcp", "NICK COMMAND [TEXT]", "Sends a CTCP reply", c =>
@@ -319,7 +319,7 @@ public static partial class Commands
             "CHANNEL" => all.Where(w => w is { Kind: ConversationKind.Channel, IsIn: true }),
             "QUERY" => all.Where(w => w.IsPrivate),
             "SERVER" or "NETWORK" => c.App.Networks.Where(n => n.IsConnected).Select(n => n.Server),
-            "WINDOW" => c.App.Networks.Select(n => n.Server).Concat(all).Distinct(),
+            "BUFFER" or "WINDOW" => c.App.Networks.Where(n => n.IsShown).Select(n => n.Server).Concat(all).Distinct(),
             _ => null,
         };
         return places is null || command.Length == 0 ? Usage(c, "foreach") : RunIn(c.With(command), "foreach", places, fills: true);

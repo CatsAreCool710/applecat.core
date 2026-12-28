@@ -482,7 +482,7 @@ public sealed partial class Extension
         CheckName(setting.Name);
         if (setting.Kind == ExtensionSettingKind.Secret || (setting.Kind == ExtensionSettingKind.Choice && setting.Choices.IsEmpty) || setting.Take(setting.Usual).Problem is not null)
         {
-            throw new ArgumentException($"The setting {setting.Name} can't be \"{setting.Usual}\", or can't be for a conversation");
+            throw new ArgumentException($"The setting {setting.Name} can't be \"{setting.Usual}\", or can't be for a buffer");
         }
 
         var full = Full(setting);
@@ -490,7 +490,7 @@ public sealed partial class Extension
         _conversationSettings.Add((setting, isFor));
         Settings.RemoveAll(s => s.Name == full);
         var isSwitch = setting.Kind == ExtensionSettingKind.Switch;
-        Settings.Add(new(full, setting.Label + " (in the open conversation)", isSwitch ? ["on", "off"] : setting.Choices,
+        Settings.Add(new(full, setting.Label + " (in the open buffer)", isSwitch ? ["on", "off"] : setting.Choices,
             p => ReferenceEquals(p, App.Preferences) && App.Current is { } here ? Read(setting, here) : setting.Usual,
             (_, value) => App.Current is not { } here || !IsFor(setting, here) ? "a channel or private chat has to be open"
                 : ChangeTyped(setting, here, value))

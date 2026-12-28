@@ -26,7 +26,7 @@ AppleCat stops and unloads a script that runs for more than 2 seconds at once, o
 
 Scripts don't see your passwords. Logins, channel keys and server passwords that you type go past them, and what they hear about has `[hidden]` in it. Another program that you run, or one that a script starts, can still read what your account on this computer can.
 
-What is said in encrypted conversations stays out of scripts and plugins too, unless you turn that on with `/set scripts_read_encrypted on`.
+What is said in encrypted buffers stays out of scripts and plugins too, unless you turn that on with `/set scripts_read_encrypted on`.
 
 ## A first script
 
@@ -65,18 +65,18 @@ The first comment is what the list says about the script. More about it can foll
 - `typed`: you pressed Enter. `e.text`, `e.where`.
 - `sending`: a message is about to be sent, however it came about. `e.text`, `e.where`.
 - `complete`: Tab was pressed. `e.choices` is the list to change, `e.word` is the word and `e.before` is the text before it.
-- `showing`: a message from someone else is about to be shown. `e.line`, `e.where`. Set `e.dontSpeak`, `e.dontSound` or `e.dontCount` to `true` to show it without speech, without a sound and notification, or without making the conversation unread. `e.hide = true`, or returning `false`, leaves it out of the list. It is still in the history.
-- `line`: a line was added to a conversation. `e.line`, `e.where`. It can't be changed any more.
+- `showing`: a message from someone else is about to be shown. `e.line`, `e.where`. Set `e.dontSpeak`, `e.dontSound` or `e.dontCount` to `true` to show it without speech, without a sound and notification, or without making the buffer unread. `e.hide = true`, or returning `false`, leaves it out of the list. It is still in the history.
+- `line`: a line was added to a buffer. `e.line`, `e.where`. It can't be changed any more.
 - `spoken`: something is about to be spoken. `e.text`.
 - `sound`: a sound is about to play. `e.sound`.
 - `file`: a file was offered to you, or one that is being sent or received got to another state. `e.transfer`, as in `transfers`.
-- `settingChanged`: one of the script's own settings was changed. `e.name`, and `e.where` for one of a conversation.
-- `switched`: another conversation was opened. `e.where`.
+- `settingChanged`: one of the script's own settings was changed. `e.name`, and `e.where` for one of a buffer.
+- `switched`: another buffer was opened. `e.where`.
 - `unload`: the script is being unloaded.
 
 ### From networks
 
-Each has `e.network`, `e.where` (the conversation it belongs to, or `null` when that isn't open), `e.time` and `e.isHistory`. Stopping a message is as if it never came. Of anything else, only the telling is stopped: someone who quits is still gone from the list of people. Messages of people you ignore don't come, and the key of a channel is `[hidden]`.
+Each has `e.network`, `e.where` (the buffer it belongs to, or `null` when that isn't open), `e.time` and `e.isHistory`. Stopping a message is as if it never came. Of anything else, only the telling is stopped: someone who quits is still gone from the list of people. Messages of people you ignore don't come, and the key of a channel is `[hidden]`.
 
 These are the names, each with what it has besides. `any` stands for all of them, and `e.type` is the name.
 
@@ -128,7 +128,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `clientTag`: Another program put a tag on a message without text, for others of its kind. `sender`, `conversation`, `name`, `value`.
 - `reaction`: Someone reacted to a message, or took a reaction back. `sender`, `conversation`, `messageId`, `reaction`, `isAdded`, `isOwn`.
 - `redacted`: A message was deleted. `conversation`, `messageId`, `by`, `reason`.
-- `readMarker`: How far a conversation was read, here or on another device: null when never. `conversation`, `readUpTo`.
+- `readMarker`: How far a buffer was read, here or on another device: null when never. `conversation`, `readUpTo`.
 - `channelRenamed`: A channel got another name. `oldName`, `newName`, `by`, `reason`.
 - `presence`: Someone we watch for came or went. `nick`, `isOnline`.
 - `playbackEnded`: A bouncer has finished sending what we missed.
@@ -190,19 +190,19 @@ So most need nothing more to work in both. Three things help:
     For a key of a site, use `key` instead.
   - `tab` puts it on a tab with others that have the same one.
 - `key(service, { page, about, command, check, optional, name, what })` is a key of the user's own for a site, such as an API key. See [Keys for sites](#keys-for-sites).
-- `conversationSetting(name, options)` is one that every channel and private chat has for itself, with the same options but `secret`. It is in Conversation settings, and `/set` changes it for the open conversation. It returns an object with `get(where)` and `set(where, value)`.
+- `conversationSetting(name, options)` is one that every channel and private chat has for itself, with the same options but `secret`. It is in Buffer settings, and `/set` changes it for the open buffer. It returns an object with `get(where)` and `set(where, value)`.
 - `variable(name, value, about)` sets a variable for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `variable("song", …)` of a script `radio.js` is `$radio.song` everywhere, and only `$song` in the script's own settings and `fill`. See [Names of variables](#names-of-variables). `fill(text, conversation)` fills in the variables that `/variables` lists.
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
-- `run(command)`, `print(text, options)`: in the open conversation.
+- `run(command)`, `print(text, options)`: in the open buffer.
 - `speak(text)`
 - `play(sound, about)` plays one of AppleCat's sounds, such as `"mention"`, or a sound file, such as `"dice.wav"`. `about` says what it means and is shown for those who don't hear it. Sounds follow the user's settings: volume, Do not disturb, and whether they play in the background. A script can play five of its own files in ten seconds. The answer is `false` when a file stays silent.
 - `picture(source, { title, text })` shows a picture in a window. `source` is a web address, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise of whether it was shown as a picture. In a terminal it usually isn't: then a line has the title, that text and the web address.
 - `can(what)` says whether AppleCat can show `"windows"`, `"menus"` or `"pictures"` here, or has `"updates"` of its own. See [Windows and terminals](#windows-and-terminals). Needs API 5.
 - `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
 - `pickFolder({ title })` does the same for a folder.
-- `search(words, { conversation, network, count })`: the history on this computer, as a promise. Without words it has the newest messages of the conversation.
+- `search(words, { conversation, network, count })`: the history on this computer, as a promise. Without words it has the newest messages of the buffer.
 - `phrases` and `convert` write numbers, times, lists and units as people say them. See [Phrases and units](#phrases-and-units).
 - `letters(text)` is a list of its letters as people see them, with their accents and joined emoji whole. Use it to turn a text around or color it.
 - `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
@@ -218,7 +218,7 @@ So most need nothing more to work in both. Three things help:
 - `say(target, text)` and `notice(target, text)` are promises of whether it went out. `send(command, ...parameters)`, `raw(line)`
 - `print(text, options)`, `run(command)`, `connect()`, `disconnect(reason)`
 
-### A conversation
+### A buffer
 
 - `name`, `title`, `kind` (`server`, `channel`, `chat`, `direct` for a direct chat over DCC, or `window`), `network`, `key` (always the same for it, for what you keep about a place), `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
 - `draft` is what is in the message box, and can be set.
@@ -227,7 +227,7 @@ So most need nothing more to work in both. Three things help:
 - `loadOlder()` gets older messages into the list, from the history on this computer and then from the server, up to a few hundred. It is a promise of how many came, 0 when there are no more. Needs API 6.
 - `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`: promises of whether it went out.
 - `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
-- `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the conversation is open, unless `speak` says otherwise. `notify: true` shows a notification too. `picture` and `pictureText` put a picture under it, such as `print("Your card", { picture: "queen.png", pictureText: "Queen of hearts" })`.
+- `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the buffer is open, unless `speak` says otherwise. `notify: true` shows a notification too. `picture` and `pictureText` put a picture under it, such as `print("Your card", { picture: "queen.png", pictureText: "Queen of hearts" })`.
 - `run(command)`, `open()`, `close()`, `person(nick)`
 
 ### Servers with more to them
@@ -386,7 +386,7 @@ list.Set(rolls.Select(r => new ListEntry(r.Id, r.Text) { Tag = r }));
 applecat.Show(list);
 ```
 
-`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `ShowPictureAsync` and `PrintPictureAsync` show pictures, `Play` plays a sound file, `SetStatus` puts a text in the status bar, which Say status reads, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a program without windows, lists and pages are written into the open conversation, and questions are answered with `null`.
+`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `ShowPictureAsync` and `PrintPictureAsync` show pictures, `Play` plays a sound file, `SetStatus` puts a text in the status bar, which Say status reads, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a program without windows, lists and pages are written into the open buffer, and questions are answered with `null`.
 
 `Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
 
@@ -473,12 +473,12 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 
 `needs` is the oldest AppleCat that it works with, and the number of what it uses, as in `"0.1.0, API 2"`. Without a number it is 1. Whoever has an older one is told to update AppleCat first, instead of getting something that can't start. What came with each number:
 
-- API 2: `key` and `AddKey`, `SendAsync`, `phrases`, `convert` and `unit`, `letters`, `rekey`, the `key` of networks and conversations, `fold`, `isPublic`, `keepsHistory`, `redirect` for `fetch`, `variableSpace`, and that `say` and `notice` tell whether it went out.
+- API 2: `key` and `AddKey`, `SendAsync`, `phrases`, `convert` and `unit`, `letters`, `rekey`, the `key` of networks and buffers, `fold`, `isPublic`, `keepsHistory`, `redirect` for `fetch`, `variableSpace`, and that `say` and `notice` tell whether it went out.
 - API 3: `traffic`.
 - API 4: `App.Write` in plugins, which shows and reads several lines as one answer, `wantCapability`, `password`, the `host` of networks, `tags`, `senderRoles`, `note` and `parameters` in events.
 - API 5: `can`, and `Can` of `App` in plugins.
-- API 6: `loadOlder` of conversations, and `replyTo` of lines.
-- API 7: `line` of conversations, and `keepsHistory` of networks.
+- API 6: `loadOlder` of buffers, and `replyTo` of lines.
+- API 7: `line` of buffers, and `keepsHistory` of networks.
 - API 8: `hash` and `uuid`.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.

@@ -517,6 +517,7 @@ public sealed partial class Conversation : ObservableObject
                 ConversationKind.Direct when !IsIn => ", ended",
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 ConversationKind.Chat when Away is not null => ", " + Wording.Away(Away, Network.ServerTime),
+                ConversationKind.Window when _parts.Count > 0 => ": " + Wording.Names([.. _parts.Select(p => p.Title)]),
                 _ => "",
             };
             if (Encryption is { Length: > 0 } encryption)
@@ -982,7 +983,8 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Groups joins, parts and quits, or shows each, after the setting changed.</summary>
     internal void RefreshGroups()
     {
-        if (_isGrouping == Network.Preferences.GroupsTraffic)
+        // A buffer with channels in it has the lines as those have them.
+        if (_isGrouping == Network.Preferences.GroupsTraffic || _parts.Count > 0)
         {
             return;
         }
@@ -1063,6 +1065,12 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Tells lines which one is above them. The first has none, so lines that went aren't kept.</summary>
     private void Link(NotifyCollectionChangedEventArgs e)
     {
+        if (IsPart)
+        {
+            // In the buffer that it is shown in, others can be above.
+            return;
+        }
+
         var at = e.Action switch
         {
             NotifyCollectionChangedAction.Add => e.NewStartingIndex,
@@ -1320,6 +1328,11 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>It was opened, or the window came to the front with it open.</summary>
     public void MarkAllRead()
     {
+        foreach (var part in _parts)
+        {
+            part.MarkAllRead();
+        }
+
         Unread = 0;
         Mentions = 0;
         _hasMention = false;

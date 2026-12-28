@@ -321,7 +321,7 @@ public sealed class CommandTests
         Assert.Equal("/set hide_levels JOINS ", Complete(here, "/set hide_levels jo"));
         Assert.Equal("/set hide_levels JOINS PARTS ", Complete(here, "/set hide_levels JOINS pa"));
         Assert.Equal("/set zoom 100 ", Complete(here, "/set zoom "));
-        Assert.Equal("/window hidelevel ", Complete(here, "/window hi"));
+        Assert.Equal("/buffer hidelevel ", Complete(here, "/buffer hi"));
         Assert.Equal("/speech off ", Complete(here, "/speech of"));
         Assert.Equal("/network set playback none ", Complete(here, "/network set playback n"));
         Assert.True(await Commands.TypedAsync(t.App, here, "/network add My big net irc.example.org"));

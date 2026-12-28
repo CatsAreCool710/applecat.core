@@ -26,7 +26,7 @@ internal static partial class CommandCompletion
     /// <summary>The options of commands that also take other words. They are offered once a dash is typed.</summary>
     private static readonly FrozenDictionary<string, string[]> Dashed = new Dictionary<string, string[]>
     {
-        ["export"] = ["-days", "-messages", "-nohosts", "-network", "-conversation", "-all"],
+        ["export"] = ["-days", "-messages", "-nohosts", "-network", "-buffer", "-all"],
         ["deletehistory"] = ["-network", "-yes"],
         ["gsearch"] = ["-nick", "-network", "-channel", "-server"],
         ["nick_color"] = ["-network"],
@@ -75,7 +75,7 @@ internal static partial class CommandCompletion
                 return networks.Append(Commands.RemovedNetworks);
             case ("gsearch" or "nick_color", "-NETWORK"):
                 return networks;
-            case ("export", "-CONVERSATION") or ("gsearch", "-CHANNEL"):
+            case ("export", "-BUFFER" or "-CONVERSATION") or ("gsearch", "-CHANNEL"):
                 return here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name);
             case ("export", "-DAYS") or ("copy", "-LAST") or ("backup", "-PASSWORD"):
                 return [];
@@ -105,7 +105,7 @@ internal static partial class CommandCompletion
                 return Rest(Commands.PresetsOf(verb), words, 2);
             case "backup" when verb is "CREATE" or "RESTORE":
                 return Files(Typed(AfterOptions(2, "-password")), word);
-            case "portable_copy" or "export" when !words.Any(w => w.Equals("-network", StringComparison.OrdinalIgnoreCase) || w.Equals("-conversation", StringComparison.OrdinalIgnoreCase)):
+            case "portable_copy" or "export" when !words.Any(w => w.Equals("-network", StringComparison.OrdinalIgnoreCase) || w.Equals("-buffer", StringComparison.OrdinalIgnoreCase) || w.Equals("-conversation", StringComparison.OrdinalIgnoreCase)):
                 return Files(Typed(AfterOptions(1, "-days")), word);
             case "soundtheme" when verb == "PLAY":
                 return Rest([.. Sounds.All.Select(s => s.Group).Distinct(), .. Sounds.All.Select(s => s.File), "stop"], words, at > 2 && words[2].Equals("-theme", StringComparison.OrdinalIgnoreCase) ? at : 2);

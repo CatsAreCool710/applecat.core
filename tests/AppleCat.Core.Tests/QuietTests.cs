@@ -90,7 +90,7 @@ public class QuietTests
         Assert.Equal(4, a.Lines.Count(l => l.IsChat));
 
         Assert.Equal("! Speaking messages again with my list", await Type(t, "/speechfilter -my list"));
-        Assert.Equal("! This conversation has no speech filters now", await Type(t, "/speechfilter here clear"));
+        Assert.Equal("! This buffer has no speech filters now", await Type(t, "/speechfilter here clear"));
         t.Listener.Said.Clear();
         t.Network.Handle(Said("ann", "my list has slots"));
         Assert.Single(t.Listener.Said);

@@ -102,13 +102,14 @@ public static partial class Commands
             case "LIST" when name.Length > 0:
                 return Named() is { } listed ? await ListNetwork(c, listed) : await Problem(c, $"There is no network {name}");
             case "" or "LIST":
-                foreach (var network in app.Networks)
+                var all = app.ListedNetworks;
+                foreach (var network in all)
                 {
                     var servers = network.Config.Servers;
                     Show(c, $"{network.Title}: {Wording.State(network.State).ToLowerInvariant()}, {(servers.IsEmpty ? "no server yet" : servers[0].Describe(network.Config.UseTls))}{(servers.Length > 1 ? $", and {Wording.Count(servers.Length - 1, "other server", "other servers")}" : "")}");
                 }
 
-                return await Answer(c, app.Networks.Count == 0 ? "No networks" : Listed(c, Wording.Count(app.Networks.Count, "network", "networks")));
+                return await Answer(c, all.Count == 0 ? "No networks" : Listed(c, Wording.Count(all.Count, "network", "networks")));
             case "ADD" or "MODIFY":
                 return rest.Length == 0 ? await Usage(c, "network") : await Draft(c, NetworkDraft.Read(app, rest, isServer: false, isChange: what.Equals("modify", StringComparison.OrdinalIgnoreCase)));
             case "REMOVE":
@@ -123,8 +124,8 @@ public static partial class Commands
                 int? by = place.ToUpperInvariant() switch { "UP" => -1, "DOWN" => 1, "FIRST" => -app.Networks.Count, "LAST" => app.Networks.Count, _ => null };
                 return by is null ? await Usage(c, "network")
                     : moved is null ? await Problem(c, $"There is no network {title}")
-                    : !app.MoveNetwork(moved, by.Value) ? await Problem(c, $"{moved.Title} is {(by < 0 ? "first" : "last")} already")
-                    : await Answer(c, $"{moved.Title} is number {app.Networks.IndexOf(moved) + 1} of {app.Networks.Count}");
+                    : !app.MoveListedNetwork(moved, by.Value) ? await Problem(c, $"{moved.Title} is {(by < 0 ? "first" : "last")} already")
+                    : await Answer(c, $"{moved.Title} is number {app.ListedNetworks.ToList().IndexOf(moved) + 1} of {app.ListedNetworks.Count}");
             case "NEXT" or "PREVIOUS" or "PREV":
                 if (app.NeighborNetwork(what.Equals("next", StringComparison.OrdinalIgnoreCase) ? 1 : -1) is not { } neighbor)
                 {

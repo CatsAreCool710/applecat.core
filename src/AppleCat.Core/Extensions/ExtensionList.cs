@@ -465,7 +465,7 @@ public sealed class ExtensionList(ChatApp app)
                 {
                     ActionPlace.Message => "In the menu of messages",
                     ActionPlace.Nick => "In the menu of nicks",
-                    ActionPlace.Conversation => "In the menu of conversations",
+                    ActionPlace.Conversation => "In the menu of buffers",
                     ActionPlace.Program => "In the AppleCat menu",
                     _ => $"In the {place} menu",
                 },

@@ -300,7 +300,7 @@ public static partial class Commands
         var made = (isZnc ? OnBouncer(c, called) : bouncer.BouncerNetworks.Values.FirstOrDefault(n => n.Id == added))
             ?? new BouncerNetwork(added, ImmutableSortedDictionary<string, string>.Empty.Add("name", called));
         var here = c.App.AddBouncerNetwork(bouncer, made);
-        await here.ConnectAsync();
+        await NetworkEdits.ConnectBouncerNetworkAsync(here);
         return await Answer(c, $"Added {here.Title} to {bouncer.BouncerName} and to AppleCat");
     }
 

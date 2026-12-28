@@ -27,11 +27,11 @@ public static partial class Commands
         new("speechfilter", "[-here] [TEXT, -TEXT or clear]",
             "Shows messages that have a text in them without speaking them. A * and -here work as in /filter, and -here also takes private chats. -TEXT takes one away. Alone, it lists them",
             c => Filter(c, _silencing)),
-        new("sounds", "[CHANNEL] [on, off or off TIME]", "Turns the sounds of a conversation off or on. A time is 30 for minutes, 2h, 1d or until 14:30", c =>
+        new("sounds", "[CHANNEL] [on, off or off TIME]", "Turns the sounds of a buffer off or on. A time is 30 for minutes, 2h, 1d or until 14:30", c =>
             Turn(c, "sounds", "Sounds", w => w.SoundsMutedUntil, (w, v) => w.SoundsMutedUntil = v)),
-        new("notifications", "[CHANNEL] [on, off or off TIME]", "Turns the notifications of a conversation off or on, for a time as with /sounds", c =>
+        new("notifications", "[CHANNEL] [on, off or off TIME]", "Turns the notifications of a buffer off or on, for a time as with /sounds", c =>
             Turn(c, "notifications", "Notifications", w => w.NotificationsMutedUntil, (w, v) => w.NotificationsMutedUntil = v)),
-        new("alerts", "[CHANNEL] [on, off or off TIME]", "Turns everything you would hear of a conversation off or on, mentions too, for a time as with /sounds", c =>
+        new("alerts", "[CHANNEL] [on, off or off TIME]", "Turns everything you would hear of a buffer off or on, mentions too, for a time as with /sounds", c =>
             Turn(c, "alerts", "Alerts", w => w.MutedUntil, (w, v) => w.MutedUntil = v)),
         new("personsound", "[NICK [SOUND, FILE, choose, play, pause, resume or off] [-private, -channels or -in CHANNELS] [-network NETWORK]]", "A sound of their own for the messages of someone, everywhere or only in some places: one of AppleCat's, one of yours or a file. Alone, it lists them", PersonSound),
         new("nick_color", "[-network NETWORK] [NICK [COLOR or default]]", "A color of its own for a nick on this network, by a name such as purple or a number. Default is the automatic one. Alone, it lists them", NickColor),
@@ -49,7 +49,7 @@ public static partial class Commands
         "No filters", "This channel has no filters", "Hidden", "Hiding", "No longer hiding", true, p => p.Filters, w => w.Filters, (w, v) => w.Filters = v);
 
     private static readonly TextList _silencing = new(
-        "No speech filters", "This conversation has no speech filters", "Not spoken", "Not speaking messages with", "Speaking messages again with", false,
+        "No speech filters", "This buffer has no speech filters", "Not spoken", "Not speaking messages with", "Speaking messages again with", false,
         p => p.SpeechFilters, w => w.SpeechFilters, (w, v) => w.SpeechFilters = v);
 
     private static Task<bool> Filter(CommandCall c, TextList list)

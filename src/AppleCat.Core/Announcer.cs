@@ -164,7 +164,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return false;
         }
 
-        var isOpen = app.Current == where;
+        var isOpen = app.IsAt(where);
         var isPersonal = (line.IsMention && where.SpeaksMentions)
             || (isPrivate && where.Network.Preferences.SpeaksPrivateMessages && where.Speaks)
             || line.IsPrivateInChannel;
@@ -210,7 +210,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// when that was asked for it: the setting for other channels is about their messages.
     /// </summary>
     internal bool Hears(Conversation where) => Preferences.Speaks && !IsOnlyPersonal && where.Speaks && !where.IsMuted && IsAudible(where)
-        && (app.Current == where ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.IsAskedWhenNotOpen == true);
+        && (app.IsAt(where) ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.IsAskedWhenNotOpen == true);
 
     /// <summary>
     /// What the server says has no channel, so it is heard wherever the user is. Not while
@@ -229,7 +229,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     internal void Own(Conversation where, ChatLine line, bool isFromHere = true)
     {
         var isPrivate = where.IsPrivate || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
-        var isExpected = app.IsActive && (isFromHere || app.Current == where);
+        var isExpected = app.IsActive && (isFromHere || app.IsAt(where));
         if (Preferences.Speaks && where.SpeaksOwn && (isExpected || IsHeardFromElsewhere(where, line, isPrivate)))
         {
             Say(app.IsReading(where) || (!isExpected && !isPrivate) ? Whole(where, line) : app.Wording.Sent(line, SpokenTime, NameOf(where)), interrupts: false, line);
@@ -238,7 +238,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     private bool IsHeardFromElsewhere(Conversation where, ChatLine line, bool isPrivate) =>
         !line.IsUnspoken && !where.IsMuted && where.Speaks && IsAudible(where) && !app.Quiet.Holds(line.Sender, isPrivate) && (isPrivate || !IsOnlyPersonal)
-        && (app.Current == where ? where.Network.Preferences.SpeaksOpenConversation
+        && (app.IsAt(where) ? where.Network.Preferences.SpeaksOpenConversation
             : isPrivate ? where.Network.Preferences.SpeaksPrivateMessages
             : IsServerHeard(where) ?? where.SpeaksWhenNotOpen);
 
@@ -248,7 +248,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     internal void Entered(Conversation where, string text, bool isResult = false)
     {
-        if (Preferences.Speaks && app.Current == where && IsAudible(where) && (isResult || where.Speaks))
+        if (Preferences.Speaks && app.IsAt(where) && IsAudible(where) && (isResult || where.Speaks))
         {
             Say(Placed(where, text), interrupts: false);
         }
@@ -325,7 +325,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     internal void Typing(Conversation where, string nick)
     {
         var isWanted = where.Typing == TypingNews.Usual ? where.Network.Preferences.SpeaksTyping : where.Typing is TypingNews.Speech or TypingNews.Both;
-        if (Preferences.Speaks && isWanted && !app.Quiet.IsOn && app.Current == where && where is { Speaks: true, IsMuted: false }
+        if (Preferences.Speaks && isWanted && !app.Quiet.IsOn && app.IsAt(where) && where is { Speaks: true, IsMuted: false }
             && (app.IsActive || (Preferences.SpeaksTypingInBackground && IsAudible(where))))
         {
             Say($"{nick} is typing", interrupts: false);
@@ -418,7 +418,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     private void WithMessages(Conversation where, string text, bool isPersonal)
     {
         if (Preferences.Speaks && !app.Quiet.IsOn && where is { Speaks: true, IsMuted: false } && IsAudible(where) && (isPersonal || !IsOnlyPersonal)
-            && (app.Current == where || (where.IsPrivate ? where.Network.Preferences.SpeaksPrivateMessages : IsServerHeard(where) ?? where.SpeaksWhenNotOpen)))
+            && (app.IsAt(where) || (where.IsPrivate ? where.Network.Preferences.SpeaksPrivateMessages : IsServerHeard(where) ?? where.SpeaksWhenNotOpen)))
         {
             Say(Placed(where, text), interrupts: false);
         }

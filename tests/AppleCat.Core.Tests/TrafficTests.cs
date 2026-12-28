@@ -171,7 +171,7 @@ public sealed class TrafficTests
 
         Assert.Same(c, t.App.NextWithActivity());
         Assert.Same(a, t.App.NextWithActivity(isBack: true));
-        await Commands.TypedAsync(t.App, b, "/window active back");
+        await Commands.TypedAsync(t.App, b, "/buffer active back");
         Assert.Same(a, t.App.Current);
     });
 

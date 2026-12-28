@@ -166,15 +166,19 @@ internal static partial class CommandCompletion
                 return Verbs.Of(name);
             case "bind" when at == 2:
                 return ["none", "default", "Ctrl+", "Alt+", "Shift+"];
-            case "window" when at == 1:
+            case "buffer" when at == 1:
                 return Verbs.Of(name);
-            case "window" when Word(1) is "LEVEL" or "LEVELS" or "HIDELEVEL" or "HIDELEVELS" || (Word(1) == "NEW" && at > 2):
-                return LevelNames;
-            case "window" when Word(1) == "SERVER":
+            case "buffer" when Word(1) is "LEVEL" or "LEVELS" or "HIDELEVEL" or "HIDELEVELS" || (Word(1) == "NEW" && at > 2):
+                return Word(1) == "NEW" ? LevelNames.Concat(here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name)) : LevelNames;
+            case "buffer" when Word(1) == "SERVER":
                 return Rest(networks.Append("all"), words, 2);
-            case "window" when Word(1) is "GOTO" or "BESIDE" or "BELOW":
-                return Rest(app.Conversations.Select(c => c.Title), words, 2);
-            case "window" when Word(1) is "MOVE" or "ORDER":
+            case "buffer" when Word(1) is "GOTO" or "BESIDE" or "BELOW":
+                return Rest(app.AllConversations.Select(c => c.Title), words, 2);
+            case "buffer" when Word(1) == "ADD":
+                return here.Network.Conversations.Where(c => c.IsTalk && c.Buffer != here.Buffer).Select(c => c.Name);
+            case "buffer" when Word(1) is "REMOVE" or "TALK":
+                return here.Buffer.Parts.Select(c => c.Name);
+            case "buffer" when Word(1) is "MOVE" or "ORDER":
                 return at != 2 ? [] : Word(1) == "ORDER" ? ["up", "down", "first", "last", "name"] : ["up", "down", "first", "last"];
             case "layout" when at == 1:
                 return Verbs.Of(name);
@@ -206,7 +210,7 @@ internal static partial class CommandCompletion
             case "bookmarks" when at == 1:
                 return Verbs.Of(name);
             case "goto":
-                return Rest(app.Conversations.Select(c => c.Title), words, 1);
+                return Rest(app.AllConversations.Select(c => c.Title), words, 1);
             case "ignore" when at >= 2:
                 return LevelNames.Concat(["-time", "-all", "-except", "-pattern"]);
             case "unignore" or "speechunignore" when at == 1:
@@ -303,7 +307,7 @@ internal static partial class CommandCompletion
             case "beep" when at == 1:
                 return Sounds.All.Select(s => s.File);
             case "foreach" when at == 1:
-                return ["channel", "query", "server", "window"];
+                return ["channel", "query", "server", "buffer"];
             case "foreach" when at == 2:
                 return Commands.Names(app).Select(n => "/" + n);
             case "close" when at == 1:

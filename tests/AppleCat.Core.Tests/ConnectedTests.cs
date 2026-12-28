@@ -185,7 +185,7 @@ public sealed class ConnectedTests
             ("/kick", "! /kick [-yes] [CHANNEL] NICK[,NICK…] [REASON]"),
             ("/msg ann", "! /msg NAME MESSAGE"),
             ("/msg ann hi", "! Not connected"),
-            ("/goto zzz", "! There is no conversation zzz"),
+            ("/goto zzz", "! There is no buffer zzz"),
             ("/reply x", "! There is nothing here to reply to"),
         })
         {

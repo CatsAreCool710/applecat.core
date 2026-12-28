@@ -83,7 +83,7 @@ public sealed class Splits
     internal Splits(ChatApp app)
     {
         _app = app;
-        Here.Shown = app.Current is { } current && !app.HasOwnWindow(current) ? current : null;
+        Here.Shown = app.Current is { } current && !app.HasOwnWindow(current) ? current.Buffer : null;
         Await(app.Settings.Splits);
         app.Windows.CollectionChanged += OnConversationsChanged;
         app.Networks.CollectionChanged += OnNetworksChanged;
@@ -115,7 +115,7 @@ public sealed class Splits
     public bool IsBelow { get; private set; }
 
     /// <summary>The split that a conversation is in, or null.</summary>
-    public Split? Of(Conversation? conversation) => conversation is null ? null : _all.Find(s => s.Shown == conversation);
+    public Split? Of(Conversation? conversation) => conversation is null ? null : _all.Find(s => s.Shown == conversation.Buffer);
 
     /// <summary>How much of the room one has, in percent.</summary>
     public int PercentOf(Split split)
@@ -128,7 +128,7 @@ public sealed class Splits
     public string Describe(Conversation conversation)
     {
         ArgumentNullException.ThrowIfNull(conversation);
-        return $"{conversation.Title}, {_all.FindIndex(s => s.Shown == conversation) + 1} of {_all.Count}";
+        return $"{conversation.Title}, {_all.FindIndex(s => s.Shown == conversation.Buffer) + 1} of {_all.Count}";
     }
 
     /// <summary>What to say about all of them: "#cats beside #dogs", or below when they are below each other.</summary>
@@ -143,11 +143,12 @@ public sealed class Splits
     public string? Open(Conversation conversation, bool isBelow)
     {
         ArgumentNullException.ThrowIfNull(conversation);
+        conversation = conversation.Buffer;
         if (Of(conversation) is null || !IsSplit)
         {
             if (_all.Count >= Most)
             {
-                return $"No more than {Most} conversations fit in the window";
+                return $"No more than {Most} buffers fit in the window";
             }
 
             // The one that the user is at stays the same split, so that nothing they are in goes away.
@@ -155,7 +156,7 @@ public sealed class Splits
             var added = isHere ? Another(conversation) : conversation;
             if (added is null || (!isHere && Here.Shown is null))
             {
-                return "There is no other conversation to show with it";
+                return "There is no other buffer to show with it";
             }
 
             _all.Insert(isHere ? At : At + 1, new Split { Shown = added, Share = _all.Average(s => s.Share) });
@@ -180,7 +181,7 @@ public sealed class Splits
 
         Remove(split);
         Settle();
-        if (_app.Current == conversation)
+        if (_app.Current?.Buffer == conversation)
         {
             _app.Current = Here.Shown;
         }
@@ -246,7 +247,7 @@ public sealed class Splits
     {
         if (!IsSplit)
         {
-            Here.Shown = conversation;
+            Here.Shown = conversation?.Buffer;
         }
     }
 
@@ -362,7 +363,7 @@ public sealed class Splits
     private Conversation? Another(Conversation than)
     {
         bool Fits(Conversation? c) => c is not null && c != than && Of(c) is null && !_app.HasOwnWindow(c);
-        return Fits(_app.Previous) ? _app.Previous : Fits(than.Network.Server) && _app.Conversations.Contains(than.Network.Server) ? than.Network.Server : _app.Conversations.FirstOrDefault(Fits);
+        return Fits(_app.Previous?.Buffer) ? _app.Previous!.Buffer : Fits(than.Network.Server) && _app.Conversations.Contains(than.Network.Server) ? than.Network.Server : _app.Conversations.FirstOrDefault(Fits);
     }
 
     private Conversation? Find(SplitPlace place) => place.Network.Length == 0

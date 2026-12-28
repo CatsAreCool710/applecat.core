@@ -102,6 +102,72 @@ public class BouncerPlaceTests
     });
 
     [Fact]
+    public void One_that_is_in_the_list_goes_through_the_bouncer_instead_of_being_added_again() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(settings: new Settings { Networks = [new NetworkConfig { Name = "Own", Host = "irc.own.test", Nick = "me" }] });
+        var bouncer = t.App.AddNetwork(new NetworkConfig { Name = "soju", Host = "bnc.example", Bouncer = BouncerKind.Soju, BouncerUser = "me", Nick = "me" });
+        t.App.Secrets.Keep(Secrets.Bouncer(bouncer.Config.Id), "pa55");
+
+        // As it is in the long list, and one that was used, with history and settings.
+        var unused = t.App.AddNetwork(new NetworkConfig { Name = "Libera.Chat", Host = "irc.libera.chat", ConnectAtStart = false });
+        var used = t.App.AddNetwork(new NetworkConfig
+        {
+            Name = "Home",
+            Host = "irc.home.test",
+            Nick = "me",
+            Login = LoginKind.Password,
+            Account = "ann",
+            Color = "red",
+            Conversations = [new() { Name = "#cats", IsMuted = true }],
+        });
+        var count = t.App.Networks.Count;
+        var (id, usedId) = (unused.Config.Id, used.Config.Id);
+        BouncerNetwork Its(string number, string name, string host) => new(number, ImmutableSortedDictionary<string, string>.Empty.Add("name", name).Add("host", host));
+        Assert.Same(unused, t.App.AddBouncerNetwork(bouncer, Its("1", "libera", "irc.eu.libera.chat")));
+        Assert.Same(used, t.App.AddBouncerNetwork(bouncer, Its("2", "house", "irc.home.test")));
+        Assert.Equal(count, t.App.Networks.Count);
+        Assert.Equal((id, "Libera.Chat", "bnc.example", BouncerKind.Soju, "libera", "1"),
+            (unused.Config.Id, unused.Title, unused.Config.Host, unused.Config.Bouncer, unused.Config.BouncerNetwork, unused.Config.BouncerNetworkId));
+        Assert.Equal("pa55", t.App.Secrets.Find(Secrets.Bouncer(id)));
+        Assert.Equal((usedId, "Home", "red", LoginKind.None), (used.Config.Id, used.Title, used.Config.Color, used.Config.Login));
+        Assert.True(Assert.Single(used.Config.Conversations).IsMuted);
+
+        // Once more changes nothing, also after a new name there. One that nobody has is added.
+        Assert.Same(unused, t.App.AddBouncerNetwork(bouncer, Its("1", "lib", "irc.eu.libera.chat")));
+        Assert.Equal("other", t.App.AddBouncerNetwork(bouncer, Its("3", "other", "irc.other.test")).Title);
+        Assert.Equal(count + 1, t.App.Networks.Count);
+    });
+
+    [Theory]
+    [InlineData("Libera.Chat", "irc.libera.chat", "libera", null, true)]
+    [InlineData("Libera.Chat", "irc.libera.chat", "liberachat", null, true)]
+    [InlineData("OFTC", "irc.oftc.net", "x", "irc6.oftc.net", true)]
+    [InlineData("BrasIRC", "irc.brasirc.com.br", "x", "irc.other.com.br", false)]
+    [InlineData("Mine", "a.dyndns.test", "x", "b.dyndns.test", false)]
+    [InlineData("Mine", "irc.mine.test", "x", "irc.mine.test", true)]
+    [InlineData("Rizon", "irc.rizon.net", "ergo", "irc.ergo.chat", false)]
+    public void Networks_are_known_by_name_and_server(string name, string host, string called, string? at, bool isSame) =>
+        Assert.Equal(isSame, CommonNetworks.IsNetwork(new NetworkConfig { Name = name, Host = host }, called, at));
+
+    [Fact]
+    public void The_long_list_leaves_out_what_goes_through_a_bouncer()
+    {
+        var settings = new Settings
+        {
+            Version = 5,
+            Networks =
+            [
+                new NetworkConfig { Name = "libera", Host = "bnc.example", Bouncer = BouncerKind.Soju, BouncerNetwork = "libera", BouncerNetworkId = "1" },
+                new NetworkConfig { Name = "Libera.Chat", Host = "irc.libera.chat", ConnectAtStart = false },
+                new NetworkConfig { Name = "Rizon", Host = "irc.rizon.net", ConnectAtStart = false },
+            ],
+        };
+        CommonNetworks.AddTo(settings);
+        Assert.Equal(["libera"], settings.Networks.Select(n => n.Name).Where(n => n.Contains("libera", StringComparison.OrdinalIgnoreCase)));
+        Assert.Single(settings.Networks, n => n.Name == "Rizon");
+    }
+
+    [Fact]
     public void Networks_added_elsewhere_are_offered_once_or_added() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

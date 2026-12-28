@@ -52,10 +52,10 @@ public class SplitTests
     {
         await using var t = App("#a", "#b");
         t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
-        Assert.False(await Type(t, "/window beside #a"));
-        Assert.False(await Type(t, "/window below"));
+        Assert.False(await Type(t, "/buffer beside #a"));
+        Assert.False(await Type(t, "/buffer below"));
         Assert.False(t.App.Splits.IsSplit);
-        Assert.Contains(t.Listener.Said, s => s.Contains("one conversation at a time", StringComparison.Ordinal));
+        Assert.Contains(t.Listener.Said, s => s.Contains("one buffer at a time", StringComparison.Ordinal));
     });
 
     [Fact]
@@ -66,31 +66,31 @@ public class SplitTests
         t.App.Splits.Changed += () => changes++;
         foreach (var command in new[] { "next_split", "swap_splits", "close_split", "split_size 40" })
         {
-            Assert.False(await Type(t, "/window " + command));
+            Assert.False(await Type(t, "/buffer " + command));
         }
 
         // The open one stays where the user is, and the one from before comes to its side.
         t.Listener.Take();
-        Assert.True(await Type(t, "/window beside"));
+        Assert.True(await Type(t, "/buffer beside"));
         Assert.Equal("#b|*#c", Shown(t));
         Assert.Contains(t.Listener.Take(), s => s.EndsWith("#b beside #c", StringComparison.Ordinal));
-        Assert.True(await Type(t, "/window beside #a"));
+        Assert.True(await Type(t, "/buffer beside #a"));
         Assert.Equal("#b|#c|*#a", Shown(t));
         Assert.Equal("#a", t.App.Current!.Name);
-        Assert.True(await Type(t, "/window next_split"));
+        Assert.True(await Type(t, "/buffer next_split"));
         Assert.Equal("*#b|#c|#a", Shown(t));
-        Assert.True(await Type(t, "/window swap_splits"));
+        Assert.True(await Type(t, "/buffer swap_splits"));
         Assert.Equal("#c|*#b|#a", Shown(t));
-        Assert.True(await Type(t, "/window below"));
+        Assert.True(await Type(t, "/buffer below"));
         Assert.Equal("#c/*#b/#a", Shown(t));
-        Assert.True(await Type(t, "/window close_split"));
+        Assert.True(await Type(t, "/buffer close_split"));
         Assert.Equal("#c/*#a", Shown(t));
         Assert.Same(t.Conversation("#b"), t.App.Conversations.Single(c => c.Name == "#b"));
-        Assert.True(await Type(t, "/window split_size 70"));
+        Assert.True(await Type(t, "/buffer split_size 70"));
         Assert.Equal(70, t.App.Splits.PercentOf(t.App.Splits.Here));
         Assert.Equal(30, t.App.Splits.PercentOf(t.App.Splits.All[0]));
-        Assert.False(await Type(t, "/window split_size 5"));
-        Assert.False(await Type(t, "/window beside nothing_like_it"));
+        Assert.False(await Type(t, "/buffer split_size 5"));
+        Assert.False(await Type(t, "/buffer beside nothing_like_it"));
         Assert.True(changes >= 6);
     });
 
@@ -99,16 +99,16 @@ public class SplitTests
     {
         await using var t = App("#a", "#b", "#c", "#d", "#e");
         t.App.Current = t.Conversation("#a");
-        Assert.True(await Type(t, "/window beside #b"));
+        Assert.True(await Type(t, "/buffer beside #b"));
 
         // One in view is gone to, and any other comes in place of the open one.
         t.App.Current = t.Conversation("#a");
         Assert.Equal("*#a|#b", Shown(t));
         t.App.Current = t.Conversation("#c");
         Assert.Equal("*#c|#b", Shown(t));
-        Assert.True(await Type(t, "/window beside #d"));
-        Assert.True(await Type(t, "/window beside #e"));
-        Assert.False(await Type(t, "/window beside #a"));
+        Assert.True(await Type(t, "/buffer beside #d"));
+        Assert.True(await Type(t, "/buffer beside #e"));
+        Assert.False(await Type(t, "/buffer beside #a"));
         Assert.Equal("#c|#d|*#e|#b", Shown(t));
 
         // The one in view isn't read.
@@ -123,8 +123,8 @@ public class SplitTests
     public void A_closed_conversation_leaves_no_hole_and_one_place_is_enough() => OneThread.Run(async () =>
     {
         await using var t = App("#a", "#b", "#c");
-        Assert.True(await Type(t, "/window beside #a"));
-        Assert.True(await Type(t, "/window beside #b"));
+        Assert.True(await Type(t, "/buffer beside #a"));
+        Assert.True(await Type(t, "/buffer beside #b"));
         await t.Network.CloseAsync(t.Conversation("#b"));
         Assert.Equal("#c|*#a", Shown(t));
         Assert.Equal("#a", t.App.Current!.Name);
@@ -134,7 +134,7 @@ public class SplitTests
 
         // In a window of its own it isn't in a split, and the other way round.
         var d = t.Network.Open("#d", ConversationKind.Channel);
-        Assert.True(await Type(t, "/window beside #d"));
+        Assert.True(await Type(t, "/buffer beside #d"));
         t.App.GiveOwnWindow(d);
         Assert.Equal("*#a", Shown(t));
         Assert.Null(t.App.Splits.Open(d, isBelow: true));
@@ -149,9 +149,9 @@ public class SplitTests
     public void Alone_a_conversation_has_nothing_beside_it() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
-        Assert.False(await Type(t, "/window beside"));
+        Assert.False(await Type(t, "/buffer beside"));
         t.Network.Open("#a", ConversationKind.Channel);
-        Assert.True(await Type(t, "/window beside"));
+        Assert.True(await Type(t, "/buffer beside"));
         Assert.Equal(2, t.App.Splits.All.Count);
     });
 
@@ -195,9 +195,9 @@ public class SplitTests
     {
         await using var t = App("#a", "#b", "#c");
         t.App.Layouts.Save("one");
-        Assert.True(await Type(t, "/window beside #a"));
+        Assert.True(await Type(t, "/buffer beside #a"));
         t.App.Layouts.Save("two");
-        Assert.True(await Type(t, "/window close_split"));
+        Assert.True(await Type(t, "/buffer close_split"));
         t.App.Current = t.Conversation("#b");
         Assert.True(await Type(t, "/layout load two"));
         Assert.Equal("#c|*#a", Shown(t));

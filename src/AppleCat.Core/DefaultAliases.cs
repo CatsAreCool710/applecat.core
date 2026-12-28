@@ -33,7 +33,7 @@ public static class DefaultAliases
         new("m", "/msg $*"), new("tell", "/msg $*"), new("q", "/query $*"), new("chat", "/query $*"), new("r", "/reply $*"), new("action", "/describe $*"),
         new("t", "/topic $*"), new("n", "/names $*"), new("nicks", "/names $*"), new("k", "/kick $*"), new("kb", "/kickban $*"), new("ub", "/unban $*"),
         new("wi", "/whois $*"), new("ww", "/whowas $*"), new("ver", "/version $*"), new("wallchops", "/onotice $*"),
-        new("w", "/window $*"), new("win", "/window $*"), new("g", "/goto $*"), new("switch", "/goto $*"), new("sb", "/scrollback $*"),
+        new("window", "/buffer $*"), new("w", "/buffer $*"), new("win", "/buffer $*"), new("wc", "/buffer close $*"), new("wn", "/buffer new $*"), new("wl", "/buffer list"), new("wg", "/buffer goto $*"), new("g", "/goto $*"), new("switch", "/goto $*"), new("sb", "/scrollback $*"),
         new("c", "/clear $*"), new("mr", "/markread $*"), new("bye", "/quit $*"), new("signoff", "/quit $*"),
         new("cp", "/controlpanel $*"), new("awayfor", "/away -time $*"), new("shelp", "/raw HELP $*"), new("sv", "/say AppleCat $J"),
         new("load", "/script load $*"), new("unload", "/script unload $*"), new("ts", "/allchan /topic"), new("levels", "/help levels"),
@@ -49,6 +49,13 @@ public static class DefaultAliases
     internal static void Offer(Settings settings)
     {
         settings.AliasesOffered ??= [];
+
+        // What came with AppleCat before follows its new name. What the user made of it stays.
+        foreach (var name in settings.Aliases.Where(a => a.Value == "/window $*" && Has(a.Key, "/buffer $*")).Select(a => a.Key).ToList())
+        {
+            settings.Aliases[name] = "/buffer $*";
+        }
+
         foreach (var (name, text) in All.Where(a => !settings.AliasesOffered.Contains(a.Key)))
         {
             settings.AliasesOffered.Add(name);

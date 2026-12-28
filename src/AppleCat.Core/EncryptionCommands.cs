@@ -24,13 +24,13 @@ public static partial class Commands
 {
     private static IEnumerable<Command> EncryptionCommands() =>
     [
-        new("setkey", "[CHANNEL OR NICK] KEY", "Encrypts a conversation with FiSH. Everyone in it needs the same key", c =>
+        new("setkey", "[CHANNEL OR NICK] KEY", "Encrypts a channel or private chat with FiSH. Everyone in it needs the same key", c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var (where, key) = rest.Length > 0 ? (first, rest) : (c.Conversation is { IsTalk: true, Kind: not ConversationKind.Direct } ? c.Conversation.Name : "", first);
             return where.Length == 0 || key.Length == 0 || LineRedactor.IsService(where) ? Usage(c, "setkey") : Task.FromResult(SetKey(c.Network, where, key));
         }, "key"),
-        new("delkey", "[CHANNEL OR NICK]", "Stops encrypting a conversation, and forgets its key", c =>
+        new("delkey", "[CHANNEL OR NICK]", "Stops encrypting a channel or private chat, and forgets its key", c =>
         {
             var where = c.Rest.Length > 0 ? c.Rest : c.Conversation is { IsTalk: true, Kind: not ConversationKind.Direct } ? c.Conversation.Name : "";
             if (where.Length > 0 && !c.Network.Fish.Has(where))
@@ -43,7 +43,7 @@ public static partial class Commands
         }),
         new("otr", "[INIT | FINISH | INFO | TRUST | DISTRUST | AUTH SECRET | AUTHQ QUESTION? ANSWER | AUTHABORT | NEWKEY]",
             "Talks Off-the-Record in this private chat: encrypted, with proof of who is there. INIT starts it or agrees to it, FINISH ends it, AUTH and AUTHQ compare a secret", Otr),
-        new("keys", "", "Lists the encrypted conversations, without their keys", c =>
+        new("keys", "", "Lists the channels and private chats that are encrypted, without their keys", c =>
         {
             var names = c.Network.Fish.Names.Concat(c.Network.Conversations.Where(o => o.IsEncrypted).Select(o => o.Name)).Distinct(c.Network.Names).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
             c.App.Announcer.Answer(names.Count == 0 ? "Nothing is encrypted here" : "Encrypted: " + Wording.And(names));

@@ -54,6 +54,7 @@ $voices
 $window
 /aaway
 /accept
+/action
 /admin
 /again
 /alerts
@@ -65,6 +66,7 @@ $window
 /anick
 /as
 /away
+/awayfor
 /awaylist
 /awaytell
 /back
@@ -81,6 +83,9 @@ $window
 /bouncerserv
 /bridge
 /bs
+/buffer
+/bye
+/c
 /cancel
 /cap
 /cat
@@ -114,6 +119,7 @@ $window
 /chanset speech_own
 /chanset speech_summary
 /chanset typing
+/chat
 /clear
 /clientinfo
 /close
@@ -123,6 +129,7 @@ $window
 /controlpanel
 /copy
 /count
+/cp
 /cs
 /ctcp
 /ctcpreplies
@@ -132,6 +139,7 @@ $window
 /debugreport
 /dehalfop
 /dehilight
+/dehop
 /deletehistory
 /delkey
 /deop
@@ -156,6 +164,7 @@ $window
 /format
 /friend
 /ftts
+/g
 /gline
 /globops
 /goto
@@ -165,6 +174,7 @@ $window
 /help
 /hilight
 /history
+/hop
 /hs
 /hush
 /ignore
@@ -174,7 +184,10 @@ $window
 /invite
 /invites
 /ison
+/j
 /join
+/k
+/kb
 /keys
 /kick
 /kickban
@@ -186,12 +199,16 @@ $window
 /last
 /lastlog
 /layout
+/leave
+/levels
 /links
 /list
+/load
 /locops
 /log
 /login
 /lusers
+/m
 /map
 /markread
 /me
@@ -201,9 +218,11 @@ $window
 /mode
 /monitor
 /motd
+/mr
 /ms
 /msg
 /mute
+/n
 /names
 /nctcp
 /network
@@ -380,6 +399,7 @@ $window
 /network set wall_format
 /nick
 /nick_color
+/nicks
 /notice
 /notifications
 /ns
@@ -389,6 +409,7 @@ $window
 /operwall
 /otr
 /own_sounds
+/p
 /part
 /partall
 /paste
@@ -401,9 +422,11 @@ $window
 /plugin
 /portable_copy
 /profile
+/q
 /qline
 /query
 /quiets
+/r
 /raw
 /rawlog
 /react
@@ -425,6 +448,7 @@ $window
 /sapart
 /save
 /say
+/sb
 /sconnect
 /script
 /scrollback
@@ -671,6 +695,7 @@ $window
 /set netjoin_max_nicks
 /set netsplit_max_nicks
 /set network_icons
+/set networks_used_only
 /set nick_at_start_only
 /set nick_brackets
 /set nick_cards
@@ -1040,7 +1065,9 @@ $window
 /set zoom
 /setkey
 /setname
+/shelp
 /shun
+/signoff
 /silence
 /slap
 /soundprofile
@@ -1057,6 +1084,10 @@ $window
 /squery
 /squit
 /stats
+/sv
+/switch
+/t
+/tell
 /tempshun
 /time
 /timer
@@ -1064,7 +1095,9 @@ $window
 /toggle
 /topic
 /trace
+/ts
 /typing
+/ub
 /umode
 /unalias
 /unban
@@ -1072,10 +1105,14 @@ $window
 /unfold
 /unfriend
 /unignore
+/unload
 /unmute
+/unnotify
 /unpin
+/unquery
 /unreact
 /unread
+/unsilence
 /update
 /upload
 /uptime
@@ -1084,19 +1121,28 @@ $window
 /userhost
 /userinfo
 /variables
+/ver
 /verify
 /version
 /view
 /voice
+/w
 /wait
 /wall
+/wallchops
 /wallops
 /wc
+/wg
 /who
 /whois
 /whowas
+/wi
 /wii
+/win
 /window
+/wl
+/wn
+/ww
 /x3
 /zline
 /znc
@@ -1188,6 +1234,8 @@ ExtensionConfig.Values
 FileWay: Automatic
 FileWay: Connect
 FileWay: Listen
+HeldPlace.Name
+HeldPlace.Network
 HeldRequest.Address
 HeldRequest.Count
 HeldRequest.Nick
@@ -1554,6 +1602,7 @@ Preferences.ListTime
 Preferences.ListsChannelModes
 Preferences.ListsNicksInColumns
 Preferences.ListsNicksOnJoin
+Preferences.ListsOnlyUsedNetworks
 Preferences.LoadsOnlyMessages
 Preferences.LocalAddress
 Preferences.LogDays
@@ -2011,6 +2060,7 @@ WindowConfig.Name
 WindowConfig.Network
 WindowConfig.NotificationsMutedUntil
 WindowConfig.Number
+WindowConfig.Places
 WindowConfig.Shown
 WindowConfig.SoundsMutedUntil
 WindowConfig.Spoken

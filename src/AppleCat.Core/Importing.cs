@@ -159,7 +159,7 @@ public static partial class Importing
     private static bool IsSame(NetworkConfig a, NetworkConfig b) => a.Host.Equals(b.Host, StringComparison.OrdinalIgnoreCase)
         && a.Bouncer == b.Bouncer && a.BouncerNetwork.Equals(b.BouncerNetwork, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsUntouched(ChatNetwork network) => network is { State: ConnectionState.Disconnected, Config: { SeenUpTo: null, Channels.Count: 0, Login: LoginKind.None, Conversations.Count: 0 } };
+    internal static bool IsUntouched(ChatNetwork network) => network is { State: ConnectionState.Disconnected, Config: { SeenUpTo: null, Channels.Count: 0, Login: LoginKind.None, Conversations.Count: 0 } };
 
     private static ImportedNetwork Tidy(ImportedNetwork network)
     {

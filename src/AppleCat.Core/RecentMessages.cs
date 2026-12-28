@@ -50,6 +50,6 @@ public sealed class RecentMessages(TimeProvider clock)
     public static ChatLine? At(Conversation where, int number)
     {
         ArgumentNullException.ThrowIfNull(where);
-        return where.Lines.Where(l => !l.IsSeparator).Reverse().ElementAtOrDefault(number - 1);
+        return where.Buffer.Lines.Where(l => !l.IsSeparator).Reverse().ElementAtOrDefault(number - 1);
     }
 }

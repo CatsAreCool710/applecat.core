@@ -581,7 +581,7 @@ public sealed class Otr : IDisposable
 
         var type = IsAvailable ? LibOtr.TypeOf(line) : LibOtr.MessageType.Query;
         var isRequest = type is LibOtr.MessageType.Query or LibOtr.MessageType.DhCommit or LibOtr.MessageType.Unknown;
-        Tell(person, !isRequest ? $"{person.Nick} said something in an Off-the-Record conversation that isn't there any more. To start a new one, type /otr init"
+        Tell(person, !isRequest ? $"{person.Nick} said something in an Off-the-Record chat that isn't there any more. To start a new one, type /otr init"
             : !IsAvailable ? $"{person.Nick} wants to start OTR, which needs libotr"
             : $"{person.Nick} wants to start OTR. Accept with /otr init", SoundEvent.Private);
     }

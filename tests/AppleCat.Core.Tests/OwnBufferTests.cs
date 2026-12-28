@@ -1,0 +1,232 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>Buffers of the user's own that show channels and private chats.</summary>
+public sealed class OwnBufferTests
+{
+    private readonly FakeTimeProvider _clock = new(new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero));
+
+    private void Say(TestApp t, string where, string text, string who = "ann")
+    {
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        t.Network.Handle(new MessageEvent { Sender = new IrcSource(who, "u", "host.test"), Text = text, Conversation = where, Kind = MessageKind.Message, Time = _clock.GetUtcNow() });
+    }
+
+    private TestApp Three(out Conversation cats, out Conversation dogs, out Conversation birds, Settings? settings = null)
+    {
+        var t = new TestApp(clock: _clock, settings: settings);
+        Conversation Join(string name)
+        {
+            var made = t.Network.Open(name, ConversationKind.Channel);
+            made.IsIn = true;
+            made.SetPeople([new(new("me"), ""), new(new("ann", "u", "host.test"), "@")]);
+            return made;
+        }
+
+        (cats, dogs, birds) = (Join("#cats"), Join("#dogs"), Join("#birds"));
+        t.App.Current = cats;
+        t.Listener.Take();
+        return t;
+    }
+
+    private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
+
+    private static string[] Chat(Conversation c) => [.. c.Lines.Where(l => l.IsChat).Select(l => $"{l.From} {l.PlainText}".Trim())];
+
+    [Fact]
+    public void Several_channels_are_in_one_buffer_by_time_and_each_line_says_its_own() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out var dogs, out var birds);
+        Say(t, "#cats", "one");
+        Say(t, "#dogs", "two");
+        Say(t, "#cats", "three");
+        Assert.True(await Type(t, "/buffer new pets #cats #dogs"));
+        var pets = Assert.Single(t.App.Windows);
+        Assert.Equal((cats, pets), (t.App.Current, t.App.Current!.Buffer));
+        Assert.Equal(["#cats one", "#dogs two", "#cats three"], Chat(pets));
+        Assert.Equal([t.Network.Server, birds, pets], t.App.Conversations);
+        Assert.Equal([t.Network.Server, birds, pets, cats, dogs], t.App.AllConversations);
+        Assert.Equal("pets: #cats and #dogs", pets.Spoken);
+
+        // Both are in front of the user, so both are heard, with where they are from, and nothing is unread.
+        t.Listener.Take();
+        Say(t, "#dogs", "four");
+        Assert.Contains(t.Listener.Take(), s => s.Contains("#dogs", StringComparison.Ordinal) && s.Contains("four", StringComparison.Ordinal));
+        Assert.Equal((0, 0), (pets.Unread, dogs.Unread));
+        Assert.Equal("#dogs four", Chat(pets)[^1]);
+
+        // What is cleared there is gone from the channels too.
+        Assert.True(await Type(t, "/clear"));
+        Assert.Empty(pets.Lines);
+        Assert.Empty(dogs.Lines);
+    });
+
+    [Fact]
+    public void Lines_know_what_is_above_them_there_and_commands_find_the_channels() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out var dogs, out var birds);
+        Say(t, "#cats", "one");
+        Say(t, "#cats", "two");
+        Assert.True(cats.Lines[^1].IsContinued);
+        Assert.True(await Type(t, "/buffer new pets #cats #dogs"));
+        Say(t, "#dogs", "three");
+        Say(t, "#cats", "four");
+        Say(t, "#cats", "five");
+        var pets = t.App.Windows[0];
+        Assert.Equal([false, true, false, false, true], pets.Lines.Where(l => l.IsChat).Select(l => l.IsContinued));
+
+        // What concerns the whole network is there once, and each channel is still found by its name.
+        t.Network.Tell(null, LineKind.Info, Levels.Crap, "news");
+        Assert.True(pets.Lines.Count(l => l.Text == "news") <= 1);
+        t.App.Current = birds;
+        Say(t, "#dogs", "six");
+        Assert.Contains("#dogs: 1 message", Assert.Single(Missed.List(t.App)), StringComparison.Ordinal);
+        Assert.False(await Type(t, "/buffer remove"));
+        Assert.Equal("3", Variables.Fill("$channels", t.Network, birds));
+
+        // Let go, nothing of the other one is above its lines.
+        t.App.Release(cats);
+        // The answer to the command is above the third.
+        Assert.Equal([false, true, false, true], cats.Lines.Where(l => l.IsChat).Select(l => l.IsContinued));
+        Assert.Equal(["#dogs three", "#dogs six"], Chat(pets));
+    });
+
+    [Fact]
+    public void The_user_types_to_one_of_them_and_switches() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out var dogs, out var birds);
+        Assert.True(await Type(t, "/buffer new pets #cats #dogs"));
+        Assert.True(await Type(t, "/buffer next_channel"));
+        Assert.Same(dogs, t.App.Current);
+        Assert.Contains(t.Listener.Take(), s => s.Contains("To #dogs", StringComparison.Ordinal));
+        Assert.True(await Type(t, "/buffer next_channel"));
+        Assert.Same(cats, t.App.Current);
+        Assert.True(await Type(t, "/buffer talk dog"));
+        Assert.Same(dogs, t.App.Current);
+        Assert.False(await Type(t, "/buffer talk #birds"));
+
+        // It is remembered while another buffer is open, whichever way the user comes back.
+        t.App.Current = birds;
+        Assert.Same(dogs, t.App.Previous);
+        t.App.Current = t.App.Windows[0];
+        Assert.Same(dogs, t.App.Current);
+        Assert.True(await Type(t, "/goto cats"));
+        Assert.Same(cats, t.App.Current);
+        Assert.Same(birds, t.App.Neighbor(-1));
+        Assert.Same(t.App.Windows[0], t.App.Splits.Here.Shown);
+    });
+
+    [Fact]
+    public void What_is_unread_in_them_counts_for_the_buffer() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out var dogs, out var birds);
+        Assert.True(await Type(t, "/buffer new pets #cats #dogs"));
+        var pets = t.App.Windows[0];
+        t.App.Current = birds;
+        Say(t, "#cats", "one");
+        Say(t, "#dogs", "me: two");
+        Say(t, "#cats", "three");
+        Assert.Equal((3, 1), (pets.Unread, pets.Mentions));
+        Assert.Same(pets, t.App.NextWithActivity());
+        t.App.Current = pets;
+        Assert.Equal((0, 0, 0, 0), (pets.Unread, pets.Mentions, cats.Unread, dogs.Unread));
+        Assert.Equal("one", pets.FirstUnread!.PlainText);
+        Assert.Single(pets.Lines, l => l.Kind == LineKind.NewMessages);
+
+        // Going to the other one there isn't leaving.
+        Assert.True(await Type(t, "/buffer next_channel"));
+        Assert.NotNull(pets.FirstUnread);
+        t.App.Current = birds;
+        Assert.Null(pets.FirstUnread);
+    });
+
+    [Fact]
+    public void They_get_their_own_place_again() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out var dogs, out _);
+        Say(t, "#dogs", "one");
+        Assert.True(await Type(t, "/buffer new pets"));
+        Assert.Equal(["pets"], t.App.Windows.Select(w => w.Name));
+        Assert.Same(t.App.Windows[0], t.App.Current);
+        Assert.False(await Type(t, "/buffer add #fish"));
+        Assert.True(await Type(t, "/buffer add #cats #dogs"));
+        Assert.True(t.App.Current!.IsPart);
+        Assert.False(await Type(t, "/buffer add #dogs"));
+        Assert.True(await Type(t, "/buffer remove #dogs"));
+        Assert.True(dogs is { IsPart: false, IsListed: true });
+        Assert.Equal(["one"], Chat(dogs));
+        Assert.Empty(Chat(t.App.Windows[0]));
+
+        // Closing the buffer leaves no channel.
+        Assert.True(await Type(t, "/wc"));
+        Assert.Empty(t.App.Windows);
+        Assert.True(cats is { IsPart: false, IsListed: true, IsIn: true });
+        Assert.Same(cats, t.App.Current);
+        Assert.False(await Type(t, "/buffer add #dogs"));
+        Assert.Contains(t.Listener.Take(), s => s.Contains("Only a buffer made with /buffer new", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void One_that_is_closed_comes_back_there_and_a_chat_can_be_there_too() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out var dogs, out _);
+        var ann = t.Network.Open("ann", ConversationKind.Chat);
+        Assert.True(await Type(t, "/buffer new pets #cats ann"));
+        var pets = t.App.Windows[0];
+        await t.Network.CloseAsync(cats);
+        Assert.Equal([ann], pets.Parts);
+        Assert.Same(ann, t.App.Current);
+        cats = t.Network.Open("#cats", ConversationKind.Channel);
+        Assert.Equal([cats, ann], pets.Parts);
+        Assert.False(cats.IsListed);
+
+        // With nothing left it is still there, and it is what is open.
+        await t.Network.CloseAsync(cats);
+        await t.Network.CloseAsync(ann);
+        Assert.Same(pets, t.App.Current);
+        Assert.False(await Type(t, "hello"));
+        Assert.True(await Type(t, "/buffer add #dogs"));
+        Assert.Same(dogs, t.App.Current);
+    });
+
+    [Fact]
+    public void They_are_there_again_after_a_restart() => OneThread.Run(async () =>
+    {
+        var settings = new Settings
+        {
+            Networks = [new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", Conversations = [new() { Name = "ann", IsOpenChat = true }, new() { Name = "bob", IsOpenChat = true }] }],
+        };
+        settings.Windows.Add(new WindowConfig { Name = "friends", Places = [new() { Network = settings.Networks[0].Id, Name = "Bob" }, new() { Network = settings.Networks[0].Id, Name = "ann" }] });
+        await using var t = new TestApp(settings: settings);
+        Assert.Equal(["bob", "ann"], t.App.Windows[0].Parts.Select(p => p.Name));
+        Assert.Equal([t.Network.Server, t.App.Windows[0]], t.App.Conversations);
+        t.App.Current = t.App.Windows[0];
+        Assert.Equal("bob", t.App.Current!.Name);
+
+        // A new nick of theirs is known the next time too.
+        t.Network.Handle(new NickChangedEvent("bob", "rob", [], false));
+        Assert.Equal("rob", t.App.Current.Name);
+        Assert.Contains(settings.Windows[0].Places, p => p.Name == "rob");
+        Assert.Equal(2, t.App.Windows[0].Parts.Count);
+    });
+}

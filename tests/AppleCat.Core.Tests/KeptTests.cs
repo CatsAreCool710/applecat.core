@@ -75,11 +75,11 @@ public sealed class KeptTests
         int At(Conversation c) => t.App.Numbered.ToList().IndexOf(c) + 1;
         var usual = (At(cats), At(dogs), At(birds));
         Assert.True(await Type(t, "/layout save day"));
-        Assert.True(await Type(t, "/window move first"));
+        Assert.True(await Type(t, "/buffer move first"));
         Assert.Equal(1, At(cats));
-        Assert.True(await Type(t, "/window move down"));
+        Assert.True(await Type(t, "/buffer move down"));
         Assert.Equal(2, At(cats));
-        Assert.False(await Type(t, "/window move sideways"));
+        Assert.False(await Type(t, "/buffer move sideways"));
         Assert.True(await Type(t, "/layout save"));
         Assert.True(await Type(t, "/layout load DAY"));
         Assert.Equal(usual, (At(cats), At(dogs), At(birds)));

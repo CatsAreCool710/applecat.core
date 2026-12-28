@@ -64,9 +64,9 @@ public static class ChatColors
         new("lines", "Borders and lines", WindowColors.Light.Line, WindowColors.Dark.Line),
 
         // They differ in how light and how blue they are too, for people who don't tell red and green apart.
-        Of("activity_message", "Conversations with new messages", 0x136986, 0x5CE6A0),
-        Of("activity_private", "Conversations with new private messages", 0x5900B2, 0xC6B3FF),
-        Of("activity_mention", "Conversations with new mentions of you", 0xB22D00, 0xFFC44D),
+        Of("activity_message", "Buffers with new messages", 0x136986, 0x5CE6A0),
+        Of("activity_private", "Buffers with new private messages", 0x5900B2, 0xC6B3FF),
+        Of("activity_mention", "Buffers with new mentions of you", 0xB22D00, 0xFFC44D),
     ];
 
     /// <summary>What the first 16 colors that people put in messages look like. The others are the same everywhere.</summary>

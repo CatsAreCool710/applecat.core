@@ -50,6 +50,7 @@ public static class SettingSections
         new("reconnecting", "Lost connections", ["reconnect_*", "rejoin_channels", "ping_*"]),
         new("sending", "How fast many messages go out", ["send_delay", "send_at_once"]),
         new("proxy", "The proxy for all networks", ["proxy*"]),
+        new("networks", "The list of networks", ["networks_used_only"]),
         new("bouncers", "Bouncers", ["show_bouncers", "bouncer_add_networks"]),
         new("connection", "Connecting", ["connect_*", "ip_version", "ipv4_fallback", "local_address"]),
         new("link_guard", "Warnings about links", ["link_guard", "link_trusted", "link_unwanted", "link_mail"]),

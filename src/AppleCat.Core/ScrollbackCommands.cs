@@ -32,17 +32,7 @@ public static partial class Commands
             "Lists what was said here with a text, oldest first, from as far back as is kept. With -server, from what a soju bouncer keeps", LastLog),
         new("scrollback", "goto TIME OR DAY, unread, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first unread, first or last line", Scrollback),
         new("log", "[on, off, where, file NAME, list, open FILE [LEVELS] or close NUMBER]",
-            "Shows or changes whether this conversation is logged to a text file, or keeps more logs: open [-network NAME] [-targets #a,#b] FILE [LEVELS]", Log),
-        new("wc", "[REASON]", "Closes this conversation, and leaves the channel", async c =>
-        {
-            if (c.Conversation.Kind == ConversationKind.Server)
-            {
-                return await Problem(c, "The network itself can't be closed");
-            }
-
-            await c.Network.CloseAsync(c.Conversation, c.Rest);
-            return true;
-        }),
+            "Shows or changes whether this buffer is logged to a text file, or keeps more logs: open [-network NAME] [-targets #a,#b] FILE [LEVELS]", Log),
     ];
 
     private static async Task<bool> FindHere(CommandCall c)
@@ -236,7 +226,15 @@ public static partial class Commands
     private static async Task<bool> Scrollback(CommandCall c)
     {
         var (what, rest) = CommandCall.Split(c.Rest);
-        var here = c.Conversation;
+        var here = c.Conversation.Buffer;
+        async Task LoadBackTo(DateTimeOffset time)
+        {
+            foreach (var one in here.Parts.Count > 0 ? here.Parts.ToList() : [here])
+            {
+                await one.Network.LoadBackToAsync(one, time);
+            }
+        }
+
         switch (what.ToUpperInvariant())
         {
             case "GOTO" when rest.Length > 0:
@@ -245,7 +243,7 @@ public static partial class Commands
                     return await Problem(c, $"{rest} isn't a time or a day. Type it as in 14:05, 2026-11-30 or 2026-11-30 14:05");
                 }
 
-                await c.Network.LoadBackToAsync(here, time);
+                await LoadBackTo(time);
                 if (here.Lines.FirstOrDefault(l => l.Time >= time && !l.IsSeparator) is not { } line)
                 {
                     return await Problem(c, $"Nothing here since {Wording.Moment(time)}");
@@ -256,7 +254,7 @@ public static partial class Commands
             case "UNREAD":
                 return c.App.Finding.GoToFirstUnread(here) || await Problem(c, "Nothing unread here");
             case "HOME":
-                await c.Network.LoadBackToAsync(here, DateTimeOffset.MinValue);
+                await LoadBackTo(DateTimeOffset.MinValue);
                 if (here.Lines.FirstOrDefault() is not { } first)
                 {
                     return await Problem(c, "Nothing here");
@@ -275,7 +273,7 @@ public static partial class Commands
             case "OLDER":
                 return await LoadOlderAsync(c.App, here) >= 0;
             case "CLEAR":
-                here.Clear();
+                here.Parts.Append(here).ToList().ForEach(b => b.Clear());
                 c.App.Announcer.Speak("Cleared");
                 return true;
             default:

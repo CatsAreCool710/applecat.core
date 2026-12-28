@@ -969,6 +969,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         Conversations.Remove(conversation);
+        App.LookAtList();
         _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, conversation.Name)) ?? "");
         if (conversation.IsTalk && isByUser && App.Preferences.ClosedHistory == ClosedHistory.Delete)
         {
@@ -1082,7 +1083,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         for (var i = 0; i < 50 && !IsThere() && conversation.IsTalk; i++)
         {
             var count = 0;
-            if (!await TryAsync(async () => count = await LoadOlderAsync(conversation)) || count == 0)
+            if (!await TryAsync(async () => count = await LoadOlderOfAsync(conversation)) || count == 0)
             {
                 return;
             }
@@ -1157,6 +1158,26 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>Gets older messages, from the history file and then from the server. Returns how many came.</summary>
     public async Task<int> LoadOlderAsync(Conversation conversation)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        if (conversation.Buffer.Parts.Count == 0)
+        {
+            return await LoadOlderOfAsync(conversation);
+        }
+
+        // First of the one that goes back least far, so that nothing is left out between the others.
+        foreach (var part in conversation.Buffer.Parts.OrderByDescending(p => p.Lines.FirstOrDefault(l => !l.IsSeparator)?.Time ?? DateTimeOffset.MaxValue).ToList())
+        {
+            if (await part.Network.LoadOlderOfAsync(part) is > 0 and var count)
+            {
+                return count;
+            }
+        }
+
+        return 0;
+    }
+
+    private async Task<int> LoadOlderOfAsync(Conversation conversation)
     {
         if (!conversation.IsTalk)
         {
@@ -2303,7 +2324,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else if (about?.IsHistory != true && place == RoutePlace.Everywhere)
         {
-            places.AddRange(Conversations);
+            // Once in a buffer that has several of them.
+            places.AddRange(Conversations.DistinctBy(c => c.Buffer));
         }
 
         var isAnswer = IsAnswer(about, level, own);
@@ -2314,7 +2336,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         // Said once, where the user is if it is there too.
         var heard = places.Find(App.IsReading) ?? first;
-        foreach (var where in places.Distinct())
+        foreach (var where in places.DistinctBy(p => p.Buffer))
         {
             TellIn(where, own, kind, level, text, about, isSaid && where == heard, isAnswer, laid);
         }

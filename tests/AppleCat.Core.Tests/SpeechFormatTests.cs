@@ -109,7 +109,7 @@ public sealed class SpeechFormatTests
             Assert.All(SpeechFormats.Speech.All.Concat(SpeechFormats.List.All), f => Assert.Null(SpeechFormats.WhyNot(f.Read(formats))));
         }
 
-        Assert.StartsWith("Current conversation: ann: hello", SpeechFormats.Examples(SpeechFormats.Speech, new(), null), StringComparison.Ordinal);
+        Assert.StartsWith("Current buffer: ann: hello", SpeechFormats.Examples(SpeechFormats.Speech, new(), null), StringComparison.Ordinal);
     }
 
     [Fact]

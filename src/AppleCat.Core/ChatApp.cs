@@ -248,9 +248,28 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public ObservableCollection<ChatNetwork> Networks { get; } = [];
 
-    /// <summary>The conversation that is open. Null while no network is in use.</summary>
-    [ObservableProperty]
     private Conversation? _current;
+
+    /// <summary>
+    /// The conversation that is open. For a buffer of the user's with channels in it, that is the
+    /// one of them that the user types to, and <see cref="Conversation.Buffer"/> is what they see.
+    /// </summary>
+    public Conversation? Current
+    {
+        get => _current;
+        set
+        {
+            var next = value?.Talk;
+            if (_current != next)
+            {
+                OnPropertyChanging(nameof(Current));
+                var before = _current;
+                _current = next;
+                OnCurrentChanged(before, next);
+                OnPropertyChanged(nameof(Current));
+            }
+        }
+    }
 
     /// <summary>The window is in front.</summary>
     [ObservableProperty]
@@ -592,6 +611,18 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         return network;
     }
 
+    /// <summary>The networks as the user wants them listed: all, or only those in use.</summary>
+    public IReadOnlyList<ChatNetwork> ListedNetworks => [.. Networks.Where(n => !Preferences.ListsOnlyUsedNetworks || !CommonNetworks.IsUnused(n))];
+
+    /// <summary>Moves a network past so many of those that are listed, down or up when negative. Any that aren't listed don't count.</summary>
+    public bool MoveListedNetwork(ChatNetwork network, int by)
+    {
+        var listed = ListedNetworks.ToList();
+        var from = listed.IndexOf(network);
+        return from < 0 ? MoveNetwork(network, by)
+            : MoveNetwork(network, Networks.IndexOf(listed[Math.Clamp(from + by, 0, listed.Count - 1)]) - Networks.IndexOf(network));
+    }
+
     /// <summary>Moves a network so many places down in the list, or up when negative. False at the end of it.</summary>
     public bool MoveNetwork(ChatNetwork network, int by)
     {
@@ -717,9 +748,25 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>A network of ours that goes through the same soju as another.</summary>
+    /// <summary>
+    /// A network of ours that goes through the same bouncer as another. One that is in the list already
+    /// isn't added again but goes through the bouncer from now on, with its history and settings.
+    /// </summary>
     public ChatNetwork AddBouncerNetwork(ChatNetwork bouncer, BouncerNetwork network)
     {
+        ArgumentNullException.ThrowIfNull(bouncer);
+        ArgumentNullException.ThrowIfNull(network);
+        if (NetworkEdits.FindBouncerNetwork(this, bouncer, network) is { } known)
+        {
+            return known;
+        }
+
+        if (NetworkEdits.FindDirect(this, network) is { } direct)
+        {
+            NetworkEdits.PutOnBouncer(direct, bouncer, network);
+            return direct;
+        }
+
         var config = bouncer.Config.Copy();
         config.Id = Guid.NewGuid().ToString("N");
         config.Name = network.Name;
@@ -809,7 +856,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The conversation that was open before this one.</summary>
-    public Conversation? Previous => _previous is { } previous && Conversations.Contains(previous) ? previous : null;
+    public Conversation? Previous => _previous is { } previous && Conversations.Contains(previous.Buffer) ? previous : null;
 
     /// <summary>
     /// The private chat with the newest message. Asked again while that one is open, the one
@@ -817,7 +864,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// </summary>
     public Conversation? NextQuery()
     {
-        _queries?.RemoveAll(q => !Conversations.Contains(q));
+        _queries?.RemoveAll(q => !AllConversations.Contains(q));
         if (_queries is { Count: > 0 } round && Current is { } current && round[0] == current)
         {
             round.RemoveAt(0);
@@ -826,7 +873,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         static DateTimeOffset Newest(Conversation c) => c.Lines.LastOrDefault(l => l.IsChat)?.Time ?? DateTimeOffset.MinValue;
-        _queries = [.. Conversations.Where(c => c.IsPrivate).OrderBy(c => c == Current).ThenByDescending(Newest)];
+        _queries = [.. AllConversations.Where(c => c.IsPrivate).OrderBy(c => c == Current).ThenByDescending(Newest)];
         return _queries.FirstOrDefault();
     }
 
@@ -850,6 +897,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (window.Window is { } config)
         {
+            // What it held gets its own place again.
+            config.Places.Clear();
+            LookAtList();
             Closing(window);
             Settings.Windows.Remove(config);
             Windows.Remove(window);
@@ -980,7 +1030,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return null;
         }
 
-        var at = Current is null ? 0 : all.IndexOf(Current);
+        var at = Current is null ? 0 : all.IndexOf(Current.Buffer);
         return all[(((at + step) % all.Count) + all.Count) % all.Count];
     }
 
@@ -995,7 +1045,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         var at = Current is null ? 0 : all.IndexOf(Current.Network);
         var to = all[(((at + step) % all.Count) + all.Count) % all.Count];
-        return to.LastOpen is { } last && Conversations.Contains(last) ? last : to.Server;
+        return to.LastOpen is { } last && Conversations.Contains(last.Buffer) ? last : to.Server;
     }
 
     /// <summary>The next conversation with something unread, or the one before: mentions and private messages first.</summary>
@@ -1007,8 +1057,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             all.Reverse();
         }
 
-        var at = Current is null ? 0 : all.IndexOf(Current) + 1;
-        var ordered = all.Skip(at).Concat(all.Take(at)).Where(c => c != Current).ToList();
+        var at = Current is null ? 0 : all.IndexOf(Current.Buffer) + 1;
+        var ordered = all.Skip(at).Concat(all.Take(at)).Where(c => c != Current?.Buffer).ToList();
         return ordered.Find(c => c.Mentions > 0) ?? ordered.Find(c => c.Unread > 0);
     }
 
@@ -1017,7 +1067,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         text = text.Trim();
         static string Bare(Conversation c) => !c.IsTalk ? c.Title : c.Name.TrimStart('#', '&', '+', '!');
-        return [.. Conversations
+        return [.. AllConversations
             .Where(c => Bare(c).Contains(text.TrimStart('#'), StringComparison.CurrentCultureIgnoreCase))
             .OrderBy(c => Bare(c).StartsWith(text.TrimStart('#'), StringComparison.CurrentCultureIgnoreCase) ? 0 : 1)];
     }
@@ -1068,7 +1118,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         return line;
     }
 
-    public bool IsReading(Conversation conversation) => IsActive && Current == conversation;
+    public bool IsReading(Conversation conversation) => IsActive && IsAt(conversation);
 
     internal void JoinedChannel(Conversation conversation)
     {
@@ -1189,7 +1239,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal void Closing(Conversation conversation)
     {
         Splits.Close(conversation);
-        if (Current == conversation)
+        if (Current == conversation && conversation.IsPart)
+        {
+            var buffer = conversation.Buffer;
+            conversation.IsClosing = true;
+            LookAtParts();
+            Current = buffer;
+        }
+        else if (Current == conversation)
         {
             // Rather one in the same window than one that has its own.
             var all = Conversations.Where(c => c == conversation || !HasOwnWindow(c)).ToList();
@@ -1229,6 +1286,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     private WindowPlace? PlaceOf(Conversation conversation)
     {
+        conversation = conversation.Buffer;
         var (network, name) = NamesOf(conversation);
         return Settings.OwnWindows.Find(p => p.OpenNetwork == network && conversation.Network.Names.Equals(p.OpenName, name));
     }
@@ -1244,6 +1302,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public WindowPlace GiveOwnWindow(Conversation conversation)
     {
         ArgumentNullException.ThrowIfNull(conversation);
+        conversation = conversation.Buffer;
         if (PlaceOf(conversation) is not { } place)
         {
             var (network, name) = NamesOf(conversation);
@@ -1285,9 +1344,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         SaveSometime();
     }
 
-    partial void OnCurrentChanged(Conversation? oldValue, Conversation? newValue)
+    private void OnCurrentChanged(Conversation? oldValue, Conversation? newValue)
     {
-        Splits.Follow(newValue);
+        var isSameBuffer = oldValue is not null && newValue is not null && oldValue.Buffer == newValue.Buffer;
+        newValue?.Buffer.TalkIs(newValue);
+        Splits.Follow(newValue?.Buffer);
         if (newValue is { Kind: not ConversationKind.Window })
         {
             newValue.Network.IsShown = true;
@@ -1303,18 +1364,36 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             _ = newValue.Network.WatchAsync(LoadPlaceAsync(newValue));
         }
 
-        oldValue?.ForgetFirstUnread();
+        if (!isSameBuffer)
+        {
+            Leave(oldValue);
+        }
+
         if (oldValue is not null)
         {
             Finding.Unmark(oldValue);
-            _previous = oldValue;
+            _previous = isSameBuffer ? _previous : oldValue;
         }
 
         Announcer.Forget(newValue);
         Extensions.OnSwitched(newValue);
         if (IsActive)
         {
-            newValue?.MarkAllRead();
+            newValue?.Buffer.MarkAllRead();
+        }
+
+        if (isSameBuffer && newValue!.IsPart)
+        {
+            Announcer.Speak($"To {newValue.Title}");
+        }
+    }
+
+    /// <summary>What was unread there is where the next that is unread begins anew.</summary>
+    private static void Leave(Conversation? conversation)
+    {
+        foreach (var one in conversation?.Buffer.Parts.Prepend(conversation.Buffer) ?? [])
+        {
+            one.ForgetFirstUnread();
         }
     }
 
@@ -1329,7 +1408,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             var missed = Preferences.CatchUpMinutes > 0 && _leftAt is { } left && Clock.GetElapsedTime(left) >= TimeSpan.FromMinutes(Preferences.CatchUpMinutes) ? Missed.Text(this) : null;
             _leftAt = null;
             Announcer.Forget(Current);
-            Current?.MarkAllRead();
+            Current?.Buffer.MarkAllRead();
             if (missed is not null)
             {
                 Announcer.Speak(missed);
@@ -1338,7 +1417,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         else
         {
             _leftAt = Clock.GetTimestamp();
-            Current?.ForgetFirstUnread();
+            Leave(Current);
         }
     }
 
@@ -1522,11 +1601,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The messages and events of a conversation have their sounds.</summary>
-    internal bool IsHeard(Conversation where) => !where.IsMuted && (Current == where || Preferences.SoundPlace == SoundPlace.All);
+    internal bool IsHeard(Conversation where) => !where.IsMuted && (IsAt(where) || Preferences.SoundPlace == SoundPlace.All);
 
     internal void Trim(Conversation conversation)
     {
-        if (conversation.Lines.Count > Preferences.ScrollbackLines && !conversation.IsStayingWhole && !IsBeingReadAbove(conversation))
+        if (conversation.Lines.Count > Preferences.ScrollbackLines && !conversation.IsStayingWhole && !IsBeingReadAbove(conversation.Buffer))
         {
             conversation.Trim();
         }
@@ -1687,7 +1766,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Quiet.Tick();
-        foreach (var conversation in Conversations.ToList())
+        foreach (var conversation in Networks.SelectMany(n => n.Conversations).Concat(Windows).ToList())
         {
             conversation.EndMute();
         }
@@ -2006,7 +2085,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         var before = Clock.GetUtcNow() - TimeSpan.FromMinutes(Preferences.ChatsCloseAfter);
         foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0 }
-            && c != Current && !HasOwnWindow(c) && Splits.Of(c) is null && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > c.Network.ServerTime.AddMinutes(-Preferences.ChatsCloseAfter))).ToList())
+            && c != Current && !c.IsPart && !HasOwnWindow(c) && Splits.Of(c) is null && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > c.Network.ServerTime.AddMinutes(-Preferences.ChatsCloseAfter))).ToList())
         {
             _ = chat.Network.CloseAsync(chat, isByUser: false);
         }

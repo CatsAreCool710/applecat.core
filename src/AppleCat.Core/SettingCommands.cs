@@ -48,7 +48,7 @@ public static partial class Commands
             c.App.ApplyPreferences();
             return Answer(c, $"{found[0].Name}: {found[0].Read(c.App.Preferences)}");
         }),
-        new("chanset", "[CHANNEL] [NAME] [VALUE], or [CHANNEL] -add or -remove NAME ENTRY, or [CHANNEL] -default or -clear NAME", "Shows or changes a setting of this conversation, also those that scripts and plugins have for each: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
+        new("chanset", "[CHANNEL] [NAME] [VALUE], or [CHANNEL] -add or -remove NAME ENTRY, or [CHANNEL] -default or -clear NAME", "Shows or changes a setting of this buffer, also those that scripts and plugins have for each: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var other = c.Network.Rules.IsChannel(first) ? c.Network.Find(first) : null;

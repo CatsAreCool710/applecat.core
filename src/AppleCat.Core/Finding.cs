@@ -82,7 +82,7 @@ public sealed class Finding(ChatApp app)
     private ImmutableArray<FoundLine> Together(ImmutableArray<FoundLine> kept, Conversation? where, Func<ChatLine, bool> fits, int most)
     {
         var known = kept.Select(KeyOf).ToHashSet();
-        var open = app.Conversations.Where(c => where is null ? c.Kind != ConversationKind.Window : c == where)
+        var open = app.AllConversations.Where(c => where is null ? c.Kind != ConversationKind.Window : c == where)
             .SelectMany(c => c.Lines.Where(l => l is { IsChat: true, IsDeleted: false } && fits(l))
                 .Select(l => new FoundLine(c.Network.Config.Id, c.Network.HistoryKey(c.Name), StoredLine.Of(l))))
             .Where(f => known.Add(KeyOf(f)));
@@ -201,7 +201,7 @@ public sealed class Finding(ChatApp app)
     public bool GoToFirstUnread(Conversation here)
     {
         ArgumentNullException.ThrowIfNull(here);
-        if (here.FirstUnread is not { } first || !here.Lines.Contains(first))
+        if (here.Buffer.FirstUnread is not { } first || !here.Buffer.Lines.Contains(first))
         {
             return false;
         }

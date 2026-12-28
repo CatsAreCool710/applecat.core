@@ -42,28 +42,28 @@ public class ListOrderTests
     {
         await using var t = App("#c", "#a", "#b");
         Assert.Equal("#a #b #c", List(t));
-        Assert.True(await Type(t, "/window order up"));
+        Assert.True(await Type(t, "/buffer order up"));
         Assert.Equal("#b #a #c", List(t));
-        Assert.False(await Type(t, "/window order up"));
-        Assert.True(await Type(t, "/window order last"));
+        Assert.False(await Type(t, "/buffer order up"));
+        Assert.True(await Type(t, "/buffer order last"));
         Assert.Equal("#a #c #b", List(t));
-        Assert.True(await Type(t, "/window order 2"));
+        Assert.True(await Type(t, "/buffer order 2"));
         Assert.Equal("#a #b #c", List(t));
-        Assert.False(await Type(t, "/window order sideways"));
-        Assert.True(await Type(t, "/window order first"));
+        Assert.False(await Type(t, "/buffer order sideways"));
+        Assert.True(await Type(t, "/buffer order first"));
         Assert.Equal("#b #a #c", List(t));
 
         // New ones come below, and one that comes back is where it was.
         t.Network.Open("#0", ConversationKind.Channel);
         Assert.Equal("#b #a #c #0", List(t));
         await t.Network.CloseAsync(t.Conversation("#a"));
-        Assert.True(await Type(t, "/window order down"));
+        Assert.True(await Type(t, "/buffer order down"));
         Assert.Equal("#c #b #0", List(t));
         t.Network.Open("#a", ConversationKind.Channel);
         Assert.Equal("#a #c #b #0", List(t));
-        Assert.True(await Type(t, "/window order name"));
+        Assert.True(await Type(t, "/buffer order name"));
         Assert.Equal("#0 #a #b #c", List(t));
-        Assert.False(await Type(t, "/window order name"));
+        Assert.False(await Type(t, "/buffer order name"));
     });
 
     [Fact]
@@ -81,10 +81,10 @@ public class ListOrderTests
         var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "irc.test", Nick = "me" });
         other.IsShown = true;
         t.App.Current = other.Server;
-        Assert.True(await Type(t, "/window order up"));
+        Assert.True(await Type(t, "/buffer order up"));
         Assert.Same(other, t.App.Networks[0]);
         Assert.Same(other.Config, t.App.Settings.Networks[0]);
-        Assert.False(await Type(t, "/window order first"));
+        Assert.False(await Type(t, "/buffer order first"));
     });
 
     [Fact]
@@ -102,13 +102,13 @@ public class ListOrderTests
     {
         await using var t = App("#a", "#b", "#c");
         int At(string name) => t.App.Numbered.ToList().IndexOf(t.Conversation(name)) + 1;
-        Assert.True(await Type(t, "/window order first"));
+        Assert.True(await Type(t, "/buffer order first"));
         Assert.Equal((2, 3, 4), (At("#c"), At("#a"), At("#b")));
         Assert.All(t.App.Conversations, c => Assert.Equal(0, c.Number));
 
         // Also those that are kept.
         t.App.Layouts.KeepNumbers();
-        Assert.True(await Type(t, "/window order down"));
+        Assert.True(await Type(t, "/buffer order down"));
         Assert.Equal((2, 3, 4), (At("#a"), At("#c"), At("#b")));
     });
 
@@ -117,7 +117,7 @@ public class ListOrderTests
     {
         await using var t = App("#a", "#b", "#c");
         t.App.Layouts.Save("names");
-        Assert.True(await Type(t, "/window order first"));
+        Assert.True(await Type(t, "/buffer order first"));
         t.App.Layouts.Save("mine");
         Assert.True(t.App.Layouts.Use("names"));
         Assert.Equal("#a #b #c", List(t));

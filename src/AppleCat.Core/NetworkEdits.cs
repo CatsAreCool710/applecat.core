@@ -232,7 +232,53 @@ public static partial class NetworkEdits
         ArgumentNullException.ThrowIfNull(bouncer);
         ArgumentNullException.ThrowIfNull(network);
         return app.Networks.FirstOrDefault(n => n.Config.Bouncer == bouncer.Config.Bouncer && n.Config.Host == bouncer.Config.Host
-            && n.Config.BouncerNetwork.Equals(network.Name, StringComparison.OrdinalIgnoreCase));
+            && (n.Config.BouncerNetwork.Equals(network.Name, StringComparison.OrdinalIgnoreCase) || (network.Id.Length > 0 && n.Config.BouncerNetworkId == network.Id)));
+    }
+
+    /// <summary>The same network in the list without a bouncer. One that is in use goes before one that never was.</summary>
+    public static ChatNetwork? FindDirect(ChatApp app, BouncerNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(network);
+        return app.Networks.Where(n => n.Config.Bouncer == BouncerKind.None && CommonNetworks.IsNetwork(n.Config, network.Name, network.Attributes.GetValueOrDefault("host")))
+            .OrderBy(n => n.State == ConnectionState.Disconnected).ThenBy(Importing.IsUntouched).FirstOrDefault();
+    }
+
+    /// <summary>Lets a network go through a bouncer. Everything about its channels, chats and history stays.</summary>
+    internal static void PutOnBouncer(ChatNetwork network, ChatNetwork bouncer, BouncerNetwork its)
+    {
+        var app = network.App;
+        var (config, from) = (network.Config.Copy(), bouncer.Config);
+        (config.Bouncer, config.BouncerUser, config.BouncerNetwork, config.BouncerNetworkId) = (from.Bouncer, from.BouncerUser, its.Name, its.Id);
+        (config.Host, config.Port, config.UseTls, config.ServerOptions, config.OtherServers) = (from.Host, from.Port, from.UseTls, from.ServerOptions, [.. from.OtherServers]);
+        (config.Device, config.Playback, config.ClearsPlayback) = (from.Device, from.Playback, from.ClearsPlayback);
+        (config.ProxyUse, config.ProxyKind, config.ProxyHost, config.ProxyPort, config.ProxyUser) = (from.ProxyUse, from.ProxyKind, from.ProxyHost, from.ProxyPort, from.ProxyUser);
+        (config.UsesBouncerCertificate, config.CertificateFile, config.ConnectAtStart) = (from.UsesBouncerCertificate, from.CertificateFile, from.ConnectAtStart);
+
+        // The bouncer logs in to the network. The password stays, for when it doesn't go through a bouncer any more.
+        config.Login = from.Login;
+        config.Nick = from.Nick.Length > 0 ? from.Nick : config.Nick;
+        string Of(Func<string, string> name) => app.Secrets.Find(name(from.Id)) ?? "";
+        var needsConnecting = Change(network, config, new Dictionary<string, string>
+        {
+            [Secrets.Bouncer(config.Id)] = Of(Secrets.Bouncer),
+            [Secrets.Proxy(config.Id)] = Of(Secrets.Proxy),
+            [Secrets.Certificate(config.Id)] = Of(Secrets.Certificate),
+        }, [.. from.AcceptedCertificates]);
+        network.IsMovingToBouncer = needsConnecting;
+    }
+
+    /// <summary>Connects one that was added from a bouncer. One that was connected without it does that anew.</summary>
+    public static async Task ConnectBouncerNetworkAsync(ChatNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        if (network.IsMovingToBouncer)
+        {
+            network.IsMovingToBouncer = false;
+            await network.DisconnectAsync();
+        }
+
+        await network.ConnectAsync();
     }
 }
 

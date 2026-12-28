@@ -42,14 +42,14 @@ public static partial class Commands
 
     private static IEnumerable<Command> ShortCommands() =>
     [
-        new("url", "[NUMBER, copy NUMBER, goto NUMBER or -all]", "Opens the newest link here, copies it, or goes to its message. 2 is the second newest. With -all, lists the links of every conversation", Url),
-        new("markread", "[NAME or -all]", "Marks this conversation, another or all of them as read", c =>
+        new("url", "[NUMBER, copy NUMBER, goto NUMBER or -all]", "Opens the newest link here, copies it, or goes to its message. 2 is the second newest. With -all, lists the links of every buffer", Url),
+        new("markread", "[NAME or -all]", "Marks this buffer, another or all of them as read", c =>
         {
             var all = IsAll(c.Rest);
             var wanted = c.Rest.Length == 0 ? c.Conversation : c.Network.Find(c.Rest) ?? (c.App.Search(c.Rest) is [var found, ..] ? found : null);
             if (!all && wanted is null)
             {
-                return Problem(c, $"There is no conversation {c.Rest}");
+                return Problem(c, $"There is no buffer {c.Rest}");
             }
 
             foreach (var one in all ? [.. c.App.Conversations] : new[] { wanted! })

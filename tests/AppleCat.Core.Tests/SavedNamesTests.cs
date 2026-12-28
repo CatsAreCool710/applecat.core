@@ -32,6 +32,9 @@ public sealed class SavedNamesTests
         var names = new HashSet<string>();
         Saved(typeof(Settings), [], names);
         names.UnionWith(Commands.All.Select(c => "/" + c.Name));
+
+        // These stand for a command that has another name now.
+        names.UnionWith(DefaultAliases.All.Select(a => "/" + a.Key));
         names.UnionWith(Variables.All.Select(v => "$" + v.Name));
         names.UnionWith(Options.Program.Select(o => "/set " + o.Name));
         names.UnionWith(Options.Network.Select(o => "/network set " + o.Name));

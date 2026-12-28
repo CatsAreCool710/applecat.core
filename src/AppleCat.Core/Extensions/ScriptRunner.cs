@@ -330,10 +330,10 @@ internal sealed class ScriptRunner : IDisposable
         Do("stopTimer", a => _extension.StopTimer(TypeConverter.ToInt32(a[0])));
 
         Give("networks", _ => List(App.Networks.Select(Number)));
-        Give("conversations", _ => List(App.Conversations.Select(Number)));
+        Give("conversations", _ => List(App.AllConversations.Select(Number)));
         Give("current", _ => Number(App.Current));
         Give("networkCalled", a => Number(App.Networks.FirstOrDefault(n => n.Config.Id == Text(a, 0)) ?? App.Networks.FirstOrDefault(n => n.Title.Equals(Text(a, 0), StringComparison.OrdinalIgnoreCase))));
-        Give("conversationCalled", a => Number(App.Conversations.FirstOrDefault(n => n.Title.Equals(Text(a, 0), StringComparison.OrdinalIgnoreCase))));
+        Give("conversationCalled", a => Number(App.AllConversations.FirstOrDefault(n => n.Title.Equals(Text(a, 0), StringComparison.OrdinalIgnoreCase))));
 
         Give("networkGet", a => Get(Thing<ChatNetwork>(a[0]), Text(a, 1)));
         Give("networkFind", a => Number(Thing<ChatNetwork>(a[0]).Find(Text(a, 1))));

@@ -128,7 +128,7 @@ public static partial class Commands
 
         new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join),
         new("part", "[-keep] [CHANNEL] [REASON]", "Parts a channel and closes it, or with -keep leaves its messages open", Part),
-        new("close", "[NAME]", "Closes this conversation, or another one, and parts the channel", async c =>
+        new("close", "[NAME]", "Closes this buffer, or another one, and parts the channel", async c =>
         {
             if ((c.Rest.Length == 0 ? c.Conversation : c.Network.Find(c.Rest)) is not { } closed)
             {
@@ -139,17 +139,17 @@ public static partial class Commands
             return true;
         }),
         new("query", "NICK [MESSAGE]", "Opens a private chat", Query),
-        new("goto", "NAME", "Goes to a conversation", c =>
+        new("goto", "NAME", "Goes to a buffer", c =>
         {
             if (c.Rest.Length == 0 || c.App.Search(c.Rest) is not [{ } found, ..])
             {
-                return Problem(c, $"There is no conversation {Wording.Shorten(c.Rest, 40)}");
+                return Problem(c, $"There is no buffer {Wording.Shorten(c.Rest, 40)}");
             }
 
             c.App.Current = found;
             return Yes;
         }),
-        new("window", "[NUMBER or COMMAND]", "Goes to a window by number, or: new NAME [LEVELS], close, name NAME, level [LEVELS], "
+        new("buffer", "[NUMBER or COMMAND]", "Goes to a buffer by number, or: new NAME [LEVELS, CHANNELS or NICKS], close [REASON], add CHANNELS or NICKS, remove [CHANNEL or NICK], talk CHANNEL or NICK, next_channel, previous_channel, name NAME, level [LEVELS], "
             + "hidelevel [LEVELS], server [NETWORK or all], number N, move [up, down, first, last or N], order [up, down, first, last, N or name], beside [NAME], below [NAME], next_split, previous_split, swap_splits, close_split, split_size [PERCENT], goto NAME, last, next, prev, active, list", Window),
         .. SettingCommands(),
         .. NetworkCommands(),
@@ -171,7 +171,7 @@ public static partial class Commands
                 return await Usage(c, "title");
             }
 
-            var line = number > 0 ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => LinkPreviews.LinkIn(l) is not null);
+            var line = number > 0 ? RecentMessages.At(c.Conversation, number) : c.Conversation.Buffer.Lines.LastOrDefault(l => LinkPreviews.LinkIn(l) is not null);
             return line is null ? await Problem(c, number > 0 ? $"There is no message {number}" : "There is no link here")
                 : await Answer(c, await c.App.LinkPreviews.AskAsync(ChatApp.HomeOf(c.Conversation, line), line));
         }),
@@ -186,7 +186,7 @@ public static partial class Commands
         {
             var (number, text) = Numbered(c.Rest);
             return text.Length == 0 ? Usage(c, "react")
-                : (number is { } back ? RecentMessages.At(c.Conversation, back) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null }))
+                : (number is { } back ? RecentMessages.At(c.Conversation, back) : c.Conversation.Buffer.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null }))
                     is { IsChat: true, IsDeleted: false } line ? c.Network.ReactAsync(c.Conversation, line, CommandCall.Split(text).First)
                     : Problem(c, number is null ? "There is nothing here to react to" : $"Message {number} can't be reacted to");
         }),
@@ -324,10 +324,10 @@ public static partial class Commands
 
         new("debugreport", "", "Shows a report about AppleCat to send to whoever looks into a fault. It has no messages, names or passwords", c => Ask(c, WindowRequest.DebugReport)),
         new("search", "[WORDS]", "Searches the history on this computer", c => Ask(c, WindowRequest.Search)),
-        new("clear", "[-all]", "Clears what is on screen here, or in every conversation. The history stays", c =>
+        new("clear", "[-all]", "Clears what is on screen here, or in every buffer. The history stays", c =>
         {
             var all = IsAll(c.Rest);
-            foreach (var one in all ? [.. c.App.Conversations] : new[] { c.Conversation })
+            foreach (var one in (all ? c.App.Conversations : [c.Conversation.Buffer]).SelectMany(b => b.Parts.Append(b)).ToList())
             {
                 one.Clear();
             }
@@ -335,7 +335,7 @@ public static partial class Commands
             c.App.Announcer.Speak(all ? "All cleared" : "Cleared");
             return Yes;
         }),
-        new("ftts", "[on, off, here or background]", "Turns all speech on or off. With here, only for this conversation, and with background, only while AppleCat is in the background", c =>
+        new("ftts", "[on, off, here or background]", "Turns all speech on or off. With here, only for this buffer, and with background, only while AppleCat is in the background", c =>
         {
             var p = c.App.Preferences;
             var word = c.Rest.ToUpperInvariant();
@@ -362,7 +362,7 @@ public static partial class Commands
             c.App.ApplyPreferences();
             return Answer(c, word == "BACKGROUND" ? $"Speech in the background {(p.SpeaksInBackground ? "on" : "off")}" : $"Speech {(p.Speaks ? "on" : "off")}");
         }, "tts"),
-        new("speech", "[CHANNEL] [on or off]", "Turns speech on or off for this conversation or another. Mentions are still spoken", c =>
+        new("speech", "[CHANNEL] [on or off]", "Turns speech on or off for this buffer or another. Mentions are still spoken", c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var where = c.Network.Find(first);
@@ -467,7 +467,7 @@ public static partial class Commands
         // Their menus have nothing of scripts there either.
         if (c.Network.IsHiddenFromScripts(c.Conversation.Name))
         {
-            return Problem(c, "Scripts can't see this conversation");
+            return Problem(c, "Scripts can't see this buffer");
         }
 
         ActionTarget on;
@@ -491,7 +491,7 @@ public static partial class Commands
             }
 
             // Without a number it is the last one that someone wrote, and not what AppleCat said since.
-            if ((c.Rest.Length > 0 ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsDeleted: false })) is not { } message)
+            if ((c.Rest.Length > 0 ? RecentMessages.At(c.Conversation, number) : c.Conversation.Buffer.Lines.LastOrDefault(l => l is { IsChat: true, IsDeleted: false })) is not { } message)
             {
                 return Problem(c, c.Rest.Length > 0 ? $"There is no message {number} here" : "There is no message here");
             }
@@ -795,7 +795,7 @@ public static partial class Commands
         {
             if (app.Preferences.HasNumberCommands && rest.Length == 0 && name.Length is > 0 and < 4 && name.All(char.IsAsciiDigit))
             {
-                return RunAsync(app, conversation, "/window " + name, null, within.Add("WINDOW"));
+                return RunAsync(app, conversation, "/buffer " + name, null, within);
             }
 
             app.Reply(conversation, NotHere(app, name) ?? $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
@@ -1240,8 +1240,8 @@ public static partial class Commands
     }
 
     private static ChatLine? Latest(CommandCall c) =>
-        c.Conversation.Lines.LastOrDefault(l => l is { IsMention: true, IsChat: true })
-        ?? c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false });
+        c.Conversation.Buffer.Lines.LastOrDefault(l => l is { IsMention: true, IsChat: true })
+        ?? c.Conversation.Buffer.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false });
 
     private static Task<bool> Invitations(CommandCall c)
     {

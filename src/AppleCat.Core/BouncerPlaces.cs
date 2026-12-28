@@ -23,11 +23,12 @@ namespace AppleCat.Core;
 public sealed partial class ChatApp
 {
     /// <summary>The user sees it: it is open, beside the open one, or has a window of its own.</summary>
-    private bool IsOpen(Conversation conversation) => Current == conversation || Splits?.Of(conversation) is not null || HasOwnWindow(conversation);
+    private bool IsOpen(Conversation conversation) => IsAt(conversation) || Splits?.Of(conversation.Buffer) is not null || HasOwnWindow(conversation);
 
     /// <summary>Finds out again what belongs in the list. A bouncer itself only does while there is a reason to see it.</summary>
     internal void LookAtList()
     {
+        LookAtParts();
         foreach (var network in Networks.ToList())
         {
             network.LookAtList(IsOpen);
@@ -90,6 +91,9 @@ public sealed partial class ChatNetwork
     private (Conversation Where, long At)? _askedIn;
     private readonly Dictionary<string, string> _toldErrors = new(StringComparer.Ordinal);
 
+    /// <summary>It is connected without the bouncer that it goes through now.</summary>
+    internal bool IsMovingToBouncer { get; set; }
+
     /// <summary>The network has a place in the list of conversations now.</summary>
     public bool IsListed => IsShown && Server.IsListed;
 
@@ -145,7 +149,7 @@ public sealed partial class ChatNetwork
             && !Conversations.Any(c => isOpen(c) || (c.IsTalk && !IsWithBouncer(c)));
         foreach (var conversation in Conversations.ToList())
         {
-            conversation.IsListed = !hidesAll && (shows || IsWholeBouncer || !IsWithBouncer(conversation) || isOpen(conversation));
+            conversation.IsListed = !conversation.IsPart && !hidesAll && (shows || IsWholeBouncer || !IsWithBouncer(conversation) || isOpen(conversation));
         }
 
         if (wasListed != IsListed)
@@ -168,7 +172,7 @@ public sealed partial class ChatNetwork
     /// isn't in the list says would be seen by nobody there, so it goes to the open one too.
     /// </summary>
     private Conversation Here() =>
-        _askedIn is { } asked && App.Clock.GetElapsedTime(asked.At) < TimeSpan.FromMinutes(1) && App.Conversations.Contains(asked.Where) ? asked.Where
+        _askedIn is { } asked && App.Clock.GetElapsedTime(asked.At) < TimeSpan.FromMinutes(1) && App.Conversations.Contains(asked.Where.Buffer) ? asked.Where
         : App.Current is { } current && (current.Network == this || !Server.IsListed) ? current : Server;
 
     /// <summary>Tells something about the bouncer where the user sees it.</summary>
@@ -262,6 +266,19 @@ public sealed partial class ChatNetwork
             return;
         }
 
+        // One that is connected without the bouncer isn't taken off the network unasked.
+        var direct = !App.Preferences.AddsBouncerNetworks ? [] : found.Where(n => NetworkEdits.FindDirect(App, n) is { } its && its.State != ConnectionState.Disconnected).ToList();
+        foreach (var network in direct)
+        {
+            found.Remove(network);
+            TellOfBouncer($"{NetworkEdits.FindDirect(App, network)!.Title} is connected without {BouncerName}, which has it too. To go through {BouncerName}, {App.BouncerPlace}type /bouncer import {network.Name}");
+        }
+
+        if (found.Count == 0)
+        {
+            return;
+        }
+
         var names = Wording.Names([.. found.Select(n => n.Name)]);
         if (!App.Preferences.AddsBouncerNetworks)
         {
@@ -272,7 +289,7 @@ public sealed partial class ChatNetwork
 
         foreach (var added in found.Select(n => App.AddBouncerNetwork(this, n)).ToList())
         {
-            _ = added.ConnectAsync();
+            _ = NetworkEdits.ConnectBouncerNetworkAsync(added);
         }
 
         TellOfBouncer($"Added from {BouncerName}: {names}");

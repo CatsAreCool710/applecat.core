@@ -45,7 +45,7 @@ public static partial class Commands
             return Answer(c, links.Count == 0 ? "No links here" : $"{Wording.Count(links.Count, "link", "links")} listed");
         }),
         new("gsearch", "[-nick NICK] [-network NAME] [-channel NAME] [-server] WORDS",
-            "Lists the messages with these words from every conversation, oldest first, or only some of them. With -server, what your bouncer keeps too", SearchAll),
+            "Lists the messages with these words from every buffer, oldest first, or only some of them. With -server, what your bouncer keeps too", SearchAll),
     ];
 
     /// <summary>A number from 1 on, or null.</summary>
@@ -80,7 +80,7 @@ public static partial class Commands
         }
 
         var line = number is { } back ? RecentMessages.At(c.Conversation, back)
-            : c.Conversation.Lines.LastOrDefault(l => l is { IsDeleted: false } && (l.Preview is { Image.IsEmpty: false } || (!isHidden && LinkPreviews.LinkIn(l) is not null)));
+            : c.Conversation.Buffer.Lines.LastOrDefault(l => l is { IsDeleted: false } && (l.Preview is { Image.IsEmpty: false } || (!isHidden && LinkPreviews.LinkIn(l) is not null)));
         if (line is null || (isHidden && line.Preview is not { Image.IsEmpty: false }))
         {
             return await Problem(c, number is not null && line is null ? $"There is no message {number}" : isHidden ? "There is no picture to hide" : "There is no link here");
@@ -111,7 +111,7 @@ public static partial class Commands
         }
 
         // Up to the one with the number, as they were said.
-        var lines = c.Conversation.Lines.Where(l => !l.IsSeparator).Reverse().Skip(back - 1).Take(many).Reverse().ToList();
+        var lines = c.Conversation.Buffer.Lines.Where(l => !l.IsSeparator).Reverse().Skip(back - 1).Take(many).Reverse().ToList();
         List<string> texts = [.. lines.Select(l => typed.Has("nick") ? (l.IsChat ? l.Sender : "")
             : typed.Has("words") ? c.App.Wording.Copied(l, Wording.CopyFormats[1].Format)
             : typed.Has("time") ? c.App.Wording.Copied(l, Wording.CopyFormats[2].Format)
@@ -129,7 +129,7 @@ public static partial class Commands
         }
 
         // One that went out since, because it was sent again, isn't sent a third time.
-        var lines = c.Conversation.Lines;
+        var lines = c.Conversation.Buffer.Lines;
         var line = number is { } back ? RecentMessages.At(c.Conversation, back)
             : lines.Reverse().FirstOrDefault(l => ChatApp.CanSendAgain(l)
                 && !lines.Skip(lines.IndexOf(l) + 1).Any(o => o is { IsOwn: true, SendState: SendState.Done or SendState.Sending } && o.Kind == l.Kind && o.Text == l.Text));
@@ -146,7 +146,7 @@ public static partial class Commands
             return Usage(c, "unfold");
         }
 
-        var line = number is { } back ? RecentMessages.At(c.Conversation, back) : c.Conversation.Lines.LastOrDefault(l => !l.Group.IsEmpty || l.IsFolded);
+        var line = number is { } back ? RecentMessages.At(c.Conversation, back) : c.Conversation.Buffer.Lines.LastOrDefault(l => !l.Group.IsEmpty || l.IsFolded);
         switch (line)
         {
             case { IsFolded: true }:

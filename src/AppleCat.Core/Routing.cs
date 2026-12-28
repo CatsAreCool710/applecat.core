@@ -65,6 +65,9 @@ public sealed class WindowConfig
     /// <summary>Its notifications are off until then, or null when they aren't.</summary>
     public DateTimeOffset? NotificationsMutedUntil { get; set; }
 
+    /// <summary>The channels and private chats that are shown in it.</summary>
+    public List<HeldPlace> Places { get; set; } = [];
+
     /// <summary>Its number, or 0 for the next free one.</summary>
     public int Number { get; set; }
 }

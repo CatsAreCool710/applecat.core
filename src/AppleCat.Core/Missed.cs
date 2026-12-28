@@ -26,7 +26,7 @@ public static class Missed
     public static IReadOnlyList<string> List(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return [.. app.Conversations.Where(c => c.Unread > 0 && !c.IsMuted).OrderByDescending(c => c.Mentions > 0 || c.IsPrivate).ThenByDescending(c => c.Unread).Select(c => $"{c.SpokenTitle}: {About(c)}")];
+        return [.. app.AllConversations.Where(c => c.Unread > 0 && c.Parts.Count == 0 && !c.IsMuted).OrderByDescending(c => c.Mentions > 0 || c.IsPrivate).ThenByDescending(c => c.Unread).Select(c => $"{c.SpokenTitle}: {About(c)}")];
     }
 
     /// <summary>All of it in one sentence, or null when there is nothing.</summary>

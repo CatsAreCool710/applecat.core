@@ -162,7 +162,7 @@ public static partial class Commands
             var added = wanted.Where(n => NetworkEdits.FindBouncerNetwork(c.App, c.Network, n) is null).Select(n => c.App.AddBouncerNetwork(c.Network, n)).ToList();
             foreach (var network in added)
             {
-                await network.ConnectAsync();
+                await NetworkEdits.ConnectBouncerNetworkAsync(network);
             }
 
             return rest.Length == 0 ? await Usage(c, "bouncer")

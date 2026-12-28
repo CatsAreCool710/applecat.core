@@ -29,15 +29,15 @@ public static partial class Commands
 
     private static ImmutableArray<Command> KeptCommands() =>
     [
-        new("history", "[list [TEXT]]", "Loads older messages, or lists all conversations that something is kept from", async c =>
+        new("history", "[list [TEXT]]", "Loads older messages, or lists all buffers that something is kept from", async c =>
         {
             var (word, rest) = CommandCall.Split(c.Rest);
             return word.Length == 0 ? await LoadOlderAsync(c.App, c.Conversation) >= 0
                 : word.Equals("list", StringComparison.OrdinalIgnoreCase) ? await ListKept(c, rest)
                 : await Usage(c, "history");
         }),
-        new("export", "[-days NUMBER] [-messages] [-nohosts] [-network NAME] [-conversation NAME or -all] [FILE or FOLDER]", "Writes everything kept from a conversation to a text file", Export),
-        new("deletehistory", "[-network NAME] [CONVERSATION] [-yes]", "Deletes a conversation's history from this computer. Text logs and bookmarks stay. Without -yes it only says how much there is", DeleteHistory),
+        new("export", "[-days NUMBER] [-messages] [-nohosts] [-network NAME] [-buffer NAME or -all] [FILE or FOLDER]", "Writes everything kept from a buffer to a text file", Export),
+        new("deletehistory", "[-network NAME] [BUFFER] [-yes]", "Deletes a buffer's history from this computer. Text logs and bookmarks stay. Without -yes it only says how much there is", DeleteHistory),
     ];
 
     private static async Task<bool> ListKept(CommandCall c, string text)
@@ -114,7 +114,7 @@ public static partial class Commands
                 case "-NETWORK" when rest.Length > 0:
                     (network, rest) = TakeValue(rest);
                     break;
-                case "-CONVERSATION" when rest.Length > 0:
+                case "-BUFFER" or "-CONVERSATION" when rest.Length > 0:
                     (conversation, rest) = TakeValue(rest);
                     break;
                 default:
@@ -134,12 +134,12 @@ public static partial class Commands
 
             path = path.Length > 0 ? path : Path.Combine(c.App.LogFolder, $"Export {c.App.Clock.GetLocalNow():yyyy-MM-dd HH.mm}");
             var (files, wrong) = await c.App.ExportAllAsync(networks[0], path, choice);
-            return wrong is null ? await Answer(c, $"{Wording.Count(files, "conversation", "conversations")} written to {path}") : await Problem(c, wrong);
+            return wrong is null ? await Answer(c, $"{Wording.Count(files, "buffer", "buffers")} written to {path}") : await Problem(c, wrong);
         }
 
         if (conversation is null && (network is not null || !here.IsTalk))
         {
-            return await Problem(c, network is null ? "Only channels and private chats can be exported" : "Say which conversation with -conversation, or take all with -all");
+            return await Problem(c, network is null ? "Only channels and private chats can be exported" : "Say which buffer with -buffer, or take all with -all");
         }
 
         SavedConversation? found = null;

@@ -9,11 +9,11 @@ Without a #, AppleCat adds one. Alone, it joins the channel that you were last i
 See: part, cycle, list, invite, knock
 
 ## part
-Closes the conversation too, unless `/set keep_left_channels` is on. Then it stays open to read, and `/part` once more closes it. The reason is optional, and the one from your default messages is used without it.
+Closes the buffer too, unless `/set keep_left_channels` is on. Then it stays open to read, and `/part` once more closes it. The reason is optional, and the one from your default messages is used without it.
 - `/part`: leaves this channel
 - `/part #cats Good night`: leaves #cats with a reason
 - `/part -keep #cats`: leaves it, and its messages stay open to read
-See: join, wc, partall, detach
+See: join, buffer, partall, detach
 
 ## cycle
 Useful to get op from a service, or when the nick list looks wrong.
@@ -68,10 +68,10 @@ See: join, count
 See: part, allchan
 
 # Talking
-Anything typed without a / in front is sent to the open conversation. Start with // to send a message that begins with a /.
+Anything typed without a / in front is sent to the open buffer. Start with // to send a message that begins with a /.
 
 ## msg
-Sends without opening the conversation.
+Sends without opening the buffer.
 - `/msg ann hello`: sends ann a private message
 - `/msg #cats hello`: sends it to a channel
 - `/msg NickServ identify PASSWORD`: logs in to your account. The password isn't kept or shown
@@ -87,7 +87,7 @@ See: msg, close, otr
 See: describe, ame
 
 ## describe
-- `/describe #cats waves`: sends an action to another conversation
+- `/describe #cats waves`: sends an action to another buffer
 - `/describe ann waves`: sends one in a private chat
 See: me, msg
 
@@ -183,11 +183,11 @@ See: catchup, mentions, urls
 See: last, unread, markread
 
 ## unread
-- `/unread`: says which conversations have something new
+- `/unread`: says which buffers have something new
 See: catchup, goto, markread
 
 ## mentions
-- `/mentions`: lists the latest messages that mention you, from every conversation, each with its number
+- `/mentions`: lists the latest messages that mention you, from every buffer, each with its number
 - `/mentions goto 2`: goes to the second newest
 See: hilight, last, missed
 
@@ -215,7 +215,7 @@ See: bookmarks, search
 See: bookmark, search
 
 ## markread
-- `/markread`: marks this conversation as read
+- `/markread`: marks this buffer as read
 - `/markread -all`: marks all of them
 See: unread, catchup
 
@@ -240,7 +240,7 @@ It has the versions, the settings that you changed and the latest errors. Nicks,
 See: help, set
 
 ## gsearch
-- `/gsearch dinner`: lists the messages from every conversation here
+- `/gsearch dinner`: lists the messages from every buffer here
 - `/gsearch -nick ann dinner`: only those that ann wrote
 - `/gsearch -network Example -channel #cats dinner`: only from there. -channel alone means a channel of this network
 - `/gsearch -server dinner`: also what your bouncer keeps, when it can search
@@ -264,7 +264,7 @@ See: history, clear
 
 ## history
 - `/history`: loads older messages, from this computer and from the server
-- `/history list`: lists every conversation that something is kept from, also of networks that you removed
+- `/history list`: lists every buffer that something is kept from, also of networks that you removed
 - `/history list #cats`: only those with a text in them
 See: scrollback, playback, export, deletehistory
 
@@ -284,7 +284,7 @@ See: url, copy
 - `/url 2`: opens the second newest
 - `/url copy 1`: copies it instead
 - `/url goto 2`: goes to the message with the second newest
-- `/url -all`: lists the links of every conversation
+- `/url -all`: lists the links of every buffer
 A link that may be fake isn't opened at once: AppleCat says where it really goes and what is wrong with it, and asks. That is when the site's name has letters of another alphabet that look like ordinary ones, or another name stands in front of an @. `/set link_guard off` turns this off.
 See: urls, copy
 
@@ -309,56 +309,55 @@ See: set, levels
 
 ## clear
 What is cleared stays in the history. Going up from the first message loads it again.
-- `/clear`: clears this conversation
-- `/clear -all`: clears every conversation
+- `/clear`: clears this buffer
+- `/clear -all`: clears every buffer
 See: scrollback
 
-# Conversations
-Every channel, private chat and server is a conversation, and has a number for Alt and that number.
+# Buffers
+Everything in the list is a buffer: servers, channels, private chats, and those that you make yourself. Each has a number for Alt and that number.
 
 ## goto
 Part of a name is enough.
 - `/goto cats`: opens #cats
 - `/goto ann`: opens the private chat with ann
-See: window, unread
+See: buffer, unread
 
-## window
-- `/window 3`: opens the third conversation. `/3` does so too, unless window_number_commands is off
-- `/window last`: goes back to where you were
-- `/window active`: goes to the next one with something unread, mentions and private messages first
-- `/window active back`: the same, the other way through the list
-- `/window number 1`: makes this the first
-- `/window move up`: moves it one place up in the numbers
-- `/window move 5`: moves it to the fifth place, and the others make room
-- `/window order up`: moves it one place up in the list of conversations, as dragging it does
-- `/window order name`: puts this network's conversations in the order of their names again
-- `/window beside #dogs`: shows #dogs beside this one. See the splits topic
-- `/window new notices NOTICES`: opens a window of its own for all notices. See the levels topic
-- `/window hidelevel JOINS PARTS QUITS`: hides who comes and goes here
-- `/window hidelevel -JOINS`: shows joins here, also when they are hidden everywhere else
-Numbers and the list are two orders that usually agree. `move` changes only the number. `order` changes the place in the list, and the number goes along. A conversation stays in its network, and with the pinned ones or below them. On a server, `order` moves the whole network.
+## buffer
+`/window` and `/w` do the same, and `/wc` is short for `/buffer close`.
+- `/buffer`: lists all of them with their numbers
+- `/buffer 3`: opens the third buffer. `/3` does so too, unless window_number_commands is off
+- `/buffer last`: goes back to where you were
+- `/buffer active`: goes to the next one with something unread, mentions and private messages first
+- `/buffer active back`: the same, the other way through the list
+- `/buffer number 1`: makes this the first
+- `/buffer move up`: moves it one place up in the numbers
+- `/buffer move 5`: moves it to the fifth place, and the others make room
+- `/buffer order up`: moves it one place up in the list of buffers, as dragging it does
+- `/buffer order name`: puts this network's buffers in the order of their names again
+- `/buffer beside #dogs`: shows #dogs beside this one. See the splits topic
+- `/buffer new notices NOTICES`: makes a buffer for all notices. See the levels topic, and the one called own_buffers
+- `/buffer close Good night`: closes this one, and leaves the channel with that reason
+- `/buffer hidelevel JOINS PARTS QUITS`: hides who comes and goes here
+- `/buffer hidelevel -JOINS`: shows joins here, also when they are hidden everywhere else
+Numbers and the list are two orders that usually agree. `move` changes only the number. `order` changes the place in the list, and the number goes along. A buffer stays in its network, and with the pinned ones or below them. On a server, `order` moves the whole network.
 See: goto, close, levels, layout, splits, pin
 
 ## layout
-The numbers of the windows, their order in the list, which are pinned, which are in windows of their own, and which are beside each other.
-- `/layout save`: every window keeps its number, also after a restart
+The numbers of the buffers, their order in the list, which are pinned, which are in windows of their own, and which are beside each other.
+- `/layout save`: every buffer keeps its number, also after a restart
 - `/layout save evening`: saves how it is now as evening
 - `/layout load evening`: goes back to that
 - `/layout list`: lists the saved ones
-- `/layout reset`: numbers the windows as in the list again
-See: window, pin
+- `/layout reset`: numbers the buffers as in the list again
+See: buffer, pin
 
 ## close
-- `/close`: closes this conversation, and leaves the channel
+- `/close`: closes this buffer, and leaves the channel
 - `/close ann`: closes another one
-See: wc, part, window
-
-## wc
-- `/wc Good night`: closes this conversation with a reason
-See: close, part
+See: buffer, part
 
 ## pin
-- `/pin`: keeps this conversation above the others
+- `/pin`: keeps this buffer above the others
 - `/pin up`: moves it above the pinned one before it
 - `/pin down`: moves it below the next one
 See: unpin, goto
@@ -369,11 +368,11 @@ See: pin
 
 ## chanset
 Shows and changes the settings that the Alt+Enter window has.
-- `/chanset`: lists the settings of this conversation
+- `/chanset`: lists the settings of this buffer
 - `/chanset muted on`: changes one
 - `/chanset join_on_connect off`: this channel is only joined when you join it
 - `/chanset background_picture ~/Pictures/cats.jpg`: a picture behind the messages here. `none` is for no picture, and `default` for the one that all have
-- `/chanset welcome.greets on`: changes what the script welcome has for each conversation
+- `/chanset welcome.greets on`: changes what the script welcome has for each buffer
 - `/chanset -default welcome.greets`: puts such a setting back to how it was at first
 - `/chanset -add highlight_words lunch`: adds one word to a list. -remove takes one out
 See: set, network, sounds, alerts
@@ -382,12 +381,12 @@ See: set, network, sounds, alerts
 
 ## ftts
 - `/ftts`: turns all speech on or off
-- `/ftts here`: only for this conversation
+- `/ftts here`: only for this buffer
 - `/ftts background`: only while AppleCat is in the background
 See: speech, hush, speechignore, chanset
 
 ## speech
-- `/speech off`: stops speaking this conversation. Mentions are still spoken
+- `/speech off`: stops speaking this buffer. Mentions are still spoken
 - `/speech #cats on`: speaks #cats, also while it isn't open
 See: ftts, set
 
@@ -405,7 +404,7 @@ See: spell, echo
 See: speak
 
 ## sounds
-- `/sounds off`: turns the sounds of this conversation off
+- `/sounds off`: turns the sounds of this buffer off
 - `/sounds off 2h`: for two hours
 See: soundprofile, soundtheme, notifications, dnd, times
 
@@ -417,9 +416,9 @@ See: sounds, dnd, times
 
 ## alerts
 Speech, sounds and notifications at once, mentions included.
-- `/alerts off`: you hear nothing of this conversation
+- `/alerts off`: you hear nothing of this buffer
 - `/alerts off 2h`: for two hours
-- `/alerts #cats off until 18:00`: another conversation, until a time
+- `/alerts #cats off until 18:00`: another buffer, until a time
 - `/alerts on`: you hear it again
 See: sounds, notifications, ftts, dnd
 
@@ -608,7 +607,7 @@ See: speechfilter, ignore, hilight
 ## speechfilter
 The messages stay in the list, and only aren't spoken. For a channel with a file server, for example, which says the same thing again and again.
 - `/speechfilter for my list of`: messages with that in them aren't spoken
-- `/speechfilter -here *queue*slots*`: only in this conversation, where mentions are still spoken. With a * it is what the whole message is like
+- `/speechfilter -here *queue*slots*`: only in this buffer, where mentions are still spoken. With a * it is what the whole message is like
 - `/speechfilter -for my list of`: speaks those again
 - `/speechfilter`: lists them
 See: filter, speechignore, levels
@@ -746,7 +745,7 @@ See: nick, whois
 See: mode, oper
 
 # Running a channel
-These need op, and some of them halfop. Channel tools in the Conversation menu has the same with lists to choose from.
+These need op, and some of them halfop. Channel tools in the Buffer menu has the same with lists to choose from.
 
 ## op
 - `/op ann bob`: gives both op
@@ -997,15 +996,15 @@ See: rmreconns, join
 See: reconnect, disconnect
 
 ## network
-A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. A proxy only for this network takes -proxy_address, -proxy_port, -proxy_kind with socks5 or http, -proxy_user and -proxy_password. For a network behind a bouncer, there are -bouncer with soju or znc, -bouncer_user, -bouncer_password, -bouncer_network for its name there, and -device for the name of this computer. -color marks the network and its conversations in lists with a color, by a name or a number such as #0080FF, and none takes it away. What has spaces goes in quotes, and '' takes something away.
-- `/network list`: lists your networks
+A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. A proxy only for this network takes -proxy_address, -proxy_port, -proxy_kind with socks5 or http, -proxy_user and -proxy_password. For a network behind a bouncer, there are -bouncer with soju or znc, -bouncer_user, -bouncer_password, -bouncer_network for its name there, and -device for the name of this computer. -color marks the network and its buffers in lists with a color, by a name or a number such as #0080FF, and none takes it away. What has spaces goes in quotes, and '' takes something away.
+- `/network list`: lists your networks. `/set networks_used_only on` leaves out those that came with AppleCat and that you don't use
 - `/network list Example`: lists what is set for one, with its servers and channels
 - `/network add Example irc.example.org`: adds one, encrypted on port 6697
 - `/network add -nick ann -realname "Ann Cat" Example`: adds one with your nick there. /server add gives it a server
 - `/network add -sasl_username ann -sasl_password PASSWORD Example irc.example.org`: logs in to your account there
 - `/network add -autosendcmd "msg bot hello; wait 2000; join #cats" Example`: does this after connecting
 - `/network modify -nick bob -auto Example`: changes one
-- `/network modify -color blue Example`: gives it a blue mark in the list of conversations
+- `/network modify -color blue Example`: gives it a blue mark in the list of buffers
 - `/network add -bouncer soju -bouncer_user ann -bouncer_password PASSWORD Home bouncer.example.org`: adds a bouncer
 - `/network remove Example`: removes it with its passwords. Its history stays
 - `/network remove -history Example`: says how much history there is. With -yes too, deletes it together with the network
@@ -1278,7 +1277,7 @@ See: upload
 
 ## log
 Which files, and how they are named, is under History and logs in Settings.
-- `/log`: says whether this conversation is logged
+- `/log`: says whether this buffer is logged
 - `/log on`: logs it to a text file
 - `/log open mentions.log HILIGHT`: also writes every mention to a file
 See: export, lastlog, levels
@@ -1289,15 +1288,15 @@ See: export, lastlog, levels
 - `/export C:\Logs\cats.txt`: writes it to that file
 - `/export -days 7 -messages`: only what people said in the last week
 - `/export -nohosts`: leaves out where people connect from
-- `/export -all C:\Logs\Cats`: each conversation of this network, in a folder
-- `/export -network Example -conversation #cats`: another conversation, which needn't be open. For a network that you removed, type `-network removed`
+- `/export -all C:\Logs\Cats`: each buffer of this network, in a folder
+- `/export -network Example -conversation #cats`: another buffer, which needn't be open. For a network that you removed, type `-network removed`
 See: log, search
 
 ## deletehistory
 This can't be undone. Text logs stay, and so does what the server or your bouncer keeps.
-- `/deletehistory`: says how much there is from this conversation
+- `/deletehistory`: says how much there is from this buffer
 - `/deletehistory -yes`: deletes it
-- `/deletehistory #cats -yes`: the same for another conversation, which needn't be open
+- `/deletehistory #cats -yes`: the same for another buffer, which needn't be open
 - `/deletehistory -network Example #cats -yes`: for one on another network. For a network that you removed, type `-network removed`
 See: export, clear, history
 
@@ -1336,16 +1335,16 @@ See: setkey, query
 ## setkey
 FiSH, for channels and private chats. Give others the key some other way than IRC.
 - `/setkey #club KEY`: encrypts #club with a key
-- `/setkey KEY`: encrypts the open conversation
+- `/setkey KEY`: encrypts the open buffer
 See: delkey, keys, otr
 
 ## delkey
 - `/delkey #club`: stops encrypting it
-- `/delkey`: does it for the open conversation
+- `/delkey`: does it for the open buffer
 See: setkey, keys
 
 ## keys
-- `/keys`: lists the encrypted conversations
+- `/keys`: lists the encrypted buffers
 See: setkey, delkey
 
 # Settings and shortcuts
@@ -1526,7 +1525,7 @@ See: alias, bind, timer
 - `/foreach channel /msg $C Good night`: runs a command in every channel on all networks. $C is the channel's name there
 - `/foreach query /close`: closes all private chats
 - `/foreach server /away Lunch`: runs it once for each connected network
-- `/foreach window /markread`: runs it in every conversation
+- `/foreach buffer /markread`: runs it in every buffer
 See: allchan, allserv, variables
 
 ## echo
@@ -1612,35 +1611,52 @@ Whoever sends you too much in a few seconds can be ignored for a while by itself
 - `/ignore`: lists who is ignored, and until when
 See: spam, ignore, unignore, levels
 
-## splits: Conversations beside each other
-Up to four conversations can be in the window at once, each with its messages, topic and message box. They are all beside each other or all below each other. The lists of conversations and nicks are there once, and are about the one you are in.
+## own_buffers: Buffers of your own
+A buffer that you make can show several channels and private chats together, take lines of some levels from elsewhere, or both.
 
-- `/window beside`: shows this conversation and the one you were in before beside each other
-- `/window beside #dogs`: opens #dogs beside this one, and goes there. A number does too, as in `/window beside 3`
-- `/window below #dogs`: the same, but one above the other. All of them turn that way
-- `/window next_split`: goes to the next one. `previous_split` goes back
-- `/window swap_splits`: lets this one and the next change places
-- `/window split_size 60`: gives this one 60 percent of the room
-- `/window close_split`: takes this one out of the window. It stays open in the list
+- `/buffer new pets #cats #dogs`: makes a buffer called pets with both channels. A nick with an open chat works too
+- `/buffer add #birds`: puts one more channel in the open one
+- `/buffer next_channel`: goes to the next one to type to. `previous_channel` goes back
+- `/buffer talk #dogs`: types to #dogs from now on
+- `/buffer remove #dogs`: gives #dogs its own place in the list again. Without a name, it is the one you type to
+- `/buffer name animals`: gives the buffer another name
+- `/buffer new notices NOTICES SNOTES`: makes one that has all notices
+- `/buffer level ALL -NOTICES`: takes everything but notices from now on
+- `/buffer server Example`: takes lines only from that network. `*` is all of them
+- `/buffer close`: closes it. Its channels stay joined, and go back to their own places
 
-The one you are in is the open conversation, for everything: speech, sounds, commands and the keys for messages. The others are in view, but count as in the background, and so they are spoken, make sounds and count what is unread as you have set that for conversations that aren't open. `/chanset speech_not_open on` speaks one of them all the same. What is unread in one counts as read when you go there.
+The messages of all of them are in one list, by time, and each says which channel it is from. What you type goes to one of them, and commands, the topic and the nick list are about that one. What is unread counts for all of them together. A channel is in one buffer at a time, and comes back to it when you join it again.
+See: buffer, levels, splits
 
-Closing a conversation takes it out of the window too. The splits come back after a restart, and `/layout save` keeps them.
-See: window, layout, chanset
+## splits: Buffers beside each other
+Up to four buffers can be in the window at once, each with its messages, topic and message box. They are all beside each other or all below each other. The lists of buffers and nicks are there once, and are about the one you are in.
+
+- `/buffer beside`: shows this buffer and the one you were in before beside each other
+- `/buffer beside #dogs`: opens #dogs beside this one, and goes there. A number does too, as in `/buffer beside 3`
+- `/buffer below #dogs`: the same, but one above the other. All of them turn that way
+- `/buffer next_split`: goes to the next one. `previous_split` goes back
+- `/buffer swap_splits`: lets this one and the next change places
+- `/buffer split_size 60`: gives this one 60 percent of the room
+- `/buffer close_split`: takes this one out of the window. It stays open in the list
+
+The one you are in is the open buffer, for everything: speech, sounds, commands and the keys for messages. The others are in view, but count as in the background, and so they are spoken, make sounds and count what is unread as you have set that for buffers that aren't open. `/chanset speech_not_open on` speaks one of them all the same. What is unread in one counts as read when you go there.
+
+Closing a buffer takes it out of the window too. The splits come back after a restart, and `/layout save` keeps them.
+See: buffer, layout, chanset
 
 ## levels: Message levels
-Every line has one or more levels, which say what it is about. They decide what is ignored, hidden, spoken, logged and sent to windows of its own.
+Every line has one or more levels, which say what it is about. They decide what is ignored, hidden, spoken, logged and sent to buffers of your own.
 
 Write them one after the other. A - in front takes one away, and a + adds one to those there are. ALL is every level, and NONE is none.
 
 {levels}
 
 - `/ignore #cats JOINS PARTS QUITS`: hides who comes and goes in #cats
-- `/window new notices NOTICES SNOTES`: a window of its own for notices
-- `/window level ALL -NOTICES`: everything but notices
+- `/buffer new notices NOTICES SNOTES`: a buffer of your own for notices
+- `/buffer level ALL -NOTICES`: everything but notices
 - `/set speech_levels ALL -JOINS -PARTS -QUITS`: speaks everything but who comes and goes
 - `/log open mentions.log HILIGHT`: writes mentions to a file
-See: ignore, window, lastlog, log
+See: ignore, buffer, lastlog, log
 
 ## variables: Variables
 A name with a $ in front, which AppleCat fills in. They work in aliases, keyboard shortcuts, commands on connecting, default messages, CTCP replies and scripts, and in /say, /me and /echo inside those. What you type yourself is sent as it is.

@@ -169,25 +169,53 @@ public sealed class RoutingTests
     });
 
     [Fact]
-    public void Windows_have_numbers_and_can_be_moved_named_and_closed() => OneThread.Run(async () =>
+    public void Buffer_goes_by_its_older_names_too() => OneThread.Run(async () =>
+    {
+        // As it was saved before the command had this name. What the user made of one stays.
+        var settings = new Settings
+        {
+            Networks = [new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", Conversations = [new() { Name = "ann", IsOpenChat = true }] }],
+            Aliases = new() { ["w"] = "/window $*", ["win"] = "/window list" },
+            AliasesOffered = ["w", "win"]
+        };
+        await using var t = new TestApp(settings: settings);
+        Assert.Equal(("/buffer $*", "/window list"), (settings.Aliases["w"], settings.Aliases["win"]));
+        foreach (var name in new[] { "window", "w" })
+        {
+            Assert.True(await Type(t, $"/{name} new calls HILIGHT"));
+            Assert.Equal("calls", t.App.Current!.Name);
+            Assert.True(await Type(t, "/wc"));
+            Assert.Empty(t.App.Windows);
+        }
+
+        Assert.True(await Type(t, "/help window"));
+        Assert.True(await Type(t, "/win"));
+        Assert.True(await Type(t, "/2"));
+        Assert.Equal("ann", t.App.Current!.Name);
+        Assert.True(await Type(t, "/wc Good night"));
+        Assert.Null(t.Network.Find("ann"));
+    });
+
+    [Fact]
+    public void Buffers_have_numbers_and_can_be_moved_named_and_closed() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
         var b = t.Network.Open("#b", ConversationKind.Channel);
         Assert.Equal([t.Network.Server, a, b], t.App.Numbered);
-        Assert.True(await Type(t, "/window number 5"));
+        Assert.True(await Type(t, "/buffer number 5"));
         Assert.Equal([t.Network.Server, b, null, null, a], t.App.Numbered);
-        Assert.True(await Type(t, "/window new my calls HILIGHT MSGS"));
+        Assert.True(await Type(t, "/buffer new my calls HILIGHT MSGS"));
         Assert.Equal(("my calls", Levels.Hilight | Levels.Msgs), (t.App.Current!.Name, t.App.Current.Levels));
         Assert.True(await Type(t, "/win level -MSGS"));
         Assert.Equal(Levels.Hilight, t.App.Current.Levels);
-        Assert.True(await Type(t, "/window name calls"));
+        Assert.True(await Type(t, "/buffer name calls"));
         Assert.False(await Type(t, "hello"));
-        Assert.True(await Type(t, "/window last"));
+        Assert.True(await Type(t, "/buffer last"));
         Assert.Same(a, t.App.Current);
-        Assert.False(await Type(t, "/window 4"));
-        Assert.True(await Type(t, "/window 3"));
+        Assert.False(await Type(t, "/buffer 4"));
+        Assert.True(await Type(t, "/buffer 3"));
         Assert.Equal("calls", t.App.Current.Name);
-        Assert.True(await Type(t, "/window close"));
+        Assert.True(await Type(t, "/buffer close"));
         Assert.Empty(t.App.Windows);
         Assert.Empty(t.App.Settings.Windows);
         Assert.NotNull(t.App.Current);

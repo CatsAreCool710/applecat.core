@@ -80,7 +80,7 @@ public sealed class SpeechFormats
     /// <summary>For what is spoken.</summary>
     public static FormatSet Speech { get; } = new(
     [
-        new("message", "Current conversation", "{nick}: {message}", f => f.Message, (f, v) => f.Message = v),
+        new("message", "Current buffer", "{nick}: {message}", f => f.Message, (f, v) => f.Message = v),
         new("channel", "Other channels and in the background", "{nick} on {channel}[, {network}]: {message}", f => f.Channel, (f, v) => f.Channel = v),
         new("private", "Private messages from elsewhere", "Private message from {nick}[, {network}]: {message}", f => f.Private, (f, v) => f.Private = v),
         new("action", "Actions", "{nick}[ on {channel}][, {network}] {message}", f => f.Action, (f, v) => f.Action = v),
@@ -131,7 +131,7 @@ public sealed class SpeechFormats
             Action = "{nick}[, {channel}][, {network}] {message}",
             Notice = "{nick}, notice[, {channel}][, {network}]: {message}",
         }),
-        ("Only the message in the current conversation, hello", new() { Message = "{message}" }),
+        ("Only the message in the current buffer, hello", new() { Message = "{message}" }),
         ("Time last, ann: hello, 14:05", new()
         {
             Message = "{nick}: {message}[, {time}]",
@@ -150,7 +150,7 @@ public sealed class SpeechFormats
     public static FormatSet Reading { get; } = new(
     [
         new("message", "Messages", "[{role} ]{nick}: {message}[, {mention}]", f => f.Message, (f, v) => f.Message = v),
-        new("channel", "Messages from other conversations", "[{role} ]{nick} on {channel}: {message}[, {mention}]", f => f.Channel, (f, v) => f.Channel = v),
+        new("channel", "Messages from other buffers", "[{role} ]{nick} on {channel}: {message}[, {mention}]", f => f.Channel, (f, v) => f.Channel = v),
         new("action", "Actions", "[{role} ]{nick}[ on {channel}] {message}[, {mention}]", f => f.Action, (f, v) => f.Action = v),
         new("notice", "Notices", "Notice from [{role} ]{nick}[ on {channel}]: {message}[, {mention}]", f => f.Notice, (f, v) => f.Notice = v),
         new("event", "Joins, parts and other events", "[{channel}, ]{message}", f => f.Event, (f, v) => f.Event = v),
@@ -221,7 +221,7 @@ public sealed class SpeechFormats
     public static FormatSet List { get; } = new(
     [
         new("message", "Messages", "{time} [{role} ]{nick}: {message}", f => f.Message, (f, v) => f.Message = v),
-        new("channel", "Messages from other conversations", "{time} {channel}, [{role} ]{nick}: {message}", f => f.Channel, (f, v) => f.Channel = v),
+        new("channel", "Messages from other buffers", "{time} {channel}, [{role} ]{nick}: {message}", f => f.Channel, (f, v) => f.Channel = v),
         new("action", "Actions", "{time} [{channel}, ]* {nick} {message}", f => f.Action, (f, v) => f.Action = v),
         new("notice", "Notices", "{time} [{channel}, ]Notice from {nick}: {message}", f => f.Notice, (f, v) => f.Notice = v),
         new("event", "Joins, parts and other events", "{time} [{channel}, ]{message}", f => f.Event, (f, v) => f.Event = v),
