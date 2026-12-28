@@ -118,7 +118,7 @@ The site of the link sees that someone at your address, or that of your proxy, a
 See: urls, view, picture
 
 ## picture
-Works for links to pictures and to pages that have one. The site sees that someone at your address, or that of your proxy, asks for it. The setting link_pictures shows the pictures of new links by themselves.
+Works for links to pictures and to pages that have one. The site sees that someone at your address, or that of your proxy, asks for it. The setting link_pictures shows the pictures of new links by themselves. Pictures that move are still until you choose otherwise with `/set animations hover` or `always`.
 - `/picture`: shows the picture of the last link here
 - `/picture 3`: the link in the message that Ctrl+3 reads
 - `/picture -hide`: takes the newest picture out of the messages
@@ -367,6 +367,7 @@ Shows and changes the settings that the Alt+Enter window has.
 - `/chanset`: lists the settings of this conversation
 - `/chanset muted on`: changes one
 - `/chanset join_on_connect off`: this channel is only joined when you join it
+- `/chanset background_picture ~/Pictures/cats.jpg`: a picture behind the messages here. `none` is for no picture, and `default` for the one that all have
 - `/chanset welcome.greets on`: changes what the script welcome has for each conversation
 - `/chanset -default welcome.greets`: puts such a setting back to how it was at first
 - `/chanset -add highlight_words lunch`: adds one word to a list. -remove takes one out

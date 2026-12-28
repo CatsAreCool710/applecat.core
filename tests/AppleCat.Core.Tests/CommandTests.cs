@@ -48,7 +48,7 @@ public sealed class CommandTests
             })), $"No command changes {property.Name}");
         }
 
-        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "150", "300", Path.GetTempPath(), "cat", "JOINS", "0", "5000-5010", "203.0.113.5", "{name}.txt", "22:00-07:00", "ann = private", "/!", "custom nick"];
+        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "150", "300", Path.GetTempPath(), typeof(CommandTests).Assembly.Location, "cat", "JOINS", "0", "5000-5010", "203.0.113.5", "{name}.txt", "22:00-07:00", "ann = private", "/!", "custom nick"];
         static bool Same(object? a, object? b) => a is List<string> x && b is List<string> y ? x.SequenceEqual(y) : Equals(a, b);
     }
 

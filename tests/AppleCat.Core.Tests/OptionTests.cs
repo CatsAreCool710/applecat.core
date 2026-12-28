@@ -26,7 +26,7 @@ public class OptionTests
 {
     /// <summary>What to try with each setting, so that some of it is taken by any kind.</summary>
     private static readonly string[] _tries =
-        ["on", "off", "2", "7", "30", "450", "0.5", "x", "ALL -JOINS", "HH:mm", "#112233", "a; b", "50%", "Arial", "+i", @"C:\x", "/x", "/say x", "1000-2000", "https://example.org/x", "%Y.log", "{message} from {nick}",
+        ["60", "on", "off", "2", "7", "30", "450", "0.5", "x", "ALL -JOINS", "HH:mm", "#112233", "a; b", "50%", "Arial", "+i", @"C:\x", "/x", "/say x", "1000-2000", "https://example.org/x", "%Y.log", "{message} from {nick}",
          "1200-2000", "120", "/!", "custom nick", string.Concat(Enumerable.Repeat("ab", 32)), typeof(OptionTests).Assembly.Location];
 
     /// <summary>The names of the properties that some setting changes.</summary>

@@ -41,12 +41,13 @@ public static class Needs
             format_preview format_bar conversation_tabs nick_cards avatars network_icons show_topicbar show_statusbar show_conversations show_nicklist
             tree_width nicklist_width compact_window density always_on_top keep_running flash_window flash_taskbar taskbar_count thick_focus large_targets icons
             zoom font line_height message_spacing message_size box_size tree_size nicklist_size fit_art message_dividers message_shading full_contrast
+            window_font color_title_bar message_buttons background_picture background_strength window_opacity
             mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box list_newest open_at_unread
             keys_messages_once keys_messages_twice keys_messages_three_times keys_messages_other_once keys_messages_other_twice keys_messages_other_three_times
             suggestions suggestion_keys suggestion_enter spelling spelling_language spelling_words caps_lock_check
             speech_locked away_on_lock
             """,
-        [ClientAbility.Pictures] = "picture link_pictures link_picture_width pictures",
+        [ClientAbility.Pictures] = "picture link_pictures link_picture_width pictures animations",
         [ClientAbility.Updates] = "update update_check update_channel update_window",
     }.SelectMany(n => n.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(name => (name, n.Key))).ToFrozenDictionary(n => n.name, n => n.Key);
 

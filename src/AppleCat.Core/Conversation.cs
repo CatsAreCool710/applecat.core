@@ -170,6 +170,24 @@ public sealed partial class Conversation : ObservableObject
         set => Remember().ShowsPictures = Own(value, Network.App.Preferences.ShowsLinkPictures);
     }
 
+    /// <summary>The file with the picture behind its messages. Empty is for none, and null puts back the one in the settings.</summary>
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    public string BackgroundPicture
+    {
+        get => Config?.BackgroundPicture ?? Network.App.Preferences.BackgroundPicture;
+        set
+        {
+            if (value is not null || Config is not null)
+            {
+                Remember().BackgroundPicture = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    /// <summary>It has a choice of its own about that picture.</summary>
+    public bool HasOwnBackground => Config?.BackgroundPicture is not null;
+
     /// <summary>The number that the user gave it, or 0.</summary>
     public int Number
     {
