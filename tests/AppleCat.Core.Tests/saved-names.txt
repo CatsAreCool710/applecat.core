@@ -437,6 +437,7 @@ $window
 /set activity_colors
 /set activity_levels
 /set alert_flood
+/set alternate_nick
 /set always_on_top
 /set animations
 /set auto_away
@@ -1399,6 +1400,7 @@ PlaybackRange: None
 Preferences.ActivityLevels
 Preferences.AddressKind
 Preferences.AlertGap
+Preferences.AlternateNicks
 Preferences.AlwaysPlaysImportant
 Preferences.Animations
 Preferences.AnswersWhenAway

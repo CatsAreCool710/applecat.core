@@ -89,7 +89,7 @@ public static class SettingSections
         new("replies", "Replies", ["reply_*"]),
         new("suggestions", "Suggestions, Tab and emoji", ["suggestion*", "tab_completion", "nick_suffix", "emoji_*"]),
         new("messages", "What is said when you quit, part or kick, and to questions", ["quit_message", "part_message", "kick_message", "ctcp_*"]),
-        new("nick", "Your nick, logins, ignoring and bans", ["usual_nick", "absent_nicks", "offer_login", "ignore_on_server", "ban_type", "kick_first_on_kickban", "auto_whowas", "whois_hide_safe_channel_id", "knockout_time", "max_wildcard_modes", "wall_format", "usermode", "opermode"]),
+        new("nick", "Your nick, logins, ignoring and bans", ["usual_nick", "alternate_nick", "absent_nicks", "offer_login", "ignore_on_server", "ban_type", "kick_first_on_kickban", "auto_whowas", "whois_hide_safe_channel_id", "knockout_time", "max_wildcard_modes", "wall_format", "usermode", "opermode"]),
         new("writing", "The message box", ["send_on_enter", "cmdchars", "window_number_commands", "sent_history_apart", "read_receipts"]),
         new("uploads", "Uploads", ["upload_*"]),
         new("files", "Sending and getting files", ["file_*"]),

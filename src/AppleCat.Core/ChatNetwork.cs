@@ -760,7 +760,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Port = c.Port,
             UseTls = c.UseTls,
             Nick = c.Nick.Trim(),
-            OtherNicks = [.. c.OtherNicks],
+            OtherNicks = [.. (c.OtherNicks.Count > 0 ? c.OtherNicks : [.. App.Preferences.AlternateNicks.Split(' ', StringSplitOptions.RemoveEmptyEntries)]).Where(n => n != c.Nick.Trim())],
             UserName = Text(c.UserName),
             RealName = Text(c.RealName),
             ServerPassword = Secret(Core.Secrets.Server(c.Id)),

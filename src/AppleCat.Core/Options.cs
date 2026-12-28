@@ -535,6 +535,8 @@ public static class Options
         [
             new("usual_nick", "The nick that new networks begin with, or empty for the one of your first network", [], p => p.UsualNick,
                 (p, v) => v.Any(char.IsWhiteSpace) ? "A nick has no spaces" : Done(() => p.UsualNick = v)),
+            new("alternate_nick", "The nick to use when yours is taken, on networks that have none of their own. Several can have spaces between them", [], p => p.AlternateNicks,
+                (p, v) => Done(() => p.AlternateNicks = string.Join(' ', v.Split((char[])[' ', ','], StringSplitOptions.RemoveEmptyEntries)))),
             Switch<Preferences>("absent_nicks", "Tells you when you write to someone who has left the channel", p => p.WarnsOfAbsent, (p, v) => p.WarnsOfAbsent = v),
             Switch<Preferences>("send_typing", "Tells others when you are typing", p => p.SendsTyping, (p, v) => p.SendsTyping = v),
             Switch<Preferences>("read_receipts", "Tells people in private chats that you read their messages, and shows when they read yours, if they use it too", p => p.SendsReadReceipts, (p, v) => p.SendsReadReceipts = v),

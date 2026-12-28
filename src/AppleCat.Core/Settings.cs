@@ -1309,6 +1309,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The nick that new networks begin with, or empty for the one of the first network.</summary>
     public string UsualNick { get; set; } = "";
 
+    /// <summary>The nicks to take, with spaces between them, when the usual one is in use. They are for networks without any of their own.</summary>
+    public string AlternateNicks { get; set; } = "";
+
     /// <summary>Tells the user when they write to someone who has left the channel.</summary>
     public bool WarnsOfAbsent { get; set; } = true;
 
