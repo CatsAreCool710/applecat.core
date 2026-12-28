@@ -1228,6 +1228,7 @@ public sealed partial class Conversation : ObservableObject
         if (line.IsMention || (line.IsChat && (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None))
         {
             Mentions++;
+            _hasMention |= line.IsMention;
         }
 
         if (line.IsChat)
@@ -1279,6 +1280,7 @@ public sealed partial class Conversation : ObservableObject
         Unread = Math.Min(Unread, rest.Count);
         _wasMissedSeen |= Unread == 0;
         Mentions = Math.Min(Mentions, IsPrivate ? rest.Count : rest.Count(l => l.IsMention));
+        _hasMention &= rest.Exists(l => l.IsMention);
         OnPropertyChanged(nameof(Spoken));
     }
 
@@ -1287,6 +1289,7 @@ public sealed partial class Conversation : ObservableObject
     {
         Unread = 0;
         Mentions = 0;
+        _hasMention = false;
         _wasMissedSeen = true;
         OnPropertyChanged(nameof(Spoken));
         if (Kind == ConversationKind.Window)

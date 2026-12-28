@@ -103,6 +103,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Colors for people and networks: `/nick_color` and `ChatNetwork.SetNickColor` give a nick a color, `NickColors.Of` tells which one to draw, and `/network modify -color` marks a network (`ChatNetwork.MarkOn`). `ChatApp.ColorsChanged` tells of changes.
+- `Conversation.Activity` tells whether new messages, private messages or mentions wait, and `ChatColors.OfActivity` has a color for each. `activity_colors` turns them off.
 - **More settings for chatting:** `query_track_nick_changes` keeps a private chat with someone who writes from another nick, `auto_whowas` looks for who left when `/whois` finds nobody, `show_away_once` and `show_own_nickchange_once` tell in one channel, `show_extended_join` and `show_account_notify` tell accounts and real names, `names_on_join_limit` leaves out long lists, and `notice_channel_context` puts a notice about a channel in that channel.
 - `join_auto_chans_on_invite` and `channels_rejoin_unavailable` for joining, `channel_sync` and `channel_max_who_sync` for what is asked about the people in a channel, and `usermode` and `opermode` for your own modes.
 - **For channel ops:** nicks with wildcards in `/kick`, `/op` and the like, with `max_wildcard_modes`, bans by the parts you choose with `ban_type custom` and `/ban -normal`, `kick_first_on_kickban`, `knockout_time`, and `/wall` with `wall_format`.

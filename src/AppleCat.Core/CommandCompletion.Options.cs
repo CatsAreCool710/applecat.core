@@ -29,6 +29,7 @@ internal static partial class CommandCompletion
         ["export"] = ["-days", "-messages", "-nohosts", "-network", "-conversation", "-all"],
         ["deletehistory"] = ["-network", "-yes"],
         ["gsearch"] = ["-nick", "-network", "-channel", "-server"],
+        ["nick_color"] = ["-network"],
         ["copy"] = ["-words", "-time", "-nick", "-last"],
         ["part"] = ["-keep"],
         ["picture"] = ["-hide"],
@@ -72,7 +73,7 @@ internal static partial class CommandCompletion
         {
             case ("export" or "deletehistory", "-NETWORK"):
                 return networks.Append(Commands.RemovedNetworks);
-            case ("gsearch", "-NETWORK"):
+            case ("gsearch" or "nick_color", "-NETWORK"):
                 return networks;
             case ("export", "-CONVERSATION") or ("gsearch", "-CHANNEL"):
                 return here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name);

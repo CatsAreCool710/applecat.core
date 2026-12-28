@@ -74,6 +74,9 @@ public enum NetworkField
 
     /// <summary>This computer's name for the bouncer.</summary>
     Device,
+
+    /// <summary>The color of its mark in lists, or none.</summary>
+    Color,
 }
 
 /// <summary>What came of <see cref="NetworkDraft.Apply"/>.</summary>
@@ -129,6 +132,7 @@ public sealed class NetworkDraft
         ["bouncer_password"] = true,
         ["bouncer_network"] = true,
         ["device"] = true,
+        ["color"] = true,
     });
 
     internal static ImmutableDictionary<string, bool> ServerOptions { get; } = Shared.AddRange(new Dictionary<string, bool>
@@ -280,6 +284,7 @@ public sealed class NetworkDraft
         draft.Try(typed, "sasl_username", NetworkField.Account);
         draft.Try(typed, "sasl_password", NetworkField.Password);
         draft.Try(typed, "sasl_mechanism", NetworkField.Login);
+        draft.Try(typed, "color", NetworkField.Color);
         foreach (var (option, field) in Ways)
         {
             draft.Try(typed, option, field);
@@ -664,6 +669,8 @@ public sealed class NetworkDraft
             case NetworkField.BouncerPassword:
                 _secrets[Secrets.Bouncer(_config.Id)] = value;
                 return null;
+            case NetworkField.Color:
+                return Write("color", value);
             case NetworkField.BouncerUser or NetworkField.Device when value.Any(char.IsWhiteSpace):
                 return field == NetworkField.Device ? "This computer's name for a bouncer has no spaces" : "The user name on the bouncer has no spaces";
             case NetworkField.Bouncer or NetworkField.BouncerUser or NetworkField.BouncerNetwork or NetworkField.Device:

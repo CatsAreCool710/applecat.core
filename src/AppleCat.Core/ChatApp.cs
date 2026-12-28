@@ -435,6 +435,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Settings that change how lines read or look changed.</summary>
     public event Action? PreferencesChanged;
 
+    /// <summary>The colors that the user gave a network or people on it may have changed.</summary>
+    public event Action<ChatNetwork>? ColorsChanged;
+
+    internal void TellColors(ChatNetwork network) => ColorsChanged?.Invoke(network);
+
     // ---- Networks.
 
     public async Task StartAsync()

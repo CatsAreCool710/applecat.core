@@ -61,6 +61,11 @@ public static class ChatColors
         new("mention_background", "Behind mentions of you", WindowColors.Light.Mention, WindowColors.Dark.Mention),
         new("shade", "Behind every other message, when shaded", WindowColors.Light.Shade, WindowColors.Dark.Shade),
         new("lines", "Borders and lines", WindowColors.Light.Line, WindowColors.Dark.Line),
+
+        // They differ in how light and how blue they are too, for people who don't tell red and green apart.
+        Of("activity_message", "Conversations with new messages", 0x136986, 0x5CE6A0),
+        Of("activity_private", "Conversations with new private messages", 0x5900B2, 0xC6B3FF),
+        Of("activity_mention", "Conversations with new mentions of you", 0xB22D00, 0xFFC44D),
     ];
 
     /// <summary>What the first 16 colors that people put in messages look like. The others are the same everywhere.</summary>
@@ -88,6 +93,25 @@ public static class ChatColors
         ArgumentNullException.ThrowIfNull(color);
         return ReadableColors.On(background, OwnOf(preferences, color.Name) ?? (isDark ? color.Dark : color.Light), preferences.HasHighContrast ? ReadableColors.Strong : ReadableColors.Enough);
     }
+
+    /// <summary>The color of a conversation in which something is new, that can be read on the background and on what is selected. Null for none.</summary>
+    public static Rgb? OfActivity(Preferences preferences, ActivityKind kind, WindowColors colors)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        ArgumentNullException.ThrowIfNull(colors);
+        if (kind == ActivityKind.None || !preferences.ColorsActivity)
+        {
+            return null;
+        }
+
+        var its = Window.First(c => c.Name == NameOf(kind));
+        var enough = preferences.HasHighContrast ? ReadableColors.Strong : ReadableColors.Enough;
+        var found = Of(preferences, its, colors.IsDark, colors.Back);
+        found = ReadableColors.On(colors.Selected, found, enough);
+        return ReadableColors.Contrast(found, colors.Back) >= enough ? found : colors.Text;
+    }
+
+    private static string NameOf(ActivityKind kind) => kind switch { ActivityKind.Mention => "activity_mention", ActivityKind.Private => "activity_private", _ => "activity_message" };
 
     /// <summary>A color from its name, such as orange, or its number, such as #FF8800. Null when it is neither.</summary>
     public static Rgb? Parse(string text)

@@ -37,6 +37,9 @@ public static class ReadableColors
     /// <summary>What it asks of text for people who see less well.</summary>
     public const double Strong = 7;
 
+    /// <summary>What it asks of marks and other things that aren't text.</summary>
+    public const double Mark = 3;
+
     // In order of how different they look, also when they are small.
     private const string Shapes = "●▲■◆★▼♥♣♠✚✖◀▶○△□◇☆";
 

@@ -230,6 +230,11 @@ public static partial class Commands
             Show(c, $"Bouncer: {network.BouncerName}, user {config.BouncerUser}{(config.BouncerNetwork.Length > 0 ? $", network {config.BouncerNetwork}" : "")}{(config.Device.Length > 0 ? $", device {config.Device}" : "")}");
         }
 
+        if (config.Color.Length > 0)
+        {
+            Show(c, $"Color: {config.Color}");
+        }
+
         if (config.ProxyUse == ProxyUse.On)
         {
             Show(c, $"Proxy: {Options.NameOf(config.ProxyKind)}, {config.ProxyHost} {config.ProxyPort.ToString(CultureInfo.InvariantCulture)}{(config.ProxyUser.Length > 0 ? $", user {config.ProxyUser}" : "")}");
