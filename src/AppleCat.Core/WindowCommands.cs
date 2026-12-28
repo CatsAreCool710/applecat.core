@@ -80,6 +80,23 @@ public static partial class Commands
                 };
                 return isMoved is null ? Problem(c, "/window move needs up, down, first, last or a number")
                     : Answer(c, $"{here.Title} is window {app.Numbered.ToList().IndexOf(here) + 1}");
+            case "ORDER":
+                return Order(c, rest.Trim());
+            case "BESIDE" or "BELOW":
+                return OpenSplit(c, rest.Trim(), what.Equals("below", StringComparison.OrdinalIgnoreCase));
+            case "NEXT_SPLIT":
+                return GoTo(c, app.Splits.Neighbor(1), OneOnly);
+            case "PREVIOUS_SPLIT" or "PREV_SPLIT":
+                return GoTo(c, app.Splits.Neighbor(-1), OneOnly);
+            case "SWAP_SPLITS":
+                return app.Splits.Swap() ? Answer(c, app.Splits.Describe(app.Splits.Here.Shown!)) : Problem(c, OneOnly);
+            case "CLOSE_SPLIT":
+                var isOpen = app.Current == here;
+                return !app.Splits.IsSplit ? Problem(c, OneOnly)
+                    : !app.Splits.Close(here) ? Problem(c, $"{here.Title} isn't beside another conversation")
+                    : isOpen ? Yes : Answer(c, $"{here.Title} is only in the list now");
+            case "SPLIT_SIZE":
+                return SizeSplit(c, rest.Trim().TrimEnd('%'));
             case "GOTO":
                 return int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out var at)
                     ? GoTo(c, app.Numbered.ElementAtOrDefault(at - 1), $"There is no window {at}")
@@ -96,6 +113,70 @@ public static partial class Commands
             default:
                 return Problem(c, $"/window has no {what}");
         }
+    }
+
+    private const string OneOnly = "Only one conversation is in the window. /window beside puts another at its side";
+
+    /// <summary>"/window order PLACE": the place in the list, as moving with the keys or the mouse does.</summary>
+    private static Task<bool> Order(CommandCall c, string place)
+    {
+        var order = c.App.ListOrder;
+        var here = c.Conversation;
+        var last = order.Around(here).Count - 1;
+        if (place.Equals("name", StringComparison.OrdinalIgnoreCase))
+        {
+            return order.SortByName(c.Network) ? Answer(c, $"{c.Network.Title} is in the order of names") : Problem(c, $"{c.Network.Title} is in the order of names already");
+        }
+
+        var to = place.ToUpperInvariant() switch
+        {
+            "UP" => order.Around(here).ToList().IndexOf(here) - 1,
+            "DOWN" => order.Around(here).ToList().IndexOf(here) + 1,
+            "FIRST" => 0,
+            "LAST" => last,
+            _ => int.TryParse(place, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is >= 1 and <= 999 ? number - 1 : (int?)null,
+        };
+        return to is not { } wanted ? Problem(c, "/window order needs up, down, first, last, a number or name")
+            : order.Move(here, wanted) ? Answer(c, order.Describe(here))
+            : Problem(c, $"{here.Title} is {(wanted <= 0 ? "first" : wanted >= last ? "last" : "there")} already");
+    }
+
+    /// <summary>"/window beside [NAME or NUMBER]", and the same with below.</summary>
+    private static Task<bool> OpenSplit(CommandCall c, string name, bool isBelow)
+    {
+        var app = c.App;
+        var where = name.Length == 0 ? c.Conversation
+            : int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? app.Numbered.ElementAtOrDefault(number - 1)
+            : app.Search(name) is [{ } found, ..] ? found : null;
+        if (where is null)
+        {
+            return Problem(c, "No window by that name or number");
+        }
+
+        // Going to another says where one is. Staying doesn't.
+        var isThere = app.Current == where;
+        return app.Splits.Open(where, isBelow) is { } problem ? Problem(c, problem) : isThere ? Answer(c, app.Splits.DescribeAll()) : Yes;
+    }
+
+    private static Task<bool> SizeSplit(CommandCall c, string size)
+    {
+        var splits = c.App.Splits;
+        if (!splits.IsSplit || splits.Of(c.Conversation) is not { } split)
+        {
+            return Problem(c, OneOnly);
+        }
+
+        if (size.Length > 0)
+        {
+            if (!int.TryParse(size, NumberStyles.None, CultureInfo.InvariantCulture, out var percent) || percent is < 10 or > 90)
+            {
+                return Problem(c, "/window split_size needs a number from 10 to 90, for percent of the window");
+            }
+
+            splits.Resize(split, percent);
+        }
+
+        return Answer(c, $"{c.Conversation.Title}, {splits.PercentOf(split)}%");
     }
 
     private static string NetworkOf(Conversation window) =>

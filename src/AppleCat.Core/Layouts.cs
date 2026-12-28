@@ -31,14 +31,18 @@ public sealed class LayoutPlace
     public bool IsPinned { get; set; }
 
     public int PinPlace { get; set; }
+
+    public int ListPlace { get; set; }
 }
 
-/// <summary>The numbers and pins of all conversations, and the windows of their own.</summary>
+/// <summary>The numbers, pins and order of all conversations, the windows of their own, and those beside each other.</summary>
 public sealed class SavedLayout
 {
     public List<LayoutPlace> Places { get; set; } = [];
 
     public List<WindowPlace> OwnWindows { get; set; } = [];
+
+    public SavedSplits Splits { get; set; } = new();
 }
 
 /// <summary>
@@ -148,9 +152,10 @@ public sealed class Layouts(ChatApp app)
             Places = [.. app.Conversations.Select(c =>
             {
                 var (network, own) = ChatApp.NamesOf(c);
-                return new LayoutPlace { Network = network, Name = own, Number = c.Number, IsPinned = c.IsPinned, PinPlace = c.Config?.PinPlace ?? 0 };
+                return new LayoutPlace { Network = network, Name = own, Number = c.Number, IsPinned = c.IsPinned, PinPlace = c.Config?.PinPlace ?? 0, ListPlace = c.Config?.ListPlace ?? 0 };
             })],
             OwnWindows = [.. app.Settings.OwnWindows.Where(w => w.IsOpen).Select(w => w.Copy())],
+            Splits = app.Splits.Save(),
         };
         name = name.Trim();
         All[Find(name) ?? name] = layout;
@@ -172,6 +177,11 @@ public sealed class Layouts(ChatApp app)
             Put(place);
         }
 
+        foreach (var network in app.Networks)
+        {
+            network.SortConversations();
+        }
+
         foreach (var place in app.Settings.OwnWindows)
         {
             place.IsOpen = false;
@@ -183,6 +193,7 @@ public sealed class Layouts(ChatApp app)
             app.Settings.OwnWindows.Add(place.Copy());
         }
 
+        app.Splits.Use(All[known].Splits);
         app.SaveSoon();
         Used?.Invoke();
         return true;
@@ -219,7 +230,7 @@ public sealed class Layouts(ChatApp app)
         }
 
         var config = network.ConfigOf(place.Name);
-        (config.Number, config.PinPlace) = (place.Number, place.PinPlace);
+        (config.Number, config.PinPlace, config.ListPlace) = (place.Number, place.PinPlace, place.ListPlace);
         network.SetPinned(config, network.TakesPinsFromBouncer ? config.IsPinned : place.IsPinned);
     }
 }

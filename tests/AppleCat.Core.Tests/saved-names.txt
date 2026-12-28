@@ -1119,6 +1119,7 @@ ConversationConfig.IsOpenChat
 ConversationConfig.IsPinned
 ConversationConfig.KeepsHistory
 ConversationConfig.Levels
+ConversationConfig.ListPlace
 ConversationConfig.LogName
 ConversationConfig.Logs
 ConversationConfig.MentionWords
@@ -1163,6 +1164,7 @@ HeldText.IsAction
 HeldText.Text
 HeldText.Time
 LayoutPlace.IsPinned
+LayoutPlace.ListPlace
 LayoutPlace.Name
 LayoutPlace.Network
 LayoutPlace.Number
@@ -1774,6 +1776,9 @@ SaslMethod: ScramSha256
 SaslMethod: ScramSha512
 SavedLayout.OwnWindows
 SavedLayout.Places
+SavedLayout.Splits
+SavedSplits.IsBelow
+SavedSplits.Places
 ServerNoticeKind: Bans
 ServerNoticeKind: Channels
 ServerNoticeKind: Connections
@@ -1798,6 +1803,7 @@ Settings.PartialFiles
 Settings.Preferences
 Settings.ProgramCheckedAt
 Settings.SkippedVersion
+Settings.Splits
 Settings.Version
 Settings.Window
 Settings.Windows
@@ -1888,6 +1894,10 @@ SpeechRules.Mentions
 SpeechRules.Own
 SpeechRules.Summary
 SpeechRules.WhenNotOpen
+SplitPlace.IsOpen
+SplitPlace.Name
+SplitPlace.Network
+SplitPlace.Share
 SpokenEmoji: All
 SpokenEmoji: CountRepeats
 SpokenEmoji: None

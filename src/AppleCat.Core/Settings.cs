@@ -412,6 +412,9 @@ public sealed class ConversationConfig
     /// <summary>Its place among the pinned ones, the lowest first.</summary>
     public int PinPlace { get; set; }
 
+    /// <summary>Its place among the others when they are in an order made by hand, the lowest first, or 0 for by name.</summary>
+    public int ListPlace { get; set; }
+
     /// <summary>Whether it is kept, or null for the usual.</summary>
     public bool? KeepsHistory { get; set; }
 
@@ -1990,6 +1993,9 @@ public sealed class Settings
     /// <summary>Where conversations with a window of their own have it, and those that had one.</summary>
     public List<WindowPlace> OwnWindows { get; set; } = [];
 
+    /// <summary>The conversations that are beside each other in the window. None while there is only one.</summary>
+    public SavedSplits Splits { get; set; } = new();
+
     /// <summary>Orders of the conversations to change between, by name.</summary>
     public Dictionary<string, SavedLayout> Layouts { get; set; } = [];
 
@@ -2301,6 +2307,12 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.LinkPictureWidth = Math.Clamp(settings.Preferences.LinkPictureWidth, 80, 1200);
         settings.Preferences.QuietHours = DoNotDisturb.WhyNotHours(settings.Preferences.QuietHours ?? "") is null ? settings.Preferences.QuietHours! : "";
         settings.Layouts = (settings.Layouts ?? []).Where(l => l.Value is { Places: not null, OwnWindows: not null }).ToDictionary(l => l.Key, l => l.Value);
+        settings.Splits = SavedSplits.Checked(settings.Splits);
+        foreach (var layout in settings.Layouts.Values)
+        {
+            layout.Splits = SavedSplits.Checked(layout.Splits);
+        }
+
         settings.Preferences.TimePattern ??= "";
         settings.Preferences.CtcpReplies = CtcpText.Checked(settings.Preferences.CtcpReplies ?? CtcpText.Usual);
         settings.Preferences.QuitMessage ??= "";

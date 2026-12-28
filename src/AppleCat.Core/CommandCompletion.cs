@@ -170,10 +170,10 @@ internal static partial class CommandCompletion
                 return LevelNames;
             case "window" when Word(1) == "SERVER":
                 return Rest(networks.Append("all"), words, 2);
-            case "window" when Word(1) == "GOTO":
+            case "window" when Word(1) is "GOTO" or "BESIDE" or "BELOW":
                 return Rest(app.Conversations.Select(c => c.Title), words, 2);
-            case "window" when Word(1) == "MOVE":
-                return at == 2 ? ["up", "down", "first", "last"] : [];
+            case "window" when Word(1) is "MOVE" or "ORDER":
+                return at != 2 ? [] : Word(1) == "ORDER" ? ["up", "down", "first", "last", "name"] : ["up", "down", "first", "last"];
             case "layout" when at == 1:
                 return Verbs.Of(name);
             case "layout" when Word(1) is "SAVE" or "LOAD" or "REMOVE":
