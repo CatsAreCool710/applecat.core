@@ -67,6 +67,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         _gate = new SoundGate(() => Preferences, Clock);
         _current = Networks.FirstOrDefault(n => n.IsShown)?.Server;
         PlaceWindows();
+        Splits = new Splits(this);
     }
 
     /// <summary>When this began, as a timestamp of the clock.</summary>
@@ -304,6 +305,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public Bookmarks Bookmarks => field ??= new Bookmarks(this);
 
     public Layouts Layouts => field ??= new Layouts(this);
+
+    /// <summary>The conversations that are beside each other in the window.</summary>
+    public Splits Splits { get; }
+
+    /// <summary>The order of the list of conversations.</summary>
+    public ListOrder ListOrder => field ??= new ListOrder(this);
 
     public FileTransfers Files => field ??= new FileTransfers(this);
 
@@ -669,6 +676,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
     public async Task RemoveNetworkAsync(ChatNetwork network, bool forgetsHistory)
     {
+        foreach (var conversation in network.Conversations)
+        {
+            Splits.Close(conversation);
+        }
+
         // A window of the user's stays, and works with another network.
         if (Current is { Kind: not ConversationKind.Window } current && current.Network == network)
         {
@@ -1171,6 +1183,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Closing(Conversation conversation)
     {
+        Splits.Close(conversation);
         if (Current == conversation)
         {
             // Rather one in the same window than one that has its own.
@@ -1196,6 +1209,18 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>How many places of closed windows are kept.</summary>
     private const int MostPlaces = 100;
+
+    /// <summary>Puts a conversation that has a window of its own back among the others. False when it has none.</summary>
+    internal bool TakeOwnWindow(Conversation conversation)
+    {
+        if (PlaceOf(conversation) is not { IsOpen: true } place)
+        {
+            return false;
+        }
+
+        TakeOwnWindow(place);
+        return true;
+    }
 
     private WindowPlace? PlaceOf(Conversation conversation)
     {
@@ -1226,6 +1251,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         place.IsOpen = true;
+        Splits.Leave(conversation);
         SaveSometime();
         return place;
     }
@@ -1254,6 +1280,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     partial void OnCurrentChanged(Conversation? oldValue, Conversation? newValue)
     {
+        Splits.Follow(newValue);
         if (newValue is { Kind: not ConversationKind.Window })
         {
             newValue.Network.IsShown = true;
@@ -1831,6 +1858,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         _saveAt = _saveSometimeAt = null;
         RememberOpen();
+        Settings.Splits = Splits.Save();
         foreach (var network in Networks)
         {
             network.Remember();
@@ -1968,7 +1996,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         var before = Clock.GetUtcNow() - TimeSpan.FromMinutes(Preferences.ChatsCloseAfter);
         foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0 }
-            && c != Current && !HasOwnWindow(c) && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > c.Network.ServerTime.AddMinutes(-Preferences.ChatsCloseAfter))).ToList())
+            && c != Current && !HasOwnWindow(c) && Splits.Of(c) is null && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > c.Network.ServerTime.AddMinutes(-Preferences.ChatsCloseAfter))).ToList())
         {
             _ = chat.Network.CloseAsync(chat, isByUser: false);
         }

@@ -459,9 +459,27 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>Pinned ones, then channels, then chats, each in the order of the alphabet.</summary>
-    private static (bool, int, ConversationKind, string) Order(Conversation c) =>
-        (!c.IsPinned, c.IsPinned ? c.Config?.PinPlace ?? 0 : 0, c.Kind, c.Name.TrimStart('#', '&', '+', '!').ToUpperInvariant());
+    /// <summary>Pinned ones, then those in an order made by hand, then channels, then chats, each in the order of the alphabet.</summary>
+    private static (bool, int, ConversationKind, string) Order(Conversation c)
+    {
+        var config = c.Config;
+        var place = config is { IsPinned: true } ? config.PinPlace : config is { ListPlace: > 0 and var own } ? own : int.MaxValue;
+        return (config is not { IsPinned: true }, place, c.Kind, c.Name.TrimStart('#', '&', '+', '!').ToUpperInvariant());
+    }
+
+    /// <summary>Puts all of them where they belong now. Those that are there already aren't touched.</summary>
+    internal void SortConversations()
+    {
+        // The network itself is always the first.
+        foreach (var (index, conversation) in Conversations.Skip(1).OrderBy(Order).ToList().Index())
+        {
+            var from = Conversations.IndexOf(conversation);
+            if (from != index + 1)
+            {
+                Conversations.Move(from, index + 1);
+            }
+        }
+    }
 
     /// <summary>Moves a pinned conversation up or down among the pinned ones. False at the end of them.</summary>
     public bool MovePin(Conversation conversation, bool isUp)

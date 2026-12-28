@@ -330,13 +330,17 @@ See: window, unread
 - `/window number 1`: makes this the first
 - `/window move up`: moves it one place up in the numbers
 - `/window move 5`: moves it to the fifth place, and the others make room
+- `/window order up`: moves it one place up in the list of conversations, as dragging it does
+- `/window order name`: puts this network's conversations in the order of their names again
+- `/window beside #dogs`: shows #dogs beside this one. See the splits topic
 - `/window new notices NOTICES`: opens a window of its own for all notices. See the levels topic
 - `/window hidelevel JOINS PARTS QUITS`: hides who comes and goes here
 - `/window hidelevel -JOINS`: shows joins here, also when they are hidden everywhere else
-See: goto, close, levels, layout
+Numbers and the list are two orders that usually agree. `move` changes only the number. `order` changes the place in the list, and the number goes along. A conversation stays in its network, and with the pinned ones or below them. On a server, `order` moves the whole network.
+See: goto, close, levels, layout, splits, pin
 
 ## layout
-The numbers of the windows, which are pinned, and which are in windows of their own.
+The numbers of the windows, their order in the list, which are pinned, which are in windows of their own, and which are beside each other.
 - `/layout save`: every window keeps its number, also after a restart
 - `/layout save evening`: saves how it is now as evening
 - `/layout load evening`: goes back to that
@@ -1596,6 +1600,22 @@ Whoever sends you too much in a few seconds can be ignored for a while by itself
 - `/set -clear autoignore_level`: turns it off
 - `/ignore`: lists who is ignored, and until when
 See: spam, ignore, unignore, levels
+
+## splits: Conversations beside each other
+Up to four conversations can be in the window at once, each with its messages, topic and message box. They are all beside each other or all below each other. The lists of conversations and nicks are there once, and are about the one you are in.
+
+- `/window beside`: shows this conversation and the one you were in before beside each other
+- `/window beside #dogs`: opens #dogs beside this one, and goes there. A number does too, as in `/window beside 3`
+- `/window below #dogs`: the same, but one above the other. All of them turn that way
+- `/window next_split`: goes to the next one. `previous_split` goes back
+- `/window swap_splits`: lets this one and the next change places
+- `/window split_size 60`: gives this one 60 percent of the room
+- `/window close_split`: takes this one out of the window. It stays open in the list
+
+The one you are in is the open conversation, for everything: speech, sounds, commands and the keys for messages. The others are in view, but count as in the background, and so they are spoken, make sounds and count what is unread as you have set that for conversations that aren't open. `/chanset speech_not_open on` speaks one of them all the same. What is unread in one counts as read when you go there.
+
+Closing a conversation takes it out of the window too. The splits come back after a restart, and `/layout save` keeps them.
+See: window, layout, chanset
 
 ## levels: Message levels
 Every line has one or more levels, which say what it is about. They decide what is ignored, hidden, spoken, logged and sent to windows of its own.
