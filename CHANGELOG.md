@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- A private chat that was closed opens again only when someone else writes something new there, which wasn't read on another device either. It came back when it was closed before all that was missed had arrived, for what the user sent from another device, for old notices, and each time when this computer's clock was slow.
 - What the user sends from another device is spoken wherever the messages of others are, also in the background. It was only heard with the conversation open and the program in front. It has its sound too.
 - Reactions, deleted messages, what links lead to, and that a channel was joined are spoken in the background as messages are. That the user left a channel no longer depends on the setting for mentions.
 - Messages, the message box and the conversation list have text sizes of their own (`message_size`, `box_size`, `tree_size`), as the nick list has. The setting for the zoom is called `zoom`, not `text_size`.

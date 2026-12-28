@@ -430,7 +430,7 @@ public sealed partial class Conversation : ObservableObject
     internal void CaughtUpTo(DateTimeOffset time)
     {
         // A line from the future would hide what is said until then.
-        var now = Network.App.Clock.GetUtcNow();
+        var now = Network.ServerTime;
         time = time > now.AddMinutes(5) ? now : time;
         if (IsTalk && Remember() is var config && !(config.CaughtUpTo >= time))
         {

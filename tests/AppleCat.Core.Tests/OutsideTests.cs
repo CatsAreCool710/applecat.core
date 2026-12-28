@@ -212,6 +212,96 @@ public sealed class OutsideTests : IDisposable
         static MemorySecretStore t0() => new();
     });
 
+    /// <summary>What a bouncer has of a private chat that was closed here half an hour ago.</summary>
+    [Theory]
+    [InlineData("nothing new", "", false)]
+    [InlineData("written down later than it was said", "", false, 20)]
+    [InlineData("a new message", "ann PRIVMSG 10", true)]
+    [InlineData("only what the user sent from another device", "me PRIVMSG 10", false)]
+    [InlineData("only a notice", "ann NOTICE 10", false)]
+    [InlineData("read on another device", "ann PRIVMSG 10", false, 0, 5)]
+    [InlineData("one read on another device, and one after that", "ann PRIVMSG 10", true, 0, 15)]
+    public void A_closed_chat_opens_only_for_something_new(string what, string newer, bool isOpened, int listedAt = 0, int readAt = 0) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        var now = DateTimeOffset.UtcNow;
+        string At(int minutes) => now.AddMinutes(-minutes).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+
+        // It was closed before everything that was missed had come, so that is known only until long ago.
+        config.Conversations.Add(new() { Name = "ann", CaughtUpTo = now.AddHours(-3), ClosedAt = now.AddMinutes(-30) });
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("batch message-tags server-time draft/chathistory draft/read-marker");
+        await server.Expect("CHATHISTORY TARGETS");
+        var words = newer.Split(' ');
+        var last = newer.Length > 0 ? At(int.Parse(words[2], System.Globalization.CultureInfo.InvariantCulture)) : At(listedAt > 0 ? listedAt : 30);
+        await server.Send(":s BATCH +t draft/chathistory-targets", $"@batch=t :s CHATHISTORY TARGETS ann {last}", ":s BATCH -t");
+        if (newer.Length > 0 || listedAt > 0)
+        {
+            await server.Expect("MARKREAD ann");
+            await server.Send($":s MARKREAD ann {(readAt > 0 ? "timestamp=" + At(readAt) : "*")}");
+            if (readAt != 5)
+            {
+                var asked = DateTimeOffset.Parse((await server.Expect("CHATHISTORY AFTER ann")).Split('=', ' ')[4], System.Globalization.CultureInfo.InvariantCulture);
+                Assert.InRange((now.AddMinutes(readAt > 0 ? -readAt : -30) - asked).TotalSeconds, 0, 1);
+                await server.Send(":s BATCH +h chathistory ann", $"@batch=h;time={At(readAt > 0 ? readAt : 30)};msgid=n0 :ann!u@h PRIVMSG me :the last before");
+                if (newer.Length > 0)
+                {
+                    await server.Send($"@batch=h;time={last};msgid=n1 :{words[0]}!u@h {words[1]} {(words[0] == "me" ? "ann" : "me")} :hello again");
+                }
+
+                await server.Send(":s BATCH -h");
+                if (newer.Length == 0)
+                {
+                    // Nothing in it was new, so it is asked whether there is more.
+                    await server.Expect("CHATHISTORY AFTER ann");
+                    await server.Send(":s BATCH +i chathistory ann", ":s BATCH -i");
+                }
+            }
+        }
+
+        if (isOpened)
+        {
+            await t.Until(() => t.Network.Find("ann") is not null, "opened for " + what);
+            Assert.Null(t.Network.Find("ann")!.Config!.ClosedAt);
+        }
+        else
+        {
+            await t.Until(() => config.ChatsSeenUpTo is not null, "looked at for " + what);
+            Assert.True(t.Network.Find("ann") is null, what);
+        }
+
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
+    public void Closing_a_chat_goes_by_what_was_said_last() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var noon = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+        MessageEvent Said(string text, int minute, bool isHistory = false) => ModelTests.Said("ann", text, "ann", id: text) with { Time = noon.AddMinutes(minute), IsHistory = isHistory };
+        t.Network.Handle(Said("one", 0));
+        await t.Network.CloseAsync(t.Network.Find("ann")!);
+        var its = t.Network.Config.Conversations.Single(c => c.Name == "ann");
+        Assert.Equal(noon, its.ClosedAt);
+        t.Network.Handle(Said("one", 0, isHistory: true));
+        t.Network.Handle(Said("before", -5, isHistory: true));
+        Assert.Null(t.Network.Find("ann"));
+
+        // Live it opens, even with a time from a little before.
+        t.Network.Handle(Said("two", -1));
+        Assert.NotNull(t.Network.Find("ann"));
+        Assert.Null(its.ClosedAt);
+        await t.Network.CloseAsync(t.Network.Find("ann")!);
+        t.Network.Handle(Said("three", 5, isHistory: true));
+        Assert.NotNull(t.Network.Find("ann"));
+
+        // With nothing in it, it is closed now.
+        await t.Network.CloseAsync(t.Network.OpenChat("bob"));
+        Assert.InRange(t.Network.Config.Conversations.Single(c => c.Name == "bob").ClosedAt!.Value, t.App.Clock.GetUtcNow().AddMinutes(-1), t.App.Clock.GetUtcNow());
+    });
+
     [Fact]
     public void Every_private_chat_is_found_when_the_server_tells_few_at_once() => OneThread.Run(async () =>
     {

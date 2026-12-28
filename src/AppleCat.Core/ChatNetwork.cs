@@ -109,6 +109,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _renamed = new Dictionary<string, (string, DateTimeOffset, bool)>(Names);
         _newKeys = new Dictionary<string, string>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
+        _readAsked = new Dictionary<string, TaskCompletionSource<DateTimeOffset?>>(Names);
         Strangers = new Strangers(this);
         _bothers = new(app.Clock, 5, TimeSpan.FromMinutes(1));
         Server = new Conversation(this, "", ConversationKind.Server) { IsIn = true };
@@ -538,6 +539,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     public void CheckNow() => _irc?.CheckNow();
 
+    /// <summary>What time it is for the server, whose times messages have.</summary>
+    internal DateTimeOffset ServerTime => _irc?.ServerTime ?? App.Clock.GetUtcNow();
+
     /// <summary>How many lines and bytes this network took since AppleCat was started, without what encryption adds.</summary>
     public IrcTraffic Moved => _irc?.Traffic ?? default;
 
@@ -782,6 +786,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         var chat = Open(nick, ConversationKind.Chat);
         Strangers.Opened(nick);
+        chat.Remember().ClosedAt = null;
         if (!chat.Remember().IsOpenChat)
         {
             chat.Remember().IsOpenChat = true;
@@ -843,6 +848,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (conversation.Config is { } config)
         {
             config.IsOpenChat = false;
+            if (conversation.Kind == ConversationKind.Chat)
+            {
+                // What is still to come from before then may never have been here, but was closed too.
+                var (last, now) = (conversation.Lines.LastOrDefault(l => l is { IsChat: true, SendState: SendState.Done })?.Time, ServerTime);
+                config.ClosedAt = last < now ? last : now;
+            }
         }
 
         App.Closing(conversation);
@@ -1267,26 +1278,34 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     continue;
                 }
 
-                // One that was closed is only news with something new in it.
-                var known = Config.Conversations.Find(c => Names.Equals(c.Name, found.Conversation))?.CaughtUpTo;
-                if (found.LastMessageAt <= known)
+                // Only something new opens one, and what was looked at before, was closed, or was
+                // read on another device isn't new.
+                var its = Config.Conversations.Find(c => Names.Equals(c.Name, found.Conversation));
+                var from = Later(Later(its?.CaughtUpTo, its?.ClosedAt), Config.ChatsSeenUpTo) ?? since;
+                if (found.LastMessageAt <= from)
                 {
                     continue;
                 }
 
-                var missed = (await irc.GetHistoryAsync(found.Conversation, HistoryRange.After, new HistoryPoint(known ?? since, null), HistoryPage)).Events;
-                if ((Levels.Msgs & Preferences.ChatLevels) != Levels.None)
+                from = Later(from, await ReadUpToAsync(irc, found.Conversation))!.Value;
+                // The answer can begin with what was said just then, which is known.
+                var missed = found.LastMessageAt <= from ? [] : (await irc.GetHistoryAsync(found.Conversation, HistoryRange.After, new HistoryPoint(from, null), HistoryPage))
+                    .Events.Where(m => m.Time > from).ToList();
+                if (Find(found.Conversation) is not null)
                 {
-                    if (missed.OfType<MessageEvent>().Any(m => m.IsOwn || !IsIgnored(m.Sender, Levels.Msgs, null, Irc.Text.FormattedText.Strip(m.Text))))
-                    {
-                        chats.Add(OpenChat(found.Conversation));
-                    }
+                    // Someone wrote there meanwhile.
+                    continue;
+                }
 
+                if (missed.OfType<MessageEvent>().Any(m => m.IsOwn ? its?.ClosedAt is null && Preferences.OpensOwnChats && (Levels.Msgs & Preferences.ChatLevels) != Levels.None
+                    : (LevelIn(m) & Preferences.ChatLevels) != Levels.None && !IsIgnored(m.Sender, LevelIn(m), null, Irc.Text.FormattedText.Strip(m.Text))))
+                {
+                    chats.Add(OpenChat(found.Conversation));
                     continue;
                 }
 
                 // These have no chat of their own, and go where such lines go.
-                foreach (var happened in missed)
+                foreach (var happened in missed.Where(m => m is not MessageEvent { IsOwn: true }))
                 {
                     Handle(happened);
                 }
@@ -1311,6 +1330,38 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             Config.ChatsSeenUpTo = arrivedAt;
             App.SaveSoon();
+        }
+    }
+
+    private static DateTimeOffset? Later(DateTimeOffset? one, DateTimeOffset? other) => one is null || other > one ? other : one;
+
+    private static Levels LevelIn(MessageEvent message) => LevelOf(
+        message.Kind switch { MessageKind.Action => LineKind.Action, MessageKind.Notice => LineKind.Notice, _ => LineKind.Message }, isPrivate: true, isMention: false);
+
+    /// <summary>Whoever waits to hear how far a private chat was read on the user's devices.</summary>
+    private readonly Dictionary<string, TaskCompletionSource<DateTimeOffset?>> _readAsked;
+
+    /// <summary>How far a private chat was read on any of the user's devices, or null when the server doesn't tell.</summary>
+    private async Task<DateTimeOffset?> ReadUpToAsync(IrcNetwork irc, string nick)
+    {
+        if (!Can("draft/read-marker"))
+        {
+            return null;
+        }
+
+        var answer = _readAsked[nick] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await irc.AskReadMarkerAsync(nick);
+            return await answer.Task.WaitAsync(TimeSpan.FromSeconds(10), App.Clock);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            _readAsked.Remove(nick);
         }
     }
 
@@ -2406,8 +2457,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 App.History.Delete(Config.Id, Key(e.Conversation), e.MessageId);
                 break;
-            case ReadMarkerEvent { ReadUpTo: { } upTo } e:
-                Find(e.Conversation)?.ReadUpTo(upTo);
+            case ReadMarkerEvent e:
+                if (e.ReadUpTo is { } upTo)
+                {
+                    Find(e.Conversation)?.ReadUpTo(upTo);
+                }
+
+                if (_readAsked.TryGetValue(e.Conversation, out var asking))
+                {
+                    asking.TrySetResult(e.ReadUpTo);
+                }
+
                 break;
             case ClientTagEvent e:
                 WasRead(e);
@@ -2689,6 +2749,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if (_closing.Contains(name))
             {
+                return;
+            }
+
+            if (isPrivate && e.IsHistory && Config.Conversations.Find(c => Names.Equals(c.Name, name))?.ClosedAt >= e.Time)
+            {
+                // Played again after the user closed it.
                 return;
             }
 

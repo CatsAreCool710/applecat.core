@@ -353,6 +353,12 @@ public sealed class ConversationConfig
     /// <summary>Everything said there until then is here, so only what came later has to be asked for.</summary>
     public DateTimeOffset? CaughtUpTo { get; set; }
 
+    /// <summary>
+    /// The user closed this private chat after what was said until then, by the server's clock. Only
+    /// what others write later opens it again.
+    /// </summary>
+    public DateTimeOffset? ClosedAt { get; set; }
+
     /// <summary>The lines it takes besides its own, or null for the usual.</summary>
     [JsonConverter(typeof(LevelsConverter))]
     public Levels? Levels { get; set; }
