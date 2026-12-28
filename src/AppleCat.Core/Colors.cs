@@ -63,10 +63,13 @@ public static class ReadableColors
         return (Math.Max(light, dark) + 0.05) / (Math.Min(light, dark) + 0.05);
     }
 
+    /// <summary>Whether text on it is best light.</summary>
+    public static bool IsDark(Rgb background) => Luminance(background) <= 0.18;
+
     /// <summary>The same colour, made darker or lighter until it can be read.</summary>
     public static Rgb On(Rgb background, Rgb color, double enough = Enough)
     {
-        var towards = Luminance(background) > 0.18 ? Rgb.Black : Rgb.White;
+        var towards = IsDark(background) ? Rgb.White : Rgb.Black;
         for (var part = 0.0; part < 1; part += 0.05)
         {
             var mixed = Mix(color, towards, part);
@@ -108,7 +111,8 @@ public static class ReadableColors
         return new Rgb(Part(0), Part(8), Part(4));
     }
 
-    private static Rgb Mix(Rgb from, Rgb to, double part)
+    /// <summary>A part of the way from one color to another, from 0 to 1.</summary>
+    public static Rgb Mix(Rgb from, Rgb to, double part)
     {
         byte Part(byte a, byte b) => (byte)Math.Round(a + ((b - a) * part));
         return new Rgb(Part(from.R, to.R), Part(from.G, to.G), Part(from.B, to.B));

@@ -434,6 +434,8 @@ public static partial class Commands
             "Lists or changes the networks of soju or ZNC. Put quotes around a value with spaces", Bouncer),
         new("soundprofile", "[NAME, save NAME or remove NAME]", "Lists the sound profiles, chooses which sounds are on, or saves the ones that are as your own profile", SoundProfileOf),
         new("soundtheme", "[NAME, default, add FILE or FOLDER, remove NAME, new FOLDER, check [FOLDER], pack FOLDER [FILE], or play [NAME]]", "Lists your sound themes, chooses one or adds one, and helps to make one", SoundThemeOf),
+        new("colortheme", "[NAME, default, save NAME, add FILE, export NAME [FILE] or remove NAME]", "Lists the color themes, chooses one, or keeps your colors as one", ColorThemeOf),
+        new("colors", "[all]", "Shows the colors for messages with their numbers", ColorsOf),
         new("certificate", "[make, add, or trust [FINGERPRINT or none]]", "Shows your certificate for this network, makes one, has your account take it as a login, or trusts the server's", Certificate, "cert"),
         new("bouncerserv", "COMMAND", "Sends a command to soju", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")
             : c.Network.SayToAsync("BouncerServ", c.Rest, MessageKind.Message, null), "soju"),

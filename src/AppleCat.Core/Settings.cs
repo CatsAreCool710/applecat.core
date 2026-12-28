@@ -1121,8 +1121,35 @@ public sealed class Preferences : ISoundChoice
     /// <summary>What is copied in the other way, or empty for the default.</summary>
     public string OtherCopyFormat { get; set; } = "";
 
-    /// <summary>The colors that the user chose, by name.</summary>
+    /// <summary>The colors that the user chose, by name. They come before those of the color theme.</summary>
     public Dictionary<string, string> Colors { get; set; } = [];
+
+    /// <summary>The color theme in use, or null for the usual colors.</summary>
+    public ColorTheme? ColorTheme { get; set; }
+
+    /// <summary>Shows *this* in bold and _this_ underlined.</summary>
+    public bool ShowsTypedStyles { get; set; }
+
+    /// <summary>A line above the message box that shows how the message will look, while there is formatting in it.</summary>
+    public bool ShowsFormatPreview { get; set; } = true;
+
+    /// <summary>Buttons for text styles, colors and emoji beside the message box.</summary>
+    public bool ShowsFormatBar { get; set; } = true;
+
+    /// <summary>The conversations in a row, besides the list or in place of it.</summary>
+    public TabPlace ConversationTabs { get; set; }
+
+    /// <summary>People who are away are fainter in the nick list.</summary>
+    public bool DimsAway { get; set; } = true;
+
+    /// <summary>Pointing at a nick shows what is known about them.</summary>
+    public bool ShowsNickCards { get; set; } = true;
+
+    /// <summary>Asks sites for the pictures that people chose. They see the address of who asks, so this is off at first.</summary>
+    public bool ShowsAvatars { get; set; }
+
+    /// <summary>The same for the pictures of networks.</summary>
+    public bool ShowsNetworkIcons { get; set; }
 
     /// <summary>The width of the column of nicks, when they have one.</summary>
     public int NickColumnWidth { get; set; } = 130;

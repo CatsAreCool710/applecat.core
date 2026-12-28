@@ -46,6 +46,11 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Color themes: `ColorThemes` has six, and keeps, reads and writes those of the user. `/colortheme` chooses and keeps them. `WindowColors.Of` has the colors of windows, and `ChatColors.Of` those of messages, always readable. A program sets `ChatApp.IsSystemDark`.
+- `ChatColors.Window` can be changed too, such as the background and the accent, and `ChatColors.Numbered` are the 16 colors of messages. `/colors` shows them. `ColorNames` has a name for each of the 99.
+- `TypedStyles` shows `*this*` in bold and `_this_` underlined (`typed_styles`, off).
+- `Avatars` has the pictures of people and networks (`avatars` and `network_icons`, off, since the sites see who asks), and `NickCard` what is known about someone without asking (`nick_cards`).
+- Settings for programs with windows: `format_preview`, `format_bar`, `conversation_tabs` and `dim_away`.
 - `/bind` lists only what has a shortcut, and `/bind -list` all that can have one. `Commands.ForKeys` has every command for programs that let people choose one, instead of `WorthKeys`.
 - Scripts and plugins can say which kinds of AppleCat they are for, with `@apps gui` or `cli`, and ask what can be shown with `can`. A program sets `ChatApp.Kind`, and says in `IClientActions.Can` whether it has windows, menus and pictures.
 - Without pictures, what a script shows is told in a line, and nothing is downloaded for it.

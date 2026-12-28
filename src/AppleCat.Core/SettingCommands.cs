@@ -98,6 +98,90 @@ public static partial class Commands
         }
     }
 
+    /// <summary>The color themes, and those of the user.</summary>
+    private static async Task<bool> ColorThemeOf(CommandCall c)
+    {
+        var (what, rest) = CommandCall.Split(c.Rest);
+        var (folder, preferences) = (c.App.DataFolder, c.App.Preferences);
+        try
+        {
+            if (ColorThemes.Find(folder, c.Rest.Trim()) is { } wanted)
+            {
+                return await Use(wanted, "Color theme: " + wanted.Name + (preferences.Colors.Count == 0 ? "" : ". The colors that you chose yourself stay. /set -default color.NAME puts one back"));
+            }
+
+            switch (what.ToUpperInvariant())
+            {
+                case "":
+                    var all = ColorThemes.List(folder);
+                    foreach (var theme in all)
+                    {
+                        Show(c, theme.Spoken + (theme.Name.Equals(preferences.ColorTheme?.Name, StringComparison.OrdinalIgnoreCase) ? ", in use" : ""));
+                    }
+
+                    return await Answer(c, Listed(c, Wording.Count(all.Length, "color theme", "color themes")));
+                case "DEFAULT" when rest.Length == 0:
+                    return await Use(null, "The usual colors");
+                case "SAVE" when rest.Length > 0:
+                    if (ColorThemes.WhyNot(rest) is { } wrong)
+                    {
+                        return await Problem(c, wrong);
+                    }
+
+                    ColorThemes.Save(folder, ColorThemes.Of(preferences, rest.Trim(), c.Network.Nick, WindowColors.Of(preferences, c.App.IsSystemDark).IsDark));
+                    return await Answer(c, $"Your colors are saved as {rest.Trim()}. /colortheme export {rest.Trim()} makes a file to give to others");
+                case "ADD" when rest.Length > 0:
+                    var added = ColorThemes.Add(folder, Uploads.PathOf(rest.Trim('"')));
+                    return await Use(added, "Color theme added: " + added.Name);
+                case "EXPORT" when rest.Length > 0:
+                    var at = rest.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? rest.LastIndexOf(" \"", StringComparison.Ordinal) is > 0 and var quote ? quote : rest.LastIndexOf(' ') : -1;
+                    var name = (at < 0 ? rest : rest[..at]).Trim();
+                    if (ColorThemes.Find(folder, name) is not { } given)
+                    {
+                        return await Problem(c, $"There is no color theme {name}");
+                    }
+
+                    var file = Uploads.PathOf(at < 0 ? Path.Combine(c.App.LogFolder, string.Concat(given.Name.Split(Path.GetInvalidFileNameChars())) + ".json") : rest[at..].Trim().Trim('"'));
+                    if (File.Exists(file))
+                    {
+                        return await Problem(c, $"There is a file {file} already");
+                    }
+
+                    ColorThemes.Write(given, file);
+                    return await Answer(c, $"The theme is in {file}. Others add it with /colortheme add");
+                case "REMOVE" when ColorThemes.Find(folder, rest) is { } gone:
+                    if (ColorThemes.IsOurs(gone.Name))
+                    {
+                        return await Problem(c, $"{gone.Name} comes with AppleCat and stays");
+                    }
+
+                    ColorThemes.Remove(folder, gone.Name);
+                    return gone.Name == preferences.ColorTheme?.Name ? await Use(null, $"{gone.Name} removed. The usual colors") : await Answer(c, $"{gone.Name} removed");
+                default:
+                    return await Problem(c, $"There is no color theme {(what.Equals("remove", StringComparison.OrdinalIgnoreCase) ? rest : c.Rest)}");
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return await Problem(c, e.Message);
+        }
+
+        Task<bool> Use(ColorTheme? theme, string answer)
+        {
+            ColorThemes.Use(preferences, theme);
+            c.App.ApplyPreferences();
+            return Answer(c, answer);
+        }
+    }
+
+    /// <summary>The colors for messages, each in itself, with its number.</summary>
+    private static Task<bool> ColorsOf(CommandCall c)
+    {
+        var all = Enumerable.Range(0, c.Rest.Trim().Equals("all", StringComparison.OrdinalIgnoreCase) ? 99 : 16);
+        c.App.Write(c.Conversation, [.. all.Select(n => $"{n}: \u0003{ColorNames.Code(n)}{ColorNames.All[n]}\u0003")]);
+        return Yes;
+    }
+
     private static Task<bool> SoundThemeOf(CommandCall c)
     {
         var (what, rest) = CommandCall.Split(c.Rest);

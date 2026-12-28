@@ -35,6 +35,14 @@ public enum MessageLayout
     Custom,
 }
 
+/// <summary>Where the conversations are in a row.</summary>
+public enum TabPlace
+{
+    None,
+    Top,
+    Bottom,
+}
+
 public enum MessageSpacing
 {
     Tight,

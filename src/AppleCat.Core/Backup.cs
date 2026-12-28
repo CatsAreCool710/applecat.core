@@ -63,7 +63,7 @@ public static class Backup
     internal const string Themes = "themes";
     internal const string OwnSounds = "sounds";
 
-    private static readonly string[] _folders = [.. _scriptFolders, Certificates, Themes, OwnSounds];
+    private static readonly string[] _folders = [.. _scriptFolders, Certificates, Themes, OwnSounds, ColorThemes.Folder];
 
     /// <summary>Where a backup waits to be used by the next start.</summary>
     private const string Waiting = "restore";

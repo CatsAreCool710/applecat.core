@@ -27,7 +27,7 @@ public sealed class CommandTests
     public void Every_setting_can_be_read_written_and_reset()
     {
         // A setting that is added and forgotten here is one that no command can reach.
-        string[] elsewhere = ["SoundSwitches", "SoundFiles", "Keys", "TimePattern", "QuietUntil", "QuietHoursBegan", "IsQuietAway", "Ignored", "ExtraLogs", "SoundTheme", "SoundProfile", "OwnSoundProfiles", "DeletesClosedHistory", "OldPersonSounds"];
+        string[] elsewhere = ["SoundSwitches", "SoundFiles", "Keys", "TimePattern", "QuietUntil", "QuietHoursBegan", "IsQuietAway", "Ignored", "ExtraLogs", "SoundTheme", "ColorTheme", "SoundProfile", "OwnSoundProfiles", "DeletesClosedHistory", "OldPersonSounds"];
 
         // The proxy can't be turned on without one.
         var usual = new Preferences { ProxyHost = "proxy.test" };

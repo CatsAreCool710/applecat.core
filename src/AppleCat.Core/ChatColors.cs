@@ -17,6 +17,7 @@
 
 using System.Collections.Immutable;
 using System.Drawing;
+using AppleCat.Irc.Text;
 
 namespace AppleCat.Core;
 
@@ -50,12 +51,42 @@ public static class ChatColors
         Of("error", "Errors", 0xB3121D, 0xFFB4B4),
     ];
 
+    /// <summary>The colors of windows, apart from messages.</summary>
+    public static ImmutableArray<ChatColor> Window { get; } =
+    [
+        new("background", "Background", WindowColors.Light.Back, WindowColors.Dark.Back),
+        new("window_text", "Text of lists and bars", WindowColors.Light.Text, WindowColors.Dark.Text),
+        new("accent", "Accent, for buttons, links and marks", WindowColors.Light.Accent, WindowColors.Dark.Accent),
+        new("selected", "Behind what is selected", WindowColors.Light.Selected, WindowColors.Dark.Selected),
+        new("mention_background", "Behind mentions of you", WindowColors.Light.Mention, WindowColors.Dark.Mention),
+        new("shade", "Behind every other message, when shaded", WindowColors.Light.Shade, WindowColors.Dark.Shade),
+        new("lines", "Borders and lines", WindowColors.Light.Line, WindowColors.Dark.Line),
+    ];
+
+    /// <summary>What the first 16 colors that people put in messages look like. The others are the same everywhere.</summary>
+    public static ImmutableArray<ChatColor> Numbered { get; } =
+        [.. Enumerable.Range(0, 16).Select(n => new ChatColor($"irc{n}", $"Color {n} in messages, {ColorNames.All[n].ToLowerInvariant()}", ReadableColors.From(TextColor.Numbered(n)), ReadableColors.From(TextColor.Numbered(n))))];
+
+    /// <summary>All that can be chosen.</summary>
+    public static ImmutableArray<ChatColor> Every { get; } = [.. All, .. Window, .. Numbered];
+
+    /// <summary>What the user chose for one of them, or their color theme has. Null when it is the usual one.</summary>
+    public static Rgb? OwnOf(Preferences preferences, string name)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return (preferences.Colors.TryGetValue(name, out var text) ? Parse(text) : null) ?? (preferences.ColorTheme?.Colors.TryGetValue(name, out var its) == true ? Parse(its) : null);
+    }
+
+    /// <summary>A color that someone put in a message, as the user has it.</summary>
+    public static Rgb Of(Preferences preferences, TextColor color) =>
+        color is { IsExact: false, Value: >= 0 and < 16 } ? OwnOf(preferences, $"irc{color.Value}") ?? ReadableColors.From(color) : ReadableColors.From(color);
+
     /// <summary>The color of one of them, as the user has it, that can be read on a background.</summary>
     public static Rgb Of(Preferences preferences, ChatColor color, bool isDark, Rgb background)
     {
         ArgumentNullException.ThrowIfNull(preferences);
         ArgumentNullException.ThrowIfNull(color);
-        return ReadableColors.On(background, preferences.Colors.TryGetValue(color.Name, out var text) && Parse(text) is { } own ? own : isDark ? color.Dark : color.Light, preferences.HasHighContrast ? ReadableColors.Strong : ReadableColors.Enough);
+        return ReadableColors.On(background, OwnOf(preferences, color.Name) ?? (isDark ? color.Dark : color.Light), preferences.HasHighContrast ? ReadableColors.Strong : ReadableColors.Enough);
     }
 
     /// <summary>A color from its name, such as orange, or its number, such as #FF8800. Null when it is neither.</summary>

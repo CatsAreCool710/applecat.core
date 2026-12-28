@@ -264,6 +264,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Titles and pictures of links.</summary>
     public LinkPreviews LinkPreviews { get => field ??= new LinkPreviews(this); internal set; }
 
+    /// <summary>The pictures of people and networks.</summary>
+    public Avatars Avatars => field ??= new Avatars(this);
+
+    /// <summary>Whether the system uses dark colors, as far as the program can tell. Only what the user sees depends on it.</summary>
+    public bool IsSystemDark { get; set; }
+
     public Uploads Uploads => field ??= new Uploads(this);
 
     /// <summary>Mentions, links, and going from one message with some words to the next.</summary>

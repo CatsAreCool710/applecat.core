@@ -407,6 +407,24 @@ See: soundtheme, sounds
 - `/soundtheme pack ~/Bells`: makes the zip file to give to others
 See: soundprofile, sounds
 
+## colortheme
+- `/colortheme`: lists the color themes, those that come with AppleCat and yours
+- `/colortheme Midnight`: uses that one
+- `/colortheme default`: goes back to the usual colors, light or dark
+- `/colortheme save My colors`: keeps the colors you have now as a theme
+- `/colortheme export My colors`: makes a file of it to give to others
+- `/colortheme add ~/Downloads/plum.json`: adds a theme from such a file
+- `/colortheme remove My colors`: removes one of yours
+A color of your own comes before that of the theme: `/set color.accent orange`. `/set color` lists all of them.
+Text is made lighter or darker when it couldn't be read on its background.
+See: colors, set
+
+## colors
+- `/colors`: the 16 usual colors for messages, each with its number
+- `/colors all`: all 99
+What each of the first 16 looks like to you can be changed too: `/set color.irc4 #FF6060`.
+See: colortheme, set
+
 ## dnd
 Do not disturb. People you allow still get through.
 - `/dnd`: turns it on or off

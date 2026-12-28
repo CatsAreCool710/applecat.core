@@ -61,9 +61,9 @@ public class OptionTests
     [Fact]
     public void Every_setting_has_a_command()
     {
-        // These have commands of their own: /bind, /log, /ignore, /dnd, /soundprofile and /soundtheme. OfSystem is what one system adds. DeletesClosedHistory is only read from old files.
+        // These have commands of their own: /bind, /log, /ignore, /dnd, /soundprofile, /soundtheme and /colortheme. OfSystem is what one system adds. DeletesClosedHistory is only read from old files.
         Assert.Empty(Missing<Preferences>(
-            Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "QuietHours", "QuietHoursBegan", "SoundsOfPeople", "OldPersonSounds", "IsQuietAway", "OwnSoundProfiles", "OfSystem", "SoundTheme", "DeletesClosedHistory"));
+            Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "QuietHours", "QuietHoursBegan", "SoundsOfPeople", "OldPersonSounds", "IsQuietAway", "OwnSoundProfiles", "OfSystem", "SoundTheme", "ColorTheme", "DeletesClosedHistory"));
 
         // And these /join, /friend and /ignore. The others are what AppleCat keeps for itself.
         Assert.Empty(Missing<NetworkConfig>(
