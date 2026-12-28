@@ -69,18 +69,25 @@ public sealed record WindowColors(bool IsDark, Rgb Back, Rgb Text, Rgb Dim, Rgb 
 
         // No text can be read on both a light and a dark color, so the selection comes closer to the background until some can.
         var onBack = ReadableColors.On(back, plain, enough);
+        var isFound = false;
         for (var (nearer, i) = (selected, 0); i < 20; nearer = ReadableColors.Mix(nearer, back, 0.15), i++)
         {
             var onBoth = ReadableColors.On(nearer, onBack, enough);
             if (ReadableColors.Contrast(back, onBoth) >= enough && ReadableColors.Contrast(nearer, onBoth) >= enough)
             {
-                selected = nearer;
+                (selected, isFound) = (nearer, true);
                 break;
             }
         }
 
+        if (!isFound)
+        {
+            // On a color between light and dark, text is barely far enough from it. A selection on its other side is farther still.
+            selected = ReadableColors.Mix(back, ReadableColors.Contrast(onBack, Rgb.White) < ReadableColors.Contrast(onBack, Rgb.Black) ? Rgb.Black : Rgb.White, 0.25);
+        }
+
         // Text is on both, so it has to be read on the one that is harder.
-        var text = ReadableColors.On(selected, ReadableColors.On(back, plain, enough), enough);
+        var text = isFound ? ReadableColors.On(selected, onBack, enough) : onBack;
 
         // The user's own colors behind messages give way when nobody could read those.
         Rgb UnderText(Rgb its)

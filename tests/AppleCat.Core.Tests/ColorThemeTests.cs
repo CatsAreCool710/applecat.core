@@ -145,4 +145,31 @@ public sealed class ColorThemeTests : IDisposable
         Assert.False(await Type("/colortheme show nothing"));
         Assert.Contains("Twilight", CommandCompletion.After(t.Network.Server, ["colortheme", "show"], "") ?? []);
     });
+
+    /// <summary>No gray of the user's own makes the text of windows hard to read, and neither does a color between light and dark.</summary>
+    [Fact]
+    public void Text_can_be_read_on_any_background_of_your_own()
+    {
+        var wrong = new List<string>();
+        foreach (var isStrong in new[] { false, true })
+        {
+            foreach (var back in Enumerable.Range(0, 52).Select(i => $"#{i * 5:X2}{i * 5:X2}{i * 5:X2}").Concat(["#777777", "#767676", "#CC4444", "#3388AA", "#AA7700", "#8866CC"]))
+            {
+                var preferences = new Preferences { HasHighContrast = isStrong };
+                preferences.Colors["background"] = back;
+                var colors = WindowColors.Of(preferences, isSystemDark: false);
+
+                // On some colors not even black and white reach what is wanted.
+                var best = Math.Max(ReadableColors.Contrast(colors.Back, Rgb.From(0)), ReadableColors.Contrast(colors.Back, Rgb.From(0xFFFFFF)));
+                var enough = Math.Min(isStrong ? ReadableColors.Strong : ReadableColors.Enough, best);
+                var (onBack, onSelected) = (ReadableColors.Contrast(colors.Back, colors.Text), ReadableColors.Contrast(colors.Selected, colors.Text));
+                if (onBack < enough - 0.01 || onSelected < enough - 0.01)
+                {
+                    wrong.Add($"{back}{(isStrong ? " strong" : "")}: {onBack:0.0} and {onSelected:0.0} instead of {enough:0.0}");
+                }
+            }
+        }
+
+        Assert.Empty(wrong);
+    }
 }

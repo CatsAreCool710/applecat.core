@@ -72,7 +72,13 @@ public static class ReadableColors
     /// <summary>The same color, made darker or lighter until it can be read.</summary>
     public static Rgb On(Rgb background, Rgb color, double enough = Enough)
     {
+        // On a color between light and dark, only one of the two may be far enough from it.
         var towards = IsDark(background) ? Rgb.White : Rgb.Black;
+        if (Contrast(towards, background) < enough)
+        {
+            towards = Contrast(Rgb.White, background) > Contrast(Rgb.Black, background) ? Rgb.White : Rgb.Black;
+        }
+
         for (var part = 0.0; part < 1; part += 0.05)
         {
             var mixed = Mix(color, towards, part);

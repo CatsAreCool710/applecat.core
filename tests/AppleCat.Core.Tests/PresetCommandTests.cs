@@ -58,7 +58,7 @@ public sealed class PresetCommandTests : IDisposable
         Assert.Equal("{nick} purrs {message}", p.SpeechFormats.Message);
         Assert.True(await Type(t, "/format speech 1 -yes"));
         Assert.Equal("", p.SpeechFormats.Message);
-        Assert.False(await Type(t, "/format speech 9"));
+        Assert.False(await Type(t, "/format speech 99"));
         Assert.False(await Type(t, "/format smell 1"));
         Assert.Equal("/format speech ", Complete(t, "/format sp"));
         Assert.Equal("/format messages Time in brackets, [14:05] ann: hello ", Complete(t, "/format messages Time i"));

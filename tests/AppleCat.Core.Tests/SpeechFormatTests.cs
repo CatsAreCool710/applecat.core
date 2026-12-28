@@ -55,12 +55,50 @@ public sealed class SpeechFormatTests
         string Read(string format)
         {
             preferences.ReadFormats.Message = format;
-            return new ChatLine(new Wording(() => preferences)) { Kind = LineKind.Message, Time = DateTimeOffset.UnixEpoch, Sender = "ann", Text = "hello me", IsMention = true }.ToString();
+            return new ChatLine(new Wording(() => preferences)) { Kind = LineKind.Message, Time = DateTimeOffset.UnixEpoch, Sender = "ann", Text = "hello me", IsMention = true, Level = Levels.Public }.ToString();
         }
 
         Assert.Equal("ann: hello me, mention", Read(""));
         Assert.Equal("mention, ann: hello me", Read("[{mention}, ]{nick}: {message}"));
         Assert.Equal("ann: hello me", Read("{nick}: {message}"));
+        Assert.Equal("ann, mention: hello me", Read("{nick}[, {mention}]: {message}"));
+    }
+
+    [Fact]
+    public void Presets_say_mention_where_their_names_have_it()
+    {
+        foreach (var set in new[] { SpeechFormats.Speech, SpeechFormats.Reading })
+        {
+            foreach (var (name, formats) in set.Presets.Where(p => p.Name.Contains("mention", StringComparison.OrdinalIgnoreCase)))
+            {
+                var preferences = new Preferences { ListTime = TimePlace.None, SpokenTime = TimePlace.None, ReadFormats = formats.Copy(), SpeechFormats = formats.Copy() };
+                var wording = new Wording(() => preferences);
+                var line = new ChatLine(wording) { Kind = LineKind.Message, Time = DateTimeOffset.UnixEpoch, Sender = "ann", Text = "hello", IsMention = true, Level = Levels.Public };
+                var read = set == SpeechFormats.Speech ? wording.Line(line) : line.ToString();
+                var (at, message) = (read.IndexOf("mention", StringComparison.Ordinal), read.IndexOf("hello", StringComparison.Ordinal));
+                Assert.True(name.StartsWith("Without", StringComparison.Ordinal) ? at < 0 : name.Contains("at the end", StringComparison.Ordinal) ? at > message : at >= 0 && at < message, $"{name}: {read}");
+            }
+        }
+    }
+
+    /// <summary>Screen readers say the period of "hello., mention".</summary>
+    [Fact]
+    public void No_comma_follows_the_end_of_a_sentence()
+    {
+        var preferences = new Preferences { ListTime = TimePlace.None, SpokenTime = TimePlace.None };
+        preferences.SpeechFormats.Action = "{nick} {message}[, {mention}]";
+        var wording = new Wording(() => preferences);
+        ChatLine Line(string text, LineKind kind = LineKind.Action) => new(wording) { Kind = kind, Time = DateTimeOffset.UnixEpoch, Sender = "ann", Text = text, IsMention = true, Level = Levels.Public };
+        Assert.Equal("ann hugs me. mention", Line("hugs me.").ToString());
+        Assert.Equal("ann hugs me. mention", wording.Line(Line("hugs me.")));
+        Assert.Equal("ann hugs me! mention", Line("hugs me!").ToString());
+        Assert.Equal("ann hugs me, mention", Line("hugs me").ToString());
+        preferences.ListTime = TimePlace.After;
+        preferences.ReadFormats.Action = "{nick} {message}";
+        Assert.StartsWith("ann hugs me. ", Line("hugs me.").ToString(), StringComparison.Ordinal);
+        preferences.ListTime = TimePlace.None;
+        preferences.ReadFormats.Message = "{message}, {nick}";
+        Assert.Equal("Hello me. ann", Line("Hello me.", LineKind.Message).ToString());
     }
 
     [Fact]

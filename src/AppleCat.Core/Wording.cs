@@ -202,7 +202,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
     private static string AddTime(string text, string format, string time, TimePlace place) =>
         time.Length == 0 || place == TimePlace.None || SpeechFormats.Has(format, "time") ? text
-            : place == TimePlace.Before ? $"{time} {text}" : $"{text}, {time}";
+            : place == TimePlace.Before ? $"{time} {text}" : SpeechFormats.With(text, time);
 
     private static SpeechFormat Pick(ChatLine line, bool isPrivate, bool isElsewhere) => SpeechFormats.Speech.Find(line.Kind switch
     {
@@ -254,7 +254,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
     private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice, bool addsRole = true, bool isInList = false)
     {
-        string Fill(string nick, string message) => SpeechFormats.Fill(format, name => name switch
+        string Fill(string nick, string message) => SpeechFormats.FillSpoken(format, name => name switch
         {
             "nick" => addsRole && choice.SpeaksRoles && nick.Length > 0 && line.Role.Length > 0 && !SpeechFormats.Has(format, "role") ? $"{line.Role} {nick}" : nick,
             "role" => line.Role,
@@ -301,7 +301,7 @@ public sealed class Wording(Func<Preferences> preferences)
         if (line.RepliesTo is { } original)
         {
             about += original.ShownPlainText.Length > 0 && nickIsRightBefore && choice.SpeaksReplies
-                ? $" replying to {original.Sender}, {Shorten(SpokenText.Clean(original.ShownPlainText, choice))}"
+                ? $" replying to {original.Sender}, {Shorten(SpokenText.Clean(original.ShownPlainText, choice)).TrimEnd('.', ' ')}"
                 : $" replying to {original.Sender}";
         }
         else if (line.ReplyTo is not null)
@@ -331,25 +331,25 @@ public sealed class Wording(Func<Preferences> preferences)
             : Fill(line.Sender + about, text) + (hasNick ? "" : about);
         if (line is { Preview: { } preview, IsDeleted: false })
         {
-            spoken += ", " + preview.Spoken;
+            spoken = SpeechFormats.With(spoken, preview.Spoken);
         }
 
         if (!line.MorePictures.IsEmpty && !line.IsDeleted)
         {
-            spoken += ", " + Count(line.MorePictures.Length, "more picture", "more pictures");
+            spoken = SpeechFormats.With(spoken, Count(line.MorePictures.Length, "more picture", "more pictures"));
         }
 
         if (!line.Reactions.IsEmpty && choice.SpeaksReactions)
         {
-            spoken += ", " + Reactions(line.Reactions);
+            spoken = SpeechFormats.With(spoken, Reactions(line.Reactions));
         }
 
         return line.SendState switch
         {
-            SendState.Failed => $"Not sent: {spoken}{(line.Trouble.Length > 0 ? ", " + line.Trouble : "")}",
+            SendState.Failed => $"Not sent: {(line.Trouble.Length > 0 ? SpeechFormats.With(spoken, line.Trouble) : spoken)}",
             SendState.Unknown => $"May not have been sent: {spoken}",
-            SendState.Sending => $"{spoken}, sending",
-            _ when line.IsRead => $"{spoken}, read",
+            SendState.Sending => SpeechFormats.With(spoken, "sending"),
+            _ when line.IsRead => SpeechFormats.With(spoken, "read"),
             _ => spoken,
         };
     }

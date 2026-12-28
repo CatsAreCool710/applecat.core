@@ -6,6 +6,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Presets for what is spoken have the word "mention" before or after a message, a short form, only the message and the time last. Those for how the list reads have it after the nick, first or not at all, and the time last. `/format list` tells them all.
+- No comma follows a period, question mark or exclamation mark in what is read, as in "hello., mention". Screen readers say the name of a period that has one after it.
+- Window text can be read on any background color of your own, also on those between light and dark.
 - `ChatApp.Splits` has the conversations that are beside each other in the window, with `/window beside`, `below`, `next_split`, `previous_split`, `swap_splits`, `close_split` and `split_size`. Layouts and the settings keep them. A program that shows one at a time answers no to `ClientAbility.Splits`, and the commands say so.
 - `ChatApp.ListOrder` moves conversations and networks in the list by hand, and says where a dragged one would land. `/window order` does so by command. `/window move` still changes only the number.
 - `ChatApp.TimersChanged` tells when a timer was started, has run or has ended. `StopTimer` and `StopTimers` stop them.

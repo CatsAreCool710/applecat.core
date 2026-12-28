@@ -110,6 +110,37 @@ public sealed class SpeechFormats
             Notice = "{message}, notice from {nick}[ on {channel}][, {network}]",
             Event = "{message}[, {channel}][, {network}]",
         }),
+        ("Says mention at the end, ann: hello, mention", new()
+        {
+            Message = "{nick}: {message}[, {mention}]",
+            Channel = "{nick} on {channel}[, {network}]: {message}[, {mention}]",
+            Action = "{nick}[ on {channel}][, {network}] {message}[, {mention}]",
+            Notice = "Notice from {nick}[ on {channel}][, {network}]: {message}[, {mention}]",
+        }),
+        ("Says mention first, mention, ann: hello", new()
+        {
+            Message = "[{mention}, ]{nick}: {message}",
+            Channel = "[{mention}, ]{nick} on {channel}[, {network}]: {message}",
+            Action = "[{mention}, ]{nick}[ on {channel}][, {network}] {message}",
+            Notice = "[{mention}, ]Notice from {nick}[ on {channel}][, {network}]: {message}",
+        }),
+        ("Short, ann, #cats: hello", new()
+        {
+            Channel = "{nick}, {channel}[, {network}]: {message}",
+            Private = "{nick}, private[, {network}]: {message}",
+            Action = "{nick}[, {channel}][, {network}] {message}",
+            Notice = "{nick}, notice[, {channel}][, {network}]: {message}",
+        }),
+        ("Only the message in the current conversation, hello", new() { Message = "{message}" }),
+        ("Time last, ann: hello, 14:05", new()
+        {
+            Message = "{nick}: {message}[, {time}]",
+            Channel = "{nick} on {channel}[, {network}]: {message}[, {time}]",
+            Private = "Private message from {nick}[, {network}]: {message}[, {time}]",
+            Action = "{nick}[ on {channel}][, {network}] {message}[, {time}]",
+            Notice = "Notice from {nick}[ on {channel}][, {network}]: {message}[, {time}]",
+            Event = "[{channel}, ][{network}, ]{message}[, {time}]",
+        }),
     ]);
 
     /// <summary>
@@ -153,6 +184,36 @@ public sealed class SpeechFormats
             Channel = "{nick} on {channel}: {message}[, {mention}]",
             Action = "{nick}[ on {channel}] {message}[, {mention}]",
             Notice = "Notice from {nick}[ on {channel}]: {message}[, {mention}]",
+        }),
+        ("Mention after the nick, ann, mention: hello", new()
+        {
+            Message = "[{role} ]{nick}[, {mention}]: {message}",
+            Channel = "[{role} ]{nick} on {channel}[, {mention}]: {message}",
+            Action = "[{role} ]{nick}[, {mention},][ on {channel}] {message}",
+            Notice = "Notice from [{role} ]{nick}[ on {channel}][, {mention}]: {message}",
+        }),
+        ("Without the word mention, op ann: hello", new()
+        {
+            Message = "[{role} ]{nick}: {message}",
+            Channel = "[{role} ]{nick} on {channel}: {message}",
+            Action = "[{role} ]{nick}[ on {channel}] {message}",
+            Notice = "Notice from [{role} ]{nick}[ on {channel}]: {message}",
+        }),
+        ("Mention first, then the message, mention, hello, op ann", new()
+        {
+            Message = "[{mention}, ]{message}, [{role} ]{nick}",
+            Channel = "[{mention}, ]{message}, [{role} ]{nick} on {channel}",
+            Action = "[{mention}, ][{role} ]{nick}[ on {channel}] {message}",
+            Notice = "[{mention}, ]{message}, notice from [{role} ]{nick}[ on {channel}]",
+            Event = "{message}[, {channel}]",
+        }),
+        ("Time last, op ann: hello, 14:05", new()
+        {
+            Message = "[{role} ]{nick}: {message}[, {mention}][, {time}]",
+            Channel = "[{role} ]{nick} on {channel}: {message}[, {mention}][, {time}]",
+            Action = "[{role} ]{nick}[ on {channel}] {message}[, {mention}][, {time}]",
+            Notice = "Notice from [{role} ]{nick}[ on {channel}]: {message}[, {mention}][, {time}]",
+            Event = "[{channel}, ]{message}[, {time}]",
         }),
     ]);
 
@@ -222,6 +283,7 @@ public sealed class SpeechFormats
             "sign" => "@",
             "channel" => f.Name == "channel" || (f.Name == "event" && set == Speech) ? "#cats" : "",
             "time" => DateTime.Now.ToString("t", CultureInfo.CurrentCulture),
+            "mention" => f.Name is "event" or "private" ? "" : "mention",
             "message" => f.Name switch { "event" => "bob joined", "action" => "waves", _ => "hello" },
             _ => "",
         })));
@@ -285,6 +347,27 @@ public sealed class SpeechFormats
 
     /// <summary>Whether a format has a name in it, so that nothing is added for it elsewhere.</summary>
     internal static bool Has(string format, string name) => format.Contains($"{{{name}}}", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The same as <see cref="Fill"/> for the ear. A comma right after the end of a sentence goes, since
+    /// screen readers say the name of a period that has one after it.
+    /// </summary>
+    internal static string FillSpoken(string format, Func<string, string> valueOf)
+    {
+        var all = new StringBuilder();
+        foreach (var piece in Pieces(format, valueOf))
+        {
+            all.Append(all.Length > 0 && EndsSentence(all[^1]) && piece.Text.StartsWith(',') ? piece.Text[1..] : piece.Text);
+        }
+
+        return all.ToString().Trim();
+    }
+
+    /// <summary>Puts more words behind a text, with a comma where it has no end of its own.</summary>
+    internal static string With(string text, string more) =>
+        text.Length == 0 ? more : EndsSentence(text[^1]) ? $"{text} {more}" : $"{text}, {more}";
+
+    private static bool EndsSentence(char last) => last is '.' or '!' or '?' or '\u2026' or ',' or ';' or ':';
 
     /// <summary>Fills a format in. What others wrote is only ever put in, never looked at for names.</summary>
     internal static string Fill(string format, Func<string, string> valueOf) =>

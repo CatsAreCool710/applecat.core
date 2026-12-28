@@ -533,7 +533,7 @@ public sealed class LiveTests(ErgoServer server) : IClassFixture<ErgoServer>
             var line = ann.Conversation("#cats").Lines.Last(l => l.IsChat);
             Assert.True(await ann.Network.ReactAsync(ann.Conversation("#cats"), line, "❤"));
             await bob.Until(() => bob.Conversation("#cats").Lines.Any(l => !l.Reactions.IsEmpty), "the reaction");
-            Assert.Equal("bob: hi ann, how are you?, ❤ from ann", bob.Conversation("#cats").Lines.Last(l => l.IsChat).Spoken);
+            Assert.Equal("bob: hi ann, how are you? ❤ from ann", bob.Conversation("#cats").Lines.Last(l => l.IsChat).Spoken);
             Assert.True(await Commands.TypedAsync(ann.App, ann.Conversation("#cats"), "/reply fine"));
             await bob.Until(() => bob.Conversation("#cats").Lines.Any(l => l.RepliesTo is not null), "the reply");
             await ann.Until(() => ann.Conversation("#cats").Lines.All(l => l.SendState == SendState.Done), "confirmed");
