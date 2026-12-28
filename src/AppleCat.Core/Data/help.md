@@ -491,6 +491,16 @@ See: dehilight, mentions, filter, personsound
 A mask such as `*!*@example.org` works in the place of a nick. When several fit, the closest one counts. The settings `person_sounds_everywhere`, `person_sounds_muted` and `person_sounds_mention` say where these sounds play, and what plays when someone with one mentions you.
 See: own_sounds, hilight, sounds, soundprofile
 
+## nick_color
+- `/nick_color ann purple`: ann's nick is purple on this network, in messages and in the nick list
+- `/nick_color ann #FF8800`: or any color, by its number
+- `/nick_color ann`: says which color ann has
+- `/nick_color ann default`: ann has the automatic color again
+- `/nick_color -network Libera ann purple`: does it on another of your networks
+- `/nick_color`: lists all of them
+A color is made lighter or darker when it couldn't be read. It stays with the nick, and not with who takes another one. It counts even with `/set nick_colors off`, which turns off only the automatic colors.
+See: friend, colors, colortheme, personsound
+
 ## own_sounds
 AppleCat keeps a copy of each, so they still play when the files are gone, and a backup has them too.
 - `/own_sounds add`: finds a sound or a zip file with several in a window
@@ -971,7 +981,7 @@ See: rmreconns, join
 See: reconnect, disconnect
 
 ## network
-A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. A proxy only for this network takes -proxy_address, -proxy_port, -proxy_kind with socks5 or http, -proxy_user and -proxy_password. For a network behind a bouncer, there are -bouncer with soju or znc, -bouncer_user, -bouncer_password, -bouncer_network for its name there, and -device for the name of this computer. What has spaces goes in quotes, and '' takes something away.
+A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. A proxy only for this network takes -proxy_address, -proxy_port, -proxy_kind with socks5 or http, -proxy_user and -proxy_password. For a network behind a bouncer, there are -bouncer with soju or znc, -bouncer_user, -bouncer_password, -bouncer_network for its name there, and -device for the name of this computer. -color marks the network and its conversations in lists with a color, by a name or a number such as #0080FF, and none takes it away. What has spaces goes in quotes, and '' takes something away.
 - `/network list`: lists your networks
 - `/network list Example`: lists what is set for one, with its servers and channels
 - `/network add Example irc.example.org`: adds one, encrypted on port 6697
@@ -979,6 +989,7 @@ A network has a name, one or more servers, and everything that is the same on al
 - `/network add -sasl_username ann -sasl_password PASSWORD Example irc.example.org`: logs in to your account there
 - `/network add -autosendcmd "msg bot hello; wait 2000; join #cats" Example`: does this after connecting
 - `/network modify -nick bob -auto Example`: changes one
+- `/network modify -color blue Example`: gives it a blue mark in the list of conversations
 - `/network add -bouncer soju -bouncer_user ann -bouncer_password PASSWORD Home bouncer.example.org`: adds a bouncer
 - `/network remove Example`: removes it with its passwords. Its history stays
 - `/network remove -history Example`: says how much history there is. With -yes too, deletes it together with the network

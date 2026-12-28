@@ -640,6 +640,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Server.StateChanged();
         RefreshSettings();
         _irc?.WatchFor(config.Friends);
+        App.TellColors(this);
         App.SaveSoon();
     }
 

@@ -229,6 +229,7 @@ $window
 /network set channel_sync
 /network set channels_rejoin_unavailable
 /network set clear_playback
+/network set color
 /network set commands
 /network set connect_at_start
 /network set connect_timeout
@@ -296,6 +297,7 @@ $window
 /network set other_nicks
 /network set other_servers
 /network set part_message
+/network set person_colors
 /network set ping_seconds
 /network set ping_timeout
 /network set playback
@@ -374,6 +376,7 @@ $window
 /network set user_name
 /network set wall_format
 /nick
+/nick_color
 /notice
 /notifications
 /ns
@@ -429,6 +432,7 @@ $window
 /set absent_nicks
 /set accent
 /set account_max_chase
+/set activity_colors
 /set activity_levels
 /set alert_flood
 /set always_on_top
@@ -467,6 +471,9 @@ $window
 /set cmdchars
 /set color.accent
 /set color.action
+/set color.activity_mention
+/set color.activity_message
+/set color.activity_private
 /set color.admin
 /set color.background
 /set color.bot
@@ -1248,6 +1255,7 @@ NetworkConfig.CertificateFile
 NetworkConfig.Channels
 NetworkConfig.ChatsSeenUpTo
 NetworkConfig.ClearsPlayback
+NetworkConfig.Color
 NetworkConfig.CommandsOnConnect
 NetworkConfig.ConnectAtStart
 NetworkConfig.ConnectsWithoutLogin
@@ -1273,6 +1281,7 @@ NetworkConfig.MutesNotifications
 NetworkConfig.MutesSounds
 NetworkConfig.Name
 NetworkConfig.Nick
+NetworkConfig.NickColors
 NetworkConfig.NickServAddress
 NetworkConfig.NickServCommand
 NetworkConfig.NickServName
@@ -1326,6 +1335,8 @@ NetworkPace: Unlimited
 NickAction: Chat
 NickAction: Mention
 NickAction: Whois
+NickColor.Color
+NickColor.Nick
 NickMarks: Angle
 NickMarks: Colon
 NickMarks: None
@@ -1401,6 +1412,7 @@ Preferences.ChecksSpelling
 Preferences.ClosedHistory
 Preferences.ColorTheme
 Preferences.Colors
+Preferences.ColorsActivity
 Preferences.ColorsEvents
 Preferences.ColorsNicks
 Preferences.ColorsRoles

@@ -116,6 +116,8 @@ internal static partial class CommandCompletion
                 return NetworkDraft.LoginMethods;
             case "network" when Word(1) is "ADD" or "MODIFY" && Word(at - 1) is "-BOUNCER" or "-PROXY_KIND":
                 return Options.Network.First(o => o.Name.Equals(words[at - 1][1..], StringComparison.OrdinalIgnoreCase)).Choices;
+            case "network" when Word(1) is "ADD" or "MODIFY" && Word(at - 1) == "-COLOR":
+                return NickColors.Names.Append("none");
             case "network" when Word(1) is "REMOVE" && word.StartsWith('-'):
                 return ["-history", "-yes"];
             case "network" when Word(1) is "REGISTER" or "VERIFY":
@@ -184,6 +186,10 @@ internal static partial class CommandCompletion
                 return app.Preferences.QuietAllowed;
             case "dnd" when Word(1) == "HOURS":
                 return ["22:00-07:00", "off"];
+            case "nick_color" when at == 1:
+                return here.Network.Config.NickColors.Select(n => n.Nick).Concat(here.People.Select(p => p.Nick)).Distinct(here.Network.Names);
+            case "nick_color" when at == 2:
+                return NickColors.Names.Append("default");
             case "personsound" when at == 1:
                 return here.People.Select(p => p.Nick).Concat(app.Preferences.SoundsOfPeople.Select(p => p.Who)).Distinct(here.Network.Names);
             case "personsound":

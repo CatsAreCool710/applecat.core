@@ -640,6 +640,12 @@ public sealed class NetworkConfig
 
     // ---- What differs from the settings for every network.
 
+    /// <summary>The color of the mark that it and its conversations have in lists, or empty for none.</summary>
+    public string Color { get; set; } = "";
+
+    /// <summary>Nicks that have a color of their own there.</summary>
+    public List<NickColor> NickColors { get; set; } = [];
+
     /// <summary>What the network is called in speech, or empty for its name.</summary>
     public string SpokenName { get; set; } = "";
 
@@ -1467,7 +1473,11 @@ public sealed class Preferences : ISoundChoice
     /// <summary>How many minutes lately is.</summary>
     public int IdleMinutes { get; set; } = 10;
 
+    /// <summary>A color for each nick. One that the user gave a color has it either way.</summary>
     public bool ColorsNicks { get; set; } = true;
+
+    /// <summary>Colors for conversations in which something is new.</summary>
+    public bool ColorsActivity { get; set; } = true;
 
     public bool ShowsFormatting { get; set; } = true;
 
