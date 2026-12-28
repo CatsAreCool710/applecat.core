@@ -1180,9 +1180,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// Plays the sound that the user chose for a person, where one for a message would be. It is chosen,
     /// so the profile doesn't matter. False when they have none.
     /// </summary>
-    internal bool PersonSound(string nick, Conversation where, bool isPrivate, bool isWithAnother = false)
+    internal bool PersonSound(IrcSource who, Conversation where, bool isPrivate, bool isWithAnother = false)
     {
-        if (Preferences.PersonSounds.FirstOrDefault(p => p.Key.Equals(nick, StringComparison.OrdinalIgnoreCase)).Value is not { Length: > 0 } sound)
+        var nick = who.Name;
+        if (PersonSounds.For(Preferences.SoundsOfPeople, who, where, isPrivate) is not { } its)
         {
             return false;
         }
@@ -1194,41 +1195,42 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return true;
         }
 
-        if (PersonSounds.Named(sound) is { } known)
+        if (PersonSounds.Named(its.Sound) is { } known)
         {
             Sound(known, null, default, nick, isPrivate, isChosen: true, isWithAnother);
         }
-        else if (!File.Exists(sound))
+        else if (PersonSounds.FileOf(DataFolder, its.Sound) is not { } file)
         {
-            if (_lostSounds.Add(sound))
+            if (_lostSounds.Add(its.Sound))
             {
-                News(where, $"The sound of {nick} is gone: {sound}. /personsound {nick} choose finds another");
+                News(where, $"The sound of {its.Who} is gone: {its.Sound}. /personsound {its.Who} choose finds another");
             }
 
             return false;
         }
-        else if (!Quiet.Holds(nick, isPrivate))
+        else if (!Quiet.Holds(nick, isPrivate) && (isWithAnother || _gate.Lets(isPrivate ? SoundEvent.Private : SoundEvent.Message)))
         {
-            SoundFile(sound, nick);
+            // Many at once are held back like the sound that it is in the place of.
+            SoundFile(file, nick);
         }
 
         return true;
     }
 
-    /// <summary>Files of sounds that the user was told are missing.</summary>
+    /// <summary>Sounds that the user was told are missing.</summary>
     private readonly HashSet<string> _lostSounds = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Plays the sound that someone was just given, for the user to hear which it is.</summary>
-    internal void TryPersonSound(string sound, string nick)
+    /// <summary>Plays a sound for the user to hear which it is, one of AppleCat's or a file.</summary>
+    internal void TryPersonSound(string sound, string about)
     {
         _lostSounds.Remove(sound);
         if (PersonSounds.Named(sound) is { } known)
         {
             Sound(known, null, isChosen: true);
         }
-        else
+        else if (PersonSounds.FileOf(DataFolder, sound) is { } file)
         {
-            SoundFile(sound, nick);
+            SoundFile(file, about);
         }
     }
 

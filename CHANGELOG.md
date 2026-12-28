@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `Preferences.PersonSounds` is the list `SoundsOfPeople` now. What was saved before is taken over. Many messages at once no longer play the file of someone for each.
 - Off-the-Record that is answered by itself always starts, also when the connection is slow. AppleCat could forget the other one halfway.
 - What strangers wrote who still wait (`hold_strangers`) is there again after a restart.
 - `/find` goes on past pages that are hidden as a whole, and takes in only what leads to a match.
@@ -44,7 +45,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `Layouts` (`/layout`, `/window move`): other numbers for windows, and named layouts of numbers, pins and windows of their own. Pins that soju keeps the same everywhere stay as soju has them, unless `share_pins` is off for the network.
 - `Missed` (`/missed`, `speech_missed`): what came while the user was gone, also by itself on coming back, or in one conversation after it was read. `missed_people`, `missed_most`, `missed_mentions`, `missed_links` and `missed_times` choose what is told.
 - Hours of the day for Do not disturb (`/dnd hours`, `dnd_hours`).
-- `PersonSounds` (`/personsound`, `person_sounds`): a sound of their own for messages of someone, from a file chosen in a window if you like. `person_sounds_everywhere`, `person_sounds_muted` and `person_sounds_mention` say where they play.
+- `SoundsOfPeople` (`/personsound`, `person_sounds`): sounds of their own for messages of a nick or mask, everywhere or only in private messages, some channels or a network. They can be paused. `person_sounds_everywhere`, `person_sounds_muted` and `person_sounds_mention` say where they play.
+- `OwnSounds` (`/own_sounds`): sounds that the user imported, one by one or from a zip file. AppleCat keeps copies, which backups have too.
 - `ChatLine.MorePictures`: a message shows the pictures of up to four links, also one that the user sent. `link_picture_width` says how wide, and `pictures` turns them on or off for one conversation.
 - `/find from:ann` and `Finding.SamePersonAsync`: the messages of one person.
 - `speech_nick_once`: a nick is said once when the same person goes on. `absent_nicks`: writing to someone who left the channel is told.

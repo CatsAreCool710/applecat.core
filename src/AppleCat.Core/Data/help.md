@@ -416,13 +416,27 @@ A word counts as a mention when it stands alone. A * stands for any letters.
 See: dehilight, mentions, filter, personsound
 
 ## personsound
-- `/personsound ann private`: messages from ann have the sound of a private message
-- `/personsound ann choose`: finds a file for it in a window
-- `/personsound ann C:\Sounds\ann.wav`: or takes one by its name
-- `/personsound ann off`: ann has the usual sounds again
-- `/personsound`: lists them
-You hear the sound when you choose it. The settings `person_sounds_everywhere`, `person_sounds_muted` and `person_sounds_mention` say where these sounds play, and what plays when someone with one mentions you.
-See: hilight, sounds, soundprofile
+- `/personsound ann private`: messages from ann have AppleCat's sound for a private message. The word after the nick is always a sound
+- `/personsound ann meow`: or one that you added with `/own_sounds`
+- `/personsound ann C:\Sounds\ann.wav`: or a file. With `choose` in its place you find it in a window
+- `/personsound ann meow -private`: only for her private messages
+- `/personsound ann topic -in #cats,#dogs -network Libera`: only in these channels, on that network
+- `/personsound ann play`: plays it
+- `/personsound ann pause`: she has the usual sounds until `/personsound ann resume`
+- `/personsound ann off`: removes it. With `-private` and the like it removes only the one for there
+- `/personsound`: lists all of them
+A mask such as `*!*@example.org` works in the place of a nick. When several fit, the closest one counts. The settings `person_sounds_everywhere`, `person_sounds_muted` and `person_sounds_mention` say where these sounds play, and what plays when someone with one mentions you.
+See: own_sounds, hilight, sounds, soundprofile
+
+## own_sounds
+AppleCat keeps a copy of each, so they still play when the files are gone, and a backup has them too.
+- `/own_sounds add`: finds a sound or a zip file with several in a window
+- `/own_sounds add ~/Downloads/meow.wav`: or takes it by its name
+- `/own_sounds play meow`: plays it
+- `/own_sounds rename meow kitten`: gives it another name
+- `/own_sounds remove kitten`: deletes AppleCat's copy, unless someone has it
+- `/own_sounds`: lists them, and who has them
+See: personsound, soundtheme
 
 ## dehilight
 - `/dehilight kittens`: kittens no longer counts as a mention

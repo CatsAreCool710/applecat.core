@@ -1120,8 +1120,12 @@ public sealed class Preferences : ISoundChoice
     /// <summary>When the first and the last one came.</summary>
     public bool MissedTimes { get; set; }
 
-    /// <summary>Sounds for messages of certain people: one of AppleCat's by name, or a file.</summary>
-    public Dictionary<string, string> PersonSounds { get; set; } = [];
+    /// <summary>Sounds for messages of certain people.</summary>
+    public List<PersonSound> SoundsOfPeople { get; set; } = [];
+
+    /// <summary>How they were kept before they could be for some places only. It is read and not written.</summary>
+    [JsonPropertyName("PersonSounds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? OldPersonSounds { get; set; }
 
     /// <summary>People with a sound of their own are heard from conversations that aren't open too, whatever else is.</summary>
     public bool PersonSoundsEverywhere { get; set; }
@@ -1955,7 +1959,16 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.SoundProfile ??= "";
         settings.Preferences.OwnSoundProfiles = (settings.Preferences.OwnSoundProfiles ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
         settings.Preferences.SoundFiles ??= [];
-        settings.Preferences.PersonSounds ??= [];
+        settings.Preferences.SoundsOfPeople = [.. (settings.Preferences.SoundsOfPeople ?? []).Where(p => p is { Who.Length: > 0, Sound.Length: > 0, Channels: not null, Network: not null })];
+        foreach (var (who, sound) in settings.Preferences.OldPersonSounds ?? [])
+        {
+            if (who.Length > 0 && sound is { Length: > 0 })
+            {
+                PersonSounds.Set(settings.Preferences.SoundsOfPeople, new() { Who = who, Sound = sound });
+            }
+        }
+
+        settings.Preferences.OldPersonSounds = null;
         NumberKeyUses.Check(settings.Preferences);
         settings.Preferences.LinkPictureWidth = Math.Clamp(settings.Preferences.LinkPictureWidth, 80, 1200);
         settings.Preferences.QuietHours = DoNotDisturb.WhyNotHours(settings.Preferences.QuietHours ?? "") is null ? settings.Preferences.QuietHours! : "";

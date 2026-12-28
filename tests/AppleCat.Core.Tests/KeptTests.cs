@@ -104,7 +104,7 @@ public sealed class KeptTests
         t.Network.Handle(Said("bob", "#cats", "hi"));
         Assert.DoesNotContain(SoundEvent.Private, sounds);
         Assert.True(await Type(t, "/personsound ann off"));
-        Assert.Empty(t.App.Preferences.PersonSounds);
+        Assert.Empty(t.App.Preferences.SoundsOfPeople);
     });
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class KeptTests
         cats.IsMuted = false;
 
         // A file that is gone is told of once, and the usual sound plays.
-        its.PersonSounds["ann"] = Path.Combine(Path.GetTempPath(), "applecat-nothing-here.wav");
+        its.SoundsOfPeople = [new() { Who = "ann", Sound = Path.Combine(Path.GetTempPath(), "applecat-nothing-here.wav") }];
         (cats.SoundsMutedUntil, t.App.Current) = (null, cats);
         Assert.Equal([SoundEvent.Message], Heard("hi"));
         Heard("hi");

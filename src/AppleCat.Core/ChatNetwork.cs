@@ -2915,7 +2915,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             // It is being read already.
         }
-        else if (!isMention && App.PersonSound(e.Sender.Name, where, isPrivate))
+        else if (!isMention && App.PersonSound(e.Sender, where, isPrivate))
         {
             // Theirs instead of the usual one.
         }
@@ -2923,14 +2923,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             // One who writes a mention may have a sound too, in its place or with it.
             var how = Preferences.PersonSoundsOnMention;
-            if (how == MentionSound.Person && App.PersonSound(e.Sender.Name, where, isPrivate))
+            if (how == MentionSound.Person && App.PersonSound(e.Sender, where, isPrivate))
             {
                 return;
             }
 
             if (App.Sound(isNickIn ? SoundEvent.Mention : SoundEvent.HighlightWord, where, default, e.Sender.Name, isPrivate) && how == MentionSound.Both)
             {
-                App.PersonSound(e.Sender.Name, where, isPrivate, isWithAnother: true);
+                App.PersonSound(e.Sender, where, isPrivate, isWithAnother: true);
             }
         }
         else

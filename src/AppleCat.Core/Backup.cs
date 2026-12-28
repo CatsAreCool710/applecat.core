@@ -61,8 +61,9 @@ public static class Backup
 
     /// <summary>Where the sound themes are.</summary>
     internal const string Themes = "themes";
+    internal const string OwnSounds = "sounds";
 
-    private static readonly string[] _folders = [.. _scriptFolders, Certificates, Themes];
+    private static readonly string[] _folders = [.. _scriptFolders, Certificates, Themes, OwnSounds];
 
     /// <summary>Where a backup waits to be used by the next start.</summary>
     private const string Waiting = "restore";

@@ -33,7 +33,8 @@ public static partial class Commands
             Turn(c, "notifications", "Notifications", w => w.NotificationsMutedUntil, (w, v) => w.NotificationsMutedUntil = v)),
         new("alerts", "[CHANNEL] [on, off or off TIME]", "Turns everything you would hear of a conversation off or on, mentions too, for a time as with /sounds", c =>
             Turn(c, "alerts", "Alerts", w => w.MutedUntil, (w, v) => w.MutedUntil = v)),
-        new("personsound", "[NICK [SOUND, FILE, choose or off]]", "A sound of their own for the messages of someone: one of AppleCat's, such as private, or a file, which choose finds in a window. Alone, it lists them", PersonSound),
+        new("personsound", "[NICK [SOUND, FILE, choose, play, pause, resume or off] [-private, -channels or -in CHANNELS] [-network NETWORK]]", "A sound of their own for the messages of someone, everywhere or only in some places: one of AppleCat's, one of yours or a file. Alone, it lists them", PersonSound),
+        new("own_sounds", "[add [FILE], play NAME, rename NAME NEWNAME or remove NAME]", "Your own sounds, which AppleCat keeps a copy of, for people. Add takes a sound or a zip file with several, and alone it finds one in a window", OwnSound),
         new("dnd", "[TIME, on, off, hours FROM-TO, hours off, allow NICK, deny NICK or list] [-a]",
             "Do not disturb: holds back speech, sounds and notifications. A time is 30 for minutes, 2h, 1d or until 14:30. -a says you are away meanwhile. Alone, it turns it on or off", Quiet),
     ];
@@ -152,49 +153,137 @@ public static partial class Commands
 
     private static async Task<bool> PersonSound(CommandCall c)
     {
-        var its = c.App.Preferences.PersonSounds;
-        var (nick, sound) = CommandCall.Split(c.Rest);
-        var known = its.Keys.FirstOrDefault(k => k.Equals(nick, StringComparison.OrdinalIgnoreCase));
-        sound = sound.Trim().Trim('"');
-        if (nick.Length == 0)
+        var all = c.App.Preferences.SoundsOfPeople;
+        var (who, rest) = CommandCall.Split(c.Rest);
+        if (who.Length == 0)
         {
-            return await Answer(c, its.Count == 0 ? "Nobody has a sound of their own" : PersonSounds.Write(its, ", "));
+            all.ForEach(p => Show(c, p.ToString()));
+            return await Answer(c, all.Count == 0 ? "Nobody has a sound of their own" : Listed(c, Wording.Count(all.Count, "sound", "sounds")));
         }
 
-        if (sound.Length == 0)
-        {
-            return await Answer(c, known is null ? $"{nick} has no sound of their own" : $"{known}: {its[known]}");
-        }
-
-        if (sound.Equals("choose", StringComparison.OrdinalIgnoreCase))
-        {
-            if (await (c.App.Client?.PickFileAsync($"A sound for {nick}", PersonSounds.Kinds) ?? Task.FromResult<string?>(null)) is not { Length: > 0 } file)
-            {
-                return await Problem(c, "No sound was chosen. /personsound NICK FILE takes one by its name");
-            }
-
-            sound = file;
-        }
-
-        var isOff = sound.Equals("off", StringComparison.OrdinalIgnoreCase);
-        if (!isOff && PersonSounds.WhyNot(sound) is { } wrong)
+        if (PersonSounds.ReadOptions(rest, who, out var its) is { } wrong)
         {
             return await Problem(c, wrong);
         }
 
-        its.Remove(known ?? nick);
-        if (!isOff)
+        // With a place or network it is about that entry, and without one about all of theirs.
+        var hasPlace = its is not { Place: PersonPlace.Anywhere, Network: "" };
+        var theirs = all.Where(p => hasPlace ? p.IsAbout(its) : p.Who.Equals(who, StringComparison.OrdinalIgnoreCase)).ToList();
+        switch (its.Sound.ToUpperInvariant())
         {
-            its[nick] = sound;
+            case "":
+                theirs.ForEach(p => Show(c, p.ToString()));
+                return await Answer(c, theirs.Count == 0 ? $"{who} has no sound of their own" : Listed(c, Wording.Count(theirs.Count, "sound", "sounds")));
+            case "OFF" or "PLAY" or "PAUSE" or "RESUME" when theirs.Count == 0:
+                return await Problem(c, $"{who} has no sound of their own{(hasPlace ? " there" : "")}");
+            case "OFF":
+                all.RemoveAll(theirs.Contains);
+                c.App.ApplyPreferences();
+                return await Answer(c, $"{who} has the usual sounds{(all.Any(p => p.Who.Equals(who, StringComparison.OrdinalIgnoreCase)) ? " there" : "")}");
+            case "PLAY":
+                c.App.TryPersonSound(theirs[0].Sound, who);
+                return await Answer(c, theirs[0].ToString());
+            case "PAUSE" or "RESUME":
+                var isPaused = its.Sound.Equals("pause", StringComparison.OrdinalIgnoreCase);
+                theirs.ForEach(p => PersonSounds.Set(all, p with { IsPaused = isPaused }));
+                c.App.ApplyPreferences();
+                return await Answer(c, isPaused ? $"{who} has the usual sounds until /personsound {who} resume" : string.Join(". ", theirs.Select(p => p with { IsPaused = false })));
+            case "CHOOSE":
+                if (await PickSoundAsync(c, $"A sound for {who}") is not { Length: > 0 } file)
+                {
+                    return await Problem(c, "No sound was chosen. /personsound NICK SOUND takes one by its name");
+                }
+
+                its = its with { Sound = file };
+                break;
         }
 
+        // A file that is given by hand can start at the user's folder.
+        if (its.Sound.AsSpan().ContainsAny('/', '\\'))
+        {
+            its = its with { Sound = Path.GetFullPath(Uploads.PathOf(its.Sound)) };
+        }
+
+        if (PersonSounds.WhyNot(c.App.DataFolder, its.Sound) is { } missing)
+        {
+            return await Problem(c, missing);
+        }
+
+        PersonSounds.Set(all, its);
         c.App.ApplyPreferences();
-        if (!isOff)
+        c.App.TryPersonSound(its.Sound, who);
+        return await Answer(c, its.ToString());
+    }
+
+    private static Task<string?> PickSoundAsync(CommandCall c, string title) => c.App.Client?.PickFileAsync(title, OwnSounds.Kinds) ?? Task.FromResult<string?>(null);
+
+    private static async Task<bool> OwnSound(CommandCall c)
+    {
+        var folder = c.App.DataFolder;
+        var (what, rest) = CommandCall.Split(c.Rest);
+        rest = rest.Trim().Trim('"');
+        var (name, newer) = CommandCall.Split(rest);
+        if (what.Length == 0)
         {
-            c.App.TryPersonSound(sound, nick);
+            var all = OwnSounds.List(folder);
+            foreach (var sound in all)
+            {
+                var people = c.App.Preferences.SoundsOfPeople.Where(p => p.Has(sound)).Select(p => p.Who).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                Show(c, sound.Name + (people.Count > 0 ? ", for " + Phrases.Join(people) : ""));
+            }
+
+            return await Answer(c, all.IsEmpty ? "You have no sounds of your own. /own_sounds add finds some" : Listed(c, Wording.Count(all.Length, "sound of your own", "sounds of your own")));
         }
 
-        return await Answer(c, isOff ? $"{nick} has the usual sounds" : $"{nick}: {sound}");
+        try
+        {
+            switch (what.ToUpperInvariant())
+            {
+                case "ADD":
+                    var file = rest.Length > 0 ? Uploads.PathOf(rest) : c.App.Client is { } client ? await client.PickFileAsync("Add sounds", [.. OwnSounds.Kinds, "zip"]) : null;
+                    if (file is not { Length: > 0 })
+                    {
+                        return await Problem(c, "No file was chosen. /own_sounds add FILE takes one by its name");
+                    }
+
+                    var added = OwnSounds.Add(folder, file);
+                    if (added.Length == 1)
+                    {
+                        c.App.TryPersonSound(added[0].Name, added[0].Name);
+                    }
+
+                    return await Answer(c, "Added " + Phrases.Join(added.Select(s => s.Name)));
+                case "PLAY" or "REMOVE" or "RENAME" when OwnSounds.Find(folder, name) is not { } known:
+                    return await Problem(c, name.Length == 0 ? "Which one? /own_sounds lists them" : $"You have no sound called {name}. /own_sounds lists yours");
+                case "PLAY":
+                    c.App.TryPersonSound(name, name);
+                    return await Answer(c, name);
+                case "RENAME":
+                    if (OwnSounds.WhyNot(folder, newer, now: name) is { } wrong)
+                    {
+                        return await Problem(c, wrong);
+                    }
+
+                    OwnSounds.Rename(folder, c.App.Preferences, OwnSounds.Find(folder, name)!, newer);
+                    c.App.ApplyPreferences();
+                    return await Answer(c, $"{name} is {newer} now");
+                case "REMOVE":
+                    var gone = OwnSounds.Find(folder, name)!;
+                    if (c.App.Preferences.SoundsOfPeople.Where(p => p.Has(gone)).Select(p => p.Who).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } people)
+                    {
+                        return await Problem(c, $"{Phrases.Join(people)} {(people.Count == 1 ? "has" : "have")} it. Give them another sound first");
+                    }
+
+                    OwnSounds.Remove(gone);
+                    return await Answer(c, $"{gone.Name} removed");
+                default:
+                    return await Usage(c, "own_sounds");
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return await Problem(c, $"That didn't work: {e.Message}");
+        }
     }
 
     private static Task<bool> Quiet(CommandCall c)

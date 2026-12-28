@@ -112,9 +112,16 @@ internal static class CommandCompletion
             case "dnd" when Word(1) == "HOURS":
                 return ["22:00-07:00", "off"];
             case "personsound" when at == 1:
-                return here.People.Select(p => p.Nick).Concat(app.Preferences.PersonSounds.Keys).Distinct(here.Network.Names);
+                return here.People.Select(p => p.Nick).Concat(app.Preferences.SoundsOfPeople.Select(p => p.Who)).Distinct(here.Network.Names);
             case "personsound":
-                return Sounds.All.Select(s => s.File).Concat(["choose", "off"]);
+                return Word(at - 1) == "-IN" ? here.Network.Conversations.Where(c => c.Kind == ConversationKind.Channel).Select(c => c.Name)
+                    : Word(at - 1) == "-NETWORK" ? app.Networks.Select(n => n.Title.Contains(' ', StringComparison.Ordinal) ? $"\"{n.Title}\"" : n.Title)
+                    : at == 2 ? [.. OwnSounds.List(app.DataFolder).Select(s => s.Name), .. Sounds.All.Select(s => s.File), "choose", "play", "pause", "resume", "off"]
+                    : ["-private", "-channels", "-in", "-network"];
+            case "own_sounds" when at == 1:
+                return ["add", "play", "remove", "rename"];
+            case "own_sounds" when at == 2 && Word(1) != "ADD":
+                return OwnSounds.List(app.DataFolder).Select(s => s.Name);
             case "missed" when at == 1:
                 return here.Network.Conversations.Select(c => c.Name);
             case "bookmarks" when at == 1:

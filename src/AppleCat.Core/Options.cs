@@ -446,8 +446,8 @@ public static class Options
             Switch<Preferences>("person_sounds_everywhere", "People with a sound of their own are heard from every conversation, also when other sounds only play for the open one", p => p.PersonSoundsEverywhere, (p, v) => p.PersonSoundsEverywhere = v),
             Switch<Preferences>("person_sounds_muted", "People with a sound of their own are heard where you turned sounds off too", p => p.PersonSoundsWhereMuted, (p, v) => p.PersonSoundsWhereMuted = v),
             Choice<Preferences, MentionSound>("person_sounds_mention", "What plays when someone with a sound of their own mentions you", p => p.PersonSoundsOnMention, (p, v) => p.PersonSoundsOnMention = v),
-            new("person_sounds", "Sounds for messages of certain people, with ; between them, such as: ann = private; bob = joined", [], p => PersonSounds.Write(p.PersonSounds, "; "),
-                (p, v) => PersonSounds.Read(v, out var sounds) ?? Done(() => p.PersonSounds = sounds)),
+            new("person_sounds", "Sounds for messages of certain people, with ; between them, such as: ann = private; bob = join -in #cats. /personsound has examples", [], p => PersonSounds.Write(p.SoundsOfPeople, "; "),
+                (p, v) => PersonSounds.Read(v, out var sounds) ?? Done(() => p.SoundsOfPeople = sounds)),
             .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound.{s.File}", $"The sound for: {s.Name}", OnOff,
                 p => Sounds.IsOn(p, s.Event) ? "on" : "off",
                 (p, v) => Turned(v, Sounds.IsOn(p, s.Event)) is not { } isOn ? $"sound.{s.File} is on or off" : Done(() => SoundProfiles.Turn(p, s.Event, isOn)))
