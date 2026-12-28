@@ -3442,13 +3442,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (joins is { } isJoined)
         {
-            var its = Config.Conversations.Find(c => Names.Equals(c.Name, name));
-            if (its is null && !isJoined)
-            {
-                Config.Conversations.Add(its = new ConversationConfig { Name = name });
-            }
-
-            _ = its?.SkipsJoin = !isJoined;
+            NetworkEdits.SetJoinsOnConnect(Config, name, isJoined);
         }
 
         var channel = Config.Channels.Find(c => Names.Equals(c.Name, name));

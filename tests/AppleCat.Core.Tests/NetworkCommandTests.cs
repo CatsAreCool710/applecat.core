@@ -260,6 +260,8 @@ public class NetworkCommandTests
         Assert.Null(draft.Set(NetworkField.Login, "nickserv"));
         Assert.Null(draft.Set(NetworkField.Password, "hunter2"));
         Assert.Null(draft.Set(NetworkField.ConnectAtStart, "yes"));
+        var (filled, secrets) = draft.Filled();
+        Assert.Equal(("irc.example.org", 7000, "hunter2"), (filled.Host, filled.Port, secrets[Secrets.Account(filled.Id)]));
         var done = draft.Apply();
         var config = done.Network!.Config;
         Assert.Equal(("Example", "irc.example.org", 7000, "ann", LoginKind.NickServ, true), (config.Name, config.Host, config.Port, config.Nick, config.Login, config.ConnectAtStart));

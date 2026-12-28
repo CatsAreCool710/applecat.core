@@ -141,6 +141,26 @@ public static partial class NetworkEdits
         return false;
     }
 
+    /// <summary>Whether a channel is joined on connecting, as far as the settings of the network say.</summary>
+    public static bool JoinsOnConnect(NetworkConfig config, string channel)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.Conversations.Find(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase)) is not { SkipsJoin: true };
+    }
+
+    /// <summary>Sets that. The channel itself has to be among those of the network.</summary>
+    public static void SetJoinsOnConnect(NetworkConfig config, string channel, bool joins)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var its = config.Conversations.Find(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase));
+        if (its is null && !joins)
+        {
+            config.Conversations.Add(its = new ConversationConfig { Name = channel });
+        }
+
+        _ = its?.SkipsJoin = !joins;
+    }
+
     /// <summary>What the password of one of the network's servers is kept under.</summary>
     public static string PasswordName(NetworkConfig config, ServerEntry server)
     {

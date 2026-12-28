@@ -720,6 +720,26 @@ public sealed class NetworkDraft
         return new(made, $"Added {made.Title}. {(_config.Host.Length == 0 ? $"/server add -network {quoted} ADDRESS adds a server to it" : $"/network connect {quoted} connects to it")}{notes}");
     }
 
+    /// <summary>
+    /// The settings and secrets with all that was said so far, for a window that shows them to be
+    /// filled in. The window takes them over itself, and not <see cref="Apply"/>.
+    /// </summary>
+    public (NetworkConfig Config, IReadOnlyDictionary<string, string> Secrets) Filled()
+    {
+        var copy = new NetworkDraft(this);
+        if (copy._server is not null)
+        {
+            _ = copy.PlaceServer();
+        }
+
+        if (copy._config.Name.Length == 0)
+        {
+            copy._config.Name = _server?.Host ?? "";
+        }
+
+        return (copy._config, copy._secrets);
+    }
+
     /// <summary>Puts the server where it belongs in the settings. Gives what to say about it, or what is wrong.</summary>
     private (string? Said, string? Problem) PlaceServer()
     {
