@@ -29,7 +29,12 @@ public static partial class Commands
             c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
-            var found = Options.Find([.. Options.All(c.App).Where(o => o.IsSwitch)], CommandCall.Split(c.Rest).First);
+            var found = Options.Find([.. Options.Offered(c.App).Where(o => o.IsSwitch)], CommandCall.Split(c.Rest).First);
+            if (found.IsEmpty && NotHere(c, Options.All(c.App), CommandCall.Split(c.Rest).First) is { } why)
+            {
+                return Problem(c, why);
+            }
+
             if (c.Rest.Length == 0 || found.Length != 1)
             {
                 return c.Rest.Length == 0 ? Usage(c, "toggle") : Which(c, found);
@@ -239,6 +244,7 @@ public static partial class Commands
         var (name, value) = CommandCall.Split(c.Rest);
         if (name.Equals("-section", StringComparison.OrdinalIgnoreCase))
         {
+            options = Needs.In(c.App, options);
             var sections = options.Select(o => o.Section).Where(s => s.Length > 0).Distinct().ToList();
             var within = options.Where(o => o.Section.Length > 0 && o.Section.Equals(value, StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var option in within)
@@ -268,6 +274,12 @@ public static partial class Commands
             }
         }
 
+        if (NotHere(c, options, name) is { } why)
+        {
+            return Problem(c, why);
+        }
+
+        options = Needs.In(c.App, options);
         var found = Options.Find(options, name);
         if (value.Length == 0 && !isDefault && !isClearing)
         {
@@ -301,6 +313,10 @@ public static partial class Commands
         changed();
         return Answer(c, $"{found[0].Name}: {Shown(found[0], on)}");
     }
+
+    /// <summary>What to say about a setting that this program doesn't have, when it was typed in full.</summary>
+    private static string? NotHere<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, string name) =>
+        options.FirstOrDefault(o => o.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } setting ? Needs.WhyNot(c.App, setting.Name) : null;
 
     private static string Shown<T>(NamedSetting<T> option, T on) => option.Read(on) is not { Length: > 0 } value ? "nothing"
         : option.Name == "commands" ? ShownCommand(value) : value;

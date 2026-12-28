@@ -57,18 +57,18 @@ internal static class CommandCompletion
             case "unalias" or "alias" when at == 1:
                 return app.Settings.Aliases.Keys;
             case "set" when at == 1:
-                return Options.All(app).Select(o => o.Name).Concat(["-default", "-clear", "-section"]);
+                return Options.Offered(app).Select(o => o.Name).Concat(["-default", "-clear", "-section"]);
             case "set" when Word(1) == "-SECTION":
-                return at == 2 ? Options.All(app).Select(o => o.Section).Where(s => s.Length > 0).Distinct() : null;
+                return at == 2 ? Options.Offered(app).Select(o => o.Section).Where(s => s.Length > 0).Distinct() : null;
             case "set" when Word(1) is "-DEFAULT" or "-CLEAR":
-                return at == 2 ? Options.All(app).Select(o => o.Name) : null;
+                return at == 2 ? Options.Offered(app).Select(o => o.Name) : null;
             case "set":
-                return Values(Options.All(app), words[1], app.Preferences, at == 2);
+                return Values(Options.Offered(app), words[1], app.Preferences, at == 2);
             case "toggle" when at == 1:
-                return Options.All(app).Where(o => o.IsSwitch).Select(o => o.Name);
+                return Options.Offered(app).Where(o => o.IsSwitch).Select(o => o.Name);
             case "chanset":
                 var skipped = here.Network.Rules.IsChannel(words.ElementAtOrDefault(1) ?? "") ? 1 : 0;
-                return at == 1 + skipped ? Options.Here.Select(o => o.Name) : Values(Options.Here, words[1 + skipped], here, at == 2 + skipped);
+                return at == 1 + skipped ? Needs.In(app, Options.Here).Select(o => o.Name) : Values(Needs.In(app, Options.Here), words[1 + skipped], here, at == 2 + skipped);
             case "debug" when at == 1:
                 return ["events", "sounds", "hooks", "time", "line", "text", "errors", "memory", "off"];
             case "debug" when at == 2:

@@ -454,7 +454,7 @@ public static partial class Commands
         .ToImmutableDictionary(c => c.Name, c => c.Command, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A command by its name or another name for it. What the interface can do comes last, and of that first what scripts and plugins put there, which can be told what it is for.</summary>
-    public static Command? Find(ChatApp app, string name) => app.Extensions.FindCommand(name) ?? ByName.GetValueOrDefault(name)
+    public static Command? Find(ChatApp app, string name) => app.Extensions.FindCommand(name) ?? (ByName.GetValueOrDefault(name) is { } own && Needs.WhyNot(app, own.Name) is null ? own : null)
         ?? (app.Extensions.Actions.Concat(ActionsOf(app)).FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
             ? new Command(action.Name, action.RunOn is null ? "" : action.Place switch { ActionPlace.Message => "[NUMBER]", ActionPlace.Nick => "[NICK]", _ => "" }, action.About, c => Act(c, action)) : null);
 
@@ -540,8 +540,11 @@ public static partial class Commands
             : c.Network.ListPeopleAsync(channel, groups == NickGroups.None ? NickGroups.All : groups, onlyCounts);
     }
 
+    /// <summary>The commands that come with AppleCat, without those that make no sense in this program.</summary>
+    public static IEnumerable<Command> Offered(ChatApp app) => All.Where(c => Needs.WhyNot(app, c.Name) is null);
+
     /// <summary>Everything that can be typed after a slash now, with the user's own commands.</summary>
-    public static IEnumerable<string> Names(ChatApp app) => All.Select(c => c.Name).Concat(app.Settings.Aliases.Keys)
+    public static IEnumerable<string> Names(ChatApp app) => Offered(app).Select(c => c.Name).Concat(app.Settings.Aliases.Keys)
         .Concat(app.Extensions.Commands.Select(c => c.Command.Name))
         .Concat(ActionsOf(app).Select(a => a.Name)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
 
@@ -554,7 +557,7 @@ public static partial class Commands
     {
         ArgumentNullException.ThrowIfNull(app);
         var known = ActionsOf(app).Select(a => a.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return [.. All.Select(c => (Command: c, From: ""))
+        return [.. Offered(app).Select(c => (Command: c, From: ""))
             .Concat(app.Extensions.Loaded.SelectMany(e => e.Commands.Select(c => (c.Command, From: e.Name))))
             .Where(c => !known.Contains(c.Command.Name))
             .OrderBy(c => c.Command.Name, StringComparer.OrdinalIgnoreCase)
@@ -746,12 +749,15 @@ public static partial class Commands
         var isHidden = HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text);
         if (((isHidden ? ByName.GetValueOrDefault(name) : null) ?? Find(app, name)) is not { } command)
         {
-            app.Reply(conversation, $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
+            app.Reply(conversation, NotHere(app, name) ?? $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
             return Task.FromResult(false);
         }
 
         return app.DoAsync(new CommandCall(app, conversation, rest), command.Run);
     }
+
+    /// <summary>What to say about one of AppleCat's commands that this program doesn't have.</summary>
+    private static string? NotHere(ChatApp app, string name) => ByName.GetValueOrDefault(name) is { } command && Needs.WhyNot(app, command.Name) is { } why ? "/" + why : null;
 
     private static async Task<bool> RunAliasAsync(ChatApp app, Conversation conversation, string body, string rest, ImmutableHashSet<string> within)
     {
@@ -1148,13 +1154,13 @@ public static partial class Commands
         var topic = Help.Topic(name);
         if (command is null && topic is null)
         {
-            return stands.Length > 0 ? Answer(c, stands.TrimEnd()) : Problem(c, $"There is no command or topic {Wording.Shorten(name, 30)}");
+            return stands.Length > 0 ? Answer(c, stands.TrimEnd()) : Problem(c, NotHere(c.App, name) ?? $"There is no command or topic {Wording.Shorten(name, 30)}");
         }
 
         var first = command is null ? topic!.Title
             : $"{stands}/{command.Name} {command.Usage}".TrimEnd() + $". {command.About}" + (command.Aliases.Length > 0 ? $". Also /{string.Join(", /", command.Aliases)}" : "");
         var sections = new[] { command is null ? null : Help.For(command), topic }.OfType<HelpSection>().ToList();
-        var others = sections.SelectMany(s => s.SeeAlso).Distinct().Where(o => o != name && o != command?.Name).ToList();
+        var others = sections.SelectMany(s => s.SeeAlso).Distinct().Where(o => o != name && o != command?.Name && Needs.WhyNot(c.App, o) is null).ToList();
         List<string> more =
         [
             .. sections.SelectMany(s => s.Paragraphs.Concat(s.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About}"))),

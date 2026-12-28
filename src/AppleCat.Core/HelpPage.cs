@@ -36,7 +36,7 @@ public static class HelpPage
     {
         var page = new StringBuilder();
         page.Append("<p>What is in square brackets can be left out. /help and a name, such as /help join, tells about one command.</p>");
-        foreach (var category in Help.Categories)
+        foreach (var category in app is null ? Help.Categories : Help.Offered(app))
         {
             Heading(page, 2, category.Name);
             category.Paragraphs.ToList().ForEach(p => Paragraph(page, p));

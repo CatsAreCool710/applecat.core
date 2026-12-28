@@ -61,6 +61,9 @@ public static class Options
         return [.. Program, ProxyPassword(app), .. app.SystemSettings, .. app.Extensions.Settings];
     }
 
+    /// <summary>Those of <see cref="All"/> that make sense in this program.</summary>
+    public static ImmutableArray<NamedSetting<Preferences>> Offered(ChatApp app) => Needs.In(app, All(app));
+
     /// <summary>It is kept with the passwords and not in the settings, and isn't shown.</summary>
     private static NamedSetting<Preferences> ProxyPassword(ChatApp app) => new("proxy_password", "Your password on the proxy, or nothing for none", [],
         p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.UsualProxy) is not null ? "(hidden)" : "",

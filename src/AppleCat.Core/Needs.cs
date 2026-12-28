@@ -1,0 +1,70 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+
+namespace AppleCat.Core;
+
+/// <summary>
+/// What a command or setting needs from the program. In one that doesn't have it, the command or
+/// setting isn't listed, completed or explained, and answers in one line when it is typed.
+/// </summary>
+public static class Needs
+{
+    private const string OnlyWindows = "exec_shell";
+
+    /// <summary>Commands and settings share no names, so one table does for both.</summary>
+    private static readonly FrozenDictionary<string, ClientAbility> All = new Dictionary<ClientAbility, string>
+    {
+        [ClientAbility.Windows] =
+            """
+            view
+            format_preview format_bar conversation_tabs nick_cards avatars network_icons show_topicbar show_statusbar show_conversations show_nicklist
+            tree_width nicklist_width compact_window density always_on_top keep_running flash_window flash_taskbar taskbar_count thick_focus large_targets icons
+            zoom font line_height message_spacing message_size box_size tree_size nicklist_size fit_art message_dividers message_shading full_contrast
+            mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box list_newest open_at_unread
+            keys_messages_once keys_messages_twice keys_messages_three_times keys_messages_other_once keys_messages_other_twice keys_messages_other_three_times
+            suggestions suggestion_keys suggestion_enter spelling spelling_language spelling_words caps_lock_check
+            speech_locked away_on_lock
+            """,
+        [ClientAbility.Pictures] = "picture link_pictures link_picture_width pictures",
+        [ClientAbility.Updates] = "update_check update_channel update_window",
+    }.SelectMany(n => n.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(name => (name, n.Key))).ToFrozenDictionary(n => n.name, n => n.Key);
+
+    internal static IEnumerable<string> Names => All.Keys.Append(OnlyWindows);
+
+    /// <summary>Why a command or setting that comes with AppleCat isn't in this program, or null when it is.</summary>
+    internal static string? WhyNot(ChatApp app, string name)
+    {
+        if (name == OnlyWindows)
+        {
+            return OperatingSystem.IsWindows() ? null : $"{name} is only for Windows";
+        }
+
+        // Before there is an interface, nothing is known to be missing.
+        return app.Client is not { } client || !All.TryGetValue(name, out var ability) || client.Can(ability) ? null : ability switch
+        {
+            ClientAbility.Pictures => $"{name} is only for an AppleCat that shows pictures",
+            ClientAbility.Updates => $"{name} isn't needed here. AppleCat is updated with the other programs of this computer",
+            _ => $"{name} is only for an AppleCat with windows",
+        };
+    }
+
+    /// <summary>The settings that this program has.</summary>
+    internal static ImmutableArray<NamedSetting<T>> In<T>(ChatApp app, ImmutableArray<NamedSetting<T>> settings) => [.. settings.Where(s => WhyNot(app, s.Name) is null)];
+}

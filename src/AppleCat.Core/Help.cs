@@ -44,6 +44,14 @@ public static class Help
 
     public static ImmutableArray<HelpCategory> Categories { get; } = Read();
 
+    /// <summary>The help without what makes no sense in this program.</summary>
+    public static ImmutableArray<HelpCategory> Offered(ChatApp app) =>
+        [.. Categories.Select(c => c with
+        {
+            Sections = [.. c.Sections.Where(s => s.Command is null || Needs.WhyNot(app, s.Name) is null)
+                .Select(s => s with { SeeAlso = [.. s.SeeAlso.Where(o => Needs.WhyNot(app, o) is null)] })],
+        })];
+
     /// <summary>The topics that aren't about a single command.</summary>
     public static ImmutableArray<HelpSection> AllTopics { get; } = [.. Categories.Where(c => c.Name == Topics).SelectMany(c => c.Sections)];
 

@@ -88,6 +88,9 @@ public enum ClientAbility
 
     /// <summary>Pictures. Without them, what is in one is told.</summary>
     Pictures,
+
+    /// <summary>Updating itself. Without it, the system does that.</summary>
+    Updates,
 }
 
 /// <summary>What the interface adds to the commands. A window has much of it, and a terminal little.</summary>
