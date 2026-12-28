@@ -55,9 +55,9 @@ public class OptionTests
     [Fact]
     public void Every_setting_has_a_command()
     {
-        // These have commands of their own: /bind, /log, /ignore, /dnd, /soundprofile and /soundtheme. Own is what one system adds. DeletesClosedHistory is only read from old files.
+        // These have commands of their own: /bind, /log, /ignore, /dnd, /soundprofile and /soundtheme. OfSystem is what one system adds. DeletesClosedHistory is only read from old files.
         Assert.Empty(Missing<Preferences>(
-            Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "QuietHours", "QuietHoursBegan", "SoundsOfPeople", "OldPersonSounds", "IsQuietAway", "OwnSoundProfiles", "Own", "SoundTheme", "DeletesClosedHistory"));
+            Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "QuietHours", "QuietHoursBegan", "SoundsOfPeople", "OldPersonSounds", "IsQuietAway", "OwnSoundProfiles", "OfSystem", "SoundTheme", "DeletesClosedHistory"));
 
         // And these /join, /friend and /ignore. The others are what AppleCat keeps for itself.
         Assert.Empty(Missing<NetworkConfig>(
@@ -78,30 +78,34 @@ public class OptionTests
     {
         await using var t = new TestApp();
         t.App.Current = t.Network.Server;
-        var usual = DebugReport.Of(t.App, "");
-        t.App.OwnSettings = [new("own_speech", "Speaks through", ["reader", "service"], p => p.Own.GetValueOrDefault("test.speech", "reader"), (p, v) =>
-        {
-            if (v is not ("reader" or "service"))
-            {
-                return "reader or service";
-            }
+        var its = t.App.Preferences;
+        var choice = Options.OfSystem("tests", "speech_through", "What speaks", "auto", "orca", "fenrir");
+        var text = Options.OfSystem("tests", "speech_socket", "Where it listens");
+        Assert.Equal("speech_through is auto, orca or fenrir", choice.Write(its, "radio"));
+        Task<bool> Type(string line) => Commands.TypedAsync(t.App, t.Network.Server, line);
+        Assert.False(await Type("/set speech_through fenrir"));
 
-            p.Own["test.speech"] = v;
-            return null;
-        }) { Section = "tests" }];
-        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        t.App.SystemSettings = [choice, text, Options.OfSystem("tests", "speech_loud", "Speaks louder", "off", "on")];
+        Assert.False(await Type("/set speech_through radio"));
+        Assert.True(await Type("/set speech_through Fenrir"));
+        Assert.True(await Type("/set speech_socket /run/one.sock"));
+        Assert.True(await Type("/toggle speech_loud"));
+        Assert.Equal(["fenrir", "/run/one.sock", "on"], t.App.SystemSettings.Select(o => o.Read(its.Copy())));
 
-        Assert.DoesNotContain("own_speech", usual, StringComparison.Ordinal);
-        Assert.False(await Type("/set own_speech nothing"));
-        Assert.True(await Type("/set own_speech service"));
-        Assert.Equal("service", t.App.Preferences.Own["test.speech"]);
-        Assert.Contains("own_speech: service", DebugReport.Of(t.App, ""), StringComparison.Ordinal);
+        // What a text says is left out of the report, as with others.
+        var report = DebugReport.Of(t.App, "");
+        Assert.Contains("speech_through: fenrir", report, StringComparison.Ordinal);
+        Assert.Contains("speech_socket: changed", report, StringComparison.Ordinal);
         var completion = Completion.Start(t.Network.Server, "/set -section te", 16)!;
         completion.Move(1);
         Assert.StartsWith("tests", completion.Chosen, StringComparison.Ordinal);
-        Assert.Equal("service", t.App.Preferences.Copy().Own["test.speech"]);
-        Assert.True(await Type("/set -default own_speech"));
-        Assert.Equal("reader", t.App.OwnSettings[0].Read(t.App.Preferences));
+
+        Assert.True(await Type("/set -default speech_through"));
+        Assert.True(await Type("/toggle speech_loud"));
+        Assert.Null(text.Write(its, ""));
+        Assert.Empty(its.OfSystem);
+        its.OfSystem["speech_through"] = "gone since";
+        Assert.Equal("auto", choice.Read(its));
     });
 
     [Fact]

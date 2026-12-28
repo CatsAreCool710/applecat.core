@@ -58,7 +58,47 @@ public static class Options
     public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return [.. Program, .. app.OwnSettings, .. app.Extensions.Settings];
+        return [.. Program, .. app.SystemSettings, .. app.Extensions.Settings];
+    }
+
+    /// <summary>
+    /// A setting that only one system has. The first of the choices is the usual one, and without
+    /// any it is a text. With on and off as the choices it is a switch.
+    /// </summary>
+    public static NamedSetting<Preferences> OfSystem(string section, string name, string about, params ImmutableArray<string> choices)
+    {
+        var usual = choices.IsEmpty ? "" : choices[0];
+        var isSwitch = choices.Length == 2 && choices.Contains("on") && choices.Contains("off");
+
+        // One that was saved can be from a version with other choices.
+        string? Known(string value) => choices.IsEmpty ? value : choices.FirstOrDefault(c => c.Equals(value, StringComparison.OrdinalIgnoreCase));
+        string Read(Preferences p) => p.OfSystem.TryGetValue(name, out var saved) && Known(saved) is { } known ? known : usual;
+        return new(name, about, choices, Read, (p, value) =>
+        {
+            if (isSwitch && Turned(value, Read(p) == "on") is { } isOn)
+            {
+                value = isOn ? "on" : "off";
+            }
+
+            var chosen = value.Length == 0 ? usual : Known(value);
+            if (chosen is null)
+            {
+                return choices.Length == 1 ? $"{name} is {choices[0]}" : $"{name} is {string.Join(", ", choices[..^1])} or {choices[^1]}";
+            }
+
+            return Done(() =>
+            {
+                p.OfSystem.Remove(name);
+                if (chosen != usual)
+                {
+                    p.OfSystem[name] = chosen;
+                }
+            });
+        })
+        {
+            Section = section,
+            IsSwitch = isSwitch,
+        };
     }
 
     public static ImmutableArray<NamedSetting<Preferences>> Program { get; } =

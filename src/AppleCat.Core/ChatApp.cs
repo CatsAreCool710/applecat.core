@@ -234,10 +234,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public FileTransfers Files => field ??= new FileTransfers(this);
 
     /// <summary>
-    /// Settings that make sense only on this system, which the program gives at its start. They read
-    /// and write <see cref="Preferences.Own"/>.
+    /// Settings that only this system has, made with <see cref="Options.OfSystem"/>. The program
+    /// gives them once, when it starts.
     /// </summary>
-    public ImmutableArray<NamedSetting<Preferences>> OwnSettings { get; set; } = [];
+    public ImmutableArray<NamedSetting<Preferences>> SystemSettings { get; set; } = [];
 
     /// <summary>What /debug shows.</summary>
     internal Debugging Debugging { get; } = new();

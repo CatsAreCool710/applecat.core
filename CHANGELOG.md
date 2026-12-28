@@ -43,7 +43,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
-- `ChatApp.OwnSettings` are settings that a program has only on one system. `/set`, Tab, scripts and the debug report know them, and `Preferences.Own` keeps them.
+- `ChatApp.SystemSettings` are settings that a program has only on one system, made with `Options.OfSystem`. `/set`, `/toggle`, Tab, scripts and the debug report know them, and `Preferences.OfSystem` keeps them.
 - `/debug` shows the events that scripts get, why a sound didn't play, all about a line, hidden characters, what scripts and plugins added and how long they take, their mistakes, and memory.
 - `/rawlog` writes the lines to and from the servers to a file, without passwords. `/recv` acts as if the server had sent one.
 - `/script` and `/plugin` have `check`, which says what to mend, and `watch`, which loads one again when it is saved. `/plugin new` begins a plugin.
