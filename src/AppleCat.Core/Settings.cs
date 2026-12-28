@@ -404,6 +404,9 @@ public sealed class ConversationConfig
     /// <summary>Shows the pictures of links there, or null for as in the settings.</summary>
     public bool? ShowsPictures { get; set; }
 
+    /// <summary>The picture behind its messages, empty for none, or null for as in the settings.</summary>
+    public string? BackgroundPicture { get; set; }
+
     /// <summary>What soju and we last agreed on, which tells whose change is newer.</summary>
     public bool WasSharedMuted { get; set; }
 
@@ -1123,6 +1126,27 @@ public sealed class Preferences : ISoundChoice
     public double TextScale { get; set; } = 1;
 
     public string Font { get; set; } = "";
+
+    /// <summary>The font of everything but the messages, or empty for the system's.</summary>
+    public string WindowFont { get; set; } = "";
+
+    /// <summary>The title bar has the colors of the theme.</summary>
+    public bool ColorsTitleBar { get; set; } = true;
+
+    /// <summary>The message under the mouse has buttons to reply, react and so on.</summary>
+    public bool HasMessageButtons { get; set; } = true;
+
+    /// <summary>A picture behind the messages, or empty for none.</summary>
+    public string BackgroundPicture { get; set; } = "";
+
+    /// <summary>How much of that picture is shown, in percent. Less when text would be hard to read.</summary>
+    public int BackgroundStrength { get; set; } = 15;
+
+    /// <summary>How much of what is behind the window it covers, in percent.</summary>
+    public int WindowOpacity { get; set; } = 100;
+
+    /// <summary>When pictures with several frames move. Strangers send them, so they are still at first.</summary>
+    public Motion Animations { get; set; }
 
     public MessageLayout Layout { get; set; }
 
@@ -2335,6 +2359,8 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.ProxyHost ??= "";
         settings.Preferences.ProxyUser ??= "";
         settings.Preferences.LinkPictureWidth = Math.Clamp(settings.Preferences.LinkPictureWidth, 80, 1200);
+        settings.Preferences.WindowFont ??= "";
+        settings.Preferences.BackgroundPicture ??= "";
         settings.Preferences.QuietHours = DoNotDisturb.WhyNotHours(settings.Preferences.QuietHours ?? "") is null ? settings.Preferences.QuietHours! : "";
         settings.Layouts = (settings.Layouts ?? []).Where(l => l.Value is { Places: not null, OwnWindows: not null }).ToDictionary(l => l.Key, l => l.Value);
         settings.Splits = SavedSplits.Checked(settings.Splits);

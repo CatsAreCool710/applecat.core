@@ -89,6 +89,7 @@ $window
 /channel
 /chanset
 /chanset away_announce
+/chanset background_picture
 /chanset filters
 /chanset hide_levels
 /chanset highlight_words
@@ -436,6 +437,7 @@ $window
 /set activity_levels
 /set alert_flood
 /set always_on_top
+/set animations
 /set auto_away
 /set auto_away_bouncers
 /set auto_whowas
@@ -461,6 +463,8 @@ $window
 /set away_reply_once
 /set back_announce_text
 /set back_on_message
+/set background_picture
+/set background_strength
 /set ban_type
 /set bold_text
 /set box_size
@@ -519,6 +523,7 @@ $window
 /set colortheme_day
 /set colortheme_night
 /set color_emoji
+/set color_title_bar
 /set compact_window
 /set confirm_exit
 /set connect_on_start
@@ -638,6 +643,7 @@ $window
 /set log_timestamp
 /set mark_found
 /set max_wildcard_modes
+/set message_buttons
 /set message_dividers
 /set message_layout
 /set message_roles
@@ -1020,7 +1026,9 @@ $window
 /set whois_hide_safe_channel_id
 /set window_check_level_first
 /set window_default_level
+/set window_font
 /set window_number_commands
+/set window_opacity
 /set zoom
 /setkey
 /setname
@@ -1122,6 +1130,7 @@ ColorTheme.Name
 ColorTheme.Spoken
 ConversationConfig.Added
 ConversationConfig.AlsoSpoken
+ConversationConfig.BackgroundPicture
 ConversationConfig.CaughtUpTo
 ConversationConfig.ClosedAt
 ConversationConfig.Draft
@@ -1246,6 +1255,9 @@ MessageSpacing: Tight
 MiddleClick: Close
 MiddleClick: Nothing
 MiddleClick: OwnWindow
+Motion: Always
+Motion: Hover
+Motion: Never
 NetworkConfig.AcceptedCertificates
 NetworkConfig.Account
 NetworkConfig.AddressKind
@@ -1383,6 +1395,7 @@ Preferences.ActivityLevels
 Preferences.AddressKind
 Preferences.AlertGap
 Preferences.AlwaysPlaysImportant
+Preferences.Animations
 Preferences.AnswersWhenAway
 Preferences.AsksAboutPastedCommands
 Preferences.AsksBeforeExit
@@ -1404,6 +1417,8 @@ Preferences.AwayMessage
 Preferences.AwayNews
 Preferences.AwayNewsGapMinutes
 Preferences.BackNews
+Preferences.BackgroundPicture
+Preferences.BackgroundStrength
 Preferences.BanParts
 Preferences.BanType
 Preferences.BoxSize
@@ -1424,6 +1439,7 @@ Preferences.ColorsEmoji
 Preferences.ColorsEvents
 Preferences.ColorsNicks
 Preferences.ColorsRoles
+Preferences.ColorsTitleBar
 Preferences.CommandKeys
 Preferences.CommandMarks
 Preferences.ConnectTimeout
@@ -1478,6 +1494,7 @@ Preferences.HasEmphasisOfWords
 Preferences.HasFullContrast
 Preferences.HasHighContrast
 Preferences.HasLargeTargets
+Preferences.HasMessageButtons
 Preferences.HasNumberCommands
 Preferences.HasThickFocus
 Preferences.HiddenLevels
@@ -1779,6 +1796,8 @@ Preferences.WallFormat
 Preferences.WallopsGo
 Preferences.WarnsOfAbsent
 Preferences.WarnsOfScams
+Preferences.WindowFont
+Preferences.WindowOpacity
 Preferences.WritesEmoji
 Preferences.WritesLogs
 Preferences.ZoomsWithWheel
