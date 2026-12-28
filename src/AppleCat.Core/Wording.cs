@@ -417,7 +417,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
     public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{count.ToString("N0", Culture)} {many}";
 
-    private static string Because(string reason) =>
+    internal static string Because(string reason) =>
         reason.Trim() is { Length: > 0 } text ? ": " + Irc.Text.FormattedText.Strip(text) : "";
 
     // ---- Events.
@@ -551,9 +551,9 @@ public sealed class Wording(Func<Preferences> preferences)
     }
 
     /// <summary>"ann is away: lunch", or "ann has been away for 2 hours: lunch".</summary>
-    public static string IsAway(string nick, AwayInfo? away, DateTimeOffset now)
+    public static string IsAway(string nick, AwayInfo? away, DateTimeOffset now, bool hasReason = true)
     {
-        var text = Away(away, now, hasReason: true);
+        var text = Away(away, now, hasReason);
         return $"{nick} {(Away(away, now) == "away" ? "is" : "has been")} {text}";
     }
 

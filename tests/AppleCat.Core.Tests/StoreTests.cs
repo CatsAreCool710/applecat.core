@@ -76,6 +76,18 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void Who_goes_away_is_told_until_the_user_turns_it_off()
+    {
+        var store = new SettingsStore(_folder);
+        store.Save(new Settings { Version = 6, Preferences = new Preferences { ShowsAway = false } });
+        var read = store.Load();
+        Assert.True(read.Preferences.ShowsAway);
+        read.Preferences.ShowsAway = false;
+        store.Save(read);
+        Assert.False(new SettingsStore(_folder).Load().Preferences.ShowsAway);
+    }
+
+    [Fact]
     public void The_longer_list_is_added_once_and_mends_what_never_connected()
     {
         // As the first list was, without DALnet, which the user removed.

@@ -1585,7 +1585,10 @@ public sealed class Preferences : ISoundChoice
     public bool ShowsHosts { get; set; }
 
     /// <summary>Tells in channels when people go away and come back.</summary>
-    public bool ShowsAway { get; set; }
+    public bool ShowsAway { get; set; } = true;
+
+    /// <summary>The reason for being away is told with it, also the user's own.</summary>
+    public bool ShowsAwayMessage { get; set; } = true;
 
     /// <summary>The language to check spelling in, such as "de-DE", or empty for that of Windows.</summary>
     public string SpellingLanguage { get; set; } = "";
@@ -2182,7 +2185,13 @@ public sealed partial class SettingsStore(string folder)
         }
 
         // The long list came with 6.
-        settings.Version = Math.Max(settings.Version, 6);
+        if (settings.Version < 7)
+        {
+            // It was off for everyone at first, and so there was a sound that nothing explained.
+            settings.Preferences.ShowsAway = true;
+            settings.Version = 7;
+        }
+
         return settings;
     }
 

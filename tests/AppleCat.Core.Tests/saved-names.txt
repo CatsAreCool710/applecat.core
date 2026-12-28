@@ -351,6 +351,7 @@ $window
 /network set share_pins
 /network set show_account_notify
 /network set show_away
+/network set show_away_message
 /network set show_away_once
 /network set show_bouncers
 /network set show_capabilities
@@ -798,6 +799,7 @@ $window
 /set sent_history_apart
 /set show_account_notify
 /set show_away
+/set show_away_message
 /set show_away_once
 /set show_bouncers
 /set show_capabilities
@@ -1742,6 +1744,7 @@ Preferences.ShownTime
 Preferences.ShowsAccounts
 Preferences.ShowsAvatars
 Preferences.ShowsAway
+Preferences.ShowsAwayMessage
 Preferences.ShowsAwayOnce
 Preferences.ShowsAwayReplyOnce
 Preferences.ShowsBouncers

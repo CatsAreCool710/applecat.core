@@ -74,6 +74,7 @@ public class AwayTests
         Assert.Contains(t.Listener.Said, s => s.EndsWith("ann is back, after 2 hours", StringComparison.Ordinal));
 
         // One that isn't a friend and has no chat open is only told of where the user wants it.
+        t.App.Preferences.ShowsAway = false;
         await server.Send(At(DateTimeOffset.UtcNow) + " :bob!b@h AWAY :out", ":bob!b@h PRIVMSG #a :marker");
         await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text.Contains("marker", StringComparison.Ordinal)), "marker");
         Assert.DoesNotContain(t.Conversation("#a").Lines, l => l.Text.Contains("bob is away", StringComparison.Ordinal));
@@ -93,12 +94,49 @@ public class AwayTests
         await server.Expect("AWAY lunch");
         await server.Send(":s 306 me :You are away");
         await t.Until(() => t.Network.IsAway, "away");
+        Assert.Contains("! You are away: lunch", t.Listener.Said);
         clock.Advance(TimeSpan.FromHours(3));
+
+        // Another message doesn't begin the time again.
+        await Commands.TypedAsync(t.App, t.Network.Server, "/away dinner");
+        await server.Expect("AWAY dinner");
+        await server.Send(":s 306 me :You are away");
+        await t.Until(() => t.Listener.Said.Contains("! You are away: dinner"), "the new message");
+        Assert.Equal("dinner", t.Network.OwnAway!.Reason);
         Assert.Equal("3h 0m", Variables.Fill("$awaytime", t.Network));
         await server.Send(":s 305 me :You are back");
         await t.Until(() => !t.Network.IsAway, "back");
-        Assert.Contains("You are back, after 3 hours", t.Listener.Said);
+        Assert.Contains(t.Listener.Said, s => s.EndsWith("You are back, after 3 hours", StringComparison.Ordinal));
         Assert.Null(t.Network.OwnAway);
+    });
+
+    [Fact]
+    public void Who_goes_away_in_the_open_channel_is_told_with_the_message() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var channel = t.Conversation("#a");
+        t.App.IsActive = true;
+        t.App.Current = channel;
+        async Task Says(string expected, params string[] lines)
+        {
+            t.Listener.Take();
+            await server.Send([.. lines, ":ann!a@h PRIVMSG #a :marker"]);
+            await t.Until(() => t.Listener.Said.Any(s => s.Contains("marker", StringComparison.Ordinal)), "marker");
+            Assert.Equal(expected, string.Join('|', t.Listener.Take().Where(s => s.Contains("bob", StringComparison.Ordinal)).Select(s => s[s.IndexOf("bob", StringComparison.Ordinal)..])));
+        }
+
+        await Says("bob is away: lunch|bob is back", ":bob!b@h AWAY :lunch", ":bob!b@h AWAY");
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set show_away_message off"));
+        await Says("bob is away|bob is back", ":bob!b@h AWAY :lunch", ":bob!b@h AWAY");
+
+        // With the smart filter only those who said something lately.
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set smart_filter on"));
+        await Says("", ":bob!b@h AWAY :lunch", ":bob!b@h AWAY");
+        await Says("bob: hi|bob is away", ":bob!b@h PRIVMSG #a :hi", ":bob!b@h AWAY :lunch");
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/set show_away off"));
+        await Says("", ":bob!b@h AWAY");
+        Assert.Empty(t.Failures);
     });
 
     [Fact]
@@ -120,6 +158,14 @@ public class AwayTests
         await server.Send(":bob!b@h AWAY :out", ":bob!b@h AWAY", ":s 306 me :Away", ":s 306 me :Away", ":s 305 me :Back");
         await t.Until(() => t.Sounds.Contains(SoundEvent.OwnBack), "all sounds");
         Assert.Equal(wanted, t.Sounds);
+
+        // Never a sound with nothing told, unless it is a friend.
+        t.App.Preferences.ShowsAway = false;
+        t.Sounds.Clear();
+        await server.Send(":bob!b@h AWAY :out", ":bob!b@h AWAY", ":s 306 me :Away", ":s 305 me :Back");
+        await t.Until(() => t.Sounds.Contains(SoundEvent.OwnBack), "the user's own sounds");
+        Assert.Equal([SoundEvent.OwnAway, SoundEvent.OwnBack], t.Sounds);
+        t.App.Preferences.ShowsAway = true;
 
         // Only a friend's is heard when their channel isn't.
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -143,7 +189,7 @@ public class AwayTests
         await server.Expect("AWAY lunch");
         await server.Send(":s 306 me :Away");
         await t.Until(() => t.Network.IsAway, "away");
-        Assert.Contains("! You are away for 30 minutes", t.Listener.Said);
+        Assert.Contains("! You are away for 30 minutes: lunch", t.Listener.Said);
         clock.Advance(TimeSpan.FromMinutes(29));
         t.App.AutoAway.Tick();
         Assert.True(t.Network.IsAway);

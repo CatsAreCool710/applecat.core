@@ -2722,8 +2722,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 IsAway = e.IsAway;
                 var wasAway = OwnAway;
-                OwnAway = e.IsAway ? OwnAway ?? new AwayInfo(AwayText, App.Clock.GetUtcNow(), IsExact: true) : null;
-                Changed(e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "")
+                // Another message while away doesn't begin the time again.
+                OwnAway = !e.IsAway ? null : OwnAway is { } same ? same with { Reason = AwayText } : new AwayInfo(AwayText, App.Clock.GetUtcNow(), IsExact: true);
+                Changed(e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "") + (Preferences.ShowsAwayMessage ? Wording.Because(AwayText) : "")
                     : Wording.IsBack("You are", wasAway, App.Clock.GetUtcNow()));
                 if (e.IsAway)
                 {
@@ -4199,7 +4200,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>Someone went away or came back. Told in their private chat and for friends, and in channels only if the user wants it.</summary>
+    /// <summary>Someone went away or came back. Told in their private chat, for friends, and in channels unless the user doesn't want it. The sound never comes alone.</summary>
     private void AwayChanged(UserChangedEvent e)
     {
         var nick = e.After.Nick;
@@ -4209,7 +4210,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             _awayReplies.Remove(Key(nick));
         }
 
-        var text = e.After.IsAway ? Wording.IsAway(nick, e.After.Away, now) : Wording.IsBack(nick + " is", e.Before.Away, now);
+        var text = e.After.IsAway ? Wording.IsAway(nick, e.After.Away, now, Preferences.ShowsAwayMessage) : Wording.IsBack(nick + " is", e.Before.Away, now);
         var isFriend = Config.Friends.Exists(f => Names.Equals(f, nick));
         var chat = Find(nick) is { Kind: ConversationKind.Chat } open ? open : null;
         if (chat is not null)
@@ -4217,19 +4218,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Tell(chat, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend);
         }
 
-        if (Preferences.ShowsAway)
-        {
-            foreach (var channel in Conversations.Where(c => c.Kind == ConversationKind.Channel && (!Preferences.ShowsAwayOnce || c == App.Current) && c.FindPerson(nick) is not null).ToList())
-            {
-                Tell(channel, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend);
-            }
-        }
+        var isIgnored = IsIgnored(new IrcSource(nick, e.After.User, e.After.Host), Levels.Crap, null);
+        List<Conversation> channels = !Preferences.ShowsAway || isIgnored ? [] : [.. Conversations.Where(c => c.Kind == ConversationKind.Channel
+            && (!Preferences.ShowsAwayOnce || c == App.Current) && c.FindPerson(nick) is not null
+            && (isFriend || !c.HidesIdleTraffic || c.HasSpoken(nick, e.Time, TimeSpan.FromMinutes(Preferences.IdleMinutes))))];
+        channels.ForEach(c => Tell(c, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend));
 
-        if (!e.IsHistory && !IsIgnored(new IrcSource(nick, e.After.User, e.After.Host), Levels.Crap, null))
+        if (!e.IsHistory && !isIgnored)
         {
-            // Friends wherever the user is, and others where their channels and chats are heard.
-            var place = chat is not null && App.IsHeard(chat) ? chat
-                : Conversations.FirstOrDefault(c => c.Kind == ConversationKind.Channel && App.IsHeard(c) && c.FindPerson(nick) is not null);
+            // Friends wherever the user is, and others where they were told of and are heard.
+            var place = chat is not null && App.IsHeard(chat) ? chat : channels.Find(App.IsHeard);
             if (isFriend || place is not null)
             {
                 App.Sound(e.After.IsAway ? SoundEvent.GoneAway : SoundEvent.Back, isFriend ? null : place, from: nick);
