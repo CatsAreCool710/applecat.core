@@ -54,7 +54,7 @@ applecat.command("shout", {
 });
 ```
 
-The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@systems` for a script that works only on some, such as `windows linux`, and `@needs` for the oldest version of AppleCat that it works with, such as `0.1.0, API 2`. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
+The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@systems` for a script that works only on some, such as `windows linux`, `@apps` for one that is only for some kinds of AppleCat (see [Windows and terminals](#windows-and-terminals)), and `@needs` for the oldest version of AppleCat that it works with, such as `0.1.0, API 2`. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
 
 ## Events
 
@@ -143,6 +143,23 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 `rawLine` is every line from and to the server, with passwords hidden. It only reports them: to change what happens, use the other events, and to send a line, use `network.raw`.
 
+## Windows and terminals
+
+AppleCat can have windows, or run in a terminal. A script or plugin says what it wants to show, and each kind shows it in its own way:
+
+- A `list` is a window, or rows with numbers to type.
+- A `screen` has buttons, or numbers to type for them.
+- `ask`, `confirm`, `pickFile` and `pickFolder` are dialogs, or questions in the terminal.
+- A `page` is a window with headings, or text.
+- What is in a menu is also a command. One for messages takes the number of a message, such as `/read_thread 3` for the third last, and is about the last one without. One for nicks takes a nick, such as `/edit_note bob`.
+- A `picture` is shown, or told by its text. Terminals show no pictures unless the user wants them.
+
+So most need nothing more to work in both. Three things help:
+
+- Ask `applecat.can("pictures")` before making something that only some can see, and not what kind of AppleCat it is.
+- Don't put anything only into a menu, a picture or a sound. Give it a command, or say it in the text as well.
+- `// @apps gui` is for a script that makes no sense without windows, and `// @apps cli` for one that is only for terminals. In a plugin's `package.json` it is `"apps": ["gui"]`. Without it, it is for both. People are only offered what is for theirs.
+
 ## Everything a script has
 
 ### applecat
@@ -181,7 +198,8 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `run(command)`, `print(text, options)`: in the open conversation.
 - `speak(text)`
 - `play(sound, about)` plays one of AppleCat's sounds, such as `"mention"`, or a sound file, such as `"dice.wav"`. `about` says what it means and is shown for those who don't hear it. Sounds follow the user's settings: volume, Do not disturb, and whether they play in the background. A script can play five of its own files in ten seconds. The answer is `false` when a file stays silent.
-- `picture(source, { title, text })` shows a picture in a window. `source` is a web address, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise, of `false` in a program without windows.
+- `picture(source, { title, text })` shows a picture in a window. `source` is a web address, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise of whether it was shown as a picture. In a terminal it usually isn't: then a line has the title, that text and the web address.
+- `can(what)` says whether AppleCat can show `"windows"`, `"menus"` or `"pictures"` here. See [Windows and terminals](#windows-and-terminals). Needs API 5.
 - `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
 - `pickFolder({ title })` does the same for a folder.
 - `search(words, { conversation, network, count })`: the history on this computer, as a promise. Without words it has the newest messages of the conversation.
@@ -427,7 +445,8 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 - API 2: `key` and `AddKey`, `SendAsync`, `phrases`, `convert` and `unit`, `letters`, `rekey`, the `key` of networks and conversations, `fold`, `isPublic`, `keepsHistory`, `redirect` for `fetch`, `variableSpace`, and that `say` and `notice` tell whether it went out.
 - API 3: `traffic`.
 - API 4: `App.Write` in plugins, which shows and reads several lines as one answer, `wantCapability`, `password`, the `host` of networks, `tags`, `senderRoles`, `note` and `parameters` in events.
+- API 5: `can`, and `Can` of `App` in plugins.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 
-`systems` names those that it works on, of `windows`, `linux` and `macos`. Without it, it is for all of them. People are offered only what works on theirs. A plugin that has to be built for each has its libraries in folders of those names, such as `windows/NAME.dll` and `linux/NAME.dll`, in place of the one beside `package.json`.
+`systems` names those that it works on, of `windows`, `linux` and `macos`. Without it, it is for all of them. People are offered only what works on theirs. `apps` does the same for kinds of AppleCat, `gui` and `cli`. A plugin that has to be built for each has its libraries in folders of those names, such as `windows/NAME.dll` and `linux/NAME.dll`, in place of the one beside `package.json`.

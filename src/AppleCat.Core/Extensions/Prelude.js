@@ -326,6 +326,7 @@
       return answers && Object.fromEntries(all.map(([name, field], at) => [name, field.as(answers[at])]));
     },
     confirm: async (title, text = "", yes = "OK") => await host.ask(String(title), String(text), String(yes), []) !== null,
+    can: what => host.can(String(what)),
     picture: (source, { title = "Picture", text = "" } = {}) => host.picture(String(title), String(source), described(text)),
     page: (title, markdown) => host.page(String(title), String(markdown)),
     status: (text, name = "status") => host.status(String(name), text === null || text === undefined ? null : String(text)),

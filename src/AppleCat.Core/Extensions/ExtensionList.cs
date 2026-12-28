@@ -116,6 +116,12 @@ public sealed class ExtensionList(ChatApp app)
         {
             foreach (var name in Available(isPlugin).Where(n => app.Settings.Extensions.GetValueOrDefault(n)?.IsOn == true).ToList())
             {
+                // Two kinds of AppleCat can share these, so one for the other kind stays on and isn't worth a word.
+                if (!InfoOf(name, isPlugin).WorksIn(app.Kind))
+                {
+                    continue;
+                }
+
                 TryFile(() => File.WriteAllText(marker, name));
                 if (Load(name, isPlugin) is { } problem)
                 {
@@ -169,6 +175,11 @@ public sealed class ExtensionList(ChatApp app)
         if (Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
         {
             return $"There is no {(isPlugin ? "plugin" : "script")} {name} in {(isPlugin ? PluginFolder : ScriptFolder)}";
+        }
+
+        if (!InfoOf(known, isPlugin).WorksIn(app.Kind))
+        {
+            return NotFor(known);
         }
 
         if (Find(known) is { } old)
@@ -510,10 +521,13 @@ public sealed class ExtensionList(ChatApp app)
     internal string? WhyNot(ExtensionInfo info)
     {
         return !info.WorksHere ? $"{info.Name} works only on {info.SystemNames}"
+            : !info.WorksIn(app.Kind) ? NotFor(info.Name)
             : info.Needs.Length > 0 && !ProgramVersion.Meets(info.Needs, ChatApp.Version) ? $"{info.Name} needs a newer AppleCat than this one. Update AppleCat first"
             : Available(!info.IsPlugin).Contains(info.Name, StringComparer.OrdinalIgnoreCase) ? $"There is a {(info.IsPlugin ? "script" : "plugin")} called {info.Name} already"
             : null;
     }
+
+    private string NotFor(string name) => $"{name} works only in {(app.Kind == ClientKind.Cli ? "AppleCat with windows, and not in a terminal" : "AppleCat for the terminal")}";
 
     /// <summary>
     /// Installs a package in place of an older one, whose settings stay, and loads it if that is

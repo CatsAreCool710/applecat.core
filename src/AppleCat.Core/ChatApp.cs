@@ -255,6 +255,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>What the interface can do by itself, for commands. Null when it has nothing of the sort.</summary>
     public IClientActions? Client { get; set; }
 
+    /// <summary>What kind of program this is. Only scripts and plugins for it are offered and loaded.</summary>
+    public ClientKind Kind { get; set; }
+
+    /// <summary>Whether this program can show something of the sort now.</summary>
+    public bool Can(ClientAbility ability) => Client?.Can(ability) == true;
+
     /// <summary>Titles and pictures of links.</summary>
     public LinkPreviews LinkPreviews { get => field ??= new LinkPreviews(this); internal set; }
 
@@ -1374,6 +1380,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public async Task<string?> ShowPictureAsync(Conversation where, ChatLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
+        if (!Can(ClientAbility.Pictures))
+        {
+            return "This program can't show pictures";
+        }
+
         if (line.Preview is not { Image.IsEmpty: false })
         {
             if (LinkPreviews.LinkIn(line) is null)

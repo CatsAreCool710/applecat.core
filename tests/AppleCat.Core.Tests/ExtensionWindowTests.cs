@@ -288,12 +288,57 @@ public sealed class ExtensionWindowTests : IDisposable
         Assert.Equal("0", Last(t));
     });
 
+    [Fact]
+    public void In_a_terminal_pictures_are_told_and_menus_are_commands() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("cat", { run: async () => { applecat.print(await applecat.picture("https://example.org/cat.png", { title: "Cat", text: "A gray cat" }) ? "shown" : "told"); } });
+            applecat.command("able", { run: (_, where) => where.print(["windows", "menus", "pictures"].map(applecat.can).join(" ")) });
+            applecat.command("unable", { run: () => { applecat.can("smells"); } });
+            applecat.action("keep_it", { title: "Keep it", menu: "message", isFor: ({ message }) => message?.text !== "no", run: ({ nick, message }) => applecat.print(`kept ${message.text} of ${nick}`) });
+            applecat.action("greet_them", { title: "Greet", menu: "nick", run: ({ nick }) => applecat.print(`hi ${nick || "nobody"}`) });
+            """);
+        var here = t.App.Current ?? t.Network.Server;
+        t.App.Current = here;
+        t.App.Kind = ClientKind.Cli;
+        t.App.Client = new Program { HasWindows = false };
+        await Type(t, "/able");
+        Assert.Equal("false false false", Last(t));
+        Assert.False(await Type(t, "/unable"));
+        Assert.Contains("windows, menus or pictures", Assert.Single(t.Failures).Message, StringComparison.Ordinal);
+        t.Failures.Clear();
+
+        // Nothing is asked for that isn't shown.
+        await Type(t, "/cat");
+        await t.Until(() => Last(t) == "told", "the picture");
+        Assert.Equal("Cat, picture: A gray cat https://example.org/cat.png", here.Lines[^2].Text);
+
+        // Which one it is about comes after the command.
+        t.Network.Print(here, LineKind.Message, Levels.Msgs, "first");
+        t.Network.Print(here, LineKind.Message, Levels.Msgs, "no");
+        Assert.False(await Type(t, "/keep_it"));
+        Assert.True(await Type(t, "/keep_it 3"), Last(t));
+        Assert.StartsWith("kept first of", Last(t), StringComparison.Ordinal);
+        Assert.False(await Type(t, "/keep_it 900"));
+        Assert.False(await Type(t, "/keep_it that"));
+        Assert.True(await Type(t, "/greet_them bob"));
+        Assert.Equal("hi bob", Last(t));
+
+        t.App.Client = new Program();
+        await Type(t, "/able");
+        Assert.Equal("true true true", Last(t));
+    });
+
     /// <summary>A program that has windows, as far as the core can tell.</summary>
     internal sealed class Program : IClientActions
     {
         public IReadOnlyList<ClientAction> Actions => [];
 
         public string Input { get; set; } = "";
+
+        public bool HasWindows { get; init; } = true;
+
+        public bool Can(ClientAbility ability) => HasWindows;
 
         public ListContent? Shown { get; private set; }
 

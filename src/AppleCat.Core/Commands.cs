@@ -451,10 +451,51 @@ public static partial class Commands
         .SelectMany(c => c.Aliases.Prepend(c.Name).Select(n => (Name: n, Command: c)))
         .ToImmutableDictionary(c => c.Name, c => c.Command, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>A command by its name or another name for it. What the interface can do comes last.</summary>
+    /// <summary>A command by its name or another name for it. What the interface can do comes last, and of that first what scripts and plugins put there, which can be told what it is for.</summary>
     public static Command? Find(ChatApp app, string name) => app.Extensions.FindCommand(name) ?? ByName.GetValueOrDefault(name)
-        ?? (ActionsOf(app).FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
-            ? new Command(action.Name, "", action.About, c => action.Run() ? Yes : Problem(c, "Not available now")) : null);
+        ?? (app.Extensions.Actions.Concat(ActionsOf(app)).FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
+            ? new Command(action.Name, action.RunOn is null ? "" : action.Place switch { ActionPlace.Message => "[NUMBER]", ActionPlace.Nick => "[NICK]", _ => "" }, action.About, c => Act(c, action)) : null);
+
+    /// <summary>
+    /// Does what is in a menu. What is in that of messages or nicks can be told which one: the last message
+    /// or an older one by its number, as with /view, or a nick. That is how a terminal has it, without menus.
+    /// </summary>
+    private static Task<bool> Act(CommandCall c, ClientAction action)
+    {
+        if (action.RunOn is not { } runOn || action.Place is not (ActionPlace.Message or ActionPlace.Nick) || (action.Place == ActionPlace.Nick && c.Rest.Length == 0))
+        {
+            return action.Run() ? Yes : Problem(c, "Not available now");
+        }
+
+        // Their menus have nothing of scripts there either.
+        if (c.Network.IsHiddenFromScripts(c.Conversation.Name))
+        {
+            return Problem(c, "Scripts can't see this conversation");
+        }
+
+        ActionTarget on;
+        if (action.Place == ActionPlace.Nick)
+        {
+            on = new(c.Conversation, CommandCall.Split(c.Rest).First);
+        }
+        else
+        {
+            var number = 1;
+            if (c.Rest.Length > 0 && (!int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out number) || number < 1))
+            {
+                return Problem(c, $"Usage: /{action.Name} [NUMBER], such as 3 for the third last message");
+            }
+
+            if (RecentMessages.At(c.Conversation, number) is not { } message)
+            {
+                return Problem(c, c.Rest.Length > 0 ? $"There is no message {number} here" : "There is no message here");
+            }
+
+            on = new(c.Conversation, message.Sender, message);
+        }
+
+        return action.IsFor?.Invoke(on) != false && runOn(on) ? Yes : Problem(c, "Not available for this one");
+    }
 
     private static Task<bool> Names(CommandCall c)
     {

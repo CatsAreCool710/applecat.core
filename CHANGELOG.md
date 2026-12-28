@@ -45,6 +45,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Scripts and plugins can say which kinds of AppleCat they are for, with `@apps gui` or `cli`, and ask what can be shown with `can`. A program sets `ChatApp.Kind`, and says in `IClientActions.Can` whether it has windows, menus and pictures.
+- Without pictures, what a script shows is told in a line, and nothing is downloaded for it.
+- What scripts put into the menu of messages or nicks can be told which one as a command: `/read_thread 3`, or `/edit_note bob`.
+- `/script check` and `/plugin check` find kinds of AppleCat that don't exist, and scripts that need API 5.
 - Settings for how to connect, for all networks and for one: `ip_version` with a preference for IPv4 or IPv6, `ipv4_fallback`, `local_address`, `connect_timeout`, `reconnect_longest`, `reconnect_tries`, `rejoin_channels`, `ping_seconds` and `ping_timeout`. `/help connecting` explains them.
 - One proxy for all networks, and for what AppleCat gets from the web: `proxy` and the settings after it. `ChatApp.Web` goes through it, and `ChatApp.KeepProxyPassword` keeps its password.
 - When a network goes over to IPv4, you hear so with the lost connection.

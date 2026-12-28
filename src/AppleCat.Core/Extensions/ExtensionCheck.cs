@@ -45,7 +45,7 @@ internal static partial class ExtensionCheck
 
         var info = ExtensionPackage.OfScript(file).Info;
         Common(info, "// @", found);
-        var used = Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
+        var used = Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
         if (used > NeededBy(info))
         {
             found.Add($"It uses what came with API {used}. Write // @needs 0.1.0, API {used}, so that people with an older AppleCat are told to update");
@@ -88,6 +88,11 @@ internal static partial class ExtensionCheck
         if (info.Version.Length > 0 && !info.Changes.IsDefaultOrEmpty && info.Changes[0].Version != info.Version)
         {
             found.Add($"What is new is told for {info.Changes[0].Version}, but this is {info.Version}");
+        }
+
+        foreach (var app in info.UnknownApps)
+        {
+            found.Add($"There is no kind of AppleCat called {app}. {(mark.Length > 0 ? "@apps" : "apps")} can have gui and cli");
         }
 
         if (!info.WorksHere)
@@ -133,4 +138,7 @@ internal static partial class ExtensionCheck
 
     [GeneratedRegex(@"\bapplecat\.(?:password|wantCapability)\b|\.senderRoles\b")]
     private static partial Regex Fourth();
+
+    [GeneratedRegex(@"\bapplecat\.can\b")]
+    private static partial Regex Fifth();
 }

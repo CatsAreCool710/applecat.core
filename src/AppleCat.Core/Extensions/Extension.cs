@@ -325,12 +325,24 @@ public sealed partial class Extension
             : await File.ReadAllBytesAsync(file.FullName);
     }
 
-    /// <summary>Shows a picture in a window of its own.</summary>
+    /// <summary>Shows a picture in a window of its own. Where there are no pictures, a line tells what is in it, with its link.</summary>
     /// <param name="text">What is in it, for those who don't see it.</param>
-    /// <returns>False when this program has no such window.</returns>
+    /// <returns>False when it wasn't shown as a picture.</returns>
     public async Task<bool> ShowPictureAsync(string title, string source, string text)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        ArgumentNullException.ThrowIfNull(source);
+        if (!App.Can(ClientAbility.Pictures))
+        {
+            // Nothing is asked for that nobody would see.
+            if (Here is { } here)
+            {
+                App.Write(here, [$"{title}, picture: {text}{(source.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? " " + source : "")}"]);
+            }
+
+            return false;
+        }
+
         var image = await PictureAsync(source);
         return !IsUnloaded && App.Client?.ShowPicture(new(title, text, image)) == true;
     }
@@ -343,6 +355,11 @@ public sealed partial class Extension
         ArgumentException.ThrowIfNullOrWhiteSpace(about);
         var preview = new LinkPreview("", "", PictureText: about);
         var line = where.Network.Print(where, LineKind.Info, level, text, preview);
+        if (!App.Can(ClientAbility.Pictures))
+        {
+            return;
+        }
+
         var image = await PictureAsync(source);
         if (!line.IsDeleted)
         {

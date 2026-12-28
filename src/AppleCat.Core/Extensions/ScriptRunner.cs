@@ -224,6 +224,8 @@ internal sealed class ScriptRunner : IDisposable
         Give("makeScreen", MakeScreen);
         Give("ask", a => Later(_extension.AskAsync(new Question(Text(a, 0), Text(a, 1), [.. a[3].AsArray().Select(f => SettingOf([.. f.AsArray()]))]) { Yes = Text(a, 2) }),
             answers => answers is null ? JsValue.Null : List(answers.Select(t => (JsValue)t))));
+        Give("can", a => App.Can(Enum.TryParse<ClientAbility>(Text(a, 0), ignoreCase: true, out var ability) && Enum.IsDefined(ability) ? ability
+            : throw new ArgumentException("can takes windows, menus or pictures")));
         Do("page", a => _extension.ShowPage(Text(a, 0), Text(a, 1)));
         Give("picture", a => Later(_extension.ShowPictureAsync(Text(a, 0), Picture(Text(a, 1)), Text(a, 2)), isShown => isShown));
         Do("printPicture", a =>

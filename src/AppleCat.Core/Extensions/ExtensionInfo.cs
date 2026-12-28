@@ -63,6 +63,9 @@ public sealed partial record ExtensionInfo
     /// <summary>The systems that it works on: windows, linux and macos. All of them when it names none.</summary>
     public ImmutableArray<string> Systems { get; init; } = [];
 
+    /// <summary>The kinds of AppleCat that it is for: gui with windows, and cli in a terminal. Both when it names none.</summary>
+    public ImmutableArray<string> Apps { get; init; } = [];
+
     /// <summary>What it is among on AppleCat's site, such as Games.</summary>
     public string Group { get; init; } = "";
 
@@ -81,6 +84,13 @@ public sealed partial record ExtensionInfo
     public string SystemNames => Systems.IsDefaultOrEmpty || _systems.Keys.All(k => Systems.Contains(k, StringComparer.OrdinalIgnoreCase)) ? ""
         : Wording.And(Systems.Select(s => _systems.GetValueOrDefault(s, s)));
 
+    /// <summary>Whether it is for this kind of AppleCat, by what it says.</summary>
+    public bool WorksIn(ClientKind kind) => Apps.IsDefaultOrEmpty || Apps.Contains(kind.ToString(), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What it names there and nobody knows.</summary>
+    [JsonIgnore]
+    internal IEnumerable<string> UnknownApps => Apps.IsDefaultOrEmpty ? [] : Apps.Where(a => !Enum.GetNames<ClientKind>().Contains(a, StringComparer.OrdinalIgnoreCase));
+
     /// <summary>What this computer's system is called in a package, or null for one that has no name there.</summary>
     internal static string? Here => _systems.Keys.FirstOrDefault(OperatingSystem.IsOSPlatform);
 
@@ -92,7 +102,7 @@ public sealed partial record ExtensionInfo
     internal static ExtensionInfo Read(ReadOnlySpan<byte> json) =>
         Tidy(JsonSerializer.Deserialize<ExtensionInfo>(json is [0xEF, 0xBB, 0xBF, .. var rest] ? rest : json, _json) ?? new());
 
-    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes, Systems = Systems.IsDefaultOrEmpty ? default : Systems }, _json);
+    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes, Systems = Systems.IsDefaultOrEmpty ? default : Systems, Apps = Apps.IsDefaultOrEmpty ? default : Apps }, _json);
 
     /// <summary>What the comments at the start of a script say.</summary>
     internal static ExtensionInfo OfScript(string name, string source)
@@ -140,6 +150,7 @@ public sealed partial record ExtensionInfo
             Needs = Of("needs"),
             Group = Of("group"),
             Systems = [.. Of("systems").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)],
+            Apps = [.. Of("apps").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)],
             Changes = [.. changes],
         });
     }
@@ -165,6 +176,7 @@ public sealed partial record ExtensionInfo
             Needs = One(info.Needs, 40),
             Group = One(info.Group, 40),
             Systems = info.Systems.IsDefaultOrEmpty ? [] : [.. info.Systems.Take(10).Select(s => One(s, 40)).Where(s => s.Length > 0)],
+            Apps = info.Apps.IsDefaultOrEmpty ? [] : [.. info.Apps.Take(10).Select(a => One(a, 40)).Where(a => a.Length > 0)],
             Changes = info.Changes.IsDefaultOrEmpty ? [] :
             [
                 .. info.Changes.Where(c => c is { Version.Length: > 0, What.IsDefaultOrEmpty: false }).Take(30)

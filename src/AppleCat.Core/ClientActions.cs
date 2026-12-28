@@ -67,9 +67,35 @@ public enum ActionPlace
 /// <summary>What the menu was opened on. The nick is that of the message's sender too.</summary>
 public sealed record ActionTarget(Conversation? Conversation, string Nick = "", ChatLine? Message = null);
 
+/// <summary>The kinds of AppleCat that there are.</summary>
+public enum ClientKind
+{
+    /// <summary>One with windows, menus and pictures.</summary>
+    Gui,
+
+    /// <summary>One in a terminal, where all is text.</summary>
+    Cli,
+}
+
+/// <summary>What only some kinds of AppleCat can show. Everything else that a script or plugin shows, each has in its own way.</summary>
+public enum ClientAbility
+{
+    /// <summary>Windows of their own. Without them, lists, pages and questions are in the terminal's text.</summary>
+    Windows,
+
+    /// <summary>Menus. Without them, what is in one is only a command.</summary>
+    Menus,
+
+    /// <summary>Pictures. Without them, what is in one is told.</summary>
+    Pictures,
+}
+
 /// <summary>What the interface adds to the commands. A window has much of it, and a terminal little.</summary>
 public interface IClientActions
 {
+    /// <summary>Whether it can show this just now. A terminal says no to all, or yes to pictures when its user wants them drawn.</summary>
+    bool Can(ClientAbility ability) => true;
+
     IReadOnlyList<ClientAction> Actions { get; }
 
     /// <summary>How long the keyboard and mouse have not been used, or null when that isn't known.</summary>

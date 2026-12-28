@@ -273,4 +273,33 @@ public sealed class CatalogTests : IDisposable
     [InlineData("0.1.0, API 2", "0.1.0 or later, with API 2")]
     public void What_it_needs_is_told_in_words(string needs, string words) =>
         Assert.Equal(words, new ExtensionInfo { Name = "x", Needs = needs }.NeedsInWords);
+
+    [Fact]
+    public void What_is_for_another_kind_of_AppleCat_waits_for_that() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        t.App.Current = t.Network.Server;
+        var its = t.App.Extensions;
+        Assert.Null(its.Save("drawn", "// Draws\n// @apps gui\napplecat.command('drawn', { run() {} });"));
+        Assert.Null(its.Save("both", "// Does both\n// @apps gui, cli"));
+        Assert.Null(its.Load("drawn", isPlugin: false));
+        its.Unload(its.Find("drawn")!);
+        t.App.Settings.Extensions["drawn"].IsOn = true;
+        t.App.Kind = ClientKind.Cli;
+        Assert.Equal("drawn works only in AppleCat with windows, and not in a terminal", its.Load("drawn", isPlugin: false));
+        Assert.Null(its.Load("both", isPlugin: false));
+
+        // It stays on for the other one, which has the same folder, and nobody is told of it here.
+        var lines = t.Network.Server.Lines.Count;
+        its.Start();
+        Assert.Null(its.Find("drawn"));
+        Assert.True(t.App.Settings.Extensions["drawn"].IsOn);
+        Assert.Equal(lines, t.Network.Server.Lines.Count);
+        Assert.Empty(t.Failures);
+
+        Assert.Null(its.Save("odd", "// Is odd\n// @apps web\napplecat.can('pictures');"));
+        var found = ExtensionCheck.Script(its.ScriptPath("odd"));
+        Assert.Contains("There is no kind of AppleCat called web. @apps can have gui and cli", found);
+        Assert.Contains(found, f => f.Contains("API 5", StringComparison.Ordinal));
+    });
 }
