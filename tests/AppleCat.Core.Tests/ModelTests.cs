@@ -368,6 +368,19 @@ public sealed class ModelTests
     });
 
     [Fact]
+    public void What_was_cleared_while_it_waited_only_comes_back_when_it_fails() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a);
+        t.Network.Handle(new MessageQueuedEvent(1, "#a", "one", MessageKind.Message) { Time = Noon });
+        t.Network.Handle(new MessageQueuedEvent(2, "#a", "two", MessageKind.Message) { Time = Noon });
+        a.Clear();
+        t.Network.Handle(Said("me", "one", id: "1", isOwn: true) with { SendId = 1 });
+        Assert.Empty(Texts(a));
+        t.Network.Handle(new SendFailedEvent(2, "#a", "two", "You are muted", false));
+        Assert.Equal(["Not sent: me: two, You are muted"], Texts(a));
+    });
+
+    [Fact]
     public void Ignores_and_befriends() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);

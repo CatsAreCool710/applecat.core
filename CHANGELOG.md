@@ -6,6 +6,13 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `account_max_chase`, `notify_check_time` and `notify_whois_time`: accounts of people who join, and friends who go away, are noticed on servers that don't tell of them. A network can have its own.
+- `channel_sync` and `channel_max_who_sync` count at once when they are changed while connected, and a network's own `wall_format` and `max_wildcard_modes` count.
+- `/network`, `/server` and `/channel` work alike: all take `-network` when they list, say so when nothing would change, and word what is missing in the same way. `/channel add` joins a channel on connecting that was only kept before, and `/server` takes `-password`.
+- Whether a channel is joined on connecting was lost when the settings of its network were changed in a window.
+- Lines that wait to be sent no longer come back after `/clear`. One that can't be sent does.
+- Text can be read on what is selected with any color of your own.
+- Paths in the help's examples look as they do on the system it runs on.
 - `/network` and `/server` add, change and remove networks and their servers with options such as `-nick` and `-sasl_username`, and `/channel` does so for channels, with a command to run when a bot is there. A server can be typed in any usual way, such as irc.example.org:+6697 or an ircs: link. A network can be added without a server.
 - Each server of a network can have its own password, kind of address and local address (`NetworkConfig.Servers`, `ServerEntry`, `NetworkEdits.PlaceServers`). `ChatNetwork.ReadServer` is gone.
 - `/exec` sends all that a program writes to others, and no longer stops at 100 lines (`exec_sent`). It is in the list of programs until the last line went out, and `/exec -close` alone ends everything and sends no more. Nothing could stop it. `-limit 10` limits one command.

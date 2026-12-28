@@ -58,6 +58,18 @@ public sealed record WindowColors(bool IsDark, Rgb Back, Rgb Text, Rgb Dim, Rgb 
         Rgb Behind(string name, Rgb its, Rgb towards, double part) => Own(name) ?? (own is null ? its : ReadableColors.Mix(back, towards, part));
         var selected = Behind("selected", usual.Selected, accent, 0.3);
 
+        // No text can be read on both a light and a dark color, so the selection comes closer to the background until some can.
+        var onBack = ReadableColors.On(back, plain, enough);
+        for (var (nearer, i) = (selected, 0); i < 20; nearer = ReadableColors.Mix(nearer, back, 0.15), i++)
+        {
+            var onBoth = ReadableColors.On(nearer, onBack, enough);
+            if (ReadableColors.Contrast(back, onBoth) >= enough && ReadableColors.Contrast(nearer, onBoth) >= enough)
+            {
+                selected = nearer;
+                break;
+            }
+        }
+
         // Text is on both, so it has to be read on the one that is harder.
         var text = ReadableColors.On(selected, ReadableColors.On(back, plain, enough), enough);
         return new(isDark, back, text, preferences.HasFullContrast ? text : ReadableColors.On(selected, own is null ? usual.Dim : ReadableColors.Mix(text, back, 0.25), enough), selected,

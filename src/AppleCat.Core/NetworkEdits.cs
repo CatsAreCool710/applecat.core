@@ -114,6 +114,12 @@ public static partial class NetworkEdits
             config.NickServAddress = "";
         }
 
+        // What is kept of conversations comes from the network, so what was chosen for its channels goes there.
+        foreach (var channel in config.Channels)
+        {
+            SetJoinsOnConnect(old, channel.Name, JoinsOnConnect(config, channel.Name));
+        }
+
         app.ChangeNetwork(network, config);
         if (trusted is not null)
         {

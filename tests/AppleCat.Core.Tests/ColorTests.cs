@@ -30,6 +30,24 @@ public sealed class ColorTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    [Theory]
+    [InlineData("#FFFFFF", "#101010")]
+    [InlineData("#101010", "#F0F0F0")]
+    [InlineData("#808080", "#FFFF00")]
+    public void Text_can_be_read_whatever_is_chosen_for_the_selection(string background, string selected)
+    {
+        foreach (var isStrong in new[] { false, true })
+        {
+            var p = new Preferences { HasHighContrast = isStrong };
+            Assert.Null(ChatColors.Set(p, "background", background));
+            Assert.Null(ChatColors.Set(p, "selected", selected));
+            var enough = isStrong && background != "#808080" ? ReadableColors.Strong : ReadableColors.Enough;
+            var c = WindowColors.Of(p, isSystemDark: false);
+            Assert.True(ReadableColors.Contrast(c.Text, c.Back) >= enough, "text");
+            Assert.True(ReadableColors.Contrast(c.Text, c.Selected) >= enough, "selected");
+        }
+    }
+
     [Fact]
     public void Text_can_be_read_in_every_theme()
     {

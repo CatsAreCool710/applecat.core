@@ -128,6 +128,22 @@ public sealed class DailyTests
     });
 
     [Fact]
+    public void What_is_asked_of_the_server_can_be_set() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        foreach (var text in new[] { "/set account_max_chase 3", "/set notify_check_time 2", "/network set notify_whois_time 0", "/set channel_max_who_sync 40" })
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, text), text);
+        }
+
+        var asked = t.Network.BuildSettings(null);
+        Assert.Equal((3, TimeSpan.FromMinutes(2), TimeSpan.Zero, 40), (asked.MostAccountsToAsk, asked.CheckFriendsEvery, asked.AskAboutFriendsEvery, asked.MostToAskAbout));
+        t.App.Preferences.SyncsChannels = false;
+        t.Network.ForgetPreferences();
+        Assert.Equal(0, t.Network.BuildSettings(null).MostToAskAbout);
+    });
+
+    [Fact]
     public void Joins_accounts_and_nicks_are_told_as_wanted() => Run((_, t) =>
     {
         var a = t.App.Current!;
@@ -138,6 +154,8 @@ public sealed class DailyTests
         Assert.Equal("cat joined, account kitty, Cat B", a.Lines[^1].Text);
 
         var ann = new UserInfo("ann", "a", "home.example.org");
+        t.Network.Handle(new UserChangedEvent(ann, ann with { Account = "annie" }, null) { IsLookedUp = true });
+        Assert.Equal("ann has the account annie", a.Lines[^1].Text);
         var before = a.Lines.Count;
         t.Network.Handle(new UserChangedEvent(ann, ann with { Account = "annie" }, null));
         Assert.Equal(before, a.Lines.Count);

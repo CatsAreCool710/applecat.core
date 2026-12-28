@@ -537,6 +537,7 @@ See: ignore, friend, set
 ## friend
 - `/friend ann`: tells you when ann goes online or offline
 - `/friend`: lists your friends and who is online
+Most servers tell by themselves when a friend comes, goes or is away. The others are asked every `notify_check_time` and `notify_whois_time` minutes, which `/set` changes.
 See: unfriend, monitor
 
 ## unfriend
@@ -995,7 +996,7 @@ Reads the settings files of common IRC programs, whatever they are called, and a
 See: network, server
 
 ## server
-The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.example.org/+6697, and links such as ircs://irc.example.org work too. Without one it is 6697, and the connection is encrypted unless you say -notls. A network can have several servers, which are tried in turn when one can't be reached. The options for add and modify are -network, -first for the one to try first, -port, -4 or -6 for only that kind of address, -host for the address of this computer to use, -tls_cert and -tls_pass for a certificate of your own, -tls_pinned_cert for a fingerprint to trust, and those of /network that start with cmd, -auto, -noauto and -noproxy, which count for the whole network. A - for the password takes it away.
+The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.example.org/+6697, and links such as ircs://irc.example.org work too. Without one it is 6697, and the connection is encrypted unless you say -notls. A network can have several servers, which are tried in turn when one can't be reached. The options for add and modify are -network, -password for the server's own password, -first for the one to try first, -port, -4 or -6 for only that kind of address, -host for the address of this computer to use, -tls_cert and -tls_pass for a certificate of your own, -tls_pinned_cert for a fingerprint to trust, and those of /network that start with cmd, -auto, -noauto and -noproxy, which count for the whole network. A - for the password takes it away.
 - `/server irc.example.org`: connects to it, and adds it to your networks
 - `/server irc.example.org 6697 PASSWORD`: the same for a server with a password
 - `/server -notls irc.example.org`: connects without encryption, on port 6667

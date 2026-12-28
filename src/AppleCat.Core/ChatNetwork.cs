@@ -679,7 +679,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>What the settings said about connecting when the connection got them last.</summary>
     private string? _connecting;
 
-    private string Connecting() => string.Join('\n', Options.Program.Where(o => o.Section is "connection" or "reconnecting" or "sending" or "proxy").Select(o => o.Read(Preferences)).Append(Preferences.SplitMarks.ToString()));
+    /// <summary>Those that count at once although they have little to do with connecting.</summary>
+    private static readonly HashSet<string> _askedFor = ["channel_sync", "channel_max_who_sync", "account_max_chase", "notify_check_time", "notify_whois_time"];
+
+    private string Connecting() => string.Join('\n', Options.Program.Where(o => o.Section is "connection" or "reconnecting" or "sending" or "proxy" || _askedFor.Contains(o.Name)).Select(o => o.Read(Preferences)).Append(Preferences.SplitMarks.ToString()));
 
     /// <summary>It goes through a proxy, its own or that of the settings.</summary>
     internal bool UsesProxy => Config.ProxyUse == ProxyUse.On || (Config.ProxyUse == ProxyUse.Default && App.Preferences.UsesProxy);
@@ -775,6 +778,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Pace = PaceNow,
             SplitMarks = its.SplitMarks,
             MostToAskAbout = its.SyncsChannels ? its.MostToAskAbout : 0,
+            MostAccountsToAsk = its.MostAccountsToAsk,
+            CheckFriendsEvery = TimeSpan.FromMinutes(its.FriendCheckMinutes),
+            AskAboutFriendsEvery = TimeSpan.FromMinutes(its.FriendWhoisMinutes),
             OtherServers = [.. c.Servers.Skip(1).Select(s => new ServerAddress(s.Host, s.PortIn(c.UseTls), s.IsEncrypted(c.UseTls) || (c.UseTls && c.Bouncer != BouncerKind.None))
             {
                 Password = Secret(NetworkEdits.PasswordName(c, s)),
@@ -3291,7 +3297,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Failed(SendFailedEvent e)
     {
-        var line = FindSent(e.SendId)?.Line;
+        var sent = FindSent(e.SendId);
+        var line = sent?.Line;
+        sent?.Where.BringBack(line!);
         line?.SetSendState(e.MayHaveArrived ? SendState.Unknown : SendState.Failed, e.Detail);
         App.Announcer.Problem(line?.Spoken ?? $"Not sent to {e.Target}: {e.Detail}", line);
         App.Sound(SoundEvent.SendFailed, null);
@@ -3604,7 +3612,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    private bool JoinsOnConnect(ChannelConfig channel) =>
+    internal bool JoinsOnConnect(ChannelConfig channel) =>
         !channel.IsLeft && Config.Conversations.Find(c => Names.Equals(c.Name, channel.Name)) is not { SkipsJoin: true };
 
     internal bool JoinsOnConnect(Conversation channel) =>
@@ -4025,10 +4033,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
-        if (Preferences.ShowsAccounts && !e.IsHistory && e.Before.Account != e.After.Account && !Names.Equals(e.After.Nick, Nick)
+        if ((e.IsLookedUp ? Preferences.ShowsExtendedJoins : Preferences.ShowsAccounts) && !e.IsHistory && e.Before.Account != e.After.Account && !Names.Equals(e.After.Nick, Nick)
             && !IsIgnored(new IrcSource(e.After.Nick, e.After.User, e.After.Host), Levels.Crap, null))
         {
-            var said = e.After.Account is { } account ? $"{e.After.Nick} logged in to the account {account}" : $"{e.After.Nick} logged out";
+            var said = e.IsLookedUp ? $"{e.After.Nick} has the account {e.After.Account}" : e.After.Account is { } account ? $"{e.After.Nick} logged in to the account {account}" : $"{e.After.Nick} logged out";
             foreach (var channel in Conversations.Where(c => c.Kind == ConversationKind.Channel && c.FindPerson(e.After.Nick) is not null).ToList())
             {
                 Tell(channel, LineKind.Traffic, Levels.Crap, said, e);

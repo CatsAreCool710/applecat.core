@@ -46,6 +46,13 @@ public static partial class Commands
 
     private static ChatNetwork? NamedNetwork(ChatApp app, string name) => app.Networks.FirstOrDefault(n => n.Title.Equals(name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The name of a network that something is about, with -network before it or without.</summary>
+    private static string NetworkName(string text)
+    {
+        text = text.Trim();
+        return (text.StartsWith("-network ", StringComparison.OrdinalIgnoreCase) ? text[9..] : text).Trim().Trim('"');
+    }
+
     /// <summary>The network whose name comes first, which can have spaces, and what is after it.</summary>
     private static (ChatNetwork Network, List<string> After)? NetworkIn(ChatApp app, List<string> words)
     {
@@ -87,7 +94,7 @@ public static partial class Commands
     {
         var app = c.App;
         var (what, rest) = CommandCall.Split(c.Rest);
-        var name = rest.Trim().Trim('"');
+        var name = NetworkName(rest);
         ChatNetwork? Named() => NamedNetwork(app, name)
             ?? (name.Length > 0 && app.Networks.Where(n => n.Title.StartsWith(name, StringComparison.OrdinalIgnoreCase)).ToList() is [var only] ? only : null);
         switch (what.ToUpperInvariant())
@@ -169,9 +176,14 @@ public static partial class Commands
             return await Problem(c, wrong);
         }
 
-        if (name.Length == 0 || NamedNetwork(app, name) is not { } unwanted)
+        if (name.Length == 0)
         {
-            return await Problem(c, $"Type the whole name of the network to remove{(name.Length > 0 ? $". There is no {name}" : "")}");
+            return await Usage(c, "network");
+        }
+
+        if (NamedNetwork(app, name) is not { } unwanted)
+        {
+            return await Problem(c, $"There is no network {name}. To remove one, type its whole name");
         }
 
         var saved = (await app.History.ListAsync()).Where(s => s.NetworkId == unwanted.Config.Id).ToList();
@@ -235,8 +247,7 @@ public static partial class Commands
         switch (what.ToUpperInvariant())
         {
             case "" or "LIST":
-                var name = rest.Trim().Trim('"');
-                name = name.StartsWith("-network ", StringComparison.OrdinalIgnoreCase) ? name[9..].Trim().Trim('"') : name;
+                var name = NetworkName(rest);
                 if (name.Length > 0 && NamedNetwork(c.App, name) is null)
                 {
                     return await Problem(c, $"There is no network {name}");
@@ -246,7 +257,15 @@ public static partial class Commands
                 networks.ForEach(n => ListServers(c, n));
                 return await Answer(c, Listed(c, Wording.Count(networks.Sum(n => n.Config.Servers.Length), "server", "servers")));
             case "ADD" or "MODIFY":
-                return rest.Length == 0 ? await Usage(c, "server") : await Draft(c, NetworkDraft.Read(c.App, rest, isServer: true, isChange: what.Equals("modify", StringComparison.OrdinalIgnoreCase)));
+                if (rest.Length == 0)
+                {
+                    return await Usage(c, "server");
+                }
+
+                var draft = NetworkDraft.Read(c.App, rest, isServer: true, isChange: what.Equals("modify", StringComparison.OrdinalIgnoreCase));
+                return draft is { Problem: null, At: not null, ChangesKnown: false } && what.Equals("add", StringComparison.OrdinalIgnoreCase)
+                    ? await Problem(c, $"There is a server {draft.Server?.Host} in {draft.Network?.Title} already. /server modify changes it")
+                    : await Draft(c, draft);
             case "REMOVE":
                 return await RemoveServer(c, rest);
             case "CONNECT":
@@ -371,7 +390,7 @@ public static partial class Commands
         what = what.ToLowerInvariant();
         if (what is "" or "list")
         {
-            var name = rest.Trim().Trim('"');
+            var name = NetworkName(rest);
             if (name.Length > 0 && NamedNetwork(c.App, name) is null)
             {
                 return await Problem(c, $"There is no network {name}");
@@ -439,7 +458,20 @@ public static partial class Commands
             return await Problem(c, $"{network.Title} has no channel {channel}. /channel add adds it");
         }
 
-        network.KeepChannel(channel, after.Count == 0 ? null : after[0] == "-" ? "" : after[0], typed.Has("auto") ? true : typed.Has("noauto") ? false : null,
+        var saysNothing = after.Count == 0 && !typed.Given.Any(o => o != "network");
+        if (saysNothing && what == "modify")
+        {
+            return await Problem(c, "Say what to change, such as -auto");
+        }
+
+        if (saysNothing && known is not null && network.JoinsOnConnect(known))
+        {
+            return await Problem(c, $"There is a channel {channel} in {network.Title} already. /channel modify changes it");
+        }
+
+        // One that is added is joined on connecting, unless something else is said.
+        bool? joins = typed.Has("auto") || (what == "add" && saysNothing) ? true : typed.Has("noauto") ? false : null;
+        network.KeepChannel(channel, after.Count == 0 ? null : after[0] == "-" ? "" : after[0], joins,
             typed.Has("bots") ? typed["bots"] : null, typed.Has("botcmd") ? string.Join("; ", NetworkDraft.ReadCommands(typed["botcmd"])) : null);
         return await Answer(c, $"{(known is null ? "Added" : "Changed")} {channel} {(known is null ? "to" : "in")} {network.Title}");
     }
@@ -449,7 +481,7 @@ public static partial class Commands
         foreach (var channel in network.Config.Channels)
         {
             var command = c.App.Secrets.Find(Secrets.ChannelCommand(network.Config.Id, channel.Name)) ?? "";
-            var parts = new List<string> { network.Title, network.JoinsAlways(channel) ? "joined on connecting" : "not joined on connecting" };
+            var parts = new List<string> { network.Title, network.JoinsOnConnect(channel) ? "joined on connecting" : "not joined on connecting" };
             if (channel.HasKey)
             {
                 parts.Add("with a key");

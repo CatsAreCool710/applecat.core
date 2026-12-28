@@ -280,6 +280,7 @@ public static class Options
             Switch<Preferences>("kick_first_on_kickban", "With /kickban, kicks before the ban. Someone fast can be back in between", p => p.KicksBeforeBan, (p, v) => p.KicksBeforeBan = v),
             Switch<Preferences>("channel_sync", "Asks the server for the addresses, accounts and more of the people in a channel after you join it", p => p.SyncsChannels, (p, v) => p.SyncsChannels = v),
             Number<Preferences>("channel_max_who_sync", "In channels with at most this many people", p => p.MostToAskAbout, (p, v) => p.MostToAskAbout = v, 1, 100_000),
+            Number<Preferences>("account_max_chase", "Looks up the account of who joins, on servers that don't say it but can be asked (WHOX), for at most this many people at once. 0 never does", p => p.MostAccountsToAsk, (p, v) => p.MostAccountsToAsk = v, 0, 1000),
             Number<Preferences>("knockout_time", "Minutes until /knockout lets someone in again, when you don't say", p => p.KnockoutMinutes, (p, v) => p.KnockoutMinutes = v, 1, 10_080),
             Number<Preferences>("max_wildcard_modes", "/kick, /op and the like take at most this many people for a wildcard such as ann*, unless you add -yes. 0 is for any number", p => p.MostByWildcard, (p, v) => p.MostByWildcard = v, 0, 1000),
             Number<Preferences>("netsplit_max_nicks", "How many of those who quit in a netsplit are named. 0 is for all", p => p.MostSplitNicks, (p, v) => p.MostSplitNicks = v, 0, 1000),
@@ -456,6 +457,8 @@ public static class Options
             Switch<Preferences>("notify_connection", "Notifies you when a connection is lost", p => p.NotifiesConnection, (p, v) => p.NotifiesConnection = v),
             Switch<Preferences>("notify_friends", "Notifies you when friends come online", p => p.NotifiesFriends, (p, v) => p.NotifiesFriends = v),
             Switch<Preferences>("notify_friends_offline", "Notifies you when friends go offline", p => p.NotifiesFriendsGone, (p, v) => p.NotifiesFriendsGone = v),
+            Number<Preferences>("notify_check_time", "Minutes between checks of which friends are online, on servers that don't tell by themselves", p => p.FriendCheckMinutes, (p, v) => p.FriendCheckMinutes = v, 1, 60),
+            Number<Preferences>("notify_whois_time", "Minutes between checks of whether a friend is away, with /whois, on servers that don't tell by themselves. 0 never checks. It isn't done through ZNC", p => p.FriendWhoisMinutes, (p, v) => p.FriendWhoisMinutes = v, 0, 1440),
             Switch<Preferences>("notify_reactions", "Notifies you of reactions to your messages", p => p.NotifiesReactions, (p, v) => p.NotifiesReactions = v),
             Number<Preferences>("remind", "Minutes until the sound comes again for a mention or private message that waits, or 0 for never", p => p.RemindMinutes, (p, v) => p.RemindMinutes = v, 0, 1440),
             Number<Preferences>("remind_times", "How many times at most, or 0 for until you read it", p => p.RemindTimes, (p, v) => p.RemindTimes = v, 0, 100),
@@ -645,7 +648,7 @@ public static class Options
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "back_on_message", "away_answer", "away_answer_text", "away_answer_again",
-            "ban_type", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "query_track_nick_changes", "auto_whowas", "channel_sync", "channel_max_who_sync", "names_on_join_limit", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "kick_first_on_kickban", "knockout_time", "max_wildcard_modes", "opermode", "notice_channel_context", "wall_format", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
+            "ban_type", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "query_track_nick_changes", "auto_whowas", "channel_sync", "channel_max_who_sync", "account_max_chase", "notify_check_time", "notify_whois_time", "names_on_join_limit", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "kick_first_on_kickban", "knockout_time", "max_wildcard_modes", "opermode", "notice_channel_context", "wall_format", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
         }.Select(n => Program.First(o => o.Name == n)),
     ];
 

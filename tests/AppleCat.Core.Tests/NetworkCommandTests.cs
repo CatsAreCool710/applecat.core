@@ -140,6 +140,69 @@ public class NetworkCommandTests
     });
 
     [Fact]
+    public void They_all_answer_in_the_same_way() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        async Task<string> Answer(string text)
+        {
+            await Type(t, text);
+            return Last(t);
+        }
+
+        await Type(t, "/network add Example irc.example.org");
+        await Type(t, "/channel add #cats Example");
+        foreach (var what in new[] { "network", "server", "channel" })
+        {
+            Assert.True(await Type(t, $"/{what} list -network Example"), what);
+            Assert.True(await Type(t, $"/{what} list Example"), what);
+            Assert.Equal($"There is no network no-{what}", await Answer($"/{what} list -network no-{what}"));
+            Assert.StartsWith($"There is no network not-{what}", await Answer(what == "network" ? "/network remove not-network" : $"/{what} remove -network not-{what} {(what == "server" ? "irc.example.org" : "#cats")}"), StringComparison.Ordinal);
+        }
+
+        // Nothing is changed when nothing is said to change.
+        Assert.StartsWith("Say what to change", await Answer("/network modify Example"), StringComparison.Ordinal);
+        Assert.StartsWith("Say what to change", await Answer("/server modify irc.example.org"), StringComparison.Ordinal);
+        Assert.StartsWith("Say what to change", await Answer("/channel modify #cats Example"), StringComparison.Ordinal);
+        Assert.Contains("already", await Answer("/network add Example"), StringComparison.Ordinal);
+        Assert.Contains("already", await Answer("/server add irc.example.org"), StringComparison.Ordinal);
+        Assert.Contains("already", await Answer("/channel add #cats Example"), StringComparison.Ordinal);
+
+        // One that is kept without being joined is joined when it is added.
+        await Type(t, "/channel modify -noauto #cats Example");
+        Assert.Equal("Changed #cats in Example", await Answer("/channel add #cats Example"));
+        Assert.True(Named(t, "Example").JoinsAlways(Named(t, "Example").Config.Channels.Single()));
+    });
+
+    [Fact]
+    public void A_server_takes_its_password_as_an_option() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        const string Text = "/server add -password hunter2 -network Example irc.example.org";
+        Assert.True(Commands.HasSecret(Text));
+        Assert.True(await Type(t, Text));
+        var id = Named(t, "Example").Config.Id;
+        Assert.Equal("hunter2", t.App.Secrets.Find(Secrets.Server(id)));
+        Assert.True(await Type(t, "/server modify -password '' irc.example.org"));
+        Assert.Null(t.App.Secrets.Find(Secrets.Server(id)));
+    });
+
+    [Fact]
+    public void What_was_chosen_for_channels_in_a_window_stays() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        await Type(t, "/channel add #cats");
+        var changed = t.Network.Config.Copy();
+        NetworkEdits.SetJoinsOnConnect(changed, "#cats", false);
+        NetworkEdits.Change(t.Network, changed, new Dictionary<string, string>());
+        Assert.False(NetworkEdits.JoinsOnConnect(t.Network.Config, "#cats"));
+
+        changed = t.Network.Config.Copy();
+        NetworkEdits.SetJoinsOnConnect(changed, "#cats", true);
+        NetworkEdits.Change(t.Network, changed, new Dictionary<string, string>());
+        Assert.True(NetworkEdits.JoinsOnConnect(t.Network.Config, "#cats"));
+    });
+
+    [Fact]
     public void Channels_have_commands_for_their_bots() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

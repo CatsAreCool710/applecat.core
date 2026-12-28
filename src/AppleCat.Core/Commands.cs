@@ -1476,7 +1476,7 @@ public static partial class Commands
                 return null;
             }
 
-            var most = c.App.Preferences.MostByWildcard;
+            var most = c.Network.Preferences.MostByWildcard;
             if (!isSure && most > 0 && fitting.Count > most)
             {
                 await Problem(c, $"{nick} stands for {fitting.Count} people. /{command} -yes {c.Rest} does it anyway");

@@ -75,6 +75,9 @@ public sealed partial class Conversation : ObservableObject
 {
     private readonly Dictionary<string, ChatLine> _byId = [];
     private readonly Dictionary<long, ChatLine> _bySendId = [];
+
+    /// <summary>Lines on their way to the server that were cleared from the screen. They must not come back when they arrive.</summary>
+    private readonly Dictionary<long, ChatLine> _clearedWaiting = [];
     private readonly HashSet<ChatLine> _replayed = [];
 
     /// <summary>The newest of our lines that a window took. The server's history has them too.</summary>
@@ -826,7 +829,7 @@ public sealed partial class Conversation : ObservableObject
 
     public ChatLine? Find(string? messageId) => messageId is null ? null : _byId.GetValueOrDefault(messageId);
 
-    internal ChatLine? FindSent(long sendId) => _bySendId.GetValueOrDefault(sendId);
+    internal ChatLine? FindSent(long sendId) => _bySendId.GetValueOrDefault(sendId) ?? _clearedWaiting.GetValueOrDefault(sendId);
 
     /// <summary>
     /// Puts a line where its time says, and returns false when it was there already. Lines that
@@ -1001,6 +1004,12 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>The server confirmed a message of ours. Returns false when it was here already.</summary>
     internal bool Confirm(ChatLine line, DateTimeOffset time, string? messageId)
     {
+        if (line.SendId is { } sendId && _clearedWaiting.Remove(sendId))
+        {
+            line.Confirm(time, messageId);
+            return true;
+        }
+
         if (messageId is not null && !_byId.TryAdd(messageId, line) && _byId[messageId] != line)
         {
             // It came as history first, after a reconnect.
@@ -1158,10 +1167,24 @@ public sealed partial class Conversation : ObservableObject
         OldestStored = null;
         HasAllStored = false;
         HasAllFromServer = false;
+        foreach (var line in Lines.Where(l => l.SendState == SendState.Sending))
+        {
+            _clearedWaiting[line.SendId ?? 0] = line;
+        }
+
         Lines.Clear();
         _byId.Clear();
         _bySendId.Clear();
         _replayed.Clear();
+    }
+
+    /// <summary>A line that was cleared while it waited couldn't be sent, so it is needed after all.</summary>
+    internal void BringBack(ChatLine line)
+    {
+        if (line.SendId is { } sendId && _clearedWaiting.Remove(sendId))
+        {
+            Add(line);
+        }
     }
 
     /// <summary>Before something is replayed anew, which can match any line again.</summary>

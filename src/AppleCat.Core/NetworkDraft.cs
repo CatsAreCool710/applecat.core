@@ -145,6 +145,7 @@ public sealed class NetworkDraft
         ["tls_pinned_cert"] = true,
         ["network"] = true,
         ["port"] = true,
+        ["password"] = true,
         ["first"] = false,
     });
 
@@ -224,7 +225,7 @@ public sealed class NetworkDraft
     {
         var typed = CommandOptions.Read(text, isServer ? ServerOptions : NetworkOptions);
         var words = isServer ? NameFirst(typed.Words).Server : Parts(typed.Words).Server;
-        return typed["sasl_password"].Length > 0 || typed["tls_pass"].Length > 0 || typed["proxy_password"].Length > 0 || typed["bouncer_password"].Length > 0
+        return typed["sasl_password"].Length > 0 || typed["tls_pass"].Length > 0 || typed["proxy_password"].Length > 0 || typed["bouncer_password"].Length > 0 || typed["password"].Length > 0
             || (typed["autosendcmd"] is { Length: > 0 } commands && ReadCommands(commands).Any(Core.Commands.HasSecret))
             || (words.Count > 1 && TypedServer.Read(words) is not { Server.Password: null or "-" });
     }
@@ -255,6 +256,11 @@ public sealed class NetworkDraft
         else if (known is not null && !isChange && typed.Given.Count == 0)
         {
             draft.Problem ??= $"There is a network {known.Title} already. /network modify changes it";
+        }
+
+        if (isChange && typed.Given.Count == 0)
+        {
+            draft.Problem ??= "Say what to change, such as -nick ann";
         }
 
         if (server.Count > 0)
@@ -298,6 +304,11 @@ public sealed class NetworkDraft
         if (server is not null && port is { } its)
         {
             server = server with { Port = its.Number, UsesTls = its.IsEncrypted ? true : server.UsesTls };
+        }
+
+        if (server is not null && typed.Has("password"))
+        {
+            server = server with { Password = typed["password"].Length == 0 ? "-" : typed["password"] };
         }
 
         // One that is there already is changed, by its port too where a network has several at one address.
@@ -348,6 +359,11 @@ public sealed class NetworkDraft
         draft.Try(typed, "tls_pinned_cert", NetworkField.TrustedCertificates);
         draft.TakeShared(typed);
         draft.ChangesKnown = place is not null && (server?.Password is not null || typed.Given.Count > (typed.Has("network") ? 1 : 0));
+        if (isChange && !draft.ChangesKnown && found.Exists(p => p.IsSame) && server?.UsesTls is null)
+        {
+            draft.Problem ??= "Say what to change, such as -first";
+        }
+
         if (typed.Has("notls_verify"))
         {
             draft.Problem ??= "AppleCat always checks a server's certificate. /certificate trust, after it was refused, trusts one all the same";

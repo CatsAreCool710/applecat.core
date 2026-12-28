@@ -38,7 +38,7 @@ public sealed record HelpSection(string Name, string Title, ImmutableArray<strin
 public sealed record HelpCategory(string Name, ImmutableArray<string> Paragraphs, ImmutableArray<HelpSection> Sections);
 
 /// <summary>The help for every command, by category, and for topics. It is written in Data/help.md.</summary>
-public static class Help
+public static partial class Help
 {
     private const string Topics = "Topics";
 
@@ -87,6 +87,10 @@ public static class Help
         };
     }
 
+    /// <summary>A path as Windows has it, with what goes under someone's own folder elsewhere.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b[A-Z]:\\(?:Users\\ann\\)?(\S+)")]
+    private static partial System.Text.RegularExpressions.Regex Paths();
+
     private static (string Head, ImmutableArray<string> Paragraphs, ImmutableArray<HelpExample> Examples, ImmutableArray<string> SeeAlso) Take(string text)
     {
         var lines = text.Split('\n', StringSplitOptions.TrimEntries);
@@ -98,7 +102,7 @@ public static class Help
             var end = line.IndexOf("`: ", StringComparison.Ordinal);
             if (line.StartsWith("- `", StringComparison.Ordinal) && end > 0)
             {
-                examples.Add(new HelpExample(line[3..end], line[(end + 3)..]));
+                examples.Add(new HelpExample(OperatingSystem.IsWindows() ? line[3..end] : Paths().Replace(line[3..end], m => "/home/ann/" + m.Groups[1].Value.Replace('\\', '/')), line[(end + 3)..]));
             }
             else if (line.StartsWith("See: ", StringComparison.Ordinal))
             {

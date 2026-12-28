@@ -1361,6 +1361,15 @@ public sealed class Preferences : ISoundChoice
     /// <summary>In channels with at most this many of them.</summary>
     public int MostToAskAbout { get; set; } = 1000;
 
+    /// <summary>How many people who join at most are asked about at once, on servers that don't say the account of who joins. 0 never asks.</summary>
+    public int MostAccountsToAsk { get; set; } = 10;
+
+    /// <summary>Minutes between two questions for which friends are online, on servers that can't tell by themselves.</summary>
+    public int FriendCheckMinutes { get; set; } = 1;
+
+    /// <summary>Minutes between two questions whether a friend is away, on servers that don't tell. 0 never asks.</summary>
+    public int FriendWhoisMinutes { get; set; } = 5;
+
     /// <summary>Goes to a channel that is joined on connecting when someone invites the user to it.</summary>
     public bool JoinsKnownOnInvite { get; set; } = true;
 
