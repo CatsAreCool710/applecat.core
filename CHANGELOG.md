@@ -15,6 +15,25 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Lines that wait to be sent no longer come back after `/clear`. One that can't be sent does.
 - Text can be read on what is selected with any color of your own.
 - Paths in the help's examples look as they do on the system it runs on.
+- When Off-the-Record didn't start because the other person didn't answer, the first message after it is held back. It was probably meant to be encrypted.
+- A chat that waits for Off-the-Record isn't offered for upload either, and the program's own web requests keep no cookies.
+- Pictures that scripts show come through the proxy of the settings or the network. They went around it.
+- What a script does says so when it starts programs with `/exec`, opens a page or shows a picture from the web, also when the command is put together from pieces.
+- A password isn't sent to another server of a network that has no encryption when the first has, by NickServ and the commands on connecting either.
+- A backup with file names that lead to another folder is refused. Exported history can only be read by the user on Linux and Mac.
+- `/network modify` finds a network whose name looks like an address, and says that a network without a server has none to change. `-notls` there is about the first server. It added another one.
+- `/network set` checks what it sets as the network's window does. `trusted_certificates` was thrown away.
+- `/exec -window` only changes where a program is shown. What it sent went there too. `/^exec` shows nothing, and what a program writes after its end is left out.
+- A channel that is unavailable for a while is tried with its key, and no longer for ever when it can't be joined at all.
+- `;` in a command that runs on connecting or for a bot can be written as `;;` (`NetworkDraft.JoinCommands`). It was lost when the channel was changed.
+- A section of settings is put back whole, also when its keys were changed for each other.
+- A message like "go home" to someone is no longer taken for a password.
+- A message of the user's that nobody knew about when the connection broke is marked as sent once the server has it. It was there twice.
+- Strangers who write while AppleCat is away wait like all others (`hold_strangers`).
+- Times are right again soon after the computer's time zone changes, and what is played again isn't logged twice.
+- A page that couldn't be reached is asked for its title again after 5 minutes.
+- The user's own colors behind messages give way when nobody could read the text on them.
+- AppleCat starts faster with a long history.
 - `/portable_copy` is only on Windows. On Linux and Mac, AppleCat comes in packages.
 - A script can be updated or removed while it reads one of its files.
 - Scripts get older messages with `loadOlder` of a conversation, and what a line answers with its `replyTo` (API 6).
@@ -199,7 +218,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - What was typed and not sent is kept until the next start. `/invite` by itself lists invitations, and `/topic` says who set it.
 - Search finds words in languages that are written without spaces, and opens channels that you have left.
 - Scripts and plugins can add settings to each channel and private chat: `applecat.conversationSetting` and `AddConversationSetting`.
-- `ExtensionInfo.Systems`, and `@systems` in scripts: which systems something works on. The catalogue offers only what works here, and a plugin can have a library for each system.
+- `ExtensionInfo.Systems`, and `@systems` in scripts: which systems something works on. The catalog offers only what works here, and a plugin can have a library for each system.
 - `Preferences.SpeaksServerWindows` (`speech_servers`), and `SpokenPlaces` for it and other channels as one choice.
 - `SoundProfiles` in place of the sound presets: AppleCat's, the user's own by name, and Custom, with `/soundprofile`.
 - Sounds for people and you going away and coming back: `GoneAway`, `Back`, `OwnAway` and `OwnBack`.

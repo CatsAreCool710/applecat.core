@@ -66,13 +66,13 @@ internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset?
 /// <summary>Commands for those who look after a channel, and for keeping others quiet.</summary>
 public static partial class Commands
 {
-    private const string BanUsage = "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK OR MASK…";
+    private const string BanUsage = "[-host, -nick, -user, -domain, -normal or -account] [-time 30m] [CHANNEL] NICK OR MASK…";
 
     private static IEnumerable<Command> OperatorCommands() =>
     [
         new("ban", BanUsage, "Bans someone from the channel, for good or for a time", c => Ban(c, isAdded: true), "b"),
         new("unban", "[CHANNEL] NICK, MASK OR NUMBER…", "Removes bans. The numbers are those that /bans lists", c => Ban(c, isAdded: false)),
-        new("kickban", "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK[,NICK…] [REASON]", "Kicks and bans someone, or several at once", KickBan),
+        new("kickban", "[-host, -nick, -user, -domain, -normal or -account] [-time 30m] [CHANNEL] NICK[,NICK…] [REASON]", "Kicks and bans someone, or several at once", KickBan),
         new("mute", BanUsage, "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
         new("unmute", "[CHANNEL] NICK, MASK OR NUMBER…", "Removes a mute. The numbers are those that /quiets lists", c => Mute(c, isAdded: false), "unquiet"),
         new("knockout", "[TIME] NICK [REASON]", "Bans and removes someone, and lifts the ban after 5 minutes or as long as you say, such as 30 for minutes or 2h", KnockOut),

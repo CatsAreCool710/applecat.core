@@ -1,4 +1,4 @@
-// Plugins for AppleCat
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -24,7 +24,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ProgramCommands() =>
     [
-        new("exec", "[-] [-nosh] [-out, -msg TARGET or -notice TARGET] [-name NAME] [-quiet] COMMAND, -close NUMBER, -window NUMBER, -in NUMBER TEXT, or -SIGNAL NUMBER",
+        new("exec", "[-] [-nosh] [-out, -msg TARGET or -notice TARGET] [-name NAME] [-quiet] [-limit LINES] COMMAND, -close NUMBER, -window NUMBER, -in NUMBER TEXT, or -SIGNAL NUMBER",
             "Runs a program, and shows what it writes or sends it. Alone, it lists those that are running", Exec),
     ];
 
@@ -40,6 +40,11 @@ public static partial class Commands
         if (wrong is not null)
         {
             return await Problem(c, wrong);
+        }
+
+        if (c.App.IsHushed)
+        {
+            request = request with { IsHushed = true, IsSilent = true, IsQuiet = true };
         }
 
         var programs = c.App.Programs;

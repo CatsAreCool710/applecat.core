@@ -385,7 +385,7 @@ public sealed class ExtensionTests : IDisposable
             // Notes things down, for the test.
             const other = { files: 1 }; other.files++;
             applecat.command("own", async text => { await files.write("a/b.txt", text); await files.append("a/b.txt", "!"); applecat.speak(await files.read("a/b.txt")); });
-            applecat.command("sly", () => globalThis["fet" + "ch"]("http://127.0.0.1:9/").catch(() => {}));
+            applecat.command("sly", () => globalThis[["fet", "ch"].join("")]("http://127.0.0.1:9/").catch(() => {}));
             applecat.command("secret", () => { secrets.set("key", "s3cret"); applecat.speak(secrets.get("key")); });
             applecat.action("wave", { title: "Wave", keys: "Ctrl+Alt+W", run() {} });
             applecat.setting("size", { default: 3 });

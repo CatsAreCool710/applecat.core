@@ -104,7 +104,7 @@ public sealed class KeptCommandTests : IDisposable
         Assert.True(await Type(t, "/deletehistory -yes -network 9876 #dogs"));
         Assert.Equal("2 lines deleted from the history of #dogs on a removed network", Last(t));
         Assert.True(await Type(t, "/deletehistory #cats -network \"Other net\""));
-        Assert.EndsWith("type /deletehistory -network \"Other net\" #cats -yes", Last(t), StringComparison.Ordinal);
+        Assert.EndsWith("type /deletehistory -network \"Other net\" #cats -yes. Text logs and bookmarks stay", Last(t), StringComparison.Ordinal);
         Assert.Equal(2, (await t.App.KeptAsync()).Count);
         Assert.True(await Type(t, "/deletehistory -network \"Other net\" -yes #cats"));
         Assert.Equal("#dogs", Assert.Single(await t.App.KeptAsync()).Name);

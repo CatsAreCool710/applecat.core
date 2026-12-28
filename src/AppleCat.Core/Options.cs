@@ -500,7 +500,7 @@ public static class Options
 
         .. In("programs",
         [
-            Choice<Preferences, ExecShell>("exec_shell", "What /exec runs commands with on Windows: cmd is the Command Prompt. Other systems use sh", p => p.ExecShell, (p, v) => p.ExecShell = v),
+            Choice<Preferences, ExecShell>("exec_shell", "What /exec runs commands with on Windows: cmd is the Command Prompt", p => p.ExecShell, (p, v) => p.ExecShell = v),
             new("exec_folder", "The folder that /exec runs commands in, or nothing for your own", [], p => p.ExecFolder,
                 (p, v) => v.Length > 0 && !Path.IsPathFullyQualified(v) ? "Type the whole path of a folder" : Done(() => p.ExecFolder = v)),
             Choice<Preferences, ExecEnding>("exec_ending", "Says that a program ended: always, failed for only when its code isn't 0, or never", p => p.ExecEnding, (p, v) => p.ExecEnding = v),

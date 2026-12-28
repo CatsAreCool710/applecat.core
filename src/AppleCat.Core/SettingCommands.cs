@@ -26,7 +26,7 @@ public static partial class Commands
     private static IEnumerable<Command> SettingCommands() =>
     [
         new("set", "[NAME] [VALUE], or -add or -remove NAME ENTRY, or -default NAME, or -clear NAME, or [-default] -section [SECTION]", "Shows or changes a setting. Alone, or with part of a name, it lists them. -add and -remove change one entry of a list, -default puts one, or a whole section, back as it was at first, and -clear empties it or turns it off",
-            c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
+            c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), () => Always(c.App.ApplyPreferences))),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
             var found = Options.Find([.. Options.Offered(c.App).Where(o => o.IsSwitch)], CommandCall.Split(c.Rest).First);
@@ -40,7 +40,11 @@ public static partial class Commands
                 return c.Rest.Length == 0 ? Usage(c, "toggle") : Which(c, found);
             }
 
-            found[0].Write(c.App.Preferences, "toggle");
+            if (found[0].Write(c.App.Preferences, "toggle") is { } wrong)
+            {
+                return Problem(c, wrong);
+            }
+
             c.App.ApplyPreferences();
             return Answer(c, $"{found[0].Name}: {found[0].Read(c.App.Preferences)}");
         }),
@@ -54,7 +58,7 @@ public static partial class Commands
             }
 
             var where = other ?? c.Conversation;
-            return SetOption(other is null ? c : c.With(rest), Options.For(where), where, null, c.App.SaveSoon);
+            return SetOption(other is null ? c : c.With(rest), Options.For(where), where, null, () => Always(c.App.SaveSoon));
         }, "here"),
         new("import", "[-all, -list or -network NAME] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in, and with -network, only that one. -list only says which there are", Import),
         new("input", "TEXT", "Puts text in the message box, where the cursor is or at the end. For shortcuts and aliases", Input),
@@ -247,7 +251,14 @@ public static partial class Commands
         }
     }
 
-    private static Task<bool> SetOption<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, T? usual, Action changed) where T : class
+    private static (string? Wrong, string Note) Always(Action changed)
+    {
+        changed();
+        return (null, "");
+    }
+
+    /// <param name="changed">Takes the change over. It gives why it can't, or null and what to say after the new value.</param>
+    private static Task<bool> SetOption<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, T? usual, Func<(string? Wrong, string Note)> changed) where T : class
     {
         var (name, value) = CommandCall.Split(c.Rest);
         if (usual is Preferences && SectionToReset(c.Rest) is { } reset)
@@ -333,8 +344,8 @@ public static partial class Commands
             return Problem(c, wrong);
         }
 
-        changed();
-        return Answer(c, $"{found[0].Name}: {Shown(found[0], on)}");
+        var (whyNot, note) = changed();
+        return whyNot is not null ? Problem(c, whyNot) : Answer(c, $"{found[0].Name}: {Shown(found[0], on)}{note}");
     }
 
     private static string NoSection(string name) => $"There is no section {name}. /set -section lists them";

@@ -325,7 +325,7 @@ public sealed class DirectChats(ChatApp app)
             var problem = chat.IsDeclined ? "They declined." : e is TimeoutException ? "They didn't answer." : e.Message;
             if (isStopped)
             {
-                app.Announcer.Answer($"The direct chat with {chat.Nick} was cancelled");
+                app.Announcer.Answer($"The direct chat with {chat.Nick} was canceled");
             }
             else
             {

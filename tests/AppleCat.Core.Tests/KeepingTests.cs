@@ -262,7 +262,7 @@ public sealed class KeepingTests : IDisposable
     public void A_script_reads_no_hidden_text_and_installs_no_plugin() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: _folder);
-        var script = ScriptFacts.Of("this.fetch('https://example.org'); globalThis['fe' + 'tch'](''); a.fetch(1);");
+        var script = ScriptFacts.Of("this.fetch('https://example.org'); globalThis[['fe', 'tch'].join('')](''); a.fetch(1);");
         Assert.Equal([ScriptFacts.Web, ScriptFacts.Hidden], script.Uses.OrderByDescending(u => u == ScriptFacts.Web));
         Assert.Empty(ScriptFacts.Of("const a = { files: 1 }; a['files']++; a.secrets = 2;").Uses);
         Assert.Contains(ScriptFacts.Hidden, ScriptFacts.Of("(() => {}).constructor('return 1')();").Uses);

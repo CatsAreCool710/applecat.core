@@ -1,4 +1,4 @@
-// Plugins for AppleCat
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -60,6 +60,9 @@ internal sealed record ExecRequest
 
     /// <summary>So many lines are shown or sent at most, in place of what the settings say. 0 is all.</summary>
     public int? Most { get; init; }
+
+    /// <summary>It was typed with a ^, so nothing is shown of it, nor of what it sends.</summary>
+    public bool IsHushed { get; init; }
 
     /// <summary>Shows nothing of what it writes.</summary>
     public bool IsQuiet { get; init; }
@@ -139,6 +142,12 @@ internal sealed record ExecRequest
             if (fits[0] is "close" or "in" && request.Running.Length == 0)
             {
                 return (request, "Which program? /exec lists them");
+            }
+
+            if (fits[0] == "in")
+            {
+                // The rest is for the program, whatever it looks like.
+                break;
             }
         }
 

@@ -144,11 +144,14 @@ public sealed class Strangers
         || _network.Config.Known.Contains(nick, _network.Names) || _network.Config.Friends.Contains(nick, _network.Names)
         || (_network.Preferences.KnowsChannels && _network.Conversations.Any(c => c.Kind == ConversationKind.Channel && c.FindPerson(nick) is not null));
 
+    /// <summary>Whether a message is one to keep back.</summary>
+    internal bool Holds(MessageEvent e) => _network.Preferences.HoldsStrangers && !LineRedactor.IsKnownService(e.Sender.Name, e.Sender.Host) && !e.IsFromServerOperator && !IsKnown(e.Sender.Name);
+
     /// <summary>Keeps a message back if a stranger sent it. Returns whether it did.</summary>
     internal bool Hold(MessageEvent e)
     {
         var nick = e.Sender.Name;
-        if (!_network.Preferences.HoldsStrangers || LineRedactor.IsKnownService(nick, e.Sender.Host) || e.IsFromServerOperator || IsKnown(nick))
+        if (!Holds(e))
         {
             return false;
         }

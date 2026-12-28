@@ -707,7 +707,8 @@ public static partial class Commands
         && message is { Command: "PRIVMSG" or "NOTICE", Parameters: [[not ('#' or '&'), ..] to, var said, ..] } && !LineRedactor.IsService(to) && BotSecret().IsMatch(said);
 
     // op PASSWORD, op PASSWORD #channel, op #channel PASSWORD, invite #channel PASSWORD and the like. Only a channel after it is no password.
-    [GeneratedRegex(@"^\s*(?:op|halfop|voice|invite|ident|key|unban|go|up|access)\s+(?:[#&]\S+\s+)?[^#&\s]\S*(?:\s+[#&]\S+)?\s*$", RegexOptions.IgnoreCase)]
+    // Those that are ordinary words too, as in "go home", need a channel with them.
+    [GeneratedRegex(@"^\s*(?:(?:op|halfop|voice|ident)\s+(?:[#&]\S+\s+)?[^#&\s]\S*(?:\s+[#&]\S+)?|(?:invite|key|unban|go|up|access)\s+(?:[#&]\S+\s+[^#&\s]\S*|[^#&\s]\S*\s+[#&]\S+))\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex BotSecret();
 
     private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call

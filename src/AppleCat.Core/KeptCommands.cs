@@ -37,7 +37,7 @@ public static partial class Commands
                 : await Usage(c, "history");
         }),
         new("export", "[-days NUMBER] [-messages] [-nohosts] [-network NAME] [-conversation NAME or -all] [FILE or FOLDER]", "Writes everything kept from a conversation to a text file", Export),
-        new("deletehistory", "[-network NAME] [CONVERSATION] [-yes]", "Deletes everything kept from a conversation on this computer. Without -yes it only says how much there is", DeleteHistory),
+        new("deletehistory", "[-network NAME] [CONVERSATION] [-yes]", "Deletes a conversation's history from this computer. Text logs and bookmarks stay. Without -yes it only says how much there is", DeleteHistory),
     ];
 
     private static async Task<bool> ListKept(CommandCall c, string text)
@@ -192,7 +192,7 @@ public static partial class Commands
         if (!typed.Has("yes"))
         {
             var again = network is null ? name : $"-network {CommandOptions.Quoted(network)} {name}";
-            return await Answer(c, $"{where} has {Wording.Count(found.Count, "line", "lines")} in the history. To delete them for good, type /deletehistory {again} -yes");
+            return await Answer(c, $"{where} has {Wording.Count(found.Count, "line", "lines")} in the history. To delete them for good, type /deletehistory {again} -yes. Text logs and bookmarks stay");
         }
 
         c.App.DeleteHistory(found.NetworkId, found.Name);

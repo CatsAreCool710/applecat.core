@@ -17,7 +17,7 @@
 
 namespace AppleCat.Core;
 
-/// <summary>A colour, for any program to turn into its own kind.</summary>
+/// <summary>A color, for any program to turn into its own kind.</summary>
 public readonly record struct Rgb(byte R, byte G, byte B)
 {
     public static Rgb Black => new(0, 0, 0);
@@ -28,7 +28,7 @@ public readonly record struct Rgb(byte R, byte G, byte B)
     public static Rgb From(int rgb) => new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 }
 
-/// <summary>Works out colours that can be read on the background they are on.</summary>
+/// <summary>Works out colors that can be read on the background they are on.</summary>
 public static class ReadableColors
 {
     /// <summary>What WCAG asks of ordinary text.</summary>
@@ -66,7 +66,7 @@ public static class ReadableColors
     /// <summary>Whether text on it is best light.</summary>
     public static bool IsDark(Rgb background) => Luminance(background) <= 0.18;
 
-    /// <summary>The same colour, made darker or lighter until it can be read.</summary>
+    /// <summary>The same color, made darker or lighter until it can be read.</summary>
     public static Rgb On(Rgb background, Rgb color, double enough = Enough)
     {
         var towards = IsDark(background) ? Rgb.White : Rgb.Black;
@@ -82,7 +82,7 @@ public static class ReadableColors
         return towards;
     }
 
-    /// <summary>A colour for a nick, always the same one.</summary>
+    /// <summary>A color for a nick, always the same one.</summary>
     public static Rgb ForNick(string nick, Rgb background, double enough = Enough) => On(background, FromHue(NumberOf(nick) % 24 * 15), enough);
 
     /// <summary>A shape for a nick, always the same one. It says nothing about the nick's color.</summary>

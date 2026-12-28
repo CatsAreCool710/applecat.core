@@ -30,7 +30,7 @@ public sealed class CommandTimer
 
     public required TimeSpan Every { get; init; }
 
-    public required Conversation Where { get; init; }
+    public required Conversation Where { get; set; }
 
     /// <summary>How often it still runs, or 0 for until it is stopped.</summary>
     public int Left { get; set; }

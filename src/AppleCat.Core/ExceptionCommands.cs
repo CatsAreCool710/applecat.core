@@ -22,7 +22,7 @@ namespace AppleCat.Core;
 /// <summary>Whom bans and +i don't keep out, and naming several people at once.</summary>
 public static partial class Commands
 {
-    private const string ExceptionUsage = "[list] [CHANNEL], add [-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK OR MASK…, or remove [CHANNEL] NICK, MASK OR NUMBER…";
+    private const string ExceptionUsage = "[list] [CHANNEL], add [-host, -nick, -user, -domain, -normal or -account] [-time 30m] [CHANNEL] NICK OR MASK…, or remove [CHANNEL] NICK, MASK OR NUMBER…";
 
     /// <summary>The command that lists what has numbers there.</summary>
     private static string ListCommand(char mode) => mode switch { 'b' => "bans", 'e' => "exceptions", 'I' => "invites", _ => "quiets" };

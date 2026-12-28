@@ -141,7 +141,7 @@ public sealed class HistoryStore : IAsyncDisposable
             UPDATE lines SET text = '', is_deleted = 1
             WHERE network = $network AND conversation = $conversation AND message_id = $id
             """, ("$network", networkId), ("$conversation", conversation), ("$id", messageId));
-        command.ExecuteNonQuery();
+        _isForgetting |= command.ExecuteNonQuery() > 0;
     });
 
     /// <summary>
@@ -233,7 +233,7 @@ public sealed class HistoryStore : IAsyncDisposable
     internal void RemoveBookmark(long id) => Do(db =>
     {
         using var command = Command(db, "DELETE FROM bookmarks WHERE id = $id", ("$id", id));
-        command.ExecuteNonQuery();
+        _isForgetting |= command.ExecuteNonQuery() > 0;
     });
 
     /// <summary>All of them, the newest first.</summary>
@@ -632,6 +632,7 @@ public sealed class HistoryStore : IAsyncDisposable
                 UNIQUE (network, conversation, time, sender, text)
             );
             CREATE INDEX IF NOT EXISTS by_time ON lines (network, conversation, time);
+            CREATE INDEX IF NOT EXISTS newest ON lines (network, time) WHERE is_own = 0 AND kind <= 2;
             CREATE INDEX IF NOT EXISTS mentions ON lines (time) WHERE is_mention = 1;
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_text ON lines (network, conversation, time, sender, text) WHERE message_id IS NULL;

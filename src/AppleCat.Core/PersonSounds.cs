@@ -85,6 +85,10 @@ public sealed record PersonSound
 /// <summary>Sounds for messages of certain people, so that they can be told by ear.</summary>
 public static partial class PersonSounds
 {
+    /// <summary>A network got another name, which its sounds go by.</summary>
+    internal static void Renamed(Preferences preferences, string before, string now) =>
+        preferences.SoundsOfPeople = [.. preferences.SoundsOfPeople.Select(p => p.Network.Equals(before, StringComparison.OrdinalIgnoreCase) ? p with { Network = now } : p)];
+
     internal static string[] Split(string channels) => channels.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>One of AppleCat's sounds by its name or that of its file, such as "private", or null.</summary>

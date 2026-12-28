@@ -78,6 +78,10 @@ public sealed class LinkPreviews(ChatApp app)
 
     private static readonly SemaphoreSlim AtOnce = new(3);
     private readonly Dictionary<string, LinkPreview?> _known = [];
+
+    /// <summary>Those that couldn't be reached. That is no news about the page, so they are asked again some time.</summary>
+    private readonly Dictionary<string, long> _failedAt = [];
+    private static readonly TimeSpan TryAgainAfter = TimeSpan.FromMinutes(5);
     private readonly Queue<ChatLine> _withPicture = [];
 
     /// <summary>For tests, which have a site of their own.</summary>
@@ -225,7 +229,7 @@ public sealed class LinkPreviews(ChatApp app)
         }
 
         // Many people can send the same link at once.
-        if (_known.TryGetValue(target, out var known) && (known is null || !isWithPicture || known.Picture is null))
+        if (_known.TryGetValue(target, out var known) && !(_failedAt.TryGetValue(target, out var failed) && app.Clock.GetElapsedTime(failed) > TryAgainAfter) && (known is null || !isWithPicture || known.Picture is null))
         {
             return known;
         }
@@ -249,6 +253,7 @@ public sealed class LinkPreviews(ChatApp app)
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or SocketException or DomException or InvalidOperationException or UriFormatException)
         {
             Remember(target, null);
+            _failedAt[target] = app.Clock.GetTimestamp();
             return null;
         }
         finally
@@ -262,9 +267,11 @@ public sealed class LinkPreviews(ChatApp app)
         if (_known.Count >= 500)
         {
             _known.Clear();
+            _failedAt.Clear();
         }
 
         _known[target] = found;
+        _failedAt.Remove(target);
     }
 
     private static Uri? PlaceOf(string target) =>

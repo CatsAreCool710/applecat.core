@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
 
 namespace AppleCat.Core.Extensions;
@@ -304,7 +305,9 @@ public sealed partial class Extension
     }
 
     /// <summary>Reads a picture from the web, a file or a data: address.</summary>
-    public async Task<ReadOnlyMemory<byte>> PictureAsync(string source)
+    public Task<ReadOnlyMemory<byte>> PictureAsync(string source) => PictureAsync(source, Proxy);
+
+    private async Task<ReadOnlyMemory<byte>> PictureAsync(string source, ProxySettings? proxy)
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         if (source.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
@@ -315,7 +318,7 @@ public sealed partial class Extension
 
         if (Uri.TryCreate(source, UriKind.Absolute, out var place) && place.Scheme is "https" or "http")
         {
-            var found = await App.LinkPreviews.GetAsync(place, App.Current?.Network.Proxy);
+            var found = await App.LinkPreviews.GetAsync(place, proxy);
             return found.IsEmpty ? throw new InvalidDataException($"There is no picture at {source}") : found;
         }
 
@@ -360,7 +363,7 @@ public sealed partial class Extension
             return;
         }
 
-        var image = await PictureAsync(source);
+        var image = await PictureAsync(source, where.Network.Proxy ?? Proxy);
         if (!line.IsDeleted)
         {
             App.LinkPreviews.Keep(line, preview with { Image = image });

@@ -611,10 +611,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public void Reconfigure(NetworkConfig config)
     {
         // What happened while it was being edited stays.
+        var oldTitle = Title;
         config.KeepStateOf(Config);
         config.AcceptedCertificates = config.Servers.Any(s => Config.Servers.Any(o => o.Host.Equals(s.Host, StringComparison.OrdinalIgnoreCase))) ? Config.AcceptedCertificates : [];
         Config = config;
         ForgetPreferences();
+        if (Title != oldTitle)
+        {
+            PersonSounds.Renamed(App.Preferences, oldTitle, Title);
+        }
+
         if (!IsConnected)
         {
             Nick = config.Nick;
@@ -927,6 +933,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         Conversations.Remove(conversation);
+        _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, conversation.Name)) ?? "");
         if (conversation.IsTalk && isByUser && App.Preferences.ClosedHistory == ClosedHistory.Delete)
         {
             App.DeleteHistory(Config.Id, HistoryKey(conversation.Name));
@@ -943,7 +950,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         var key = HistoryKey(closed.Name);
         if (!(await App.History.LatestAsync(Config.Id, key, 1, null)).IsEmpty
-            && await client.AskAsync(new Question("Delete history?", $"{closed.Title} is closed. Do you want to delete its history from this computer? That can't be undone.", []) { Yes = "Delete" }) is not null)
+            && await client.AskAsync(new Question("Delete history?", $"{closed.Title} is closed. Do you want to delete its history from this computer? That can't be undone. Text logs and bookmarks stay.", []) { Yes = "Delete" }) is not null)
         {
             App.DeleteHistory(Config.Id, key);
         }
@@ -1360,6 +1367,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     continue;
                 }
 
+                if (missed.OfType<MessageEvent>().ToList() is [_, ..] said && !said.Exists(m => m.IsOwn) && Strangers.Holds(said[0]))
+                {
+                    // As if they had written while we were here.
+                    foreach (var message in said.Where(m => !IsIgnored(m.Sender, LevelIn(m), null, Irc.Text.FormattedText.Strip(m.Text))))
+                    {
+                        _ = Strangers.Hold(message with { IsHistory = false });
+                    }
+
+                    continue;
+                }
+
                 if (missed.OfType<MessageEvent>().Any(m => m.IsOwn ? its?.ClosedAt is null && Preferences.OpensOwnChats && (Levels.Msgs & Preferences.ChatLevels) != Levels.None
                     : (LevelIn(m) & Preferences.ChatLevels) != Levels.None && !IsIgnored(m.Sender, LevelIn(m), null, Irc.Text.FormattedText.Strip(m.Text))))
                 {
@@ -1722,7 +1740,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return false;
         }
 
-        Hush(target, text);
         ForgetNewPassword(new IrcMessage("PRIVMSG", target, text));
         if (WithoutPassword(target, text) == text && !IsHiddenFromScripts(place))
         {
@@ -1734,8 +1751,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             text = changed;
         }
 
+        Hush(target, text);
+
         // Only what really goes out: a script may keep it, and an ended OTR chat sends nothing.
-        if (text.Length > 0 && Otr.StateOf(target) != OtrState.Ended)
+        if (text.Length > 0 && Otr.StateOf(target) != OtrState.Ended && !Otr.WouldHold(target))
         {
             Wrote(place, kind);
         }
@@ -1748,6 +1767,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (text.Length > 0 && Otr.StateOf(target) != OtrState.Off)
         {
             return await Otr.SayAsync(target, text, kind);
+        }
+
+        if (text.Length > 0 && Otr.Holds(target))
+        {
+            return false;
         }
 
         return text.Length > 0 && await SendAsync(irc => irc.SayAsync(target, text, kind, replyTo));
@@ -2199,7 +2223,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         const Levels Events = Levels.Joins | Levels.Parts | Levels.Quits | Levels.Kicks | Levels.Modes | Levels.Topics | Levels.Nicks | Levels.Invites;
         if (own is { IsTalk: true } && (level & Events) != Levels.None && about is not (null or TopicEvent { IsNew: false }))
         {
-            Keep(own.Name, NewLine(kind, level, text, about.Time, about.IsHistory), isEvent: true);
+            // What is played again was written down when it happened.
+            var kept = NewLine(kind, level, text, about.Time, about.IsHistory);
+            if (!about.IsHistory || !own.HasSame(kept))
+            {
+                Keep(own.Name, kept, isEvent: true);
+            }
         }
         else if (own is not { IsTalk: true } && about?.IsHistory != true)
         {
@@ -2628,16 +2657,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case AwayReplyEvent e:
                 var hadReply = _awayReplies.TryGetValue(Key(e.Nick), out var before) && before == (e.Away?.Reason ?? e.Reason);
                 _awayReplies[Key(e.Nick)] = e.Away?.Reason ?? e.Reason;
+                if (Find(e.Nick) is { Kind: ConversationKind.Chat } awayChat)
+                {
+                    awayChat.Away = e.Away;
+                }
+
                 if (hadReply && Preferences.ShowsAwayReplyOnce && !e.IsHistory)
                 {
                     break;
                 }
 
                 Tell(Find(e.Nick), LineKind.Info, Levels.Crap, Wording.IsAway(e.Nick, e.Away ?? new AwayInfo(e.Reason, e.Time, IsExact: false), App.Clock.GetUtcNow()), e, place: RoutePlace.ServerAndCurrent);
-                if (Find(e.Nick) is { Kind: ConversationKind.Chat } awayChat)
-                {
-                    awayChat.Away = e.Away;
-                }
 
                 if (!e.IsHistory)
                 {
@@ -2707,11 +2737,19 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 ChangeOwnModes(e);
                 break;
             case JoinFailedEvent e:
-                _newKeys.Remove(e.Channel);
-                if (e is { Code: "437", IsHistory: false } && Preferences.RejoinsUnavailable && !WaitsFor(e.Channel))
+                if (e is { Code: "437", IsHistory: false } && Preferences.RejoinsUnavailable)
                 {
-                    // Told once, and not each time that it still can't be joined.
-                    break;
+                    if (!WaitsFor(e.Channel))
+                    {
+                        // Told once, and not each time that it still can't be joined.
+                        break;
+                    }
+                }
+                else
+                {
+                    // Trying again wouldn't help, whatever it was before.
+                    _newKeys.Remove(e.Channel);
+                    _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, e.Channel)) ?? "");
                 }
 
                 Tell(Find(e.Channel), LineKind.Error, Levels.ClientError, $"Couldn't join {e.Channel}: {e.Detail}", e, isSaid: false, Preferences.ChannelErrorsGo);
@@ -2787,6 +2825,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case BouncerNetworkEvent e:
                 BouncerNetwork(e);
+                break;
+            case LineSkippedEvent { IsOurs: true } e:
+                // Logging in has words of its own.
+                if (!(_irc?.IsLessPrivate == true && IdentifyLine() is { } identify && identify.StartsWith(e.Command + " ", StringComparison.OrdinalIgnoreCase)))
+                {
+                    Tell(null, LineKind.Error, Levels.ClientError, $"{e.Command} wasn't sent: {e.Detail}", e);
+                }
+
                 break;
             case LineSkippedEvent e:
                 Tell(null, LineKind.Error, Levels.ClientError, $"AppleCat couldn't handle a {e.Command} from the server: {e.Detail}", e);
@@ -3002,6 +3048,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (e.IsHistory && own?.WasElsewhere(line) == true)
         {
+            return;
+        }
+
+        if (e is { IsHistory: true, IsOwn: true } && own?.FindUnconfirmed(line) is { } unsure)
+        {
+            // The connection was lost before we heard that it arrived. It did.
+            if (own.Confirm(unsure, e.Time, e.MessageId))
+            {
+                Keep(own.Name, unsure);
+            }
+
             return;
         }
 
@@ -3343,6 +3400,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Account = null;
             WasAway |= IsAway;
             ForgetNickServ();
+            _awayReplies.Clear();
             _replay = null;
             IsAway = false;
         }
@@ -3451,11 +3509,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         App.Quiet.Connected(this);
         _replay = (Config.SeenUpTo ?? SeenBefore) is { } there ? new Replay { Since = there, LastAt = App.Clock.GetTimestamp() } : null;
-        if (IdentifyLine() is not null)
+        var isLessPrivate = _irc?.IsLessPrivate == true;
+        if (isLessPrivate && IdentifyLine() is not null)
+        {
+            Trouble("Not logged in, because your password would go to this server without encryption. /login does it anyway");
+        }
+        else if (IdentifyLine() is not null)
         {
             _identifiedAt = App.Clock.GetTimestamp();
         }
-        else if (ProvesPassword && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password)
+        else if (!isLessPrivate && ProvesPassword && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password)
         {
             _ = WatchAsync(IdentifyAsync(Config.Account, password));
         }
@@ -4060,6 +4123,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         var nick = e.After.Nick;
         var now = App.Clock.GetUtcNow();
+        if (!e.After.IsAway)
+        {
+            _awayReplies.Remove(Key(nick));
+        }
+
         var text = e.After.IsAway ? Wording.IsAway(nick, e.After.Away, now) : Wording.IsBack(nick + " is", e.Before.Away, now);
         var isFriend = Config.Friends.Exists(f => Names.Equals(f, nick));
         var chat = Find(nick) is { Kind: ConversationKind.Chat } open ? open : null;
@@ -4809,6 +4877,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 return;
             }
 
+            if (_irc?.IsLessPrivate == true && Commands.HasSecret(command))
+            {
+                Trouble("A command with a password wasn't sent, because this server has no encryption");
+                continue;
+            }
+
             await Commands.DoAsync(App, Server, command.TrimStart() switch
             {
                 ['/', ..] => command.Trim(),
@@ -4864,7 +4938,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             else if (IsConnected && App.Clock.GetElapsedTime(at) >= TimeSpan.FromMinutes(5))
             {
                 _unavailable[channel] = App.Clock.GetTimestamp();
-                _ = WatchAsync(JoinAsync(channel));
+                _ = WatchAsync(JoinAsync(channel, _newKeys.GetValueOrDefault(channel)));
             }
         }
     }

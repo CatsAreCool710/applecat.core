@@ -25,7 +25,7 @@ namespace AppleCat.Core.Tests;
 /// <summary>What events do to conversations, and what is said about them. No connection.</summary>
 public sealed class ModelTests
 {
-    private static readonly DateTimeOffset Noon = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+    internal static readonly DateTimeOffset Noon = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
 
     internal static MessageEvent Said(
         string who, string text, string? where = "#a", string? id = null, double second = 0, bool isHistory = false, bool isOwn = false) => new()

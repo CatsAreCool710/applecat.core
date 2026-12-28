@@ -127,12 +127,20 @@ public static class SettingSections
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(preferences);
         var usual = new Preferences();
-        var changed = ImmutableArray.CreateBuilder<NamedSetting<Preferences>>();
-        foreach (var setting in Options.Offered(app).Where(o => o.Section == section && !o.IsSecret))
+        var all = Options.Offered(app).Where(o => o.Section == section && !o.IsSecret).Select(o => (Setting: o, Before: o.Read(preferences), Came: o.Read(usual))).Where(o => o.Before != o.Came).ToList();
+
+        // One can be in the way of another, as keys that two of them have changed for each other.
+        const string Nothing = "none";
+        foreach (var (setting, _, _) in all.Where(o => o.Setting.Write(preferences, o.Came) is not null && o.Setting.Choices.Contains(Nothing)).ToList())
         {
-            var before = setting.Read(preferences);
-            var came = setting.Read(usual);
-            if (before != came && setting.Write(preferences, came) is null && setting.Read(preferences) != before)
+            _ = setting.Write(preferences, Nothing);
+        }
+
+        var changed = ImmutableArray.CreateBuilder<NamedSetting<Preferences>>();
+        foreach (var (setting, before, came) in all)
+        {
+            _ = setting.Write(preferences, came);
+            if (setting.Read(preferences) != before)
             {
                 changed.Add(setting);
             }

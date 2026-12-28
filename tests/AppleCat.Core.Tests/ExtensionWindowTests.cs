@@ -334,7 +334,10 @@ public sealed class ExtensionWindowTests : IDisposable
         await Type(t, "/able");
         Assert.Equal("false false false", Last(t));
         Assert.False(await Type(t, "/unable"));
-        Assert.Contains("windows, menus or pictures", Assert.Single(t.Failures).Message, StringComparison.Ordinal);
+        Assert.Contains("windows, menus, pictures or updates", string.Join(' ', t.Listener.Said), StringComparison.Ordinal);
+
+        // The error log gets where it was, and none of the script's words.
+        Assert.Matches("^Script own: [A-Za-z]+( in line 3)?$", Assert.Single(t.Failures).Message);
         t.Failures.Clear();
 
         // Nothing is asked for that isn't shown.

@@ -1,4 +1,4 @@
-// Plugins for AppleCat
+// AppleCat.Core, what AppleCat does on every system
 // Copyright (C) 2026 Jeremiah Ticket
 //
 // This program is free software: you can redistribute it and/or modify it under
@@ -39,6 +39,10 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
     private int _lines;
     private int _sent;
     private int _read;
+    private bool _isOver;
+
+    /// <summary>Where it was typed, and so where it sends with -out. What it shows can go elsewhere.</summary>
+    private readonly Conversation _from = where;
 
     public int Number { get; } = number;
 
@@ -72,11 +76,13 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
             // What comes later isn't of this command.
         }
 
+        _isOver = true;
+
         // It is still running for the user, who can end it, until the last line went out.
-        if (_unsent.Count > FreeLines && !IsClosed && Where.Network.PaceNow != SendPace.None)
+        if (_unsent.Count > FreeLines && !IsClosed && !request.IsHushed && _from.Network.PaceNow != SendPace.None)
         {
             var app = Where.Network.App;
-            app.Write(Where, [$"{Phrases.Count(_unsent.Count, "line")} still to send, {Where.Network.PaceNow.PerLine.TotalSeconds:0.#} seconds or more for each. /exec -close stops it"], interrupts: false);
+            app.Write(Where, [$"{Phrases.Count(_unsent.Count, "line")} still to send, {_from.Network.PaceNow.PerLine.TotalSeconds:0.#} seconds or more for each. /exec -close stops it"], interrupts: false);
         }
 
         while (_sending is { IsCompleted: false } sending)
@@ -123,7 +129,7 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
 
     private void Got(string line, bool isError)
     {
-        if (line.Length == 0 || IsClosed)
+        if (line.Length == 0 || IsClosed || _isOver)
         {
             return;
         }
@@ -199,7 +205,7 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
         // as they send it on, and stops when the user says so.
         while (!IsClosed && _unsent.TryDequeue(out var line))
         {
-            var pace = Where.Network.PaceNow;
+            var pace = _from.Network.PaceNow;
             var cost = pace.PerLine + TimeSpan.FromSeconds((double)line.Length / pace.BytesPerSecond);
             var ahead = Ahead();
             (_ahead, _aheadAt) = (ahead + cost, Stopwatch.GetTimestamp());
@@ -216,9 +222,10 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
                 }
             }
 
-            var isSent = request.To == ExecTarget.Here
-                ? await Where.Network.SayAsync(Where, line)
-                : await Where.Network.SayAsync(request.Target, line, request.To == ExecTarget.Notice ? MessageKind.Notice : MessageKind.Message);
+            Task<bool> Say() => request.To == ExecTarget.Here
+                ? _from.Network.SayAsync(_from, line)
+                : _from.Network.SayAsync(request.Target, line, request.To == ExecTarget.Notice ? MessageKind.Notice : MessageKind.Message);
+            var isSent = await (request.IsHushed ? _from.Network.App.HushAsync(Say) : Say());
             if (!isSent)
             {
                 // It was told why. The rest wouldn't go out either.

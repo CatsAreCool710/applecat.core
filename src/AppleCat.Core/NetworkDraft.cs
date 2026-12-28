@@ -232,9 +232,11 @@ public sealed class NetworkDraft
 
     private static NetworkDraft ReadNetwork(ChatApp app, CommandOptions typed, bool isChange)
     {
-        var (name, server) = Parts(typed.Words);
+        var (name, server) = Parts(app, typed.Words);
         var known = Named(app, name);
-        var draft = new NetworkDraft(app, isServer: false, known, null) { Problem = typed.Problem };
+
+        // What is said about a server without naming one is about the first.
+        var draft = new NetworkDraft(app, isServer: false, known, known?.Config.Servers.IsEmpty == false ? 0 : null) { Problem = typed.Problem };
         if (name.Length > 0 && known is null)
         {
             draft.Try(NetworkField.Name, name);
@@ -384,6 +386,20 @@ public sealed class NetworkDraft
     {
         var at = words.Count > 1 && !TypedServer.LooksLikeOne(words[0]) && TypedServer.ReadPort(words[1]) is null ? words.FindIndex(1, TypedServer.LooksLikeOne) : -1;
         return at > 0 ? (string.Join(' ', words.Take(at)), words[at..]) : ("", words);
+    }
+
+    /// <summary>A name that a network has already is that, even when it looks like an address.</summary>
+    private static (string Name, List<string> Server) Parts(ChatApp app, List<string> words)
+    {
+        for (var count = words.Count; count > 0; count--)
+        {
+            if (Named(app, string.Join(' ', words.Take(count))) is { } known)
+            {
+                return (known.Title, words[count..]);
+            }
+        }
+
+        return Parts(words);
     }
 
     /// <summary>The name of a network, which can have spaces, and after it an address with what goes with that.</summary>
@@ -728,15 +744,23 @@ public sealed class NetworkDraft
         _ => null,
     };
 
+    /// <summary>The same as one text. A ; within a command is written twice there, as in an alias.</summary>
+    public static string JoinCommands(IEnumerable<string> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        return string.Join("; ", commands.Select(c => c.Replace(";", ";;", StringComparison.Ordinal)));
+    }
+
     /// <summary>
     /// Commands with ; between them, as people have them for other programs: a slash is not needed,
     /// and a wait is in milliseconds. A ^ in front stays, as it hides what comes of a command.
+    /// A ; within a command is written as \; or twice.
     /// </summary>
     public static List<string> ReadCommands(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         List<string> commands = [];
-        foreach (var part in text.Replace("\\;", "\u0001", StringComparison.Ordinal).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var part in text.Replace("\\;", "\u0001", StringComparison.Ordinal).Replace(";;", "\u0001", StringComparison.Ordinal).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var typed = part.Replace('\u0001', ';').TrimStart('/');
             var command = typed.TrimStart('^', '/');
@@ -822,12 +846,17 @@ public sealed class NetworkDraft
     /// <summary>Puts the server where it belongs in the settings. Gives what to say about it, or what is wrong.</summary>
     private (string? Said, string? Problem) PlaceServer()
     {
-        if (_server is null && _at is null)
+        if (_server is null && (_at is null || !IsServer))
         {
             return (null, null);
         }
 
         var typed = Known();
+        if (typed.Host.Length == 0)
+        {
+            return (null, $"{(_config.Name.Length > 0 ? _config.Name : "The network")} has no server that this could be for. Give its address too, or add it with /server add");
+        }
+
         var isFirstEncrypted = _config.UseTls;
         List<(ServerEntry Server, string Password)> all = [.. _config.Servers.Select(s => (s, _app.Secrets.Find(NetworkEdits.PasswordName(_config, s)) ?? ""))];
         var old = _at is { } at ? all[at] : default;

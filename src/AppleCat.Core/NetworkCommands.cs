@@ -157,10 +157,25 @@ public static partial class Commands
 
                 var changed = target.Config.Copy();
                 changed.Usual = app.Preferences;
-                return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig(), () => app.ChangeNetwork(target, changed));
+                return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig(), () => TakeNetwork(target, changed));
             default:
                 return await Usage(c, "network");
         }
+    }
+
+    /// <summary>Takes over a changed setting of a network, as the window does. Gives what is wrong, or what to say after it.</summary>
+    private static (string? Wrong, string Note) TakeNetwork(ChatNetwork network, NetworkConfig changed)
+    {
+        // Only what this made wrong: one that was half done before can be finished one setting after the other.
+        var hasPassword = network.App.Secrets.Find(Secrets.Account(changed.Id)) is { Length: > 0 };
+        if (NetworkEdits.WhyNot(changed, hasPassword, network.App.DataFolder) is { } problem
+            && NetworkEdits.WhyNot(network.Config, hasPassword, network.App.DataFolder)?.Field != problem.Field)
+        {
+            return (problem.Text, "");
+        }
+
+        return (null, NetworkEdits.Change(network, changed, ImmutableDictionary<string, string>.Empty, changed.AcceptedCertificates)
+            ? ". It counts from the next connection on. /reconnect connects again" : "");
     }
 
     private static readonly ImmutableDictionary<string, bool> RemoveOptions = new Dictionary<string, bool> { ["history"] = false, ["yes"] = false }.ToImmutableDictionary();
@@ -440,6 +455,11 @@ public static partial class Commands
             return await Usage(c, "channel");
         }
 
+        if (channel.Length == 0)
+        {
+            return await Usage(c, "channel");
+        }
+
         channel = channel[0] is '#' or '&' or '+' or '!' ? channel : "#" + channel;
         var known = network.Config.Channels.Find(k => network.Names.Equals(k.Name, channel));
         if (what == "remove")
@@ -472,7 +492,7 @@ public static partial class Commands
         // One that is added is joined on connecting, unless something else is said.
         bool? joins = typed.Has("auto") || (what == "add" && saysNothing) ? true : typed.Has("noauto") ? false : null;
         network.KeepChannel(channel, after.Count == 0 ? null : after[0] == "-" ? "" : after[0], joins,
-            typed.Has("bots") ? typed["bots"] : null, typed.Has("botcmd") ? string.Join("; ", NetworkDraft.ReadCommands(typed["botcmd"])) : null);
+            typed.Has("bots") ? typed["bots"] : null, typed.Has("botcmd") ? NetworkDraft.JoinCommands(NetworkDraft.ReadCommands(typed["botcmd"])) : null);
         return await Answer(c, $"{(known is null ? "Added" : "Changed")} {channel} {(known is null ? "to" : "in")} {network.Title}");
     }
 

@@ -72,9 +72,21 @@ public sealed record WindowColors(bool IsDark, Rgb Back, Rgb Text, Rgb Dim, Rgb 
 
         // Text is on both, so it has to be read on the one that is harder.
         var text = ReadableColors.On(selected, ReadableColors.On(back, plain, enough), enough);
+
+        // The user's own colors behind messages give way when nobody could read those.
+        Rgb UnderText(Rgb its)
+        {
+            for (var i = 0; i < 40 && ReadableColors.Contrast(its, text) < enough; i++)
+            {
+                its = ReadableColors.Mix(its, back, 0.1);
+            }
+
+            return ReadableColors.Contrast(its, text) < enough ? back : its;
+        }
+
         return new(isDark, back, text, preferences.HasFullContrast ? text : ReadableColors.On(selected, own is null ? usual.Dim : ReadableColors.Mix(text, back, 0.25), enough), selected,
             Behind("lines", usual.Line, text, 0.5), accent, ReadableColors.On(accent, usual.AccentText, enough),
-            Behind("mention_background", usual.Mention, Rgb.From(0xFFC800), 0.2), Behind("shade", usual.Shade, text, 0.06));
+            UnderText(Behind("mention_background", usual.Mention, Rgb.From(0xFFC800), 0.2)), UnderText(Behind("shade", usual.Shade, text, 0.06)));
     }
 
     private static WindowColors Make(bool isDark, params int[] c) =>

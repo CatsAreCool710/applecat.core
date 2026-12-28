@@ -94,7 +94,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `loginFailed`: Logging in failed. `failure`, `detail`.
 - `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
 - `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`.
-- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `senderRoles`, `note`, `isPublic`. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. A game or count for a channel takes only public ones, and never repeats another.
+- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `senderRoles`, `note`, `relayedBy`, `isFromBot`, `isEncrypted`, `isPrivateInChannel`, `isPublic`. Leave alone what is `isFromBot`, or two programs can answer each other for ever. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. A game or count for a channel takes only public ones, and never repeats another.
 - `sendFailed`: A message of ours didn't get through. `sendId`, `target`, `text`, `detail`, `mayHaveArrived`.
 - `ctcpRequest`: Someone's program asked ours something, such as its version. `sender`, `target`, `command`, `argument`, `wasAnswered`.
 - `ctcpReply`: An answer to a question we asked someone's program. `sender`, `command`, `argument`.
@@ -114,7 +114,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `ownAwayChanged`: We became away, or came back. `isAway`.
 - `awayReply`: Someone is away, told when we message them. `nick`, `reason`.
 - `invited`: Someone was invited to a channel: us, or another person when the server tells operators. `channel`, `nick`, `by`, `isSelf`.
-- `whois`: What the server knows about someone, asked for with Whois.
+- `whois`: What the server knows about someone, asked for with Whois. `user`, `server`, `channels`, `idle`, `signedOn`, `awayReason`, `isOperator`, `isSecure`, `other`.
 - `listedChannel`: One channel from the network's list. `channel`, `users`, `topic`.
 - `listEnded`: The end of the network's channel list.
 - `channelList`: A whole list of a channel, asked for with its mode alone. `channel`, `mode`, `entries`.
@@ -219,7 +219,7 @@ So most need nothing more to work in both. Three things help:
 
 ### A conversation
 
-- `name`, `title`, `kind` (`server`, `channel`, `chat` or `window`), `network`, `key` (always the same for it, for what you keep about a place), `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
+- `name`, `title`, `kind` (`server`, `channel`, `chat`, `direct` for a direct chat over DCC, or `window`), `network`, `key` (always the same for it, for what you keep about a place), `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
 - `draft` is what is in the message box, and can be set.
 - `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `replyTo` (the `id` of the message that it answers, or `null`), `isOwn`, `isMention` and `isHistory`.
 - `loadOlder()` gets older messages into the list, from the history on this computer and then from the server, up to a few hundred. It is a promise of how many came, 0 when there are no more. Needs API 6.
@@ -419,7 +419,7 @@ A package is one file to pass a script or plugin on in. Its name ends in `.apple
 
 - `/script pack NAME` and `/plugin pack NAME` make one, in the folder `packages` beside the script or plugin.
 - `/script install FILE` installs a script and loads it, and `/plugin install FILE` a plugin. A newer version takes the place of the older one and keeps its settings.
-- `/script remove NAME` and `/plugin remove NAME` delete it from this computer. Its settings stay.
+- `/script remove NAME` and `/plugin remove NAME` delete it from this computer. Its settings stay, and so do keys and passwords that it keeps.
 
 Pictures, sounds and other files of a script go in a folder with its name beside it, such as `dice` beside `dice.js`. They are packed too, and the script finds them by their names, as it does files in its own folder.
 

@@ -48,8 +48,8 @@ internal sealed class ScriptRunner : IDisposable
         return Engine.PrepareScript(reader.ReadToEnd(), "AppleCat");
     });
 
-    private static readonly Lazy<HttpClient> Web = new(() => Extension.ClientOf(new SocketsHttpHandler()));
-    private static readonly Lazy<HttpClient> Straight = new(() => Extension.ClientOf(new SocketsHttpHandler { AllowAutoRedirect = false }));
+    private static readonly Lazy<HttpClient> Web = new(() => Extension.ClientOf(new SocketsHttpHandler { UseCookies = false }));
+    private static readonly Lazy<HttpClient> Straight = new(() => Extension.ClientOf(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }));
 
     private readonly Extension _extension;
     private readonly string _source;
@@ -119,6 +119,14 @@ internal sealed class ScriptRunner : IDisposable
         Acornima.ParseErrorException wrong => $"{wrong.Description} in line {wrong.LineNumber}",
         _ when IsRunaway(e) => "It took too long or too much memory, so it was stopped",
         _ => null,
+    };
+
+    /// <summary>The line of a script where it went wrong, or 0.</summary>
+    public static int LineOf(Exception e) => e switch
+    {
+        JavaScriptException script => script.Location.Start.Line,
+        Acornima.ParseErrorException wrong => wrong.LineNumber,
+        _ => 0,
     };
 
     /// <summary>It would do the same again, and the interface would wait for it every time.</summary>
@@ -225,7 +233,7 @@ internal sealed class ScriptRunner : IDisposable
         Give("ask", a => Later(_extension.AskAsync(new Question(Text(a, 0), Text(a, 1), [.. a[3].AsArray().Select(f => SettingOf([.. f.AsArray()]))]) { Yes = Text(a, 2) }),
             answers => answers is null ? JsValue.Null : List(answers.Select(t => (JsValue)t))));
         Give("can", a => App.Can(Enum.TryParse<ClientAbility>(Text(a, 0), ignoreCase: true, out var ability) && Enum.IsDefined(ability) ? ability
-            : throw new ArgumentException("can takes windows, menus or pictures")));
+            : throw new ArgumentException("can takes windows, menus, pictures or updates")));
         Do("page", a => _extension.ShowPage(Text(a, 0), Text(a, 1)));
         Give("picture", a => Later(_extension.ShowPictureAsync(Text(a, 0), Picture(Text(a, 1)), Text(a, 2)), isShown => isShown));
         Do("printPicture", a =>
@@ -341,6 +349,11 @@ internal sealed class ScriptRunner : IDisposable
         Do("print", a => Print(Thing<Conversation>(a[0]), Text(a, 1), Text(a, 2), a[3].AsBoolean(), a[4].AsBoolean(), a[5].AsBoolean()));
         Do("run", a =>
         {
+            if (ScriptFacts.RunsProgram(Text(a, 1)))
+            {
+                _extension.Uses.Add(ScriptFacts.Programs);
+            }
+
             // One that was stopped for running on and on may not have noticed yet.
             if (!_extension.IsUnloaded)
             {
@@ -1009,7 +1022,7 @@ internal sealed class ScriptRunner : IDisposable
 
         // This computer itself is out of a proxy's reach.
         var proxy = uri.IsLoopback ? null : _extension.Proxy;
-        using var own = proxy is null ? null : Extension.ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), AllowAutoRedirect = isFollowed });
+        using var own = proxy is null ? null : Extension.ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), AllowAutoRedirect = isFollowed, UseCookies = false });
         using var answer = await (own ?? (isFollowed ? Web : Straight).Value).SendAsync(request, _ending.Token);
         return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await answer.Content.ReadAsStringAsync(_ending.Token),
             [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);

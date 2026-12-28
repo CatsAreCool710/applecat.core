@@ -179,7 +179,7 @@ See: catchup, mentions, urls
 
 ## catchup
 - `/catchup`: reads what you haven't read here
-- `/catchup 5`: reads the last 5 messages
+- `/catchup 5`: reads the first 5 of them, and says how many more there are. Without a number it is 20
 See: last, unread, markread
 
 ## unread
@@ -250,7 +250,7 @@ See: search, lastlog
 - `/lastlog -before 2 -after 2 dinner`: with two messages before and after each
 - `/lastlog -count dinner`: only says how many there are
 - `/lastlog -JOINS ann`: lists when ann joined
-- `/lastlog -regex ^hello 20`: the newest 20 that a regular expression fits
+- `/lastlog -regex colou?r 20`: the newest 20 that a regular expression fits. It looks at the nick and then the message
 See: find, search, log, levels
 
 ## scrollback
@@ -693,7 +693,7 @@ See: nick, allserv
 Others see it when they look you up or write to you.
 - `/away Lunch`: sets you away
 - `/away -time 30m Lunch`: for half an hour, and then you are back by yourself. `/awayfor 30m Lunch` does the same
-- `/away`: sets you back
+- `/away`: sets you back when you are away, and otherwise away with your usual message
 Channels that you chose with /awaytell are told when you go and when you are back.
 With the setting back_on_message on, sending a message marks you back.
 With the setting away_answer on, each person who writes to you privately gets one answer until you are back, as a notice. The server tells them too, but not every program shows that. Bots, services, people you ignore and OTR chats get no answer
@@ -1363,9 +1363,8 @@ See: set, speech, colortheme
 
 ## input
 - `/input brb`: puts brb in the message box
-- `/input $C`: puts the name of the channel there
 
-With /bind, a shortcut types a phrase, as in /bind Ctrl+F3 /input I'll be right back.
+With /bind, a shortcut types a phrase, as in /bind Ctrl+F3 /input I'll be right back. Shortcuts and aliases fill in variables too: /bind Ctrl+F4 /input $C types the name of the channel.
 See: bind, alias
 
 ## save
@@ -1417,7 +1416,7 @@ Scripts are small and written in JavaScript. Plugins are programs that can do an
 - `/script page later`: opens its web page
 - `/script refresh`: gets the list of scripts again, and says which of yours have an update
 - `/script update`: updates all of them
-- `/script folder`: opens the folder for scripts of your own
+- `/script folder`: makes the folder for scripts of your own, and says where it is
 - `/script check hello`: says what to mend before others get it, such as a missing version or an event that there isn't
 - `/script watch hello`: loads it again each time that you save it, and tells you when that went wrong
 - `/script pack hello`: makes the file to give to others
@@ -1544,7 +1543,7 @@ See: raw, debug, rawlog
 ## connecting: Connection settings
 They are on the page Connection in the settings, for all networks. A network can have its own.
 
-- `/set -section connection`: lists them
+- `/set -section connection`: lists those about connecting. The sections reconnecting, sending and proxy have the others
 - `/set ip_version prefer_ipv4`: tries IPv4 first. The others are any, prefer_ipv6, ipv4 and ipv6
 - `/set ipv4_fallback off`: doesn't go over to IPv4 by itself after a connection over IPv6 broke
 - `/set reconnect_tries 10`: gives up after ten tries that failed

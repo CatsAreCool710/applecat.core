@@ -698,7 +698,7 @@ public sealed class ExtensionList(ChatApp app)
 
         _reported[extension.Name] = (text, app.Clock.GetTimestamp());
         Note(extension.Name, text);
-        app.Report(mistake);
+        app.Report(new ExtensionMistake(extension, mistake));
         if (!extension.IsPlugin && ScriptRunner.IsRunaway(mistake) && !extension.IsUnloaded)
         {
             extension.Config.IsOn = false;

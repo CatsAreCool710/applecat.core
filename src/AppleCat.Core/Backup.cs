@@ -162,7 +162,7 @@ public static class Backup
     {
         using var zip = ZipFile.OpenRead(path);
         return zip.GetEntry(SettingsName) is null ? throw new InvalidDataException("It isn't an AppleCat backup")
-            : new(zip.GetEntry(HistoryName) is not null, zip.Entries.Any(e => IsScript(e.FullName)), zip.GetEntry(PasswordsName) is not null);
+            : new(zip.GetEntry(HistoryName) is not null, zip.Entries.Any(e => IsScript(NameOf(e))), zip.GetEntry(PasswordsName) is not null);
     }
 
     /// <summary>
@@ -231,7 +231,7 @@ public static class Backup
         _ = Look(path);
         using var zip = ZipFile.OpenRead(path);
         var root = Path.GetFullPath(into) + Path.DirectorySeparatorChar;
-        var wanted = zip.Entries.Select(e => (Entry: e, Name: e.FullName.Replace('\\', '/')))
+        var wanted = zip.Entries.Select(e => (Entry: e, Name: NameOf(e)))
             .Where(e => !e.Name.EndsWith('/') && (e.Name is SettingsName or HistoryName || _folders.Any(f => e.Name.StartsWith(f + "/", StringComparison.Ordinal)))).ToList();
         if (wanted.Count > MostFiles)
         {
@@ -322,6 +322,13 @@ public static class Backup
         }
 
         Directory.Delete(waiting);
+    }
+
+    /// <summary>Its name with /, as Windows takes both. One that leads elsewhere by dots isn't from us, and could pass for something else.</summary>
+    private static string NameOf(ZipArchiveEntry entry)
+    {
+        var name = entry.FullName.Replace('\\', '/');
+        return name.Split('/').Any(p => p is "." or "..") ? throw new InvalidDataException("It has a file that would go to another place than it says") : name;
     }
 
     private static bool IsScript(string name) => _scriptFolders.Any(f => name.StartsWith(f + "/", StringComparison.Ordinal));

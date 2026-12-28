@@ -1631,6 +1631,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         AutoAway.Tick();
         CloseOldChats();
+        CheckZone();
         var now = Clock.GetUtcNow();
         if (Preferences.Ignored.Exists(i => IgnoredLines.Parse(i).Until <= now))
         {
@@ -1681,6 +1682,35 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Timers.Add(new CommandTimer { Name = name, Text = text, Every = every, Left = times, Where = where, At = Clock.GetTimestamp() });
     }
 
+    private long? _zoneCheckedAt;
+    private string _zone = TimeZoneInfo.Local.Id;
+
+    /// <summary>Someone who travels gets the times of where they are: .NET asks for the zone only once.</summary>
+    private void CheckZone()
+    {
+        if (_zoneCheckedAt is { } at && Clock.GetElapsedTime(at) < TimeSpan.FromMinutes(1))
+        {
+            return;
+        }
+
+        _zoneCheckedAt = Clock.GetTimestamp();
+        TimeZoneInfo.ClearCachedData();
+        if (TimeZoneInfo.Local.Id == _zone)
+        {
+            return;
+        }
+
+        _zone = TimeZoneInfo.Local.Id;
+        foreach (var conversation in Networks.SelectMany(n => n.Conversations).Concat(Windows))
+        {
+            conversation.RefreshDays();
+            foreach (var line in conversation.Lines)
+            {
+                line.Changed();
+            }
+        }
+    }
+
     private void RunTimers()
     {
         // A command can start and stop timers itself.
@@ -1689,6 +1719,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             if (!Timers.Contains(timer))
             {
                 continue;
+            }
+
+            var network = timer.Where.Network;
+            if (!Networks.Contains(network))
+            {
+                // Nothing that it does could go anywhere.
+                Timers.Remove(timer);
+                continue;
+            }
+
+            if (timer.Where.Kind != ConversationKind.Window && !network.Conversations.Contains(timer.Where))
+            {
+                // It was closed, and may be open again since.
+                timer.Where = network.Find(timer.Where.Name) ?? network.Server;
             }
 
             timer.At = Clock.GetTimestamp();

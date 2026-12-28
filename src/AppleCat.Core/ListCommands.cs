@@ -47,7 +47,7 @@ public static partial class Commands
         return isDone ? await Answer(c, text) : await Problem(c, text);
     }
 
-    private static Task<bool> ChangeEntries<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, bool isAdded, Action changed) where T : class
+    private static Task<bool> ChangeEntries<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, bool isAdded, Func<(string? Wrong, string Note)> changed) where T : class
     {
         var (name, value) = CommandCall.Split(c.Rest);
         if (name.Length == 0 || value.Length == 0)
@@ -76,8 +76,8 @@ public static partial class Commands
                 return Problem(c, wrong);
             }
 
-            changed();
-            return Answer(c, $"{option.Name}: {Shown(option, on)}");
+            var (whyNot, note) = changed();
+            return whyNot is not null ? Problem(c, whyNot) : Answer(c, $"{option.Name}: {Shown(option, on)}{note}");
         }
 
         List<string> all = [.. option.Entries!(on)];
@@ -109,8 +109,8 @@ public static partial class Commands
             return Problem(c, problem);
         }
 
-        changed();
-        return Answer(c, isAdded ? $"Added {Names(wanted)} to {option.Name}" : $"Removed {Names(wanted)} from {option.Name}");
+        var (refusal, after) = changed();
+        return refusal is not null ? Problem(c, refusal) : Answer(c, (isAdded ? $"Added {Names(wanted)} to {option.Name}" : $"Removed {Names(wanted)} from {option.Name}") + after);
     }
 
     private static string WithoutEntryOption(string rest) =>

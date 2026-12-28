@@ -89,8 +89,9 @@ public static class PasteGuard
         var (network, pieces) = (where.Network, Pieces(where, text));
         List<(PasteChoice, string)> choices = [];
 
-        // What is encrypted here would be there for everyone with the link.
-        if (!IsCommand(where, text) && !where.IsEncrypted && SiteOf(where) is { } site)
+        // What is encrypted here, or about to be, would be there for everyone with the link.
+        var isSecret = where.IsEncrypted || network.Otr.StateOf(where.Name) != OtrState.Off;
+        if (!IsCommand(where, text) && !isSecret && SiteOf(where) is { } site)
         {
             choices.Add((PasteChoice.Upload, $"Upload it to {site.Host} as a text file, and send the link"));
         }

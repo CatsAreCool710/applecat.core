@@ -46,6 +46,10 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
         ["globalThis"] = Hidden,
     };
 
+    /// <summary>Whether a command line starts a program, also without showing it.</summary>
+    public static bool RunsProgram(string? line) =>
+        line?.TrimStart().TrimStart('/', '^').Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries) is [var name, ..] && name.Equals("exec", StringComparison.OrdinalIgnoreCase);
+
     public static ScriptFacts Of(string source)
     {
         try
@@ -71,6 +75,43 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
             return base.VisitIdentifier(node);
         }
 
+        /// <summary>A text that is all there, also one put together from pieces.</summary>
+        private static string? TextOf(Node? node) => node switch
+        {
+            StringLiteral text => text.Value,
+            TemplateLiteral { Expressions.Count: 0 } text => text.Quasis[0].Value.Cooked,
+            BinaryExpression { Operator: Operator.Addition } sum when TextOf(sum.Left) is { } left && TextOf(sum.Right) is { } right => left + right,
+            _ => null,
+        };
+
+        protected override object? VisitCallExpression(CallExpression node)
+        {
+            if (node.Callee is MemberExpression { Computed: false, Property: Identifier { Name: var called } })
+            {
+                var first = node.Arguments.Count > 0 ? node.Arguments[0] : null;
+                if (called == "run" && RunsProgram(first is TemplateLiteral text ? text.Quasis[0].Value.Cooked : first is BinaryExpression sum ? TextOf(sum) ?? TextOf(sum.Left) : TextOf(first)))
+                {
+                    Names.Add("programs");
+                }
+
+                // A picture can come from the web or from a file.
+                if (called == "picture" && node.Callee is MemberExpression { Object: Identifier { Name: "applecat" } })
+                {
+                    NotePicture(TextOf(first) ?? (first as TemplateLiteral)?.Quasis[0].Value.Cooked);
+                }
+            }
+
+            return base.VisitCallExpression(node);
+        }
+
+        private void NotePicture(string? source)
+        {
+            if (source?.StartsWith("data:", StringComparison.OrdinalIgnoreCase) != true)
+            {
+                Names.Add(source is null || source.Contains("://", StringComparison.Ordinal) ? "fetch" : "files");
+            }
+        }
+
         protected override object? VisitObjectProperty(ObjectProperty node)
         {
             // What something is called within an object isn't the thing itself.
@@ -85,7 +126,7 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
 
         protected override object? VisitMemberExpression(MemberExpression node)
         {
-            var name = node.Computed ? (node.Property as StringLiteral)?.Value : (node.Property as Identifier)?.Name;
+            var name = node.Computed ? TextOf(node.Property) : (node.Property as Identifier)?.Name;
             if (node.Object is Identifier { Name: "globalThis" } or ThisExpression)
             {
                 // By these, what stands by itself elsewhere can be reached too.
@@ -96,9 +137,9 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
                 Visit(node.Object);
             }
 
-            if (name == "key" && node.Object is Identifier { Name: "applecat" })
+            if (node.Object is Identifier { Name: "applecat" } && name is "key" or "browse")
             {
-                Names.Add("secrets");
+                Names.Add(name == "key" ? "secrets" : "fetch");
             }
 
             if (name is "pickFile" or "pickFolder" or "transfers" or "constructor")

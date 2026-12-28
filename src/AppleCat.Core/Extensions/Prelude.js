@@ -408,7 +408,7 @@
       for (const [old, value] of Object.entries(kept)) {
         const its = applecat.networks.find(n => old.startsWith(`${n.key}/`)) ?? applecat.networks.find(n => old.toLowerCase().startsWith(`${n.name.toLowerCase()}/`));
         const name = its && old.slice((old.startsWith(`${its.key}/`) ? its.key : its.name).length + 1);
-        const key = its ? `${its.key}/${its.isConnected ? its.fold(name) : name.toLowerCase()}` : old;
+        const key = its ? `${its.key}/${its.isConnected ? its.fold(name) : name.replace(/[A-Z]/g, c => c.toLowerCase())}` : old;
         made[key] = key in made ? join(made[key], value) : value;
       }
       return made;

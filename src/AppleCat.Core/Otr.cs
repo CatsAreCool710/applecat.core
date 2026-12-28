@@ -110,6 +110,12 @@ public sealed class Otr : IDisposable
 
         public long? AskedAt { get; set; }
 
+        /// <summary>It didn't start, and the user may be writing something that was meant to be secret.</summary>
+        public bool HoldsNext { get; set; }
+
+        /// <summary>When that was held back. The lines after it belong to it.</summary>
+        public long? HeldAt { get; set; }
+
         /// <summary>When their program last said something that ours answered by itself. Starting takes a few lines each way.</summary>
         public long? AnsweredAt { get; set; }
 
@@ -152,6 +158,7 @@ public sealed class Otr : IDisposable
 
         var person = PersonOf(nick);
         person.IsWanted = true;
+        person.HoldsNext = false;
         person.AskedAt = person.WantedAt = _network.App.Clock.GetTimestamp();
         person.ToldAt = null;
         if (!await _network.SendAsync("PRIVMSG", nick, "?OTRv23?"))
@@ -169,6 +176,8 @@ public sealed class Otr : IDisposable
     {
         if (Find(nick) is not { } person || StateOf(nick) == OtrState.Off)
         {
+            // That is an answer too, to whether the next message may go without it.
+            Find(nick)?.HoldsNext = false;
             _network.App.Announcer.Answer($"Off-the-Record isn't on with {nick}");
             return false;
         }
@@ -291,6 +300,32 @@ public sealed class Otr : IDisposable
         }
 
         _network.ShowOwn(nick, text, kind);
+        return true;
+    }
+
+    internal bool WouldHold(string nick) => Find(nick) is { HoldsNext: true } person
+        && (person.HeldAt is not { } at || _network.App.Clock.GetElapsedTime(at) < TimeSpan.FromSeconds(1));
+
+    /// <summary>Stops the first thing said after it didn't start: it was probably written for a chat that is encrypted.</summary>
+    internal bool Holds(string nick)
+    {
+        if (Find(nick) is not { HoldsNext: true } person)
+        {
+            return false;
+        }
+
+        if (!WouldHold(nick))
+        {
+            person.HoldsNext = false;
+            return false;
+        }
+
+        if (person.HeldAt is null)
+        {
+            person.HeldAt = _network.App.Clock.GetTimestamp();
+            _network.App.Announcer.Answer($"Not sent, because Off-the-Record with {person.Nick} didn't start. Send it again to send it without encryption");
+        }
+
         return true;
     }
 
@@ -451,6 +486,7 @@ public sealed class Otr : IDisposable
             person.AskedAt = null;
             if (StateOf(person.Nick) != OtrState.On)
             {
+                (person.HoldsNext, person.HeldAt) = (StateOf(person.Nick) == OtrState.Off, null);
                 Tell(person, StateOf(person.Nick) == OtrState.Ended
                     ? $"{person.Nick} didn't answer. Off-the-Record is still ended"
                     : $"{person.Nick} didn't answer, so Off-the-Record isn't on. What you say isn't encrypted", SoundEvent.Unencrypted);
@@ -462,7 +498,7 @@ public sealed class Otr : IDisposable
     private void ForgetOld()
     {
         var clock = _network.App.Clock;
-        foreach (var person in _people.Where(p => p.AskedAt is null && !p.IsLost).ToList())
+        foreach (var person in _people.Where(p => p.AskedAt is null && !p.IsLost && !p.HoldsNext).ToList())
         {
             if (person.WantedAt is { } at && clock.GetElapsedTime(at) > AgreedFor && StateOf(person.Nick) == OtrState.Off)
             {
@@ -558,7 +594,7 @@ public sealed class Otr : IDisposable
             case OtrNews.Started:
                 person.AskedAt = null;
                 person.IsWanted = true;
-                person.IsLost = false;
+                person.IsLost = person.HoldsNext = false;
                 var isVerified = _engine!.Current(person.Id) is { IsVerified: true };
                 Tell(person, isVerified ? $"Off-the-Record with {nick} is on, and it is verified that it is {nick}"
                     : isNewKey && _engine.Known(person.Id).Length > 1 ? $"Off-the-Record with {nick} is on, but with another key than before. It may be someone else"

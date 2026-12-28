@@ -79,6 +79,15 @@ public sealed partial class ChatApp
                 Directory.CreateDirectory(folder);
             }
 
+            try
+            {
+                PrivateFile.Prepare(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Some USB sticks know nothing about whose file it is. What really fails, fails below.
+            }
+
             await File.WriteAllLinesAsync(path, all.Lines.Select(l => choice.HidesAddresses && l!.Kind is not (LineKind.Message or LineKind.Action or LineKind.Notice)
                 ? Address().Replace(TextLog.Write(l), "") : TextLog.Write(l!)));
             return (all.Count, null);

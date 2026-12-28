@@ -1295,11 +1295,16 @@ public sealed partial class Conversation : ObservableObject
         }
 
         var newest = Lines.LastOrDefault(l => l.IsChat && l.SendState == SendState.Done);
-        if (newest is not null && !(Config?.ReadUpTo >= newest.Time))
+        if (newest is not null)
         {
-            Remember().ReadUpTo = newest.Time;
-            Network.App.SaveSoon();
-            Network.TellRead(this, newest.Time);
+            // One with a time that is still to come would make everything until then count as read.
+            var upTo = newest.Time > Network.ServerTime.AddMinutes(5) ? Network.ServerTime : newest.Time;
+            if (!(Config?.ReadUpTo >= upTo))
+            {
+                Remember().ReadUpTo = upTo;
+                Network.App.SaveSoon();
+                Network.TellRead(this, upTo);
+            }
         }
     }
 
@@ -1573,6 +1578,13 @@ public sealed partial class Conversation : ObservableObject
     }
 
     // ---- Details.
+
+    /// <summary>A message of ours that nobody could say of whether it arrived, and that the server has.</summary>
+    internal ChatLine? FindUnconfirmed(ChatLine line) => Lines.FirstOrDefault(l => l is { IsOwn: true, SendState: SendState.Unknown } && l.Kind == line.Kind && l.Text == line.Text
+        && (l.Time - line.Time).Duration() < TimeSpan.FromMinutes(10));
+
+    /// <summary>Whether something that is played again is here from when it happened.</summary>
+    internal bool HasSame(ChatLine line) => FindSame(line) is not null;
 
     /// <summary>A replayed message without an identifier, that we have from when it was sent.</summary>
     private ChatLine? FindSame(ChatLine line)
