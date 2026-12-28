@@ -200,14 +200,26 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Every one of its levels is spoken.</summary>
     private static bool IsSpoken(Conversation where, ChatLine line) => (line.Level & ~Levels.Hilight & ~where.SpokenLevels) == Levels.None;
 
-    /// <summary>A message of ours was sent. It can be to somewhere else, as with /msg.</summary>
-    internal void Own(Conversation where, ChatLine line)
+    /// <summary>
+    /// A message of ours was sent. It can be to somewhere else, as with /msg. One from another of
+    /// the user's devices, or that goes out while another program is in front, is heard where the
+    /// messages of others are.
+    /// </summary>
+    internal void Own(Conversation where, ChatLine line, bool isFromHere = true)
     {
-        if (Preferences.Speaks && where.SpeaksOwn && app.IsActive)
+        var isPrivate = where.IsPrivate || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
+        var isExpected = app.IsActive && (isFromHere || app.Current == where);
+        if (Preferences.Speaks && where.SpeaksOwn && (isExpected || IsHeardFromElsewhere(where, line, isPrivate)))
         {
-            Say(app.IsReading(where) ? Whole(where, line) : $"To {NameOf(where)}, {line.Spoken}", interrupts: false, line);
+            Say(app.IsReading(where) || (!isExpected && !isPrivate) ? Whole(where, line) : $"To {NameOf(where)}, {line.Spoken}", interrupts: false, line);
         }
     }
+
+    private bool IsHeardFromElsewhere(Conversation where, ChatLine line, bool isPrivate) =>
+        !line.IsUnspoken && !where.IsMuted && where.Speaks && IsAudible(where) && !app.Quiet.Holds(line.Sender, isPrivate) && (isPrivate || !IsOnlyPersonal)
+        && (app.Current == where ? where.Network.Preferences.SpeaksOpenConversation
+            : isPrivate ? where.Network.Preferences.SpeaksPrivateMessages
+            : IsServerHeard(where) ?? where.SpeaksWhenNotOpen);
 
     /// <summary>
     /// About the channel that the user just joined and has open. That it worked is always said,
@@ -215,9 +227,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     internal void Entered(Conversation where, string text, bool isResult = false)
     {
-        if (Preferences.Speaks && app.IsReading(where) && (isResult || where.Speaks))
+        if (Preferences.Speaks && app.Current == where && IsAudible(where) && (isResult || where.Speaks))
         {
-            Say(text, interrupts: false);
+            Say(Placed(where, text), interrupts: false);
         }
     }
 
@@ -231,6 +243,15 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     internal void Personal(string text)
     {
         if (Preferences.Speaks && Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
+        {
+            Say(text, interrupts: false);
+        }
+    }
+
+    /// <summary>Something about the user themself, such as a channel they left, maybe on another device.</summary>
+    internal void Did(string text)
+    {
+        if (Preferences.Speaks && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text, interrupts: false);
         }
@@ -252,13 +273,13 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     internal void Changed(Conversation where, string text, bool isOwn)
     {
-        if (!isOwn)
-        {
-            InOpen(where, text, true);
-        }
-        else if (app.IsReading(where))
+        if (isOwn && app.IsReading(where))
         {
             Say(text, interrupts: false);
+        }
+        else
+        {
+            WithMessages(where, text, isPersonal: isOwn);
         }
     }
 
@@ -290,7 +311,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
-    internal void Reaction(Conversation where, string text) => InOpen(where, text, true);
+    /// <summary>Something was added to a message, such as a reaction to one of the user's, or what a link leads to.</summary>
+    internal void Added(Conversation where, string text, bool isPersonal) => WithMessages(where, text, isPersonal);
 
     internal void Friend(ChatNetwork network, string text)
     {
@@ -371,13 +393,18 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         speaker.Say(text, interrupts, about);
     }
 
-    private void InOpen(Conversation where, string text, bool isWanted)
+    /// <summary>What belongs to the messages of a conversation is heard where they are.</summary>
+    private void WithMessages(Conversation where, string text, bool isPersonal)
     {
-        if (Preferences.Speaks && isWanted && !app.Quiet.IsOn && app.IsReading(where) && where is { Speaks: true, IsMuted: false })
+        if (Preferences.Speaks && !app.Quiet.IsOn && where is { Speaks: true, IsMuted: false } && IsAudible(where) && (isPersonal || !IsOnlyPersonal)
+            && (app.Current == where || (where.IsPrivate ? where.Network.Preferences.SpeaksPrivateMessages : IsServerHeard(where) ?? where.SpeaksWhenNotOpen)))
         {
-            Say(text, interrupts: false);
+            Say(Placed(where, text), interrupts: false);
         }
     }
+
+    /// <summary>With the conversation first, unless the user is looking at it.</summary>
+    private string Placed(Conversation where, string text) => app.IsReading(where) ? text : $"{NameOf(where)}: {text}";
 
     /// <summary>What a conversation that isn't open is called, with its network when it could be on another.</summary>
     internal string NameOf(Conversation where) => where.SpokenTitle + (where.IsTalk ? OnNetwork(where) : "");

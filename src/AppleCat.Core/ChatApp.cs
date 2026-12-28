@@ -899,7 +899,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
             else
             {
-                Announcer.Personal($"Joined {conversation.Name}");
+                Announcer.Did($"Joined {conversation.Name}");
             }
         }
         else
@@ -1373,7 +1373,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, Clock.GetUtcNow());
         where.Add(line);
         Trim(where);
-        Announcer.Personal(Wording.Answered(line));
+        Announcer.Did(Wording.Answered(line));
     }
 
     /// <summary>

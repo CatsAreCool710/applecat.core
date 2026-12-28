@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using AppleCat.Core;
+using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 using Xunit;
 
@@ -62,6 +63,89 @@ public sealed class AlertTests
         Assert.True(a.Unread > 0);
         await mention.ReplyAsync(" ");
         Assert.Equal(0, a.Unread);
+    });
+
+    [Fact]
+    public void What_the_user_sends_from_another_device_is_heard_in_the_background() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, []);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        t.App.Current = a;
+        string[] Heard(string text, string where = "#a", MessageKind kind = MessageKind.Message)
+        {
+            t.Listener.Take();
+            t.Network.Handle(Said("me", text, where) with { IsOwn = true, Kind = kind });
+            return t.Listener.Take();
+        }
+
+        Assert.Equal("me on #a: from my phone", Assert.Single(Heard("from my phone")));
+        Assert.Equal("me on #a waves", Assert.Single(Heard("waves", kind: MessageKind.Action)));
+        Assert.Equal("To ann, me: hi", Assert.Single(Heard("hi", "ann")));
+
+        // Another channel is as quiet as when others write there.
+        Assert.Empty(Heard("elsewhere", "#b"));
+        t.App.IsActive = true;
+        Assert.Empty(Heard("elsewhere too", "#b"));
+        Assert.Equal("me: here", Assert.Single(Heard("here")));
+        b.SpeaksWhenNotOpen = true;
+        Assert.Equal("me on #b: now", Assert.Single(Heard("now", "#b")));
+        t.App.IsActive = false;
+        Assert.Single(Heard("now too", "#b"));
+
+        t.App.Preferences.SpeaksOnlyPersonalInBackground = true;
+        Assert.Empty(Heard("not for me"));
+        t.App.Preferences.SpeaksOnlyPersonalInBackground = false;
+        t.App.Preferences.SpeaksInBackground = false;
+        Assert.Empty(Heard("quiet"));
+        t.App.Preferences.SpeaksInBackground = true;
+        t.App.Preferences.SpeaksOwnMessages = false;
+        Assert.Empty(Heard("not my own"));
+    });
+
+    [Fact]
+    public void What_belongs_to_messages_is_heard_where_they_are() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, []);
+        t.App.Current = a;
+        List<SoundEvent> sounds = [];
+        t.App.Sounded += sounds.Add;
+        t.Network.Handle(Said("me", "mine") with { IsOwn = true });
+        t.Network.Handle(Said("me", "waves") with { IsOwn = true, Kind = MessageKind.Action });
+        Assert.Equal([SoundEvent.OwnMessage, SoundEvent.OwnAction], sounds);
+        t.Network.Handle(Said("ann", "hers"));
+        string[] Heard(IrcEvent what)
+        {
+            t.Listener.Take();
+            t.Network.Handle(what);
+            return t.Listener.Take();
+        }
+
+        ReactionEvent By(string nick, string to, bool isAdded = true) => new(new IrcSource(nick), "#a", to, "x", isAdded, nick == "me");
+        Assert.Equal("#a: You reacted x", Assert.Single(Heard(By("me", "hers"))));
+        Assert.Equal("#a: You removed the reaction x", Assert.Single(Heard(By("me", "hers", false))));
+        Assert.Equal("#a: ann reacted x to mine", Assert.Single(Heard(By("ann", "mine"))));
+        Assert.Equal("#a: A message from ann was deleted", Assert.Single(Heard(new RedactedEvent("#a", "hers", new IrcSource("ann"), ""))));
+
+        // Another channel stays as quiet as its messages, and one with its speech off too.
+        t.App.Current = t.Network.Server;
+        Assert.Empty(Heard(By("bob", "mine")));
+        t.App.Current = a;
+        a.Speaks = false;
+        Assert.Empty(Heard(By("robo", "mine")));
+    });
+
+    [Fact]
+    public void Leaving_a_channel_is_heard_without_mentions_too() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _, []);
+        t.App.Preferences.SpeaksMentions = false;
+        t.Listener.Take();
+        t.Network.Handle(new PartedEvent("#a", new("me"), "", true) { Time = Noon });
+        Assert.Contains(t.Listener.Take(), s => s.Contains("#a", StringComparison.Ordinal));
+        t.App.Preferences.SpeaksInBackground = false;
+        t.Network.Open("#b", ConversationKind.Channel);
+        t.Network.Handle(new PartedEvent("#b", new("me"), "", true) { Time = Noon });
+        Assert.Empty(t.Listener.Take());
     });
 
     [Fact]

@@ -2850,14 +2850,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     AwayAnswers.Arrived(e);
                 }
             }
-            else if (isDirect || App.IsReading(where))
+            else
             {
                 // From another of our devices, or sent without the server.
-                App.Announcer.Own(where, line);
-                if (isDirect)
-                {
-                    OwnSound(kind, isPrivate, where);
-                }
+                App.Announcer.Own(where, line, isFromHere: isDirect);
+                OwnSound(kind, isPrivate, where);
             }
         }
 
@@ -3378,7 +3375,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (kick is null)
         {
-            App.Announcer.Personal(text);
+            App.Announcer.Did(text);
         }
 
         if (Find(channel) is not { } where)
@@ -3870,7 +3867,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             var text = $"{e.Sender.Name} reacted {e.Reaction} to {Wording.Shorten(line.PlainText)}";
             if (!IsUnspoken(e.Sender, e.Conversation))
             {
-                App.Announcer.Reaction(where, text);
+                App.Announcer.Added(where, text, isPersonal: true);
             }
 
             if (!line.IsSecret)
@@ -4458,13 +4455,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (due.Made != default && entry is { SetAt: { } setAt, SetBy: { } by } && setAt > due.Made.AddMinutes(2) && !Names.Equals(by.Split('!')[0], Nick))
         {
             Forget(due);
-            App.Announcer.Personal($"The time is over for {due.Mask} in {due.Channel}, but {by.Split('!')[0]} set it again since, so it stays");
+            App.Announcer.Did($"The time is over for {due.Mask} in {due.Channel}, but {by.Split('!')[0]} set it again since, so it stays");
             return;
         }
 
         if (isFirst)
         {
-            App.Announcer.Personal($"The time is over for {due.Mask} in {due.Channel}");
+            App.Announcer.Did($"The time is over for {due.Mask} in {due.Channel}");
         }
 
         await SendAsync("MODE", due.Channel, "-" + due.Mode, due.Mask);

@@ -179,7 +179,7 @@ public sealed class LinkPreviews(ChatApp app)
             Keep(line, found);
             if (!line.IsOwn)
             {
-                app.Announcer.Reaction(where, Wording.Capital(found.Spoken));
+                app.Announcer.Added(where, Wording.Capital(found.Spoken), isPersonal: false);
             }
         }
 
