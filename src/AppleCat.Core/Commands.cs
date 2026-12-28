@@ -422,6 +422,8 @@ public static partial class Commands
         Service("ms", "MemoServ"),
         Service("hs", "HostServ"),
         Service("bs", "BotServ"),
+        Service("as", "AuthServ"),
+        Service("x3", "X3"),
         new("bouncer", "[use, add host=ADDRESS name=NAME… import=yes, change NAME WHAT=VALUE…, remove, on, off, import or logout NAME, login NAME ACCOUNT PASSWORD, trust NAME FINGERPRINT or none, commands NAME COMMAND; COMMAND, "
             + "away NAME on or off, channel [CHANNEL] relay=, reattach=, detach= or after=, certificate [add, list or remove FINGERPRINT], users, user add NAME PASSWORD [admin], "
             + "user remove, on or off NAME, notice TEXT, or status]",

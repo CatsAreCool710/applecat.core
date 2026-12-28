@@ -6,6 +6,12 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `PasteGuard` says when to ask about a long text, and what can be done with it. A single long line counts as the messages it makes, a command with many lines is asked about too, and what is encrypted isn't offered for upload.
+- `/as` and `/x3` ask AuthServ and X3, as `/ns` asks NickServ.
+- When you only take messages from people you accept, you hear who else wants to write to you, and how to let them.
+- For server operators on UnrealIRCd, server notices are sorted by what the server says they are about.
+- Whom the server holds messages back for is told again when a bouncer reaches its network again.
+- A connection that breaks every few minutes is retried more slowly each time, a ban on the network behind your bouncer no longer cuts you off from the bouncer, and a server that wants you to wait is given that time.
 - A private chat that was closed opens again only when someone else writes something new there, which wasn't read on another device either. It came back when it was closed before all that was missed had arrived, for what the user sent from another device, for old notices, and each time when this computer's clock was slow.
 - What the user sends from another device is spoken wherever the messages of others are, also in the background. It was only heard with the conversation open and the program in front. It has its sound too.
 - Reactions, deleted messages, what links lead to, and that a channel was joined are spoken in the background as messages are. That the user left a channel no longer depends on the setting for mentions.

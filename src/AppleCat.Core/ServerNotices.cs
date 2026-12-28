@@ -70,9 +70,14 @@ public static partial class ServerNotices
         _ => "Other server notices",
     };
 
-    public static ServerNoticeKind KindOf(string text)
+    /// <summary>The kind of a notice, by what the server says it is about or else by its words.</summary>
+    public static ServerNoticeKind KindOf(string text, string? happened = null)
     {
         ArgumentNullException.ThrowIfNull(text);
+        if (happened is not null)
+        {
+            return OfEvent(happened);
+        }
 
         // The first that fits: a refused client is also one that connects, and a ban names the operator.
         return Floods().IsMatch(text) ? ServerNoticeKind.Floods
@@ -85,6 +90,29 @@ public static partial class ServerNotices
             : LinksOfServers().IsMatch(text) ? ServerNoticeKind.Links
             : Channels().IsMatch(text) ? ServerNoticeKind.Channels
             : ServerNoticeKind.Other;
+    }
+
+    /// <summary>The kind of one of UnrealIRCd's events, which have the same names in every language and version.</summary>
+    private static ServerNoticeKind OfEvent(string name)
+    {
+        bool Starts(string with) => name.StartsWith(with, StringComparison.Ordinal);
+        return name switch
+        {
+            "FLOOD_BLOCKED" or "HANDSHAKE_DATA_FLOOD" or "TLS_HANDSHAKE_FLOOD" or "HIGH_CONNECTION_RATE" or "SENDQ_EXCEEDED" or "RECVQ_EXCEEDED" or "SPAMFILTER_MATCH"
+                or "ANTIRANDOM_DENIED_USER" or "ANTIMIXEDUTF8_HIT" => ServerNoticeKind.Floods,
+            "CBL_HIT_REJECTED_USER" or "MAXPERIP_LIMIT" or "NO_HOST_MATCH" or "AUTHENTICATION_FAILED" => ServerNoticeKind.Refused,
+            "KILL_COMMAND" => ServerNoticeKind.Kills,
+            "RMTKL_COMMAND" or "BAN_REALNAME" => ServerNoticeKind.Bans,
+            "FORCED_NICK_CHANGE" or "LOCAL_NICK_CHANGE" or "REMOTE_NICK_CHANGE" or "NICK_COLLISION" => ServerNoticeKind.Nicks,
+            "SERVER_LINKED" or "SERVER_LINKED_REMOTE" or "SERVER_SYNCED" => ServerNoticeKind.Links,
+            "SAJOIN_COMMAND" or "SAPART_COMMAND" or "SAMODE_COMMAND" or "CHGHOST_COMMAND" or "CHGIDENT_COMMAND" or "CHGNAME_COMMAND" => ServerNoticeKind.Operators,
+            _ when Starts("CONNTHROTTLE_") => ServerNoticeKind.Floods,
+            _ when Starts("TKL_") || Starts("QLINE_") => ServerNoticeKind.Bans,
+            _ when Starts("OPER_") || Starts("OPEROVERRIDE_") => ServerNoticeKind.Operators,
+            _ when Starts("LINK_") || Starts("REMOTE_LINK_") => ServerNoticeKind.Links,
+            _ when name.EndsWith("_CLIENT_CONNECT", StringComparison.Ordinal) || name.EndsWith("_CLIENT_DISCONNECT", StringComparison.Ordinal) => ServerNoticeKind.Connections,
+            _ => ServerNoticeKind.Other,
+        };
     }
 
     private const RegexOptions How = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;

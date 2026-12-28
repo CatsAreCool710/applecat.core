@@ -153,7 +153,8 @@ See: me
 
 ## cancel
 - `/cancel`: stops a long paste that is still being sent
-See: raw
+A text that makes 5 messages or more is asked about before it is sent. `/set paste_verify_lines` changes how many.
+See: raw, upload
 
 # Reading
 What was said before is kept on this computer, unless you turn that off under History and logs in Settings.
@@ -597,6 +598,7 @@ See: accept, ignore, masks
 For networks where you can choose to get private messages only from people you accept.
 - `/accept ann`: lets ann write to you
 - `/accept`: lists whom you accepted
+When someone else writes to you there, the server doesn't pass it on. AppleCat tells you who it was, so that you can accept them.
 See: silence, query
 
 ## ctcp
@@ -946,6 +948,15 @@ See: ns
 ## bs
 - `/bs help`: lists what BotServ, which puts bots in channels, can do
 See: cs
+
+## as
+- `/as help`: lists what AuthServ, which keeps accounts on some networks, can do
+- `/as auth ACCOUNT PASSWORD`: logs in. The password isn't kept or shown
+See: ns, x3
+
+## x3
+- `/x3 help`: lists what X3, which looks after channels on some networks, can do
+See: as, cs
 
 ## lag
 - `/lag`: measures how long the server takes to answer

@@ -60,6 +60,7 @@ public static class ServerCapabilities
         new("Profiles, such as display names", ["draft/metadata-2"]),
         new("Making an account", ["draft/account-registration"]),
         new("Staying connected without AppleCat", ["draft/persistence"]),
+        new("What notices to server operators are about", ["unrealircd.org/json-log"]),
         new("The server's rules before the login", ["draft/extended-isupport"]),
         new("Joining channels without their nick lists", ["no-implicit-names", "draft/no-implicit-names", "soju.im/no-implicit-names"]),
         new("The bouncer's networks", ["soju.im/bouncer-networks", "soju.im/bouncer-networks-notify"], IsForBouncers: true),

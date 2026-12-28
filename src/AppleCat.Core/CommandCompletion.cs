@@ -221,7 +221,9 @@ internal static class CommandCompletion
                 return ["HELP", "REGISTER", "INFO", "FLAGS", "ACCESS", "OP", "DEOP", "VOICE", "DEVOICE", "INVITE", "UNBAN", "SET", "AKICK", "QUIET", "UNQUIET", "RECOVER", "STATUS", "DROP"];
             case "ms" when at == 1:
                 return ["HELP", "SEND", "LIST", "READ", "DELETE", "IGNORE", "FORWARD"];
-            case "ns" or "cs" or "ms" or "hs" or "bs" when at == 1:
+            case "as" when at == 1:
+                return ["HELP", "AUTH", "REGISTER", "ACCOUNTINFO", "SET", "PASS", "ADDMASK", "DELMASK"];
+            case "ns" or "cs" or "ms" or "hs" or "bs" or "x3" when at == 1:
                 return ["HELP"];
             case "ctcp" or "nctcp" when at == 2:
                 return ["VERSION", "TIME", "PING", "CLIENTINFO", "USERINFO", "FINGER", "SOURCE"];

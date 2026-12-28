@@ -25,6 +25,9 @@ public sealed partial class ChatNetwork
 
     private long _silencedAt;
 
+    /// <summary>When the bouncer reached its network again, whose server may know of nobody.</summary>
+    private long? _returnedAt;
+
     /// <summary>Everyone whose private messages are ignored for good or for now, as the masks that servers take.</summary>
     private IEnumerable<string> ToSilence()
     {
@@ -68,9 +71,23 @@ public sealed partial class ChatNetwork
         }
     }
 
+    private void SilenceAgain()
+    {
+        _silenced.Clear();
+        _returnedAt = App.Clock.GetTimestamp();
+    }
+
     /// <summary>Those who are ignored for a time are let through again when it is over.</summary>
     private void SilenceIfDue()
     {
+        // By then the server behind the bouncer has said what it can.
+        if (_returnedAt is { } returned && App.Clock.GetElapsedTime(returned) >= TimeSpan.FromSeconds(5))
+        {
+            _returnedAt = null;
+            Silence();
+            return;
+        }
+
         if (_silenced.Count > 0 && App.Clock.GetElapsedTime(_silencedAt) >= TimeSpan.FromSeconds(30))
         {
             Silence();

@@ -180,6 +180,18 @@ public sealed class ServerNoticeTests
     [InlineData("Your host is running a new version", ServerNoticeKind.Other)]
     public void They_are_told_apart(string text, ServerNoticeKind kind) => Assert.Equal(kind, ServerNotices.KindOf(text));
 
+    [Theory]
+    [InlineData("LOCAL_CLIENT_CONNECT", ServerNoticeKind.Connections)]
+    [InlineData("REMOTE_CLIENT_DISCONNECT", ServerNoticeKind.Connections)]
+    [InlineData("LOCAL_CLIENT_JOIN", ServerNoticeKind.Other)]
+    [InlineData("TKL_EXPIRE", ServerNoticeKind.Bans)]
+    [InlineData("OPER_FAILED", ServerNoticeKind.Operators)]
+    [InlineData("OPEROVERRIDE_KICK", ServerNoticeKind.Operators)]
+    [InlineData("LINK_DENIED_AUTH_FAILED", ServerNoticeKind.Links)]
+    [InlineData("SPAMFILTER_MATCH", ServerNoticeKind.Floods)]
+    [InlineData("SOMETHING_NEW", ServerNoticeKind.Other)]
+    public void What_the_server_says_they_are_about_wins(string happened, ServerNoticeKind kind) => Assert.Equal(kind, ServerNotices.KindOf("killed a client connecting", happened));
+
     [Fact]
     public void Each_kind_goes_where_it_should() => OneThread.Run(async () =>
     {

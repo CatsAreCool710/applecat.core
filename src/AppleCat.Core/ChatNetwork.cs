@@ -324,6 +324,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>A bouncer that can stay in a channel that is left here.</summary>
     public bool CanDetach => IsConnected && FoundBouncer is BouncerKind.Soju or BouncerKind.Znc;
 
+    /// <summary>How fast lines go out, unless there is a bouncer.</summary>
+    internal SendPace PaceNow => App.Pace != SendPace.Usual ? App.Pace : Config.Pace switch
+    {
+        NetworkPace.Slow => new SendPace(TimeSpan.FromSeconds(4), 60, TimeSpan.FromSeconds(8)),
+        NetworkPace.Fast => new SendPace(TimeSpan.FromSeconds(0.5), 1000, TimeSpan.FromSeconds(10)),
+        NetworkPace.Unlimited => SendPace.None,
+        _ => SendPace.Usual,
+    };
+
     /// <summary>The server takes files, and gives links to them.</summary>
     public bool CanUpload => IsConnected && Rules.FileHost is not null;
 
@@ -728,13 +737,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Password = Secret(Core.Secrets.Proxy(c.Id)),
             },
             Cipher = Fish,
-            Pace = App.Pace != SendPace.Usual ? App.Pace : c.Pace switch
-            {
-                NetworkPace.Slow => new SendPace(TimeSpan.FromSeconds(4), 60, TimeSpan.FromSeconds(8)),
-                NetworkPace.Fast => new SendPace(TimeSpan.FromSeconds(0.5), 1000, TimeSpan.FromSeconds(10)),
-                NetworkPace.Unlimited => SendPace.None,
-                _ => SendPace.Usual,
-            },
+            Pace = PaceNow,
             OtherServers = [.. c.OtherServers.Select(o => ReadServer(o, c.UseTls)).OfType<ServerAddress>()],
             AddressKind = c.AddressKind,
             LocalAddress = System.Net.IPAddress.TryParse(c.LocalAddress, out var local) ? local : null,
@@ -2534,6 +2537,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case WhoisEvent e when _lookUps.Remove(e.User.Nick, out var asked):
                 asked.TrySetResult(e.User);
                 break;
+            case BouncerReturnedEvent:
+                SilenceAgain();
+                break;
+            case ServerReplyEvent { Code: "718", Context: [var asker, ..] } e:
+                WantsToWrite(asker, e);
+                break;
             case ServerReplyEvent { Code: "401", Context: [var unknown, ..] } when _lookUps.Remove(unknown, out var asked):
                 asked.TrySetResult(null);
                 break;
@@ -2679,7 +2688,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         e = BouncerText.WithoutPassword(e.Sender.Name, e.Text) is var clean && clean != e.Text ? e with { Text = clean } : e;
         var name = e.Conversation;
-        var notice = name is null && !e.IsOwn ? ServerNotices.KindOf(Irc.Text.FormattedText.Strip(e.Text)) : (ServerNoticeKind?)null;
+        var notice = name is null && !e.IsOwn ? ServerNotices.KindOf(Irc.Text.FormattedText.Strip(e.Text), e.LogEvent) : (ServerNoticeKind?)null;
         var noticePlace = notice is { } sort ? Preferences.NoticePlaces.GetValueOrDefault(sort) : NoticePlace.Server;
         if (noticePlace == NoticePlace.Hidden)
         {
@@ -3980,6 +3989,28 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Someone writes to us while the server only lets those through whom we accept.</summary>
+    private void WantsToWrite(string asker, ServerReplyEvent e)
+    {
+        // Some servers put the address into the same word.
+        var at = asker.IndexOf('[', StringComparison.Ordinal);
+        var hasAddress = at > 0 && asker.EndsWith(']') && asker.Contains('@', StringComparison.Ordinal);
+        var nick = hasAddress ? asker[..at] : asker;
+        var address = hasAddress ? asker[(at + 1)..^1] : e.Context.Length > 1 ? e.Context[1] : "";
+        if (IsIgnored(IrcSource.Parse(address.Contains('@', StringComparison.Ordinal) ? $"{nick}!{address}" : nick), Levels.Msgs, null))
+        {
+            return;
+        }
+
+        var told = $"{nick} wants to write to you, but you only get messages from people you accept";
+        Tell(null, LineKind.Info, Levels.ClientNotice, $"{told}. To let them: /accept {nick}", e, isSaid: false);
+        if (!e.IsHistory && _bothers.Take() && !App.Quiet.Holds(nick, isPrivate: true))
+        {
+            App.Announcer.Personal($"{told}. To let them: /accept {nick}");
+            App.Alert(AlertKind.Mention, Server, NewLine(LineKind.Info, Levels.ClientNotice, told, e.Time), from: nick);
+        }
+    }
+
     private void Invited(InvitedEvent e)
     {
         var by = e.By?.Name ?? "Someone";
@@ -4444,7 +4475,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>The commands that servers take just as they are typed.</summary>
     private static readonly System.Collections.Frozen.FrozenSet<string> AsTyped = System.Collections.Frozen.FrozenSet.Create(
-        StringComparer.OrdinalIgnoreCase, "JOIN", "MODE", "OPER", "NICK", "AWAY", "NS", "CS", "MS", "HS", "BS", "RAW", "QUOTE");
+        StringComparer.OrdinalIgnoreCase, "JOIN", "MODE", "OPER", "NICK", "AWAY", "NS", "CS", "MS", "HS", "BS", "AS", "X3", "RAW", "QUOTE");
 
     private async Task RunOwnCommandsAsync()
     {
@@ -4612,6 +4643,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             "MS" => To("PRIVMSG", "MemoServ", rest),
             "HS" => To("PRIVMSG", "HostServ", rest),
             "BS" => To("PRIVMSG", "BotServ", rest),
+            "AS" => To("PRIVMSG", "AuthServ", rest),
+            "X3" => To("PRIVMSG", "X3", rest),
             "ZNC" => To("PRIVMSG", "*status", rest),
             "CONTROLPANEL" or "CP" => To("PRIVMSG", "*controlpanel", rest),
             "BOUNCERSERV" or "SOJU" => To("PRIVMSG", "BouncerServ", rest),

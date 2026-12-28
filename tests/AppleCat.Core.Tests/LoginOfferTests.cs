@@ -123,6 +123,47 @@ public class LoginOfferTests
     });
 
     [Fact]
+    public void They_are_held_back_again_when_the_bouncer_comes_back_to_its_network() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        t.App.Preferences.IgnoresOnServer = true;
+        t.Network.SetIgnored("bob", true);
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Send(":s 005 me SILENCE=3 :ok");
+        await t.Until(() => t.Network.Rules.Tokens.ContainsKey("SILENCE"), "SILENCE");
+        t.Network.SetIgnored("eve", true);
+        await server.Expect("SILENCE +eve");
+        await server.Send(":other 001 me :Welcome", ":other 005 me SILENCE=3 :ok", ":other 376 me :End", ":other NOTICE me :here again");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("here again", StringComparison.Ordinal)), "back");
+        clock.Advance(TimeSpan.FromSeconds(6));
+        t.App.Tick();
+        await server.Expect("SILENCE +bob!*@*");
+        await server.Expect("SILENCE +eve!*@*");
+    });
+
+    [Theory]
+    [InlineData(":s 718 me ann a@h.example :is messaging you, and you are umode +g.")]
+    [InlineData(":s 718 me ann[a@h.example] :is messaging you, and you are umode +g.")]
+    public void Someone_who_has_to_be_accepted_is_told(string line) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Send(line);
+        const string Told = "ann wants to write to you, but you only get messages from people you accept. To let them: /accept ann";
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text == Told), "told");
+        Assert.Contains(t.Listener.Said, s => s.EndsWith(Told, StringComparison.Ordinal));
+        t.Network.SetIgnored("*!*@h.example", true);
+        await server.Send(line.Replace("ann", "eve", StringComparison.Ordinal), ":s NOTICE me :after");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("after", StringComparison.Ordinal)), "after");
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains("eve", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void People_who_want_it_see_what_was_read() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
