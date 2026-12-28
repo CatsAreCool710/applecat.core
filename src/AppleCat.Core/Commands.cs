@@ -114,9 +114,14 @@ public static partial class Commands
 
         new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join),
         new("part", "[CHANNEL] [REASON]", "Parts a channel and closes it", Part),
-        new("close", "", "Closes this conversation and parts the channel", async c =>
+        new("close", "[NAME]", "Closes this conversation, or another one, and parts the channel", async c =>
         {
-            await c.Network.CloseAsync(c.Conversation);
+            if ((c.Rest.Length == 0 ? c.Conversation : c.Network.Find(c.Rest)) is not { } closed)
+            {
+                return await Problem(c, $"{c.Rest} isn't open here");
+            }
+
+            await c.Network.CloseAsync(closed);
             return true;
         }),
         new("query", "NICK [MESSAGE]", "Opens a private chat", Query),
@@ -643,9 +648,13 @@ public static partial class Commands
     [GeneratedRegex(@"\s*;\s*(?=/)")]
     private static partial Regex NextCommand();
 
+    /// <summary>A command without the ^ in front that hides what comes of it.</summary>
+    internal static string Bare(string text) =>
+        text.StartsWith("/^", StringComparison.Ordinal) ? "/" + text[2..].TrimStart('/') : text.StartsWith('^') ? text[1..] : text;
+
     /// <summary>The same for a command of the user's own.</summary>
     public static bool HasSecret(string body) =>
-        SplitCommands(body).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
+        SplitCommands(body).Select(Bare).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
 
     /// <summary>It is said in an encrypted conversation, or to one, as with /msg.</summary>
     private static bool IsHiddenFromScripts(Conversation conversation, string text) =>
@@ -654,6 +663,7 @@ public static partial class Commands
 
     private static bool HasSecret(ChatApp app, Conversation conversation, string text, int depth)
     {
+        text = text.StartsWith("/^", StringComparison.Ordinal) ? Bare(text) : text;
         if (text.Length == 0 || text[0] != '/' || text.StartsWith("//", StringComparison.Ordinal))
         {
             return conversation.IsTalk && LineRedactor.RedactMessage(conversation.Name, text) != text;
@@ -688,7 +698,7 @@ public static partial class Commands
         var skipped = name.ToUpperInvariant() switch
         {
             "ALLCHAN" or "ALLSERV" => 0,
-            "ALIAS" or "BIND" => 1,
+            "ALIAS" or "BIND" or "FOREACH" => 1,
             "NETWORK" when CommandCall.Split(rest) is { After: var set } && CommandCall.Split(set).First.Equals("commands", StringComparison.OrdinalIgnoreCase) => 2,
             "TIMER" => 3,
             _ => -1,
@@ -721,6 +731,14 @@ public static partial class Commands
         if (text.Trim().Length == 0)
         {
             return Task.FromResult(false);
+        }
+
+        if (text.StartsWith("/^", StringComparison.Ordinal))
+        {
+            // Nothing of it is shown, unless there is no such command.
+            text = Bare(text);
+            return Find(app, CommandCall.Split(text[1..]).First) is null && !app.Settings.Aliases.Keys.Any(a => a.Equals(CommandCall.Split(text[1..]).First, StringComparison.OrdinalIgnoreCase))
+                ? RunAsync(app, conversation, text, replyTo, within) : app.HushAsync(() => RunAsync(app, conversation, text, replyTo, within));
         }
 
         if (text[0] != '/' && text.TrimStart() is ['/', ..] command0 && HasSecret(app, conversation, command0))
@@ -1289,6 +1307,7 @@ public static partial class Commands
 
     private static Task<bool> Problem(CommandCall c, string text)
     {
+        c.App.Unhush();
         c.App.Reply(c.Conversation, text);
         return Task.FromResult(false);
     }

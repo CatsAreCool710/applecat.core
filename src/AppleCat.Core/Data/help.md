@@ -319,6 +319,7 @@ See: window, pin
 
 ## close
 - `/close`: closes this conversation, and leaves the channel
+- `/close ann`: closes another one
 See: wc, part, window
 
 ## wc
@@ -639,6 +640,11 @@ See: ctcp, ctcpreplies
 - `/dns irc.example.org`: looks up a server
 See: userhost, whois
 
+## cat
+- `/cat C:\notes\rules.txt`: shows a text file here that only you see
+- `/cat -all long.txt`: shows more than the first 200 lines too
+See: exec, paste
+
 # You
 
 ## nick
@@ -790,6 +796,35 @@ Only for the people who run a network. Which of these there are, and how a time 
 - `/oper ann PASSWORD`: makes you a server operator. The password isn't kept or shown
 See: umode, samode, wallops
 
+## sconnect
+- `/sconnect hub.example.org`: has your server connect to another one
+- `/sconnect hub.example.org 6900 leaf.example.org`: has one server connect to another
+See: squit, links
+
+## squit
+- `/squit leaf.example.org Maintenance`: takes a server off the network
+See: sconnect, links
+
+## trace
+- `/trace ann`: asks how the way to ann goes
+See: links, stats
+
+## die
+- `/die`: shuts the server down, for everyone on it. Some want a password after it
+See: restart, rehash
+
+## restart
+- `/restart`: starts the IRC server again. AppleCat isn't meant
+See: die, rehash
+
+## servlist
+- `/servlist`: lists the services of the network, where there are any of that kind
+See: squery
+
+## squery
+- `/squery Alis list #cats`: writes to such a service
+See: servlist
+
 ## kill
 - `/kill spammer Flooding`: disconnects someone from the network
 See: kline, gline, oper
@@ -875,6 +910,10 @@ See: connect, rmreconns
 ## reconnect
 - `/reconnect`: disconnects and connects again
 See: connect, rmreconns, connecting
+
+## rmrejoins
+- `/rmrejoins`: doesn't go back to the channels that you were just kicked from
+See: rmreconns, join
 
 ## rmreconns
 - `/rmreconns`: stops every network that is waiting to connect again
@@ -1221,6 +1260,10 @@ See: alias, input, help
 With /bind, a shortcut types a phrase, as in /bind Ctrl+F3 /input I'll be right back.
 See: bind, alias
 
+## save
+- `/save`: saves all settings now. AppleCat does that by itself too, a moment after each change
+See: set
+
 ## alias
 AppleCat comes with some, such as /j for /join. They can be changed and removed like your own, here or on the Aliases page of Settings. Between commands goes a ;. $* is all that you type after the name, $0 the first word, $1 the second, and $1- everything from the second on. See the variables topic for more.
 - `/alias hi /me waves at $*`: makes /hi
@@ -1339,9 +1382,21 @@ Everything it writes goes out, however much that is: a few lines at once, and th
 /set exec_ lists its settings.
 See: alias, bind, timer
 
+## foreach
+- `/foreach channel /msg $C Good night`: runs a command in every channel on all networks. $C is the channel's name there
+- `/foreach query /close`: closes all private chats
+- `/foreach server /away Lunch`: runs it once for each connected network
+- `/foreach window /markread`: runs it in every conversation
+See: allchan, allserv, variables
+
 ## echo
 - `/echo Dinner is ready`: shows a line that only you see, for aliases and timers
 See: speak, variables
+
+## beep
+- `/beep`: plays the sound for mentions, such as at the end of an alias or a timer
+- `/beep netsplit`: plays another sound. Tab goes through their names
+See: soundtheme, timer
 
 # Finding faults
 For when something goes wrong, and for people who make scripts, plugins and sound themes.
@@ -1388,6 +1443,13 @@ They are on the page Connection in the settings, for all networks. A network can
 
 For a proxy, set `proxy_address`, `proxy_port` and `proxy_kind`, and if it asks for them `proxy_user` and `proxy_password`. Then `/set proxy on` has all networks go through it, and what AppleCat gets from the web. `/network set proxy off` leaves out one network.
 See: network, connect, reconnect
+
+## hiding: Commands that show nothing
+With a ^ before its name, a command shows and speaks nothing, and what it sends isn't shown either. What goes wrong is told anyway, and so is what the server or a person answers. It works in aliases, shortcuts, timers and the commands to run after connecting or joining.
+- `/^msg NickServ help`: asks NickServ without showing your message
+- `/^mode #cats +m`: changes a mode without a word from the command itself
+- `/network add -autosendcmd "^msg bot hello; wait 2000; join #cats" Example`: does it after connecting
+See: alias, bind, network
 
 ## levels: Message levels
 Every line has one or more levels, which say what it is about. They decide what is ignored, hidden, spoken, logged and sent to windows of its own.

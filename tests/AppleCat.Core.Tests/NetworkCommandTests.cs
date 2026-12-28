@@ -34,7 +34,7 @@ public class NetworkCommandTests
         Assert.True(await Type(t, "/NETWORK ADD -nick ann -alternate_nick ann_ -user cat -realname 'Ann Cat' -usermode +ix -cmdspeed 2 -cmdmax 4 -autosendcmd \"^msg bot hi there; wait 2000; join #cats\" -whois 4 -auto Example"));
         var config = Named(t, "Example").Config;
         Assert.Equal(("ann", "ann_", "cat", "Ann Cat", "+ix", true), (config.Nick, config.OtherNicks.Single(), config.UserName, config.RealName, config.UserModes, config.ConnectAtStart));
-        Assert.Equal(["/msg bot hi there", "/wait 2", "/join #cats"], config.CommandsOnConnect);
+        Assert.Equal(["/^msg bot hi there", "/wait 2", "/join #cats"], config.CommandsOnConnect);
         Assert.Equal(("2", "4"), (config.Own["send_delay"], config.Own["send_at_once"]));
         Assert.Empty(config.Servers);
         Assert.Contains("-whois isn't needed", Last(t), StringComparison.Ordinal);

@@ -1543,7 +1543,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return TryAsync(() => action(irc));
         }
 
-        Reply("Not connected");
+        Failed("Not connected");
         return Task.FromResult(false);
     }
 
@@ -1573,7 +1573,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         catch (NotConnectedException)
         {
-            Reply("Not connected");
+            Failed("Not connected");
         }
         catch (ObjectDisposedException)
         {
@@ -1583,14 +1583,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             // The name of a parameter is for programmers.
             var end = e is ArgumentException { ParamName: not null } ? e.Message.LastIndexOf(" (Parameter ", StringComparison.Ordinal) : -1;
-            Reply(end > 0 ? e.Message[..end] : e.Message);
+            Failed(end > 0 ? e.Message[..end] : e.Message);
         }
         catch (RequestFailedException e)
         {
-            Reply(e.Message.Length > 0 ? e.Message : "The server didn't answer");
+            Failed(e.Message.Length > 0 ? e.Message : "The server didn't answer");
         }
 
         return false;
+    }
+
+    /// <summary>What didn't work is told, also of a command that hides the rest.</summary>
+    private void Failed(string why)
+    {
+        App.Unhush();
+        Reply(why);
     }
 
     private bool _isTellingAway;
@@ -1699,6 +1706,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return false;
         }
 
+        Hush(target, text);
         ForgetNewPassword(new IrcMessage("PRIVMSG", target, text));
         if (WithoutPassword(target, text) == text && !IsHiddenFromScripts(place))
         {
@@ -1779,6 +1787,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!IsForEncrypted(message))
         {
+            HushSent(message);
             return await SendAsync(irc => irc.SendAsync(message));
         }
 
@@ -2213,7 +2222,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void TellIn(Conversation where, Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about, bool isSaid, bool isAnswer = false, string? laid = null)
     {
         // What happened to the user themself is shown whatever is hidden of others.
-        if (where.Hides(level) && about is not (JoinedEvent { IsSelf: true } or KickedEvent { IsSelf: true } or NickChangedEvent { IsSelf: true }))
+        if ((about is null && App.IsHushed) || (where.Hides(level) && about is not (JoinedEvent { IsSelf: true } or KickedEvent { IsSelf: true } or NickChangedEvent { IsSelf: true })))
         {
             return;
         }
@@ -2751,6 +2760,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Message(MessageEvent e)
     {
+        if (e is { IsOwn: true, IsHistory: false, Conversation: { } hushed } && (e.SendId is { } hushedId ? _hushedSends.Remove(hushedId) : WasHushed(hushed, e.Text)))
+        {
+            LastTold = Rules.IsChannel(hushed) ? LastTold : hushed;
+            return;
+        }
+
         e = BouncerText.WithoutPassword(e.Sender.Name, e.Text) is var clean && clean != e.Text ? e with { Text = clean } : e;
         var name = e.Conversation;
         var notice = name is null && !e.IsOwn ? ServerNotices.KindOf(Irc.Text.FormattedText.Strip(e.Text), e.LogEvent) : (ServerNoticeKind?)null;
@@ -3137,6 +3152,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void Queued(MessageQueuedEvent e)
     {
         var name = e.Conversation;
+        if (WasHushed(name, e.Text))
+        {
+            _hushedSends.Add(e.SendId);
+            return;
+        }
+
         var kind = e.Kind switch
         {
             MessageKind.Action => LineKind.Action,
@@ -3171,6 +3192,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Shows a message of ours that went out as something else.</summary>
     internal void ShowOwn(string nick, string text, MessageKind kind)
     {
+        if (App.IsHushed)
+        {
+            return;
+        }
+
         var where = Find(nick) ?? OpenChat(nick);
         var line = new ChatLine(App.Wording)
         {
@@ -3212,6 +3238,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Tell(null, LineKind.Info, Levels.ClientNotice, "Connected", isSaid: false);
 
             // The library sends the others, as they are.
+            foreach (var line in ConnectCommands.Take(FirstOwnCommand(App, Config.CommandsOnConnect)).Where(c => c.TrimStart().TrimStart('/').StartsWith('^')).Select(ConnectLine))
+            {
+                if (IrcMessage.TryParse(line, out var hushed))
+                {
+                    HushSent(hushed, isWanted: true);
+                }
+            }
+
             foreach (var line in ConnectCommands.Take(FirstOwnCommand(App, Config.CommandsOnConnect)).Select(ConnectLine).Where(IsForEncrypted))
             {
                 if (IrcMessage.TryParse(line, out var message))
@@ -4608,7 +4642,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         for (var i = 0; i < commands.Count; i++)
         {
             var text = DefaultAliases.InFull(app.Settings, commands[i].Trim());
-            if (text.StartsWith('/') && CommandCall.Split(text[1..]).First is var name
+            if (text.StartsWith('/') && CommandCall.Split(Commands.Bare(text)[1..]).First is var name
                 && (app.Settings.Aliases.Keys.Any(a => a.Equals(name, StringComparison.OrdinalIgnoreCase))
                     || (Commands.Find(app, name) is not null && !AsTyped.Contains(name) && ConnectLine(text).StartsWith(name, StringComparison.OrdinalIgnoreCase))))
             {
@@ -4635,7 +4669,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 return;
             }
 
-            await Commands.DoAsync(App, Server, command.TrimStart().StartsWith('/') ? command.Trim() : "/raw " + ConnectLine(command));
+            await Commands.DoAsync(App, Server, command.TrimStart() switch
+            {
+                ['/', ..] => command.Trim(),
+                ['^', ..] => "/^raw " + ConnectLine(command),
+                _ => "/raw " + ConnectLine(command),
+            });
         }
     }
 
@@ -4662,6 +4701,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private readonly Dictionary<string, long> _kickedAt = [];
     private readonly List<(string Channel, long At)> _rejoins = [];
+
+    /// <summary>Leaves the channels that would be joined again after a kick, and gives them.</summary>
+    internal IReadOnlyList<string> StopRejoining()
+    {
+        var all = _rejoins.ConvertAll(r => r.Channel);
+        _rejoins.Clear();
+        return all;
+    }
 
     /// <summary>Comes back after a kick when that is wanted. Not again within a minute, as then someone means it.</summary>
     private void RejoinAfter(string channel)
@@ -4777,7 +4824,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// </summary>
     internal static string ConnectLine(string text)
     {
-        var (name, rest) = CommandCall.Split(text.Trim().TrimStart('/'));
+        var (name, rest) = CommandCall.Split(text.Trim().TrimStart('/').TrimStart('^'));
         string To(string command, string target, string said) => target.Length > 0 && said.Length > 0 ? $"{command} {target} :{said}" : "";
         var (first, after) = CommandCall.Split(rest);
         return name.ToUpperInvariant() switch

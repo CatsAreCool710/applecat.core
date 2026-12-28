@@ -638,7 +638,7 @@ public sealed class NetworkDraft
 
     /// <summary>
     /// Commands with ; between them, as people have them for other programs: a slash is not needed,
-    /// a ^ in front hides nothing here, and a wait is in milliseconds.
+    /// and a wait is in milliseconds. A ^ in front stays, as it hides what comes of a command.
     /// </summary>
     public static List<string> ReadCommands(string text)
     {
@@ -646,7 +646,8 @@ public sealed class NetworkDraft
         List<string> commands = [];
         foreach (var part in text.Replace("\\;", "\u0001", StringComparison.Ordinal).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var command = part.Replace('\u0001', ';').TrimStart('/', '^');
+            var typed = part.Replace('\u0001', ';').TrimStart('/');
+            var command = typed.TrimStart('^', '/');
             if (command.Length == 0)
             {
                 continue;
@@ -654,7 +655,7 @@ public sealed class NetworkDraft
 
             var (name, rest) = CommandCall.Split(command);
             commands.Add(name.Equals("wait", StringComparison.OrdinalIgnoreCase) && int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds) && milliseconds >= 100
-                ? string.Create(CultureInfo.InvariantCulture, $"/wait {milliseconds / 1000.0}") : "/" + command);
+                ? string.Create(CultureInfo.InvariantCulture, $"/wait {milliseconds / 1000.0}") : (typed.StartsWith('^') ? "/^" : "/") + command);
         }
 
         return commands;

@@ -278,6 +278,7 @@ public sealed class Completion
 
     /// <summary>What a choice is, beside its text, or nothing.</summary>
     public string About(int index) => _abouts.Count > 0 ? _abouts[index]
+        : _choices[index] is ['/', '^', .. var hushed] ? Commands.Find(_app, hushed)?.About ?? ""
         : _choices[index] is ['/', .. var command] ? Commands.Find(_app, command)?.About ?? ""
         : _choices[index] is ['$', .. var variable] ? _app?.AllVariables.FirstOrDefault(v => v.Name == variable)?.About ?? "" : "";
 
@@ -294,7 +295,7 @@ public sealed class Completion
         var word = text[start..caret];
         var isCommand = text.StartsWith('/') && !text.StartsWith("//", StringComparison.Ordinal);
         return Commands.HasSecret(conversation.Network.App, conversation, text) ? null
-            : (isCommand && word.Length > (start == 0 ? 1 : 0)) || word is ['@' or '#', _, ..] || (word is [':', ..] && Emoji.NameAt(word, 0, word.Length) is not null)
+            : (isCommand && word != "/^" && word.Length > (start == 0 ? 1 : 0)) || word is ['@' or '#', _, ..] || (word is [':', ..] && Emoji.NameAt(word, 0, word.Length) is not null)
             ? Start(conversation, text, caret) is { } found && !(found.Count == 1 && found._choices[0].Equals(word, StringComparison.OrdinalIgnoreCase)) ? found : null
             : null;
     }
@@ -319,6 +320,15 @@ public sealed class Completion
     /// <summary>Starts on the word before the caret, or gives null when nothing fits.</summary>
     public static Completion? Start(Conversation conversation, string text, int caret)
     {
+        if (caret > 1 && text.StartsWith("/^", StringComparison.Ordinal))
+        {
+            // The ^ hides what comes of a command, and is no part of its name.
+            var isName = StartOfWord(text, caret) == 0;
+            return Start(conversation, "/" + text[2..], caret - 1) is not { } bare ? null
+                : new Completion(isName ? [.. bare._choices.Select(c => "/^" + c.TrimStart('/'))] : bare._choices, isName ? "" : "/^" + bare._before[1..], bare._after, isFirst: false)
+                { _app = bare._app, _abouts = bare._abouts, _isWhole = bare._isWhole };
+        }
+
         var start = StartOfWord(text, caret);
         var word = text[start..caret];
         var network = conversation.Network;

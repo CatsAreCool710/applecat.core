@@ -85,6 +85,11 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>The same, about a line.</summary>
     public void Answer(string text, ChatLine? about)
     {
+        if (app.IsHushed)
+        {
+            return;
+        }
+
         Answered?.Invoke(text);
         Say(text, interrupts: true, about);
     }
@@ -392,7 +397,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         // Most answers don't say what they are about, and then it can be anything in the open conversation.
         var isSecret = app.HidesFromScripts && (about?.IsSecret ?? app.Current?.HasSecrets ?? false);
-        if (app.IsQuiet || (app.AutoAway.IsLocked && !Preferences.SpeaksWhenLocked) || (isSecret ? text : app.Extensions.OnSpoken(text)) is not { Length: > 0 } changed)
+        if (app.IsQuiet || app.IsHushed || (app.AutoAway.IsLocked && !Preferences.SpeaksWhenLocked) || (isSecret ? text : app.Extensions.OnSpoken(text)) is not { Length: > 0 } changed)
         {
             return;
         }

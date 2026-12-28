@@ -50,6 +50,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **Commands that show nothing:** with a ^ before its name, as in `/^msg NickServ …`, a command shows and speaks nothing, and what it sends isn't shown either. This works in aliases, shortcuts, timers and the commands to run on connecting. What goes wrong is told anyway.
+- `/foreach` runs a command in every channel, private chat, network or conversation. `/cat` shows a text file, `/beep` plays a sound, `/save` saves the settings, `/rmrejoins` stops going back after a kick, and `/close` takes a name.
+- For server operators: `/sconnect`, `/squit`, `/trace`, `/die`, `/restart`, `/servlist` and `/squery`.
+- Short names: `/load`, `/unload`, `/ts` for all topics, `/levels`, `/unquery`, `/unnotify` and `/unsilence`.
 - Paste sites: privatebin.net and any other site that runs PrivateBin, which get the text encrypted, and pastebin.com with your own key: `paste_site`, `paste_key`.
 - `split_line_end` and `split_line_start` mark where a message too long for one line goes on.
 

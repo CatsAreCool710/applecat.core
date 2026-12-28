@@ -168,8 +168,8 @@ public class HeardTests
         var asked = 0;
         t.App.WindowAsked += (_, _, _) => asked++;
 
-        // Closing goes to another conversation, and the window says which. Hush is there for silence.
-        foreach (var command in Commands.All.Where(c => c.Name is not ("close" or "hush")))
+        // Closing goes to another conversation, and the window says which. Hush is there for silence, and beep is heard as a sound.
+        foreach (var command in Commands.All.Where(c => c.Name is not ("close" or "hush" or "beep")))
         {
             asked = 0;
             t.Listener.Take();
@@ -193,7 +193,7 @@ public class HeardTests
         var where = t.Conversation("#a");
         t.App.WindowAsked += (_, _, _) => t.App.Announcer.Answer("window");
         var silent = new List<string>();
-        foreach (var command in Commands.All.Where(c => c.Name is not ("close" or "quit" or "exit" or "disconnect" or "reconnect" or "part" or "partall" or "cycle" or "hush")))
+        foreach (var command in Commands.All.Where(c => c.Name is not ("close" or "quit" or "exit" or "disconnect" or "reconnect" or "part" or "partall" or "cycle" or "hush" or "beep")))
         {
             t.App.Current = where;
             t.Listener.Take();

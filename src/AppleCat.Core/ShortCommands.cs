@@ -93,6 +93,19 @@ public static partial class Commands
 
             return await Answer(c, waiting.Count == 0 ? "No network is reconnecting" : $"Stopped {string.Join(", ", waiting.Select(n => n.Title))}");
         }),
+        new("rmrejoins", "", "Doesn't go back to the channels that you were just kicked from", c =>
+        {
+            var waiting = c.App.Networks.SelectMany(n => n.StopRejoining()).ToList();
+            return Answer(c, waiting.Count == 0 ? "No channel is waiting to be joined again" : $"Not going back to {Phrases.Join(waiting)}");
+        }),
+        new("save", "", "Saves all settings now. AppleCat does that by itself too, a moment after each change", c =>
+        {
+            c.App.SaveNow();
+            return Answer(c, "Settings saved");
+        }),
+        new("beep", "[SOUND]", "Plays a sound, such as in an alias or a timer. Alone, it is the one for mentions", c =>
+            PlaySounds(c, c.Rest.Length > 0 ? c.Rest : Sounds.All.First(s => s.Event == SoundEvent.Mention).File)),
+        new("cat", "[-all] FILE", "Shows a text file here that only you see", Cat),
         new("dns", "NICK or HOST", "Looks up the addresses of a host, or the names of an address", DnsAsync),
         new("spell", "[WORD]", "Spells a word, or the nick of the last person who spoke here", c =>
         {
@@ -113,6 +126,45 @@ public static partial class Commands
         return lags.Length == 0 ? await Problem(c, "Not connected")
             : await Answer(c, string.Join(". ", lags.Select(l => $"Lag to {l.Network.SpokenName}: " + (l.Lag is { } lag ? Wording.Lag(lag)
                 : l.Network.IsConnected ? "no answer yet" : "not connected"))));
+    }
+
+    /// <summary>Shows a text file, only to the user.</summary>
+    private static async Task<bool> Cat(CommandCall c)
+    {
+        const int Most = 200;
+        var showsAll = CommandCall.Split(c.Rest).First.Equals("-all", StringComparison.OrdinalIgnoreCase);
+        var name = (showsAll ? CommandCall.Split(c.Rest).After : c.Rest).Trim('"');
+        if (name.Length == 0)
+        {
+            return await Usage(c, "cat");
+        }
+
+        List<string> lines = [];
+        try
+        {
+            await foreach (var line in File.ReadLinesAsync(Uploads.PathOf(name)))
+            {
+                if (line.Contains('\0', StringComparison.Ordinal))
+                {
+                    return await Problem(c, $"{Path.GetFileName(name)} isn't a text file");
+                }
+
+                lines.Add(line);
+                if (lines.Count > Most && !showsAll)
+                {
+                    break;
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return await Problem(c, $"Can't read {name}: {e.Message}");
+        }
+
+        var isMore = lines.Count > Most && !showsAll;
+        c.App.Write(c.Conversation, lines.Take(isMore ? Most : lines.Count).Append(
+            isMore ? $"Those are the first {Most} lines. /cat -all {name} shows all of it" : lines.Count == 0 ? "The file is empty" : "").Where(l => l.Trim().Length > 0));
+        return true;
     }
 
     private static async Task<bool> DnsAsync(CommandCall c)

@@ -36,6 +36,8 @@ public static class DefaultAliases
         new("w", "/window $*"), new("win", "/window $*"), new("g", "/goto $*"), new("switch", "/goto $*"), new("sb", "/scrollback $*"),
         new("c", "/clear $*"), new("mr", "/markread $*"), new("bye", "/quit $*"), new("signoff", "/quit $*"),
         new("cp", "/controlpanel $*"), new("awayfor", "/away -time $*"), new("shelp", "/raw HELP $*"), new("sv", "/say AppleCat $J"),
+        new("load", "/script load $*"), new("unload", "/script unload $*"), new("ts", "/allchan /topic"), new("levels", "/help levels"),
+        new("unquery", "/close $*"), new("unnotify", "/unfriend $*"), new("unsilence", "/silence -$*"),
     ];
 
     private static readonly FrozenDictionary<string, string> _texts = All.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
@@ -79,7 +81,8 @@ public static class DefaultAliases
     internal static string InFull(Settings settings, string line)
     {
         var text = line.Trim();
-        return text.StartsWith('/') && CommandCall.Split(text[1..]) is var (name, rest) && NamedBy(settings, name) is { } command ? $"/{command} {rest}".TrimEnd() : line;
+        var mark = text.StartsWith("/^", StringComparison.Ordinal) ? "/^" : "/";
+        return text.StartsWith('/') && CommandCall.Split(text[mark.Length..]) is var (name, rest) && NamedBy(settings, name) is { } command ? $"{mark}{command} {rest}".TrimEnd() : line;
     }
 
     /// <summary>The command that an alias only gives another name, or null.</summary>

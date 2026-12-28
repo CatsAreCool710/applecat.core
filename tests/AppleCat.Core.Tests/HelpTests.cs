@@ -43,7 +43,7 @@ public class HelpTests
         {
             foreach (var example in section.Examples)
             {
-                var name = example.Text[1..].Split(' ')[0];
+                var name = example.Text[1..].TrimStart('^').Split(' ')[0];
                 Assert.True(example.Text[0] == '/' && Commands.Find(t.App, name) is not null, example.Text);
                 Assert.True(section.Command is null || section.Command.Name == name, $"{example.Text} is under {section.Name}");
             }

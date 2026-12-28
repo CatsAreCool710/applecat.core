@@ -149,9 +149,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>A command that is being done.</summary>
-    private sealed class CommandAct(CommandCall call)
+    private sealed class CommandAct(CommandCall? call, bool isHushed)
     {
-        public CommandCall Call { get; } = call;
+        public CommandCall? Call { get; } = call;
+
+        public bool IsHushed { get; set; } = isHushed;
 
         public int Thread { get; } = Environment.CurrentManagedThreadId;
 
@@ -170,13 +172,23 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal CommandCall? CommandNow => !HasDialog && _command.Value is { IsGoingOn: true } act && act.Thread == Environment.CurrentManagedThreadId ? act.Call : null;
 
     /// <summary>Does a command, so that what it answers is shown where it was typed.</summary>
-    internal async Task<bool> DoAsync(CommandCall call, Func<CommandCall, Task<bool>> run)
+    internal Task<bool> DoAsync(CommandCall call, Func<CommandCall, Task<bool>> run) => ActAsync(new CommandAct(call, IsHushed), () => run(call));
+
+    /// <summary>Does a command without showing or speaking what it says, as one with a ^ in front.</summary>
+    internal Task<bool> HushAsync(Func<Task<bool>> run) => ActAsync(new CommandAct(null, isHushed: true), run);
+
+    /// <summary>What is going on is done for a command that the user wants to hear nothing of.</summary>
+    internal bool IsHushed => _command.Value is { IsHushed: true, IsGoingOn: true } act && act.Thread == Environment.CurrentManagedThreadId;
+
+    /// <summary>What went wrong is told anyway.</summary>
+    internal void Unhush() => _command.Value?.IsHushed = false;
+
+    private async Task<bool> ActAsync(CommandAct act, Func<Task<bool>> run)
     {
-        var act = new CommandAct(call);
         _command.Value = act;
         try
         {
-            return await run(call);
+            return await run();
         }
         finally
         {
@@ -1501,6 +1513,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(here);
         ArgumentNullException.ThrowIfNull(texts);
+        if (IsHushed)
+        {
+            return;
+        }
+
         List<string> said = [];
         foreach (var text in texts)
         {
@@ -1520,6 +1537,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The same for something that the user may not have asked for, which is as quiet as the rest.</summary>
     internal void News(Conversation where, string text)
     {
+        if (IsHushed)
+        {
+            return;
+        }
+
         var line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, Clock.GetUtcNow());
         where.Add(line);
         Trim(where);
@@ -1532,6 +1554,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// </summary>
     internal void Reply(Conversation where, string text)
     {
+        if (IsHushed)
+        {
+            return;
+        }
+
         var line = where.Lines.TakeLast(3).FirstOrDefault(l => l.Text == text && Clock.GetUtcNow() - (l.ArrivedAt ?? l.Time) < TimeSpan.FromSeconds(2));
         if (line is null)
         {

@@ -80,6 +80,13 @@ file static class Tables
         ("sanick", "NICK NEWNICK", 2, "Changes someone's nick"),
         ("samode", "CHANNEL MODES", 10, "Changes a channel's modes without being in it"),
         ("rehash", "", 1, "Has the server read its settings again"),
+        ("sconnect", "SERVER [PORT [OTHERSERVER]]", 3, "Has servers connect to each other"),
+        ("squit", "SERVER REASON", 1, "Takes a server off the network"),
+        ("trace", "[SERVER or NICK]", 1, "Asks how the way to a server or person goes"),
+        ("servlist", "[MASK [TYPE]]", 2, "Lists the network's services"),
+        ("squery", "SERVICE MESSAGE", 1, "Writes to a service of the network"),
+        ("die", "[PASSWORD]", 1, "Shuts the server down"),
+        ("restart", "[PASSWORD]", 1, "Starts the server again"),
     ];
 }
 
@@ -92,6 +99,7 @@ public static partial class Commands
         new("ame", "ACTION", "Does something in every channel you are in on this network", c => Everywhere(c, MessageKind.Action)),
         new("allchan", "COMMAND", "Runs a command in every channel you are in on this network", c =>
             RunIn(c, "allchan", c.Network.Conversations.Where(w => w is { Kind: ConversationKind.Channel, IsIn: true }))),
+        new("foreach", "channel, query, server or window COMMAND", "Runs a command in every channel, private chat, network or conversation there is", ForEach),
         new("allserv", "COMMAND", "Runs a command on every network you are connected to", c =>
             RunIn(c, "allserv", c.App.Networks.Where(n => n.IsConnected).Select(n => n.Server))),
         new("timer", "[NAME TIMES SECONDS COMMAND, NAME off, or off]", "Runs a command every so often, that many times, or with 0 until stopped. Alone, it lists them", Timer),
@@ -259,7 +267,7 @@ public static partial class Commands
                 first.Add(word);
             }
 
-            return c.Network.SendAsync(s.Name.ToUpperInvariant(), rest.Length > 0 ? [.. first, ChatNetwork.OneLine(rest)] : [.. first]);
+            return c.Network.SendAsync(s.Name == "sconnect" ? "CONNECT" : s.Name.ToUpperInvariant(), rest.Length > 0 ? [.. first, ChatNetwork.OneLine(rest)] : [.. first]);
         })),
     ];
 
@@ -311,7 +319,22 @@ public static partial class Commands
         return channels.Count > 0 ? isDone : await Problem(c, "You aren't in any channel here");
     }
 
-    private static async Task<bool> RunIn(CommandCall c, string name, IEnumerable<Conversation> places)
+    private static Task<bool> ForEach(CommandCall c)
+    {
+        var (what, command) = CommandCall.Split(c.Rest);
+        var all = c.App.Networks.SelectMany(n => n.Conversations);
+        IEnumerable<Conversation>? places = what.ToUpperInvariant() switch
+        {
+            "CHANNEL" => all.Where(w => w is { Kind: ConversationKind.Channel, IsIn: true }),
+            "QUERY" => all.Where(w => w.IsPrivate),
+            "SERVER" or "NETWORK" => c.App.Networks.Where(n => n.IsConnected).Select(n => n.Server),
+            "WINDOW" => c.App.Networks.Select(n => n.Server).Concat(all).Distinct(),
+            _ => null,
+        };
+        return places is null || command.Length == 0 ? Usage(c, "foreach") : RunIn(c.With(command), "foreach", places, fills: true);
+    }
+
+    private static async Task<bool> RunIn(CommandCall c, string name, IEnumerable<Conversation> places, bool fills = false)
     {
         if (c.Rest.Length == 0)
         {
@@ -322,7 +345,9 @@ public static partial class Commands
         var isDone = true;
         foreach (var place in all)
         {
-            isDone &= await DoAsync(c.App, place, "/" + c.Rest.TrimStart('/'));
+            // A variable such as $C is what it is there.
+            var command = "/" + c.Rest.TrimStart('/');
+            isDone &= await DoAsync(c.App, place, fills ? FillTyped(command, place) : command);
         }
 
         return all.Count > 0 ? isDone : await Problem(c, "There is nowhere to run it");

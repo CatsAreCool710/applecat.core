@@ -194,6 +194,11 @@ public static partial class Commands
     /// <summary>Lists something. What was encrypted isn't for scripts here either (<paramref name="isSecret"/>).</summary>
     private static void Show(CommandCall c, string text, bool isSecret = false)
     {
+        if (c.App.IsHushed)
+        {
+            return;
+        }
+
         var line = c.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, c.App.Clock.GetUtcNow());
         line.IsCopyOfSecret = isSecret;
         c.Conversation.Add(line);

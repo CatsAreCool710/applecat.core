@@ -237,6 +237,16 @@ internal static class CommandCompletion
                 return Files(string.Concat(words.Skip(1).Select(w => w + " ")), word);
             case "timer" when at == 1:
                 return app.Timers.Select(t => t.Name).Append("off");
+            case "cat":
+                return Files(string.Join(' ', words.Skip(words.Count > 1 && words[1] == "-all" ? 2 : 1)) is { Length: > 0 } folders ? folders + " " : "", word);
+            case "beep" when at == 1:
+                return Sounds.All.Select(s => s.File);
+            case "foreach" when at == 1:
+                return ["channel", "query", "server", "window"];
+            case "foreach" when at == 2:
+                return Commands.Names(app).Select(n => "/" + n);
+            case "close" when at == 1:
+                return here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name);
             case "allchan" or "allserv" when at == 1:
                 return Commands.Names(app);
             case "playback" when at == 1:
