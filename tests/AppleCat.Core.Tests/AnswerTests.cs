@@ -99,11 +99,11 @@ public sealed class AnswerTests : IDisposable
 
         await Pass();
         Assert.Empty(t.App.Extensions.StatusTexts);
+
+        // It doesn't wait for the next time to look.
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set tester.statusbar on"));
-        await Pass();
         Assert.Equal(["Playing Song"], t.App.Extensions.StatusTexts);
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set tester.statusbar_format $track plays"));
-        await Pass();
         Assert.Equal(["Song plays"], t.App.Extensions.StatusTexts);
         track = "";
         await Pass();

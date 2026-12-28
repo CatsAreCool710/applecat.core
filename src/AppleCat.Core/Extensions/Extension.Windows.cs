@@ -197,15 +197,17 @@ public sealed partial class Extension
         var isOn = AddSetting(shown);
         var format = AddSetting(new ExtensionSetting("statusbar_format", "What the status bar shows", usual) { HasVariables = true, Tab = Tab, Presets = presets.IsDefault ? [] : presets });
         var isBusy = false;
+        var again = false;
         string Fill() => Here is { } where ? Core.Variables.Compose(format(), where.Network, where, VariableSpace).Text : "";
         async void Look()
         {
             if (isBusy)
             {
+                again = true;
                 return;
             }
 
-            isBusy = true;
+            (isBusy, again) = (true, false);
             try
             {
                 var text = isOn() == "on" ? await read(Fill) : null;
@@ -221,15 +223,21 @@ public sealed partial class Extension
             finally
             {
                 isBusy = false;
+                if (again && !IsUnloaded)
+                {
+                    Look();
+                }
             }
         }
 
+        // Also as soon as it is turned on, and when anything that it is made of changes.
+        AddTimer(TimeSpan.Zero, Look, isRepeated: false);
         AddTimer(every, Look, isRepeated: true);
+        OnSettingChanged((_, _) => Look());
         AddAction(new ExtensionAction($"{Name.ToLowerInvariant()}_statusbar", title, _ =>
         {
             var turned = isOn() != "on";
             App.Announcer.Answer(Change(shown, turned ? "on" : "off") ?? $"{shown.Label}: {(turned ? "on" : "off")}");
-            Look();
         })
         {
             Place = ActionPlace.Extras,
