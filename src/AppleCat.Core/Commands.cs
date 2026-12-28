@@ -715,8 +715,17 @@ public static partial class Commands
     [GeneratedRegex(@"^\S+\.\S*(?:key|password|secret|token)\S*\s+\S", RegexOptions.IgnoreCase)]
     private static partial Regex ExtensionSecret();
 
+    /// <summary>A message to someone that asks for a status or an invitation with a password, as the bots of channels want it.</summary>
+    private static bool IsForBot(string text) => IrcMessage.TryParse(ChatNetwork.ConnectLine(Places().Replace(text, "x")), out var message)
+        && message is { Command: "PRIVMSG" or "NOTICE", Parameters: [[not ('#' or '&'), ..] to, var said, ..] } && !LineRedactor.IsService(to) && BotSecret().IsMatch(said);
+
+    // op PASSWORD, op PASSWORD #channel, op #channel PASSWORD, invite #channel PASSWORD and the like. Only a channel after it is no password.
+    [GeneratedRegex(@"^\s*(?:op|halfop|voice|invite|ident|key|unban|go|up|access)\s+(?:[#&]\S+\s+)?[^#&\s]\S*(?:\s+[#&]\S+)?\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex BotSecret();
+
     private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call
         && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
+            || IsForBot(text)
             || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && ExtensionSecret().IsMatch(call.After))
             || (!ByName.ContainsKey(call.First) && CommandCall.Split(call.After) is { After.Length: > 0 } key && key.First.Equals("signin", StringComparison.OrdinalIgnoreCase))
             || (call.First.ToUpperInvariant() is "SERVER" or "NETWORK" or "CHANNEL" && HasNetworkSecret(call.First.ToLowerInvariant(), call.After))

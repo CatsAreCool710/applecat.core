@@ -422,10 +422,10 @@ public static partial class Commands
 
             if (command.Length > 0)
             {
-                parts.Add($"after joining {command}{(channel.Bots.Length > 0 ? $", when one of these is there: {channel.Bots}" : "")}");
+                parts.Add($"after joining {(HasSecret(command) ? "a command with a password in it" : command)}{(channel.Bots.Length > 0 ? $", when one of these is there: {channel.Bots}" : "")}");
             }
 
-            Show(c, $"{channel.Name}, {string.Join(", ", parts)}", isSecret: command.Length > 0 && HasSecret(command));
+            Show(c, $"{channel.Name}, {string.Join(", ", parts)}");
         }
     }
 }

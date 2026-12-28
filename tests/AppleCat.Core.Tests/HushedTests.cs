@@ -103,6 +103,16 @@ public class HushedTests
         Assert.True(Commands.HasSecret("^ns identify hunter2"));
         Assert.False(Commands.HasSecret(t.App, here, "/^msg ann hi"));
 
+        // Bots of channels want a password too.
+        Assert.True(Commands.HasSecret(t.App, here, "/msg bot op hunter2"));
+        Assert.True(Commands.HasSecret("msg bot invite #cats hunter2 ; /wait 2"));
+        Assert.False(Commands.HasSecret(t.App, here, "/msg bot op"));
+        Assert.False(Commands.HasSecret(t.App, here, "/msg bot invite #cats"));
+        Assert.True(Commands.HasSecret(t.App, here, "/channel add -botcmd 'msg bot op hunter2' #cats Net"));
+        Assert.True(await Type(t, here, "/channel add -botcmd 'msg bot op hunter2' #cats Net"));
+        Assert.True(await Type(t, here, "/channel list"));
+        Assert.DoesNotContain(here.Lines, l => l.Text.Contains("hunter2", StringComparison.Ordinal));
+
         string Tab(string typed)
         {
             var found = Completion.Start(here, typed, typed.Length)!;

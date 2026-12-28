@@ -102,7 +102,7 @@ public class OptionTests
         var report = DebugReport.Of(t.App, "");
         Assert.Contains("speech_through: fenrir", report, StringComparison.Ordinal);
         Assert.Contains("speech_socket: changed", report, StringComparison.Ordinal);
-        var completion = Completion.Start(t.Network.Server, "/set -section te", 16)!;
+        var completion = Completion.Start(t.Network.Server, "/set -section tes", 17)!;
         completion.Move(1);
         Assert.StartsWith("tests", completion.Chosen, StringComparison.Ordinal);
 

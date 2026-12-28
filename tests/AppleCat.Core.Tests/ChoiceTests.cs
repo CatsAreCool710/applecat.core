@@ -56,14 +56,38 @@ public sealed class ChoiceTests : IDisposable
         }
 
         Assert.All(Options.Program, o => Assert.NotEmpty(o.Section));
-        Assert.StartsWith("Sections: speech, timestamps, connection, windows", await Type("/set -section"), StringComparison.Ordinal);
+        Assert.EndsWith(" sections listed", await Type("/set -section"), StringComparison.Ordinal);
+        Assert.Contains(t.App.Current!.Lines, l => l.Text.StartsWith("sound_flood: ", StringComparison.Ordinal));
         Assert.Contains(" settings. ", await Type("/set -section timestamps"), StringComparison.Ordinal);
         Assert.Contains(t.App.Current!.Lines, l => l.Text.StartsWith("time", StringComparison.Ordinal));
         Assert.Contains("There is no section cats", await Type("/set -section cats", false), StringComparison.Ordinal);
+        t.App.Preferences.SoundVolume = 30;
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set sound_flood_count 17"));
+        Assert.Superset(new HashSet<string> { "sound_flood", "sounds" }, SettingSections.Changed(t.App).ToHashSet());
+        Assert.EndsWith("Everything in voice is as it came", await Type("/set -default -section voice"), StringComparison.Ordinal);
+        Assert.Contains("1 setting in sound_flood put back: sound_flood_count", await Type("/set -default -section sound_flood"), StringComparison.Ordinal);
+        Assert.Equal((new Preferences().FloodCount, 30), (t.App.Preferences.FloodCount, t.App.Preferences.SoundVolume));
+        Assert.Contains("There is no section cats", await Type("/set -section cats -default", false), StringComparison.Ordinal);
+        Assert.Contains("Which section?", await Type("/set -default -section", false), StringComparison.Ordinal);
         Assert.Equal("sounds: off", await Type("/set -clear sounds"));
         Assert.Equal("sounds: on", await Type("/set -default sounds"));
         Assert.Contains("no default", await Type("/chanset -default muted", false), StringComparison.Ordinal);
     });
+
+    [Fact]
+    public void Every_setting_is_in_the_section_it_belongs_to()
+    {
+        // None is in a section only because nobody thought of it, and no name in the table is one that isn't there.
+        Assert.Equal("", string.Join(" ", Options.Program.Where(o => SettingSections.Of(o.Name) is null).Select(o => o.Name)));
+        Assert.Equal("", string.Join(" ", SettingSections.All.SelectMany(s => s.Settings)
+            .Where(n => !Options.Program.Any(o => n[^1] == '*' ? o.Name.StartsWith(n[..^1], StringComparison.Ordinal) : o.Name == n))));
+        Assert.Equal("", string.Join(" ", SettingSections.All.Where(s => Options.Program.All(o => o.Section != s.Name)).Select(s => s.Name)));
+        string Of(string name) => Options.Program.Single(o => o.Name == name).Section;
+        Assert.Equal(("sound_flood", "sound_flood", "sounds", "missed", "typing"), (Of("sound_limit"), Of("sound_flood_count"), Of("sound_volume"), Of("sound_missed"), Of("speech_typing")));
+
+        // All of them can be put back together.
+        Assert.Equal(SettingSections.All.Length, SettingSections.All.Select(s => s.Name).Distinct().Count());
+    }
 
     [Fact]
     public void Writing_to_someone_opens_a_chat_only_if_wanted() => OneThread.Run(async () =>

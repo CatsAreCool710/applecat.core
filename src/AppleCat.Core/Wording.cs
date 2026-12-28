@@ -69,7 +69,7 @@ public sealed class Wording(Func<Preferences> preferences)
             {
                 "nick" => line.Sender,
                 "role" => line.Role,
-                "sign" => Sign(line),
+                "sign" => HasEmptyMode(line, preferences()) ? " " : Sign(line),
                 "message" => line.IsDeleted ? "deleted message" : line.ShownPlainText.Length == 0 ? " " : line.IsFolded ? StartOf(line.ShownPlainText, FoldsAt) : line.ShownPlainText,
                 "channel" => line.From,
                 "time" => Time(line),
@@ -148,6 +148,14 @@ public sealed class Wording(Func<Preferences> preferences)
     };
 
     private static string Sign(ChatLine line) => line.SenderStatus.Length > 0 ? line.SenderStatus[..1] : "";
+
+    /// <summary>A space goes before the nick of someone without a status, where others in a channel have a sign.</summary>
+    public static bool HasEmptyMode(ChatLine line, Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(preferences);
+        return preferences.ShowsEmptyMode && line.SenderStatus.Length == 0 && line.Kind is LineKind.Message or LineKind.Notice && (line.Level & Levels.Public) != Levels.None;
+    }
 
     /// <summary>A line as one sentence, with its time wherever it is wanted.</summary>
     public string Line(ChatLine line, TimePlace place) => Whole(line, place, null, "", "", isPrivate: false);
@@ -571,7 +579,7 @@ public sealed class Wording(Func<Preferences> preferences)
             text += $", logged in to {account}";
         }
 
-        return text + (network.IsAway ? ", " + Away(network.OwnAway, network.App.Clock.GetUtcNow()) : "") + (network.Lag is { } lag ? ", lag " + Lag(lag) : "");
+        return text + (network.IsAway ? ", " + Away(network.OwnAway, network.App.Clock.GetUtcNow()) : "") + (network.Lag is { } lag && lag.TotalMilliseconds > network.App.Preferences.LeastLag * 10 ? ", lag " + Lag(lag) : "");
     }
 
     public static string Lag(TimeSpan lag) => lag < TimeSpan.FromSeconds(1)

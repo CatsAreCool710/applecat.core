@@ -1308,8 +1308,25 @@ public sealed class Preferences : ISoundChoice
     /// <summary>How many people in a channel a message names to be spam, or 0 for any number.</summary>
     public int SpamNames { get; set; } = 6;
 
-    /// <summary>How many messages of one person within <see cref="SpamSeconds"/> are a flood, or 0 for no limit.</summary>
-    public int SpamLines { get; set; }
+    /// <summary>What someone can flood us with, to be ignored for it by itself. Nothing for not at all.</summary>
+    public Levels AutoIgnoreLevels { get; set; }
+
+    /// <summary>For how many minutes.</summary>
+    public int AutoIgnoreMinutes { get; set; } = 5;
+
+    /// <summary>More than this many of a kind within <see cref="AutoIgnoreSeconds"/> are a flood.</summary>
+    public int AutoIgnoreLines { get; set; } = 4;
+
+    public int AutoIgnoreSeconds { get; set; } = 8;
+
+    /// <summary>Shows a quit in one of the channels that someone was in, with the names of all of them.</summary>
+    public bool ShowsQuitOnce { get; set; }
+
+    /// <summary>A space stands where the sign of someone's status would, so that the nicks are in line.</summary>
+    public bool ShowsEmptyMode { get; set; } = true;
+
+    /// <summary>The status bar has the lag when it is more than this, in hundredths of a second.</summary>
+    public int LeastLag { get; set; } = 100;
 
     /// <summary>For how many minutes whoever sent spam is ignored, or 0 for not at all.</summary>
     public int SpamIgnoreMinutes { get; set; }

@@ -104,6 +104,8 @@ public sealed class VariableTests
         await server.Send(":s PONG s " + ping[(ping.IndexOf("PING ", StringComparison.Ordinal) + 5)..]);
         Assert.True(await asking);
         Assert.StartsWith("Lag to ", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.DoesNotContain("lag", Wording.StateOf(t.Network), StringComparison.Ordinal);
+        t.App.Preferences.LeastLag = 0;
         Assert.Contains("lag ", Wording.StateOf(t.Network), StringComparison.Ordinal);
     });
 }

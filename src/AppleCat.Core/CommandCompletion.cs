@@ -60,8 +60,10 @@ internal static class CommandCompletion
                 return app.Settings.Aliases.Keys;
             case "set" when at == 1:
                 return Options.Offered(app).Select(o => o.Name).Concat(["-default", "-clear", "-section"]);
-            case "set" when Word(1) == "-SECTION":
-                return at == 2 ? Options.Offered(app).Select(o => o.Section).Where(s => s.Length > 0).Distinct() : null;
+            case "set" when Word(1) == "-DEFAULT" && at == 2:
+                return Options.Offered(app).Select(o => o.Name).Prepend("-section");
+            case "set" when Word(1) == "-SECTION" || (Word(1) == "-DEFAULT" && Word(2) == "-SECTION"):
+                return at == (Word(1) == "-DEFAULT" ? 3 : 2) ? SettingSections.In(app) : null;
             case "set" when Word(1) is "-DEFAULT" or "-CLEAR":
                 return at == 2 ? Options.Offered(app).Select(o => o.Name) : null;
             case "set":

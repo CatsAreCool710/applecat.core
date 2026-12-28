@@ -52,7 +52,7 @@ public static class Options
 {
     private static readonly ImmutableArray<string> OnOff = ["on", "off"];
 
-    private static IEnumerable<NamedSetting<Preferences>> In(string section, NamedSetting<Preferences>[] settings) => settings.Select(s => s with { Section = section });
+    private static IEnumerable<NamedSetting<Preferences>> In(string section, NamedSetting<Preferences>[] settings) => settings.Select(s => s with { Section = SettingSections.Of(s.Name) ?? section });
 
     /// <summary>Those of the program, those that it has only on this system, and those of the scripts and plugins that are loaded.</summary>
     public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app)
@@ -78,12 +78,12 @@ public static class Options
     private static NamedSetting<Preferences> ProxyPassword(ChatApp app) => new("proxy_password", "Your password on the proxy, or nothing for none", [],
         p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.UsualProxy) is not null ? "(hidden)" : "",
         (_, v) => Done(() => app.KeepProxyPassword(v)))
-    { IsSecret = true, Section = "connection" };
+    { IsSecret = true, Section = "proxy" };
 
     private static NamedSetting<Preferences> PasteKey(ChatApp app) => new("paste_key", $"Your API key from {PasteSite.WithKey}, or nothing for none", [],
         p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.PasteKey) is not null ? "(hidden)" : "",
         (_, v) => v.Any(char.IsWhiteSpace) ? "A key has no spaces" : Done(() => app.Secrets.Keep(Secrets.PasteKey, v)))
-    { IsSecret = true, Section = "chat" };
+    { IsSecret = true, Section = "pastes" };
 
     /// <summary>
     /// A setting that only one system has. The first of the choices is the usual one, and without
@@ -251,7 +251,12 @@ public static class Options
 
         .. In("windows",
         [
+            Of("autoignore_level", "Whoever floods you with one of these is ignored for it by itself, such as MSGS NOTICES CTCPS INVITES, or PUBLIC for channels. Never people you know, or with a status in the channel", p => p.AutoIgnoreLevels, (p, v) => p.AutoIgnoreLevels = v, Levels.None),
+            Number<Preferences>("autoignore_time", "For how many minutes", p => p.AutoIgnoreMinutes, (p, v) => p.AutoIgnoreMinutes = v, 1, 10080),
+            Number<Preferences>("autoignore_lines", "More than this many of a kind are a flood", p => p.AutoIgnoreLines, (p, v) => p.AutoIgnoreLines = v, 1, 100),
+            Number<Preferences>("autoignore_seconds", "When they come within this many seconds", p => p.AutoIgnoreSeconds, (p, v) => p.AutoIgnoreSeconds = v, 1, 600),
             Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
+            Switch<Preferences>("show_quit_once", "Shows a quit only in one of the channels that someone was in, with the names of all of them", p => p.ShowsQuitOnce, (p, v) => p.ShowsQuitOnce = v),
             Switch<Preferences>("link_titles", "Looks up the titles of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkTitles, (p, v) => p.ShowsLinkTitles = v),
             Switch<Preferences>("link_pictures", "Shows the pictures of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkPictures, (p, v) => p.ShowsLinkPictures = v),
             Number<Preferences>("link_picture_width", "How wide these pictures are at most", p => p.LinkPictureWidth, (p, v) => p.LinkPictureWidth = v, 80, 1200),
@@ -264,7 +269,6 @@ public static class Options
             Number<Preferences>("spam_repeats", "How often the same text has to come to be spam, from one person or several", p => p.SpamRepeats, (p, v) => p.SpamRepeats = v, 2, 50),
             Number<Preferences>("spam_seconds", "In how many seconds", p => p.SpamSeconds, (p, v) => p.SpamSeconds = v, 5, 3600),
             Number<Preferences>("spam_names", "How many people in the channel a message names to be spam, or 0 for no limit", p => p.SpamNames, (p, v) => p.SpamNames = v, 0, 100),
-            Number<Preferences>("spam_lines", "How many messages of one person in that time are spam, whatever is in them, or 0 for no limit", p => p.SpamLines, (p, v) => p.SpamLines = v, 0, 100),
             Number<Preferences>("spam_ignore", "For how many minutes whoever sent spam is ignored, or 0 for not at all", p => p.SpamIgnoreMinutes, (p, v) => p.SpamIgnoreMinutes = v, 0, 10080),
             Switch<Preferences>("scam_warnings", "Warns when someone new passes for NickServ or a friend, or wants you to type a dangerous command", p => p.WarnsOfScams, (p, v) => p.WarnsOfScams = v),
             .. ServerNotices.Kinds.Select(k => Choice<Preferences, NoticePlace>($"notices_{k.ToString().ToLowerInvariant()}", $"Where server notices for IRCops go, {ServerNotices.NameOf(k).ToLowerInvariant()}: server, window or hidden",
@@ -336,6 +340,8 @@ public static class Options
             Switch<Preferences>("fit_art", "Keeps the lines of text art whole, and makes them smaller when they don't fit", p => p.FitsArt, (p, v) => p.FitsArt = v),
             Choice<Preferences, MessageSpacing>("message_spacing", "The space between messages", p => p.Spacing, (p, v) => p.Spacing = v),
             Number<Preferences>("line_height", "The height of each line of text in percent", p => p.LineHeight, (p, v) => p.LineHeight = v, 100, 250),
+            Switch<Preferences>("show_nickmode_empty", "In channels, a space stands before the nick of someone without a status, where others have a sign such as @", p => p.ShowsEmptyMode, (p, v) => p.ShowsEmptyMode = v),
+            Number<Preferences>("lag_min_show", "The status bar has the lag when it is more than this, in hundredths of a second. 0 is for always", p => p.LeastLag, (p, v) => p.LeastLag = v, 0, 6000),
             Choice<Preferences, NickMarks>("nick_brackets", "What is around a nick before its message", p => p.NickMarks, (p, v) => p.NickMarks = v),
             .. SpeechFormats.List.All.Select(f => new NamedSetting<Preferences>($"list_format.{f.Name}", $"List format, {f.Label.ToLowerInvariant()}, for the custom layout. Nothing for the default, {f.Default}", [],
                 p => f.Read(p.ListFormats), (p, v) => SpeechFormats.WhyNot(v) ?? Done(() => f.Write(p.ListFormats, v)))),
@@ -594,7 +600,7 @@ public static class Options
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "back_on_message", "away_answer", "away_answer_text", "away_answer_again",
-            "ban_type", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
+            "ban_type", "show_quit_once", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
         }.Select(n => Program.First(o => o.Name == n)),
     ];
 

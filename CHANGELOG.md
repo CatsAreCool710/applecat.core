@@ -50,6 +50,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **Ignoring floods by itself:** `autoignore_level` says which kinds of messages count, such as MSGS or CTCPS, and `autoignore_time`, `autoignore_lines` and `autoignore_seconds` for how long and from how many on. It takes the place of `spam_lines`.
+- `show_quit_once` shows a quit in one channel in place of all, `show_nickmode_empty` keeps nicks in line with a space where others have a sign, and `lag_min_show` hides a small lag from the status bar.
+- **Sections of settings:** settings are in about 60 small sections, such as `sound_flood`, `link_guard` or `voice`. `/set -section` lists them, `/set -section sound_flood` lists what is in one, and `/set -default -section sound_flood` puts only that back as it came.
 - **Commands that show nothing:** with a ^ before its name, as in `/^msg NickServ …`, a command shows and speaks nothing, and what it sends isn't shown either. This works in aliases, shortcuts, timers and the commands to run on connecting. What goes wrong is told anyway.
 - `/foreach` runs a command in every channel, private chat, network or conversation. `/cat` shows a text file, `/beep` plays a sound, `/save` saves the settings, `/rmrejoins` stops going back after a kick, and `/close` takes a name.
 - For server operators: `/sconnect`, `/squit`, `/trace`, `/die`, `/restart`, `/servlist` and `/squery`.
@@ -61,7 +64,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `PasteSite` and `Uploads.PasteAsync` put a long text on dpaste.com, dpaste.org, paste.rs or a site of the user's own (`paste_site`, `paste_field`, `paste_days`). `/paste` does it with a file. `PasteGuard.Choices` offers it as `PasteChoice.Site`, last, as others can read it.
 - `PasteGuard.Usual` is what the user wants done with every long text without a question (`paste_long`).
 - `send_delay` and `send_at_once` say how fast lines go out, for all networks or one.
-- `spam_lines` takes many messages of one person for spam, and `spam_ignore` ignores who sent spam for some minutes. Both are off.
+- `spam_ignore` ignores who sent spam for some minutes. It is off at first.
 - Color themes: `ColorThemes` has six, and keeps, reads and writes those of the user. `/colortheme` chooses and keeps them. `WindowColors.Of` has the colors of windows, and `ChatColors.Of` those of messages, always readable. A program sets `ChatApp.IsSystemDark`.
 - `ChatColors.Window` can be changed too, such as the background and the accent, and `ChatColors.Numbered` are the 16 colors of messages. `/colors` shows them. `ColorNames` has a name for each of the 99.
 - `TypedStyles` shows `*this*` in bold and `_this_` underlined (`typed_styles`, off).
@@ -218,6 +221,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- A password for a channel's bot, as in `/msg bot op PASSWORD`, is treated as one: the Up key doesn't bring it back, scripts don't see it, and `/channel list` doesn't show it.
 - A password in a command on two keys, or typed after a space, stays a secret.
 - One setting that can't be read no longer costs all the others, and settings that another program has open are waited for.
 - `/motd` shows the message of the day also when it is hidden on connecting.

@@ -25,7 +25,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> SettingCommands() =>
     [
-        new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME, or -section [SECTION]", "Shows or changes a setting. Alone, or with part of a name, it lists them. -default puts one back as it was at first, and -clear empties it or turns it off",
+        new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME, or [-default] -section [SECTION]", "Shows or changes a setting. Alone, or with part of a name, it lists them. -default puts one, or a whole section, back as it was at first, and -clear empties it or turns it off",
             c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
@@ -239,20 +239,30 @@ public static partial class Commands
     private static Task<bool> SetOption<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, T? usual, Action changed) where T : class
     {
         var (name, value) = CommandCall.Split(c.Rest);
+        if (usual is Preferences && SectionToReset(c.Rest) is { } reset)
+        {
+            return ResetSection(c, reset);
+        }
+
         if (name.Equals("-section", StringComparison.OrdinalIgnoreCase))
         {
             options = Needs.In(c.App, options);
-            var sections = options.Select(o => o.Section).Where(s => s.Length > 0).Distinct().ToList();
+            var sections = usual is Preferences ? SettingSections.In(c.App) : [.. options.Select(o => o.Section).Where(s => s.Length > 0).Distinct()];
             var within = options.Where(o => o.Section.Length > 0 && o.Section.Equals(value, StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var option in within)
             {
                 Show(c, $"{option.Name} = {Shown(option, on)}");
             }
 
+            foreach (var section in value.Length == 0 ? sections : [])
+            {
+                Show(c, SettingSections.AboutOf(section) is { Length: > 0 } about ? $"{section}: {about}" : section);
+            }
+
             return sections.Count == 0 ? Problem(c, "These settings have no sections")
                 : within.Count > 0 ? Answer(c, Listed(c, Wording.Count(within.Count, "setting", "settings")))
-                : value.Length == 0 ? Answer(c, "Sections: " + string.Join(", ", sections))
-                : Problem(c, $"There is no section {value}, only {string.Join(", ", sections)}");
+                : value.Length == 0 ? Answer(c, Listed(c, Wording.Count(sections.Count, "section", "sections")))
+                : Problem(c, NoSection(value));
         }
 
         var isDefault = name.Equals("-default", StringComparison.OrdinalIgnoreCase);
@@ -309,6 +319,39 @@ public static partial class Commands
 
         changed();
         return Answer(c, $"{found[0].Name}: {Shown(found[0], on)}");
+    }
+
+    private static string NoSection(string name) => $"There is no section {name}. /set -section lists them";
+
+    /// <summary>The section in "-default -section NAME", in either order, or null.</summary>
+    private static string? SectionToReset(string typed)
+    {
+        var words = CommandCall.Words(typed);
+        int Of(string option) => Array.FindIndex(words, w => w.Equals(option, StringComparison.OrdinalIgnoreCase));
+        return Of("-default") >= 0 && Of("-section") >= 0
+            ? string.Join(' ', words.Where(w => !w.Equals("-default", StringComparison.OrdinalIgnoreCase) && !w.Equals("-section", StringComparison.OrdinalIgnoreCase))) : null;
+    }
+
+    private static Task<bool> ResetSection(CommandCall c, string name)
+    {
+        var section = Options.Offered(c.App).Select(o => o.Section).FirstOrDefault(s => s.Length > 0 && s.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (section is null)
+        {
+            return Problem(c, name.Length == 0 ? "Which section? /set -section lists them" : NoSection(name));
+        }
+
+        var changed = SettingSections.Reset(c.App, c.App.Preferences, section);
+        if (!changed.IsEmpty)
+        {
+            c.App.ApplyPreferences();
+        }
+
+        foreach (var setting in changed)
+        {
+            Show(c, $"{setting.Name} = {Shown(setting, c.App.Preferences)}");
+        }
+
+        return Answer(c, changed.IsEmpty ? $"Everything in {section} is as it came" : $"{Wording.Count(changed.Length, "setting", "settings")} in {section} put back{(changed.Length > MostRead ? "" : ": " + string.Join(", ", changed.Select(s => s.Name)))}");
     }
 
     /// <summary>What to say about a setting that this program doesn't have, when it was typed in full.</summary>

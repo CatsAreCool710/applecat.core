@@ -670,7 +670,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>What the settings said about connecting when the connection got them last.</summary>
     private string? _connecting;
 
-    private string Connecting() => string.Join('\n', Options.Program.Where(o => o.Section == "connection").Select(o => o.Read(Preferences)).Append(Preferences.SplitMarks.ToString()));
+    private string Connecting() => string.Join('\n', Options.Program.Where(o => o.Section is "connection" or "reconnecting" or "sending" or "proxy").Select(o => o.Read(Preferences)).Append(Preferences.SplitMarks.ToString()));
 
     /// <summary>It goes through a proxy, its own or that of the settings.</summary>
     internal bool UsesProxy => Config.ProxyUse == ProxyUse.On || (Config.ProxyUse == ProxyUse.Default && App.Preferences.UsesProxy);
@@ -2679,7 +2679,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case CtcpRequestEvent { IsHistory: false } e:
                 var isOffer = e.Command.Equals("DCC", StringComparison.OrdinalIgnoreCase);
-                if (!IsIgnored(e.Sender, isOffer ? Levels.Dcc : Levels.Ctcps))
+                if (!IsIgnored(e.Sender, isOffer ? Levels.Dcc : Levels.Ctcps) && !AutoIgnore.Count(e.Sender, isOffer ? Levels.Dcc : Levels.Ctcps))
                 {
                     if (isOffer && Names.Equals(e.Target, Nick))
                     {
@@ -2863,6 +2863,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         own?.Spoke(e.Sender.Name, e.Time);
+        if (!e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect
+            && AutoIgnore.Count(e.Sender, level & (Levels.Public | Levels.Msgs | Levels.Notices), isPrivate ? "" : own?.FindPerson(sender)?.Member.Status ?? ""))
+        {
+            return;
+        }
+
         var isSpam = !e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect && !LineRedactor.IsKnownService(sender, e.Sender.Host)
             && Spam.Check(sender, isPrivate ? null : own, isPrivate ? sender : name, Irc.Text.FormattedText.Strip(text), e.Time) is not null;
         if (isSpam && App.Preferences.SpamIgnoreMinutes > 0)
@@ -3687,8 +3693,25 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Part of what a server says to everyone who connects, and not an answer.</summary>
     private bool IsGreeting(string code) => code is "002" or "003" or "004" or "020" or "042" or "250" or "251" or "252" or "253" or "254" or "255" or "265" or "266" && !IsSettled && !IsAsking;
 
+    /// <summary>Whoever floods is ignored for a while.</summary>
+    internal AutoIgnore AutoIgnore => field ??= new(this);
+
+    /// <summary>The one channel to show a quit in, when it goes in only one: the open one, or where they said something last. Null for all.</summary>
+    private string? OnlyPlaceOf(QuitEvent e)
+    {
+        if (!Preferences.ShowsQuitOnce || e.IsNetsplit || e.IsHistory || e.Channels.Length < 2)
+        {
+            return null;
+        }
+
+        var places = e.Channels.Select(Find).Where(c => c is not null && !c.Hides(Levels.Quits)).ToList();
+        return places.Count == 0 ? null : (places.Find(c => c == App.Current)
+            ?? places.MaxBy(c => c!.Lines.LastOrDefault(l => l.IsChat && Names.Equals(l.Sender, e.User.Nick))?.Time ?? DateTimeOffset.MinValue))!.Name;
+    }
+
     private void Quit(QuitEvent e)
     {
+        var only = OnlyPlaceOf(e);
         foreach (var channel in e.Channels)
         {
             if (!e.IsHistory)
@@ -3696,7 +3719,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Find(channel)?.RemovePerson(e.User.Nick);
             }
 
-            Traffic(channel, e.User, Levels.Quits, Wording.Quit(e, Preferences.ShowsHosts), e, e.IsNetsplit ? SoundEvent.Netsplit : SoundEvent.Quit);
+            if (only is null || Names.Equals(only, channel))
+            {
+                Traffic(channel, e.User, Levels.Quits, Wording.Quit(e, Preferences.ShowsHosts) + (only is null ? "" : $", from {Phrases.Join(e.Channels)}"), e,
+                    e.IsNetsplit ? SoundEvent.Netsplit : SoundEvent.Quit);
+            }
         }
 
         if (!e.IsHistory && _renamed.TryGetValue(e.User.Nick, out var before))
@@ -4205,7 +4232,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        if (e.By is { } source && IsIgnored(source, Levels.Invites, e.Channel))
+        if (e.By is { } source && (IsIgnored(source, Levels.Invites, e.Channel) || (!e.IsHistory && AutoIgnore.Count(source, Levels.Invites))))
         {
             return;
         }

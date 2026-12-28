@@ -526,8 +526,8 @@ Spam is the same text again and again, from one person or several, or a message 
 - `/spam`: lists what it caught last
 - `/spam clear`: forgets that list
 
-The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come. With `/set spam_lines 8`, 8 messages of one person in spam_seconds are spam too, whatever is in them. `/set spam_ignore 5` also ignores who sent spam for 5 minutes.
-See: ignore, filter, requests, set
+The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come. `/set spam_ignore 5` also ignores who sent spam for 5 minutes.
+See: ignore, flooding, filter, requests, set
 
 ## unignore
 - `/unignore ann`: shows ann's messages again
@@ -1233,6 +1233,9 @@ Everything in the Settings window can be changed by typing too.
 - `/set update_channel dev`: AppleCat updates to development builds, and with `stable` only to finished releases
 - `/set -default quit_message`: puts one back as it was at first
 - `/set -clear quit_message`: empties it
+- `/set -section`: lists the sections, such as sound_flood, voice or link_guard, with what they are about
+- `/set -section sound_flood`: lists the settings in one
+- `/set -default -section sound_flood`: puts all of those back as they came, and nothing else. Passwords stay
 See: toggle, network, chanset
 
 ## toggle
@@ -1450,6 +1453,17 @@ With a ^ before its name, a command shows and speaks nothing, and what it sends 
 - `/^mode #cats +m`: changes a mode without a word from the command itself
 - `/network add -autosendcmd "^msg bot hello; wait 2000; join #cats" Example`: does it after connecting
 See: alias, bind, network
+
+## flooding: Ignoring people who flood you
+Whoever sends you too much in a few seconds can be ignored for a while by itself. The setting autoignore_level says what counts, by its kind. It is off at first. People you know, friends, services and those with a status in the channel are never ignored for it, and AppleCat tells you when it ignores someone.
+
+- `/set autoignore_level MSGS NOTICES CTCPS INVITES`: ignores who floods you with private messages, notices, questions to AppleCat or invitations. PUBLIC is for messages in channels
+- `/set autoignore_time 5`: for five minutes
+- `/set autoignore_lines 4`: more than four of a kind are too many
+- `/set autoignore_seconds 8`: when they come within eight seconds
+- `/set -clear autoignore_level`: turns it off
+- `/ignore`: lists who is ignored, and until when
+See: spam, ignore, unignore, levels
 
 ## levels: Message levels
 Every line has one or more levels, which say what it is about. They decide what is ignored, hidden, spoken, logged and sent to windows of its own.

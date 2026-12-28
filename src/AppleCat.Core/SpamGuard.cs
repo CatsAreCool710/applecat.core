@@ -72,11 +72,6 @@ public sealed partial class SpamGuard(ChatNetwork network)
             }
         }
 
-        if (reason is null && p.SpamLines > 0 && _said.Count(s => network.Names.Equals(s.Nick, nick)) is var lines && lines >= p.SpamLines)
-        {
-            reason = $"Wrote {lines} messages in {Phrases.Count(p.SpamSeconds, "second")}";
-        }
-
         if (reason is null && channel is not null && p.SpamNames > 0
             && text.Split([' ', ',', ':', ';'], StringSplitOptions.RemoveEmptyEntries).Distinct(network.Names).Count(w => channel.FindPerson(w.TrimStart('@')) is not null) is var names && names >= p.SpamNames)
         {

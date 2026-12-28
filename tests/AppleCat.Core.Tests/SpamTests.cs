@@ -40,7 +40,7 @@ public class SpamTests
     {
         using var server = new ScriptedServer();
         await using var t = new TestApp(server.Config("#a")) { Server = server };
-        (t.App.Preferences.GuardsSpam, t.App.Preferences.SpamLines, t.App.Preferences.SpamIgnoreMinutes) = (true, 4, 5);
+        (t.App.Preferences.AutoIgnoreLevels, t.App.Preferences.AutoIgnoreLines) = (Levels.Public | Levels.Ctcps, 4);
         _ = t.Network.ConnectAsync();
         await server.Accept();
         await server.Send(":me!u@h JOIN #a");
@@ -55,10 +55,43 @@ public class SpamTests
         await t.Until(() => Has("hello"), "ann");
         Assert.True(Has("4"));
         Assert.False(Has("5"));
-        Assert.Equal("Wrote 4 messages in 60 seconds", t.Network.Spam.Caught[0].Reason);
-        Assert.True(Has("Ignoring bob for 5 minutes, for spam. /unignore *!b@b.example ends it"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "Ignoring PUBLIC from bob for 5 minutes, for flooding. /unignore *!b@b.example ends it");
+
+        // Only what flooded is ignored.
+        await server.Send(":bob!b@b.example PRIVMSG me :sorry");
+        await t.Until(() => t.Network.Find("bob")?.Lines.Any(l => l.Text == "sorry") == true, "the private message");
+        for (var i = 1; i <= 6; i++)
+        {
+            await server.Send(":eve!e@e.example PRIVMSG me :\u0001VERSION\u0001");
+        }
+
+        await t.Until(() => t.Network.IgnoredEntries.Count == 2, "eve");
+        Assert.Contains("CTCPS", t.Network.IgnoredEntries[1].Description, StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/unignore *!e@e.example"));
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/unignore *!b@b.example"));
         Assert.Empty(t.Network.IgnoredEntries);
+    });
+
+    [Fact]
+    public void A_quit_can_be_shown_only_once() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a", "#b")) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me ann bob", ":s 366 me #a :End", ":me!u@h JOIN #b", ":s 353 me = #b :me ann bob", ":s 366 me #b :End");
+        await t.Until(() => t.Network.Find("#b")?.People.Count == 3, "in both");
+        t.App.Current = t.Conversation("#b");
+        string[] Quits() => [.. new[] { "#a", "#b" }.SelectMany(c => t.Conversation(c).Lines.Where(l => l.Text.Contains("quit", StringComparison.Ordinal)).Select(l => $"{c} {l.Text}"))];
+        t.App.Preferences.ShowsQuitOnce = true;
+        await server.Send(":ann!a@h QUIT :bye");
+        await t.Until(() => Quits().Length > 0, "ann");
+        Assert.Equal(["#b ann quit: bye, from #a and #b"], Quits());
+        Assert.All(new[] { "#a", "#b" }, c => Assert.Null(t.Conversation(c).FindPerson("ann")));
+        t.App.Preferences.ShowsQuitOnce = false;
+        await server.Send(":bob!b@h QUIT :bye");
+        await t.Until(() => Quits().Length > 1, "bob");
+        Assert.Equal(["#a bob quit: bye", "#b ann quit: bye, from #a and #b", "#b bob quit: bye"], Quits());
     });
 
     [Fact]
