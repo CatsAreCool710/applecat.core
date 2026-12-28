@@ -149,7 +149,7 @@ internal static partial class CommandCompletion
             case "server" when at == 1:
                 return networks.Concat(Verbs.Of(name));
             case "find" when at == 1:
-                return ["-older", "-newer"];
+                return ["-older", "-newer", "-clear"];
             case "network" when Word(1) is "REMOVE" or "MODIFY" && at > 2 && words[2].StartsWith('-'):
                 return networks.Select(CommandOptions.Quoted);
             case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT" or "MODIFY" or "LIST":

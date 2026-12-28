@@ -226,6 +226,7 @@ Each time, it goes to one further back. F3 and Shift+F3 go on with it.
 - `/find -older`: goes to the next older one
 - `/find from:ann dinner`: goes to the last message of ann with dinner in it
 - `/find`: goes to the last one that mentions you
+- `/find -clear`: ends the search, and what was found is no longer marked
 See: search, lastlog
 
 ## search

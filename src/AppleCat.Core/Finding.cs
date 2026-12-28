@@ -101,11 +101,10 @@ public sealed class Finding(ChatApp app)
             return "Nothing to find. Type /find with some words first";
         }
 
-        var (sender, words) = FromWhom(search.Text);
-        bool Fits(ChatLine l) => l is { IsChat: true, IsDeleted: false } && (search.Text.Length == 0 ? l.IsMention
-            : (sender.Length == 0 || here.Network.Names.Equals(l.Sender, sender)) && l.PlainText.Contains(words, StringComparison.CurrentCultureIgnoreCase));
-        bool FitsStored(StoredLine l) => l.Kind <= LineKind.Notice && !l.IsDeleted && (search.Text.Length == 0 ? l.IsMention
-            : (sender.Length == 0 || here.Network.Names.Equals(l.Sender, sender)) && FormattedText.Strip(l.Text).Contains(words, StringComparison.CurrentCultureIgnoreCase));
+        var wanted = WordsOf(here, search.Text);
+        bool Fits(ChatLine l) => search.Text.Length == 0 ? l is { IsChat: true, IsDeleted: false, IsMention: true } : wanted.Fits(l);
+        bool FitsStored(StoredLine l) => l.Kind <= LineKind.Notice && !l.IsDeleted && (search.Text.Length == 0 ? l.IsMention : wanted.Has(l.Sender, FormattedText.Strip(l.Text)));
+        Mark(here);
         var from = search.At is { } at && here.Lines.IndexOf(at) is >= 0 and var i ? i : here.Lines.Count;
         while (true)
         {
@@ -156,6 +155,39 @@ public sealed class Finding(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(here);
         here.Search = (text, at);
+        Mark(here);
+    }
+
+    /// <summary>Ends the search in a conversation: nothing is marked any more, and there is no next one. False when there was none.</summary>
+    public static bool Stop(Conversation here)
+    {
+        ArgumentNullException.ThrowIfNull(here);
+        var hadAny = here.Search is not null;
+        here.Search = null;
+        Unmark(here);
+        return hadAny;
+    }
+
+    /// <summary>What was found is no longer marked. The search can still go on, and marks it again.</summary>
+    public static void Unmark(Conversation here)
+    {
+        ArgumentNullException.ThrowIfNull(here);
+        here.Found = null;
+    }
+
+    private static void Mark(Conversation here)
+    {
+        // Mentions, which nothing alone stands for, are marked already.
+        var words = here.Search is { Text.Length: > 0 } search ? WordsOf(here, search.Text) : null;
+
+        // The search window finds words in any order. Going on from there takes them as they are.
+        here.Found = words is not null && here.Search?.At is { } at && !words.Fits(at) ? words with { Line = at } : words;
+    }
+
+    private static FoundWords WordsOf(Conversation here, string text)
+    {
+        var (sender, words) = FromWhom(text);
+        return new(sender, words, here.Network.Names);
     }
 
     /// <summary>True once something was looked for, so that there is a next one.</summary>

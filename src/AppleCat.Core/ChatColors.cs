@@ -60,6 +60,7 @@ public static class ChatColors
         new("selected", "Behind what is selected", WindowColors.Light.Selected, WindowColors.Dark.Selected),
         new("mention_background", "Behind mentions of you", WindowColors.Light.Mention, WindowColors.Dark.Mention),
         new("shade", "Behind every other message, when shaded", WindowColors.Light.Shade, WindowColors.Dark.Shade),
+        new("found", "Behind words that were found", WindowColors.Light.Found, WindowColors.Dark.Found),
         new("lines", "Borders and lines", WindowColors.Light.Line, WindowColors.Dark.Line),
 
         // They differ in how light and how blue they are too, for people who don't tell red and green apart.
