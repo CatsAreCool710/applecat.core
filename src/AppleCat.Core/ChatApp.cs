@@ -1305,8 +1305,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void TellListed(ChatNetwork network) => ChannelsListed?.Invoke(network);
 
-    internal void AskAboutCertificate(ChatNetwork network, CertificateRefusedException certificate) =>
-        CertificateAsked?.Invoke(new CertificateQuestion(network, certificate));
+    /// <summary>Asks whether to trust it, when that would help. Otherwise the line about the connection says what is wrong.</summary>
+    internal void AskAboutCertificate(ChatNetwork network, CertificateRefusedException certificate)
+    {
+        if (certificate is { CanBeAccepted: true, Fingerprint.Length: > 0 })
+        {
+            CertificateAsked?.Invoke(new CertificateQuestion(network, certificate));
+        }
+    }
 
     /// <summary>Shows a list in a window, or writes its rows into the open conversation where there are none.</summary>
     public void ShowList(ListContent list)

@@ -1109,7 +1109,7 @@ See: set
 - `/bind`: lists the keyboard shortcuts, those of the menus and your own
 - `/bind Ctrl+F2 /away Lunch`: Ctrl+F2 runs a command, whatever it did before
 - `/bind Ctrl+F2 /away Lunch; /disconnect Lunch`: one shortcut can run several
-- `/bind Ctrl+K,A /join #cats`: a shortcut of two keys, Ctrl+K and then A
+- `/bind Ctrl+D,A /join #cats`: a shortcut of two keys, Ctrl+D and then A
 - `/bind F9 search`: F9 does what is in a menu, besides the keys that it has
 - `/bind Ctrl+F2`: tells what a shortcut does
 - `/bind -delete Ctrl+F2`: takes it away
@@ -1178,6 +1178,8 @@ See: eval, plugin, timer
 - `/plugin news NowPlaying`: says what is new in it
 - `/plugin refresh`: gets the list of plugins again, and says which of yours have an update
 - `/plugin update`: updates all of them
+
+A plugin or script that needs a key for a site takes it with a command of its own, such as `/roomtemp signin`. `/roomtemp signout` forgets it.
 See: script
 
 ## eval
