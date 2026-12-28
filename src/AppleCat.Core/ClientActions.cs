@@ -160,4 +160,25 @@ public interface IClientActions
 
     /// <summary>Shows a text in Markdown as a page with headings. False when the program has none.</summary>
     bool ShowPage(string title, string markdown) => false;
+
+    /// <summary>
+    /// Has a backup take the place of what is here, and starts the program again, a moment after this
+    /// answers. Throws what <see cref="Backup.PrepareAsync"/> does when it can't be used.
+    /// </summary>
+    Task<ClientAnswer>? RestoreBackupAsync(string path, string password) => null;
+
+    /// <summary>Puts a copy that needs no installation into a folder, with the user's data if wanted. Null when the program has none.</summary>
+    Task<ClientAnswer>? CopyPortableAsync(string folder, bool hasData) => null;
+
+    /// <summary>Gets the newest version and installs it, which ends the program a moment after this answers. Null when it can't.</summary>
+    Task<ClientAnswer>? UpdateAsync() => null;
+
+    /// <summary>Doesn't tell of the newest version again. Null when the program doesn't update itself.</summary>
+    Task<ClientAnswer>? SkipUpdateAsync() => null;
+
+    /// <summary>Shows a file in its folder, outside of the program. False when it can't.</summary>
+    bool ShowInFolder(string path) => false;
 }
+
+/// <summary>What a program did, or why it couldn't, in words for the user.</summary>
+public sealed record ClientAnswer(bool IsDone, string Text);

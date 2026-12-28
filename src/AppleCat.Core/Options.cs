@@ -46,6 +46,17 @@ public sealed record NamedSetting<T>(
     /// <summary>What it is until someone changes it, where that is known without looking at other settings.</summary>
     internal string? Usual { get; init; }
 
+    /// <summary>What is in it when it is a list, for adding and removing one of them. Null for anything else.</summary>
+    internal Func<T, IReadOnlyList<string>>? Entries { get; init; }
+
+    /// <summary>Puts other entries in it, and gives what is wrong with them, or null.</summary>
+    internal Func<T, List<string>, string?>? Keep { get; init; }
+
+    /// <summary>Its entries are typed with spaces between them, and not with ;.</summary>
+    internal bool IsOfWords { get; init; }
+
+    internal bool IsList => TakesLevels || Entries is not null;
+
     /// <summary>What it is among, such as sounds.</summary>
     public string Section { get; init; } = "";
 }
@@ -449,10 +460,10 @@ public static class Options
 
         .. In("dnd",
         [
-            new("filters", "Texts that hide what others say, with ; between them. One with a * is what the whole message is like", [], p => string.Join("; ", p.Filters),
-                (p, v) => Done(() => p.Filters = Parts(v))),
-            new("speech_filters", "Texts that keep what others say from being spoken, with ; between them. It is still shown", [], p => string.Join("; ", p.SpeechFilters),
-                (p, v) => Done(() => p.SpeechFilters = Parts(v))),
+            Texts<Preferences>("filters", "Texts that hide what others say, with ; between them. One with a * is what the whole message is like", p => p.Filters,
+                (p, v) => Done(() => p.Filters = v)),
+            Texts<Preferences>("speech_filters", "Texts that keep what others say from being spoken, with ; between them. It is still shown", p => p.SpeechFilters,
+                (p, v) => Done(() => p.SpeechFilters = v)),
             new("dnd_hours", "The hours of each day when Do not disturb turns itself on, such as 22:00-07:00", [], p => p.QuietHours,
                 (p, v) => DoNotDisturb.WhyNotHours(v) ?? Done(() => (p.QuietHours, p.QuietHoursBegan) = (v.Trim(), null))),
             Switch<Preferences>("dnd_away", "Marks you away during Do not disturb", p => p.QuietIsAway, (p, v) => p.QuietIsAway = v),
@@ -582,7 +593,11 @@ public static class Options
             Switch<Preferences>("person_sounds_muted", "People with a sound of their own are heard where you turned sounds off too", p => p.PersonSoundsWhereMuted, (p, v) => p.PersonSoundsWhereMuted = v),
             Choice<Preferences, MentionSound>("person_sounds_mention", "What plays when someone with a sound of their own mentions you", p => p.PersonSoundsOnMention, (p, v) => p.PersonSoundsOnMention = v),
             new("person_sounds", "Sounds for messages of certain people, with ; between them, such as: ann = private; bob = join -in #cats. /personsound has examples", [], p => PersonSounds.Write(p.SoundsOfPeople, "; "),
-                (p, v) => PersonSounds.Read(v, out var sounds) ?? Done(() => p.SoundsOfPeople = sounds)),
+                (p, v) => PersonSounds.Read(v, out var sounds) ?? Done(() => p.SoundsOfPeople = sounds))
+            {
+                Entries = p => [.. p.SoundsOfPeople.Select(s => PersonSounds.Write([s], ""))],
+                Keep = (p, all) => PersonSounds.Read(string.Join("; ", all), out var sounds) ?? Done(() => p.SoundsOfPeople = sounds),
+            },
             .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound.{s.File}", $"The sound for: {s.Name}", OnOff,
                 p => Sounds.IsOn(p, s.Event) ? "on" : "off",
                 (p, v) => Turned(v, Sounds.IsOn(p, s.Event)) is not { } isOn ? $"sound.{s.File} is on or off" : Done(() => SoundProfiles.Turn(p, s.Event, isOn)))
@@ -618,7 +633,12 @@ public static class Options
         Switch<NetworkConfig>("tls", "Encrypts the connection", c => c.UseTls, (c, v) => c.UseTls = v),
         new("trusted_certificates", "Fingerprints of the server's certificates to trust, even ones that have expired or that the server made itself. No others are taken then. Nothing to need a valid certificate", [],
             c => string.Join(' ', c.AcceptedCertificates),
-            (c, v) => OwnCertificate.ReadFingerprints(v) is { } all ? Done(() => c.AcceptedCertificates = all) : OwnCertificate.NoFingerprint),
+            KeepFingerprints)
+        {
+            Entries = c => c.AcceptedCertificates,
+            Keep = (c, all) => KeepFingerprints(c, string.Join(' ', all)),
+            IsOfWords = true,
+        },
         Switch<NetworkConfig>("connect_at_start", "Connects when AppleCat starts", c => c.ConnectAtStart, (c, v) => c.ConnectAtStart = v),
         Text<NetworkConfig>("nick", "Your nick", c => c.Nick, (c, v) => c.Nick = v),
         List<NetworkConfig>("other_nicks", "Nicks to use when it is taken", c => c.OtherNicks, (c, v) => c.OtherNicks = v),
@@ -636,8 +656,8 @@ public static class Options
         Text<NetworkConfig>("nickserv_command", "What to tell it, such as AUTH $account $password. Nothing for IDENTIFY", c => c.NickServCommand, (c, v) => c.NickServCommand = v),
         new("server_options", "What is special about connecting to the first server: -4 or -6 for only that kind of address, and -host for the address of this computer to use", ["-4", "-6"], c => c.ServerOptions,
             (c, v) => v.Length > 0 && ServerEntry.Read($"x {v}") is not { Port: null, UsesTls: null } ? "Type -4, -6, or -host and one of this computer's addresses" : Done(() => c.ServerOptions = v.Trim())),
-        new("other_servers", "Other servers to try when that one can't be reached, with ; between them, such as irc2.example.org 6697", [], c => string.Join("; ", c.OtherServers),
-            (c, v) => Parts(v).Find(o => ServerEntry.Read(o) is null) is { } wrong ? $"{wrong} isn't an address with a port" : Done(() => c.OtherServers = Parts(v))),
+        Texts<NetworkConfig>("other_servers", "Other servers to try when that one can't be reached, with ; between them, such as irc2.example.org 6697", c => c.OtherServers,
+            (c, v) => v.Find(o => ServerEntry.Read(o) is null) is { } wrong ? $"{wrong} isn't an address with a port" : Done(() => c.OtherServers = v)),
         Switch<NetworkConfig>("reconnect", "Connects again after losing the connection", c => c.Reconnects, (c, v) => c.Reconnects = v),
         Number<NetworkConfig>("join_delay", "Seconds to wait after connecting, before the commands and joining channels", c => c.JoinDelay, (c, v) => c.JoinDelay = v, 0, 600),
         Choice<NetworkConfig, NetworkPace>("send_speed", "How fast to send, so that the server doesn't take it for a flood. Normal is what send_delay and send_at_once say", c => c.Pace, (c, v) => c.Pace = v),
@@ -657,8 +677,7 @@ public static class Options
         Number<NetworkConfig>("proxy_port", "The proxy's port", c => c.ProxyPort, (c, v) => c.ProxyPort = v, 1, 65535),
         Text<NetworkConfig>("proxy_user", "Your user name on the proxy", c => c.ProxyUser, (c, v) => c.ProxyUser = v),
         Text<NetworkConfig>("user_modes", "Your own modes to set after connecting, such as +ix", c => c.UserModes, (c, v) => c.UserModes = v),
-        new("commands", "What to do after connecting, with ; between commands", [], c => string.Join("; ", c.CommandsOnConnect),
-            (c, v) => Done(() => c.CommandsOnConnect = Parts(v))),
+        Texts<NetworkConfig>("commands", "What to do after connecting, with ; between commands", c => c.CommandsOnConnect, (c, v) => Done(() => c.CommandsOnConnect = v)),
         Text<NetworkConfig>("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", c => c.OldEncoding, (c, v) => c.OldEncoding = v),
         Switch<NetworkConfig>("encoding_out", "Writes messages in that too, where others can't read UTF-8", c => c.SendsOldEncoding, (c, v) => c.SendsOldEncoding = v),
         Text<NetworkConfig>("spoken_name", "What the network is called in speech, or nothing for its name", c => c.SpokenName, (c, v) => c.SpokenName = v),
@@ -670,9 +689,9 @@ public static class Options
         Switch<NetworkConfig>("sounds", "Its sounds", c => !c.MutesSounds, (c, v) => c.MutesSounds = !v),
         Switch<NetworkConfig>("notifications", "Its notifications", c => !c.MutesNotifications, (c, v) => c.MutesNotifications = !v),
         List<NetworkConfig>("highlight_words", "Words that count as a mention there, besides those everywhere", c => c.MentionWords, (c, v) => c.MentionWords = v),
-        new("filters", "Texts that hide what others say there, with ; between them", [], c => string.Join("; ", c.Filters), (c, v) => Done(() => c.Filters = Parts(v))),
-        new("speech_filters", "Texts that keep what others say there from being spoken, with ; between them", [], c => string.Join("; ", c.SpeechFilters),
-            (c, v) => Done(() => c.SpeechFilters = Parts(v))),
+        Texts<NetworkConfig>("filters", "Texts that hide what others say there, with ; between them", c => c.Filters, (c, v) => Done(() => c.Filters = v)),
+        Texts<NetworkConfig>("speech_filters", "Texts that keep what others say there from being spoken, with ; between them", c => c.SpeechFilters,
+            (c, v) => Done(() => c.SpeechFilters = v)),
         Of<NetworkConfig>("hide_levels", "Lines that aren't shown there, besides those that are hidden everywhere", c => c.Hidden, (c, v) => c.Hidden = v, Levels.None),
         Of<NetworkConfig>("show_levels", "Lines that are shown there although they are hidden everywhere else", c => c.Shown, (c, v) => c.Shown = v, Levels.None),
         Of<NetworkConfig>("speech_levels", "Lines that are spoken there", c => ChatNetwork.LevelsOn(c, c.Usual ?? new()),
@@ -744,10 +763,10 @@ public static class Options
             (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that"
                 : Turned(v, c.TellsAway) is { } isOn ? Done(() => c.TellsAway = isOn) : "away_announce is on or off") { IsSwitch = true },
         Muted("notifications", "Its notifications", c => c.NotificationsMutedUntil, (c, v) => c.NotificationsMutedUntil = v),
-        new("filters", "Texts that hide what others say there, with ; between them. Mentions still show", [], c => string.Join("; ", c.Filters),
-            (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that" : Done(() => c.Filters = Parts(v))),
-        new("speech_filters", "Texts that keep what others say there from being spoken, with ; between them. Mentions are still spoken", [], c => string.Join("; ", c.SpeechFilters),
-            (c, v) => !c.IsTalk ? "Only channels and private chats have that" : Done(() => c.SpeechFilters = Parts(v))),
+        Texts<Conversation>("filters", "Texts that hide what others say there, with ; between them. Mentions still show", c => c.Filters,
+            (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that" : Done(() => c.Filters = v)),
+        Texts<Conversation>("speech_filters", "Texts that keep what others say there from being spoken, with ; between them. Mentions are still spoken", c => c.SpeechFilters,
+            (c, v) => !c.IsTalk ? "Only channels and private chats have that" : Done(() => c.SpeechFilters = v)),
         Of<Conversation>("speech_levels", "Lines that are spoken there", c => c.SpokenLevels, (c, v) => c.SpokenLevels = v, Levels.All),
         Of<Conversation>("levels", "Lines it takes besides its own", c => c.Levels, (c, v) => c.Levels = v, Levels.None),
         Switch<Conversation>("smart_filter", "Hides joins, parts, quits and nick changes there of those who haven't said anything lately", c => c.HidesIdleTraffic, (c, v) => c.HidesIdleTraffic = v),
@@ -755,8 +774,8 @@ public static class Options
         Switch<Conversation>("pictures", "Shows the pictures of links there", c => c.ShowsPictures, (c, v) => c.ShowsPictures = v),
         Switch<Conversation>("pinned", "Keeps it above the others", c => c.IsPinned, (c, v) => c.IsPinned = v),
         Number<Conversation>("number", "Its window number, or 0 for the next free one", c => c.Number, (c, v) => c.Network.App.SetNumber(c, v), 0, 999),
-        new("highlight_words", "Words that count as a mention there, with ; between them", [], c => string.Join("; ", c.MentionWords),
-            (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that" : Done(() => c.MentionWords = Parts(v))),
+        Texts<Conversation>("highlight_words", "Words that count as a mention there, with ; between them", c => c.MentionWords,
+            (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that" : Done(() => c.MentionWords = v)),
         new("join_on_connect", "Joins the channel when AppleCat connects. A bouncer has its own list", OnOff, c => c.JoinsOnConnect ? "on" : "off",
             (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that"
                 : Turned(v, c.JoinsOnConnect) is { } isOn ? Done(() => c.JoinsOnConnect = isOn) : "join_on_connect is on or off") { IsSwitch = true },
@@ -787,7 +806,7 @@ public static class Options
         _ => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString()),
     };
 
-    private static List<string> Parts(string text) => [.. text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+    internal static List<string> Parts(string text) => [.. text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
     private static NamedSetting<Conversation> Muted(string name, string about, Func<Conversation, DateTimeOffset?> read, Action<Conversation, DateTimeOffset?> write) =>
         new(name, about, ["on", "off"], c => read(c) is null ? "on" : "off", (c, text) =>
@@ -904,7 +923,19 @@ public static class Options
 
     private static NamedSetting<T> List<T>(string name, string about, Func<T, List<string>> read, Action<T, List<string>> write) =>
         new(name, about, [], t => string.Join(", ", read(t)), (t, text) =>
-            Done(() => write(t, [.. text.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase)])));
+            Done(() => write(t, [.. text.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase)])))
+        {
+            Entries = read,
+            Keep = (t, all) => Done(() => write(t, all)),
+            IsOfWords = true,
+        };
+
+    /// <summary>A list of texts that can have spaces, with ; between them.</summary>
+    private static NamedSetting<T> Texts<T>(string name, string about, Func<T, IReadOnlyList<string>> read, Func<T, List<string>, string?> write) =>
+        new(name, about, [], t => string.Join("; ", read(t)), (t, text) => write(t, Parts(text))) { Entries = read, Keep = write };
+
+    private static string? KeepFingerprints(NetworkConfig config, string text) =>
+        OwnCertificate.ReadFingerprints(text) is { } all ? Done(() => config.AcceptedCertificates = all) : OwnCertificate.NoFingerprint;
 }
 
 file static class Lists

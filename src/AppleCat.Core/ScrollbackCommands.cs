@@ -30,39 +30,9 @@ public static partial class Commands
         new("find", "[-older or -newer] [WORDS]", "Goes to the last message here with these words, and further back each time, or forward with -newer. from:ann finds the messages of ann. Alone, to the last that mentions you", FindHere),
         new("lastlog", "[-before N] [-after N] [-count] [-case] [-regex] [-events] [-server] [-LEVEL] [TEXT] [COUNT]",
             "Lists what was said here with a text, oldest first, from as far back as is kept. With -server, from what a soju bouncer keeps", LastLog),
-        new("gsearch", "WORDS", "Lists the messages with these words from every conversation, oldest first", async c =>
-        {
-            if (c.Rest.Length == 0)
-            {
-                return await Usage(c, "gsearch");
-            }
-
-            var found = await c.App.History.SearchAsync(c.Rest, limit: 100);
-            foreach (var one in found.Reverse())
-            {
-                var network = c.App.Networks.FirstOrDefault(n => n.Config.Id == one.NetworkId)?.Title;
-                Show(c, $"{(network is null ? "" : network + " ")}{one.Conversation}: {TextLog.Write(one.Line)}", one.Line.Secrecy != Secrecy.None);
-            }
-
-            return await Answer(c, found.IsEmpty ? "Nothing found" : Listed(c, (found.Length == 100 ? "The newest " : "") + Wording.Count(found.Length, "message", "messages")));
-        }),
         new("scrollback", "goto TIME OR DAY, unread, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first unread, first or last line", Scrollback),
         new("log", "[on, off, where, file NAME, list, open FILE [LEVELS] or close NUMBER]",
             "Shows or changes whether this conversation is logged to a text file, or keeps more logs: open [-network NAME] [-targets #a,#b] FILE [LEVELS]", Log),
-        new("export", "[-days NUMBER] [-messages] [-nohosts] [-all] [FILE or FOLDER]", "Writes everything kept from this conversation to a text file", Export),
-        new("deletehistory", "[CONVERSATION] [-yes]", "Deletes everything kept from a conversation on this computer. Without -yes it only says how much there is", DeleteHistory),
-        new("urls", "[COUNT]", "Lists the newest links here", c =>
-        {
-            var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 10;
-            var links = c.Conversation.Lines.Where(l => l is { IsChat: true, IsDeleted: false })
-                .SelectMany(l => c.App.LinksOf(l, c.Network.Rules).Select(k => (Line: l, Link: k))).TakeLast(most).ToList();
-            foreach (var (line, link) in links)
-            {
-                Show(c, $"{line.Sender}: {link.Target}", line.IsSecret);
-            }
-
-            return Answer(c, links.Count == 0 ? "No links here" : $"{Wording.Count(links.Count, "link", "links")} listed");
-        }),
         new("wc", "[REASON]", "Closes this conversation, and leaves the channel", async c =>
         {
             if (c.Conversation.Kind == ConversationKind.Server)
@@ -359,88 +329,5 @@ public static partial class Commands
         }
 
         return await Answer(c, c.Conversation.IsLogged ? $"Logged to {c.App.LogPath(c.Conversation)}" : "Not logged");
-    }
-
-    private static async Task<bool> Export(CommandCall c)
-    {
-        var here = c.Conversation;
-        var rest = c.Rest;
-        var (choice, isAll) = (new ExportChoice(), false);
-        while (rest.StartsWith('-'))
-        {
-            var (option, after) = CommandCall.Split(rest);
-            rest = after;
-            switch (option.ToUpperInvariant())
-            {
-                case "-ALL":
-                    isAll = true;
-                    break;
-                case "-MESSAGES":
-                    choice = choice with { IsOnlyMessages = true };
-                    break;
-                case "-NOHOSTS":
-                    choice = choice with { HidesAddresses = true };
-                    break;
-                case "-DAYS" when CommandCall.Split(rest) is var (number, left) && int.TryParse(number, out var days) && days is > 0 and < 100_000:
-                    (choice, rest) = (choice with { Since = c.App.Clock.GetUtcNow().AddDays(-days) }, left);
-                    break;
-                default:
-                    return await Usage(c, "export");
-            }
-        }
-
-        if (!isAll && !here.IsTalk)
-        {
-            return await Problem(c, "Only channels and private chats can be exported");
-        }
-
-        // A name alone is a file in the user's own folder. The program's folder is no place for it.
-        var path = rest.Trim('"', ' ') is { Length: > 0 } typed ? Uploads.PathOf(typed) : "";
-        if (isAll)
-        {
-            path = path.Length > 0 ? path : Path.Combine(c.App.LogFolder, $"Export {c.App.Clock.GetLocalNow():yyyy-MM-dd HH.mm}");
-            var (files, wrong) = await c.App.ExportAllAsync(c.Network.Config.Id, path, choice);
-            return wrong is null ? await Answer(c, $"{Wording.Count(files, "conversation", "conversations")} written to {path}") : await Problem(c, wrong);
-        }
-
-        if (path.Length == 0)
-        {
-            path = c.App.ExportPath(c.Network.Title, here.Name);
-        }
-
-        if (File.Exists(path))
-        {
-            return await Problem(c, $"There is a file {path} already");
-        }
-
-        var (count, problem) = await c.App.ExportAsync(c.Network.Config.Id, c.Network.HistoryKey(here.Name), path, choice);
-        return problem is null ? await Answer(c, $"{Wording.Count(count, "line", "lines")} written to {path}") : await Problem(c, problem);
-    }
-
-    /// <summary>It can't be undone, so the word for it is asked for.</summary>
-    private static async Task<bool> DeleteHistory(CommandCall c)
-    {
-        var words = CommandCall.Words(c.Rest).ToList();
-        var isSure = words.RemoveAll(w => w.Equals("-yes", StringComparison.OrdinalIgnoreCase)) > 0;
-        var key = words.Count > 0 ? c.Network.HistoryKey(words[0]) : c.Conversation.IsTalk ? c.Network.HistoryKey(c.Conversation.Name) : null;
-        if (key is null || words.Count > 1)
-        {
-            return await Usage(c, "deletehistory");
-        }
-
-        var name = words.Count > 0 ? words[0] : c.Conversation.Name;
-        var count = (await c.App.History.ListAsync()).FirstOrDefault(s => s.NetworkId == c.Network.Config.Id && s.Name == key)?.Count ?? 0;
-        if (count == 0)
-        {
-            return await Problem(c, $"No history for {name}");
-        }
-
-        if (!isSure)
-        {
-            return await Answer(c, $"{name} has {Wording.Count(count, "line", "lines")} in the history. To delete them for good, type /deletehistory {name} -yes");
-        }
-
-        c.App.DeleteHistory(c.Network.Config.Id, key);
-        return await Answer(c, $"{Wording.Count(count, "line", "lines")} deleted from the history of {name}");
     }
 }

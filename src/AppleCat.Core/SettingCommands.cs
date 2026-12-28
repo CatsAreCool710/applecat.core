@@ -25,7 +25,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> SettingCommands() =>
     [
-        new("set", "[NAME] [VALUE], or -default NAME, or -clear NAME, or [-default] -section [SECTION]", "Shows or changes a setting. Alone, or with part of a name, it lists them. -default puts one, or a whole section, back as it was at first, and -clear empties it or turns it off",
+        new("set", "[NAME] [VALUE], or -add or -remove NAME ENTRY, or -default NAME, or -clear NAME, or [-default] -section [SECTION]", "Shows or changes a setting. Alone, or with part of a name, it lists them. -add and -remove change one entry of a list, -default puts one, or a whole section, back as it was at first, and -clear empties it or turns it off",
             c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), c.App.ApplyPreferences)),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
@@ -44,7 +44,7 @@ public static partial class Commands
             c.App.ApplyPreferences();
             return Answer(c, $"{found[0].Name}: {found[0].Read(c.App.Preferences)}");
         }),
-        new("chanset", "[CHANNEL] [NAME] [VALUE], or [CHANNEL] -default or -clear NAME", "Shows or changes a setting of this conversation, also those that scripts and plugins have for each: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
+        new("chanset", "[CHANNEL] [NAME] [VALUE], or [CHANNEL] -add or -remove NAME ENTRY, or [CHANNEL] -default or -clear NAME", "Shows or changes a setting of this conversation, also those that scripts and plugins have for each: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var other = c.Network.Rules.IsChannel(first) ? c.Network.Find(first) : null;
@@ -58,7 +58,7 @@ public static partial class Commands
         }, "here"),
         new("import", "[-all, -list or -network NAME] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in, and with -network, only that one. -list only says which there are", Import),
         new("input", "TEXT", "Puts text in the message box, where the cursor is or at the end. For shortcuts and aliases", Input),
-        new("bind", "[KEYS /COMMAND or ACTION], [ACTION KEYS], [-delete or -reset KEYS], or [-list] [TEXT]", "Shows, makes, changes or removes keyboard shortcuts. Alone, it lists them, and with -list all that can have one", Bind),
+        new("bind", "[KEYS /COMMAND or ACTION], [ACTION KEYS], [-delete or -reset KEYS], [-reset -all], or [-list] [TEXT]", "Shows, makes, changes or removes keyboard shortcuts. Alone, it lists them, and with -list all that can have one", Bind),
     ];
 
     private static Task<bool> SoundProfileOf(CommandCall c)
@@ -86,6 +86,8 @@ public static partial class Commands
                 SoundProfiles.Save(p, name);
                 c.App.ApplyPreferences();
                 return Answer(c, $"Saved. {SoundProfiles.Current(p)}");
+            case "RENAME" when SoundProfiles.Find(p, c.Rest.Trim()) is null:
+                return RenameSoundProfile(c, name);
             case "REMOVE" when SoundProfiles.Find(p, name) is { IsOwn: true } gone:
                 SoundProfiles.Rename(p, gone.Name, null);
                 c.App.ApplyPreferences();
@@ -180,7 +182,13 @@ public static partial class Commands
     /// <summary>The colors for messages, each in itself, with its number.</summary>
     private static Task<bool> ColorsOf(CommandCall c)
     {
-        var all = Enumerable.Range(0, c.Rest.Trim().Equals("all", StringComparison.OrdinalIgnoreCase) ? 99 : 16);
+        var (first, rest) = CommandCall.Split(c.Rest);
+        if (first.Equals("-reset", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResetColors(c, rest);
+        }
+
+        var all = Enumerable.Range(0, IsAll(c.Rest) ? 99 : 16);
         c.App.Write(c.Conversation, [.. all.Select(n => $"{n}: \u0003{ColorNames.Code(n)}{ColorNames.All[n]}\u0003")]);
         return Yes;
     }
@@ -203,6 +211,8 @@ public static partial class Commands
                 return Use("", "AppleCat's own sounds");
             case "NEW" or "CHECK" or "PACK" or "PLAY" when Named(c.Rest.Trim()) is null:
                 return MakeSoundTheme(c, what.ToUpperInvariant(), rest);
+            case "SAVE" when Named(c.Rest.Trim()) is null:
+                return MakeSoundTheme(c, "SAVE", rest);
             case "ADD" when rest.Length > 0:
                 try
                 {
@@ -266,6 +276,11 @@ public static partial class Commands
                 : Problem(c, NoSection(value));
         }
 
+        if (name.ToUpperInvariant() is "-ADD" or "-REMOVE")
+        {
+            return ChangeEntries(c.With(value), options, on, name.Equals("-add", StringComparison.OrdinalIgnoreCase), changed);
+        }
+
         var isDefault = name.Equals("-default", StringComparison.OrdinalIgnoreCase);
         var isClearing = name.Equals("-clear", StringComparison.OrdinalIgnoreCase);
         if (isDefault || isClearing)
@@ -304,7 +319,7 @@ public static partial class Commands
 
         if (found.Length != 1)
         {
-            return Which(c, found);
+            return Which(c.With(name), found);
         }
 
         if (isDefault && usual is null && found[0].Usual is null)
@@ -408,6 +423,11 @@ public static partial class Commands
         }
 
         var isDelete = option.Equals("-delete", StringComparison.OrdinalIgnoreCase);
+        if (!isDelete && CommandCall.Split(text) is var (word, after) && word.Equals("-all", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResetShortcuts(c, client, after);
+        }
+
         if (text.Length == 0)
         {
             return Usage(c, "bind");

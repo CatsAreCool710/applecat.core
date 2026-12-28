@@ -48,6 +48,33 @@ public sealed class Finding(ChatApp app)
         return [.. links.Take(most)];
     }
 
+    /// <summary>Whether the bouncer of a network can search, or that of any network for null.</summary>
+    public bool CanAskBouncer(ChatNetwork? network) => app.Networks.Any(n => n.CanSearch && (network is null || n == network));
+
+    /// <summary>
+    /// The messages with some words, newest first: of one conversation, of a network, or of all, and
+    /// of one person or everyone. What a bouncer keeps can be asked for too. Each comes once.
+    /// </summary>
+    public async Task<ImmutableArray<FoundLine>> SearchAsync(string text, ChatNetwork? network, string? conversation, string? sender, bool asksBouncer, int most = 500)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var here = await app.History.SearchAsync(text, network?.Config.Id, conversation is null ? null : network?.HistoryKey(conversation), sender, most);
+        if (!asksBouncer || text.Trim().Length == 0)
+        {
+            return here;
+        }
+
+        static object KeyOf(FoundLine f) => (f.NetworkId, f.Line.MessageId ?? $"{f.Line.Time.ToUnixTimeMilliseconds()} {f.Line.Sender} {f.Line.Text}");
+        var known = here.Select(KeyOf).ToHashSet();
+        var all = here.ToList();
+        foreach (var asked in app.Networks.Where(n => n.CanSearch && (network is null || n == network)).ToList())
+        {
+            all.AddRange((await asked.SearchBouncerAsync(text.Trim(), conversation, sender) ?? []).Where(f => known.Add(KeyOf(f))));
+        }
+
+        return [.. all.OrderByDescending(f => f.Line.Time)];
+    }
+
     /// <summary>What is open isn't all kept: the history can be off, for all or for one.</summary>
     private ImmutableArray<FoundLine> Together(ImmutableArray<FoundLine> kept, Conversation? where, Func<ChatLine, bool> fits, int most)
     {

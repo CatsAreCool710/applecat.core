@@ -70,6 +70,18 @@ public sealed class CatalogTests : IDisposable
     private TestApp App(TimeProvider? clock = null, bool checks = false) => new(folder: Path.Combine(_folder, "data"), clock: clock, web: _site, checksForUpdates: checks);
 
     [Fact]
+    public void The_page_of_a_script_is_opened() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Offer(("purr", "1.0.0", "purr"));
+        string? opened = null;
+        t.App.WindowAsked += (request, _, text) => opened = request == WindowRequest.Browse ? text : null;
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/script page purr"));
+        Assert.EndsWith("/scripts/purr/", opened, StringComparison.Ordinal);
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/script page hiss"));
+    });
+
+    [Fact]
     public void Scripts_are_found_installed_and_updated_from_the_site() => OneThread.Run(async () =>
     {
         await using var t = App();

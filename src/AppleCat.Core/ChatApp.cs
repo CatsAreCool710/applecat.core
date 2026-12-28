@@ -317,6 +317,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>A sound to play now.</summary>
     public event Action<SoundEvent>? Sounded;
 
+    /// <summary>A sound to play now as a theme has it that isn't in use. One that isn't among the files is AppleCat's own.</summary>
+    public event Action<SoundEvent, IReadOnlyDictionary<SoundEvent, string>>? SoundTried;
+
     /// <summary>A script or plugin plays a sound file. The text says what it is, for those who don't hear it.</summary>
     public event Action<string, string>? FileSounded;
 
@@ -909,6 +912,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public static Conversation HomeOf(Conversation shown, ChatLine line) =>
         line.Source is { } source ? source.Network.Find(source.Conversation) ?? source.Network.Server : shown;
 
+    /// <summary>Whether a message of the user's own didn't go out, or nobody can tell.</summary>
+    public static bool CanSendAgain(ChatLine line) => line is { IsOwn: true, SendState: SendState.Failed or SendState.Unknown };
+
+    /// <summary>Sends one again as what it was, to where it belongs.</summary>
+    public static Task<bool> SendAgainAsync(Conversation shown, ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        var home = HomeOf(shown, line);
+        return home.Network.SayAsync(home, line.Text, line.Kind switch { LineKind.Action => MessageKind.Action, LineKind.Notice => MessageKind.Notice, _ => MessageKind.Message });
+    }
+
     /// <summary>Where a reply to a line goes. Null when it can't be answered.</summary>
     public static Conversation? ReplyPlace(Conversation shown, ChatLine line) =>
         HomeOf(shown, line) is { IsTalk: true } home ? home
@@ -1304,7 +1318,18 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Plays a sound for the user to hear it, whatever is turned off.</summary>
-    internal void Hear(SoundEvent sound) => Sounded?.Invoke(sound);
+    /// <param name="files">Those of a theme to try, or null for the sounds in use.</param>
+    internal void Hear(SoundEvent sound, IReadOnlyDictionary<SoundEvent, string>? files = null)
+    {
+        if (files is null)
+        {
+            Sounded?.Invoke(sound);
+        }
+        else
+        {
+            SoundTried?.Invoke(sound, files);
+        }
+    }
 
     /// <summary>Which run of /soundtheme play goes on, or 0 for none.</summary>
     internal long SoundsToHear { get; set; }

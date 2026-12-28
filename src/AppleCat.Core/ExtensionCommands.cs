@@ -24,9 +24,9 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, writes, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
@@ -94,6 +94,11 @@ public static partial class Commands
         if (what == "UPDATE")
         {
             return Update(c, name, isPlugin);
+        }
+
+        if (what == "PAGE" && name.Length > 0)
+        {
+            return OpenExtensionPage(c, name, isPlugin);
         }
 
         if (what == "NEWS")
@@ -314,6 +319,19 @@ public static partial class Commands
                 }
             }
         }
+    }
+
+    /// <summary>Opens the page about one on AppleCat's site.</summary>
+    private static async Task<bool> OpenExtensionPage(CommandCall c, string name, bool isPlugin)
+    {
+        var catalog = c.App.Catalog;
+        if (catalog.Find(name, isPlugin) is null && await catalog.RefreshAsync() is { } problem)
+        {
+            return await Problem(c, problem);
+        }
+
+        return catalog.Find(name, isPlugin) is { } item ? await Ask(c.With(Catalog.PageOf(item.Info).AbsoluteUri), WindowRequest.Browse)
+            : await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} on the site");
     }
 
     /// <summary>Updates one, or all of a kind.</summary>

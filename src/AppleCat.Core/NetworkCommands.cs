@@ -36,7 +36,7 @@ public static partial class Commands
 
     private static IEnumerable<Command> NetworkCommands() =>
     [
-        new("network", "[list [NAME], add [-wizard] [OPTIONS] NAME [ADDRESS [PORT]], modify [OPTIONS] NAME, remove [-history] [-yes] NAME, connect NAME, disconnect NAME, next, previous, move up or down, register [-email ADDRESS] [-password PASSWORD] [ACCOUNT], verify CODE, or set [NAME] [VALUE]]",
+        new("network", "[list [NAME], add [-wizard] [OPTIONS] NAME [ADDRESS [PORT]], modify [OPTIONS] NAME, remove [-history] [-yes] NAME, connect NAME, disconnect NAME, next, previous, move up or down, register [-email ADDRESS] [-password PASSWORD] [ACCOUNT], verify CODE, or set [-network NAME] [-add or -remove] [NAME] [VALUE]]",
             "Lists, adds, changes or removes your networks. Its set changes the one that is open", Network),
         new("server", "[OPTIONS] ADDRESS [PORT] [PASSWORD], or [list, add, modify or remove] [-network NAME] [-first] [OPTIONS] ADDRESS [PORT] [PASSWORD]",
             "Connects to a server, and adds it to your networks when it isn't there. Also lists and changes the servers of your networks", Server),

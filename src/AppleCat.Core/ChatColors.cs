@@ -111,6 +111,13 @@ public static class ChatColors
         }
     }
 
+    /// <summary>What to say once the user has no colors of their own any more.</summary>
+    public static string WhichAreAll(Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return preferences.ColorTheme is { } theme ? $"All colors are those of {theme.Name}" : "All colors are the default ones";
+    }
+
     public static string Write(Rgb color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
 
     /// <summary>Changes a color, or puts it back with nothing. Gives what is wrong, or null.</summary>

@@ -24,17 +24,21 @@ internal static class Verbs
 {
     private static readonly FrozenDictionary<string, string[]> Known = new Dictionary<string, string[]>
     {
+        ["mentions"] = ["goto"],
         ["network"] = ["list", "add", "modify", "remove", "connect", "disconnect", "move", "next", "previous", "register", "verify", "set"],
         ["server"] = ["list", "add", "modify", "remove", "connect", "disconnect"],
         ["channel"] = ["list", "add", "modify", "remove"],
-        ["bookmarks"] = ["goto", "note", "remove"],
+        ["backup"] = ["create", "restore"],
+        ["bookmarks"] = ["goto", "copy", "note", "remove"],
         ["bouncer"] = ["list", "use", "add", "modify", "remove", "on", "off", "import", "login", "logout", "trust", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"],
         ["certificate"] = ["make", "add", "trust"],
         ["colortheme"] = ["save", "add", "export", "remove"],
-        ["dcc"] = ["chat", "send", "get", "close", "trust", "list", "clear"],
+        ["dcc"] = ["chat", "send", "get", "close", "show", "trust", "list", "clear"],
         ["dnd"] = ["on", "off", "until", "hours", "allow", "deny", "list"],
         ["exceptions"] = ["list", "add", "remove"],
         ["invites"] = ["list", "add", "remove"],
+        ["format"] = ["list", .. Commands.FormatNames],
+        ["history"] = ["list"],
         ["layout"] = ["save", "load", "remove", "reset", "list"],
         ["log"] = ["on", "off", "where", "file", "list", "open", "close"],
         ["own_sounds"] = ["add", "play", "remove", "rename"],
@@ -43,12 +47,13 @@ internal static class Verbs
         ["requests"] = ["accept", "refuse", "ignore"],
         ["script"] = ["edit", .. Extensions],
         ["scrollback"] = ["goto", "unread", "home", "end", "older", "clear"],
-        ["soundprofile"] = ["save", "remove"],
-        ["soundtheme"] = ["add", "remove", "new", "check", "pack", "play"],
+        ["soundprofile"] = ["save", "rename", "remove"],
+        ["soundtheme"] = ["add", "remove", "new", "check", "pack", "save", "play"],
+        ["url"] = ["copy", "goto"],
         ["window"] = ["new", "close", "name", "level", "hidelevel", "server", "number", "move", "goto", "last", "next", "previous", "active", "list"],
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-    private static string[] Extensions => ["new", "check", "watch", "list", "load", "unload", "reload", "about", "find", "install", "refresh", "update", "news", "remove", "pack", "folder"];
+    private static string[] Extensions => ["new", "check", "watch", "list", "load", "unload", "reload", "about", "find", "install", "refresh", "update", "news", "page", "remove", "pack", "folder"];
 
     /// <summary>What can come first after a command, or nothing when it has no such words.</summary>
     public static IReadOnlyList<string> Of(string command) => Known.GetValueOrDefault(command, []);

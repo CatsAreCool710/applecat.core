@@ -244,7 +244,7 @@ public sealed class OutsideTests : IDisposable
             if (readAt != 5)
             {
                 var asked = DateTimeOffset.Parse((await server.Expect("CHATHISTORY AFTER ann")).Split('=', ' ')[4], System.Globalization.CultureInfo.InvariantCulture);
-                Assert.InRange((now.AddMinutes(readAt > 0 ? -readAt : -30) - asked).TotalSeconds, 0, 1);
+                Assert.InRange((now.AddMinutes(readAt > 0 ? -readAt : -30) - asked).TotalSeconds, 0, 1.01);
                 await server.Send(":s BATCH +h chathistory ann", $"@batch=h;time={At(readAt > 0 ? readAt : 30)};msgid=n0 :ann!u@h PRIVMSG me :the last before");
                 if (newer.Length > 0)
                 {

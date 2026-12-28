@@ -36,6 +36,20 @@ public static partial class Shortcuts
         return longer.StartsWith(keys + ", ", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Gives every action its usual keys, unless a command has them.</summary>
+    /// <param name="ofActions">The keys of actions that aren't the usual ones.</param>
+    /// <param name="ofCommands">The keys that commands have.</param>
+    /// <param name="actionWith">The action that has some keys now, or null.</param>
+    public static void ResetAll(IDictionary<string, string> ofActions, IEnumerable<string> ofCommands, Func<string, string?> actionWith)
+    {
+        ArgumentNullException.ThrowIfNull(ofActions);
+        ofActions.Clear();
+        foreach (var taken in ofCommands.Select(actionWith).OfType<string>().ToList())
+        {
+            ofActions[taken] = "";
+        }
+    }
+
     [GeneratedRegex(@"(?<=[^+\s,]|\+,)\s*,\s*(?=\S)")]
     private static partial Regex Between();
 }

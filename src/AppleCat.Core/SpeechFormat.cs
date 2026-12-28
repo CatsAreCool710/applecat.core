@@ -242,6 +242,21 @@ public sealed class SpeechFormats
         return format.Default;
     }
 
+    /// <summary>Whether formats come to the same as those of a preset, all of them.</summary>
+    /// <param name="inherited">Those of the settings, for the formats of a network.</param>
+    public static bool Is(FormatSet set, SpeechFormats formats, SpeechFormats? inherited, SpeechFormats preset)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return set.All.All(f => InUse(f, formats, inherited) == InUse(f, preset));
+    }
+
+    /// <summary>The preset that formats are the same as, or null for the user's own.</summary>
+    public static (string Name, SpeechFormats Formats)? PresetOf(FormatSet set, SpeechFormats formats)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return set.Presets.Where(p => Is(set, formats, null, p.Formats)).Select(p => ((string, SpeechFormats)?)p).FirstOrDefault();
+    }
+
     /// <summary>What is wrong with a format, or null when it can be used.</summary>
     public static string? WhyNot(string format)
     {

@@ -187,18 +187,27 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
         }
     }
 
+    /// <summary>How long the lines so far take to go out. It outlives one run of <see cref="SendAsync"/>, as a slow program has many.</summary>
+    private TimeSpan _ahead;
+    private long _aheadAt;
+
+    private TimeSpan Ahead() => _ahead - Stopwatch.GetElapsedTime(_aheadAt) is { Ticks: > 0 } left ? left : TimeSpan.Zero;
+
     private async Task SendAsync()
     {
         // What AppleCat and a bouncer have taken can't be taken back. So it goes to them as slowly
         // as they send it on, and stops when the user says so.
-        for (var number = 0; !IsClosed && _unsent.TryDequeue(out var line); number++)
+        while (!IsClosed && _unsent.TryDequeue(out var line))
         {
-            if (number >= FreeLines)
+            var pace = Where.Network.PaceNow;
+            var cost = pace.PerLine + TimeSpan.FromSeconds((double)line.Length / pace.BytesPerSecond);
+            var ahead = Ahead();
+            (_ahead, _aheadAt) = (ahead + cost, Stopwatch.GetTimestamp());
+            if (ahead + cost > cost * FreeLines)
             {
                 try
                 {
-                    var pace = Where.Network.PaceNow;
-                    await _stopped.Task.WaitAsync(pace.PerLine + TimeSpan.FromSeconds((double)line.Length / pace.BytesPerSecond));
+                    await _stopped.Task.WaitAsync(ahead + cost - (cost * FreeLines));
                     return;
                 }
                 catch (TimeoutException)

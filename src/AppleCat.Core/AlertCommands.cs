@@ -22,10 +22,10 @@ public static partial class Commands
 {
     private static IEnumerable<Command> AlertCommands() =>
     [
-        new("filter", "[here] [TEXT, -TEXT or clear]",
-            "Hides messages that have a text in them, or with a * in it, that are like it. With here, only in this channel, and mentions still show. -TEXT takes one away. Alone, it lists them", c => Filter(c, _hiding)),
-        new("speechfilter", "[here] [TEXT, -TEXT or clear]",
-            "Shows messages that have a text in them without speaking them. A * and here work as in /filter, and here also takes private chats. -TEXT takes one away. Alone, it lists them",
+        new("filter", "[-here] [TEXT, -TEXT or clear]",
+            "Hides messages that have a text in them, or with a * in it, that are like it. With -here, only in this channel, and mentions still show. -TEXT takes one away. Alone, it lists them", c => Filter(c, _hiding)),
+        new("speechfilter", "[-here] [TEXT, -TEXT or clear]",
+            "Shows messages that have a text in them without speaking them. A * and -here work as in /filter, and -here also takes private chats. -TEXT takes one away. Alone, it lists them",
             c => Filter(c, _silencing)),
         new("sounds", "[CHANNEL] [on, off or off TIME]", "Turns the sounds of a conversation off or on. A time is 30 for minutes, 2h, 1d or until 14:30", c =>
             Turn(c, "sounds", "Sounds", w => w.SoundsMutedUntil, (w, v) => w.SoundsMutedUntil = v)),
@@ -54,8 +54,11 @@ public static partial class Commands
     private static Task<bool> Filter(CommandCall c, TextList list)
     {
         var (first, rest) = CommandCall.Split(c.Rest);
-        var isHere = first.Equals("here", StringComparison.OrdinalIgnoreCase);
         var where = c.Conversation;
+
+        // -here alone takes away a filter with that text, when there is one.
+        var isHere = IsWordOrOption(first, "here")
+            && !(first[0] == '-' && rest.Length == 0 && list.Everywhere(c.App.Preferences).Contains("here", StringComparer.OrdinalIgnoreCase));
         var hasOwn = where.Kind == ConversationKind.Channel || (where.IsTalk && !list.IsOnlyInChannels);
         if (isHere && !hasOwn)
         {

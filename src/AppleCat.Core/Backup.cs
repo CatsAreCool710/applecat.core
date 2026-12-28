@@ -23,7 +23,12 @@ using System.Text.Json;
 namespace AppleCat.Core;
 
 /// <summary>What is in a backup.</summary>
-public sealed record BackupContents(bool HasHistory, bool HasScripts, bool HasPasswords);
+public sealed record BackupContents(bool HasHistory, bool HasScripts, bool HasPasswords)
+{
+    /// <summary>What restoring it does, to say before.</summary>
+    public string Replaces => $"This replaces: settings{(HasScripts ? ", scripts" : "")}{(HasHistory ? ", history" : "")}. "
+        + $"What you have now is kept in the folder {Backup.Replaced}, beside your settings, until the next time you restore.";
+}
 
 /// <summary>The password isn't the one that the backup was made with.</summary>
 public sealed class WrongPasswordException : Exception
@@ -76,6 +81,21 @@ public static class Backup
 
     /// <summary>Marks the secret in the file as ours. From the numbers made of a random UUID.</summary>
     private static readonly Oid _kind = new("2.25.187440964530821673359407265921768421937");
+
+    /// <summary>Where a backup goes when nothing else was chosen, under a name that isn't there yet.</summary>
+    public static string UsualPath(ChatApp app, string? folder = null)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        folder ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } documents && Directory.Exists(documents) ? documents : app.DataFolder;
+        var name = Path.Combine(folder, $"AppleCat backup {app.Clock.GetLocalNow():yyyy-MM-dd}");
+        var path = name + ".zip";
+        for (var number = 2; File.Exists(path); number++)
+        {
+            path = $"{name} ({number}).zip";
+        }
+
+        return path;
+    }
 
     /// <summary>Makes a backup. Without a <paramref name="password"/> there are no passwords in it.</summary>
     public static async Task CreateAsync(ChatApp app, string path, bool hasHistory, string? password)

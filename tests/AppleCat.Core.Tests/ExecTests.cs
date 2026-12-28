@@ -148,6 +148,15 @@ public sealed class ExecTests : IDisposable
         await t.Until(() => t.App.Programs.Running.IsEmpty, "stopped");
         Assert.False(await Type(t, "/exec -close"));
 
+        // A program that takes its time for each line doesn't get past the waiting.
+        var slowly = OperatingSystem.IsWindows() ? "for /l %i in (1,1,30) do @(echo slow%i & cmd /c exit)" : "for i in $(seq 30); do echo slow$i; sleep 0.02; done";
+        Assert.True(await Type(t, "/exec -msg ann " + slowly));
+        await t.Until(() => Lines(t).Count(l => l.Contains(" lines still to send", StringComparison.Ordinal)) == 2, "all of the slow ones");
+        var left = Lines(t).Last(l => l.Contains(" lines still to send", StringComparison.Ordinal));
+        Assert.InRange(int.Parse(left.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture), 15, 26);
+        Assert.True(await Type(t, "/exec -close"));
+        await t.Until(() => t.App.Programs.Running.IsEmpty, "the slow one stopped");
+
         // Once with a limit, and what goes with it.
         Assert.False(await Type(t, "/exec -limit many -msg ann " + rows));
         Assert.True(await Type(t, "/exec -limit 2 -msg bob " + rows));
