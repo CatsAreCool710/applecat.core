@@ -191,7 +191,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 ### A network
 
-- `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `applecat.network(key)` finds it again, and `rekey(kept)` changes the keys of an object that began with the name. `id` is only for as long as the script runs.
+- `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `applecat.network(key)` finds it again, and `rekey(kept)` changes the keys of an object that began with the name. Do that at the start and on `ready`, as only then it is known how the server compares nicks. `id` is only for as long as the script runs.
 - `name`, `nick`, `account`, `state`, `isConnected`, `isAway`, `capabilities`, `server`, `conversations`
 - `find(name)`, `has(capability)`, `isChannel(name)`, `same(nick, nick)`, and `fold(name)`, the one form that all spellings of a name share there. Use that in keys, and not small letters.
 - `say(target, text)` and `notice(target, text)` are promises of whether it went out. `send(command, ...parameters)`, `raw(line)`

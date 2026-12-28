@@ -380,12 +380,14 @@
     },
     // With their accents, and joined emoji as one.
     letters: text => host.letters(String(text)),
-    // For what was kept by the names of networks, as "net/nick": the same by their keys.
+    // For what was kept by the names of networks, as "net/nick": the same by their keys. How a
+    // server compares nicks is only known once it is connected, so scripts do this then too.
     rekey(kept, join = (one, other) => other ?? one) {
       const made = {};
       for (const [old, value] of Object.entries(kept)) {
-        const its = applecat.networks.find(n => old.toLowerCase().startsWith(`${n.name.toLowerCase()}/`));
-        const key = its ? `${its.key}/${its.fold(old.slice(its.name.length + 1))}` : old;
+        const its = applecat.networks.find(n => old.startsWith(`${n.key}/`)) ?? applecat.networks.find(n => old.toLowerCase().startsWith(`${n.name.toLowerCase()}/`));
+        const name = its && old.slice((old.startsWith(`${its.key}/`) ? its.key : its.name).length + 1);
+        const key = its ? `${its.key}/${its.isConnected ? its.fold(name) : name.toLowerCase()}` : old;
         made[key] = key in made ? join(made[key], value) : value;
       }
       return made;

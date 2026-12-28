@@ -664,7 +664,7 @@ public sealed class ExtensionTests : IDisposable
         t.Network.Handle(Said("three") with { OnlyFor = "@" });
         t.Network.Handle(Said("four") with { Conversation = "ann" });
         Assert.True(await Type(t, "/told"));
-        Assert.Equal("one true,two false,three false,four false|4|{ann}|true|Net|KEY/{a}3,gone/b3", Texts(t)[^1]);
+        Assert.Equal("one true,two false,three false,four false|4|{ann}|true|Net|KEY/[a]1,KEY/{a}2,gone/b3", Texts(t)[^1]);
     });
 
     [Fact]
