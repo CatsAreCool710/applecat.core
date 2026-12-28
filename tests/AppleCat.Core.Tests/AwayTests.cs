@@ -327,10 +327,10 @@ public class AwayTests
         await using var t = await Connect(server, clock);
         t.App.Preferences.AnswersWhenAway = true;
         await GoAway(t, server);
-        await server.Send([.. Enumerable.Range(1, 9).Select(n => $":p{n}!p@h PRIVMSG me :hi")]);
+        await server.Send([.. Enumerable.Range(1, 9).Select(n => $":p{n}!p{n}@h PRIVMSG me :hi")]);
         await t.Until(() => t.Network.Find("p9") is not null, "all nine");
         clock.Advance(TimeSpan.FromSeconds(11));
-        await server.Send(":p1!p@h PRIVMSG me :again", ":p9!p@h PRIVMSG me :again");
+        await server.Send(":p1!p1@h PRIVMSG me :again", ":p9!p9@h PRIVMSG me :again");
         for (var n = 1; n <= 4; n++)
         {
             Assert.Equal($"NOTICE p{n} :I'm away: lunch", await Next(server));
@@ -344,14 +344,14 @@ public class AwayTests
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set away_answer_again 20"));
         Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set away_answer_most 0"));
         clock.Advance(TimeSpan.FromMinutes(19));
-        await server.Send(At(clock.GetUtcNow()) + " :p1!p@h PRIVMSG me :too soon");
+        await server.Send(At(clock.GetUtcNow()) + " :p1!p1@h PRIVMSG me :too soon");
         await t.Until(() => t.Conversation("p1").Lines.Any(l => l.Text == "too soon"), "too soon");
         clock.Advance(TimeSpan.FromMinutes(2));
-        await server.Send(At(clock.GetUtcNow()) + " :p1!p@h PRIVMSG me :later", At(clock.GetUtcNow()) + " :p2!p@h PRIVMSG me :one too many");
+        await server.Send(At(clock.GetUtcNow()) + " :p1!p1@h PRIVMSG me :later", At(clock.GetUtcNow()) + " :p2!p2@h PRIVMSG me :one too many");
         Assert.Equal("NOTICE p1 :I'm away: lunch", await Next(server));
         await t.Until(() => t.Conversation("p2").Lines.Any(l => l.Text == "one too many"), "one too many");
         clock.Advance(TimeSpan.FromSeconds(31));
-        await server.Send(At(clock.GetUtcNow()) + " :p3!p@h PRIVMSG me :in turn");
+        await server.Send(At(clock.GetUtcNow()) + " :p3!p3@h PRIVMSG me :in turn");
         Assert.Equal("NOTICE p3 :I'm away: lunch", await Next(server));
         Assert.Empty(t.Failures);
     });

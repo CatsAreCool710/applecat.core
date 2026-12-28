@@ -36,7 +36,7 @@ public static partial class Commands
 
     private static IEnumerable<Command> NetworkCommands() =>
     [
-        new("network", "[list [NAME], add [-wizard] [OPTIONS] NAME [ADDRESS [PORT]], modify [OPTIONS] NAME, remove [-history] [-yes] NAME, connect NAME, disconnect NAME, next, previous, move up or down, register [-email ADDRESS] [-password PASSWORD] [ACCOUNT], verify CODE, or set [-network NAME] [-add or -remove] [NAME] [VALUE]]",
+        new("network", "[list [NAME], add [OPTIONS] NAME [ADDRESS [PORT]], modify [OPTIONS] NAME, remove [-history] [-yes] NAME, connect NAME, disconnect NAME, next, previous, move up or down, register [-email ADDRESS] [-password PASSWORD] [ACCOUNT], verify CODE, or set [-network NAME] [-add or -remove] [NAME] [VALUE]]",
             "Lists, adds, changes or removes your networks. Its set changes the one that is open", Network),
         new("server", "[OPTIONS] ADDRESS [PORT] [PASSWORD], or [list, add, modify or remove] [-network NAME] [-first] [OPTIONS] ADDRESS [PORT] [PASSWORD]",
             "Connects to a server, and adds it to your networks when it isn't there. Also lists and changes the servers of your networks", Server),
@@ -217,17 +217,12 @@ public static partial class Commands
         return Answer(c, Listed(c, network.Title));
     }
 
-    /// <summary>Adds or changes what was typed, or asks for the rest of it.</summary>
+    /// <summary>Adds or changes what was typed.</summary>
     private static Task<bool> Draft(CommandCall c, NetworkDraft draft)
     {
         if (draft.Problem is { } problem)
         {
             return Problem(c, problem);
-        }
-
-        if (draft.IsWizard)
-        {
-            return c.App.Client?.StartWizard(draft) == true ? Yes : Problem(c, "This program has no wizard for that. /help network tells what to type");
         }
 
         var done = draft.Apply();
@@ -341,7 +336,7 @@ public static partial class Commands
         }
 
         var draft = NetworkDraft.Read(app, text, isServer: true);
-        if (draft.Problem is not null || draft.IsWizard)
+        if (draft.Problem is not null)
         {
             return await Draft(c, draft);
         }

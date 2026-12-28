@@ -291,6 +291,7 @@ public sealed class Completion
     /// </summary>
     public static Completion? Suggest(Conversation conversation, string text, int caret)
     {
+        text = Commands.Meant(text, conversation.Network.App.Preferences);
         var start = StartOfWord(text, caret);
         var word = text[start..caret];
         var isCommand = text.StartsWith('/') && !text.StartsWith("//", StringComparison.Ordinal);
@@ -320,6 +321,7 @@ public sealed class Completion
     /// <summary>Starts on the word before the caret, or gives null when nothing fits.</summary>
     public static Completion? Start(Conversation conversation, string text, int caret)
     {
+        text = Commands.Meant(text, conversation.Network.App.Preferences);
         if (caret > 1 && text.StartsWith("/^", StringComparison.Ordinal))
         {
             // The ^ hides what comes of a command, and is no part of its name.

@@ -448,7 +448,9 @@ public sealed class Wording(Func<Preferences> preferences)
             .Select(k => (Count: all.Count(l => l == k.Item1), Verb: k.Item2)).Where(k => k.Count > 0).Select(k => $"{k.Count} {k.Verb}"));
     }
 
-    public static string Joined(JoinedEvent e, bool hasHost = false) => e.IsSelf ? $"You joined {e.Channel}" : $"{Who(e.User, hasHost)} joined";
+    public static string Joined(JoinedEvent e, bool hasHost = false, bool hasDetails = false) => e.IsSelf ? $"You joined {e.Channel}"
+        : $"{Who(e.User, hasHost)} joined" + (hasDetails && e.User.Account is { Length: > 0 } account ? $", account {account}" : "")
+            + (hasDetails && Irc.Text.FormattedText.Strip(e.User.RealName ?? "").Trim() is { Length: > 0 } name ? $", {name}" : "");
 
     public static string Parted(PartedEvent e, bool hasHost = false) => (e.IsSelf ? $"You left {e.Channel}" : $"{Who(e.User, hasHost)} left") + Because(e.Reason);
 
@@ -458,10 +460,10 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string Quit(QuitEvent e, bool hasHost = false) => $"{Who(e.User, hasHost)} quit{(e.IsNetsplit ? " (netsplit)" : Because(e.Reason))}";
 
     /// <summary>Those who are gone or back because servers lost each other, in one line.</summary>
-    internal static string Netsplit(string servers, IReadOnlyList<string> nicks, bool areBack)
+    internal static string Netsplit(string servers, IReadOnlyList<string> nicks, bool areBack, int most = 10)
     {
-        const int Most = 10;
-        var who = nicks.Count <= Most + 1 ? And(nicks) : $"{string.Join(", ", nicks.Take(Most))} and {nicks.Count - Most} others";
+        // "and 1 other" would be no shorter than the nick.
+        var who = most == 0 || nicks.Count <= most + 1 ? And(nicks) : $"{string.Join(", ", nicks.Take(most))} and {nicks.Count - most} others";
 
         // Some servers hide their names.
         var names = servers.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -696,7 +698,15 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string Moment(DateTimeOffset time) => time.ToLocalTime().ToString("f", Culture);
 
     /// <summary>What the server knows about someone, a line for each thing.</summary>
-    public static ImmutableArray<string> Whois(WhoisEvent e, DateTimeOffset now)
+    /// <summary>!12345cats is one of several channels !cats, on networks with such channels. The first five signs only tell them apart.</summary>
+    private static string WithoutId(string channel)
+    {
+        var at = channel.IndexOf('!', StringComparison.Ordinal);
+        return at >= 0 && channel.Length > at + 6 && channel[..at].All(c => !char.IsLetterOrDigit(c)) && channel[(at + 1)..(at + 6)].All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c))
+            ? channel[..(at + 1)] + channel[(at + 6)..] : channel;
+    }
+
+    public static ImmutableArray<string> Whois(WhoisEvent e, DateTimeOffset now, bool hidesIds = false)
     {
         var lines = ImmutableArray.CreateBuilder<string>();
         var user = e.User;
@@ -714,7 +724,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
         if (!e.Channels.IsEmpty)
         {
-            lines.Add($"Channels: {string.Join(", ", e.Channels)}");
+            lines.Add($"Channels: {string.Join(", ", hidesIds ? e.Channels.Select(WithoutId) : e.Channels)}");
         }
 
         if (e.AwayReason is not null || user.IsAway)

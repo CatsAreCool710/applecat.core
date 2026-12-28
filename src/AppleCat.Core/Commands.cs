@@ -204,23 +204,23 @@ public static partial class Commands
             [] => Invitations(c),
             _ => Usage(c, "invite"),
         }),
-        new("kick", "[CHANNEL] NICK[,NICK…] [REASON]", "Kicks someone from the channel, or several at once", Kick),
+        new("kick", "[-yes] [CHANNEL] NICK[,NICK…] [REASON]", "Kicks someone from the channel, or several at once", Kick),
         new("bans", "[CHANNEL] [NICK or TEXT]", "Lists the bans of a channel, or only those that fit someone or have a text in them",
             c => c.TakeChannel().Text.Length > 0 ? FindBans(c) : ListOf(c, 'b', "bans"), "banlist"),
         new("quiets", "[CHANNEL]", "Lists the mutes of a channel (+q)", c => ListOf(c, 'q', "quiets"), "quietlist"),
         new("exceptions", ExceptionUsage, "Lists the ban exceptions of a channel (+e), or adds or removes some", c => Exceptions(c, 'e', "exceptions"), "exceptlist"),
-        new("op", "[CHANNEL] NICK…", "Gives op (+o)", c => Status(c, 'o', true)),
-        new("deop", "[CHANNEL] NICK…", "Removes op (-o)", c => Status(c, 'o', false), "dop"),
-        new("halfop", "[CHANNEL] NICK…", "Gives halfop (+h)", c => Status(c, 'h', true)),
-        new("dehalfop", "[CHANNEL] NICK…", "Removes halfop (-h)", c => Status(c, 'h', false)),
-        new("voice", "[CHANNEL] NICK…", "Gives voice (+v)", c => Status(c, 'v', true)),
-        new("devoice", "[CHANNEL] NICK…", "Removes voice (-v)", c => Status(c, 'v', false)),
+        new("op", "[-yes] [CHANNEL] NICK…", "Gives op (+o)", c => Status(c, 'o', true)),
+        new("deop", "[-yes] [CHANNEL] NICK…", "Removes op (-o)", c => Status(c, 'o', false), "dop"),
+        new("halfop", "[-yes] [CHANNEL] NICK…", "Gives halfop (+h)", c => Status(c, 'h', true)),
+        new("dehalfop", "[-yes] [CHANNEL] NICK…", "Removes halfop (-h)", c => Status(c, 'h', false)),
+        new("voice", "[-yes] [CHANNEL] NICK…", "Gives voice (+v)", c => Status(c, 'v', true)),
+        new("devoice", "[-yes] [CHANNEL] NICK…", "Removes voice (-v)", c => Status(c, 'v', false)),
         new("mode", "[NAME] [MODES]", "Shows or changes channel or user modes", Mode),
         new("list", "[TEXT]", "Lists the network's channels, or those with a text in their name or topic", c => Ask(c, WindowRequest.ChannelList)),
 
         new("whois", "[SERVER OR NICK] NICK", "Looks up a user", c => (c.Rest.Length > 0 ? CommandCall.Words(c.Rest)
             : c.Conversation.IsPrivate ? [c.Conversation.Nick] : null) is { } nicks
-                ? c.Network.SendAsync("WHOIS", [.. nicks.Take(2)]) : Usage(c, "whois")),
+                ? c.Network.AskWhoisAsync([.. nicks.Take(2)]) : Usage(c, "whois")),
         new("whowas", "NICK", "Looks up a user who left", c => c.Rest.Length > 0
             ? c.Network.SendAsync("WHOWAS", CommandCall.Split(c.Rest).First) : Usage(c, "whowas")),
         new("ctcp", "NICK COMMAND [TEXT]", "Sends a CTCP request, such as VERSION or TIME", c =>
@@ -551,7 +551,21 @@ public static partial class Commands
     /// text can stay there.
     /// </summary>
     public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo = null) =>
-        text.Trim().Length == 0 ? Task.FromResult(false) : app.AsUserAsync(() => ReadAsync(app, conversation, text, replyTo));
+        text.Trim().Length == 0 ? Task.FromResult(false) : app.AsUserAsync(() => ReadAsync(app, conversation, Meant(text, app.Preferences), replyTo));
+
+    /// <summary>
+    /// What was typed, with a / where the user's own sign for commands is, as in .help. A sign that no
+    /// letter follows, as in ..., is part of a message.
+    /// </summary>
+    public static string Meant(string text, Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(preferences);
+        return text.Length > 1 && text[0] != '/' && preferences.CommandMarks.Contains(text[0], StringComparison.Ordinal) && (char.IsLetter(text[1]) || (text[1] == '^' && text.Length > 2)) ? "/" + text[1..] : text;
+    }
+
+    /// <summary>Whether what was typed is a command, and not a message.</summary>
+    public static bool IsCommand(string text, Preferences preferences) => Meant(text, preferences) is ['/', ..] meant && !meant.StartsWith("//", StringComparison.Ordinal);
 
     private static Task<bool> ReadAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo) =>
         (Asks(conversation, text) || HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
@@ -593,7 +607,7 @@ public static partial class Commands
     /// Whether what was typed has a password in it: a login, a server or bouncer command, or a
     /// channel's key. Scripts don't see it then, and it isn't remembered for the Up key.
     /// </summary>
-    public static bool HasSecret(ChatApp app, Conversation conversation, string text) => HasSecret(app, conversation, text.Trim(), 0);
+    public static bool HasSecret(ChatApp app, Conversation conversation, string text) => HasSecret(app, conversation, Meant(text.Trim(), app.Preferences), 0);
 
     /// <summary>
     /// Fills in the variables of a command that was written down before, such as one for keys. One
@@ -750,6 +764,11 @@ public static partial class Commands
         var isHidden = HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text);
         if (((isHidden ? ByName.GetValueOrDefault(name) : null) ?? Find(app, name)) is not { } command)
         {
+            if (app.Preferences.HasNumberCommands && rest.Length == 0 && name.Length is > 0 and < 4 && name.All(char.IsAsciiDigit))
+            {
+                return RunAsync(app, conversation, "/window " + name, null, within.Add("WINDOW"));
+            }
+
             app.Reply(conversation, NotHere(app, name) ?? $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
             return Task.FromResult(false);
         }
@@ -806,6 +825,10 @@ public static partial class Commands
     /// <summary>Only the places for what is typed after an alias, to see what it says without any.</summary>
     [GeneratedRegex(@"\$(?:\$|\*|[CN]\b|[0-9]-?)")]
     private static partial Regex Places();
+
+    /// <summary>What /wall sends, with $0 for the channel and $1- for the message.</summary>
+    private static string WallText(string format, string channel, string text) => (format.Length == 0 ? "$1-" : format)
+        .Replace("$1-", "\0", StringComparison.Ordinal).Replace("$0", channel, StringComparison.Ordinal).Replace("\0", text, StringComparison.Ordinal);
 
     /// <summary>Why an alias can't have this name, or null.</summary>
     public static string? AliasProblem(string name)
@@ -1390,12 +1413,20 @@ public static partial class Commands
 
     private static async Task<bool> Kick(CommandCall c)
     {
+        var isSure = TakeYes(ref c);
         var (channel, rest) = c.TakeChannel();
         var (nicks, reason) = TakeNicks(rest);
         if (channel is null || nicks.Count == 0)
         {
             return await Usage(c, "kick");
         }
+
+        if (await FittingAsync(c, channel, nicks, isSure, "kick") is not { } fitting)
+        {
+            return false;
+        }
+
+        nicks = fitting;
 
         // One by one, since few servers take several at once.
         reason = reason.Length > 0 ? reason : c.Network.KickMessage;
@@ -1409,25 +1440,81 @@ public static partial class Commands
         return isDone;
     }
 
+    /// <summary>Takes a -yes at the start.</summary>
+    private static bool TakeYes(ref CommandCall c)
+    {
+        var (first, after) = CommandCall.Split(c.Rest);
+        if (!first.Equals("-yes", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        c = c.With(after);
+        return true;
+    }
+
+    /// <summary>
+    /// The nicks, with those that a wildcard such as ann* stands for, but never the user's own. Null when
+    /// nobody fits, or more than the user wants at once.
+    /// </summary>
+    private static async Task<List<string>?> FittingAsync(CommandCall c, string channel, IEnumerable<string> nicks, bool isSure, string command)
+    {
+        List<string> all = [];
+        foreach (var nick in nicks)
+        {
+            if (!nick.AsSpan().ContainsAny('*', '?'))
+            {
+                all.Add(nick);
+                continue;
+            }
+
+            var fitting = c.Network.Find(channel)?.People.Select(p => p.Nick)
+                .Where(n => !c.Network.Names.Equals(n, c.Network.Nick) && BanMasks.Fits(nick + "!*@*", new UserInfo(n) { User = "x", Host = "x" }, c.Network.Rules.CaseMapping)).ToList() ?? [];
+            if (fitting.Count == 0)
+            {
+                await Problem(c, $"Nobody in {channel} fits {nick}");
+                return null;
+            }
+
+            var most = c.App.Preferences.MostByWildcard;
+            if (!isSure && most > 0 && fitting.Count > most)
+            {
+                await Problem(c, $"{nick} stands for {fitting.Count} people. /{command} -yes {c.Rest} does it anyway");
+                return null;
+            }
+
+            all.AddRange(fitting);
+        }
+
+        return [.. all.Distinct(c.Network.Names)];
+    }
+
     private static async Task<bool> Status(CommandCall c, char mode, bool isAdded)
     {
+        var isSure = TakeYes(ref c);
         var (channel, rest) = c.TakeChannel();
         var nicks = CommandCall.Words(rest);
+        var command = (mode, isAdded) switch
+        {
+            ('o', true) => "op",
+            ('o', false) => "deop",
+            ('h', true) => "halfop",
+            ('h', false) => "dehalfop",
+            (_, true) => "voice",
+            _ => "devoice",
+        };
         if (channel is null || nicks.Length == 0)
         {
-            return await Usage(c, (mode, isAdded) switch
-            {
-                ('o', true) => "op",
-                ('o', false) => "deop",
-                ('h', true) => "halfop",
-                ('h', false) => "dehalfop",
-                (_, true) => "voice",
-                _ => "devoice",
-            });
+            return await Usage(c, command);
+        }
+
+        if (await FittingAsync(c, channel, nicks, isSure, command) is not { } fitting)
+        {
+            return false;
         }
 
         var most = int.TryParse(c.Network.Rules.Tokens.GetValueOrDefault("MODES"), out var limit) && limit > 0 ? limit : 3;
-        foreach (var group in nicks.Chunk(most))
+        foreach (var group in fitting.Chunk(most))
         {
             if (!await c.Network.SendAsync("MODE", [channel, (isAdded ? "+" : "-") + new string(mode, group.Length), .. group]))
             {

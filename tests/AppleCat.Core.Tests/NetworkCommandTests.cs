@@ -208,33 +208,4 @@ public class NetworkCommandTests
         completed?.Move(1);
         Assert.Equal(filled, completed?.Text);
     });
-
-    [Fact]
-    public void A_wizard_knows_what_was_said_already() => OneThread.Run(async () =>
-    {
-        await using var t = new TestApp();
-        Assert.False(await Type(t, "/network add -wizard"));
-        Assert.Contains("no wizard", Last(t), StringComparison.Ordinal);
-
-        var draft = NetworkDraft.Read(t.App, "-wizard irc.example.org:+7000", isServer: true);
-        Assert.True(draft.IsWizard);
-        Assert.Null(draft.Problem);
-        Assert.Equal([NetworkField.Address, NetworkField.Port, NetworkField.Encryption], draft.Given.Order());
-        Assert.NotNull(draft.WhyNot(NetworkField.Nick, "two words"));
-        Assert.Null(draft.WhyNot(NetworkField.Nick, "ann"));
-        Assert.DoesNotContain(NetworkField.Nick, draft.Given);
-        Assert.Null(draft.Set(NetworkField.Name, "Example"));
-        Assert.Null(draft.Set(NetworkField.Nick, "ann"));
-        Assert.Null(draft.Set(NetworkField.Channels, "cats, #dogs"));
-        Assert.Null(draft.Set(NetworkField.Login, "nickserv"));
-        Assert.Null(draft.Set(NetworkField.Password, "hunter2"));
-        Assert.Null(draft.Set(NetworkField.ConnectAtStart, "yes"));
-        var (filled, secrets) = draft.Filled();
-        Assert.Equal(("irc.example.org", 7000, "hunter2"), (filled.Host, filled.Port, secrets[Secrets.Account(filled.Id)]));
-        var done = draft.Apply();
-        var config = done.Network!.Config;
-        Assert.Equal(("Example", "irc.example.org", 7000, "ann", LoginKind.NickServ, true), (config.Name, config.Host, config.Port, config.Nick, config.Login, config.ConnectAtStart));
-        Assert.Equal(["#cats", "#dogs"], config.Channels.Select(c => c.Name));
-        Assert.Equal([], NetworkDraft.Read(t.App, "-wizard", isServer: false).Given);
-    });
 }

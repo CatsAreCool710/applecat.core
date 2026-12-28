@@ -75,7 +75,7 @@ public static class PasteGuard
         };
 
         // A command isn't what anyone thinks of when choosing that.
-        return usual is { } choice && !IsCommand(text) && Choices(where, text).Any(c => c.Choice == choice) ? choice : null;
+        return usual is { } choice && !IsCommand(where, text) && Choices(where, text).Any(c => c.Choice == choice) ? choice : null;
     }
 
     /// <summary>
@@ -90,7 +90,7 @@ public static class PasteGuard
         List<(PasteChoice, string)> choices = [];
 
         // What is encrypted here would be there for everyone with the link.
-        if (!IsCommand(text) && !where.IsEncrypted && SiteOf(where) is { } site)
+        if (!IsCommand(where, text) && !where.IsEncrypted && SiteOf(where) is { } site)
         {
             choices.Add((PasteChoice.Upload, $"Upload it to {site.Host} as a text file, and send the link"));
         }
@@ -106,7 +106,7 @@ public static class PasteGuard
             : $"Send it as {pieces.Length} messages{(wait >= TimeSpan.FromSeconds(5) ? $", which takes about {Wording.Duration(wait)}" : "")}"));
 
         // Last, as others can read it: nobody should end up there by pressing Enter once too often.
-        if (!IsCommand(text) && !where.IsEncrypted && where.Network.IsConnected && network.App.PasteSite is { } paste)
+        if (!IsCommand(where, text) && !where.IsEncrypted && where.Network.IsConnected && network.App.PasteSite is { } paste)
         {
             choices.Add((PasteChoice.Site, $"Put it on {paste.Name}{(paste.Days is { } days ? $" for {Phrases.Count(days, "day")}" : "")}{(paste.Encrypts ? ", encrypted," : ",")} and send the link. Anyone who has the link can read it"));
         }
@@ -119,13 +119,13 @@ public static class PasteGuard
     {
         ArgumentNullException.ThrowIfNull(where);
         ArgumentNullException.ThrowIfNull(text);
-        return IsCommand(text) ? $"This command makes {count} messages" : $"Send {count} messages to {where.Title}";
+        return IsCommand(where, text) ? $"This command makes {count} messages" : $"Send {count} messages to {where.Title}";
     }
 
-    private static bool IsCommand(string text) => text.TrimStart() is ['/', not '/', ..];
+    private static bool IsCommand(Conversation where, string text) => Commands.IsCommand(text.TrimStart(), where.Network.App.Preferences);
 
     private static bool IsTogether(Conversation where, string text) =>
-        where.Network.Can("draft/multiline") && !IsCommand(text) && !where.IsEncrypted && text.Trim().Contains('\n', StringComparison.Ordinal);
+        where.Network.Can("draft/multiline") && !IsCommand(where, text) && !where.IsEncrypted && text.Trim().Contains('\n', StringComparison.Ordinal);
 
     /// <summary>Where uploads go from here, or null.</summary>
     private static Uri? SiteOf(Conversation where) =>

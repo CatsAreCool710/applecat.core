@@ -270,6 +270,27 @@ public static class Options
             Number<Preferences>("autoignore_lines", "More than this many of a kind are a flood", p => p.AutoIgnoreLines, (p, v) => p.AutoIgnoreLines = v, 1, 100),
             Number<Preferences>("autoignore_seconds", "When they come within this many seconds", p => p.AutoIgnoreSeconds, (p, v) => p.AutoIgnoreSeconds = v, 1, 600),
             Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
+            Switch<Preferences>("show_own_nickchange_once", "Shows your own new nick once, and not in every channel", p => p.ShowsOwnNickOnce, (p, v) => p.ShowsOwnNickOnce = v),
+            Switch<Preferences>("show_away_once", "Who goes away and comes back is only shown in the channel that is open, and not in all that you share", p => p.ShowsAwayOnce, (p, v) => p.ShowsAwayOnce = v),
+            Switch<Preferences>("show_extended_join", "Joins say the account and the real name too, on servers that tell them", p => p.ShowsExtendedJoins, (p, v) => p.ShowsExtendedJoins = v),
+            Switch<Preferences>("show_account_notify", "Shows in channels who logs in to an account or out of it, on servers that tell", p => p.ShowsAccounts, (p, v) => p.ShowsAccounts = v),
+            Switch<Preferences>("query_track_nick_changes", "A private chat goes along when someone writes from another nick, but the same address", p => p.FollowsChats, (p, v) => p.FollowsChats = v),
+            Switch<Preferences>("auto_whowas", "Looks for who left with /whowas when a /whois finds nobody", p => p.AsksWhowas, (p, v) => p.AsksWhowas = v),
+            Switch<Preferences>("whois_hide_safe_channel_id", "A /whois shows !cats for !12345cats, the channels of some old networks", p => p.HidesChannelIds, (p, v) => p.HidesChannelIds = v),
+            Switch<Preferences>("kick_first_on_kickban", "With /kickban, kicks before the ban. Someone fast can be back in between", p => p.KicksBeforeBan, (p, v) => p.KicksBeforeBan = v),
+            Switch<Preferences>("channel_sync", "Asks the server for the addresses, accounts and more of the people in a channel after you join it", p => p.SyncsChannels, (p, v) => p.SyncsChannels = v),
+            Number<Preferences>("channel_max_who_sync", "In channels with at most this many people", p => p.MostToAskAbout, (p, v) => p.MostToAskAbout = v, 1, 100_000),
+            Number<Preferences>("knockout_time", "Minutes until /knockout lets someone in again, when you don't say", p => p.KnockoutMinutes, (p, v) => p.KnockoutMinutes = v, 1, 10_080),
+            Number<Preferences>("max_wildcard_modes", "/kick, /op and the like take at most this many people for a wildcard such as ann*, unless you add -yes. 0 is for any number", p => p.MostByWildcard, (p, v) => p.MostByWildcard = v, 0, 1000),
+            Number<Preferences>("netsplit_max_nicks", "How many of those who quit in a netsplit are named. 0 is for all", p => p.MostSplitNicks, (p, v) => p.MostSplitNicks = v, 0, 1000),
+            Number<Preferences>("netjoin_max_nicks", "How many of those who are back after a netsplit are named. 0 is for all", p => p.MostNetjoinNicks, (p, v) => p.MostNetjoinNicks = v, 0, 1000),
+            Text<Preferences>("usermode", "Your own modes to set after connecting, such as +i, unless a network has its own in user_modes", p => p.UserModes, (p, v) => p.UserModes = v),
+            Text<Preferences>("opermode", "Your own modes to set after you became a server operator with /oper, such as +s", p => p.OperModes, (p, v) => p.OperModes = v),
+            Switch<Preferences>("notice_channel_context", "Shows a notice to you that begins with a channel, such as [#cats], in that channel", p => p.PutsNoticesInChannels, (p, v) => p.PutsNoticesInChannels = v),
+            Text<Preferences>("wall_format", $"How /wall writes to the ops of a channel: $0 is the channel and $1- the message, as in {Preferences.UsualWallFormat}", p => p.WallFormat, (p, v) => p.WallFormat = v),
+            Switch<Preferences>("window_number_commands", "/3 goes to window 3, and so on", p => p.HasNumberCommands, (p, v) => p.HasNumberCommands = v),
+            new("cmdchars", "What a command can begin with, such as /. for both /help and .help. The / always works", [], p => p.CommandMarks, (p, v) =>
+                v.Any(c => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '#' or '&' or '$' or '^' or '@' or '"' or '\'') ? "Letters, digits, spaces and # & $ ^ @ and quotes can't be in cmdchars" : Done(() => p.CommandMarks = v.Length == 0 ? "/" : v)),
             Switch<Preferences>("show_quit_once", "Shows a quit only in one of the channels that someone was in, with the names of all of them", p => p.ShowsQuitOnce, (p, v) => p.ShowsQuitOnce = v),
             Switch<Preferences>("link_titles", "Looks up the titles of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkTitles, (p, v) => p.ShowsLinkTitles = v),
             Switch<Preferences>("link_pictures", "Shows the pictures of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkPictures, (p, v) => p.ShowsLinkPictures = v),
@@ -326,6 +347,7 @@ public static class Options
             Choice<Preferences, MessageAction>("keys_messages_other_twice", "What they do when pressed twice quickly", p => p.OtherMessageTwice, (p, v) => p.OtherMessageTwice = v),
             Choice<Preferences, MessageAction>("keys_messages_other_three_times", "What they do when pressed three times quickly", p => p.OtherMessageThrice, (p, v) => p.OtherMessageThrice = v),
             Switch<Preferences>("join_on_invite", "Joins channels that you are invited to", p => p.JoinsOnInvite, (p, v) => p.JoinsOnInvite = v),
+            Switch<Preferences>("join_auto_chans_on_invite", "Joins a channel that you are invited to when it is one that is joined on connecting", p => p.JoinsKnownOnInvite, (p, v) => p.JoinsKnownOnInvite = v),
             Switch<Preferences>("invite_ask", "Asks whether to join a channel that you are invited to", p => p.AsksOnInvite, (p, v) => p.AsksOnInvite = v),
             Switch<Preferences>("show_topic_on_join", "Shows the topic in a channel when you join it", p => p.ShowsTopicOnJoin, (p, v) => p.ShowsTopicOnJoin = v),
             Switch<Preferences>("away_reply_once", "Shows what someone away says once, and then only when it is another", p => p.ShowsAwayReplyOnce, (p, v) => p.ShowsAwayReplyOnce = v),
@@ -375,6 +397,7 @@ public static class Options
             Switch<Preferences>("message_dividers", "A line between messages", p => p.HasDividers, (p, v) => p.HasDividers = v),
             Switch<Preferences>("message_shading", "A background of its own for every other message", p => p.ShadesRows, (p, v) => p.ShadesRows = v),
             Switch<Preferences>("names_columns", "Shows /names in columns", p => p.ListsNicksInColumns, (p, v) => p.ListsNicksInColumns = v),
+            Number<Preferences>("names_on_join_limit", "With names_on_join, only in channels with at most this many people. 0 is for any number", p => p.MostNicksOnJoin, (p, v) => p.MostNicksOnJoin = v, 0, 100_000),
             Number<Preferences>("names_max_columns", "The most columns for /names, or 0 for as many as fit", p => p.NamesColumns, (p, v) => p.NamesColumns = v, 0, 100),
             Number<Preferences>("names_max_width", "The most letters across for /names, or 0 for the width of the message list", p => p.NamesWidth, (p, v) => p.NamesWidth = v, 0, 1000),
             Switch<Preferences>("nick_colors", "A color for each nick", p => p.ColorsNicks, (p, v) => p.ColorsNicks = v),
@@ -530,9 +553,10 @@ public static class Options
             Text<Preferences>("away_announce_text", $"What the channels that you chose with /awaytell are told when you go away, such as {Preferences.UsualAwayNews}", p => p.AwayNews, (p, v) => p.AwayNews = v),
             Text<Preferences>("back_announce_text", $"What the channels are told when you are back, such as {Preferences.UsualBackNews}", p => p.BackNews, (p, v) => p.BackNews = v),
             Switch<Preferences>("auto_away_bouncers", "Marks you away on bouncers too", p => p.AutoAwayOnBouncers, (p, v) => p.AutoAwayOnBouncers = v),
+            Switch<Preferences>("channels_rejoin_unavailable", "Tries again every five minutes to join a channel that the server says is unavailable for now, as after a netsplit", p => p.RejoinsUnavailable, (p, v) => p.RejoinsUnavailable = v),
             Switch<Preferences>("rejoin_after_kick", "Joins a channel again after a kick, once", p => p.RejoinsAfterKick, (p, v) => p.RejoinsAfterKick = v),
             Switch<Preferences>("keep_left_channels", "Keeps a channel open after you leave it. /close closes it", p => p.KeepsLeftChannels, (p, v) => p.KeepsLeftChannels = v),
-            Choice<Preferences, Irc.Protocol.BanKind>("ban_type", "What bans go by when you don't say", p => p.BanType, (p, v) => p.BanType = v),
+            BanType(),
             .. CtcpReplies.Known.Where(n => n != "CLIENTINFO").Select(n => Text<Preferences>(
                 CtcpText.SettingOf(n), $"The reply to CTCP {n}, or nothing for none", p => p.CtcpReplies.GetValueOrDefault(n) ?? "", (p, v) => p.CtcpReplies = p.CtcpReplies.SetItem(n, v))),
         ]),
@@ -621,7 +645,7 @@ public static class Options
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "back_on_message", "away_answer", "away_answer_text", "away_answer_again",
-            "ban_type", "show_quit_once", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
+            "ban_type", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "query_track_nick_changes", "auto_whowas", "channel_sync", "channel_max_who_sync", "names_on_join_limit", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "kick_first_on_kickban", "knockout_time", "max_wildcard_modes", "opermode", "notice_channel_context", "wall_format", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
         }.Select(n => Program.First(o => o.Name == n)),
     ];
 
@@ -824,6 +848,37 @@ public static class Options
         new(name, about, ["on", "off", "default"], c => read(c) switch { true => "on", false => "off", _ => "default" }, (c, text) =>
             text.Equals("default", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
                 : Turned(text, read(c) ?? usual(c.Usual ?? new())) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default");
+
+    /// <summary>One of the kinds, or custom with what it goes by, such as "custom nick domain".</summary>
+    private static NamedSetting<Preferences> BanType()
+    {
+        var usual = Choice<Preferences, Irc.Protocol.BanKind>("ban_type", "What bans go by when you don't say: normal is user and domain, and custom takes any of nick, user, host and domain after it", p => p.BanType, (p, v) => p.BanType = v);
+        return usual with
+        {
+            Read = p => p.BanType != Irc.Protocol.BanKind.Custom || p.BanParts == Irc.Protocol.BanParts.None ? usual.Read(p) : $"custom {p.BanParts.ToString().Replace(",", "", StringComparison.Ordinal).ToLowerInvariant()}",
+            Write = (p, text) =>
+            {
+                var (kind, rest) = CommandCall.Split(text);
+                if (!kind.Equals("custom", StringComparison.OrdinalIgnoreCase))
+                {
+                    return usual.Write(p, text);
+                }
+
+                var parts = Irc.Protocol.BanParts.None;
+                foreach (var word in CommandCall.Words(rest))
+                {
+                    if (word.Any(c => !char.IsAsciiLetter(c)) || !Enum.TryParse<Irc.Protocol.BanParts>(word, ignoreCase: true, out var part) || part == Irc.Protocol.BanParts.None)
+                    {
+                        return "After custom come one or more of nick, user, host and domain";
+                    }
+
+                    parts |= part;
+                }
+
+                return Done(() => (p.BanType, p.BanParts) = (Irc.Protocol.BanKind.Custom, parts == Irc.Protocol.BanParts.None ? p.BanParts : parts));
+            },
+        };
+    }
 
     private static string? Done(Action action)
     {

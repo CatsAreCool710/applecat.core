@@ -1328,6 +1328,80 @@ public sealed class Preferences : ISoundChoice
 
     public int AutoIgnoreSeconds { get; set; } = 8;
 
+    /// <summary>A private chat goes along when someone writes from another nick, but the same address.</summary>
+    public bool FollowsChats { get; set; } = true;
+
+    /// <summary>Who goes away and comes back is only shown in the channel that is open, and not in all of them.</summary>
+    public bool ShowsAwayOnce { get; set; } = true;
+
+    /// <summary>Asks for what is known of someone who left when a /whois finds nobody.</summary>
+    public bool AsksWhowas { get; set; } = true;
+
+    /// <summary>Shows a new nick of the user's own once, and not in every channel.</summary>
+    public bool ShowsOwnNickOnce { get; set; }
+
+    /// <summary>/kickban kicks and then bans.</summary>
+    public bool KicksBeforeBan { get; set; }
+
+    /// <summary>In a channel with more people than this, they aren't listed after joining. 0 is for any number.</summary>
+    public int MostNicksOnJoin { get; set; }
+
+    /// <summary>Joins say the account and the real name too.</summary>
+    public bool ShowsExtendedJoins { get; set; }
+
+    /// <summary>Tells in channels who logs in to an account or out of it.</summary>
+    public bool ShowsAccounts { get; set; }
+
+    /// <summary>A /whois leaves out the letters and digits that some networks put in the names of ! channels.</summary>
+    public bool HidesChannelIds { get; set; } = true;
+
+    /// <summary>Asks the server for the details of the people in a channel after joining it.</summary>
+    public bool SyncsChannels { get; set; } = true;
+
+    /// <summary>In channels with at most this many of them.</summary>
+    public int MostToAskAbout { get; set; } = 1000;
+
+    /// <summary>Goes to a channel that is joined on connecting when someone invites the user to it.</summary>
+    public bool JoinsKnownOnInvite { get; set; } = true;
+
+    /// <summary>Tries again every five minutes when a channel is unavailable for a while, as after a netsplit.</summary>
+    public bool RejoinsUnavailable { get; set; } = true;
+
+    /// <summary>Minutes until /knockout lets someone in again.</summary>
+    public int KnockoutMinutes { get; set; } = 5;
+
+    /// <summary>One wildcard kicks or changes at most this many people. 0 is for any number.</summary>
+    public int MostByWildcard { get; set; } = 6;
+
+    /// <summary>A line about a netsplit names at most this many. 0 is for all.</summary>
+    public int MostSplitNicks { get; set; } = 10;
+
+    /// <summary>The same for those who are back.</summary>
+    public int MostNetjoinNicks { get; set; } = 10;
+
+    /// <summary>The user's own modes after connecting, unless the network has some.</summary>
+    public string UserModes { get; set; } = "+i";
+
+    /// <summary>Their modes after becoming a server operator with /oper.</summary>
+    public string OperModes { get; set; } = "";
+
+    /// <summary>A notice to the user that begins with [#cats] is shown in that channel.</summary>
+    public bool PutsNoticesInChannels { get; set; } = true;
+
+    /// <summary>How /wall writes to the ops of a channel.</summary>
+    public string WallFormat { get; set; } = UsualWallFormat;
+
+    public const string UsualWallFormat = "[Wall/$0] $1-";
+
+    /// <summary>/3 goes to window 3.</summary>
+    public bool HasNumberCommands { get; set; } = true;
+
+    /// <summary>What a command can begin with. The / always works.</summary>
+    public string CommandMarks { get; set; } = "/";
+
+    /// <summary>What <see cref="Irc.Protocol.BanKind.Custom"/> goes by.</summary>
+    public Irc.Protocol.BanParts BanParts { get; set; }
+
     /// <summary>Shows a quit in one of the channels that someone was in, with the names of all of them.</summary>
     public bool ShowsQuitOnce { get; set; }
 

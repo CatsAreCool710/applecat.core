@@ -260,6 +260,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>The channel that a notice names at its start, as in [#cats] Welcome. Only from a service or someone who is there, or anyone could write into any channel.</summary>
+    private Conversation? NoticeAbout(MessageEvent e)
+    {
+        var text = Irc.Text.FormattedText.Strip(e.Text);
+        var end = text.IndexOf(']', StringComparison.Ordinal);
+        return text is ['[', ..] && end > 2 && Rules.IsChannel(text[1..end]) && Find(text[1..end]) is { Kind: ConversationKind.Channel, IsIn: true } channel
+            && (LineRedactor.IsKnownService(e.Sender.Name, e.Sender.Host) || channel.FindPerson(e.Sender.Name) is not null) ? channel : null;
+    }
+
     private void Noticed(MessageEvent e, string sender, string text, bool isPrivate)
     {
         if (e.IsHistory || e.Conversation is not { } name)
@@ -765,6 +774,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Cipher = Fish,
             Pace = PaceNow,
             SplitMarks = its.SplitMarks,
+            MostToAskAbout = its.SyncsChannels ? its.MostToAskAbout : 0,
             OtherServers = [.. c.Servers.Skip(1).Select(s => new ServerAddress(s.Host, s.PortIn(c.UseTls), s.IsEncrypted(c.UseTls) || (c.UseTls && c.Bouncer != BouncerKind.None))
             {
                 Password = Secret(NetworkEdits.PasswordName(c, s)),
@@ -1518,7 +1528,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     _ = WatchAsync(RunChannelCommandsAsync(where));
                 }
 
-                if (Preferences.ListsNicksOnJoin && !e.IsHistory && !_listing.ContainsKey(e.Channel))
+                if (Preferences.ListsNicksOnJoin && (Preferences.MostNicksOnJoin == 0 || e.Members.Length <= Preferences.MostNicksOnJoin) && !e.IsHistory && !_listing.ContainsKey(e.Channel))
                 {
                     ShowPeople(e.Channel, e.Members, NickGroups.All, onlyCounts: false, e, isAsked: false);
                 }
@@ -1865,7 +1875,26 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public Task<bool> WhoisAsync(string nick)
     {
         _whoisFor = (nick, App.Clock.GetTimestamp());
-        return SendAsync("WHOIS", nick);
+        return AskWhoisAsync(nick);
+    }
+
+    /// <summary>Whom the user asked about, for a /whowas when they aren't there.</summary>
+    private HashSet<string> AskedAbout => field ??= new(Names);
+
+    /// <summary>Asks the server who someone is, also with the server or nick to ask before it. The answer is shown.</summary>
+    internal Task<bool> AskWhoisAsync(params string[] words)
+    {
+        if (Preferences.AsksWhowas && words is [.., var nick] && !nick.AsSpan().ContainsAny("*?,"))
+        {
+            if (AskedAbout.Count > 50)
+            {
+                AskedAbout.Clear();
+            }
+
+            AskedAbout.Add(nick);
+        }
+
+        return SendAsync("WHOIS", words);
     }
 
     /// <summary>
@@ -1971,7 +2000,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public ImmutableArray<string> DescribeWhois(WhoisEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        return [.. Wording.Whois(e, App.Clock.GetUtcNow()), .. Profiles.Of(e.User.Nick).Select(p => $"{p.Detail.Title}: {p.Value}")];
+        return [.. Wording.Whois(e, App.Clock.GetUtcNow(), Preferences.HidesChannelIds), .. Profiles.Of(e.User.Nick).Select(p => $"{p.Detail.Title}: {p.Value}")];
     }
 
     public Task<bool> CancelSendingAsync() => SendAsync(async irc =>
@@ -2621,6 +2650,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 asked.TrySetResult(null);
                 break;
             case WhoisEvent e:
+                AskedAbout.Remove(e.User.Nick);
                 var hasWindow = _whoisFor is var (askedFor, whoisAt) && Names.Equals(askedFor, e.User.Nick) && App.Clock.GetElapsedTime(whoisAt) < TimeSpan.FromSeconds(30);
                 foreach (var text in DescribeWhois(e))
                 {
@@ -2667,6 +2697,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case JoinFailedEvent e:
                 _newKeys.Remove(e.Channel);
+                if (e is { Code: "437", IsHistory: false } && Preferences.RejoinsUnavailable && !WaitsFor(e.Channel))
+                {
+                    // Told once, and not each time that it still can't be joined.
+                    break;
+                }
+
                 Tell(Find(e.Channel), LineKind.Error, Levels.ClientError, $"Couldn't join {e.Channel}: {e.Detail}", e, isSaid: false, Preferences.ChannelErrorsGo);
                 App.Announcer.Problem($"Couldn't join {e.Channel}: {e.Detail}");
                 App.JoinFailed(this, e.Channel);
@@ -2715,7 +2751,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case ServerReplyEvent e:
                 TakeAccountAnswer(e);
+                if (e.Code == "381" && Preferences.OperModes.Trim() is { Length: > 0 } operModes)
+                {
+                    _ = SendAsync("MODE", [Nick, .. CommandCall.Words(operModes)]);
+                }
+
                 ServerSaid(e);
+                if (e is { Code: "401" or "402", Context: [var sought, ..] } && AskedAbout.Remove(sought))
+                {
+                    _ = WatchAsync(SendAsync("WHOWAS", sought));
+                }
+
                 break;
             case AccountCreatedEvent e:
                 TakeAccountAnswer(e);
@@ -2782,6 +2828,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ServiceSpoke?.Invoke(e.Sender.Name, Irc.Text.FormattedText.Strip(e.Text));
         }
 
+        if (isPrivate && !isDirect && e is { IsOwn: false, Kind: MessageKind.Notice } && Preferences.PutsNoticesInChannels && NoticeAbout(e) is { } about)
+        {
+            // Of a channel, but still to the user alone.
+            (e, name, isPrivate) = (e with { Conversation = about.Name, IsPrivateInChannel = true }, about.Name, false);
+        }
+
         var kind = e.Kind switch
         {
             MessageKind.Action => LineKind.Action,
@@ -2801,6 +2853,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (ignoring.IsHidden || (!e.IsOwn && name is not null && (Filters.Fits(App.Preferences.Filters, Irc.Text.FormattedText.Strip(text)) || Filters.Fits(Config.Filters, Irc.Text.FormattedText.Strip(text)))))
         {
             return;
+        }
+
+        if (isPrivate && !isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None)
+        {
+            FollowChat(e, name!);
         }
 
         if (isPrivate && !isDirect)
@@ -2855,6 +2912,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 own = OpenChat(name);
             }
+        }
+
+        if (own is { Kind: ConversationKind.Chat } && !e.IsOwn && !e.IsHistory && e.Sender is { User.Length: > 0, Host.Length: > 0 })
+        {
+            own.CameFrom = ($"{e.Sender.User}@{e.Sender.Host}", e.Account);
         }
 
         if (!e.IsOwn)
@@ -3388,7 +3450,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         WasAway = false;
         _ownModes.Clear();
         OwnModes = "";
-        if (Config.UserModes.Trim() is { Length: > 0 } modes)
+        if ((Config.UserModes.Trim() is { Length: > 0 } itsOwn ? itsOwn : Preferences.UserModes.Trim()) is { Length: > 0 } modes)
         {
             _ = SendAsync("MODE", [Nick, .. CommandCall.Words(modes)]);
         }
@@ -3433,7 +3495,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 LastJoined = e.User.Nick;
             }
 
-            Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts), e, SoundEvent.Join);
+            Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts, Preferences.ShowsExtendedJoins), e, SoundEvent.Join);
             return;
         }
 
@@ -3762,6 +3824,33 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Rename(chat, nick);
     }
 
+    /// <summary>
+    /// Someone new writes from the address that a chat had last. It is taken for the same person, unless
+    /// the account is another one, the other nick is still around, or something of the chat is only for that nick, such as a key.
+    /// </summary>
+    private void FollowChat(MessageEvent e, string nick)
+    {
+        if (!Preferences.FollowsChats || e.IsHistory || Find(nick) is not null || e.Sender is not { User.Length: > 0, Host.Length: > 0 } || Config.Conversations.Exists(c => Names.Equals(c.Name, nick)))
+        {
+            return;
+        }
+
+        var address = $"{e.Sender.User}@{e.Sender.Host}";
+        var fitting = Conversations.Where(c => c.Kind == ConversationKind.Chat && address.Equals(c.CameFrom?.Address, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (fitting is not [var chat] || (e.Account is { } account && chat.CameFrom?.Account is { } earlierAccount && !Names.Equals(account, earlierAccount))
+            || (_renamed.TryGetValue(chat.Name, out var now) && !now.HasGone) || Encrypts(chat.Name) || Otr.StateOf(chat.Name) != OtrState.Off || Config.Friends.Contains(chat.Name, Names)
+            || Conversations.Any(c => c.Kind == ConversationKind.Channel && c.FindPerson(chat.Name) is not null))
+        {
+            return;
+        }
+
+        var before = chat.Name;
+        Tell(chat, LineKind.Traffic, Levels.Nicks, $"{before} is {nick} now, from the same address", e);
+        _renamed[nick] = (_renamed.Remove(before, out var earlier) ? earlier.Nick : before, App.Clock.GetUtcNow(), true);
+        Strangers.Renamed(before, nick);
+        Rename(chat, nick);
+    }
+
     private void Rename(Conversation chat, string nick)
     {
         if (chat.Config is { } config)
@@ -3795,7 +3884,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Traffic(channel, new UserInfo(e.OldNick), Levels.Nicks, Wording.NickChanged(e), e, SoundEvent.Nick);
                 Find(channel)?.SpokeAs(e.OldNick, e.NewNick);
             }
-            else if (Find(channel) is { } here)
+            else if (Find(channel) is { } here && (!Preferences.ShowsOwnNickOnce || here == App.Current))
             {
                 Tell(here, LineKind.Traffic, Levels.Nicks, Wording.NickChanged(e), e, isSaid: false);
             }
@@ -3936,6 +4025,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
+        if (Preferences.ShowsAccounts && !e.IsHistory && e.Before.Account != e.After.Account && !Names.Equals(e.After.Nick, Nick)
+            && !IsIgnored(new IrcSource(e.After.Nick, e.After.User, e.After.Host), Levels.Crap, null))
+        {
+            var said = e.After.Account is { } account ? $"{e.After.Nick} logged in to the account {account}" : $"{e.After.Nick} logged out";
+            foreach (var channel in Conversations.Where(c => c.Kind == ConversationKind.Channel && c.FindPerson(e.After.Nick) is not null).ToList())
+            {
+                Tell(channel, LineKind.Traffic, Levels.Crap, said, e);
+            }
+        }
+
         // One we only heard of now was away before, which is no news.
         if (e.Before.IsAway != e.After.IsAway && e.After.Away?.IsExact != false)
         {
@@ -3958,7 +4057,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (Preferences.ShowsAway)
         {
-            foreach (var channel in Conversations.Where(c => c.Kind == ConversationKind.Channel && c.FindPerson(nick) is not null).ToList())
+            foreach (var channel in Conversations.Where(c => c.Kind == ConversationKind.Channel && (!Preferences.ShowsAwayOnce || c == App.Current) && c.FindPerson(nick) is not null).ToList())
             {
                 Tell(channel, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend);
             }
@@ -4258,7 +4357,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
             App.Alert(AlertKind.Mention, Server, NewLine(LineKind.Info, Levels.Invites, text, e.Time), from: by);
             App.Sound(SoundEvent.Invite, null, from: by, isPrivate: true);
-            if (Preferences.JoinsOnInvite)
+            if (Preferences.JoinsOnInvite || (Preferences.JoinsKnownOnInvite && Find(e.Channel)?.IsIn != true && Config.Channels.Find(c => Names.Equals(c.Name, e.Channel)) is { } known && JoinsOnConnect(known)))
             {
                 _ = WatchAsync(JoinAsync(e.Channel, null));
             }
@@ -4730,11 +4829,39 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private readonly Dictionary<string, long> _kickedAt = [];
     private readonly List<(string Channel, long At)> _rejoins = [];
 
+    /// <summary>Channels that the server says are unavailable for now, and when they were last tried.</summary>
+    private readonly Dictionary<string, long> _unavailable = [];
+
+    /// <summary>Tries the channel again in a while. False when that was so already.</summary>
+    private bool WaitsFor(string channel)
+    {
+        var isNew = !_unavailable.Keys.Any(c => Names.Equals(c, channel));
+        _unavailable[_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, channel)) ?? channel] = App.Clock.GetTimestamp();
+        return isNew;
+    }
+
+    private void TryUnavailable()
+    {
+        foreach (var (channel, at) in _unavailable.ToList())
+        {
+            if (!Preferences.RejoinsUnavailable || Find(channel) is { IsIn: true })
+            {
+                _unavailable.Remove(channel);
+            }
+            else if (IsConnected && App.Clock.GetElapsedTime(at) >= TimeSpan.FromMinutes(5))
+            {
+                _unavailable[channel] = App.Clock.GetTimestamp();
+                _ = WatchAsync(JoinAsync(channel));
+            }
+        }
+    }
+
     /// <summary>Leaves the channels that would be joined again after a kick, and gives them.</summary>
     internal IReadOnlyList<string> StopRejoining()
     {
-        var all = _rejoins.ConvertAll(r => r.Channel);
+        var all = _rejoins.Select(r => r.Channel).Concat(_unavailable.Keys).Distinct(Names).ToList();
         _rejoins.Clear();
+        _unavailable.Clear();
         return all;
     }
 
@@ -4821,6 +4948,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void DoLater()
     {
         var now = App.Clock.GetUtcNow();
+        TryUnavailable();
         foreach (var (channel, at) in _rejoins.Where(r => App.Clock.GetElapsedTime(r.At) >= TimeSpan.FromSeconds(3)).ToList())
         {
             _rejoins.Remove((channel, at));

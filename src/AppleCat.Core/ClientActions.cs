@@ -149,12 +149,6 @@ public interface IClientActions
     /// <summary>Asks something. Gives what was filled in, in the order of the fields, or null when it was canceled.</summary>
     Task<IReadOnlyList<string>?> AskAsync(Question question) => Task.FromResult<IReadOnlyList<string>?>(null);
 
-    /// <summary>
-    /// Asks for what is missing for a new network or server, and then has it applied. Does what
-    /// fits the program: one question after the other, or a window. False when it has neither.
-    /// </summary>
-    bool StartWizard(NetworkDraft draft) => false;
-
     /// <summary>Shows a picture in a window of its own. False when the program has none.</summary>
     bool ShowPicture(ShownPicture picture) => false;
 

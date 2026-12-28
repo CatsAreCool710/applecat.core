@@ -8,7 +8,6 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 - `/network` and `/server` add, change and remove networks and their servers with options such as `-nick` and `-sasl_username`, and `/channel` does so for channels, with a command to run when a bot is there. A server can be typed in any usual way, such as irc.example.org:+6697 or an ircs: link. A network can be added without a server.
 - Each server of a network can have its own password, kind of address and local address (`NetworkConfig.Servers`, `ServerEntry`, `NetworkEdits.PlaceServers`). `ChatNetwork.ReadServer` is gone.
-- `NetworkDraft` is what a wizard fills in: it knows what was said already (`Given`), checks each answer (`WhyNot`, `Set`) and adds or changes the network (`Apply`). A program shows its wizard in `IClientActions.StartWizard`.
 - `/exec` sends all that a program writes to others, and no longer stops at 100 lines (`exec_sent`). It is in the list of programs until the last line went out, and `/exec -close` alone ends everything and sends no more. Nothing could stop it. `-limit 10` limits one command.
 - A script's command for a nick asks for one when there is none, takes the other person in a private chat, and Tab offers the nicks. One for a message takes the last that someone wrote, and not what AppleCat said since.
 - What answers a command is a line where it was typed, and not only spoken. That goes for scripts and plugins too, such as `/np -me`. A program sets `ChatApp.HasDialog` while a dialog is open, since what is said there answers no command.
@@ -50,6 +49,11 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **More settings for chatting:** `query_track_nick_changes` keeps a private chat with someone who writes from another nick, `auto_whowas` looks for who left when `/whois` finds nobody, `show_away_once` and `show_own_nickchange_once` tell in one channel, `show_extended_join` and `show_account_notify` tell accounts and real names, `names_on_join_limit` leaves out long lists, and `notice_channel_context` puts a notice about a channel in that channel.
+- `join_auto_chans_on_invite` and `channels_rejoin_unavailable` for joining, `channel_sync` and `channel_max_who_sync` for what is asked about the people in a channel, and `usermode` and `opermode` for your own modes.
+- **For channel ops:** nicks with wildcards in `/kick`, `/op` and the like, with `max_wildcard_modes`, bans by the parts you choose with `ban_type custom` and `/ban -normal`, `kick_first_on_kickban`, `knockout_time`, and `/wall` with `wall_format`.
+- `cmdchars` has other signs that commands can begin with (`Commands.Meant` and `Commands.IsCommand`), and `/3` goes to window 3.
+- `netsplit_max_nicks` and `netjoin_max_nicks` say how many people a netsplit names, and `whois_hide_safe_channel_id` shortens the channels of some old networks.
 - **Ignoring floods by itself:** `autoignore_level` says which kinds of messages count, such as MSGS or CTCPS, and `autoignore_time`, `autoignore_lines` and `autoignore_seconds` for how long and from how many on. It takes the place of `spam_lines`.
 - `show_quit_once` shows a quit in one channel in place of all, `show_nickmode_empty` keeps nicks in line with a space where others have a sign, and `lag_min_show` hides a small lag from the status bar.
 - **Sections of settings:** settings are in about 60 small sections, such as `sound_flood`, `link_guard` or `voice`. `/set -section` lists them, `/set -section sound_flood` lists what is in one, and `/set -default -section sound_flood` puts only that back as it came.

@@ -86,14 +86,13 @@ public sealed record DraftResult(ChatNetwork? Network, string Text)
 }
 
 /// <summary>
-/// A network or server that is being added or changed, by /network, /server or a wizard that asks
-/// one thing after the other. Nothing changes before <see cref="Apply"/>.
+/// A network or server that is being added or changed, by /network or
+/// /server. Nothing changes before <see cref="Apply"/>.
 /// </summary>
 public sealed class NetworkDraft
 {
     private static readonly ImmutableDictionary<string, bool> Shared = new Dictionary<string, bool>
     {
-        ["wizard"] = false,
         ["host"] = true,
         ["cmdspeed"] = true,
         ["cmdmax"] = true,
@@ -184,23 +183,8 @@ public sealed class NetworkDraft
         _config.Usual = app.Preferences;
     }
 
-    private NetworkDraft(NetworkDraft other)
-        : this(other._app, other.IsServer, other.Network, other._at)
-    {
-        _config = other._config.Copy();
-        _config.Usual = _app.Preferences;
-        (_server, _kind, _localAddress, IsFirst) = (other._server, other._kind, other._localAddress, other.IsFirst);
-        foreach (var (name, value) in other._secrets)
-        {
-            _secrets[name] = value;
-        }
-    }
-
     /// <summary>It is about a server, as with /server add, and not the network as a whole.</summary>
     public bool IsServer { get; }
-
-    /// <summary>The user wants to be asked for what is missing. See <see cref="IClientActions.StartWizard"/>.</summary>
-    public bool IsWizard { get; private init; }
 
     /// <summary>The server goes before the others of its network, and is tried first.</summary>
     public bool IsFirst { get; private init; }
@@ -216,9 +200,6 @@ public sealed class NetworkDraft
 
     /// <summary>Something was said about a server that is known already, besides where it is.</summary>
     internal bool ChangesKnown { get; private set; }
-
-    /// <summary>What the user has said, and need not be asked about. Encryption is among it for port 6697, which is always encrypted.</summary>
-    public IReadOnlySet<NetworkField> Given => _given;
 
     /// <summary>The name of the network, or nothing when it has none yet.</summary>
     public string Name => _config.Name;
@@ -252,7 +233,7 @@ public sealed class NetworkDraft
     {
         var (name, server) = Parts(typed.Words);
         var known = Named(app, name);
-        var draft = new NetworkDraft(app, isServer: false, known, null) { IsWizard = typed.Has("wizard"), Problem = typed.Problem };
+        var draft = new NetworkDraft(app, isServer: false, known, null) { Problem = typed.Problem };
         if (name.Length > 0 && known is null)
         {
             draft.Try(NetworkField.Name, name);
@@ -262,7 +243,7 @@ public sealed class NetworkDraft
             draft._given.Add(NetworkField.Name);
         }
 
-        if (isChange && known is null && !draft.IsWizard)
+        if (isChange && known is null)
         {
             draft.Problem ??= name.Length == 0 ? "Type the name of the network to change" : $"There is no network {name}. /network add adds one";
         }
@@ -271,7 +252,7 @@ public sealed class NetworkDraft
         {
             draft.Problem ??= $"There is a network {known.Title} already. /server add -network {CommandOptions.Quoted(known.Title)} adds another server to it";
         }
-        else if (known is not null && !isChange && !draft.IsWizard && typed.Given.Count == 0)
+        else if (known is not null && !isChange && typed.Given.Count == 0)
         {
             draft.Problem ??= $"There is a network {known.Title} already. /network modify changes it";
         }
@@ -337,7 +318,7 @@ public sealed class NetworkDraft
         }
 
         (ChatNetwork Network, int At)? place = found.Count == 0 ? null : (found[0].Network, found[0].At);
-        var draft = new NetworkDraft(app, isServer: true, place?.Network ?? network, place?.At) { IsWizard = typed.Has("wizard"), IsFirst = typed.Has("first"), Problem = problem };
+        var draft = new NetworkDraft(app, isServer: true, place?.Network ?? network, place?.At) { IsFirst = typed.Has("first"), Problem = problem };
         if (wanted.Length > 0 && network is null)
         {
             draft.Try(NetworkField.Name, wanted);
@@ -351,7 +332,7 @@ public sealed class NetworkDraft
         {
             draft.TakeServer(server);
         }
-        else if (typed.Words.Count == 0 && !draft.IsWizard)
+        else if (typed.Words.Count == 0)
         {
             draft.Problem ??= "Type the server's address, such as irc.example.org";
         }
@@ -487,11 +468,8 @@ public sealed class NetworkDraft
 
     private void Try(NetworkField field, string value) => Problem ??= Set(field, value);
 
-    /// <summary>What is wrong with an answer, or null. Nothing changes.</summary>
-    public string? WhyNot(NetworkField field, string value) => new NetworkDraft(this).Set(field, value);
-
     /// <summary>Takes an answer, as a person types it. Gives what is wrong with it, or null.</summary>
-    public string? Set(NetworkField field, string value)
+    private string? Set(NetworkField field, string value)
     {
         ArgumentNullException.ThrowIfNull(value);
         value = field is NetworkField.Password or NetworkField.ServerPassword or NetworkField.CertificatePassword or NetworkField.ProxyPassword or NetworkField.BouncerPassword ? value : value.Trim();
@@ -823,26 +801,6 @@ public sealed class NetworkDraft
 
         var made = NetworkEdits.Add(_app, _config, _secrets);
         return new(made, $"Added {made.Title}. {(_config.Host.Length == 0 ? $"/server add -network {quoted} ADDRESS adds a server to it" : $"/network connect {quoted} connects to it")}{notes}");
-    }
-
-    /// <summary>
-    /// The settings and secrets with all that was said so far, for a window that shows them to be
-    /// filled in. The window takes them over itself, and not <see cref="Apply"/>.
-    /// </summary>
-    public (NetworkConfig Config, IReadOnlyDictionary<string, string> Secrets) Filled()
-    {
-        var copy = new NetworkDraft(this);
-        if (copy._server is not null)
-        {
-            _ = copy.PlaceServer();
-        }
-
-        if (copy._config.Name.Length == 0)
-        {
-            copy._config.Name = _server?.Host ?? "";
-        }
-
-        return (copy._config, copy._secrets);
     }
 
     /// <summary>Puts the server where it belongs in the settings. Gives what to say about it, or what is wrong.</summary>

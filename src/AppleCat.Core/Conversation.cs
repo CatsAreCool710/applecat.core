@@ -594,6 +594,9 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Who is there is known since then.</summary>
     internal bool KnowsPeople { get; set; }
 
+    /// <summary>The user and host that a private chat came from last, in this session, and the account when the server tells it.</summary>
+    internal (string Address, string? Account)? CameFrom { get; set; }
+
     /// <summary>What comes now is what a server tells everyone who joins.</summary>
     internal bool IsNew => EnteredAt is { } at && Network.App.Clock.GetElapsedTime(at) < TimeSpan.FromSeconds(30);
 

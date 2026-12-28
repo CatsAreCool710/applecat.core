@@ -100,7 +100,12 @@ See: msg, onotice
 ## onotice
 - `/onotice Please look at #cats`: sends a notice that only the ops of this channel see
 - `/onotice #cats Please look at the topic`: does it in another channel
-See: notice, op
+See: notice, op, wall
+
+## wall
+The setting wall_format changes how it is written, with $0 for the channel and $1- for the message.
+- `/wall Meeting at 8`: sends a notice to the ops of this channel, as [Wall/#cats] Meeting at 8
+See: onotice, notice
 
 ## say
 - `/say /join joins a channel`: sends the text as it is, with the / in it
@@ -317,7 +322,7 @@ Part of a name is enough.
 See: window, unread
 
 ## window
-- `/window 3`: opens the third conversation
+- `/window 3`: opens the third conversation. `/3` does so too, unless window_number_commands is off
 - `/window last`: goes back to where you were
 - `/window active`: goes to the next one with something unread, mentions and private messages first
 - `/window active back`: the same, the other way through the list
@@ -499,7 +504,7 @@ See: hilight
 # People
 
 ## whois
-- `/whois ann`: tells who ann is, their channels and account
+- `/whois ann`: tells who ann is, their channels and account. When ann isn't there, it looks for who left, unless auto_whowas is off
 - `/whois ann ann`: asks the server they are on, which also knows how long they have been idle
 See: wii, whowas, who, userhost
 
@@ -724,6 +729,7 @@ These need op, and some of them halfop. Channel tools in the Conversation menu h
 
 ## op
 - `/op ann bob`: gives both op
+- `/op ann*`: gives it to all whose nick begins with ann. For more than max_wildcard_modes people, add -yes
 - `/op #cats ann`: does it in another channel
 See: deop, halfop, voice, mode
 
@@ -754,12 +760,14 @@ See: voice
 - `/kick ann Please calm down`: removes ann, who can come back
 - `/kick #cats ann`: does it in another channel, without a reason
 - `/kick ann,bob Enough`: removes both
+- `/kick -yes spam* Enough`: removes all whose nick begins with spam. Without -yes, max_wildcard_modes says how many that may be
 See: kickban, ban, knockout
 
 ## ban
-With a nick, AppleCat makes the mask: of the host, or what you choose. A time lifts the ban by itself, while AppleCat is connected.
+With a nick, AppleCat makes the mask: of the host, or what you choose with the setting ban_type. Its custom takes the parts to go by, any of nick, user, host and domain, as in ban_type custom nick domain. A time lifts the ban by itself, while AppleCat is connected.
 - `/ban ann`: bans ann's host
 - `/ban -account ann`: bans ann's account, on servers that can
+- `/ban -normal ann`: bans the user name on any host of the same provider
 - `/ban -time 30m ann`: for half an hour
 - `/ban *!*@spam.example.org`: bans a mask
 See: unban, bans, kickban, exceptions, masks, times
@@ -770,14 +778,14 @@ See: unban, bans, kickban, exceptions, masks, times
 See: ban, bans
 
 ## kickban
-- `/kickban ann Enough`: bans ann and then kicks
+- `/kickban ann Enough`: bans ann and then kicks. With `/set kick_first_on_kickban on` it is the other way round
 - `/kickban -time 30m ann Enough`: takes the ban away after half an hour
 - `/kickban ann,bob Enough`: does it with both
 - `/kickban -account ann`: bans ann's account, whatever host it comes from
 See: kick, ban, knockout, masks
 
 ## knockout
-- `/knockout ann`: bans and removes ann for 5 minutes
+- `/knockout ann`: bans and removes ann for 5 minutes, or what knockout_time is
 - `/knockout 2h ann Enough`: for two hours
 See: kickban, ban, times
 
@@ -829,6 +837,7 @@ See: op, ban, umode
 Only for the people who run a network. Which of these there are, and how a time is written, depends on the server. IRCop tools in the Tools menu has the same.
 
 ## oper
+The setting opermode has the modes that are set for you when you become one, such as +s.
 - `/oper ann PASSWORD`: makes you a server operator. The password isn't kept or shown
 See: umode, samode, wallops
 
@@ -963,7 +972,6 @@ A network has a name, one or more servers, and everything that is the same on al
 - `/network add -nick ann -realname "Ann Cat" Example`: adds one with your nick there. /server add gives it a server
 - `/network add -sasl_username ann -sasl_password PASSWORD Example irc.example.org`: logs in to your account there
 - `/network add -autosendcmd "msg bot hello; wait 2000; join #cats" Example`: does this after connecting
-- `/network add -wizard`: asks for one thing after the other
 - `/network modify -nick bob -auto Example`: changes one
 - `/network add -bouncer soju -bouncer_user ann -bouncer_password PASSWORD Home bouncer.example.org`: adds a bouncer
 - `/network remove Example`: removes it with its passwords. Its history stays
@@ -995,7 +1003,6 @@ The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.ex
 - `/server list Example`: lists those of one
 - `/server add -network Example irc2.example.org`: adds another server to a network
 - `/server add irc.example.org:7000`: adds a network with that server
-- `/server add -wizard`: asks for one thing after the other
 - `/server modify -4 irc2.example.org`: changes one, here to use only IPv4
 - `/server modify -first irc2.example.org`: makes it the one that is tried first
 - `/server remove irc2.example.org`: takes one away. Add the port or the network when there are several

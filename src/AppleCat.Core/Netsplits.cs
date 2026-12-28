@@ -97,7 +97,7 @@ public sealed partial class ChatNetwork
             _splits.Remove(split);
             if (Find(split.Channel) is { } where)
             {
-                Tell(where, LineKind.Traffic, split.AreBack ? Levels.Joins : Levels.Quits, Wording.Netsplit(split.Servers, split.Nicks, split.AreBack), split.First);
+                Tell(where, LineKind.Traffic, split.AreBack ? Levels.Joins : Levels.Quits, Wording.Netsplit(split.Servers, split.Nicks, split.AreBack, split.AreBack ? Preferences.MostNetjoinNicks : Preferences.MostSplitNicks), split.First);
             }
         }
     }

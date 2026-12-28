@@ -68,7 +68,9 @@ public static partial class Commands
             return text.Length == 0 ? Usage(c, "describe") : c.Network.SayToAsync(name, text, MessageKind.Action, null);
         }),
         new("onotice", "[CHANNEL] MESSAGE", "Sends a notice to the ops of a channel", c => c.TakeChannel() is ({ } channel, { Length: > 0 } text)
-            ? c.Network.SayToAsync("@" + channel, text, MessageKind.Notice, null) : Usage(c, "onotice"), "wall"),
+            ? c.Network.SayToAsync("@" + channel, text, MessageKind.Notice, null) : Usage(c, "onotice")),
+        new("wall", "[CHANNEL] MESSAGE", "Sends a notice to the ops of a channel that says where it is for, as wall_format has it", c => c.TakeChannel() is ({ } channel, { Length: > 0 } text)
+            ? c.Network.SayToAsync("@" + channel, WallText(c.App.Preferences.WallFormat, channel, text), MessageKind.Notice, null) : Usage(c, "wall")),
         new("anick", "NICK", "Changes your nick on every connected network", c => c.Rest.Length == 0 ? Usage(c, "anick")
             : OnEach(c, n => n.SendAsync("NICK", CommandCall.Split(c.Rest).First))),
         new("aaway", "[-time 30m] [REASON]", "Sets you away on every connected network, or back when you type nothing after it", c =>

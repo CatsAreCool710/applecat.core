@@ -182,7 +182,7 @@ public sealed class ConnectedTests
         {
             ("/nosuch thing", "! There is no command nosuch. To send it as a message, start with //"),
             ("hello", "! Messages go to a channel or a nick. Only commands work here"),
-            ("/kick", "! /kick [CHANNEL] NICK[,NICK…] [REASON]"),
+            ("/kick", "! /kick [-yes] [CHANNEL] NICK[,NICK…] [REASON]"),
             ("/msg ann", "! /msg NAME MESSAGE"),
             ("/msg ann hi", "! Not connected"),
             ("/goto zzz", "! There is no conversation zzz"),

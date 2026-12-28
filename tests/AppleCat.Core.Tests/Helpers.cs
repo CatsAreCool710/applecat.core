@@ -123,6 +123,9 @@ internal sealed class TestApp : IAsyncDisposable
         // The time is another one each time that a test runs.
         App.Preferences.SkipsAnswerTimes = true;
         App.Preferences.SpokenTime = TimePlace.None;
+
+        // Servers in tests expect what the test is about.
+        App.Preferences.UserModes = "";
         App.Alerted += Alerts.Add;
         App.Failed += Failures.Add;
         App.Sounded += Sounds.Add;

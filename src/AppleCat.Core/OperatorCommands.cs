@@ -115,7 +115,7 @@ public static partial class Commands
             user = await c.Network.LookUpAsync(who) ?? user;
         }
 
-        if (c.Network.Rules.BanMask(user ?? new UserInfo(who), kind, c.Network.ServerName) is { } mask)
+        if (c.Network.Rules.BanMask(user ?? new UserInfo(who), kind, c.Network.ServerName, c.Network.Preferences.BanParts) is { } mask)
         {
             return mask;
         }
@@ -171,7 +171,7 @@ public static partial class Commands
         return isAdded ? await Add(c, request, channel, list, names, As) : await TakeBack(c, request, channel, list, names, As);
     }
 
-    private static async Task<bool> Add(CommandCall c, BanRequest request, string channel, char list, string[] names, Func<string, (char Mode, string Value)> form)
+    private static async Task<bool> Add(CommandCall c, BanRequest request, string channel, char list, string[] names, Func<string, (char Mode, string Value)> form, Func<Task<bool>>? first = null)
     {
         var values = new List<string>();
         foreach (var name in names)
@@ -184,7 +184,8 @@ public static partial class Commands
             values.Add(form(mask).Value);
         }
 
-        if (!await SetModes(c, channel, '+', list, values))
+        // What has to come before it, now that the addresses are known.
+        if ((first is not null && !await first()) || !await SetModes(c, channel, '+', list, values))
         {
             return false;
         }
@@ -287,7 +288,9 @@ public static partial class Commands
             return await Problem(c, "/kickban needs a nick. /ban bans a mask");
         }
 
-        return await Add(c, request, channel, 'b', [.. nicks], m => ('b', m)) && await Kick(c.With($"{channel} {string.Join(',', nicks)} {reason}"));
+        Task<bool> KickThem() => Kick(c.With($"{channel} {string.Join(',', nicks)} {reason}"));
+        return c.Network.Preferences.KicksBeforeBan ? await Add(c, request, channel, 'b', [.. nicks], m => ('b', m), KickThem)
+            : await Add(c, request, channel, 'b', [.. nicks], m => ('b', m)) && await KickThem();
     }
 
     private static async Task<bool> KnockOut(CommandCall c)
@@ -296,7 +299,7 @@ public static partial class Commands
         var until = first.Length > 0 && char.IsAsciiDigit(first[0]) ? DoNotDisturb.Read(first, c.App.Clock.GetUtcNow()) : null;
         var rest = until is null ? c.Rest : after;
         return rest.Length == 0 || c.Conversation.Kind != ConversationKind.Channel
-            ? await Usage(c, "knockout") : await KickBan(c.With($"-time {(until is null ? "5" : first)} {rest}"));
+            ? await Usage(c, "knockout") : await KickBan(c.With($"-time {(until is null ? c.Network.Preferences.KnockoutMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture) : first)} {rest}"));
     }
 
     private static async Task<bool> Ignore(CommandCall c)
