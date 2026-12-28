@@ -18,6 +18,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using AppleCat.Core;
 using AppleCat.Core.Extensions;
 using static AppleCat.Site.Pages;
 
