@@ -2912,6 +2912,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Text = unreadable ?? (e.IsOwn ? WithoutPassword(name ?? "", text) : text),
             IsEncrypted = e.IsEncrypted || unreadable is not null,
             IsNotEncrypted = !e.IsEncrypted && unreadable is null && Encrypts(name),
+            NicksInIt = own is null ? [] : Emphasis.NicksIn(text, n => own.FindPerson(n) is not null),
             MessageId = e.MessageId,
             ReplyTo = e.ReplyTo,
             IsOwn = e.IsOwn,

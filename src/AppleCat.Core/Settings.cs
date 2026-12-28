@@ -1173,7 +1173,16 @@ public sealed class Preferences : ISoundChoice
     public ColorTheme? ColorTheme { get; set; }
 
     /// <summary>Shows *this* in bold and _this_ underlined.</summary>
-    public bool ShowsTypedStyles { get; set; }
+    public bool ShowsEmphasis { get; set; } = true;
+
+    /// <summary>And /this/ in italics.</summary>
+    public bool HasEmphasisItalics { get; set; }
+
+    /// <summary>Also when there are several words between the signs.</summary>
+    public bool HasEmphasisOfWords { get; set; }
+
+    /// <summary>Without the signs.</summary>
+    public bool ReplacesEmphasis { get; set; }
 
     /// <summary>A line above the message box that shows how the message will look, while there is formatting in it.</summary>
     public bool ShowsFormatPreview { get; set; } = true;

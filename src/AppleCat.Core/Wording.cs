@@ -41,6 +41,11 @@ public sealed class Wording(Func<Preferences> preferences)
         return AddTime(Body(line, format, time, line.From, "", isPrivate: false, choice, addsRole: false, isInList: true), format, time, choice.ListTime);
     }
 
+    /// <summary>A number for what the user wants of <see cref="Emphasis"/> now, to know when it changes.</summary>
+    internal int EmphasisNow => preferences() is var p && !p.ShowsEmphasis ? 0 : 1 + (p.HasEmphasisItalics ? 2 : 0) + (p.HasEmphasisOfWords ? 4 : 0) + (p.ReplacesEmphasis ? 8 : 0);
+
+    internal string Emphasized(string text, ImmutableArray<string> nicks) => Emphasis.Apply(text, preferences(), w => nicks.Contains(w));
+
     internal int FoldsAt => preferences().FoldsMessagesAt;
 
     /// <summary>The start of a text, up to a word's end near the limit.</summary>

@@ -163,7 +163,30 @@ public sealed class ChatLine : ObservableObject
     private string? _shownText;
 
     /// <summary>The text with its formatting, without a quote of the message it answers when that is known.</summary>
-    public string ShownText => _shownText ?? Text;
+    public string ShownText
+    {
+        get
+        {
+            var text = _shownText ?? Text;
+            if (!IsChat)
+            {
+                return text;
+            }
+
+            var how = _wording.EmphasisNow;
+            if (!ReferenceEquals(_emphasized.From, text) || _emphasized.How != how)
+            {
+                _emphasized = (text, how, _wording.Emphasized(text, NicksInIt));
+            }
+
+            return _emphasized.To;
+        }
+    }
+
+    private (string? From, int How, string To) _emphasized = (null, 0, "");
+
+    /// <summary>Words such as _ann_ in it that are the nicks of people there, and not underlined.</summary>
+    internal ImmutableArray<string> NicksInIt { get; init; } = [];
 
     /// <summary>Only the start of it is in the list, because it is long.</summary>
     public bool IsFolded => !_isUnfolded && IsChat && !IsDeleted && _wording.FoldsAt is > 0 and var most && ShownPlainText.Length > most;
@@ -184,7 +207,7 @@ public sealed class ChatLine : ObservableObject
     }
 
     /// <summary>The same without formatting.</summary>
-    public string ShownPlainText => IsDeleted ? "" : _shownText is null ? PlainText : Irc.Text.FormattedText.Strip(_shownText);
+    public string ShownPlainText => IsDeleted ? "" : ShownText is var shown && ReferenceEquals(shown, Text) ? PlainText : Irc.Text.FormattedText.Strip(shown);
 
     public bool IsOwn { get; init; }
 

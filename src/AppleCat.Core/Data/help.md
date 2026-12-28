@@ -1454,6 +1454,15 @@ With a ^ before its name, a command shows and speaks nothing, and what it sends 
 - `/network add -autosendcmd "^msg bot hello; wait 2000; join #cats" Example`: does it after connecting
 See: alias, bind, network
 
+## emphasis: Words in bold and underlined
+Many people type `*this*` for bold and `_this_` for underlined. AppleCat shows it that way, with the signs. The nick of someone in the channel, such as `_ann_`, stays as it is.
+
+- `/set emphasis off`: shows only what was typed
+- `/set emphasis_italics on`: shows `/this/` in italics too
+- `/set emphasis_multiword on`: counts `*several words*` too, not only one
+- `/set emphasis_replace on`: leaves out the signs themselves, in the message list and in speech
+See: set, colors
+
 ## flooding: Ignoring people who flood you
 Whoever sends you too much in a few seconds can be ignored for a while by itself. The setting autoignore_level says what counts, by its kind. It is off at first. People you know, friends, services and those with a status in the channel are never ignored for it, and AppleCat tells you when it ignores someone.
 

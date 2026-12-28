@@ -67,7 +67,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `spam_ignore` ignores who sent spam for some minutes. It is off at first.
 - Color themes: `ColorThemes` has six, and keeps, reads and writes those of the user. `/colortheme` chooses and keeps them. `WindowColors.Of` has the colors of windows, and `ChatColors.Of` those of messages, always readable. A program sets `ChatApp.IsSystemDark`.
 - `ChatColors.Window` can be changed too, such as the background and the accent, and `ChatColors.Numbered` are the 16 colors of messages. `/colors` shows them. `ColorNames` has a name for each of the 99.
-- `TypedStyles` shows `*this*` in bold and `_this_` underlined (`typed_styles`, off).
+- `Emphasis` shows `*this*` in bold and `_this_` underlined (`emphasis`, on). `emphasis_italics` is for `/this/`, `emphasis_multiword` for several words, and `emphasis_replace` leaves out the signs, also in speech. All of it is in `ChatLine.ShownText`, so a program only draws that. A `_nick_` of someone in the channel stays as it is.
 - `Avatars` has the pictures of people and networks (`avatars` and `network_icons`, off, since the sites see who asks), and `NickCard` what is known about someone without asking (`nick_cards`).
 - Settings for programs with windows: `format_preview`, `format_bar`, `conversation_tabs` and `dim_away`.
 - `/bind` lists only what has a shortcut, and `/bind -list` all that can have one. `Commands.ForKeys` has every command for programs that let people choose one, instead of `WorthKeys`.

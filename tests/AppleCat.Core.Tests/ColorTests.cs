@@ -124,15 +124,42 @@ public sealed class ColorTests : IDisposable
 
     [Theory]
     [InlineData("this is *bold* text", "this is |*bold*:b| text")]
-    [InlineData("(_so_), *very good*!", "(|_so_:u|), |*very good*:b|!")]
-    [InlineData("a_name_like_this 2*3*4 https://x.org/_a_ ** __ *- -* * a *", "a_name_like_this 2*3*4 https://x.org/_a_ ** __ *- -* * a *")]
+    [InlineData("(_so_), *good*! *very good* /so/", "(|_so_:u|), |*good*:b|! *very good* /so/")]
+    [InlineData("*very good* it's *a /b/ c* /x/", "|*very good*:b| it's |*a /b/ c*:b| |/x/:i", "im")]
+    [InlineData("/usr/bin /home/.config /etc/, /a b/c/", "/usr/bin /home/.config |/etc/:i|, /a b/c/", "im")]
+    [InlineData("a_name_like_this 2*3*4 https://x.org/_a_ ** __ *- -* * a *", "a_name_like_this 2*3*4 https://x.org/_a_ ** __ *- -* * a *", "im")]
     [InlineData("*a\u001db*", "|*a:b||b*:bi")]
-    public void Typed_signs_can_be_shown_as_what_they_mean(string text, string shown)
+    [InlineData("\u000304,1*a*\u0003, 5", "|a:b04,01|, 5", "r")]
+    [InlineData("_ann_ is _here_, *so* it is", "_ann_ is |here:u|, |so:b| it is", "r")]
+    public void Typed_signs_can_be_shown_as_what_they_mean(string text, string shown, string choices = "")
     {
-        static string Of(TextSpan s) => s.Text + (s.Style == default ? "" : ":" + (s.Style.Bold ? "b" : "") + (s.Style.Italic ? "i" : "") + (s.Style.Underline ? "u" : ""));
-        Assert.Equal(shown.Replace("|", "", StringComparison.Ordinal), string.Concat(TypedStyles.Apply(FormattedText.Parse(text)).Select(Of)));
-        Assert.Equal(FormattedText.Strip(text), string.Concat(TypedStyles.Apply(FormattedText.Parse(text)).Select(s => s.Text)));
+        static string Of(TextSpan s) => s.Text + (s.Style == default ? "" : ":" + (s.Style.Bold ? "b" : "") + (s.Style.Italic ? "i" : "") + (s.Style.Underline ? "u" : ""))
+            + (s.Style is { Foreground: { } f, Background: { } b } ? $"{f.Value:00},{b.Value:00}" : "");
+        var p = new Preferences { HasEmphasisItalics = choices.Contains('i', StringComparison.Ordinal), HasEmphasisOfWords = choices.Contains('m', StringComparison.Ordinal), ReplacesEmphasis = choices.Contains('r', StringComparison.Ordinal) };
+        var made = Emphasis.Apply(text, p, n => n == "_ann_");
+        Assert.Equal(shown.Replace("|", "", StringComparison.Ordinal), string.Concat(FormattedText.Parse(made).Select(Of)));
+        if (!p.ReplacesEmphasis)
+        {
+            Assert.Equal(FormattedText.Strip(text), FormattedText.Strip(made));
+        }
+
+        p.ShowsEmphasis = false;
+        Assert.Same(text, Emphasis.Apply(text, p));
     }
+
+    [Fact]
+    public void Signs_that_are_not_shown_are_not_spoken_either() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.Network.Handle(new MessageEvent { Sender = new("ann", "u", "h"), Conversation = "#a", Text = "it is *so* good", Kind = MessageKind.Message, Time = DateTimeOffset.UtcNow });
+        var here = t.Conversation("#a");
+        var line = here.Lines[^1];
+        Assert.EndsWith("it is *so* good", line.Listed, StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/set emphasis_replace on"));
+        Assert.Equal("it is so good", line.ShownPlainText);
+        Assert.EndsWith("it is so good", line.Listed, StringComparison.Ordinal);
+        Assert.Equal("it is *so* good", line.Text);
+    });
 
     [Fact]
     public void Pictures_of_people_are_only_asked_for_when_that_is_on() => OneThread.Run(async () =>

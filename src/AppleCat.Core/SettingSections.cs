@@ -67,7 +67,7 @@ public static class SettingSections
         new("colors", "Colors", ["color.*", "nick_colors", "role_colors", "event_colors", "theme"]),
         new("text_sizes", "Text sizes and spacing", ["zoom", "font", "message_size", "box_size", "tree_size", "nicklist_size", "line_height", "message_spacing"]),
         new("nick_list", "The nick list, and the columns of /names", ["nicklist_*", "show_nicklist", "names_*", "dim_away", "nick_cards", "nick_shapes"]),
-        new("formatting", "Bold, colors and the like in messages", ["show_formatting", "show_colors", "typed_styles", "format_*", "fit_art"]),
+        new("formatting", "Bold, colors and the like in messages", ["show_formatting", "show_colors", "emphasis*", "format_*", "fit_art"]),
         new("copying", "How messages are copied", ["copy_format*"]),
         new("accessibility", "Making it easier to see and use", ["full_contrast", "high_contrast", "bold_text", "large_targets", "thick_focus", "flash_window", "caps_lock_check", "sound_captions"]),
         new("message_list", "How messages look", ["message_*", "density", "compact_window", "fold_messages", "nick_brackets", "show_nickmode_empty", "nick_column", "icons", "avatars", "network_icons"]),
