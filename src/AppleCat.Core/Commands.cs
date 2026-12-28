@@ -19,6 +19,7 @@ using System.Buffers;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 
@@ -277,6 +278,12 @@ public static partial class Commands
         }),
         new("disconnect", "[REASON]", "Disconnects from this network", async c =>
         {
+            // It doesn't have to be connected: it can also be trying to, or waiting to try again.
+            if (c.Network.State == ConnectionState.Disconnected)
+            {
+                return await Problem(c, "Not connected");
+            }
+
             await c.Network.DisconnectAsync(c.Rest.Length > 0 ? c.Rest : null);
             return true;
         }, "quit"),

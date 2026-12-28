@@ -7,6 +7,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 ### Changed
 
 - Jump to latest shows once 50 newer messages are below (`scroll_jump_latest`, 0 for never), and Jump to first unread can be turned off (`scroll_jump_unread`).
+- `/disconnect` says so when nothing is connected.
 - `alternate_nick` has the nicks to take when yours is in use, for every network without any of its own (`Preferences.AlternateNicks`).
 - `ScrollRules` says how a list of messages moves, the same in every program: when it follows new ones, how near to the bottom counts as there, and when Jump to latest shows.
 - `graphics_acceleration` says whether windows are drawn with the graphics card (`Preferences.UsesGraphicsCard`). A Mac doesn't have it.

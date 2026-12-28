@@ -31,4 +31,12 @@ public sealed class AlternateNickTests
         Assert.Equal(["ann"], t.Network.BuildSettings(null).OtherNicks);
         Assert.Contains("alternate_nick: changed", DebugReport.Of(t.App), StringComparison.Ordinal);
     });
+
+    [Fact]
+    public void Disconnecting_from_nothing_says_so() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/disconnect"));
+        Assert.EndsWith("Not connected", t.Listener.Said[^1], StringComparison.Ordinal);
+    });
 }
