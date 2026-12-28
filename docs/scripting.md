@@ -184,6 +184,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
 - `pickFolder({ title })` does the same for a folder.
 - `search(words, { conversation, network, count })`: the history on this computer, as a promise. Without words it has the newest messages of the conversation.
+- `phrases` and `convert` write numbers, times, lists and units as people say them. See [Phrases and units](#phrases-and-units).
 - `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
 - `name`, `folder` (the script's own), `version` (AppleCat's)
 
@@ -217,6 +218,22 @@ All of these return promises.
 - `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
+
+### Phrases and units
+
+So that nobody writes these again, and all of them sound the same. In a plugin they are `Phrases` and `Units`, with a capital letter each.
+
+- `applecat.phrases.count(2, "entry", "entries")`: 2 entries. Without the third, an s is added.
+- `phrases.join(["a", "b", "c"])`: a, b and c. Another word than "and" can come after the list.
+- `phrases.number(23.44)`: 23.4, with one decimal at most, or as many as the second one says. `phrases.brief(12430)`: 12.4K. `phrases.percent(51.2)`: 51%.
+- `phrases.size(bytes, style)`: 1.8 TB. The style is `thousands` as on the box, `windows` for steps of 1024, or `binary` for GiB.
+- `phrases.duration(seconds, style)`: 2 days and 3 hours. The style is `words`, `brief` for 2d 3h, `exact` for 2d 3h 4m 5s, or `clock` for 51:04:05.
+- `phrases.ago(date)`: just now, or 5 minutes ago.
+- `phrases.temperature(celsius, unit)`: 23.4°C. The unit is `C`, `F` or `both`.
+- `applecat.convert(5, "miles", "km")`: 8.04672, or `null` when one can't become the other. It knows distances, weights, temperatures, volumes and speeds, by their usual names and short forms.
+- `applecat.unit("km")`: its `name`, `one` (kilometer), `kind`, `usual` (miles, what others want it in) and `say(value)`, such as 8.05 kilometers. `null` for one that isn't known.
+
+A script can't load another one. What several need belongs here: ask for it in an issue.
 
 ### Names of variables
 

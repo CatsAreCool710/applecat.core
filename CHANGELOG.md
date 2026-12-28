@@ -30,6 +30,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- For scripts and plugins: `phrases` writes counts, lists, sizes, durations and temperatures as people say them, and `convert` knows units of distance, weight, temperature, volume and speed.
 - Variables of scripts and plugins begin with whose they are, such as `$np.track` and `$sysinfo.cpu`. In the plugin's own settings `$track` is enough. The names without that are gone everywhere else.
 - Keys for sites (`Extension.AddKey`, `applecat.key`): the command of a script or plugin gets `signin`, which opens the site's page, asks for the key and tries it, and `signout`. `Extension.SendAsync` asks a site through the user's proxy.
 - For scripts: `network.key`, `keepsHistory` of a conversation, `redirect: "manual"` for `fetch`, and `say` and `notice` tell whether it went out.

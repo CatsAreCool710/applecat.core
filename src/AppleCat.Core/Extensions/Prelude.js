@@ -350,6 +350,26 @@
     pickFolder: ({ title = "Choose a folder" } = {}) => host.pickFolder(String(title)),
     pickFile: ({ title = "Choose a file", types = [] } = {}) => host.pickFile(String(title), Array.from(types, String)),
     play: (sound, about = "") => host.play(String(sound), String(about)),
+    // Numbers, times and lists as people say them.
+    phrases: Object.freeze({
+      count: (count, one, many) => host.phraseCount(Number(count), String(one), many === undefined ? undefined : String(many)),
+      join(all, last = "and") {
+        const them = Array.from(all, String);
+        return them.length < 2 ? them.join("") : `${them.slice(0, -1).join(", ")} ${last} ${them.at(-1)}`;
+      },
+      number: (value, decimals = 1) => host.phraseNumber(Number(value), Number(decimals)),
+      brief: value => host.phraseBrief(Number(value)),
+      percent: (value, decimals = 0) => host.phraseNumber(Number(value), Number(decimals)) + "%",
+      size: (bytes, style = "thousands", decimals = 1) => host.phraseSize(Number(bytes), String(style), Number(decimals)),
+      duration: (seconds, style = "words") => host.phraseDuration(Number(seconds), String(style)),
+      ago: since => host.phraseAgo(Date.now() - Number(since)),
+      temperature: (celsius, unit = "C", decimals = 1) => host.phraseTemperature(Number(celsius), String(unit), Number(decimals)),
+    }),
+    convert: (value, from, to) => host.convert(Number(value), String(from), String(to)),
+    unit(name) {
+      const found = host.unit(String(name));
+      return found && Object.freeze({ name: found[0], one: found[1], kind: found[2], usual: found[3], say: value => host.sayUnit(Number(value), found[0]) });
+    },
     plain: text => host.plain(String(text)),
     matches: (mask, text) => host.matches(String(mask), String(text)),
     search: (words, options = {}) => host.search(String(words), options.conversation?.id ?? null, options.network?.id ?? null, options.count ?? 100),

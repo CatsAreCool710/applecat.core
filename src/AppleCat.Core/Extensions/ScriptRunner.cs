@@ -347,6 +347,19 @@ internal sealed class ScriptRunner : IDisposable
             return _extension.Play(Text(a, 0), Text(a, 1));
         });
         Do("log", a => Log(Text(a, 0), a[1].AsBoolean()));
+        T Named<T>(string name) where T : struct, Enum => Enum.TryParse<T>(name, ignoreCase: true, out var found) && Enum.IsDefined(found) && !char.IsAsciiDigit(name[0]) ? found
+            : throw new ArgumentException($"{name} isn't one of {string.Join(", ", Enum.GetNames<T>()).ToLowerInvariant()}");
+        double Value(JsValue[] a, int at) => TypeConverter.ToNumber(a[at]);
+        Give("phraseCount", a => Phrases.Count((long)Value(a, 0), Text(a, 1), a[2].IsUndefined() ? null : Text(a, 2)));
+        Give("phraseNumber", a => Phrases.Number(Value(a, 0), (int)Value(a, 1)));
+        Give("phraseBrief", a => Phrases.Brief(Value(a, 0)));
+        Give("phraseSize", a => Phrases.Size(Value(a, 0), Named<SizeStyle>(Text(a, 1)), (int)Value(a, 2)));
+        Give("phraseDuration", a => Phrases.Duration(TimeSpan.FromSeconds(Value(a, 0)), Named<DurationStyle>(Text(a, 1))));
+        Give("phraseAgo", a => Phrases.Ago(TimeSpan.FromMilliseconds(Value(a, 0))));
+        Give("phraseTemperature", a => Phrases.Temperature(Value(a, 0), Text(a, 1), (int)Value(a, 2)));
+        Give("convert", a => Units.Convert(Value(a, 0), Text(a, 1), Text(a, 2)) is { } value ? value : JsValue.Null);
+        Give("unit", a => Units.Find(Text(a, 0)) is { } unit ? JsValue.FromObject(_engine, new[] { unit.Name, unit.One, unit.Kind, unit.Usual }) : JsValue.Null);
+        Give("sayUnit", a => Units.Say(Value(a, 0), Units.Find(Text(a, 1))!));
         Give("plain", a => FormattedText.Strip(Text(a, 0)));
         Give("matches", a => IrcMask.IsMatch(Text(a, 0), Text(a, 1), App.Current?.Network.Rules.CaseMapping ?? CaseMapping.Rfc1459));
         Give("getOption", a => Option(Text(a, 0)).Read(App.Preferences));
