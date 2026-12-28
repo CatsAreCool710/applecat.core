@@ -733,6 +733,13 @@ internal sealed class ScriptRunner : IDisposable
         "capabilities" => List(network.Capabilities.Select(c => (JsValue)c)),
         "server" => Number(network.Server),
         "conversations" => List(network.Conversations.Select(Number)),
+        "traffic" => ScriptValues.ToScript(_engine, new Dictionary<string, long>
+        {
+            ["linesReceived"] = network.Moved.LinesReceived,
+            ["bytesReceived"] = network.Moved.BytesReceived,
+            ["linesSent"] = network.Moved.LinesSent,
+            ["bytesSent"] = network.Moved.BytesSent,
+        }),
         _ => JsValue.Undefined,
     };
 

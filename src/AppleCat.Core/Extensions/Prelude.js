@@ -81,6 +81,7 @@
     state() { return host.networkGet(this.id, "state"); },
     isConnected() { return host.networkGet(this.id, "state") === "connected"; },
     isAway() { return host.networkGet(this.id, "isAway"); },
+    traffic() { return host.networkGet(this.id, "traffic"); },
     capabilities() { return host.networkGet(this.id, "capabilities"); },
     server() { return conversation(host.networkGet(this.id, "server")); },
     conversations() { return host.networkGet(this.id, "conversations").map(conversation); },

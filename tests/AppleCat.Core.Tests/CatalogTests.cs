@@ -255,6 +255,7 @@ public sealed class CatalogTests : IDisposable
     [InlineData("0.1.0", "0.1.0-dev.5", true)]
     [InlineData("0.2.0", "0.1.0", false)]
     [InlineData("0.1.0, API 2", "0.1.0-dev.5", true)]
+    [InlineData("0.1.0, API 3", "0.1.0-dev.5", true)]
     [InlineData("0.1.0, API 9999", "0.1.0", false)]
     [InlineData("0.2.0, API 2", "0.1.0", false)]
     [InlineData("0.1.0, API x", "0.1.0", false)]

@@ -538,6 +538,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     public void CheckNow() => _irc?.CheckNow();
 
+    /// <summary>How many lines and bytes this network took since AppleCat was started, without what encryption adds.</summary>
+    public IrcTraffic Moved => _irc?.Traffic ?? default;
+
     internal void ReportRawLines(bool reports)
     {
         if (_irc is not null)

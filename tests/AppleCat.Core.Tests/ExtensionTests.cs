@@ -637,11 +637,11 @@ public sealed class ExtensionTests : IDisposable
             applecat.command("say_all", (text, where) => where.print([
               p.count(2, "entry", "entries"), p.join(["a", "b", "c"]), p.number(2.345, 2), p.brief(12430), p.percent(51.2),
               p.size(1.8e12), p.size(1024 ** 3, "binary"), p.duration(93784), p.duration(83, "clock"), p.ago(new Date(Date.now() - 7200_000)), p.temperature(20, "both"),
-              applecat.convert(5, "miles", "km").toFixed(1), applecat.convert(1, "miles", "kg"), applecat.unit("km").usual, applecat.unit("x"), applecat.unit("mile").say(1),
+              applecat.convert(5, "miles", "km").toFixed(1), applecat.convert(1, "miles", "kg"), applecat.unit("km").usual, applecat.unit("x"), applecat.unit("mile").say(1), JSON.stringify(where.network.traffic),
             ].join("|")));
             """);
         Assert.True(await Commands.TypedAsync(t.App, t.App.Current!, "/say_all"));
-        Assert.Equal("2 entries|a, b and c|2.35|12.4K|51%|1.8 TB|1 GiB|1 day and 2 hours|1:23|2 hours ago|20°C (68°F)|8.0||miles||1 mile", t.App.Current!.Lines[^1].Text);
+        Assert.Equal("2 entries|a, b and c|2.35|12.4K|51%|1.8 TB|1 GiB|1 day and 2 hours|1:23|2 hours ago|20°C (68°F)|8.0||miles||1 mile|{\"linesReceived\":0,\"bytesReceived\":0,\"linesSent\":0,\"bytesSent\":0}", t.App.Current!.Lines[^1].Text);
         Assert.Empty(t.Failures);
     });
 
