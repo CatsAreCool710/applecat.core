@@ -57,6 +57,9 @@ public sealed partial record ExtensionInfo
     /// <summary>The oldest version of AppleCat that it works with, or empty.</summary>
     public string Needs { get; init; } = "";
 
+    /// <summary>The same in words, such as "0.1.0 or later, with API 2".</summary>
+    public string NeedsInWords => Needs.Split(", API ", 2) is [var version, var api] ? $"{version} or later, with API {api}" : Needs.Length > 0 ? Needs + " or later" : "";
+
     /// <summary>The systems that it works on: windows, linux and macos. All of them when it names none.</summary>
     public ImmutableArray<string> Systems { get; init; } = [];
 

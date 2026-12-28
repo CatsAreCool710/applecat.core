@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Off-the-Record that is answered by itself always starts, also when the connection is slow. AppleCat could forget the other one halfway.
 - What strangers wrote who still wait (`hold_strangers`) is there again after a restart.
 - `/find` goes on past pages that are hidden as a whole, and takes in only what leads to a match.
 - Private chats that began while the user was away are all found, also on servers that tell only a few at once.

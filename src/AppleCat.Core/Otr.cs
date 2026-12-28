@@ -110,6 +110,9 @@ public sealed class Otr : IDisposable
 
         public long? AskedAt { get; set; }
 
+        /// <summary>When their program last said something that ours answered by itself. Starting takes a few lines each way.</summary>
+        public long? AnsweredAt { get; set; }
+
         /// <summary>What they asked to verify us, empty for only a secret, or null.</summary>
         public string? Question { get; set; }
 
@@ -339,6 +342,7 @@ public sealed class Otr : IDisposable
             return null;
         }
 
+        person.AnsweredAt = _network.App.Clock.GetTimestamp();
         var (text, lines, news) = _engine!.Receive(person.Id, e.Text);
         if (!lines.IsEmpty)
         {
@@ -463,6 +467,12 @@ public sealed class Otr : IDisposable
             if (person.WantedAt is { } at && clock.GetElapsedTime(at) > AgreedFor && StateOf(person.Nick) == OtrState.Off)
             {
                 (person.IsWanted, person.WantedAt) = (false, null);
+            }
+
+            // Half started, so forgetting them would mean that it never starts.
+            if (person.AnsweredAt is { } answered && clock.GetElapsedTime(answered) <= WaitFor)
+            {
+                continue;
             }
 
             if (!person.IsWanted && (person.ToldAt is not { } told || clock.GetElapsedTime(told) > TellEvery) && StateOf(person.Nick) == OtrState.Off)

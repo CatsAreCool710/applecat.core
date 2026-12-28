@@ -265,4 +265,11 @@ public sealed class CatalogTests : IDisposable
         // Builds from before the number only try to read it as a version, and refuse it.
         Assert.Equal(needs.Contains("API", StringComparison.Ordinal), !NuGet.Versioning.NuGetVersion.TryParse(needs, out _));
     }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("0.1.0", "0.1.0 or later")]
+    [InlineData("0.1.0, API 2", "0.1.0 or later, with API 2")]
+    public void What_it_needs_is_told_in_words(string needs, string words) =>
+        Assert.Equal(words, new ExtensionInfo { Name = "x", Needs = needs }.NeedsInWords);
 }

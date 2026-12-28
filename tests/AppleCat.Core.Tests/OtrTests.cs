@@ -128,6 +128,8 @@ public sealed class OtrTests
             {
                 while (await server.Expect("PRIVMSG alice") is { } line)
                 {
+                    // It cleans up every second, also while someone is slow to answer.
+                    t.Network.Otr.Tick();
                     foreach (var answer in t.Network.Otr.StateOf("alice") == OtrState.On ? [] : peer.Receive("1", line["PRIVMSG alice ".Length..].TrimStart(':')).Lines)
                     {
                         await server.Send(":alice!u@h PRIVMSG me :" + answer);
