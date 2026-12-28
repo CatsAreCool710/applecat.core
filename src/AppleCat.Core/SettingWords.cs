@@ -37,6 +37,10 @@ internal static class SettingWords
         new("flash_taskbar", Linux, null, "The program's icon in the dock or panel asks for attention"),
         new("taskbar_count", Mac, "dock_count", "The program's icon in the Dock shows how many mentions and private messages wait"),
         new("flash_taskbar", Mac, "dock_bounce", "The program's icon in the Dock bounces"),
+        new("speech_fallback_voice", Linux, null, "Speaks with the fallback voice, which is that of Speech Dispatcher, when no screen reader is running"),
+        new("speech_fallback_voice", Mac, null, "Speaks with the fallback voice, one of the Mac's own, when VoiceOver isn't running"),
+        new("voice", Linux, null, "Which voice of Speech Dispatcher the fallback voice is, or nothing for the usual one"),
+        new("voice", Mac, null, "Which of the Mac's voices the fallback voice is, or nothing for the usual one"),
     ];
 
     /// <summary>Every name that a setting has only on some systems.</summary>

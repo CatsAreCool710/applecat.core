@@ -191,8 +191,8 @@ public static class Options
             Switch<Preferences>("speech_reactions", "Reads reactions with their message", p => p.SpeaksReactions, (p, v) => p.SpeaksReactions = v),
             Switch<Preferences>("speech_plain_names", "Speaks channel names as words", p => p.SpeaksPlainNames, (p, v) => p.SpeaksPlainNames = v),
 
-            Switch<Preferences>("speech_fallback_voice", "Speaks with the fallback voice when no screen reader is running", p => p.UsesWindowsVoice, (p, v) => p.UsesWindowsVoice = v) with { OldNames = ["speech_windows_voice"] },
-            Text<Preferences>("voice", "The name of the system's voice, or nothing for the usual one", p => p.Voice, (p, v) => p.Voice = v),
+            Switch<Preferences>("speech_fallback_voice", "Speaks with the fallback voice, one of Windows' own (SAPI), when no screen reader is running", p => p.UsesWindowsVoice, (p, v) => p.UsesWindowsVoice = v) with { OldNames = ["speech_windows_voice"] },
+            Text<Preferences>("voice", "Which of Windows' voices the fallback voice is, or nothing for the usual one", p => p.Voice, (p, v) => p.Voice = v),
             Number<Preferences>("voice_speed", "How fast the fallback voice speaks, from 0 to 100", p => p.VoiceSpeed, (p, v) => p.VoiceSpeed = v, 0, 100),
             Number<Preferences>("voice_pitch", "How high the fallback voice is, from 0 to 100", p => p.VoicePitch, (p, v) => p.VoicePitch = v, 0, 100),
             Number<Preferences>("voice_volume", "How loud the fallback voice is, from 0 to 100", p => p.VoiceVolume, (p, v) => p.VoiceVolume = v, 0, 100),
