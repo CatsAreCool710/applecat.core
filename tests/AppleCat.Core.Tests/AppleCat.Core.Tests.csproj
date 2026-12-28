@@ -10,6 +10,7 @@
     <ProjectReference Include="../../src/AppleCat.Core/AppleCat.Core.csproj" />
     <ProjectReference Include="../AppleCat.TestPlugin/AppleCat.TestPlugin.csproj" />
     <Using Include="Xunit" />
+    <AssemblyMetadata Include="SavedNames" Value="$(MSBuildThisFileDirectory)saved-names.txt" />
   </ItemGroup>
   <Import Project="../../src/AppleCat.Core/native/Libotr.targets" />
 </Project>

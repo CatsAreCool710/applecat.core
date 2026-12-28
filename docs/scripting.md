@@ -288,6 +288,7 @@ What scripts and plugins add begins with whose it is, and a dot: `$np.track`, `$
 - After the dot is a short word of letters and digits. Don't say again whose it is: `$roomtemp.temps`, not `$roomtemp.roomtemps`.
 - In its own settings, and in what it says with `fill` or `TellAsync`, the short names are enough: `/me has $temps`. AppleCat's own variables, such as `$network`, work there too, unless it has one of the same name.
 - The README lists the full names.
+- Choose names that you can keep. People have them in their own texts, which an update doesn't change: after `$song` became `$track`, others would read "$song" in what they say.
 
 ### Keys for sites
 

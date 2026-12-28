@@ -302,3 +302,37 @@ internal sealed class ScriptedServer : IDisposable
         _certificate?.Dispose();
     }
 }
+
+/// <summary>
+/// The names that are in what people have saved: their settings, formats, aliases and keys. One that
+/// goes away takes their choice with it, so each is in a list, and a test fails when one is gone.
+/// </summary>
+internal static class SavedNames
+{
+    private static readonly Lock Writing = new();
+
+    /// <param name="file">The list, with one name on each line.</param>
+    /// <param name="of">What the names begin with that this is about, or empty for all of them.</param>
+    /// <param name="now">The names that there are, as they are in the list.</param>
+    public static void Check(string file, string of, IEnumerable<string> now)
+    {
+        var names = now.ToHashSet(StringComparer.Ordinal);
+        lock (Writing)
+        {
+            var kept = File.ReadAllLines(file).Where(l => l.Length > 0 && l[0] != '#').ToList();
+            var gone = kept.Where(n => n.StartsWith(of, StringComparison.Ordinal) && !names.Contains(n)).ToList();
+            Assert.True(gone.Count == 0, $"People can have these saved, and they would stop working: {string.Join(", ", gone)}. Keep the old name, or have what was saved changed to the new one. "
+                + $"Only then take it out of {Path.GetFileName(file)}");
+
+            var added = names.Except(kept).Order(StringComparer.Ordinal).ToList();
+            if (added.Count > 0 && Environment.GetEnvironmentVariable("APPLECAT_WRITE_NAMES") == "1")
+            {
+                var top = File.ReadLines(file).TakeWhile(l => l.StartsWith('#'));
+                File.WriteAllText(file, string.Join('\n', [.. top, .. kept.Concat(added).Order(StringComparer.Ordinal), ""]));
+                return;
+            }
+
+            Assert.True(added.Count == 0, $"New names: {string.Join(", ", added.Take(20))}. They can't be changed later without care. Run the tests once with APPLECAT_WRITE_NAMES=1 to put them in {Path.GetFileName(file)}");
+        }
+    }
+}

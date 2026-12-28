@@ -1,0 +1,1951 @@
+# Names that people can have in their settings, aliases, scripts and keys.
+# Don't take one out because a test fails: keep the old name working, or change what was saved when it is loaded.
+# APPLECAT_WRITE_NAMES=1 with the tests puts new ones in.
+$A
+$B
+$C
+$F
+$I
+$J
+$K
+$L
+$M
+$N
+$P
+$Q
+$R
+$S
+$T
+$Y
+$Z
+$account
+$address
+$app
+$awaytime
+$bouncer
+$channels
+$connected
+$date
+$day
+$encryption
+$friends
+$gone
+$host
+$idle
+$lag
+$lastfriend
+$lastjoin
+$lastmsg
+$lastspoke
+$lasttold
+$locale
+$mentions
+$network
+$networks
+$ops
+$running
+$time
+$timezone
+$topic
+$unread
+$usermode
+$users
+$voices
+$window
+/aaway
+/accept
+/admin
+/again
+/alerts
+/alias
+/allchan
+/allserv
+/ame
+/amsg
+/anick
+/as
+/away
+/awaylist
+/awaytell
+/back
+/backup
+/ban
+/bans
+/beep
+/bind
+/bitlbee
+/bookmark
+/bookmarks
+/bot
+/bouncer
+/bouncerserv
+/bridge
+/bs
+/cancel
+/cap
+/cat
+/catchup
+/certificate
+/channel
+/chanset
+/chanset away_announce
+/chanset filters
+/chanset hide_levels
+/chanset highlight_words
+/chanset history
+/chanset join_on_connect
+/chanset levels
+/chanset log
+/chanset log_name
+/chanset muted
+/chanset notifications
+/chanset notify_all
+/chanset number
+/chanset pictures
+/chanset pinned
+/chanset smart_filter
+/chanset sounds
+/chanset speech
+/chanset speech_background
+/chanset speech_filters
+/chanset speech_levels
+/chanset speech_not_open
+/chanset speech_own
+/chanset speech_summary
+/chanset typing
+/clear
+/clientinfo
+/close
+/colors
+/colortheme
+/connect
+/controlpanel
+/copy
+/count
+/cs
+/ctcp
+/ctcpreplies
+/cycle
+/dcc
+/debug
+/debugreport
+/dehalfop
+/dehilight
+/deletehistory
+/delkey
+/deop
+/describe
+/detach
+/devoice
+/die
+/disconnect
+/dline
+/dnd
+/dns
+/echo
+/eline
+/eval
+/exceptions
+/exec
+/export
+/filter
+/find
+/finger
+/foreach
+/format
+/friend
+/ftts
+/gline
+/globops
+/goto
+/gsearch
+/halfop
+/help
+/hilight
+/history
+/hs
+/hush
+/ignore
+/import
+/info
+/input
+/invite
+/invites
+/ison
+/join
+/keys
+/kick
+/kickban
+/kill
+/kline
+/knock
+/knockout
+/lag
+/last
+/lastlog
+/layout
+/links
+/list
+/locops
+/log
+/login
+/lusers
+/map
+/markread
+/me
+/mentions
+/metadata
+/missed
+/mode
+/monitor
+/motd
+/ms
+/msg
+/mute
+/names
+/nctcp
+/network
+/network set account
+/network set account_max_chase
+/network set address
+/network set answer_nickserv
+/network set auto_whowas
+/network set autocreate_own_query
+/network set autocreate_query_level
+/network set away_answer
+/network set away_answer_again
+/network set away_answer_text
+/network set away_message
+/network set away_reply_once
+/network set back_on_message
+/network set ban_type
+/network set bouncer
+/network set bouncer_certificate
+/network set bouncer_network
+/network set bouncer_user
+/network set bridges
+/network set certificate_file
+/network set channel_max_who_sync
+/network set channel_sync
+/network set channels_rejoin_unavailable
+/network set clear_playback
+/network set commands
+/network set connect_at_start
+/network set connect_timeout
+/network set connect_without_login
+/network set ctcp_finger_reply
+/network set ctcp_ping_reply
+/network set ctcp_source_reply
+/network set ctcp_time_reply
+/network set ctcp_userinfo_reply
+/network set ctcp_version_reply
+/network set device
+/network set disabled_extensions
+/network set encoding
+/network set encoding_out
+/network set filters
+/network set focus_joined
+/network set group_traffic
+/network set hide_levels
+/network set highlight_nick
+/network set highlight_words
+/network set history
+/network set history_fetch
+/network set invite_ask
+/network set ip_version
+/network set ipv4_fallback
+/network set join_auto_chans_on_invite
+/network set join_delay
+/network set join_on_invite
+/network set keep_encrypted
+/network set keep_events
+/network set kick_first_on_kickban
+/network set kick_message
+/network set knockout_time
+/network set known_people
+/network set link_titles
+/network set local_address
+/network set log
+/network set log_name
+/network set login
+/network set max_wildcard_modes
+/network set name
+/network set names_columns
+/network set names_max_columns
+/network set names_max_width
+/network set names_on_join
+/network set names_on_join_limit
+/network set nick
+/network set nickserv_command
+/network set nickserv_name
+/network set notice_channel_context
+/network set notifications
+/network set notify_check_time
+/network set notify_connection
+/network set notify_encrypted
+/network set notify_errors
+/network set notify_friends
+/network set notify_kicks
+/network set notify_login
+/network set notify_mentions
+/network set notify_private
+/network set notify_reactions
+/network set notify_reconnect
+/network set notify_whois_time
+/network set opermode
+/network set other_nicks
+/network set other_servers
+/network set part_message
+/network set ping_seconds
+/network set ping_timeout
+/network set playback
+/network set port
+/network set proxy
+/network set proxy_address
+/network set proxy_kind
+/network set proxy_port
+/network set proxy_user
+/network set query_track_nick_changes
+/network set quit_message
+/network set real_name
+/network set reconnect
+/network set reconnect_longest
+/network set reconnect_seconds
+/network set reconnect_tries
+/network set rejoin_after_kick
+/network set rejoin_channels
+/network set route_channel_errors
+/network set route_errors
+/network set route_invites
+/network set route_wallops
+/network set sasl_method
+/network set send_at_once
+/network set send_delay
+/network set send_speed
+/network set server_options
+/network set services_host
+/network set share_mutes
+/network set share_pins
+/network set show_account_notify
+/network set show_away
+/network set show_away_once
+/network set show_capabilities
+/network set show_extended_join
+/network set show_greeting
+/network set show_hosts
+/network set show_levels
+/network set show_motd
+/network set show_own_nickchange_once
+/network set show_quit_once
+/network set show_server_support
+/network set show_topic_on_join
+/network set smart_filter
+/network set sounds
+/network set speech
+/network set speech_background
+/network set speech_busy_count
+/network set speech_busy_seconds
+/network set speech_channels
+/network set speech_connection
+/network set speech_filters
+/network set speech_format.action
+/network set speech_format.channel
+/network set speech_format.event
+/network set speech_format.message
+/network set speech_format.notice
+/network set speech_format.private
+/network set speech_friends
+/network set speech_levels
+/network set speech_mentions
+/network set speech_open
+/network set speech_own
+/network set speech_private
+/network set speech_servers
+/network set speech_summary
+/network set speech_topic_on_join
+/network set speech_typing
+/network set spoken_name
+/network set tls
+/network set trusted_certificates
+/network set trusted_senders
+/network set typing
+/network set upload_hosts
+/network set user_modes
+/network set user_name
+/network set wall_format
+/nick
+/notice
+/notifications
+/ns
+/onotice
+/op
+/oper
+/operwall
+/otr
+/own_sounds
+/part
+/partall
+/paste
+/persistence
+/personsound
+/picture
+/pin
+/ping
+/playback
+/plugin
+/portable_copy
+/profile
+/qline
+/query
+/quiets
+/raw
+/rawlog
+/react
+/reconnect
+/recv
+/redact
+/register
+/rehash
+/reply
+/requests
+/resend
+/restart
+/rmreconns
+/rmrejoins
+/rules
+/sajoin
+/samode
+/sanick
+/sapart
+/save
+/say
+/sconnect
+/script
+/scrollback
+/search
+/server
+/servlist
+/set
+/set absent_nicks
+/set account_max_chase
+/set activity_levels
+/set alert_flood
+/set always_on_top
+/set auto_away
+/set auto_away_bouncers
+/set auto_whowas
+/set autoaway_message
+/set autoclose_query
+/set autocreate_own_query
+/set autocreate_query_level
+/set autoignore_level
+/set autoignore_lines
+/set autoignore_seconds
+/set autoignore_time
+/set avatars
+/set away_announce_gap
+/set away_announce_text
+/set away_answer
+/set away_answer_again
+/set away_answer_most
+/set away_answer_newer
+/set away_answer_seconds
+/set away_answer_text
+/set away_message
+/set away_on_lock
+/set away_reply_once
+/set back_announce_text
+/set back_on_message
+/set ban_type
+/set bold_text
+/set box_size
+/set caps_lock_check
+/set channel_max_who_sync
+/set channel_sync
+/set channels_rejoin_unavailable
+/set cmdchars
+/set color.accent
+/set color.action
+/set color.admin
+/set color.background
+/set color.bot
+/set color.error
+/set color.event
+/set color.halfop
+/set color.irc0
+/set color.irc1
+/set color.irc10
+/set color.irc11
+/set color.irc12
+/set color.irc13
+/set color.irc14
+/set color.irc15
+/set color.irc2
+/set color.irc3
+/set color.irc4
+/set color.irc5
+/set color.irc6
+/set color.irc7
+/set color.irc8
+/set color.irc9
+/set color.join
+/set color.lines
+/set color.link
+/set color.mention
+/set color.mention_background
+/set color.nick
+/set color.notice
+/set color.op
+/set color.operator
+/set color.own
+/set color.own_nick
+/set color.owner
+/set color.part
+/set color.selected
+/set color.shade
+/set color.text
+/set color.time
+/set color.voice
+/set color.window_text
+/set compact_window
+/set confirm_exit
+/set connect_on_start
+/set connect_timeout
+/set conversation_tabs
+/set copy_format
+/set copy_format_other
+/set ctcp_finger_reply
+/set ctcp_ping_reply
+/set ctcp_source_reply
+/set ctcp_time_reply
+/set ctcp_userinfo_reply
+/set ctcp_version_reply
+/set density
+/set dim_away
+/set dnd_allow
+/set dnd_away
+/set dnd_hours
+/set dnd_notifications
+/set dnd_private
+/set emoji_names
+/set emoji_skin_tone
+/set emphasis
+/set emphasis_italics
+/set emphasis_multiword
+/set emphasis_replace
+/set event_colors
+/set event_days
+/set exec_ending
+/set exec_folder
+/set exec_sent
+/set exec_shell
+/set exec_shown
+/set file_address
+/set file_connection
+/set file_encryption
+/set file_folder
+/set file_offers
+/set file_ports
+/set filters
+/set fish_ecb
+/set fit_art
+/set flash_taskbar
+/set flash_window
+/set focus_joined
+/set fold_messages
+/set fold_netsplits
+/set font
+/set format_bar
+/set format_preview
+/set full_contrast
+/set group_traffic
+/set hide_levels
+/set high_contrast
+/set highlight_nick
+/set highlight_words
+/set history_closed
+/set history_days
+/set history_fetch
+/set history_messages_only
+/set history_size
+/set hold_strangers
+/set hold_strangers_known_channels
+/set icons
+/set ignore_on_server
+/set invite_ask
+/set ip_version
+/set ipv4_fallback
+/set join_auto_chans_on_invite
+/set join_on_invite
+/set keep_awake
+/set keep_encrypted
+/set keep_events
+/set keep_history
+/set keep_left_channels
+/set keep_running
+/set keys_conversations
+/set keys_messages
+/set keys_messages_once
+/set keys_messages_other
+/set keys_messages_other_once
+/set keys_messages_other_three_times
+/set keys_messages_other_twice
+/set keys_messages_three_times
+/set keys_messages_twice
+/set kick_first_on_kickban
+/set kick_message
+/set knockout_time
+/set lag_min_show
+/set large_targets
+/set line_height
+/set link_guard
+/set link_mail
+/set link_picture_width
+/set link_pictures
+/set link_titles
+/set link_trusted
+/set link_unwanted
+/set list_channel_modes
+/set list_format.action
+/set list_format.channel
+/set list_format.event
+/set list_format.message
+/set list_format.notice
+/set list_newest
+/set local_address
+/set log
+/set log_days
+/set log_folder
+/set log_formatting
+/set log_levels
+/set log_marks
+/set log_name
+/set log_networks
+/set log_size
+/set log_timestamp
+/set max_wildcard_modes
+/set message_dividers
+/set message_layout
+/set message_roles
+/set message_shading
+/set message_size
+/set message_spacing
+/set missed_links
+/set missed_mentions
+/set missed_minutes
+/set missed_most
+/set missed_people
+/set missed_times
+/set mouse_middle
+/set mouse_zoom
+/set names_columns
+/set names_max_columns
+/set names_max_width
+/set names_on_join
+/set names_on_join_limit
+/set netjoin_max_nicks
+/set netsplit_max_nicks
+/set network_icons
+/set nick_at_start_only
+/set nick_brackets
+/set nick_cards
+/set nick_click
+/set nick_colors
+/set nick_column
+/set nick_shapes
+/set nick_suffix
+/set nicklist_roles
+/set nicklist_roles_first
+/set nicklist_size
+/set nicklist_width
+/set notice_channel_context
+/set notices_bans
+/set notices_channels
+/set notices_connections
+/set notices_floods
+/set notices_kills
+/set notices_links
+/set notices_nicks
+/set notices_operators
+/set notices_other
+/set notices_refused
+/set notifications
+/set notify_check_time
+/set notify_connection
+/set notify_encrypted
+/set notify_errors
+/set notify_files
+/set notify_friends
+/set notify_friends_offline
+/set notify_in_front
+/set notify_kicks
+/set notify_login
+/set notify_mentions
+/set notify_private
+/set notify_reactions
+/set notify_reconnect
+/set notify_spoken
+/set notify_whois_time
+/set offer_login
+/set open_at_unread
+/set opermode
+/set otr_answer
+/set part_message
+/set paste_commands
+/set paste_days
+/set paste_field
+/set paste_long
+/set paste_site
+/set paste_verify_lines
+/set person_sounds
+/set person_sounds_everywhere
+/set person_sounds_mention
+/set person_sounds_muted
+/set ping_seconds
+/set ping_timeout
+/set proxy
+/set proxy_address
+/set proxy_kind
+/set proxy_port
+/set proxy_user
+/set query_track_nick_changes
+/set quit_message
+/set read_format.action
+/set read_format.channel
+/set read_format.event
+/set read_format.message
+/set read_format.notice
+/set read_receipts
+/set reconnect_longest
+/set reconnect_seconds
+/set reconnect_tries
+/set rejoin_after_kick
+/set rejoin_channels
+/set remind
+/set remind_times
+/set reply_nick
+/set reply_quote
+/set role_colors
+/set route_channel_errors
+/set route_errors
+/set route_invites
+/set route_wallops
+/set scam_warnings
+/set scripts_read_encrypted
+/set scroll_from_box
+/set scroll_half_pages
+/set scrollback_lines
+/set send_at_once
+/set send_delay
+/set send_on_enter
+/set send_typing
+/set sent_history_apart
+/set show_account_notify
+/set show_away
+/set show_away_once
+/set show_capabilities
+/set show_colors
+/set show_conversations
+/set show_days
+/set show_extended_join
+/set show_formatting
+/set show_greeting
+/set show_hosts
+/set show_motd
+/set show_nicklist
+/set show_nickmode_empty
+/set show_own_nickchange_once
+/set show_quit_once
+/set show_server_support
+/set show_statusbar
+/set show_topic_on_join
+/set show_topicbar
+/set show_typing
+/set show_whats_new
+/set smart_filter
+/set smart_filter_minutes
+/set sound.action
+/set sound.away
+/set sound.back
+/set sound.banned
+/set sound.connect_failed
+/set sound.connected
+/set sound.ctcp
+/set sound.dcc_done
+/set sound.dcc_failed
+/set sound.dcc_offer
+/set sound.deop
+/set sound.devoice
+/set sound.disconnected
+/set sound.encrypted
+/set sound.gone_away
+/set sound.highlight_word
+/set sound.identified
+/set sound.identify
+/set sound.identify_failed
+/set sound.invite
+/set sound.join
+/set sound.kick
+/set sound.kicked
+/set sound.knock
+/set sound.lag_high
+/set sound.lag_ok
+/set sound.locked
+/set sound.memo
+/set sound.mention
+/set sound.message
+/set sound.netsplit
+/set sound.nick
+/set sound.notice
+/set sound.notify_offline
+/set sound.notify_online
+/set sound.op
+/set sound.own_action
+/set sound.own_away
+/set sound.own_back
+/set sound.own_ban
+/set sound.own_deop
+/set sound.own_devoice
+/set sound.own_invite
+/set sound.own_kick
+/set sound.own_message
+/set sound.own_nick
+/set sound.own_notice
+/set sound.own_op
+/set sound.own_private
+/set sound.own_reaction
+/set sound.own_topic
+/set sound.own_unban
+/set sound.own_voice
+/set sound.part
+/set sound.private
+/set sound.quit
+/set sound.reacted
+/set sound.send_failed
+/set sound.snote
+/set sound.snote_alert
+/set sound.snote_connect
+/set sound.snote_exit
+/set sound.topic
+/set sound.typing
+/set sound.unencrypted
+/set sound.voice
+/set sound.wallops
+/set sound_background
+/set sound_captions
+/set sound_conversations
+/set sound_device
+/set sound_file.action
+/set sound_file.away
+/set sound_file.back
+/set sound_file.banned
+/set sound_file.connect_failed
+/set sound_file.connected
+/set sound_file.ctcp
+/set sound_file.dcc_done
+/set sound_file.dcc_failed
+/set sound_file.dcc_offer
+/set sound_file.deop
+/set sound_file.devoice
+/set sound_file.disconnected
+/set sound_file.encrypted
+/set sound_file.gone_away
+/set sound_file.highlight_word
+/set sound_file.identified
+/set sound_file.identify
+/set sound_file.identify_failed
+/set sound_file.invite
+/set sound_file.join
+/set sound_file.kick
+/set sound_file.kicked
+/set sound_file.knock
+/set sound_file.lag_high
+/set sound_file.lag_ok
+/set sound_file.locked
+/set sound_file.memo
+/set sound_file.mention
+/set sound_file.message
+/set sound_file.netsplit
+/set sound_file.nick
+/set sound_file.notice
+/set sound_file.notify_offline
+/set sound_file.notify_online
+/set sound_file.op
+/set sound_file.own_action
+/set sound_file.own_away
+/set sound_file.own_back
+/set sound_file.own_ban
+/set sound_file.own_deop
+/set sound_file.own_devoice
+/set sound_file.own_invite
+/set sound_file.own_kick
+/set sound_file.own_message
+/set sound_file.own_nick
+/set sound_file.own_notice
+/set sound_file.own_op
+/set sound_file.own_private
+/set sound_file.own_reaction
+/set sound_file.own_topic
+/set sound_file.own_unban
+/set sound_file.own_voice
+/set sound_file.part
+/set sound_file.private
+/set sound_file.quit
+/set sound_file.reacted
+/set sound_file.send_failed
+/set sound_file.snote
+/set sound_file.snote_alert
+/set sound_file.snote_connect
+/set sound_file.snote_exit
+/set sound_file.topic
+/set sound_file.typing
+/set sound_file.unencrypted
+/set sound_file.voice
+/set sound_file.wallops
+/set sound_flood
+/set sound_flood_count
+/set sound_flood_lull
+/set sound_flood_seconds
+/set sound_hidden
+/set sound_important
+/set sound_limit
+/set sound_missed
+/set sound_missed_all
+/set sound_profile
+/set sound_quiet_floods
+/set sound_reading
+/set sound_typing_background
+/set sound_volume
+/set sounds
+/set spam_guard
+/set spam_hide
+/set spam_ignore
+/set spam_names
+/set spam_repeats
+/set spam_seconds
+/set speech
+/set speech_background
+/set speech_background_personal
+/set speech_busy_count
+/set speech_busy_seconds
+/set speech_channels
+/set speech_connection
+/set speech_emoji
+/set speech_encrypted
+/set speech_filters
+/set speech_format.action
+/set speech_format.channel
+/set speech_format.event
+/set speech_format.message
+/set speech_format.notice
+/set speech_format.private
+/set speech_friends
+/set speech_levels
+/set speech_links
+/set speech_locked
+/set speech_mentions
+/set speech_missed
+/set speech_network
+/set speech_nick_once
+/set speech_open
+/set speech_own
+/set speech_plain_names
+/set speech_private
+/set speech_reactions
+/set speech_replies
+/set speech_roles
+/set speech_scripts
+/set speech_scripts_limit
+/set speech_servers
+/set speech_suggestions
+/set speech_summary
+/set speech_topic_on_join
+/set speech_typing
+/set speech_typing_background
+/set speech_windows_voice
+/set spelling
+/set spelling_language
+/set spelling_words
+/set split_line_end
+/set split_line_start
+/set suggestion_enter
+/set suggestion_keys
+/set suggestions
+/set tab_completion
+/set taskbar_count
+/set theme
+/set thick_focus
+/set timestamp_brackets
+/set timestamp_format
+/set timestamp_level
+/set timestamp_list
+/set timestamp_once
+/set timestamp_own_clock
+/set timestamp_screen
+/set timestamp_seconds
+/set timestamp_skip_answers
+/set timestamp_speech
+/set timestamp_speech_when
+/set timestamps
+/set tree_size
+/set tree_width
+/set update_channel
+/set update_check
+/set update_scripts
+/set update_window
+/set upload_field
+/set upload_site
+/set usermode
+/set usual_nick
+/set voice
+/set voice_pitch
+/set voice_speed
+/set voice_volume
+/set wall_format
+/set whois_hide_safe_channel_id
+/set window_check_level_first
+/set window_default_level
+/set window_number_commands
+/set zoom
+/setkey
+/setname
+/shun
+/silence
+/slap
+/soundprofile
+/sounds
+/soundtheme
+/source
+/spam
+/speak
+/speech
+/speechfilter
+/speechignore
+/speechunignore
+/spell
+/squery
+/squit
+/stats
+/time
+/timer
+/title
+/toggle
+/topic
+/trace
+/typing
+/umode
+/unalias
+/unban
+/unbridge
+/unfold
+/unfriend
+/unignore
+/unmute
+/unpin
+/unreact
+/unread
+/update
+/upload
+/uptime
+/url
+/urls
+/userhost
+/userinfo
+/variables
+/verify
+/version
+/view
+/voice
+/wait
+/wall
+/wallops
+/wc
+/who
+/whois
+/whowas
+/wii
+/window
+/x3
+/zline
+/znc
+AddressKind: Any
+AddressKind: IPv4
+AddressKind: IPv6
+AddressKind: PreferIPv4
+AddressKind: PreferIPv6
+BanKind: Account
+BanKind: Custom
+BanKind: Domain
+BanKind: Host
+BanKind: Nick
+BanKind: Normal
+BanKind: User
+BanParts: Domain
+BanParts: Host
+BanParts: Nick
+BanParts: None
+BanParts: User
+BouncerKind: None
+BouncerKind: Soju
+BouncerKind: Znc
+Brackets: Angle
+Brackets: None
+Brackets: Round
+Brackets: Square
+ChannelConfig.Bots
+ChannelConfig.HasKey
+ChannelConfig.IsLeft
+ChannelConfig.Name
+ClosedHistory: Ask
+ClosedHistory: Delete
+ClosedHistory: Keep
+ColorTheme.Author
+ColorTheme.Colors
+ColorTheme.Description
+ColorTheme.IsDark
+ColorTheme.Name
+ColorTheme.Spoken
+ConversationConfig.Added
+ConversationConfig.AlsoSpoken
+ConversationConfig.CaughtUpTo
+ConversationConfig.ClosedAt
+ConversationConfig.Draft
+ConversationConfig.Filters
+ConversationConfig.Hidden
+ConversationConfig.HidesIdleTraffic
+ConversationConfig.IsEncrypted
+ConversationConfig.IsMuted
+ConversationConfig.IsOpenChat
+ConversationConfig.IsPinned
+ConversationConfig.KeepsHistory
+ConversationConfig.Levels
+ConversationConfig.LogName
+ConversationConfig.Logs
+ConversationConfig.MentionWords
+ConversationConfig.MutedUntil
+ConversationConfig.Name
+ConversationConfig.NotificationsMutedUntil
+ConversationConfig.NotifiesAll
+ConversationConfig.Number
+ConversationConfig.PinPlace
+ConversationConfig.PlaceId
+ConversationConfig.PlaceTime
+ConversationConfig.ReadUpTo
+ConversationConfig.Shown
+ConversationConfig.ShowsPictures
+ConversationConfig.SkipsJoin
+ConversationConfig.SoundsMutedUntil
+ConversationConfig.SpeechFilters
+ConversationConfig.Spoken
+ConversationConfig.TellsAway
+ConversationConfig.Typing
+ConversationConfig.Unspoken
+ConversationConfig.WasRenamed
+ConversationConfig.WasSharedMuted
+ConversationConfig.WasSharedPinned
+ExecEnding: Always
+ExecEnding: Failed
+ExecEnding: Never
+ExecShell: Cmd
+ExecShell: PowerShell
+ExtensionConfig.IsOn
+ExtensionConfig.Values
+FileWay: Automatic
+FileWay: Connect
+FileWay: Listen
+HeldRequest.Address
+HeldRequest.Count
+HeldRequest.Nick
+HeldRequest.Since
+HeldRequest.Texts
+HeldText.Id
+HeldText.IsAction
+HeldText.Text
+HeldText.Time
+LayoutPlace.IsPinned
+LayoutPlace.Name
+LayoutPlace.Network
+LayoutPlace.Number
+LayoutPlace.PinPlace
+Levels: Actions
+Levels: All
+Levels: ClientCrap
+Levels: ClientError
+Levels: ClientNotice
+Levels: Crap
+Levels: Ctcps
+Levels: Dcc
+Levels: DccMsgs
+Levels: Hilight
+Levels: Invites
+Levels: Joins
+Levels: Kicks
+Levels: Marks
+Levels: Modes
+Levels: Msgs
+Levels: Nicks
+Levels: NoAct
+Levels: NoHilight
+Levels: NoSpeech
+Levels: None
+Levels: Notices
+Levels: Parts
+Levels: PubNotices
+Levels: Public
+Levels: Quits
+Levels: SNotes
+Levels: Topics
+Levels: Wallops
+LoginKind: Certificate
+LoginKind: Key
+LoginKind: NickServ
+LoginKind: None
+LoginKind: Password
+LongPaste: Ask
+LongPaste: OneLine
+LongPaste: PasteSite
+LongPaste: Send
+LongPaste: Upload
+MentionSound: Both
+MentionSound: Mention
+MentionSound: Person
+MessageAction: Copy
+MessageAction: CopyLink
+MessageAction: CopyOther
+MessageAction: GoTo
+MessageAction: Nothing
+MessageAction: OpenLink
+MessageAction: Picture
+MessageAction: Read
+MessageAction: Reply
+MessageAction: View
+MessageLayout: Columns
+MessageLayout: Custom
+MessageLayout: Grouped
+MessageLayout: Line
+MessageSpacing: Normal
+MessageSpacing: Relaxed
+MessageSpacing: Tight
+MiddleClick: Close
+MiddleClick: Nothing
+MiddleClick: OwnWindow
+NetworkConfig.AcceptedCertificates
+NetworkConfig.Account
+NetworkConfig.AddressKind
+NetworkConfig.AlsoSpoken
+NetworkConfig.AnswersNickServ
+NetworkConfig.AwayMessage
+NetworkConfig.Bouncer
+NetworkConfig.BouncerNetwork
+NetworkConfig.BouncerNetworkId
+NetworkConfig.BouncerUser
+NetworkConfig.Bridges
+NetworkConfig.CaseMapping
+NetworkConfig.CertificateFile
+NetworkConfig.Channels
+NetworkConfig.ChatsSeenUpTo
+NetworkConfig.ClearsPlayback
+NetworkConfig.CommandsOnConnect
+NetworkConfig.ConnectAtStart
+NetworkConfig.ConnectsWithoutLogin
+NetworkConfig.Conversations
+NetworkConfig.CtcpReplies
+NetworkConfig.Device
+NetworkConfig.Filters
+NetworkConfig.Friends
+NetworkConfig.Hidden
+NetworkConfig.Host
+NetworkConfig.Id
+NetworkConfig.Ignored
+NetworkConfig.JoinDelay
+NetworkConfig.KeepsHistory
+NetworkConfig.KickMessage
+NetworkConfig.Known
+NetworkConfig.LocalAddress
+NetworkConfig.LogName
+NetworkConfig.Login
+NetworkConfig.Logs
+NetworkConfig.MentionWords
+NetworkConfig.MutesNotifications
+NetworkConfig.MutesSounds
+NetworkConfig.Name
+NetworkConfig.Nick
+NetworkConfig.NickServAddress
+NetworkConfig.NickServCommand
+NetworkConfig.NickServName
+NetworkConfig.OldEncoding
+NetworkConfig.OtherNicks
+NetworkConfig.OtherServers
+NetworkConfig.OtrFingerprint
+NetworkConfig.OtrInstance
+NetworkConfig.OtrKeys
+NetworkConfig.Own
+NetworkConfig.Pace
+NetworkConfig.PartMessage
+NetworkConfig.Playback
+NetworkConfig.Port
+NetworkConfig.ProxyHost
+NetworkConfig.ProxyKind
+NetworkConfig.ProxyPort
+NetworkConfig.ProxyUse
+NetworkConfig.ProxyUser
+NetworkConfig.QuitMessage
+NetworkConfig.RealName
+NetworkConfig.Reconnects
+NetworkConfig.Requests
+NetworkConfig.SaslMethod
+NetworkConfig.SeenUpTo
+NetworkConfig.SendsOldEncoding
+NetworkConfig.SendsTyping
+NetworkConfig.ServerOptions
+NetworkConfig.Servers
+NetworkConfig.SharesMutes
+NetworkConfig.SharesPins
+NetworkConfig.Shown
+NetworkConfig.SpeechFilters
+NetworkConfig.SpeechFormats
+NetworkConfig.Spoken
+NetworkConfig.SpokenName
+NetworkConfig.TimedModes
+NetworkConfig.TrustedSenders
+NetworkConfig.Unspoken
+NetworkConfig.UnwantedCapabilities
+NetworkConfig.UploadHosts
+NetworkConfig.UseProxy
+NetworkConfig.UseTls
+NetworkConfig.UserModes
+NetworkConfig.UserName
+NetworkConfig.UsesBouncerCertificate
+NetworkPace: Fast
+NetworkPace: Normal
+NetworkPace: Slow
+NetworkPace: Unlimited
+NickAction: Chat
+NickAction: Mention
+NickAction: Whois
+NickMarks: Angle
+NickMarks: Colon
+NickMarks: None
+NickMarks: Square
+NoticePlace: Hidden
+NoticePlace: Server
+NoticePlace: Window
+NumberKeys: Alt
+NumberKeys: AltShift
+NumberKeys: Ctrl
+NumberKeys: CtrlShift
+NumberKeys: None
+OtrAnswer: Everyone
+OtrAnswer: NoOne
+OtrAnswer: Verified
+OtrKnownKey.Fingerprint
+OtrKnownKey.IsVerified
+OtrKnownKey.Nick
+PartialFile.Name
+PartialFile.Network
+PartialFile.Nick
+PartialFile.Path
+PartialFile.Size
+PersonPlace: Anywhere
+PersonPlace: Channels
+PersonPlace: Private
+PersonSound.Channels
+PersonSound.IsPaused
+PersonSound.Network
+PersonSound.Place
+PersonSound.Sound
+PersonSound.Who
+PlaybackRange: Everything
+PlaybackRange: Missed
+PlaybackRange: None
+Preferences.ActivityLevels
+Preferences.AddressKind
+Preferences.AlertGap
+Preferences.AlwaysPlaysImportant
+Preferences.AnswersWhenAway
+Preferences.AsksAboutPastedCommands
+Preferences.AsksBeforeExit
+Preferences.AsksOnInvite
+Preferences.AsksWhowas
+Preferences.AutoAwayMessage
+Preferences.AutoAwayMinutes
+Preferences.AutoAwayOnBouncers
+Preferences.AutoIgnoreLevels
+Preferences.AutoIgnoreLines
+Preferences.AutoIgnoreMinutes
+Preferences.AutoIgnoreSeconds
+Preferences.AwayAnswer
+Preferences.AwayAnswerAgainMinutes
+Preferences.AwayAnswerNewerThanMinutes
+Preferences.AwayAnswerSpanSeconds
+Preferences.AwayAnswersAtMost
+Preferences.AwayMessage
+Preferences.AwayNews
+Preferences.AwayNewsGapMinutes
+Preferences.BackNews
+Preferences.BanParts
+Preferences.BanType
+Preferences.BoxSize
+Preferences.BusyCount
+Preferences.BusySeconds
+Preferences.CatchUpMinutes
+Preferences.ChannelErrorsGo
+Preferences.ChatLevels
+Preferences.ChatsCloseAfter
+Preferences.ChecksCapsLock
+Preferences.ChecksLevelFirst
+Preferences.ChecksSpelling
+Preferences.ClosedHistory
+Preferences.ColorTheme
+Preferences.Colors
+Preferences.ColorsEvents
+Preferences.ColorsNicks
+Preferences.ColorsRoles
+Preferences.CommandKeys
+Preferences.CommandMarks
+Preferences.ConnectTimeout
+Preferences.ConnectsAtStart
+Preferences.ConversationKeys
+Preferences.ConversationTabs
+Preferences.CopyFormat
+Preferences.CtcpReplies
+Preferences.DefaultLevels
+Preferences.DeletesClosedHistory
+Preferences.DimsAway
+Preferences.EncryptsDcc
+Preferences.EnterTakesSuggestion
+Preferences.ErrorsGo
+Preferences.EventDays
+Preferences.ExecEnding
+Preferences.ExecFolder
+Preferences.ExecSent
+Preferences.ExecShell
+Preferences.ExecShown
+Preferences.ExtensionCheck
+Preferences.ExtraLogs
+Preferences.FallsBackToIPv4
+Preferences.FileAddress
+Preferences.FileFolder
+Preferences.FilePorts
+Preferences.FileWay
+Preferences.Filters
+Preferences.FitsArt
+Preferences.FlashesTaskbar
+Preferences.FlashesWindow
+Preferences.FloodCount
+Preferences.FloodLull
+Preferences.FloodSeconds
+Preferences.FoldsMessagesAt
+Preferences.FoldsNetsplits
+Preferences.FollowsChats
+Preferences.Font
+Preferences.FriendCheckMinutes
+Preferences.FriendWhoisMinutes
+Preferences.GoesToJoined
+Preferences.GroupsTraffic
+Preferences.GuardsLinks
+Preferences.GuardsSpam
+Preferences.HasBoldText
+Preferences.HasDividers
+Preferences.HasEmphasisItalics
+Preferences.HasEmphasisOfWords
+Preferences.HasFullContrast
+Preferences.HasHighContrast
+Preferences.HasLargeTargets
+Preferences.HasNumberCommands
+Preferences.HasThickFocus
+Preferences.HiddenLevels
+Preferences.HidesChannelIds
+Preferences.HidesIdleTraffic
+Preferences.HidesSpam
+Preferences.HighlightsNick
+Preferences.HistoryDays
+Preferences.HistoryFetch
+Preferences.HistoryMegabytes
+Preferences.HoldsStrangers
+Preferences.IdleMinutes
+Preferences.Ignored
+Preferences.IgnoresOnServer
+Preferences.InvitesGo
+Preferences.IsAwayWhenLocked
+Preferences.IsCompact
+Preferences.IsNickAtStartOnly
+Preferences.IsQuietAway
+Preferences.JoinsKnownOnInvite
+Preferences.JoinsOnInvite
+Preferences.KeepsAwake
+Preferences.KeepsEncrypted
+Preferences.KeepsEvents
+Preferences.KeepsHistory
+Preferences.KeepsLeftChannels
+Preferences.KeepsRunning
+Preferences.KeepsSentApart
+Preferences.Keys
+Preferences.KickMessage
+Preferences.KicksBeforeBan
+Preferences.KnockoutMinutes
+Preferences.KnowsChannels
+Preferences.Layout
+Preferences.LeastLag
+Preferences.LimitsSounds
+Preferences.LineHeight
+Preferences.LinkPictureWidth
+Preferences.LinksMail
+Preferences.ListFormats
+Preferences.ListStartsAtNewest
+Preferences.ListTime
+Preferences.ListsChannelModes
+Preferences.ListsNicksInColumns
+Preferences.ListsNicksOnJoin
+Preferences.LoadsOnlyMessages
+Preferences.LocalAddress
+Preferences.LogDays
+Preferences.LogFolder
+Preferences.LogLevels
+Preferences.LogMegabytes
+Preferences.LogName
+Preferences.LogTime
+Preferences.LogsFormatting
+Preferences.LogsMarks
+Preferences.LogsNetworks
+Preferences.LongPaste
+Preferences.LongestReconnectSeconds
+Preferences.MentionWords
+Preferences.MessageKeys
+Preferences.MessageOnce
+Preferences.MessageRoles
+Preferences.MessageSize
+Preferences.MessageThrice
+Preferences.MessageTwice
+Preferences.MiddleClick
+Preferences.MissedLinks
+Preferences.MissedMentions
+Preferences.MissedMinutes
+Preferences.MissedMost
+Preferences.MissedPeople
+Preferences.MissedTimes
+Preferences.MostAccountsToAsk
+Preferences.MostByWildcard
+Preferences.MostNetjoinNicks
+Preferences.MostNicksOnJoin
+Preferences.MostSplitNicks
+Preferences.MostToAskAbout
+Preferences.NamesColumns
+Preferences.NamesInReplies
+Preferences.NamesWidth
+Preferences.NickClick
+Preferences.NickColumnWidth
+Preferences.NickListRoles
+Preferences.NickListSize
+Preferences.NickListWidth
+Preferences.NickMarks
+Preferences.NickSuffix
+Preferences.NoticePlaces
+Preferences.NotifiesConnection
+Preferences.NotifiesEncrypted
+Preferences.NotifiesErrors
+Preferences.NotifiesFailedLogins
+Preferences.NotifiesFiles
+Preferences.NotifiesFriends
+Preferences.NotifiesFriendsGone
+Preferences.NotifiesInFront
+Preferences.NotifiesKicks
+Preferences.NotifiesMentions
+Preferences.NotifiesPrivateMessages
+Preferences.NotifiesReactions
+Preferences.NotifiesReconnects
+Preferences.OfSystem
+Preferences.OffersLogin
+Preferences.OpensAtUnread
+Preferences.OpensOwnChats
+Preferences.OpensUpdates
+Preferences.OperModes
+Preferences.OtherCopyFormat
+Preferences.OtherMessageKeys
+Preferences.OtherMessageOnce
+Preferences.OtherMessageThrice
+Preferences.OtherMessageTwice
+Preferences.OtrAnswer
+Preferences.OwnSoundProfiles
+Preferences.PagesFromBox
+Preferences.PartMessage
+Preferences.PasteAsksFrom
+Preferences.PasteDays
+Preferences.PasteField
+Preferences.PasteSite
+Preferences.PersonSounds
+Preferences.PersonSoundsEverywhere
+Preferences.PersonSoundsOnMention
+Preferences.PersonSoundsWhereMuted
+Preferences.PingSeconds
+Preferences.PingTimeout
+Preferences.PlaysEveryMissed
+Preferences.PlaysMissedSound
+Preferences.PlaysSounds
+Preferences.PlaysSoundsInBackground
+Preferences.PlaysTypingInBackground
+Preferences.PlaysWhenReading
+Preferences.PopsUpSpoken
+Preferences.ProxyHost
+Preferences.ProxyKind
+Preferences.ProxyPort
+Preferences.ProxyUser
+Preferences.PutsNoticesInChannels
+Preferences.QuietAllowed
+Preferences.QuietAllowsPrivate
+Preferences.QuietHours
+Preferences.QuietHoursBegan
+Preferences.QuietIsAway
+Preferences.QuietStopsNotifications
+Preferences.QuietUntil
+Preferences.QuietsFloods
+Preferences.QuitMessage
+Preferences.QuotesReplies
+Preferences.ReadFormats
+Preferences.ReadsFishEcb
+Preferences.ReadsRolesFirst
+Preferences.ReconnectSeconds
+Preferences.ReconnectTries
+Preferences.Rejoins
+Preferences.RejoinsAfterKick
+Preferences.RejoinsUnavailable
+Preferences.RemindMinutes
+Preferences.RemindTimes
+Preferences.ReplacesEmphasis
+Preferences.ReturnsOnWriting
+Preferences.ScriptSpeechLimit
+Preferences.ScriptsReadEncrypted
+Preferences.ScrollbackLines
+Preferences.ScrollsHalfPages
+Preferences.SendAtOnce
+Preferences.SendDelay
+Preferences.SendsOnEnter
+Preferences.SendsReadReceipts
+Preferences.SendsTyping
+Preferences.ShadesRows
+Preferences.ShownTime
+Preferences.ShowsAccounts
+Preferences.ShowsAvatars
+Preferences.ShowsAway
+Preferences.ShowsAwayOnce
+Preferences.ShowsAwayReplyOnce
+Preferences.ShowsCapabilities
+Preferences.ShowsColors
+Preferences.ShowsConversations
+Preferences.ShowsDays
+Preferences.ShowsEmphasis
+Preferences.ShowsEmptyMode
+Preferences.ShowsExtendedJoins
+Preferences.ShowsFormatBar
+Preferences.ShowsFormatPreview
+Preferences.ShowsFormatting
+Preferences.ShowsGreeting
+Preferences.ShowsHosts
+Preferences.ShowsIcons
+Preferences.ShowsLinkPictures
+Preferences.ShowsLinkTitles
+Preferences.ShowsMessageOfTheDay
+Preferences.ShowsNetworkIcons
+Preferences.ShowsNickCards
+Preferences.ShowsNickShapes
+Preferences.ShowsNotifications
+Preferences.ShowsOwnNickOnce
+Preferences.ShowsPeople
+Preferences.ShowsQuitOnce
+Preferences.ShowsServerSupport
+Preferences.ShowsSounds
+Preferences.ShowsStatusBar
+Preferences.ShowsSuggestions
+Preferences.ShowsTimeOnce
+Preferences.ShowsTopic
+Preferences.ShowsTopicOnJoin
+Preferences.ShowsTyping
+Preferences.ShowsWaitingOnTaskbar
+Preferences.ShowsWhatIsNew
+Preferences.SkinTone
+Preferences.SkipsAnswerTimes
+Preferences.SoundDevice
+Preferences.SoundFiles
+Preferences.SoundGap
+Preferences.SoundPlace
+Preferences.SoundProfile
+Preferences.SoundSwitches
+Preferences.SoundTheme
+Preferences.SoundVolume
+Preferences.SoundsHiddenEvents
+Preferences.SoundsOfPeople
+Preferences.Spacing
+Preferences.SpamIgnoreMinutes
+Preferences.SpamNames
+Preferences.SpamRepeats
+Preferences.SpamSeconds
+Preferences.Speaks
+Preferences.SpeaksConnection
+Preferences.SpeaksEncrypted
+Preferences.SpeaksFriends
+Preferences.SpeaksInBackground
+Preferences.SpeaksMentions
+Preferences.SpeaksNickOnce
+Preferences.SpeaksOnlyPersonalInBackground
+Preferences.SpeaksOpenConversation
+Preferences.SpeaksOtherChannels
+Preferences.SpeaksOwnMessages
+Preferences.SpeaksPlainNames
+Preferences.SpeaksPrivateMessages
+Preferences.SpeaksReactions
+Preferences.SpeaksReplies
+Preferences.SpeaksRoles
+Preferences.SpeaksScripts
+Preferences.SpeaksServerWindows
+Preferences.SpeaksSuggestions
+Preferences.SpeaksTopicOnJoin
+Preferences.SpeaksTyping
+Preferences.SpeaksTypingInBackground
+Preferences.SpeaksWhenLocked
+Preferences.SpeechFilters
+Preferences.SpeechFormats
+Preferences.SpellingLanguage
+Preferences.SpellingWords
+Preferences.SplitLineEnd
+Preferences.SplitLineStart
+Preferences.SpokenEmoji
+Preferences.SpokenLevels
+Preferences.SpokenLinks
+Preferences.SpokenNetwork
+Preferences.SpokenPlaces
+Preferences.SpokenTime
+Preferences.SpokenTimeWhen
+Preferences.StaysOnTop
+Preferences.SumsUpBusyChannels
+Preferences.SyncsChannels
+Preferences.TabCompletes
+Preferences.TakesDevBuilds
+Preferences.TakesFileOffers
+Preferences.TellsSuggestionKeys
+Preferences.TextScale
+Preferences.Theme
+Preferences.TimeBrackets
+Preferences.TimeFormat
+Preferences.TimeHasSeconds
+Preferences.TimeLevels
+Preferences.TimePattern
+Preferences.TreeSize
+Preferences.TreeWidth
+Preferences.TrustedSites
+Preferences.UnwantedSites
+Preferences.UpdateChannel
+Preferences.UpdateCheck
+Preferences.UploadField
+Preferences.UploadSite
+Preferences.UserModes
+Preferences.UsesOwnClock
+Preferences.UsesProxy
+Preferences.UsesWindowsVoice
+Preferences.UsualNick
+Preferences.Voice
+Preferences.VoicePitch
+Preferences.VoiceSpeed
+Preferences.VoiceVolume
+Preferences.WallFormat
+Preferences.WallopsGo
+Preferences.WarnsOfAbsent
+Preferences.WarnsOfScams
+Preferences.WritesEmoji
+Preferences.WritesLogs
+Preferences.ZoomsWithWheel
+ProxyKind: Http
+ProxyKind: Socks5
+ProxyUse: Default
+ProxyUse: Off
+ProxyUse: On
+RejoinKind: All
+RejoinKind: None
+RejoinKind: Saved
+RoleStyle: Icons
+RoleStyle: None
+RoleStyle: Signs
+RoleStyle: Words
+RoutePlace: Everywhere
+RoutePlace: Server
+RoutePlace: ServerAndCurrent
+SaslMethod: Automatic
+SaslMethod: Plain
+SaslMethod: ScramSha256
+SaslMethod: ScramSha512
+SavedLayout.OwnWindows
+SavedLayout.Places
+ServerNoticeKind: Bans
+ServerNoticeKind: Channels
+ServerNoticeKind: Connections
+ServerNoticeKind: Floods
+ServerNoticeKind: Kills
+ServerNoticeKind: Links
+ServerNoticeKind: Nicks
+ServerNoticeKind: Operators
+ServerNoticeKind: Other
+ServerNoticeKind: Refused
+Settings.Aliases
+Settings.AliasesOffered
+Settings.CatalogCheckedAt
+Settings.Extensions
+Settings.IsRunning
+Settings.IsSetUp
+Settings.LastVersion
+Settings.Layouts
+Settings.Networks
+Settings.OwnWindows
+Settings.PartialFiles
+Settings.Preferences
+Settings.ProgramCheckedAt
+Settings.SkippedVersion
+Settings.Version
+Settings.Window
+Settings.Windows
+SkinTone: Dark
+SkinTone: Light
+SkinTone: Medium
+SkinTone: MediumDark
+SkinTone: MediumLight
+SkinTone: None
+SoundEvent: Action
+SoundEvent: Away
+SoundEvent: Back
+SoundEvent: Banned
+SoundEvent: ConnectFailed
+SoundEvent: Connected
+SoundEvent: Ctcp
+SoundEvent: DccDone
+SoundEvent: DccFailed
+SoundEvent: DccOffer
+SoundEvent: Deop
+SoundEvent: Devoice
+SoundEvent: Disconnected
+SoundEvent: Encrypted
+SoundEvent: GoneAway
+SoundEvent: HighlightWord
+SoundEvent: Identified
+SoundEvent: Identify
+SoundEvent: IdentifyFailed
+SoundEvent: Invite
+SoundEvent: Join
+SoundEvent: Kick
+SoundEvent: Kicked
+SoundEvent: Knock
+SoundEvent: LagHigh
+SoundEvent: LagOk
+SoundEvent: Locked
+SoundEvent: Memo
+SoundEvent: Mention
+SoundEvent: Message
+SoundEvent: Netsplit
+SoundEvent: Nick
+SoundEvent: Notice
+SoundEvent: NotifyOffline
+SoundEvent: NotifyOnline
+SoundEvent: Op
+SoundEvent: OwnAction
+SoundEvent: OwnAway
+SoundEvent: OwnBack
+SoundEvent: OwnBan
+SoundEvent: OwnDeop
+SoundEvent: OwnDevoice
+SoundEvent: OwnInvite
+SoundEvent: OwnKick
+SoundEvent: OwnMessage
+SoundEvent: OwnNick
+SoundEvent: OwnNotice
+SoundEvent: OwnOp
+SoundEvent: OwnPrivate
+SoundEvent: OwnReaction
+SoundEvent: OwnTopic
+SoundEvent: OwnUnban
+SoundEvent: OwnVoice
+SoundEvent: Part
+SoundEvent: Private
+SoundEvent: Quit
+SoundEvent: Reacted
+SoundEvent: SendFailed
+SoundEvent: Snote
+SoundEvent: SnoteAlert
+SoundEvent: SnoteConnect
+SoundEvent: SnoteExit
+SoundEvent: Topic
+SoundEvent: Typing
+SoundEvent: Unencrypted
+SoundEvent: Voice
+SoundEvent: Wallops
+SoundPlace: All
+SoundPlace: Current
+SpeechFormats.Action
+SpeechFormats.Channel
+SpeechFormats.Event
+SpeechFormats.Message
+SpeechFormats.Notice
+SpeechFormats.Private
+SpeechRules.InBackground
+SpeechRules.IsOn
+SpeechRules.Mentions
+SpeechRules.Own
+SpeechRules.Summary
+SpeechRules.WhenNotOpen
+SpokenEmoji: All
+SpokenEmoji: CountRepeats
+SpokenEmoji: None
+SpokenLinks: Site
+SpokenLinks: Whole
+SpokenLinks: Word
+SpokenNetwork: Always
+SpokenNetwork: Never
+SpokenNetwork: Several
+TabPlace: Bottom
+TabPlace: None
+TabPlace: Top
+ThemeChoice: Dark
+ThemeChoice: Light
+ThemeChoice: System
+TimeFormat: Custom
+TimeFormat: Hours12
+TimeFormat: Hours24
+TimeFormat: System
+TimePlace: After
+TimePlace: Before
+TimePlace: None
+TimeWhen: Always
+TimeWhen: Background
+TimeWhen: Foreground
+TimedMode.At
+TimedMode.Channel
+TimedMode.Made
+TimedMode.Mask
+TimedMode.Mode
+TypingNews: Both
+TypingNews: Nothing
+TypingNews: Sound
+TypingNews: Speech
+TypingNews: Usual
+UpdateChannel: Dev
+UpdateChannel: Stable
+UpdateCheck: AtStart
+UpdateCheck: Daily
+UpdateCheck: Never
+UpdateCheck: Weekly
+WindowConfig.Hidden
+WindowConfig.IsMuted
+WindowConfig.Levels
+WindowConfig.MutedUntil
+WindowConfig.Name
+WindowConfig.Network
+WindowConfig.NotificationsMutedUntil
+WindowConfig.Number
+WindowConfig.Shown
+WindowConfig.SoundsMutedUntil
+WindowConfig.Spoken
+WindowPlace.Height
+WindowPlace.IsFullScreen
+WindowPlace.IsMaximized
+WindowPlace.IsOpen
+WindowPlace.Left
+WindowPlace.OpenName
+WindowPlace.OpenNetwork
+WindowPlace.Top
+WindowPlace.Width

@@ -46,6 +46,7 @@ A change that people would notice also gets a line in `CHANGELOG.md`, in the sam
 - No interface code and no code for only one system. What a system has to do itself is asked for through an interface, such as `ISecretStore`, `IClientActions` or `ISpeaker`.
 - Everything here runs on one thread, that of the program's window or main loop. It needs a `SynchronizationContext` that brings it back there.
 - Every action and every setting is a command too.
+- What people have saved goes on working. A setting, variable, command or choice keeps its name, or what was saved is changed to the new one when it is loaded, with a test. `tests/AppleCat.Core.Tests/saved-names.txt` has all these names, and a test fails when one goes away. `APPLECAT_WRITE_NAMES=1` with the tests puts new ones in.
 - What the user does is always answered in words.
 - Use a library where a good one exists, above all for encryption.
 - No code from other IRC programs. Specifications and observed behavior are fine.
