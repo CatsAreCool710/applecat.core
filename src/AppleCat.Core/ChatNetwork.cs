@@ -572,7 +572,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>Takes changed settings. The connection uses them from its next start.</summary>
     /// <summary>For when something that the connection uses changed.</summary>
     internal void RefreshSettings()
     {
@@ -586,6 +585,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Takes changed settings. The connection uses them from its next start.</summary>
     public void Reconfigure(NetworkConfig config)
     {
         // What happened while it was being edited stays.
@@ -670,7 +670,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>What the settings said about connecting when the connection got them last.</summary>
     private string? _connecting;
 
-    private string Connecting() => string.Join('\n', Options.Program.Where(o => o.Section == "connection").Select(o => o.Read(Preferences)));
+    private string Connecting() => string.Join('\n', Options.Program.Where(o => o.Section == "connection").Select(o => o.Read(Preferences)).Append(Preferences.SplitMarks.ToString()));
 
     /// <summary>It goes through a proxy, its own or that of the settings.</summary>
     internal bool UsesProxy => Config.ProxyUse == ProxyUse.On || (Config.ProxyUse == ProxyUse.Default && App.Preferences.UsesProxy);
@@ -764,6 +764,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             },
             Cipher = Fish,
             Pace = PaceNow,
+            SplitMarks = its.SplitMarks,
             OtherServers = [.. c.OtherServers.Select(o => ReadServer(o, c.UseTls)).OfType<ServerAddress>()],
             AddressKind = its.AddressKind,
             FallsBackToIPv4 = its.FallsBackToIPv4,

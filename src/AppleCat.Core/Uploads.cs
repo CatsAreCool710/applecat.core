@@ -97,9 +97,10 @@ public sealed class Uploads(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(where);
         ArgumentNullException.ThrowIfNull(text);
-        if (PasteSite.Of(app.Preferences) is not { } site)
+        if (app.PasteSite is not { } site)
         {
-            app.Announcer.Answer("There is no paste site. /set paste_site takes one");
+            app.Announcer.Answer(PasteSite.NeedsKey(app.Preferences.PasteSite) ? $"{PasteSite.WithKey} needs a key from your account there. /set paste_key takes it"
+                : "There is no paste site. /set paste_site takes one");
             return false;
         }
 

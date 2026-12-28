@@ -47,6 +47,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Paste sites: privatebin.net and any other site that runs PrivateBin, which get the text encrypted, and pastebin.com with your own key: `paste_site`, `paste_key`.
+- `split_line_end` and `split_line_start` mark where a message too long for one line goes on.
+
 - Commands and settings that make no sense in a program are left out of its lists, help and Tab completion, and say so in one line when they are typed. `IClientActions.Can` decides, with the new `ClientAbility.Updates` for programs that update themselves. `Commands.Offered`, `Options.Offered` and `Help.Offered` are what is left, for lists of one's own.
 - `PasteSite` and `Uploads.PasteAsync` put a long text on dpaste.com, dpaste.org, paste.rs or a site of the user's own (`paste_site`, `paste_field`, `paste_days`). `/paste` does it with a file. `PasteGuard.Choices` offers it as `PasteChoice.Site`, last, as others can read it.
 - `PasteGuard.Usual` is what the user wants done with every long text without a question (`paste_long`).

@@ -58,17 +58,32 @@ public static class Options
     public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return [.. Program, ProxyPassword(app), .. app.SystemSettings, .. app.Extensions.Settings];
+        return [.. Program, ProxyPassword(app), PasteKey(app), .. app.SystemSettings, .. app.Extensions.Settings];
     }
 
     /// <summary>Those of <see cref="All"/> that make sense in this program.</summary>
     public static ImmutableArray<NamedSetting<Preferences>> Offered(ChatApp app) => Needs.In(app, All(app));
+
+    private static NamedSetting<Preferences> Mark(string name, string about, Func<Preferences, string> read, Action<Preferences, string> write) =>
+        new(name, about, [], read, (p, v) => WhyNotMark(v) ?? Done(() => write(p, v)));
+
+    /// <summary>What is wrong with a mark for messages that go on, or null.</summary>
+    public static string? WhyNotMark(string mark)
+    {
+        ArgumentNullException.ThrowIfNull(mark);
+        return mark.Length > 10 || mark.Any(char.IsControl) ? "Type up to 10 characters" : null;
+    }
 
     /// <summary>It is kept with the passwords and not in the settings, and isn't shown.</summary>
     private static NamedSetting<Preferences> ProxyPassword(ChatApp app) => new("proxy_password", "Your password on the proxy, or nothing for none", [],
         p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.UsualProxy) is not null ? "(hidden)" : "",
         (_, v) => Done(() => app.KeepProxyPassword(v)))
     { IsSecret = true, Section = "connection" };
+
+    private static NamedSetting<Preferences> PasteKey(ChatApp app) => new("paste_key", $"Your API key from {PasteSite.WithKey}, or nothing for none", [],
+        p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.PasteKey) is not null ? "(hidden)" : "",
+        (_, v) => v.Any(char.IsWhiteSpace) ? "A key has no spaces" : Done(() => app.Secrets.Keep(Secrets.PasteKey, v)))
+    { IsSecret = true, Section = "chat" };
 
     /// <summary>
     /// A setting that only one system has. The first of the choices is the usual one, and without
@@ -466,10 +481,12 @@ public static class Options
                 (p, v) => v.Length > 5 ? "nick_suffix has up to 5 characters" : Done(() => p.NickSuffix = v.Trim())),
             Number<Preferences>("paste_verify_lines", "Asks before sending a text that makes this many messages or more, or 0 for never", p => p.PasteAsksFrom, (p, v) => p.PasteAsksFrom = v, 0, 1000),
             Choice<Preferences, LongPaste>("paste_long", "What happens with such a text: ask, upload to the server or your upload site, one line, send, or paste site. Asks where that isn't possible", p => p.LongPaste, (p, v) => p.LongPaste = v),
-            new("paste_site", $"The web site for long texts: {string.Join(", ", PasteSite.Known)}, the address of another, or none. Anyone who has the link can read what is there", [.. PasteSite.Known, PasteSite.None], p => p.PasteSite,
+            new("paste_site", $"The web site for long texts: {string.Join(", ", PasteSite.Known)}, the address of another, {PasteSite.PrivateBinWord} and the address of one that runs PrivateBin, or none. Anyone who has the link can read what is there", [.. PasteSite.Known, PasteSite.None], p => p.PasteSite,
                 (p, v) => PasteSite.WhyNot(v) ?? Done(() => p.PasteSite = v.Trim() is { Length: > 0 } site ? site : PasteSite.None)),
             Text<Preferences>("paste_field", "What a paste site of your own calls the text in its form, or nothing when it takes the text as it is", p => p.PasteField, (p, v) => p.PasteField = v),
-            Number<Preferences>("paste_days", "After how many days the paste site should delete a text. dpaste.org has only 7 and 30, and others decide themselves", p => p.PasteDays, (p, v) => p.PasteDays = v, 1, 365),
+            Number<Preferences>("paste_days", "After how many days the paste site should delete a text. Sites that have only certain times take the next longer one, and some decide themselves", p => p.PasteDays, (p, v) => p.PasteDays = v, 1, 365),
+            Mark("split_line_end", "What to put where a message too long for one line is broken, such as ..., or nothing", p => p.SplitLineEnd, (p, v) => p.SplitLineEnd = v),
+            Mark("split_line_start", "What the rest of such a message starts with, or nothing", p => p.SplitLineStart, (p, v) => p.SplitLineStart = v),
             Switch<Preferences>("back_on_message", "Marks you back when you send a message. Notices, messages to services and what scripts say don't count", p => p.ReturnsOnWriting, (p, v) => p.ReturnsOnWriting = v),
             Choice<Preferences, SkinTone>("emoji_skin_tone", "The skin tone of the emoji that you write", p => p.SkinTone, (p, v) => p.SkinTone = v),
             Switch<Preferences>("tab_completion", "Tab completes names and commands", p => p.TabCompletes, (p, v) => p.TabCompletes = v),

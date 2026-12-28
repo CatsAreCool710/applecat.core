@@ -376,6 +376,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>What AppleCat gets for itself from the web goes through this, and so through the proxy of the settings if there is one.</summary>
     public HttpMessageHandler Web => WebHandler ?? (field ??= new SocketsHttpHandler { Proxy = new WebThroughSettings(this) });
 
+    /// <summary>The site for long texts, or null.</summary>
+    internal PasteSite? PasteSite => PasteSite.Of(Preferences, Secrets.Find(Core.Secrets.PasteKey));
+
     /// <summary>Keeps the password of the settings' proxy, or none if it is empty.</summary>
     public void KeepProxyPassword(string password)
     {

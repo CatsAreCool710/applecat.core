@@ -106,9 +106,9 @@ public static class PasteGuard
             : $"Send it as {pieces.Length} messages{(wait >= TimeSpan.FromSeconds(5) ? $", which takes about {Wording.Duration(wait)}" : "")}"));
 
         // Last, as others can read it: nobody should end up there by pressing Enter once too often.
-        if (!IsCommand(text) && !where.IsEncrypted && where.Network.IsConnected && PasteSite.Of(network.App.Preferences) is { } paste)
+        if (!IsCommand(text) && !where.IsEncrypted && where.Network.IsConnected && network.App.PasteSite is { } paste)
         {
-            choices.Add((PasteChoice.Site, $"Put it on {paste.Name}{(paste.Days is { } days ? $" for {Phrases.Count(days, "day")}" : "")}, and send the link. Anyone who has the link can read it"));
+            choices.Add((PasteChoice.Site, $"Put it on {paste.Name}{(paste.Days is { } days ? $" for {Phrases.Count(days, "day")}" : "")}{(paste.Encrypts ? ", encrypted," : ",")} and send the link. Anyone who has the link can read it"));
         }
 
         return choices;
@@ -137,7 +137,7 @@ public static class PasteGuard
     {
         // What a line has besides the text: our address, the command and the target.
         var name = Encoding.UTF8.GetByteCount(where.Name);
-        return MessageSplitter.Split(text, Math.Max(where.Network.Rules.LineLength - 100 - name, 64));
+        return MessageSplitter.Split(text, Math.Max(where.Network.Rules.LineLength - 100 - name, 64), null, where.Network.Preferences.SplitMarks);
     }
 
     /// <summary>How long it takes until all are out, as servers throw out those who send too fast.</summary>

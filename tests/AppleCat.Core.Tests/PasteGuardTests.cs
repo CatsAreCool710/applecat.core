@@ -108,6 +108,105 @@ public sealed class PasteGuardTests
     });
 
     [Theory]
+    [InlineData("privatebin.net", "https://privatebin.net/", "https://privatebin.net/?ab12#")]
+    [InlineData("privatebin https://bin.example/paste/", "https://bin.example/paste/", "https://bin.example/paste/?ab12#")]
+    public void PrivateBin_gets_only_what_it_cannot_read(string site, string address, string start) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var web = new Site { Answer = "{\"status\":0,\"id\":\"ab12\",\"url\":\"/?ab12\",\"deletetoken\":\"x\"}" };
+        await using var t = new TestApp(server.Config(), web: web) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set paste_site " + site));
+        Assert.Contains(PasteGuard.Choices(t.Network.OpenChat("ann"), Lines(5)), c => c.Text.Contains("for 7 days, encrypted, and send the link", StringComparison.Ordinal));
+        Assert.True(await t.App.Uploads.PasteAsync(t.Network.OpenChat("ann"), "cats é"));
+        Assert.Equal(address, web.Address);
+        Assert.DoesNotContain("cats", web.Got, StringComparison.Ordinal);
+        var link = (await server.Expect("PRIVMSG"))["PRIVMSG ann ".Length..];
+        Assert.StartsWith(start, link, StringComparison.Ordinal);
+        Assert.DoesNotContain(link[start.Length..], web.Got, StringComparison.Ordinal);
+        Assert.Equal("{\"paste\":\"cats \\u00E9\"}", Decrypt(web.Got, link[start.Length..]));
+
+        web.Answer = "{\"status\":1,\"message\":\"Please wait 10 seconds\"}";
+        Assert.False(await t.App.Uploads.PasteAsync(t.Network.OpenChat("ann"), "cats"));
+        Assert.Contains(t.Listener.Said, s => s.Contains("says: Please wait 10 seconds", StringComparison.Ordinal));
+        web.Answer = "<html>";
+        Assert.False(await t.App.Uploads.PasteAsync(t.Network.OpenChat("ann"), "cats"));
+    });
+
+    /// <summary>As the site's page does it in a browser, with the key from the link.</summary>
+    private static string Decrypt(string got, string key)
+    {
+        const string Digits = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+        var secret = key.Aggregate(System.Numerics.BigInteger.Zero, (sum, c) => (sum * 58) + Digits.IndexOf(c, StringComparison.Ordinal)).ToByteArray(isUnsigned: true, isBigEndian: true);
+        secret = [.. new byte[32 - secret.Length], .. secret];
+        using var json = System.Text.Json.JsonDocument.Parse(got);
+        var about = json.RootElement.GetProperty("adata");
+        var how = about[0];
+        Assert.Equal("1week", json.RootElement.GetProperty("meta").GetProperty("expire").GetString());
+        var hidden = json.RootElement.GetProperty("ct").GetBytesFromBase64();
+        var plain = new byte[hidden.Length - 16];
+        using var cipher = new System.Security.Cryptography.AesGcm(System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+            secret, how[1].GetBytesFromBase64(), how[2].GetInt32(), System.Security.Cryptography.HashAlgorithmName.SHA256, 32), 16);
+        cipher.Decrypt(how[0].GetBytesFromBase64(), hidden.AsSpan(..^16), hidden.AsSpan(^16..), plain, System.Text.Encoding.UTF8.GetBytes(about.GetRawText()));
+        return System.Text.Encoding.UTF8.GetString(plain);
+    }
+
+    [Fact]
+    public void A_key_in_a_link_keeps_its_zeros()
+    {
+        Assert.Equal("112", PrivateBin.Base58([0, 0, 1]));
+        Assert.Equal("StV1DL6CwTryKyV", PrivateBin.Base58("hello world"u8));
+    }
+
+    [Fact]
+    public void Pastebin_needs_a_key() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var web = new Site();
+        await using var t = new TestApp(server.Config(), web: web) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var ann = t.Network.OpenChat("ann");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set paste_site pastebin.com"));
+        Assert.False(await t.App.Uploads.PasteAsync(ann, "cats"));
+        Assert.Equal("", web.Got);
+        Assert.DoesNotContain(PasteGuard.Choices(ann, Lines(5)), c => c.Choice == PasteChoice.Site);
+
+        const string Typed = "/set paste_key made-up-key";
+        Assert.True(Commands.HasSecret(t.App, t.Network.Server, Typed));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, Typed));
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("made-up-key", StringComparison.Ordinal));
+        Assert.True(await t.App.Uploads.PasteAsync(ann, "cats"));
+        Assert.Equal("https://pastebin.com/api/api_post.php", web.Address);
+        Assert.Equal("api_dev_key=made-up-key&api_option=paste&api_paste_private=1&api_paste_expire_date=1W&api_paste_code=cats", web.Got);
+
+        web.Answer = "Bad API request, invalid api_dev_key";
+        Assert.False(await t.App.Uploads.PasteAsync(ann, "cats"));
+        Assert.Contains(t.Listener.Said, s => s.Contains("pastebin.com says: invalid api_dev_key", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Long_messages_get_marks() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set split_line_end ..."));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set split_line_start much too long"));
+        t.App.Tick();
+        Assert.True(await t.Network.SayAsync(t.Network.OpenChat("ann"), string.Join(' ', Enumerable.Range(1000, 150))));
+        Assert.EndsWith("...", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+        Assert.EndsWith(" 1149", await server.Expect("PRIVMSG"), StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("privatebin", false)]
+    [InlineData("privatebin http://bin.example", false)]
     [InlineData("http://paste.example", false)]
     [InlineData("paste.example", false)]
     [InlineData("none", true)]
@@ -115,11 +214,13 @@ public sealed class PasteGuardTests
     public void Only_a_safe_address_is_a_paste_site(string typed, bool isGood)
     {
         Assert.Equal(isGood, PasteSite.WhyNot(typed) is null);
-        Assert.Null(PasteSite.Of(new Preferences { PasteSite = typed }));
+        Assert.Null(PasteSite.Of(new Preferences { PasteSite = typed }, "key"));
     }
 
     private sealed class Site : HttpMessageHandler
     {
+        public string Answer { get; set; } = "https://p.example/x1\n";
+
         public string Got { get; private set; } = "";
 
         public string Address { get; private set; } = "";
@@ -130,7 +231,7 @@ public sealed class PasteGuardTests
         {
             Assert.Contains("AppleCat", request.Headers.UserAgent.ToString(), StringComparison.Ordinal);
             (Got, Address) = (await request.Content!.ReadAsStringAsync(cancellationToken), request.RequestUri!.AbsoluteUri);
-            return new(Says) { Content = new StringContent("https://p.example/x1\n") };
+            return new(Says) { Content = new StringContent(Answer) };
         }
     }
 }

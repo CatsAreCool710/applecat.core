@@ -762,7 +762,7 @@ public sealed class Preferences : ISoundChoice
     /// <summary>What happens with such a text.</summary>
     public LongPaste LongPaste { get; set; }
 
-    /// <summary>One of <see cref="Core.PasteSite.Known"/>, the address of another, or "none".</summary>
+    /// <summary>One of <see cref="Core.PasteSite.Known"/>, the address of another, with "privatebin" before it if it runs that, or "none".</summary>
     public string PasteSite { get; set; } = Core.PasteSite.Known[0];
 
     /// <summary>What another site calls the text in its form. Empty for one that takes the text as it is.</summary>
@@ -770,6 +770,15 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>After how many days a paste site should delete a text.</summary>
     public int PasteDays { get; set; } = 7;
+
+    /// <summary>What goes at the end of a part of a message that is too long for one line.</summary>
+    public string SplitLineEnd { get; set; } = "";
+
+    /// <summary>What the next part starts with.</summary>
+    public string SplitLineStart { get; set; } = "";
+
+    [JsonIgnore]
+    internal Irc.Text.SplitMarks SplitMarks => new(SplitLineEnd, SplitLineStart);
 
     /// <summary>Milliseconds from one line to the next when many are sent. 0 sends them all at once.</summary>
     public int SendDelay { get; set; } = 2000;
@@ -2269,6 +2278,9 @@ public static class Secrets
 {
     /// <summary>The password of the proxy that all networks use.</summary>
     public const string UsualProxy = "settings/proxy";
+
+    /// <summary>The key for the paste site that needs one.</summary>
+    public const string PasteKey = "settings/paste";
 
     public static string Account(string networkId) => networkId + "/account";
 

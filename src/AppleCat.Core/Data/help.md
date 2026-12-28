@@ -1086,11 +1086,17 @@ Puts a text on a paste site, for one link in place of many messages. It is dpast
 - `/paste C:\Files\notes.txt`: puts a text file there, and gives you the link
 - `/paste -text a few words`: puts what you typed there
 
-dpaste.com, dpaste.org and paste.rs work without an account: `/set paste_site dpaste.org`. `/set paste_site none` uses none. `/set paste_days 30` has the site keep new texts for 30 days, where it lets you choose.
+dpaste.com, dpaste.org, paste.rs and privatebin.net work without an account: `/set paste_site dpaste.org`. `/set paste_site none` uses none. `/set paste_days 30` has the site keep new texts for 30 days, where it lets you choose.
+
+privatebin.net, and any other site that runs PrivateBin, gets the text encrypted. The key is only in the link. For a site of your choice, `/set paste_site privatebin https://bin.example.org`.
+
+pastebin.com needs the API key of your account there: `/set paste_site pastebin.com`, then `/set paste_key KEY`. Texts there are unlisted. The key is kept with your passwords.
 
 AppleCat asks before it sends a text that makes 5 messages or more. `/set paste_verify_lines 10` asks from 10 on. `/set paste_long one_line` joins them into one line without asking, and `/set paste_long paste_site` always uses the site.
 
-/set paste_ lists all of these settings.
+A message too long for one line goes out in parts. `/set split_line_end ...` puts ... at the end of each part that goes on, and `/set split_line_start ...` at the start of the next.
+
+/set paste_ lists the settings for long texts.
 See: upload, exec, set
 
 ## dcc
