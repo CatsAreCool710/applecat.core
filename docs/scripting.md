@@ -221,7 +221,8 @@ So most need nothing more to work in both. Three things help:
 
 - `name`, `title`, `kind` (`server`, `channel`, `chat` or `window`), `network`, `key` (always the same for it, for what you keep about a place), `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
 - `draft` is what is in the message box, and can be set.
-- `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `isOwn`, `isMention` and `isHistory`.
+- `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `replyTo` (the `id` of the message that it answers, or `null`), `isOwn`, `isMention` and `isHistory`.
+- `loadOlder()` gets older messages into the list, from the history on this computer and then from the server, up to a few hundred. It is a promise of how many came, 0 when there are no more. Needs API 6.
 - `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`: promises of whether it went out.
 - `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
 - `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the conversation is open, unless `speak` says otherwise. `notify: true` shows a notification too. `picture` and `pictureText` put a picture under it, such as `print("Your card", { picture: "queen.png", pictureText: "Queen of hearts" })`.
@@ -472,6 +473,7 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 - API 3: `traffic`.
 - API 4: `App.Write` in plugins, which shows and reads several lines as one answer, `wantCapability`, `password`, the `host` of networks, `tags`, `senderRoles`, `note` and `parameters` in events.
 - API 5: `can`, and `Can` of `App` in plugins.
+- API 6: `loadOlder` of conversations, and `replyTo` of lines.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 

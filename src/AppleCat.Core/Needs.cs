@@ -26,14 +26,15 @@ namespace AppleCat.Core;
 /// </summary>
 public static class Needs
 {
-    private const string OnlyWindows = "exec_shell";
+    /// <summary>Only on Windows. Elsewhere a package takes care of where a program is.</summary>
+    private static readonly string[] OnlyWindows = ["exec_shell", "portable_copy"];
 
     /// <summary>Commands and settings share no names, so one table does for both.</summary>
     private static readonly FrozenDictionary<string, ClientAbility> All = new Dictionary<ClientAbility, string>
     {
         [ClientAbility.Windows] =
             """
-            view portable_copy
+            view
             format_preview format_bar conversation_tabs nick_cards avatars network_icons show_topicbar show_statusbar show_conversations show_nicklist
             tree_width nicklist_width compact_window density always_on_top keep_running flash_window flash_taskbar taskbar_count thick_focus large_targets icons
             zoom font line_height message_spacing message_size box_size tree_size nicklist_size fit_art message_dividers message_shading full_contrast
@@ -46,14 +47,17 @@ public static class Needs
         [ClientAbility.Updates] = "update update_check update_channel update_window",
     }.SelectMany(n => n.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(name => (name, n.Key))).ToFrozenDictionary(n => n.name, n => n.Key);
 
-    internal static IEnumerable<string> Names => All.Keys.Append(OnlyWindows);
+    /// <summary>Whether this is Windows. A test can say otherwise.</summary>
+    internal static Func<bool> IsWindows { get; set; } = OperatingSystem.IsWindows;
+
+    internal static IEnumerable<string> Names => All.Keys.Concat(OnlyWindows);
 
     /// <summary>Why a command or setting that comes with AppleCat isn't in this program, or null when it is.</summary>
     internal static string? WhyNot(ChatApp app, string name)
     {
-        if (name == OnlyWindows)
+        if (OnlyWindows.Contains(name))
         {
-            return OperatingSystem.IsWindows() ? null : $"{name} is only for Windows";
+            return IsWindows() ? null : $"{name} is only for Windows";
         }
 
         // Before there is an interface, nothing is known to be missing.

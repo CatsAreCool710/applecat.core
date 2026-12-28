@@ -15,6 +15,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Lines that wait to be sent no longer come back after `/clear`. One that can't be sent does.
 - Text can be read on what is selected with any color of your own.
 - Paths in the help's examples look as they do on the system it runs on.
+- `/portable_copy` is only on Windows. On Linux and Mac, AppleCat comes in packages.
+- Scripts get older messages with `loadOlder` of a conversation, and what a line answers with its `replyTo` (API 6).
 - `/network` and `/server` add, change and remove networks and their servers with options such as `-nick` and `-sasl_username`, and `/channel` does so for channels, with a command to run when a bot is there. A server can be typed in any usual way, such as irc.example.org:+6697 or an ircs: link. A network can be added without a server.
 - Each server of a network can have its own password, kind of address and local address (`NetworkConfig.Servers`, `ServerEntry`, `NetworkEdits.PlaceServers`). `ChatNetwork.ReadServer` is gone.
 - `/exec` sends all that a program writes to others, and no longer stops at 100 lines (`exec_sent`). It is in the list of programs until the last line went out, and `/exec -close` alone ends everything and sends no more. Nothing could stop it. `-limit 10` limits one command.

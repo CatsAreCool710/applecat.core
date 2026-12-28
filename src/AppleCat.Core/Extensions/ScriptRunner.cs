@@ -323,6 +323,7 @@ internal sealed class ScriptRunner : IDisposable
 
         Give("conversationGet", a => Get(Thing<Conversation>(a[0]), Text(a, 1)));
         Give("conversationLines", a => List(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? [] : where.Lines.Where(l => !l.IsSecret || !App.HidesFromScripts).TakeLast(Count(a[1])).Select(Line)));
+        Give("conversationLoadOlder", a => Later(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? Task.FromResult(0) : where.Network.LoadOlderAsync(where), count => (double)count));
         Do("conversationOpen", a => App.Current = Thing<Conversation>(a[0]));
         Do("conversationClose", a => Watch(Thing<Conversation>(a[0]).Network.CloseAsync(Thing<Conversation>(a[0]))));
         Do("setDraft", a =>
@@ -805,6 +806,7 @@ internal sealed class ScriptRunner : IDisposable
         made.Set("relayedBy", line.RelayedBy.Length > 0 ? line.RelayedBy : JsValue.Null);
         made.Set("text", line.PlainText);
         made.Set("id", line.MessageId ?? JsValue.Null);
+        made.Set("replyTo", line.ReplyTo ?? JsValue.Null);
         made.Set("isOwn", line.IsOwn);
         made.Set("isMention", line.IsMention);
         made.Set("isHistory", line.IsHistory);

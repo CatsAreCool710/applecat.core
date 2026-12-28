@@ -61,6 +61,22 @@ public sealed class NeedsTests
         Assert.Equal("There is no setting mouse_", await Say("/set mouse_"));
         Assert.Equal((before, true), (t.App.Preferences.TextScale, t.App.Preferences.ShowsFormatBar));
 
+        // Only Windows has a copy that runs from its own folder, whatever kind of program this is.
+        try
+        {
+            t.App.Client = new ExtensionWindowTests.Program();
+            Needs.IsWindows = () => true;
+            Assert.Contains("portable_copy", Commands.Names(t.App));
+            Needs.IsWindows = () => false;
+            Assert.DoesNotContain("portable_copy", Commands.Names(t.App));
+            Assert.DoesNotContain("portable_copy", HelpPage.Commands(t.App), StringComparison.Ordinal);
+            Assert.Equal("/portable_copy is only for Windows", await Say("/portable_copy E:\\AppleCat"));
+        }
+        finally
+        {
+            Needs.IsWindows = OperatingSystem.IsWindows;
+        }
+
         // A name of the user's own is theirs.
         t.App.Settings.Aliases["view"] = "/set theme";
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/view"));

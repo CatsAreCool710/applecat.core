@@ -158,6 +158,11 @@ public sealed class KeptCommandTests : IDisposable
         await using var t = App();
         Assert.False(await Type(t, "/portable_copy x"));
         Assert.False(await Type(t, "/update -install"));
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         var client = new Client();
         t.App.Client = client;
         var folder = Path.Combine(_folder, "My stick");

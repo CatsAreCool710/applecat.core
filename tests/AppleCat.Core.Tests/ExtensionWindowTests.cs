@@ -289,6 +289,35 @@ public sealed class ExtensionWindowTests : IDisposable
     });
 
     [Fact]
+    public void A_script_gets_older_messages_and_what_they_answer() => OneThread.Run(async () =>
+    {
+        await using var history = new HistoryStore(null);
+        await using var t = new TestApp(folder: _folder, history: history);
+        var id = t.Network.Config.Id;
+        for (var i = 0; i < 450; i++)
+        {
+            history.Add(id, "#cats", new StoredLine(DateTimeOffset.UnixEpoch.AddYears(50).AddMinutes(i), LineKind.Message, "ann", $"text {i}", $"m{i}", i == 449 ? "m0" : null));
+        }
+
+        Directory.CreateDirectory(t.App.Extensions.ScriptFolder);
+        await File.WriteAllTextAsync(Path.Combine(t.App.Extensions.ScriptFolder, "own.js"), """
+            applecat.command("older", { run: async (_, where) => {
+              const before = where.lines(5000).length;
+              const came = [await where.loadOlder(), await where.loadOlder(), await where.loadOlder(), await where.loadOlder()];
+              const all = where.lines(5000).filter(l => l.id);
+              applecat.print([came.some(c => c > 0), came.at(-1), all.length, all[0].text, all[0].replyTo, all.at(-1).replyTo].join("|"));
+            } });
+            """, TestContext.Current.CancellationToken);
+        Assert.Null(t.App.Extensions.Load("own", isPlugin: false));
+        var cats = t.Network.Open("#cats", ConversationKind.Channel);
+        await cats.Loading;
+        t.App.Current = cats;
+        await Type(t, "/older");
+        await t.Until(() => cats.Lines[^1].PlainText.Contains('|', StringComparison.Ordinal), "older messages");
+        Assert.Equal("true|0|450|text 0||m0", cats.Lines[^1].PlainText);
+    });
+
+    [Fact]
     public void In_a_terminal_pictures_are_told_and_menus_are_commands() => OneThread.Run(async () =>
     {
         await using var t = Start("""

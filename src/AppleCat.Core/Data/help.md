@@ -949,6 +949,7 @@ See: oper, stats
 See: disconnect, reconnect, network
 
 ## disconnect
+This is about one network. AppleCat itself stays open.
 - `/disconnect Good night`: disconnects from this network, and stays so
 - `/disconnect`: does it with the reason from your default messages
 See: connect, rmreconns

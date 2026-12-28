@@ -121,6 +121,7 @@
     close() { host.conversationClose(this.id); }
     person(nick) { return this.people.find(p => this.network.same(p.nick, nick)) ?? null; }
     lines(count = 100) { return host.conversationLines(this.id, count); }
+    loadOlder() { return host.conversationLoadOlder(this.id); }
     toString() { return this.name; }
     toJSON() { return this.name; }
   }
