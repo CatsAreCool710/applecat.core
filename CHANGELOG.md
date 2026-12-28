@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `FirstLetters` finds a row by the first letters of its name, typed one after the other, for lists that the system has no such thing for.
 - Ten new sounds: `BufferOpened`, `BufferClosed`, `OwnJoin`, `OwnPart`, `CommandFailed` and `UploadDone`, and off at first `Switched`, `Copied`, `Edge` and `Reminder`. The core plays them, except that a program calls `ChatApp.OwnSound` when it copies something or when a key finds no newer message.
 - `ChatApp.DisposeAsync` plays the sound of disconnecting once for all networks, also with the window hidden. The program lets it play to its end.
 - Closing a buffer of the user's shows the channel in it that they were at. The closed buffer stayed on the screen until they went elsewhere.
