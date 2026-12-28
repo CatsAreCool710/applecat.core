@@ -48,7 +48,7 @@ public static partial class NetworkEdits
             _ when !hasBouncer && config.Login is LoginKind.Password or LoginKind.NickServ && !hasPassword => new(Password, "Type the password"),
             _ when config.NeedsCertificate && !File.Exists(Path.Combine(folder, config.CertificateFile)) => new(nameof(config.CertificateFile), config.CertificateFile.Length == 0
                 ? "Choose a certificate file, or make one" : "There is no such certificate file"),
-            _ when config.OtherServers.Find(s => ChatNetwork.ReadServer(s, config.UseTls) is null) is { } server =>
+            _ when config.OtherServers.Find(s => ServerEntry.Read(s) is null) is { } server =>
                 new(nameof(config.OtherServers), $"{server} isn't an address with a port, such as irc2.example.org 6697"),
             _ when config.NickServName.Any(char.IsWhiteSpace) => new(nameof(config.NickServName), "A service's name has no spaces"),
             _ when WhyNotLogin(config) is { } wrong => new(nameof(config.NickServCommand), wrong),
@@ -82,7 +82,7 @@ public static partial class NetworkEdits
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
         static object Of(NetworkConfig c) => (
-            (c.Host, c.Port, c.UseTls, c.Nick, c.UserName, c.RealName, c.Device),
+            (c.Host, c.Port, c.UseTls, c.ServerOptions, c.Nick, c.UserName, c.RealName, c.Device),
             (c.Bouncer, c.BouncerUser, c.BouncerNetwork, c.BouncerNetworkId, c.Playback),
             (c.ProxyUse, c.ProxyKind, c.ProxyHost, c.ProxyPort, c.ProxyUser), (c.OldEncoding, c.SendsOldEncoding), c.CertificateFile,
             (c.Own.GetValueOrDefault("ip_version"), c.Own.GetValueOrDefault("local_address"), c.Pace, c.UsesBouncerCertificate, c.SharesMutes, c.SharesPins, string.Join(' ', c.UnwantedCapabilities)));
@@ -139,6 +139,44 @@ public static partial class NetworkEdits
         }
 
         return false;
+    }
+
+    /// <summary>What the password of one of the network's servers is kept under.</summary>
+    public static string PasswordName(NetworkConfig config, ServerEntry server)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(server);
+        var port = server.PortIn(config.UseTls);
+        return config.Host.Equals(server.Host, StringComparison.OrdinalIgnoreCase) && config.Port == port ? Secrets.Server(config.Id) : Secrets.OtherServer(config.Id, server.Host, port);
+    }
+
+    /// <summary>
+    /// Puts servers with their passwords into the settings, in the order to try them. What to keep
+    /// and to forget goes to <paramref name="secrets"/>.
+    /// </summary>
+    public static void PlaceServers(NetworkConfig config, IReadOnlyList<(ServerEntry Server, string Password)> servers, IDictionary<string, string> secrets)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(servers);
+        ArgumentNullException.ThrowIfNull(secrets);
+        foreach (var old in config.Servers)
+        {
+            secrets[PasswordName(config, old)] = "";
+        }
+
+        // Those that go by what the first one does are told now, as that may be another one.
+        var isEncrypted = config.UseTls;
+        var all = servers.Select(s => s.Server with { Port = s.Server.PortIn(isEncrypted), UsesTls = s.Server.IsEncrypted(isEncrypted) }).ToList();
+        (config.Host, config.ServerOptions, config.OtherServers) = (all.Count == 0 ? "" : all[0].Host, all.Count == 0 ? "" : all[0].Options, [.. all.Skip(1).Select(s => s.ToString())]);
+        if (all.Count > 0)
+        {
+            (config.Port, config.UseTls) = (all[0].Port!.Value, all[0].UsesTls!.Value);
+        }
+
+        for (var i = 0; i < all.Count; i++)
+        {
+            secrets[PasswordName(config, all[i])] = servers[i].Password;
+        }
     }
 
     /// <summary>Adds a network with its secrets. It isn't connected to yet.</summary>

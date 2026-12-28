@@ -170,7 +170,7 @@ public static partial class Importing
         config.Nick = Word(config.Nick);
         config.Account = Word(config.Account);
         config.OtherNicks = [.. config.OtherNicks.Select(Word).Where(n => n.Length > 0 && n != config.Nick).Distinct().Take(10)];
-        config.OtherServers = [.. config.OtherServers.Where(s => ChatNetwork.ReadServer(s, config.UseTls) is not null).Distinct().Take(20)];
+        config.OtherServers = [.. config.OtherServers.Where(s => ServerEntry.Read(s) is not null).Distinct().Take(20)];
         config.Channels = [.. config.Channels.DistinctBy(c => c.Name.ToUpperInvariant())];
         return network;
     }

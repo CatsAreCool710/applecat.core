@@ -881,12 +881,22 @@ See: connect, rmreconns, connecting
 See: reconnect, disconnect
 
 ## network
+A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. What has spaces goes in quotes, and '' takes something away. Every word such as add works with a dash too.
 - `/network list`: lists your networks
-- `/network next`: goes to the next connected one
+- `/network list Example`: lists what is set for one, with its servers and channels
 - `/network add Example irc.example.org`: adds one, encrypted on port 6697
-- `/network set nick ann`: changes a setting of this network
+- `/network add -nick ann -realname "Ann Cat" Example`: adds one with your nick there. /server add gives it a server
+- `/network add -sasl_username ann -sasl_password PASSWORD Example irc.example.org`: logs in to your account there
+- `/network add -autosendcmd "msg bot hello; wait 2000; join #cats" Example`: does this after connecting
+- `/network add -wizard`: asks for one thing after the other
+- `/network modify -nick bob -auto Example`: changes one
+- `/network remove Example`: removes it with its passwords. Its history stays
+- `/network connect Example`: connects to it. Disconnect works in the same way
+- `/network next`: goes to the next connected one
+- `/network set quit_message Good night`: changes a setting of this network
+- `/network set -network Example quit_message Good night`: changes one of another
 - `/network move up`: moves this network up in the list. Down, first and last work too
-See: server, connect, set, login, chanset
+See: server, channel, connect, set, login, chanset
 
 ## import
 Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Nothing connects by itself.
@@ -895,11 +905,29 @@ Reads the settings files of common IRC programs, whatever they are called, and a
 See: network, server
 
 ## server
-Without a port it is 6697, which is encrypted.
+The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.example.org/+6697, and links such as ircs://irc.example.org work too. Without one it is 6697, and the connection is encrypted unless you say -notls. A network can have several servers, which are tried in turn when one can't be reached. The options for add and modify are -network, -port, -4 or -6 for only that kind of address, -host for the address of this computer to use, -tls_cert and -tls_pass for a certificate of your own, -tls_pinned_cert for a fingerprint to trust, and those of /network that start with cmd, -auto, -noauto and -noproxy, which count for the whole network. A - for the password takes it away.
 - `/server irc.example.org`: connects to it, and adds it to your networks
 - `/server irc.example.org 6697 PASSWORD`: the same for a server with a password
 - `/server -notls irc.example.org`: connects without encryption, on port 6667
-See: network, connect, disconnect
+- `/server list`: lists the servers of all networks
+- `/server list Example`: lists those of one
+- `/server add -network Example irc2.example.org`: adds another server to a network
+- `/server add irc.example.org:7000`: adds a network with that server
+- `/server add -wizard`: asks for one thing after the other
+- `/server modify -4 irc2.example.org`: changes one, here to use only IPv4
+- `/server remove irc2.example.org`: takes one away. Add the port or the network when there are several
+See: network, channel, connect, disconnect
+
+## channel
+The channels that a network joins on connecting, with their keys and what to do after joining. Channels that you join are among them by themselves. A network whose name has spaces works with and without quotes, and the one you are in is meant when you leave it out.
+- `/channel list`: lists the channels of all networks
+- `/channel add #cats Example`: joins it whenever that network connects
+- `/channel add #cats Example KEY`: the same for a channel with a key
+- `/channel add -noauto #cats Example`: keeps it without joining it
+- `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick
+- `/channel modify -auto #cats`: joins it on connecting from now on
+- `/channel remove #cats Example`: takes it from the list
+See: join, network, chanset
 
 ## login
 Better set it under Login in the network's settings, and then it happens by itself.

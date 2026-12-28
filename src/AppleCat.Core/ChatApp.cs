@@ -436,7 +436,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         SaveSoon();
         await ReopenAsync();
         Extensions.Start();
-        foreach (var network in Networks.Where(n => n.Config.ConnectAtStart && Preferences.ConnectsAtStart).ToList())
+        foreach (var network in Networks.Where(n => n.Config.ConnectAtStart && Preferences.ConnectsAtStart && !n.Config.Servers.IsEmpty).ToList())
         {
             _ = network.ConnectAsync();
         }
@@ -610,7 +610,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Core.Secrets.Proxy(id), Core.Secrets.Certificate(id), Core.Secrets.Commands(id),
             Core.Secrets.OtrKey(id),
         }
-        .Concat(network.Config.Channels.Select(c => Core.Secrets.ChannelKey(id, c.Name)))
+        .Concat(network.Config.Channels.SelectMany(c => new[] { Core.Secrets.ChannelKey(id, c.Name), Core.Secrets.ChannelCommand(id, c.Name) }))
+        .Concat(network.Config.Servers.Skip(1).Select(s => NetworkEdits.PasswordName(network.Config, s)))
         .Concat(network.Fish.Names.Select(n => Core.Secrets.FishKey(id, n)));
     }
 

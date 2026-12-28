@@ -298,6 +298,13 @@ public sealed class ChannelConfig
 
     /// <summary>We left it, and it only stays open.</summary>
     public bool IsLeft { get; set; }
+
+    /// <summary>
+    /// Nicks or masks with spaces between them, one of which has to be there for the commands after
+    /// joining. One with @ before it has to be an op. Without any, the commands always run. The
+    /// commands themselves are kept with the passwords, under <see cref="Secrets.ChannelCommand"/>.
+    /// </summary>
+    public string Bots { get; set; } = "";
 }
 
 /// <summary>What is remembered about one conversation.</summary>
@@ -483,8 +490,19 @@ public sealed class NetworkConfig
     /// <summary>What to tell it, with $account, $password and $nick. Empty for IDENTIFY.</summary>
     public string NickServCommand { get; set; } = "";
 
-    /// <summary>Other servers of the network: an address, and a port after it if need be.</summary>
+    /// <summary>
+    /// Other servers of the network, which are tried in turn when the first can't be reached: an
+    /// address, and after it a port and options if need be. See <see cref="ServerEntry"/>.
+    /// </summary>
     public List<string> OtherServers { get; set; } = [];
+
+    /// <summary>The options of the first server, such as -4 for only IPv4.</summary>
+    public string ServerOptions { get; set; } = "";
+
+    /// <summary>All servers in the order they are tried. None when it has no address yet.</summary>
+    [JsonIgnore]
+    public ImmutableArray<ServerEntry> Servers => Host.Trim() is not { Length: > 0 } first ? []
+        : [(ServerEntry.Read($"x {ServerOptions}") ?? new ServerEntry("x")) with { Host = first, Port = Port, UsesTls = UseTls }, .. OtherServers.Select(ServerEntry.Read).OfType<ServerEntry>()];
 
     /// <summary>How it was kept before there was one for all networks. It is read and not written.</summary>
     [JsonPropertyName("AddressKind"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -2285,6 +2303,12 @@ public static class Secrets
     public static string Account(string networkId) => networkId + "/account";
 
     public static string Server(string networkId) => networkId + "/server";
+
+    /// <summary>What to do after joining a channel, which often has a password for a bot.</summary>
+    public static string ChannelCommand(string networkId, string channel) => $"{networkId}/channel_command/{channel.ToUpperInvariant()}";
+
+    /// <summary>The password of another server of the network than the first.</summary>
+    public static string OtherServer(string networkId, string host, int port) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{networkId}/server/{host.ToUpperInvariant()}:{port}");
 
     public static string Bouncer(string networkId) => networkId + "/bouncer";
 

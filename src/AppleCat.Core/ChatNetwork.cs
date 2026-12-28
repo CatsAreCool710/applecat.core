@@ -480,11 +480,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     // ---- Connecting.
 
-    public async Task ConnectAsync()
+    /// <param name="server">The place of the server to begin with, in <see cref="NetworkConfig.Servers"/>, or null for the last one used.</param>
+    public async Task ConnectAsync(int? server = null)
     {
         if (_isDisposed)
         {
             return;
+        }
+
+        if (Config.Servers.IsEmpty)
+        {
+            Trouble($"{Title} has no server yet. /server add -network {CommandOptions.Quoted(Title)} ADDRESS adds one");
+            return;
+        }
+
+        if (server is { } other && State != ConnectionState.Disconnected && _irc is not null)
+        {
+            // From one server of the network to another, or to the same with other settings.
+            await DisconnectAsync();
         }
 
         IsShown = true;
@@ -510,7 +523,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
 
             _irc.WatchFor(Config.Friends);
-            _irc.Connect();
+            _irc.Connect(server);
             App.Announcer.Connection(this, IsConnected ? "already connected" : "connecting");
         }
         catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException or ArgumentException)
@@ -590,7 +603,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         // What happened while it was being edited stays.
         config.KeepStateOf(Config);
-        config.AcceptedCertificates = config.Host == Config.Host ? Config.AcceptedCertificates : [];
+        config.AcceptedCertificates = config.Servers.Any(s => Config.Servers.Any(o => o.Host.Equals(s.Host, StringComparison.OrdinalIgnoreCase))) ? Config.AcceptedCertificates : [];
         Config = config;
         ForgetPreferences();
         if (!IsConnected)
@@ -627,19 +640,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         Otr.Dispose();
-    }
-
-    /// <summary>
-    /// Reads another server of a network: an address, and a port when it isn't 6697, with + for one
-    /// that is encrypted. Never less encrypted than the first, since it gets the same passwords.
-    /// </summary>
-    internal static ServerAddress? ReadServer(string text, bool usesTls)
-    {
-        var words = CommandCall.Words(text);
-        var port = usesTls ? 6697 : 6667;
-        var isGood = words.Length is 1 or 2 && (words.Length == 1
-            || (int.TryParse(words[1].TrimStart('+'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) && port is > 0 and < 65536));
-        return isGood ? new ServerAddress(words[0], port, usesTls || (words.Length == 2 && words[1][0] == '+')) : null;
     }
 
     private Preferences? _preferences;
@@ -765,10 +765,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Cipher = Fish,
             Pace = PaceNow,
             SplitMarks = its.SplitMarks,
-            OtherServers = [.. c.OtherServers.Select(o => ReadServer(o, c.UseTls)).OfType<ServerAddress>()],
-            AddressKind = its.AddressKind,
+            OtherServers = [.. c.Servers.Skip(1).Select(s => new ServerAddress(s.Host, s.PortIn(c.UseTls), s.IsEncrypted(c.UseTls) || (c.UseTls && c.Bouncer != BouncerKind.None))
+            {
+                Password = Secret(NetworkEdits.PasswordName(c, s)),
+                AddressKind = s.AddressKind ?? its.AddressKind,
+                LocalAddress = LocalAddress(s),
+            })],
+            AddressKind = c.Servers.FirstOrDefault()?.AddressKind ?? its.AddressKind,
             FallsBackToIPv4 = its.FallsBackToIPv4,
-            LocalAddress = System.Net.IPAddress.TryParse(its.LocalAddress, out var local) ? local : null,
+            LocalAddress = LocalAddress(c.Servers.FirstOrDefault()),
             ConnectTimeout = TimeSpan.FromSeconds(its.ConnectTimeout),
             PingEvery = TimeSpan.FromSeconds(its.PingSeconds),
             PingTimeout = TimeSpan.FromSeconds(its.PingTimeout),
@@ -786,6 +791,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             MayAnswer = who => !IsIgnored(who, Levels.Ctcps),
             CtcpReply = CtcpReply,
         };
+
+        System.Net.IPAddress? LocalAddress(ServerEntry? server) =>
+            System.Net.IPAddress.TryParse(server?.LocalAddress is { Length: > 0 } own ? own : its.LocalAddress, out var address) ? address : null;
 
         static Encoding Encoding(string name)
         {
@@ -1505,6 +1513,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 where.KnowsPeople = true;
                 App.KnowsPeople(where);
+                if (!e.IsHistory)
+                {
+                    _ = WatchAsync(RunChannelCommandsAsync(where));
+                }
+
                 if (Preferences.ListsNicksOnJoin && !e.IsHistory && !_listing.ContainsKey(e.Channel))
                 {
                     ShowPeople(e.Channel, e.Members, NickGroups.All, onlyCounts: false, e, isAsked: false);
@@ -3418,6 +3431,82 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private readonly HashSet<string> _staying;
 
     /// <summary>Whether a channel is joined when AppleCat connects. One that was left and stays open isn't.</summary>
+    /// <summary>Which of <see cref="NetworkConfig.Servers"/> is used, or would be next.</summary>
+    internal int ServerIndex => _irc?.ServerIndex ?? 0;
+
+    /// <summary>Whether a channel of the settings is joined on connecting. One that was only left is told as one that is.</summary>
+    internal bool JoinsAlways(ChannelConfig channel) => Config.Conversations.Find(c => Names.Equals(c.Name, channel.Name)) is not { SkipsJoin: true };
+
+    /// <summary>Adds or changes a channel of the settings. What is null stays as it is.</summary>
+    internal void KeepChannel(string name, string? key, bool? joins, string? bots, string? command)
+    {
+        if (joins is { } isJoined)
+        {
+            var its = Config.Conversations.Find(c => Names.Equals(c.Name, name));
+            if (its is null && !isJoined)
+            {
+                Config.Conversations.Add(its = new ConversationConfig { Name = name });
+            }
+
+            _ = its?.SkipsJoin = !isJoined;
+        }
+
+        var channel = Config.Channels.Find(c => Names.Equals(c.Name, name));
+        if (channel is null)
+        {
+            Config.Channels.Add(channel = new ChannelConfig { Name = name });
+        }
+
+        if (key is not null)
+        {
+            App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, name), key.Length > 0 ? key : null);
+            channel.HasKey = key.Length > 0;
+        }
+
+        channel.IsLeft &= joins != true;
+        channel.Bots = bots ?? channel.Bots;
+        if (command is not null)
+        {
+            App.Secrets.Keep(Core.Secrets.ChannelCommand(Config.Id, name), command.Length > 0 ? command : null);
+        }
+
+        RefreshSettings();
+        App.SaveSoon();
+    }
+
+    /// <summary>Takes a channel out of the settings. It stays open when it is.</summary>
+    internal void ForgetChannel(ChannelConfig channel)
+    {
+        Config.Channels.Remove(channel);
+        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel.Name), null);
+        App.Secrets.Keep(Core.Secrets.ChannelCommand(Config.Id, channel.Name), null);
+        RefreshSettings();
+        App.SaveSoon();
+    }
+
+    /// <summary>Runs what was set for a channel, once it is known who is in it. $0 is the nick of the bot.</summary>
+    private async Task RunChannelCommandsAsync(Conversation where)
+    {
+        if (Config.Channels.Find(c => Names.Equals(c.Name, where.Name)) is not { } channel
+            || App.Secrets.Find(Core.Secrets.ChannelCommand(Config.Id, channel.Name)) is not { Length: > 0 } commands)
+        {
+            return;
+        }
+
+        var masks = channel.Bots.Split((char[])[' ', ','], StringSplitOptions.RemoveEmptyEntries);
+        var bot = masks.Select(m => where.People.FirstOrDefault(p =>
+            (m[0] != '@' || p.Status.AsSpan().ContainsAny("~&!@")) && BanMasks.Fits(m.TrimStart('@'), p.Member.User, Rules.CaseMapping))).FirstOrDefault(p => p is not null);
+        if (masks.Length > 0 && bot is null)
+        {
+            return;
+        }
+
+        foreach (var command in Commands.SplitCommands(commands))
+        {
+            await Commands.TypedAsync(App, where, command.Replace("$0", bot?.Nick ?? "", StringComparison.Ordinal));
+        }
+    }
+
     private bool JoinsOnConnect(ChannelConfig channel) =>
         !channel.IsLeft && Config.Conversations.Find(c => Names.Equals(c.Name, channel.Name)) is not { SkipsJoin: true };
 

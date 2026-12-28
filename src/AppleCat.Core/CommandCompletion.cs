@@ -23,6 +23,8 @@ namespace AppleCat.Core;
 internal static class CommandCompletion
 {
     private static readonly ImmutableArray<string> LevelNames = ["ALL", "NONE", "EVENTS", .. LevelText.Each.Select(LevelText.Name), "HILIGHT", "NO_ACT", "NO_SPEECH", "DEFAULT"];
+    private static IEnumerable<string> OptionsOf(ImmutableDictionary<string, bool> options) => options.Keys.Select(o => "-" + o);
+
     private static readonly ImmutableArray<string> LastLogFlags = ["-before", "-after", "-count", "-case", "-regex", "-events", "-server"];
 
     /// <summary>
@@ -44,6 +46,26 @@ internal static class CommandCompletion
 
         var name = Commands.Find(app, words[0])?.Name ?? words[0].ToLowerInvariant();
         var at = words.Count;
+        // Dashes are for those who like them.
+        if (at == 1 && word.StartsWith('-') && Verbs.WithDash(name).ToList() is { Count: > 0 } dashed)
+        {
+            return dashed.Concat(name == "server" ? OptionsOf(NetworkDraft.ServerOptions) : AfterPlain(here, app, name, words)?.Where(w => w.StartsWith('-')) ?? []).Distinct();
+        }
+
+        if (at > 1)
+        {
+            var (command, typed) = Verbs.Read(name, string.Join(' ', words.Skip(1)) + " -");
+            words = [command, .. CommandCall.Words(typed).SkipLast(1)];
+            name = command;
+        }
+
+        return AfterPlain(here, app, name, words, word);
+    }
+
+    private static IEnumerable<string>? AfterPlain(Conversation here, ChatApp app, string name, IReadOnlyList<string> words, string word = "-")
+    {
+        var at = words.Count;
+
         string Word(int index) => index < words.Count ? words[index].ToUpperInvariant() : "";
 
         // A channel can go first in many commands, and then all else is one further.
@@ -81,22 +103,44 @@ internal static class CommandCompletion
                     _ => null,
                 };
             case "rawlog" when at == 1:
-                return ["open", "close"];
+                return Verbs.Of(name);
             case "soundtheme" when Word(1) == "PLAY":
                 return at == 2 ? ["all", "stop", .. Sounds.All.Select(s => s.Group).Distinct(), .. Sounds.All.Select(s => s.File)] : null;
             case "script" or "plugin" when at == 1:
-                return [.. name == "script" ? ["edit"] : Array.Empty<string>(), "new", "check", "watch", "list", "load", "unload", "reload", "about", "find", "install", "refresh", "update", "news", "remove", "pack", "folder"];
+                return Verbs.Of(name);
             case "script" or "plugin" when at == 2:
                 return Word(1) is "FOLDER" or "LIST" or "NEW" ? [] : Word(1) == "INSTALL" ? app.Catalog.Items.Where(i => i.Info.IsPlugin == (name == "plugin")).Select(i => i.Info.Name) : Word(1) == "UNLOAD" ? app.Extensions.Loaded.Where(e => e.IsPlugin == (name == "plugin")).Select(e => e.Name) : app.Extensions.Available(name == "plugin");
             case "network" when at == 1:
-                return ["list", "add", "remove", "connect", "disconnect", "move", "next", "previous", "set"];
+                return Verbs.Of(name);
+            case "network" or "server" or "channel" when at > 1 && words[^1].Equals("-network", StringComparison.OrdinalIgnoreCase):
+                return networks.Select(CommandOptions.Quoted);
+            case "network" when Word(1) is "ADD" or "MODIFY" && word.StartsWith('-'):
+                return OptionsOf(NetworkDraft.NetworkOptions);
+            case "network" when Word(1) is "ADD" or "MODIFY" && words[^1].Equals("-sasl_mechanism", StringComparison.OrdinalIgnoreCase):
+                return NetworkDraft.LoginMethods;
+            case "server" when Word(1) is "ADD" or "MODIFY" or "REMOVE" && word.StartsWith('-'):
+                return OptionsOf(NetworkDraft.ServerOptions);
+            case "server" when Word(1) is "MODIFY" or "REMOVE":
+                return app.Networks.SelectMany(n => n.Config.Servers).Select(s => s.Host).Distinct();
+            case "server" when at >= 2 && Word(1) is "LIST" or "CONNECT" or "DISCONNECT":
+                return Rest(networks, words, 2);
+            case "channel" when at == 1:
+                return Verbs.Of(name);
+            case "channel" when Word(1) == "LIST":
+                return Rest(networks, words, 2);
+            case "channel" when word.StartsWith('-'):
+                return ["-auto", "-noauto", "-bots", "-botcmd", "-network"];
+            case "channel" when at == 2 && Word(1) is "MODIFY" or "REMOVE":
+                return here.Network.Config.Channels.Select(c => c.Name);
+            case "channel" when at == 3 && !words[2].StartsWith('-'):
+                return networks.Select(CommandOptions.Quoted);
             case "network" when Word(1) == "MOVE":
                 return at == 2 ? ["up", "down", "first", "last"] : Rest(networks, words, 3);
             case "server" when at == 1:
-                return networks;
+                return networks.Concat(Verbs.Of(name));
             case "find" when at == 1:
                 return ["-older", "-newer"];
-            case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT":
+            case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT" or "MODIFY" or "LIST":
                 return Rest(networks, words, 2);
             case "network" when Word(1) == "SET":
                 return at == 2 ? Options.Network.Select(o => o.Name).Concat(["-default", "-clear"]) : Values(Options.Network, words[2], here.Network.Config, at == 3);
@@ -105,11 +149,11 @@ internal static class CommandCompletion
             case "bind" when at == 1:
                 return [.. app.Client?.Actions.Select(a => a.Name) ?? [], "Ctrl+", "Alt+", "Ctrl+Shift+", "-list", "-delete", "-reset"];
             case "requests" when at == 1:
-                return ["accept", "refuse", "ignore"];
+                return Verbs.Of(name);
             case "bind" when at == 2:
                 return ["none", "default", "Ctrl+", "Alt+", "Shift+"];
             case "window" when at == 1:
-                return ["new", "close", "name", "level", "hidelevel", "server", "number", "move", "goto", "last", "next", "previous", "active", "list"];
+                return Verbs.Of(name);
             case "window" when Word(1) is "LEVEL" or "LEVELS" or "HIDELEVEL" or "HIDELEVELS" || (Word(1) == "NEW" && at > 2):
                 return LevelNames;
             case "window" when Word(1) == "SERVER":
@@ -119,11 +163,11 @@ internal static class CommandCompletion
             case "window" when Word(1) == "MOVE":
                 return at == 2 ? ["up", "down", "first", "last"] : [];
             case "layout" when at == 1:
-                return ["save", "load", "remove", "reset", "list"];
+                return Verbs.Of(name);
             case "layout" when Word(1) is "SAVE" or "LOAD" or "REMOVE":
                 return Rest(app.Layouts.Names, words, 2);
             case "dnd" when at == 1:
-                return ["on", "off", "until", "hours", "allow", "deny", "list"];
+                return Verbs.Of(name);
             case "dnd" when Word(1) == "DENY":
                 return app.Preferences.QuietAllowed;
             case "dnd" when Word(1) == "HOURS":
@@ -136,13 +180,13 @@ internal static class CommandCompletion
                     : at == 2 ? [.. OwnSounds.List(app.DataFolder).Select(s => s.Name), .. Sounds.All.Select(s => s.File), "choose", "play", "pause", "resume", "off"]
                     : ["-private", "-channels", "-in", "-network"];
             case "own_sounds" when at == 1:
-                return ["add", "play", "remove", "rename"];
+                return Verbs.Of(name);
             case "own_sounds" when at == 2 && Word(1) != "ADD":
                 return OwnSounds.List(app.DataFolder).Select(s => s.Name);
             case "missed" when at == 1:
                 return here.Network.Conversations.Select(c => c.Name);
             case "bookmarks" when at == 1:
-                return ["goto", "note", "remove"];
+                return Verbs.Of(name);
             case "goto":
                 return Rest(app.Conversations.Select(c => c.Title), words, 1);
             case "ignore" when at >= 2:
@@ -154,7 +198,7 @@ internal static class CommandCompletion
             case "dehilight" when at == 1:
                 return app.Preferences.MentionWords;
             case "bouncer" when at == 1:
-                return ["list", "use", "add", "change", "remove", "on", "off", "import", "login", "logout", "trust", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"];
+                return Verbs.Of(name);
             case "bouncer" when Word(1) == "IMPORT":
                 return Rest(here.Network.BouncerNetworks.Values.Select(n => n.Name).Append("all"), words, 2);
             case "bouncer" when Word(1) is "REMOVE" or "ON" or "OFF" or "LOGOUT":
@@ -162,7 +206,7 @@ internal static class CommandCompletion
             case "bouncer" when at == 2 && Word(1) is "CHANGE" or "LOGIN" or "COMMANDS" or "AWAY":
                 return here.Network.BouncerNetworks.Values.Select(n => n.Name);
             case "certificate" when at == 1:
-                return ["make", "add", "trust"];
+                return Verbs.Of(name);
             case "certificate" when at == 2 && Word(1) == "TRUST":
                 return ["none"];
             case "bouncer" when at == 2 && Word(1) == "CERTIFICATE":
@@ -185,14 +229,14 @@ internal static class CommandCompletion
             case "bouncer" when Word(1) is "ADD" or "CHANGE":
                 return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass=", .. Word(1) == "ADD" ? new[] { "import=yes" } : []];
             case "scrollback" when at == 1:
-                return ["goto", "unread", "home", "end", "older", "clear"];
+                return Verbs.Of(name);
             case "scrollback" when at == 2 && Word(1) == "GOTO":
                 return ["today", "yesterday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
             case "lastlog":
                 return LastLogFlags.Concat(LevelText.Each.Select(l => "-" + LevelText.Name(l)))
                     .Concat(here.People.Select(p => p.Nick));
             case "log" when at == 1:
-                return ["on", "off", "where", "file", "list", "open", "close"];
+                return Verbs.Of(name);
             case "ftts" when at == 1:
                 return ["on", "off", "here", "background"];
             case "speech" when at == 1:
@@ -200,7 +244,7 @@ internal static class CommandCompletion
             case "speech" when at == 2:
                 return ["on", "off"];
             case "dcc" when at == 1:
-                return ["send", "chat", "get", "close", "list", "clear"];
+                return Verbs.Of(name);
             case "dcc" when Word(1) == "SEND" && at >= 3:
                 return Files(string.Concat(words.Skip(3).Select(w => w + " ")), word);
             case "dcc" when at == 2 && Word(1) is "GET" or "CLOSE":

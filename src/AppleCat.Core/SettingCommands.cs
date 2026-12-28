@@ -55,9 +55,6 @@ public static partial class Commands
 
             return SetOption(other is null ? c : c.With(rest), Options.Here, other ?? c.Conversation, null, c.App.SaveSoon);
         }, "here"),
-        new("network", "[list, add NAME ADDRESS [PORT], remove NAME, connect NAME, disconnect NAME, next, previous, or set [NAME] [VALUE]]",
-            "Lists or changes your networks. Its set changes the one that is open. Move changes their order", Network),
-        new("server", "[-notls] ADDRESS [PORT] [PASSWORD]", "Connects to a server, and adds it to your networks when it isn't there. The words of /network work here too", Server),
         new("import", "[-all] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in", Import),
         new("input", "TEXT", "Puts text in the message box, where the cursor is or at the end. For shortcuts and aliases", Input),
         new("bind", "[KEYS /COMMAND or ACTION], [ACTION KEYS], [-delete or -reset KEYS], or [-list] [TEXT]", "Shows, makes, changes or removes keyboard shortcuts. Alone, it lists them, and with -list all that can have one", Bind),
@@ -325,15 +322,6 @@ public static partial class Commands
         ? $"There is no setting {CommandCall.Split(c.Rest).First}"
         : $"Which one: {string.Join(", ", found.Take(10).Select(o => o.Name))}{(found.Length > 10 ? " and more" : "")}?");
 
-    private static bool IsNetworkWord(string word) => word.ToUpperInvariant()
-        is "" or "LIST" or "ADD" or "REMOVE" or "MOVE" or "NEXT" or "PREVIOUS" or "PREV" or "CONNECT" or "DISCONNECT" or "SET";
-
-    /// <summary>Whether something typed after /server has a password in it, as its third word.</summary>
-    private static bool HasServerPassword(string typed) =>
-        CommandCall.Words(typed).SkipWhile(w => w.StartsWith('-')).ToList() is { Count: > 1 } words && !IsNetworkWord(words[0])
-        && (words.Count > 2 || !int.TryParse(words[1].TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out _));
-
-    /// <summary>Goes to a server right away. One that is known by its name or address is connected to as it is set.</summary>
     private static async Task<bool> Import(CommandCall c)
     {
         var path = c.Rest.Trim();
@@ -370,154 +358,7 @@ public static partial class Commands
             : found.Any(n => n.IsOwn) || isAll ? "All of them are in your networks already" : $"Nothing was changed in its {Wording.Count(found.Count, "network", "networks")}. To add them all, type /import -all and the file");
     }
 
-    private static async Task<bool> Server(CommandCall c)
-    {
-        var words = CommandCall.Words(c.Rest).ToList();
-        if (words.Count == 0 || IsNetworkWord(words[0]))
-        {
-            return await Network(c);
-        }
-
-        var isPlain = words.RemoveAll(w => w.Equals("-notls", StringComparison.OrdinalIgnoreCase)) > 0;
-        if (words.Count is 0 or > 3 || words[0].StartsWith('-'))
-        {
-            return await Usage(c, "server");
-        }
-
-        // As in host:port, but an address with more than one colon is one of IPv6.
-        if (words[0].Count(l => l == ':') == 1)
-        {
-            words = [.. words[0].Split(':'), .. words.Skip(1)];
-        }
-
-        var port = 0;
-        if (words.Count > 1 && !(int.TryParse(words[1].TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is > 0 and < 65536))
-        {
-            return await Problem(c, "The port has to be a number up to 65535. A password comes after it");
-        }
-
-        if (port == 6667 && !isPlain)
-        {
-            return await Problem(c, $"Port 6667 is for connections without encryption. To connect that way, type /server -notls {words[0]}");
-        }
-
-        port = port > 0 ? port : isPlain ? 6667 : 6697;
-        var app = c.App;
-        var network = app.Networks.FirstOrDefault(n => n.Title.Equals(words[0], StringComparison.OrdinalIgnoreCase))
-            ?? app.Networks.FirstOrDefault(n => n.Config.Host.Equals(words[0], StringComparison.OrdinalIgnoreCase) && (words.Count == 1 || n.Config.Port == port));
-        if (network is null)
-        {
-            if (Uri.CheckHostName(words[0]) == UriHostNameType.Unknown)
-            {
-                return await Problem(c, $"{words[0]} isn't an address");
-            }
-
-            var config = new NetworkConfig { Name = words[0], Host = words[0], Port = port, UseTls = !isPlain, Nick = app.UsualNick, ConnectAtStart = false };
-            network = NetworkEdits.Add(app, config, words.Count > 2 ? new Dictionary<string, string> { [Secrets.Server(config.Id)] = words[2] } : new Dictionary<string, string>());
-            app.Announcer.Answer($"Added {words[0]} to your networks");
-        }
-        else if (words.Count > 2)
-        {
-            app.Secrets.Keep(Secrets.Server(network.Config.Id), words[2]);
-            app.Announcer.Answer($"{network.Title} has this password from now on");
-        }
-
-        app.Current = network.Server;
-        if (!network.IsConnected)
-        {
-            await network.ConnectAsync();
-        }
-
-        return true;
-    }
-
     private static bool IsNetwork(ChatApp app, string name) => app.Networks.Any(n => n.Title.StartsWith(name, StringComparison.OrdinalIgnoreCase));
-
-    private static async Task<bool> Network(CommandCall c)
-    {
-        var app = c.App;
-        var (what, rest) = CommandCall.Split(c.Rest);
-        ChatNetwork? Named() => app.Networks.FirstOrDefault(n => n.Title.Equals(rest, StringComparison.OrdinalIgnoreCase))
-            ?? (rest.Length > 0 && app.Networks.Where(n => n.Title.StartsWith(rest, StringComparison.OrdinalIgnoreCase)).ToList() is [var only] ? only : null);
-        switch (what.ToUpperInvariant())
-        {
-            case "" or "LIST":
-                foreach (var network in app.Networks)
-                {
-                    Show(c, $"{network.Title}: {Wording.State(network.State).ToLowerInvariant()}, {network.Config.Host} {network.Config.Port}");
-                }
-
-                return await Answer(c, app.Networks.Count == 0 ? "No networks" : Listed(c, Wording.Count(app.Networks.Count, "network", "networks")));
-            case "ADD":
-                // The name can have spaces: the address is the last word, or the one before a port.
-                var words = CommandCall.Words(rest).ToList();
-                var isPlain = words.RemoveAll(w => w.Equals("-notls", StringComparison.OrdinalIgnoreCase)) > 0;
-                var port = words.Count > 2 && int.TryParse(words[^1].TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-                    && number is > 0 and < 65536 ? number : 0;
-                if (port > 0)
-                {
-                    words.RemoveAt(words.Count - 1);
-                }
-
-                if (words.Count < 2)
-                {
-                    return await Usage(c, "network");
-                }
-
-                var name = string.Join(' ', words.SkipLast(1));
-                if (app.Networks.Any(n => n.Title.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    return await Problem(c, $"There is a network {name} already");
-                }
-
-                if (port == 6667 && !isPlain)
-                {
-                    return await Problem(c, $"Port 6667 is for connections without encryption. To add it that way, type /network add -notls {name} {words[^1]}");
-                }
-
-                app.AddNetwork(new NetworkConfig { Name = name, Host = words[^1], Port = port > 0 ? port : isPlain ? 6667 : 6697, UseTls = !isPlain, Nick = app.UsualNick, ConnectAtStart = false });
-                return await Answer(c, $"Added {name}. /network connect {name} connects to it");
-            case "REMOVE":
-                if (rest.Length == 0 || app.Networks.FirstOrDefault(n => n.Title.Equals(rest, StringComparison.OrdinalIgnoreCase)) is not { } unwanted)
-                {
-                    return await Problem(c, $"Type the whole name of the network to remove{(rest.Length > 0 ? $". There is no {rest}" : "")}");
-                }
-
-                await app.RemoveNetworkAsync(unwanted, forgetsHistory: false);
-                return await Answer(c, $"Removed {unwanted.Title}. Its history stays");
-            case "MOVE":
-                var (place, title) = CommandCall.Split(rest);
-                var moved = title.Length == 0 ? c.Network : app.Networks.FirstOrDefault(n => n.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
-                int? by = place.ToUpperInvariant() switch { "UP" => -1, "DOWN" => 1, "FIRST" => -app.Networks.Count, "LAST" => app.Networks.Count, _ => null };
-                return by is null ? await Usage(c, "network")
-                    : moved is null ? await Problem(c, $"There is no network {title}")
-                    : !app.MoveNetwork(moved, by.Value) ? await Problem(c, $"{moved.Title} is {(by < 0 ? "first" : "last")} already")
-                    : await Answer(c, $"{moved.Title} is number {app.Networks.IndexOf(moved) + 1} of {app.Networks.Count}");
-            case "NEXT" or "PREVIOUS" or "PREV":
-                if (app.NeighborNetwork(what.Equals("next", StringComparison.OrdinalIgnoreCase) ? 1 : -1) is not { } neighbor)
-                {
-                    return await Problem(c, "There is no other network open");
-                }
-
-                app.Current = neighbor;
-                return neighbor.Kind == ConversationKind.Server || await Answer(c, neighbor.Network.SpokenName);
-            case "CONNECT" when Named() is { } network:
-                await network.ConnectAsync();
-                app.Current = network.Server;
-                return true;
-            case "DISCONNECT" when Named() is { } network:
-                await network.DisconnectAsync();
-                return true;
-            case "CONNECT" or "DISCONNECT":
-                return await Problem(c, $"There is no network {rest}");
-            case "SET":
-                var changed = c.Network.Config.Copy();
-                changed.Usual = app.Preferences;
-                return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig(), () => app.ChangeNetwork(c.Network, changed));
-            default:
-                return await Usage(c, "network");
-        }
-    }
 
     private static Task<bool> Input(CommandCall c)
     {

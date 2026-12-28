@@ -133,6 +133,7 @@ public static partial class Commands
         new("window", "[NUMBER or COMMAND]", "Goes to a window by number, or: new NAME [LEVELS], close, name NAME, level [LEVELS], "
             + "hidelevel [LEVELS], server [NETWORK or all], number N, move [up, down, first, last or N], goto NAME, last, next, prev, active, list", Window),
         .. SettingCommands(),
+        .. NetworkCommands(),
         .. EncryptionCommands(),
         .. ReplyCommands(),
         .. ExtensionCommands(),
@@ -644,7 +645,7 @@ public static partial class Commands
 
     /// <summary>The same for a command of the user's own.</summary>
     public static bool HasSecret(string body) =>
-        SplitCommands(body).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
+        SplitCommands(body).Select(AsKnown).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
 
     /// <summary>It is said in an encrypted conversation, or to one, as with /msg.</summary>
     private static bool IsHiddenFromScripts(Conversation conversation, string text) =>
@@ -664,6 +665,7 @@ public static partial class Commands
             return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + Fill(p, rest, conversation).Trim().TrimStart('/'), depth + 1));
         }
 
+        text = AsKnown(text);
         return IsKeyCommand(text) || IsSecretSetting(app, name, rest) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(text))
             || (Inner(text) is { } inner && (HasSecret(inner) || (depth < 5 && HasSecret(app, conversation, "/" + inner.TrimStart('/'), depth + 1))));
     }
@@ -678,6 +680,14 @@ public static partial class Commands
 
         var (setting, value) = CommandCall.Split(rest);
         return value.Length > 0 && Options.Find(Options.All(app), setting).Any(o => o.IsSecret);
+    }
+
+    /// <summary>A command with the words that AppleCat has for what it does, so that a password in it is found.</summary>
+    private static string AsKnown(string text)
+    {
+        var (name, rest) = CommandCall.Split(text.Trim().TrimStart('/'));
+        var (command, typed) = Verbs.Read(ByName.GetValueOrDefault(name)?.Name ?? name, rest);
+        return $"/{command} {typed}".TrimEnd();
     }
 
     /// <summary>What is run by a command that runs others, or null.</summary>
@@ -708,7 +718,7 @@ public static partial class Commands
         && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
             || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && ExtensionSecret().IsMatch(call.After))
             || (!ByName.ContainsKey(call.First) && CommandCall.Split(call.After) is { After.Length: > 0 } key && key.First.Equals("signin", StringComparison.OrdinalIgnoreCase))
-            || (call.First.Equals("server", StringComparison.OrdinalIgnoreCase) && HasServerPassword(call.After))
+            || (call.First.ToUpperInvariant() is "SERVER" or "NETWORK" or "CHANNEL" && HasNetworkSecret(call.First.ToLowerInvariant(), call.After))
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "LOGIN" or "USER" or "COMMANDS")
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && Values(call.After).Values.ContainsKey("pass"))
             || (call.First.Equals("bitlbee", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "IDENTIFY" or "REGISTER" or "ACCOUNT")
@@ -753,7 +763,8 @@ public static partial class Commands
             return Task.FromResult(false);
         }
 
-        return app.DoAsync(new CommandCall(app, conversation, rest), command.Run);
+        var (meant, words) = ByName.GetValueOrDefault(command.Name) == command ? Verbs.Read(command.Name, rest) : (command.Name, rest);
+        return app.DoAsync(new CommandCall(app, conversation, words), meant == command.Name ? command.Run : ByName[meant].Run);
     }
 
     /// <summary>What to say about one of AppleCat's commands that this program doesn't have.</summary>
@@ -775,7 +786,7 @@ public static partial class Commands
     }
 
     /// <summary>The commands of an alias. Two ; together are one that is text.</summary>
-    private static IEnumerable<string> SplitCommands(string body) => body.Replace(";;", "\0", StringComparison.Ordinal)
+    internal static IEnumerable<string> SplitCommands(string body) => body.Replace(";;", "\0", StringComparison.Ordinal)
         .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(p => p.Replace('\0', ';'));
 
