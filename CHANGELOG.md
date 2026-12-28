@@ -6,6 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- What answers a command is a line where it was typed, and not only spoken. That goes for scripts and plugins too, such as `/np -me`. A program sets `ChatApp.HasDialog` while a dialog is open, since what is said there answers no command.
+- `NetworkConfig.AddressKind` and `LocalAddress` are `ip_version` and `local_address` in `Own` now, as `Preferences` has them for all networks. `UseProxy` is `ProxyUse`: that of the settings, one of its own, or none. What was saved is taken over.
 - The time of a new line is spoken before it, unless you turn that off. It was off at first.
 - `PasteGuard` says when to ask about a long text, and what can be done with it. A single long line counts as the messages it makes, a command with many lines is asked about too, and what is encrypted isn't offered for upload.
 - `/as` and `/x3` ask AuthServ and X3, as `/ns` asks NickServ.
@@ -43,6 +45,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Settings for how to connect, for all networks and for one: `ip_version` with a preference for IPv4 or IPv6, `ipv4_fallback`, `local_address`, `connect_timeout`, `reconnect_longest`, `reconnect_tries`, `rejoin_channels`, `ping_seconds` and `ping_timeout`. `/help connecting` explains them.
+- One proxy for all networks, and for what AppleCat gets from the web: `proxy` and the settings after it. `ChatApp.Web` goes through it, and `ChatApp.KeepProxyPassword` keeps its password.
+- When a network goes over to IPv4, you hear so with the lost connection.
+- `Extension.OfferStatus` lets the user have something of a plugin in the status bar, with a format of their own.
 - `ChatApp.SystemSettings` are settings that a program has only on one system, made with `Options.OfSystem`. `/set`, `/toggle`, Tab, scripts and the debug report know them, and `Preferences.OfSystem` keeps them.
 - `/debug` shows the events that scripts get, why a sound didn't play, all about a line, hidden characters, what scripts and plugins added and how long they take, their mistakes, and memory.
 - `/rawlog` writes the lines to and from the servers to a file, without passwords. `/recv` acts as if the server had sent one.

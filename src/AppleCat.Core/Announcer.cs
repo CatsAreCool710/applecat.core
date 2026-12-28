@@ -54,8 +54,24 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     private static TimeSpan BusyTime(Conversation where) => TimeSpan.FromSeconds(where.Network.Preferences.BusySeconds);
 
-    /// <summary>An answer to something the user just did. Always spoken, and at once.</summary>
-    public void Answer(string text) => Answer(text, null);
+    /// <summary>
+    /// An answer to something the user just did. Always spoken, and at once. What answers a command
+    /// is also a line in the message list, unless it only sums up what the command listed there.
+    /// </summary>
+    public void Answer(string text)
+    {
+        if (app.CommandNow is { Listed.Count: 0 } command)
+        {
+            app.Reply(command.Conversation, text);
+        }
+        else
+        {
+            Answer(text, null);
+        }
+    }
+
+    /// <summary>The same for what is on screen already, such as lines that were just added.</summary>
+    internal void Speak(string text) => Answer(text, null);
 
     /// <summary>
     /// An answer or a problem, whether or not anything speaks it, for a program to show. Without

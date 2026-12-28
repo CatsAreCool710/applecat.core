@@ -161,10 +161,10 @@ public static partial class Variables
         "network" => network.Title,
         "S" => network.Config.Host,
         "lag" => network.Lag is { } lag ? Wording.Lag(lag) : "",
-        "Z" => Now(network).ToString(network.Config.UseProxy ? "ddd MMM dd HH:mm:ss yyyy 'UTC'" : "ddd MMM dd HH:mm:ss yyyy zzz", CultureInfo.InvariantCulture),
+        "Z" => Now(network).ToString(network.UsesProxy ? "ddd MMM dd HH:mm:ss yyyy 'UTC'" : "ddd MMM dd HH:mm:ss yyyy zzz", CultureInfo.InvariantCulture),
         "date" => Now(network).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         "time" => Now(network).ToString("HH:mm", CultureInfo.InvariantCulture),
-        "timezone" => network.Config.UseProxy ? "UTC" : TimeZoneInfo.Local.Id,
+        "timezone" => network.UsesProxy ? "UTC" : TimeZoneInfo.Local.Id,
         "locale" => CultureInfo.InstalledUICulture.Name,
         _ => (where is null ? null : ValueThere(name, network, where)) ?? network.App.AddedVariable(name),
     };
@@ -210,7 +210,7 @@ public static partial class Variables
 
     /// <summary>The time here. A proxy is there to hide where we are, so then it is UTC.</summary>
     private static DateTimeOffset Now(ChatNetwork network) =>
-        network.App.Clock.GetUtcNow() is var now && network.Config.UseProxy ? now : now.ToLocalTime();
+        network.App.Clock.GetUtcNow() is var now && network.UsesProxy ? now : now.ToLocalTime();
 
     private static string Length(TimeSpan time) => time.Days > 0 ? $"{time.Days}d {time.Hours}h" : time.Hours > 0 ? $"{time.Hours}h {time.Minutes}m" : $"{time.Minutes}m";
 

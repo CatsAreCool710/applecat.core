@@ -101,7 +101,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
     /// <summary>Asks the site what there is. Returns what went wrong, or null.</summary>
     public async Task<string?> RefreshAsync()
     {
-        _web ??= Download.Client(app.WebHandler);
+        _web ??= Download.Client(app.Web);
         try
         {
             var lists = await Task.WhenAll(ListAsync("script"), ListAsync("plugin"));
@@ -146,7 +146,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
             return problem;
         }
 
-        _web ??= Download.Client(app.WebHandler);
+        _web ??= Download.Client(app.Web);
         try
         {
             using var file = new MemoryStream();

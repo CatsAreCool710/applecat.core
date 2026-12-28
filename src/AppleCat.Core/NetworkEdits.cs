@@ -41,8 +41,8 @@ public static partial class NetworkEdits
         {
             _ when IsBad(config.Host) => new(nameof(config.Host), "Type the server's address, such as irc.libera.chat"),
             _ when !IsPort(config.Port) => new(nameof(config.Port), "The port is a number from 1 to 65535, usually 6697"),
-            _ when config.UseProxy && IsBad(config.ProxyHost) => new(nameof(config.ProxyHost), "Type the proxy's address"),
-            _ when config.UseProxy && !IsPort(config.ProxyPort) => new(nameof(config.ProxyPort), "The proxy port is a number from 1 to 65535"),
+            _ when config.ProxyUse == ProxyUse.On && IsBad(config.ProxyHost) => new(nameof(config.ProxyHost), "Type the proxy's address"),
+            _ when config.ProxyUse == ProxyUse.On && !IsPort(config.ProxyPort) => new(nameof(config.ProxyPort), "The proxy port is a number from 1 to 65535"),
             _ when IsBad(config.Nick) => new(nameof(config.Nick), "Type a nick, without spaces"),
             _ when hasBouncer && config.BouncerUser.Length == 0 => new(nameof(config.BouncerUser), "Type your username on the bouncer"),
             _ when !hasBouncer && config.Login is LoginKind.Password or LoginKind.NickServ && !hasPassword => new(Password, "Type the password"),
@@ -50,8 +50,6 @@ public static partial class NetworkEdits
                 ? "Choose a certificate file, or make one" : "There is no such certificate file"),
             _ when config.OtherServers.Find(s => ChatNetwork.ReadServer(s, config.UseTls) is null) is { } server =>
                 new(nameof(config.OtherServers), $"{server} isn't an address with a port, such as irc2.example.org 6697"),
-            _ when config.LocalAddress.Length > 0 && !System.Net.IPAddress.TryParse(config.LocalAddress, out _) =>
-                new(nameof(config.LocalAddress), "Type one of this computer's IP addresses, or nothing for any"),
             _ when config.NickServName.Any(char.IsWhiteSpace) => new(nameof(config.NickServName), "A service's name has no spaces"),
             _ when WhyNotLogin(config) is { } wrong => new(nameof(config.NickServCommand), wrong),
             _ => null,
@@ -86,8 +84,8 @@ public static partial class NetworkEdits
         static object Of(NetworkConfig c) => (
             (c.Host, c.Port, c.UseTls, c.Nick, c.UserName, c.RealName, c.Device),
             (c.Bouncer, c.BouncerUser, c.BouncerNetwork, c.BouncerNetworkId, c.Playback),
-            (c.UseProxy, c.ProxyKind, c.ProxyHost, c.ProxyPort, c.ProxyUser), (c.OldEncoding, c.SendsOldEncoding), c.CertificateFile,
-            (c.AddressKind, c.LocalAddress, c.Pace, c.UsesBouncerCertificate, c.SharesMutes, c.SharesPins, string.Join(' ', c.UnwantedCapabilities)));
+            (c.ProxyUse, c.ProxyKind, c.ProxyHost, c.ProxyPort, c.ProxyUser), (c.OldEncoding, c.SendsOldEncoding), c.CertificateFile,
+            (c.Own.GetValueOrDefault("ip_version"), c.Own.GetValueOrDefault("local_address"), c.Pace, c.UsesBouncerCertificate, c.SharesMutes, c.SharesPins, string.Join(' ', c.UnwantedCapabilities)));
         return !Of(a).Equals(Of(b)) || (a.Login == LoginKind.Certificate) != (b.Login == LoginKind.Certificate);
     }
 

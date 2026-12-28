@@ -68,26 +68,30 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     }
 
     /// <summary>The lines it has listed so far, to be read when they aren't too many.</summary>
-    internal List<string> Listed { get; } = [];
+    internal List<string> Listed { get; init; } = [];
 
     /// <summary>Some of them were encrypted, and an answer may reach scripts.</summary>
     internal bool HasListedSecrets { get; set; }
 
     /// <summary>The same place, with other words.</summary>
-    internal CommandCall With(string text) => new(app, conversation, text) { Space = Space };
+    internal CommandCall With(string text) => new(app, conversation, text) { Space = Space, Listed = Listed };
 
     /// <summary>Where the variables of the script or plugin are whose command it is.</summary>
     internal string? Space { get; init; }
 
     /// <summary>
     /// Fills in the variables of a text and says it here, as an action when it starts with /me. What
-    /// is in [brackets] is left out when a variable in it is empty. Only the user hears it with -me
-    /// somewhere after the command, and where there is nobody to say it to.
+    /// is in [brackets] is left out when a variable in it is empty. Only the user gets it with -me
+    /// somewhere after the command, and where there is nobody to say it to. It is a line in the message list either way.
     /// </summary>
     public Task<bool> TellAsync(string text) => app.TellAsync(conversation, text, Words(Rest).Contains("-me", StringComparer.OrdinalIgnoreCase), Space);
 
-    /// <summary>Adds a line here that only the user sees, without speaking it.</summary>
-    public void Show(string text) => Network.Tell(conversation, LineKind.Info, Levels.ClientCrap, text, isSaid: false);
+    /// <summary>Adds a line here that only the user sees, without speaking it. An answer after that only sums up, and is spoken and not shown.</summary>
+    public void Show(string text)
+    {
+        Network.Tell(conversation, LineKind.Info, Levels.ClientCrap, text, isSaid: false);
+        Listed.Add(text);
+    }
 
     internal static (string First, string After) Split(string text)
     {
@@ -337,7 +341,7 @@ public static partial class Commands
                 one.Clear();
             }
 
-            c.App.Announcer.Answer(all ? "All cleared" : "Cleared");
+            c.App.Announcer.Speak(all ? "All cleared" : "Cleared");
             return Yes;
         }),
         new("ftts", "[on, off, here or background]", "Turns all speech on or off. With here, only for this conversation, and with background, only while AppleCat is in the background", c =>
@@ -701,7 +705,7 @@ public static partial class Commands
             return Task.FromResult(false);
         }
 
-        return command.Run(new CommandCall(app, conversation, rest));
+        return app.DoAsync(new CommandCall(app, conversation, rest), command.Run);
     }
 
     private static async Task<bool> RunAliasAsync(ChatApp app, Conversation conversation, string body, string rest, ImmutableHashSet<string> within)
@@ -1021,7 +1025,14 @@ public static partial class Commands
         await conversation.Network.TryAsync(async () => count = await conversation.Network.LoadOlderAsync(conversation));
         if (count >= 0 && says)
         {
-            app.Announcer.Answer(count == 0 ? "No older messages" : Wording.Count(count, "older message", "older messages"));
+            if (count == 0)
+            {
+                app.Announcer.Answer("No older messages");
+            }
+            else
+            {
+                app.Announcer.Speak(Wording.Count(count, "older message", "older messages"));
+            }
         }
 
         return count;
@@ -1214,7 +1225,7 @@ public static partial class Commands
         // What was listed is in the message list already.
         if (c.Listed.Count > 0)
         {
-            c.App.Announcer.Answer(text);
+            c.App.Announcer.Speak(text);
         }
         else
         {

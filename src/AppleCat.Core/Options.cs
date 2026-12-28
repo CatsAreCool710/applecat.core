@@ -58,8 +58,14 @@ public static class Options
     public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return [.. Program, .. app.SystemSettings, .. app.Extensions.Settings];
+        return [.. Program, ProxyPassword(app), .. app.SystemSettings, .. app.Extensions.Settings];
     }
+
+    /// <summary>It is kept with the passwords and not in the settings, and isn't shown.</summary>
+    private static NamedSetting<Preferences> ProxyPassword(ChatApp app) => new("proxy_password", "Your password on the proxy, or nothing for none", [],
+        p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.UsualProxy) is not null ? "(hidden)" : "",
+        (_, v) => Done(() => app.KeepProxyPassword(v)))
+    { IsSecret = true, Section = "connection" };
 
     /// <summary>
     /// A setting that only one system has. The first of the choices is the usual one, and without
@@ -199,6 +205,30 @@ public static class Options
             Switch<Preferences>("show_days", "A line for each new day", p => p.ShowsDays, (p, v) => p.ShowsDays = v),
         ]),
 
+        .. In("connection",
+        [
+            Switch<Preferences>("connect_on_start", "Connects the networks that are set to when AppleCat starts", p => p.ConnectsAtStart, (p, v) => p.ConnectsAtStart = v),
+            Choice<Preferences, AddressKind>("ip_version", "Which kind of internet address to use: any for whichever answers first, one of them before the other, or only one", p => p.AddressKind, (p, v) => p.AddressKind = v),
+            Switch<Preferences>("ipv4_fallback", "Prefers IPv4 after a connection over IPv6 broke because this computer lost its address or got no answer, until AppleCat is closed", p => p.FallsBackToIPv4, (p, v) => p.FallsBackToIPv4 = v),
+            new("local_address", "Which of this computer's addresses to connect from, or nothing for any", [], p => p.LocalAddress,
+                (p, v) => v.Length > 0 && !System.Net.IPAddress.TryParse(v, out _) ? "local_address is an IP address" : Done(() => p.LocalAddress = v)),
+            Number<Preferences>("connect_timeout", "Seconds that a server has to take the connection", p => p.ConnectTimeout, (p, v) => p.ConnectTimeout = v, 5, 300),
+            Number<Preferences>("reconnect_seconds", "Seconds until the first try to connect again. Each after that waits twice as long", p => p.ReconnectSeconds, (p, v) => p.ReconnectSeconds = v, 5, 600),
+            Number<Preferences>("reconnect_longest", "The most seconds between two tries", p => p.LongestReconnectSeconds, (p, v) => p.LongestReconnectSeconds = v, 5, 3600),
+            Number<Preferences>("reconnect_tries", "How many tries may fail before AppleCat gives up, or 0 to go on for ever", p => p.ReconnectTries, (p, v) => p.ReconnectTries = v, 0, 1000),
+            Choice<Preferences, RejoinKind>("rejoin_channels", "Which channels are joined after a lost connection: all that you were in, those of them that are joined on connecting, or none", p => p.Rejoins, (p, v) => p.Rejoins = v),
+            Number<Preferences>("ping_seconds", "Seconds between two checks that the server is still there", p => p.PingSeconds, (p, v) => p.PingSeconds = v, 10, 600),
+            Number<Preferences>("ping_timeout", "Seconds that the server has to answer such a check before the connection counts as lost", p => p.PingTimeout, (p, v) => p.PingTimeout = v, 5, 600),
+            new("proxy", "Goes through a proxy, with all networks that have none of their own and with what AppleCat gets from the web", OnOff, p => p.UsesProxy ? "on" : "off",
+                (p, v) => Turned(v, p.UsesProxy) is not { } isOn ? "proxy is on or off"
+                    : isOn && p.ProxyHost.Length == 0 ? "Set proxy_address first" : Done(() => p.UsesProxy = isOn)) { IsSwitch = true },
+            Choice<Preferences, ProxyKind>("proxy_kind", "What sort of proxy", p => p.ProxyKind, (p, v) => p.ProxyKind = v),
+            new("proxy_address", "The proxy's address", [], p => p.ProxyHost, (p, v) => v.Any(char.IsWhiteSpace) ? "An address has no spaces"
+                : v.Length == 0 && p.UsesProxy ? "Turn proxy off first" : Done(() => p.ProxyHost = v)),
+            Number<Preferences>("proxy_port", "The proxy's port", p => p.ProxyPort, (p, v) => p.ProxyPort = v, 1, 65535),
+            Text<Preferences>("proxy_user", "Your user name on the proxy", p => p.ProxyUser, (p, v) => p.ProxyUser = v),
+        ]),
+
         .. In("windows",
         [
             Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
@@ -236,8 +266,6 @@ public static class Options
             Switch<Preferences>("autocreate_own_query", "Opens a private chat when you write to someone with /msg", p => p.OpensOwnChats, (p, v) => p.OpensOwnChats = v),
             Number<Preferences>("autoclose_query", "Minutes after which a private chat that nothing happens in is closed, or 0 for never", p => p.ChatsCloseAfter, (p, v) => p.ChatsCloseAfter = v, 0, 525600),
             Switch<Preferences>("focus_joined", "Goes to a channel that you join", p => p.GoesToJoined, (p, v) => p.GoesToJoined = v),
-            Switch<Preferences>("connect_on_start", "Connects the networks that are set to when AppleCat starts", p => p.ConnectsAtStart, (p, v) => p.ConnectsAtStart = v),
-            Number<Preferences>("reconnect_seconds", "Seconds until the first try to connect again. Each after that waits twice as long", p => p.ReconnectSeconds, (p, v) => p.ReconnectSeconds = v, 5, 600),
             Switch<Preferences>("file_offers", "Lets others offer you files. Off, offers are refused", p => p.TakesFileOffers, (p, v) => p.TakesFileOffers = v),
             Switch<Preferences>("show_typing", "Shows who is typing", p => p.ShowsTyping, (p, v) => p.ShowsTyping = v),
             Switch<Preferences>("show_conversations", "Shows the conversation list", p => p.ShowsConversations, (p, v) => p.ShowsConversations = v),
@@ -525,7 +553,7 @@ public static class Options
         .. new[]
         {
             "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
-            "highlight_nick", "notify_mentions", "notify_private", "notify_login", "notify_reconnect", "invite_ask", "show_topic_on_join", "away_reply_once", "history_fetch", "reconnect_seconds", "smart_filter",
+            "highlight_nick", "notify_mentions", "notify_private", "notify_login", "notify_reconnect", "invite_ask", "show_topic_on_join", "away_reply_once", "history_fetch", "ip_version", "ipv4_fallback", "local_address", "connect_timeout", "reconnect_seconds", "reconnect_longest", "reconnect_tries", "rejoin_channels", "ping_seconds", "ping_timeout", "smart_filter",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "back_on_message", "away_answer", "away_answer_text", "away_answer_again",
@@ -559,9 +587,6 @@ public static class Options
         Text<NetworkConfig>("nickserv_command", "What to tell it, such as AUTH $account $password. Nothing for IDENTIFY", c => c.NickServCommand, (c, v) => c.NickServCommand = v),
         new("other_servers", "Other servers to try when that one can't be reached, with ; between them, such as irc2.example.org 6697", [], c => string.Join("; ", c.OtherServers),
             (c, v) => Parts(v).Find(o => ChatNetwork.ReadServer(o, c.UseTls) is null) is { } wrong ? $"{wrong} isn't an address with a port" : Done(() => c.OtherServers = Parts(v))),
-        Choice<NetworkConfig, AddressKind>("ip_version", "Which kind of internet address to use", c => c.AddressKind, (c, v) => c.AddressKind = v),
-        new("local_address", "Which of this computer's addresses to connect from, or nothing for any", [], c => c.LocalAddress,
-            (c, v) => v.Length > 0 && !System.Net.IPAddress.TryParse(v, out _) ? "local_address is an IP address" : Done(() => c.LocalAddress = v)),
         Switch<NetworkConfig>("reconnect", "Connects again after losing the connection", c => c.Reconnects, (c, v) => c.Reconnects = v),
         Number<NetworkConfig>("join_delay", "Seconds to wait after connecting, before the commands and joining channels", c => c.JoinDelay, (c, v) => c.JoinDelay = v, 0, 600),
         Choice<NetworkConfig, NetworkPace>("send_speed", "How fast to send, so that the server doesn't take it for a flood", c => c.Pace, (c, v) => c.Pace = v),
@@ -575,7 +600,7 @@ public static class Options
         Choice<NetworkConfig, PlaybackRange>("playback", "How much of what ZNC kept to get: what you missed, everything or nothing", c => c.Playback, (c, v) => c.Playback = v),
         Switch<NetworkConfig>("clear_playback", "Has ZNC forget what it has played. Your other devices then can't get it", c => c.ClearsPlayback, (c, v) => c.ClearsPlayback = v),
         Text<NetworkConfig>("device", "This computer's name for bouncers", c => c.Device, (c, v) => c.Device = v),
-        Switch<NetworkConfig>("proxy", "Goes through a proxy", c => c.UseProxy, (c, v) => c.UseProxy = v),
+        Choice<NetworkConfig, ProxyUse>("proxy", "Goes through a proxy of its own. Off, through none. Default is as in the settings", c => c.ProxyUse, (c, v) => c.ProxyUse = v),
         Choice<NetworkConfig, ProxyKind>("proxy_kind", "What sort of proxy", c => c.ProxyKind, (c, v) => c.ProxyKind = v),
         Text<NetworkConfig>("proxy_address", "The proxy's address", c => c.ProxyHost, (c, v) => c.ProxyHost = v),
         Number<NetworkConfig>("proxy_port", "The proxy's port", c => c.ProxyPort, (c, v) => c.ProxyPort = v, 1, 65535),
@@ -695,7 +720,14 @@ public static class Options
             : [.. options.Where(o => Fold(o.Name).Contains(name, StringComparison.Ordinal))];
     }
 
-    internal static string NameOf<T>(T value) where T : struct, Enum => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString());
+    internal static string NameOf<T>(T value) where T : struct, Enum => value switch
+    {
+        // That would make i_pv4 of it.
+        AddressKind.PreferIPv4 => "prefer_ipv4",
+        AddressKind.PreferIPv6 => "prefer_ipv6",
+        AddressKind kind => kind.ToString().ToLowerInvariant(),
+        _ => JsonNamingPolicy.SnakeCaseLower.ConvertName(value.ToString()),
+    };
 
     private static List<string> Parts(string text) => [.. text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 

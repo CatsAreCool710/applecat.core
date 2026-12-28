@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 namespace AppleCat.Core.Extensions;
 
 /// <summary>Something for the menus.</summary>
@@ -178,6 +179,63 @@ public sealed partial class Extension
 
             _all.ChangeStatus();
         }
+    }
+
+    /// <summary>
+    /// Something that the user can have in the status bar, such as "What is playing". It is off at
+    /// first, and gets a tab in the settings with a format, <paramref name="usual"/> to begin with,
+    /// and a switch in the Extras menu. While it is on, <paramref name="read"/> is asked that often.
+    /// It gets a function that fills in the format, and answers with null when there is nothing to
+    /// show. Say status reads it too.
+    /// </summary>
+    public void OfferStatus(string title, string usual, TimeSpan every, Func<Func<string>, Task<string?>> read, ImmutableArray<(string Name, string Value)> presets = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        ArgumentNullException.ThrowIfNull(read);
+        const string Tab = "Status bar";
+        var shown = new ExtensionSetting("statusbar", $"{title} in the status bar", "off") { Kind = ExtensionSettingKind.Switch, Tab = Tab };
+        var isOn = AddSetting(shown);
+        var format = AddSetting(new ExtensionSetting("statusbar_format", "What the status bar shows", usual) { HasVariables = true, Tab = Tab, Presets = presets.IsDefault ? [] : presets });
+        var isBusy = false;
+        string Fill() => Here is { } where ? Core.Variables.Compose(format(), where.Network, where, VariableSpace).Text : "";
+        async void Look()
+        {
+            if (isBusy)
+            {
+                return;
+            }
+
+            isBusy = true;
+            try
+            {
+                var text = isOn() == "on" ? await read(Fill) : null;
+                SetStatus(shown.Name, isOn() == "on" && !IsUnloaded ? text : null);
+            }
+#pragma warning disable CA1031 // Whatever goes wrong there is a mistake of the extension.
+            catch (Exception e)
+#pragma warning restore CA1031
+            {
+                SetStatus(shown.Name, null);
+                Report(e);
+            }
+            finally
+            {
+                isBusy = false;
+            }
+        }
+
+        AddTimer(every, Look, isRepeated: true);
+        AddAction(new ExtensionAction($"{Name.ToLowerInvariant()}_statusbar", title, _ =>
+        {
+            var turned = isOn() != "on";
+            App.Announcer.Answer(Change(shown, turned ? "on" : "off") ?? $"{shown.Label}: {(turned ? "on" : "off")}");
+            Look();
+        })
+        {
+            Place = ActionPlace.Extras,
+            Group = Tab,
+            IsOn = _ => isOn() == "on",
+        });
     }
 
     /// <summary>Puts a text on the clipboard and says so.</summary>

@@ -226,7 +226,7 @@ public sealed class BouncerTests : IDisposable
 
         await Set("other_servers irc2.test; irc3.test 7000; irc4.test +7001");
         Assert.Contains("isn't an address", await Set("other_servers irc2.test port", false), StringComparison.Ordinal);
-        await Set("ip_version i_pv6");
+        await Set("ip_version ipv6");
         await Set("local_address 192.0.2.1");
         await Set("local_address cats", false);
         await Set("reconnect off");
@@ -238,7 +238,7 @@ public sealed class BouncerTests : IDisposable
         var made = t.Network.BuildSettings(null);
         Assert.Equal(["irc2.test:6697", "irc3.test:7000", "irc4.test:7001"], made.OtherServers.Select(s => $"{s.Host}:{s.Port}"));
         Assert.All(made.OtherServers, s => Assert.True(s.UseTls));
-        Assert.Equal((false, 5.0, "192.0.2.1"), (made.ReconnectsAutomatically, made.ArrivalDelay.TotalSeconds, made.LocalAddress?.ToString()));
+        Assert.Equal((false, 5.0, "192.0.2.1", Irc.Net.AddressKind.IPv6), (made.ReconnectsAutomatically, made.ArrivalDelay.TotalSeconds, made.LocalAddress?.ToString(), made.AddressKind));
         Assert.Equal(["echo-message", "away-notify"], made.UnwantedCapabilities);
         Assert.Equal(1252, made.SendEncoding.CodePage);
 

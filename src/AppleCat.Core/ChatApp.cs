@@ -148,10 +148,46 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>A command that is being done.</summary>
+    private sealed class CommandAct(CommandCall call)
+    {
+        public CommandCall Call { get; } = call;
+
+        public int Thread { get; } = Environment.CurrentManagedThreadId;
+
+        public bool IsGoingOn { get; set; } = true;
+    }
+
+    private readonly AsyncLocal<CommandAct?> _command = new();
+
+    /// <summary>
+    /// A dialog has the keyboard. What is answered there isn't about the command that opened it. A
+    /// program with dialogs that are opened by commands sets it.
+    /// </summary>
+    public bool HasDialog { get; set; }
+
+    /// <summary>The command that is being done, for its answer. None for what goes on after it, or in a dialog that it opened.</summary>
+    internal CommandCall? CommandNow => !HasDialog && _command.Value is { IsGoingOn: true } act && act.Thread == Environment.CurrentManagedThreadId ? act.Call : null;
+
+    /// <summary>Does a command, so that what it answers is shown where it was typed.</summary>
+    internal async Task<bool> DoAsync(CommandCall call, Func<CommandCall, Task<bool>> run)
+    {
+        var act = new CommandAct(call);
+        _command.Value = act;
+        try
+        {
+            return await run(call);
+        }
+        finally
+        {
+            act.IsGoingOn = false;
+        }
+    }
+
     /// <summary>
     /// Fills in the variables of a text and says it in a conversation, as an action when it starts
     /// with /me. What is in [brackets] is left out when a variable in it is empty. Only the user
-    /// hears it when asked for, and where there is nobody to say it to.
+    /// gets it when asked for, and where there is nobody to say it to.
     /// </summary>
     public Task<bool> TellAsync(Conversation where, string text, bool isOnlyForUser = false) => TellAsync(where, text, isOnlyForUser, space: null);
 
@@ -164,7 +200,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return await where.Network.SayAsync(where, said, isAction ? MessageKind.Action : MessageKind.Message);
         }
 
-        Announcer.Answer(isAction ? $"{where.Network.Nick} {said}" : said);
+        Reply(where, isAction ? $"{where.Network.Nick} {said}" : said);
         return true;
     }
 
@@ -324,6 +360,30 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>What reaches AppleCat's site, in place of the usual way.</summary>
     internal HttpMessageHandler? WebHandler { get; init; }
+
+    /// <summary>What AppleCat gets for itself from the web goes through this, and so through the proxy of the settings if there is one.</summary>
+    public HttpMessageHandler Web => WebHandler ?? (field ??= new SocketsHttpHandler { Proxy = new WebThroughSettings(this) });
+
+    /// <summary>Keeps the password of the settings' proxy, or none if it is empty.</summary>
+    public void KeepProxyPassword(string password)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        Secrets.Keep(Core.Secrets.UsualProxy, password.Length == 0 ? null : password);
+        foreach (var network in Networks)
+        {
+            network.RefreshSettings();
+        }
+    }
+
+    /// <summary>The proxy of the settings, for whatever has none of its own.</summary>
+    internal ProxySettings? Proxy => !Preferences.UsesProxy ? null : new ProxySettings
+    {
+        Kind = Preferences.ProxyKind,
+        Host = Preferences.ProxyHost.Trim(),
+        Port = Preferences.ProxyPort,
+        UserName = Preferences.ProxyUser.Trim() is { Length: > 0 } user ? user : null,
+        Password = Secrets.Find(Core.Secrets.UsualProxy),
+    };
 
     /// <summary>The scripts and plugins.</summary>
     public ExtensionList Extensions => field ??= new ExtensionList(this);
@@ -906,7 +966,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             if (i == 1)
             {
-                Announcer.Answer("Loading older messages");
+                Announcer.Speak("Loading older messages");
             }
 
             await network.LoadStoredAsync(where, 1000);
@@ -1168,7 +1228,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Current?.MarkAllRead();
             if (missed is not null)
             {
-                Announcer.Answer(missed);
+                Announcer.Speak(missed);
             }
         }
         else
@@ -1322,7 +1382,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
 
             // The site can take its time.
-            Announcer.Answer("Getting the picture");
+            Announcer.Speak("Getting the picture");
         }
 
         return await LinkPreviews.PictureOfAsync(where, line) is not { } picture ? "No picture found"
@@ -1431,7 +1491,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Trim(here);
         if (isSpoken && said.Count > 0)
         {
-            Action<string> say = interrupts ? Announcer.Answer : Announcer.Hint;
+            Action<string> say = interrupts ? Announcer.Speak : Announcer.Hint;
             say(Wording.Sentences(said));
         }
     }
@@ -1463,7 +1523,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Announcer.AnswerAs(text, Wording.Answered(line));
     }
 
-    internal void AskWindow(WindowRequest request, Conversation conversation, string text) => WindowAsked?.Invoke(request, conversation, text);
+    internal void AskWindow(WindowRequest request, Conversation conversation, string text)
+    {
+        // What is said while a window is open isn't the answer to the command that opened it.
+        var act = _command.Value;
+        _command.Value = null;
+        try
+        {
+            WindowAsked?.Invoke(request, conversation, text);
+        }
+        finally
+        {
+            _command.Value = act;
+        }
+    }
 
     internal void Report(Exception e) => Failed?.Invoke(e);
 

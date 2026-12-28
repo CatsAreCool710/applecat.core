@@ -856,7 +856,7 @@ See: connect, rmreconns
 
 ## reconnect
 - `/reconnect`: disconnects and connects again
-See: connect, rmreconns
+See: connect, rmreconns, connecting
 
 ## rmreconns
 - `/rmreconns`: stops every network that is waiting to connect again
@@ -1305,6 +1305,20 @@ What your scripts, sounds and filters do then is real, and answers go out as alw
 See: raw, debug, rawlog
 
 # Topics
+
+## connecting: Connection settings
+They are on the page Connection in the settings, for all networks. A network can have its own.
+
+- `/set -section connection`: lists them
+- `/set ip_version prefer_ipv4`: tries IPv4 first. The others are any, prefer_ipv6, ipv4 and ipv6
+- `/set ipv4_fallback off`: doesn't go over to IPv4 by itself after a connection over IPv6 broke
+- `/set reconnect_tries 10`: gives up after ten tries that failed
+- `/set rejoin_channels none`: joins nothing after a lost connection
+- `/network set ping_timeout 90`: gives this network more time to answer
+- `/network set ip_version default`: does there as everywhere else again
+
+For a proxy, set `proxy_address`, `proxy_port` and `proxy_kind`, and if it asks for them `proxy_user` and `proxy_password`. Then `/set proxy on` has all networks go through it, and what AppleCat gets from the web. `/network set proxy off` leaves out one network.
+See: network, connect, reconnect
 
 ## levels: Message levels
 Every line has one or more levels, which say what it is about. They decide what is ignored, hidden, spoken, logged and sent to windows of its own.

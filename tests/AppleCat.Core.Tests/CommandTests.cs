@@ -28,10 +28,12 @@ public sealed class CommandTests
     {
         // A setting that is added and forgotten here is one that no command can reach.
         string[] elsewhere = ["SoundSwitches", "SoundFiles", "Keys", "TimePattern", "QuietUntil", "QuietHoursBegan", "IsQuietAway", "Ignored", "ExtraLogs", "SoundTheme", "SoundProfile", "OwnSoundProfiles", "DeletesClosedHistory", "OldPersonSounds"];
-        var usual = new Preferences();
+
+        // The proxy can't be turned on without one.
+        var usual = new Preferences { ProxyHost = "proxy.test" };
         foreach (var option in Options.Program)
         {
-            Assert.Matches("^[a-z][a-z_.]*$", option.Name);
+            Assert.Matches("^[a-z][a-z0-9_.]*$", option.Name);
             Assert.True(option.Write(new Preferences(), option.Read(usual)) is null, option.Name);
         }
 
@@ -41,7 +43,7 @@ public sealed class CommandTests
             var changed = new Preferences();
             Assert.True(Options.Program.Any(o => Values(o).Any(v =>
             {
-                changed = new Preferences();
+                changed = new Preferences { ProxyHost = "proxy.test" };
                 return o.Write(changed, v) is null && !Same(property.GetValue(changed), property.GetValue(usual));
             })), $"No command changes {property.Name}");
         }

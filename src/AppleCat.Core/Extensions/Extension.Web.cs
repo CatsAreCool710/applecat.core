@@ -52,7 +52,7 @@ public sealed partial class Extension
 
     internal SiteKey? KeyOf(string command) => _keys.Find(k => k.About.Command.Equals(command, StringComparison.OrdinalIgnoreCase));
 
-    private Func<CommandCall, Task<bool>> WithSpace(Func<CommandCall, Task<bool>> run) => c => run(new CommandCall(c.App, c.Conversation, c.Rest) { Space = VariableSpace });
+    private Func<CommandCall, Task<bool>> WithSpace(Func<CommandCall, Task<bool>> run) => c => run(new CommandCall(c.App, c.Conversation, c.Rest) { Space = VariableSpace, Listed = c.Listed });
 
     /// <summary>What a command does, and before it what every one with a key does the same way.</summary>
     private Func<CommandCall, Task<bool>> WithKey(string command, Func<CommandCall, Task<bool>> run) => c =>
@@ -70,7 +70,7 @@ public sealed partial class Extension
     /// The proxy that an extension's requests go through: that of the open conversation's network, or of any
     /// that is connected. Someone who hides their address there doesn't want an extension to show it.
     /// </summary>
-    internal ProxySettings? Proxy => App.Current?.Network.Proxy ?? App.Networks.Where(n => n.IsConnected).Select(n => n.Proxy).FirstOrDefault(p => p is not null);
+    internal ProxySettings? Proxy => App.Current?.Network.Proxy ?? App.Networks.Where(n => n.IsConnected).Select(n => n.Proxy).FirstOrDefault(p => p is not null) ?? App.Proxy;
 
     /// <summary>
     /// Asks a site something, through the user's proxy if there is one. It isn't sent on to another

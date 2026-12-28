@@ -40,6 +40,12 @@ public class OptionTests
             foreach (var value in setting.Choices.Concat(_tries).Append(""))
             {
                 var its = new T();
+                if (its is Preferences preferences)
+                {
+                    // The proxy can't be turned on without one.
+                    preferences.ProxyHost = "proxy.test";
+                }
+
                 var before = properties.ConvertAll(p => Of(p, its));
                 setting.Write(its, value);
                 changed.UnionWith(properties.Where((p, i) => Of(p, its) != before[i]).Select(p => p.Name));
@@ -62,7 +68,7 @@ public class OptionTests
         // And these /join, /friend and /ignore. The others are what AppleCat keeps for itself.
         Assert.Empty(Missing<NetworkConfig>(
             Changed(Options.Network), "AlsoSpoken", "Channels", "Friends", "Ignored",
-            "Id", "BouncerNetworkId", "CaseMapping", "ChatsSeenUpTo", "SeenUpTo", "Conversations", "NickServAddress", "OtrFingerprint", "OtrInstance", "OtrKeys", "Requests", "TimedModes"));
+            "Id", "BouncerNetworkId", "CaseMapping", "ChatsSeenUpTo", "SeenUpTo", "Conversations", "NickServAddress", "OldAddressKind", "OldLocalAddress", "OldUseProxy", "OtrFingerprint", "OtrInstance", "OtrKeys", "Requests", "TimedModes"));
     }
 
     [Theory]

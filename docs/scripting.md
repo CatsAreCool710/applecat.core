@@ -352,7 +352,7 @@ request.Headers.Add("X-Api-Key", key.Value);
 using var answer = await applecat.SendAsync(request);
 ```
 
-`TellAsync` fills in the variables and says the text, as an action when it starts with `/me`. What is in `[brackets]` is left out when a variable in it is empty. With `-me` after the command only the user hears it.
+`TellAsync` fills in the variables and says the text, as an action when it starts with `/me`. What is in `[brackets]` is left out when a variable in it is empty. With `-me` after the command only the user gets it, as a line that is spoken too.
 
 A window with a list, which the program shows in its own way:
 
@@ -362,9 +362,20 @@ list.Set(rolls.Select(r => new ListEntry(r.Id, r.Text) { Tag = r }));
 applecat.Show(list);
 ```
 
-`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `ShowPictureAsync` and `PrintPictureAsync` show pictures, `Play` plays a sound file, `SetStatus` puts a text in the status bar, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a program without windows, lists and pages are written into the open conversation, and questions are answered with `null`.
+`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `ShowPictureAsync` and `PrintPictureAsync` show pictures, `Play` plays a sound file, `SetStatus` puts a text in the status bar, which Say status reads, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a program without windows, lists and pages are written into the open conversation, and questions are answered with `null`.
 
 `Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
+
+Something for the status bar that the user can turn on, such as what is playing:
+
+```csharp
+applecat.OfferStatus("What is playing", "$track[ on $player]", TimeSpan.FromSeconds(5),
+    async fill => (_now = await AskAsync()) is null ? null : fill());
+```
+
+It is off at first. The user turns it on in the Extras menu, under **Status bar**, or on its tab in the settings, where the format is too. Only offer what someone wants to see all the time, and keep it short: Say status reads it with the rest.
+
+What answers a command is a line in the message list as well as spoken, so that everyone gets it. That goes for `applecat.App.Announcer.Answer` and for the text that a script's command returns, while the command is done. After lines from `Show`, an answer is only spoken, as with "3 listed".
 
 ## Beginning one
 

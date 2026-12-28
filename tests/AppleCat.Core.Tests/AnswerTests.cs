@@ -1,0 +1,119 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Core;
+using AppleCat.Core.Extensions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>What a command answers can be read on the screen, and isn't only spoken.</summary>
+public sealed class AnswerTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("applecat-tests-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    /// <summary>One that does nothing by itself, for the test to use as a plugin would.</summary>
+    private static Extension Loaded(TestApp t)
+    {
+        Directory.CreateDirectory(t.App.Extensions.ScriptFolder);
+        File.WriteAllText(Path.Combine(t.App.Extensions.ScriptFolder, "tester.js"), "// For tests");
+        Assert.Null(t.App.Extensions.Load("tester", isPlugin: false));
+        return t.App.Extensions.Loaded.Single();
+    }
+
+    [Fact]
+    public void An_answer_is_a_line_where_the_command_was_typed() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var here = t.App.Current = t.Network.Server;
+        var its = Loaded(t);
+        its.AddCommand("mine", "", "Tells only you", c => c.TellAsync("/me hears $N"));
+        its.AddCommand("said", "", "Answers as older plugins do", c =>
+        {
+            c.App.Announcer.Answer("Nothing is playing");
+            return Task.FromResult(false);
+        });
+        its.AddCommand("many", "", "Lists some", c =>
+        {
+            c.Show("One");
+            c.Show("Two");
+            c.App.Announcer.Answer("2 listed");
+            return Task.FromResult(true);
+        });
+
+        async Task<string[]> Lines(string command)
+        {
+            var before = here.Lines.Count;
+            await Commands.TypedAsync(t.App, here, command);
+            return [.. here.Lines.Skip(before).Where(l => l.Kind != LineKind.Day).Select(l => l.Text)];
+        }
+
+        Assert.Equal(["me hears me"], await Lines("/mine -me"));
+        Assert.Equal("me hears me", t.App.Announcer.Last);
+        Assert.Equal(["Nothing is playing"], await Lines("/said"));
+        Assert.Equal("Nothing is playing", t.App.Announcer.Last);
+
+        // How many there were is seen anyway.
+        Assert.Equal(["One", "Two"], await Lines("/many"));
+        Assert.Equal("2 listed", t.App.Announcer.Last);
+
+        // What a window says isn't about the command that opened it.
+        t.App.WindowAsked += (_, _, _) => t.App.Announcer.Answer("31 found");
+        Assert.Empty(await Lines("/search cats"));
+        t.App.HasDialog = true;
+        Assert.Empty(await Lines("/said"));
+    });
+
+    [Fact]
+    public void What_a_plugin_offers_for_the_status_bar_is_there_when_it_is_turned_on() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: _folder);
+        t.App.Current = t.Network.Server;
+        var its = Loaded(t);
+        var track = "Song";
+        its.AddVariable("track", "what plays", () => track);
+        its.OfferStatus("What is playing", "Playing $track", TimeSpan.FromSeconds(5), fill => Task.FromResult(track.Length > 0 ? fill() : null));
+        async Task Pass()
+        {
+            clock.Advance(TimeSpan.FromSeconds(6));
+            t.App.Tick();
+            await Task.Yield();
+        }
+
+        await Pass();
+        Assert.Empty(t.App.Extensions.StatusTexts);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set tester.statusbar on"));
+        await Pass();
+        Assert.Equal(["Playing Song"], t.App.Extensions.StatusTexts);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set tester.statusbar_format $track plays"));
+        await Pass();
+        Assert.Equal(["Song plays"], t.App.Extensions.StatusTexts);
+        track = "";
+        await Pass();
+        Assert.Empty(t.App.Extensions.StatusTexts);
+
+        // The menu has it too.
+        track = "Song";
+        var action = Assert.Single(t.App.Extensions.Actions, a => a.Group == "Status bar");
+        action.Run();
+        Assert.Equal("What is playing in the status bar: off", t.App.Announcer.Last);
+        Assert.Empty(t.App.Extensions.StatusTexts);
+    });
+}

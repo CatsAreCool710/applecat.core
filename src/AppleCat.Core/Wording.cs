@@ -606,7 +606,7 @@ public sealed class Wording(Func<Preferences> preferences)
             _ => "AppleCat error",
         };
         what += Because(e.Detail);
-        return e.RetryIn is { } wait ? $"{what.TrimEnd('.')}. Trying again in {Duration(wait)}" : what;
+        return e.RetryIn is { } wait ? $"{what.TrimEnd('.')}. Trying again in {Duration(wait)}{(e.LeavesIPv6 ? ", over IPv4 if possible" : "")}" : what;
     }
 
     public static string LoginFailed(LoginFailedEvent e) => e.Failure switch

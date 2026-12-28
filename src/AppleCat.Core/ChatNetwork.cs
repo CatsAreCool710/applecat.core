@@ -657,11 +657,27 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    internal void ForgetPreferences() => _preferences = null;
+    /// <summary>What the settings said about connecting when the connection got them last.</summary>
+    private string? _connecting;
+
+    private string Connecting() => string.Join('\n', Options.Program.Where(o => o.Section == "connection").Select(o => o.Read(Preferences)));
+
+    /// <summary>It goes through a proxy, its own or that of the settings.</summary>
+    internal bool UsesProxy => Config.ProxyUse == ProxyUse.On || (Config.ProxyUse == ProxyUse.Default && App.Preferences.UsesProxy);
+
+    internal void ForgetPreferences()
+    {
+        _preferences = null;
+        if (_irc is not null && _connecting != Connecting())
+        {
+            RefreshSettings();
+        }
+    }
 
     internal NetworkSettings BuildSettings(DateTimeOffset? seenUpTo)
     {
-        var c = Config;
+        var (c, its) = (Config, Preferences);
+        _connecting = Connecting();
         string? Secret(string name) => App.Secrets.Find(name);
         string? Text(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
@@ -728,7 +744,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             AcceptedCertificates = [.. c.AcceptedCertificates],
             Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
-            Proxy = !c.UseProxy ? null : new ProxySettings
+            Proxy = c.ProxyUse != ProxyUse.On ? UsesProxy ? App.Proxy : null : new ProxySettings
             {
                 Kind = c.ProxyKind,
                 Host = c.ProxyHost.Trim(),
@@ -739,10 +755,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Cipher = Fish,
             Pace = PaceNow,
             OtherServers = [.. c.OtherServers.Select(o => ReadServer(o, c.UseTls)).OfType<ServerAddress>()],
-            AddressKind = c.AddressKind,
-            LocalAddress = System.Net.IPAddress.TryParse(c.LocalAddress, out var local) ? local : null,
+            AddressKind = its.AddressKind,
+            FallsBackToIPv4 = its.FallsBackToIPv4,
+            LocalAddress = System.Net.IPAddress.TryParse(its.LocalAddress, out var local) ? local : null,
+            ConnectTimeout = TimeSpan.FromSeconds(its.ConnectTimeout),
+            PingEvery = TimeSpan.FromSeconds(its.PingSeconds),
+            PingTimeout = TimeSpan.FromSeconds(its.PingTimeout),
             ReconnectsAutomatically = c.Reconnects,
-            ReconnectDelay = TimeSpan.FromSeconds(Preferences.ReconnectSeconds),
+            ReconnectDelay = TimeSpan.FromSeconds(its.ReconnectSeconds),
+            LongestReconnectDelay = TimeSpan.FromSeconds(its.LongestReconnectSeconds),
+            ReconnectTries = its.ReconnectTries,
+            Rejoins = its.Rejoins,
             ArrivalDelay = TimeSpan.FromSeconds(c.JoinDelay),
             UnwantedCapabilities = [.. c.UnwantedCapabilities],
             WantsCapability = App.Extensions.WantsCapability,
@@ -1426,7 +1449,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (all.IsEmpty)
         {
             Show($"Nobody in {channel}");
-            App.Announcer.Answer(Read($"Nobody in {channel}"));
+            App.Announcer.Speak(Read($"Nobody in {channel}"));
             return;
         }
 
@@ -1459,7 +1482,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        App.Announcer.Answer(shown.Length is 0 or > 30 ? Read(summary) : $"{Read(NickColumns.Text(shown))}. {Read(summary)}");
+        App.Announcer.Speak(shown.Length is 0 or > 30 ? Read(summary) : $"{Read(NickColumns.Text(shown))}. {Read(summary)}");
     }
 
     private void People(MembersEvent e)
@@ -3392,6 +3415,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 RememberChannel(channel.Name);
             }
 
+            RefreshSettings();
             App.SaveSoon();
         }
     }

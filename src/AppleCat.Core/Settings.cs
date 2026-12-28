@@ -418,6 +418,19 @@ public sealed class ConversationConfig
     public bool WasRenamed { get; set; }
 }
 
+/// <summary>Through which proxy a network goes.</summary>
+public enum ProxyUse
+{
+    /// <summary>The one in the settings, if there is one.</summary>
+    Default,
+
+    /// <summary>One of its own.</summary>
+    On,
+
+    /// <summary>None, whatever the settings say.</summary>
+    Off,
+}
+
 /// <summary>Everything about a network except its passwords.</summary>
 public sealed class NetworkConfig
 {
@@ -473,11 +486,13 @@ public sealed class NetworkConfig
     /// <summary>Other servers of the network: an address, and a port after it if need be.</summary>
     public List<string> OtherServers { get; set; } = [];
 
-    /// <summary>Which kind of internet address to use.</summary>
-    public AddressKind AddressKind { get; set; }
+    /// <summary>How it was kept before there was one for all networks. It is read and not written.</summary>
+    [JsonPropertyName("AddressKind"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AddressKind? OldAddressKind { get; set; }
 
-    /// <summary>This computer's address to connect from, or empty for any.</summary>
-    public string LocalAddress { get; set; } = "";
+    /// <summary>The same for the local address.</summary>
+    [JsonPropertyName("LocalAddress"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldLocalAddress { get; set; }
 
     /// <summary>Connects again after losing the connection.</summary>
     public bool Reconnects { get; set; } = true;
@@ -534,7 +549,12 @@ public sealed class NetworkConfig
     /// <summary>This computer's name, for bouncers and servers that keep track of each device.</summary>
     public string Device { get; set; } = "applecat";
 
-    public bool UseProxy { get; set; }
+    /// <summary>Through which proxy it goes.</summary>
+    public ProxyUse ProxyUse { get; set; }
+
+    /// <summary>How it was kept before there was a proxy for all networks. It is read and not written.</summary>
+    [JsonPropertyName("UseProxy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OldUseProxy { get; set; }
 
     public ProxyKind ProxyKind { get; set; }
 
@@ -1504,6 +1524,44 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Seconds until the first try to connect again.</summary>
     public int ReconnectSeconds { get; set; } = 5;
 
+    /// <summary>The most seconds between two tries.</summary>
+    public int LongestReconnectSeconds { get; set; } = 300;
+
+    /// <summary>How many tries may fail before it gives up, or 0 to go on for ever.</summary>
+    public int ReconnectTries { get; set; }
+
+    /// <summary>Which channels are joined after a lost connection.</summary>
+    public RejoinKind Rejoins { get; set; }
+
+    /// <summary>Which kind of internet address to use.</summary>
+    public AddressKind AddressKind { get; set; }
+
+    /// <summary>After a connection over IPv6 broke because of this computer or its router, prefers IPv4 there.</summary>
+    public bool FallsBackToIPv4 { get; set; } = true;
+
+    /// <summary>This computer's address to connect from, or empty for any.</summary>
+    public string LocalAddress { get; set; } = "";
+
+    /// <summary>Seconds that a server has to take a connection.</summary>
+    public int ConnectTimeout { get; set; } = 30;
+
+    /// <summary>Seconds between two questions whether the server is still there.</summary>
+    public int PingSeconds { get; set; } = 60;
+
+    /// <summary>Seconds that it has to answer.</summary>
+    public int PingTimeout { get; set; } = 45;
+
+    /// <summary>A proxy for all networks that have none of their own, and for what AppleCat gets from the web.</summary>
+    public bool UsesProxy { get; set; }
+
+    public ProxyKind ProxyKind { get; set; }
+
+    public string ProxyHost { get; set; } = "";
+
+    public int ProxyPort { get; set; } = 1080;
+
+    public string ProxyUser { get; set; } = "";
+
     /// <summary>Others can offer files. Off, offers are refused.</summary>
     public bool TakesFileOffers { get; set; } = true;
 
@@ -2036,6 +2094,9 @@ public sealed partial class SettingsStore(string folder)
 
         settings.Preferences.OldPersonSounds = null;
         NumberKeyUses.Check(settings.Preferences);
+        settings.Preferences.LocalAddress ??= "";
+        settings.Preferences.ProxyHost ??= "";
+        settings.Preferences.ProxyUser ??= "";
         settings.Preferences.LinkPictureWidth = Math.Clamp(settings.Preferences.LinkPictureWidth, 80, 1200);
         settings.Preferences.QuietHours = DoNotDisturb.WhyNotHours(settings.Preferences.QuietHours ?? "") is null ? settings.Preferences.QuietHours! : "";
         settings.Layouts = (settings.Layouts ?? []).Where(l => l.Value is { Places: not null, OwnWindows: not null }).ToDictionary(l => l.Key, l => l.Value);
@@ -2078,6 +2139,22 @@ public sealed partial class SettingsStore(string folder)
         foreach (var network in settings.Networks)
         {
             network.Id = string.IsNullOrEmpty(network.Id) ? Guid.NewGuid().ToString("N") : network.Id;
+            if (network.OldAddressKind is { } kind and not AddressKind.Any)
+            {
+                network.Own["ip_version"] = Options.NameOf(kind);
+            }
+
+            if (network.OldLocalAddress is { Length: > 0 } address)
+            {
+                network.Own["local_address"] = address;
+            }
+
+            if (network.OldUseProxy == true)
+            {
+                network.ProxyUse = ProxyUse.On;
+            }
+
+            (network.OldAddressKind, network.OldLocalAddress, network.OldUseProxy) = (null, null, null);
             network.OtherNicks ??= [];
             network.Channels ??= [];
             network.CommandsOnConnect ??= [];
@@ -2128,6 +2205,9 @@ public interface ISecretStore
 /// <summary>The names secrets are kept under.</summary>
 public static class Secrets
 {
+    /// <summary>The password of the proxy that all networks use.</summary>
+    public const string UsualProxy = "settings/proxy";
+
     public static string Account(string networkId) => networkId + "/account";
 
     public static string Server(string networkId) => networkId + "/server";

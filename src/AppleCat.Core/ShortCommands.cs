@@ -123,9 +123,9 @@ public static partial class Commands
             return await Usage(c, "dns");
         }
 
-        if (c.Network.Config.UseProxy)
+        if (c.Network.UsesProxy)
         {
-            return await Problem(c, "Not looked up, because it wouldn't go through the proxy of this network");
+            return await Problem(c, "Not looked up, because it wouldn't go through the proxy");
         }
 
         var host = c.Conversation.FindPerson(asked)?.Member.User.Host ?? asked;

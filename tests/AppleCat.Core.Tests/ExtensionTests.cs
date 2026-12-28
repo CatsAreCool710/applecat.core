@@ -824,7 +824,7 @@ public sealed class ExtensionTests : IDisposable
         await using var t = Start("""applecat.command("look", () => { fetch("http://example.invalid/cat").then(async a => applecat.print(await a.text())); });""");
         t.App.Current = t.Network.Server;
         var c = t.Network.Config;
-        (c.UseProxy, c.ProxyKind, c.ProxyHost, c.ProxyPort) = (true, Irc.Net.ProxyKind.Http, "127.0.0.1", ((System.Net.IPEndPoint)proxy.LocalEndpoint).Port);
+        (c.ProxyUse, c.ProxyKind, c.ProxyHost, c.ProxyPort) = (ProxyUse.On, Irc.Net.ProxyKind.Http, "127.0.0.1", ((System.Net.IPEndPoint)proxy.LocalEndpoint).Port);
         Assert.True(await Type(t, "/look"));
         await t.Until(() => t.Network.Server.Lines.Any(l => l.PlainText == "ok"), "the answer");
         Assert.StartsWith("GET http://example.invalid/cat", await got, StringComparison.Ordinal);
