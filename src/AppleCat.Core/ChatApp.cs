@@ -236,6 +236,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public TimeProvider Clock { get; }
 
+    /// <summary>The one that connections go by.</summary>
+    internal TimeProvider? ConnectionClock { get; set; }
+
     public Wording Wording { get; }
 
     public Announcer Announcer { get; }
@@ -357,11 +360,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             field = value;
 
             // Which text files AppleCat wrote is kept there, so that it never deletes any other.
-            _log.ListPath = string.IsNullOrEmpty(value) ? null : Path.Combine(value, "log-files.txt");
+            _log.ListPath = string.IsNullOrEmpty(value) ? null : Path.Combine(value, "own-logs.txt");
         }
     } = Path.Combine(Path.GetTempPath(), "AppleCat");
 
     public DoNotDisturb Quiet => field ??= new DoNotDisturb(this);
+
+    /// <summary>Who was away when AppleCat was closed.</summary>
+    internal AwayKept AwayKept => field ??= new AwayKept(this);
 
     internal AutoAway AutoAway => field ??= new AutoAway(this);
 
@@ -1575,9 +1581,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>
     /// Answers a command with one line in the message list, which can be read again there, and speaks
-    /// it as it stands. One that was just added is only spoken.
+    /// it as it stands. One that was just added is only spoken. What is spoken can be more than the
+    /// line has, such as everything that was listed before it.
     /// </summary>
-    internal void Reply(Conversation where, string text)
+    internal void Reply(Conversation where, string text, string? spoken = null)
     {
         if (IsHushed)
         {
@@ -1593,7 +1600,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Trim(where);
         }
 
-        Announcer.AnswerAs(text, Wording.Answered(line));
+        Announcer.AnswerAs(text, spoken ?? Wording.Answered(line));
     }
 
     internal void AskWindow(WindowRequest request, Conversation conversation, string text)
@@ -1919,7 +1926,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         var before = Clock.GetUtcNow() - TimeSpan.FromMinutes(Preferences.ChatsCloseAfter);
         foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0 }
-            && c != Current && !HasOwnWindow(c) && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > before)).ToList())
+            && c != Current && !HasOwnWindow(c) && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > c.Network.ServerTime.AddMinutes(-Preferences.ChatsCloseAfter))).ToList())
         {
             _ = chat.Network.CloseAsync(chat, isByUser: false);
         }
@@ -1970,6 +1977,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         async Task LeaveAllAsync()
         {
+            await AwayKept.SaveAsync();
             await Task.WhenAll(Networks.Select(async n =>
             {
                 await n.Otr.EndAllAsync();

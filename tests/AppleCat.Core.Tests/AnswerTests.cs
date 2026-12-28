@@ -69,8 +69,8 @@ public sealed class AnswerTests : IDisposable
         Assert.Equal(["Nothing is playing"], await Lines("/said"));
         Assert.Equal("Nothing is playing", t.App.Announcer.Last);
 
-        // How many there were is seen anyway.
-        Assert.Equal(["One", "Two"], await Lines("/many"));
+        // How many there were can be read again too.
+        Assert.Equal(["One", "Two", "2 listed"], await Lines("/many"));
         Assert.Equal("2 listed", t.App.Announcer.Last);
 
         // What a window says isn't about the command that opened it.

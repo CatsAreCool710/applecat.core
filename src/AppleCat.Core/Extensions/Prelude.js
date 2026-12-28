@@ -34,6 +34,10 @@
 
     let found = known.get(id);
     if (!found) {
+      for (const gone of host.gone()) {
+        known.delete(gone);
+      }
+
       found = new Kind(id);
       known.set(id, found);
     }
@@ -57,6 +61,7 @@
 
     find(name) { return conversation(host.networkFind(this.id, String(name))); }
     has(capability) { return this.capabilities.includes(capability); }
+    keepsHistory(name) { return host.networkKeepsHistory(this.id, String(name)); }
     raw(line) { host.networkRaw(this.id, String(line)); }
     send(command, ...parameters) { host.networkSend(this.id, String(command), parameters.map(String)); }
     say(target, text) { return host.networkSay(this.id, String(target), String(text), "message", null); }
@@ -121,6 +126,7 @@
     close() { host.conversationClose(this.id); }
     person(nick) { return this.people.find(p => this.network.same(p.nick, nick)) ?? null; }
     lines(count = 100) { return host.conversationLines(this.id, count); }
+    line(id) { return host.conversationLine(this.id, String(id)); }
     loadOlder() { return host.conversationLoadOlder(this.id); }
     toString() { return this.name; }
     toJSON() { return this.name; }

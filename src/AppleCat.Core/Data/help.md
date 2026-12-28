@@ -1465,7 +1465,7 @@ See: allchan, connect
 See: wait, alias, times
 
 ## wait
-- `/wait 5`: waits 5 seconds before the next command of an alias, or on connecting
+- `/wait 5`: waits 5 seconds before the next command of an alias, or on connecting. More than 300 is taken as milliseconds
 See: timer, alias
 
 ## exec

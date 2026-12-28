@@ -97,8 +97,11 @@ public static class Backup
         return path;
     }
 
-    /// <summary>Makes a backup. Without a <paramref name="password"/> there are no passwords in it.</summary>
-    public static async Task CreateAsync(ChatApp app, string path, bool hasHistory, string? password)
+    /// <summary>
+    /// Makes a backup. Without a <paramref name="password"/> there are no passwords in it, and no
+    /// certificates whose key is open in their file. Returns how many of those were left out.
+    /// </summary>
+    public static async Task<int> CreateAsync(ChatApp app, string path, bool hasHistory, string? password)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -108,6 +111,8 @@ public static class Backup
         settings.IsRunning = false;
         var secrets = string.IsNullOrEmpty(password) ? null
             : app.Secrets.Names.Select(n => (Name: n, Secret: app.Secrets.Find(n))).Where(s => s.Secret is not null).ToDictionary(s => s.Name, s => s.Secret!);
+        var leftOut = 0;
+
         // Beside the backup, where there is room for it, under names that nobody else has there.
         var mark = $"{path}.{Guid.NewGuid():N}";
         var (newer, history) = (mark + ".new", mark + ".history");
@@ -120,6 +125,19 @@ public static class Backup
 
             await Task.Run(() =>
             {
+                HashSet<string> open = [];
+                var certificates = Path.Combine(app.DataFolder, Certificates);
+                foreach (var file in Directory.Exists(certificates) ? Directory.EnumerateFiles(certificates, "*", SearchOption.AllDirectories) : [])
+                {
+                    if (HasOpenKey(file))
+                    {
+                        // As good as a password, so it goes with those.
+                        open.Add(file);
+                        secrets?.Add(KeyFile + Path.GetRelativePath(app.DataFolder, file).Replace('\\', '/'), Convert.ToBase64String(File.ReadAllBytes(file)));
+                    }
+                }
+
+                leftOut = secrets is null ? open.Count : 0;
                 using (var zip = new ZipArchive(PrivateFile.Create(newer, replaces: false), ZipArchiveMode.Create))
                 {
                     using (var entry = zip.CreateEntry(SettingsName).Open())
@@ -129,7 +147,7 @@ public static class Backup
 
                     foreach (var folder in _folders.Select(f => Path.Combine(app.DataFolder, f)).Where(Directory.Exists))
                     {
-                        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(f => !open.Contains(f)))
                         {
                             zip.CreateEntryFromFile(file, Path.GetRelativePath(app.DataFolder, file).Replace('\\', '/'));
                         }
@@ -155,6 +173,42 @@ public static class Backup
             File.Delete(history);
             File.Delete(newer);
         }
+
+        return leftOut;
+    }
+
+    /// <summary>Marks a file among the passwords.</summary>
+    private const string KeyFile = "file:";
+
+    /// <summary>Whoever gets the file has the key in it, without a password.</summary>
+    private static bool HasOpenKey(string file)
+    {
+        var bytes = File.ReadAllBytes(file);
+        if (System.Text.Encoding.Latin1.GetString(bytes) is var text && text.Contains("PRIVATE KEY-----", StringComparison.Ordinal))
+        {
+            return text.Replace("ENCRYPTED PRIVATE KEY-----", "", StringComparison.Ordinal).Contains("PRIVATE KEY-----", StringComparison.Ordinal)
+                && !text.Contains("Proc-Type: 4,ENCRYPTED", StringComparison.Ordinal);
+        }
+
+        try
+        {
+            _ = Pkcs8PrivateKeyInfo.Decode(bytes, out _);
+            return true;
+        }
+        catch (CryptographicException)
+        {
+            // The other form that has keys in it.
+        }
+
+        try
+        {
+            using var certificate = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(bytes, null);
+            return certificate.HasPrivateKey;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
     }
 
     /// <summary>What is in a file. Throws an <see cref="InvalidDataException"/> when it isn't a backup.</summary>
@@ -178,8 +232,13 @@ public static class Backup
         ArgumentNullException.ThrowIfNull(protect);
         return Task.Run(() =>
         {
-            var (unpacked, ready, waiting) = (Path.Combine(dataFolder, Waiting + ".zip"), Path.Combine(dataFolder, Waiting + ".new"), Path.Combine(dataFolder, Waiting));
-            Clear(unpacked, ready, waiting);
+            // Under a name that nobody else has there.
+            var (ready, waiting) = (Path.Combine(dataFolder, $"{Waiting}.{Guid.NewGuid():N}.new"), Path.Combine(dataFolder, Waiting));
+            if (Directory.Exists(waiting) && !IsWaiting(waiting) && Directory.EnumerateFileSystemEntries(waiting).Any())
+            {
+                throw new IOException($"The folder {waiting} is in the way. Move it to another place first");
+            }
+
             try
             {
                 Directory.CreateDirectory(ready);
@@ -196,7 +255,14 @@ public static class Backup
                     var secrets = protect(ready);
                     foreach (var (name, secret) in Decrypt(passwords, password))
                     {
-                        secrets.Keep(name, secret);
+                        if (name.StartsWith(KeyFile, StringComparison.Ordinal))
+                        {
+                            PutKey(ready, name[KeyFile.Length..], secret);
+                        }
+                        else
+                        {
+                            secrets.Keep(name, secret);
+                        }
                     }
 
                     if (secrets.Problem is { } trouble)
@@ -207,7 +273,7 @@ public static class Backup
 
                 // What an earlier one replaced goes now, and not when this one is put in place:
                 // that can be broken off, and then what it did already must stay.
-                Clear(Path.Combine(dataFolder, Replaced));
+                Clear(Path.Combine(dataFolder, Replaced), waiting);
 
                 // All of it is there from this moment on.
                 Directory.Move(ready, waiting);
@@ -217,6 +283,24 @@ public static class Backup
                 Clear(ready);
             }
         });
+    }
+
+    /// <summary>It has what every backup has, and so isn't a folder of the user's own.</summary>
+    private static bool IsWaiting(string folder) => File.Exists(Path.Combine(folder, SettingsName));
+
+    /// <summary>Puts a certificate with its key back where it was.</summary>
+    private static void PutKey(string folder, string name, string content)
+    {
+        var place = Path.GetFullPath(Path.Combine(folder, Certificates)) + Path.DirectorySeparatorChar;
+        var file = Path.GetFullPath(Path.Combine(folder, name));
+        if (!file.StartsWith(place, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("It has a file that would go outside AppleCat's folder");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        using var to = PrivateFile.Create(file);
+        to.Write(Convert.FromBase64String(content));
     }
 
     private const int MostFiles = 100_000;
@@ -300,13 +384,31 @@ public static class Backup
     public static void Finish(string dataFolder)
     {
         var (waiting, replaced) = (Path.Combine(dataFolder, Waiting), Path.Combine(dataFolder, Replaced));
-        if (!Directory.Exists(waiting))
+        if (Directory.Exists(dataFolder))
+        {
+            // What was being unpacked as the program ended. Only the program gives such names.
+            foreach (var left in Directory.EnumerateDirectories(dataFolder, Waiting + ".*.new").Where(d => Guid.TryParseExact(Path.GetFileName(d)[(Waiting.Length + 1)..^4], "N", out _)).ToList())
+            {
+                try
+                {
+                    Directory.Delete(left, recursive: true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // It goes the next time.
+                }
+            }
+        }
+
+        if (!IsWaiting(waiting))
         {
             return;
         }
 
         Directory.CreateDirectory(replaced);
-        foreach (var from in Directory.EnumerateFileSystemEntries(waiting).ToList())
+
+        // The settings come last: as long as they are there, it isn't finished.
+        foreach (var from in Directory.EnumerateFileSystemEntries(waiting).OrderBy(f => Path.GetFileName(f) == SettingsName).ToList())
         {
             var name = Path.GetFileName(from);
             foreach (var part in name == HistoryName ? [name, name + "-wal", name + "-shm"] : name == SettingsName ? [name, name + ".old"] : new[] { name })

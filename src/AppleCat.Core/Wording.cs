@@ -546,7 +546,7 @@ public sealed class Wording(Func<Preferences> preferences)
     {
         // Those who were away as we came have been so for longer than we know.
         var time = away is null ? TimeSpan.Zero : now - away.Since;
-        var text = away is null || time < TimeSpan.FromMinutes(1) ? "away" : $"away for {(away.IsExact ? "" : "at least ")}{Duration(time)}";
+        var text = away is null || time < TimeSpan.FromMinutes(1) ? "away" : "away for " + Lasting(away, time);
         return hasReason ? text + Because(away?.Reason ?? "") : text;
     }
 
@@ -559,7 +559,12 @@ public sealed class Wording(Func<Preferences> preferences)
 
     /// <summary>"ann is back, after 2 hours".</summary>
     public static string IsBack(string who, AwayInfo? away, DateTimeOffset now) =>
-        away is null || now - away.Since < TimeSpan.FromMinutes(1) ? who + " back" : $"{who} back, after {(away.IsExact ? "" : "at least ")}{Duration(now - away.Since)}";
+        away is null || now - away.Since < TimeSpan.FromMinutes(1) ? who + " back" : $"{who} back, after {Lasting(away, now - away.Since)}";
+
+    // "At least 10 minutes" mustn't be nine and a half, so that isn't rounded up.
+    private static string Lasting(AwayInfo away, TimeSpan time) => away.IsExact ? Duration(time)
+        : "at least " + (time.TotalHours < 2 ? Count((int)time.TotalMinutes, "minute", "minutes")
+            : Duration(time.TotalHours < 48 ? TimeSpan.FromHours((int)time.TotalHours) : TimeSpan.FromDays((int)time.TotalDays)));
 
     public static string Person(ChannelMember member, DateTimeOffset now, bool hasRoleFirst = false)
     {

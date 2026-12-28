@@ -114,7 +114,9 @@ public static partial class Commands
                 var command = rest.StartsWith('/') ? rest : "/" + rest;
                 var began = Stopwatch.GetTimestamp();
                 var isDone = await TypedAsync(app, c.Conversation, command);
-                await Answer(c, $"{command} took {Milliseconds(Stopwatch.GetElapsedTime(began))}");
+
+                // One with a password isn't told again.
+                await Answer(c, $"{(HasSecret(app, c.Conversation, command) ? "/" + CommandCall.Split(command[1..]).First : command)} took {Milliseconds(Stopwatch.GetElapsedTime(began))}");
                 return isDone;
             case "LINE":
                 if (rest.Length > 0 && (!int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number == 0))

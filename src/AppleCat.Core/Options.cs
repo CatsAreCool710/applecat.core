@@ -88,6 +88,10 @@ public static class Options
         return mark.Length > 10 || mark.Any(char.IsControl) ? "Type up to 10 characters" : null;
     }
 
+    /// <summary>The program's own, with its secrets but not what is in them: for finding out what a command would set.</summary>
+    internal static ImmutableArray<NamedSetting<Preferences>> WithSecrets => field.IsDefault
+        ? field = [.. Program, .. new[] { "proxy_password", "paste_key" }.Select(n => new NamedSetting<Preferences>(n, "", [], _ => "", (_, _) => null) { IsSecret = true })] : field;
+
     /// <summary>It is kept with the passwords and not in the settings, and isn't shown.</summary>
     private static NamedSetting<Preferences> ProxyPassword(ChatApp app) => new("proxy_password", "Your password on the proxy, or nothing for none", [],
         p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.UsualProxy) is not null ? "(hidden)" : "",

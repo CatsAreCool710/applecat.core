@@ -76,7 +76,7 @@ internal sealed class AutoAway(ChatApp app)
         {
             // Others who use the same bouncer from elsewhere aren't away.
             foreach (var network in app.Networks.Where(n => n is { IsConnected: true, IsAway: false } && !_away.ContainsKey(n)
-                && (n.Config.Bouncer == BouncerKind.None || app.Preferences.AutoAwayOnBouncers)))
+                && ((n.Config.Bouncer == BouncerKind.None && n.FoundBouncer == BouncerKind.None) || app.Preferences.AutoAwayOnBouncers)))
             {
                 _away[network] = app.Clock.GetTimestamp();
                 _ = network.SendAsync("AWAY", app.Preferences.AutoAwayMessage is { Length: > 0 } own ? own : network.AwayMessage);

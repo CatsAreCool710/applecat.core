@@ -104,10 +104,18 @@ public sealed class DirectChats(ChatApp app)
 
     public static bool IsName(string name) => name.Length > 1 && name.StartsWith(Sign, StringComparison.Ordinal);
 
-    /// <summary>What is said there is encrypted, was so, or is going to be. One that is gone could have been.</summary>
-    internal bool IsSecret(ChatNetwork network, string? name) => name is not null && IsName(name) && With(network, name[Sign.Length..]) is not { IsSecure: false };
+    /// <summary>
+    /// What is said there is encrypted, was so, or is going to be. One that is gone could have been.
+    /// Whatever they offer beside it says nothing about the one there is.
+    /// </summary>
+    internal bool IsSecret(ChatNetwork network, string? name) => name is not null && IsName(name) && With(network, name[Sign.Length..]) is not { IsSecure: false, State: not DirectChatState.Offered };
 
-    public DirectChat? With(ChatNetwork network, string nick) => _all.LastOrDefault(c => c.Network == network && network.Names.Equals(c.Nick, nick));
+    /// <summary>The one with someone: that which is open or waited for, before one that they only offer.</summary>
+    public DirectChat? With(ChatNetwork network, string nick)
+    {
+        bool Fits(DirectChat c) => c.Network == network && network.Names.Equals(c.Nick, nick);
+        return _all.LastOrDefault(c => c.State != DirectChatState.Offered && Fits(c)) ?? _all.LastOrDefault(Fits);
+    }
 
     /// <summary>The newest that someone offers.</summary>
     public DirectChat? Offered(ChatNetwork network, string nick = "") =>

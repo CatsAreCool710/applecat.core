@@ -88,8 +88,8 @@ public sealed class ExtensionList(ChatApp app)
         try
         {
             return isPlugin
-                ? [.. Directory.EnumerateDirectories(PluginFolder).Select(d => Path.GetFileName(d)).Where(n => File.Exists(PluginPath(n))).Order(StringComparer.OrdinalIgnoreCase)]
-                : [.. Directory.EnumerateFiles(ScriptFolder, "*.js").Select(f => Path.GetFileNameWithoutExtension(f)).Order(StringComparer.OrdinalIgnoreCase)];
+                ? [.. Directory.EnumerateDirectories(PluginFolder).Select(d => Path.GetFileName(d)).Where(n => !ExtensionInfo.IsReserved(n) && File.Exists(PluginPath(n))).Order(StringComparer.OrdinalIgnoreCase)]
+                : [.. Directory.EnumerateFiles(ScriptFolder, "*.js").Select(f => Path.GetFileNameWithoutExtension(f)).Where(n => !ExtensionInfo.IsReserved(n)).Order(StringComparer.OrdinalIgnoreCase)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -172,6 +172,11 @@ public sealed class ExtensionList(ChatApp app)
     /// <summary>Loads a script or plugin, anew if it is loaded already. Returns what is wrong, or null.</summary>
     public string? Load(string name, bool isPlugin)
     {
+        if (ExtensionInfo.IsReserved(name))
+        {
+            return $"A {(isPlugin ? "plugin" : "script")} can't be called {name}. Give its file another name";
+        }
+
         if (Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
         {
             return $"There is no {(isPlugin ? "plugin" : "script")} {name} in {(isPlugin ? PluginFolder : ScriptFolder)}";
@@ -576,7 +581,7 @@ public sealed class ExtensionList(ChatApp app)
     /// <summary>Unloads it and deletes its files. Its settings and what it kept stay. Returns what is wrong, or null.</summary>
     public string? Remove(string name, bool isPlugin)
     {
-        if (Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
+        if (ExtensionInfo.IsReserved(name) || Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
         {
             return $"There is no {(isPlugin ? "plugin" : "script")} {name}";
         }

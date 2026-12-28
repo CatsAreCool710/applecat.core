@@ -73,6 +73,9 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     /// <summary>Some of them were encrypted, and an answer may reach scripts.</summary>
     internal bool HasListedSecrets { get; set; }
 
+    /// <summary>How many there were, when the answer reads all of them.</summary>
+    internal string? Count { get; set; }
+
     /// <summary>The same place, with other words.</summary>
     internal CommandCall With(string text) => new(app, conversation, text) { Space = Space, Listed = Listed };
 
@@ -86,7 +89,7 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     /// </summary>
     public Task<bool> TellAsync(string text) => app.TellAsync(conversation, text, Words(Rest).Contains("-me", StringComparer.OrdinalIgnoreCase), Space);
 
-    /// <summary>Adds a line here that only the user sees, without speaking it. An answer after that only sums up, and is spoken and not shown.</summary>
+    /// <summary>Adds a line here that only the user sees, without speaking it. An answer after that sums up.</summary>
     public void Show(string text)
     {
         Network.Tell(conversation, LineKind.Info, Levels.ClientCrap, text, isSaid: false);
@@ -674,6 +677,13 @@ public static partial class Commands
         return value.Length > 0 && Options.Find(Options.All(app), setting).Any(o => o.IsSecret);
     }
 
+    /// <summary>The same for a password or key of the program's own, for which nothing has to be loaded.</summary>
+    private static bool IsOwnSecret(string set)
+    {
+        var (setting, value) = CommandCall.Split(set);
+        return value.Length > 0 && setting.Length > 0 && Options.Find(Options.WithSecrets, setting).Any(o => o.IsSecret);
+    }
+
     /// <summary>What is run by a command that runs others, or null.</summary>
     private static string? Inner(string text)
     {
@@ -688,6 +698,7 @@ public static partial class Commands
             "ALLCHAN" or "ALLSERV" => 0,
             "ALIAS" or "BIND" or "FOREACH" => 1,
             "TIMER" => 3,
+            "DEBUG" when CommandCall.Split(rest).First.Equals("time", StringComparison.OrdinalIgnoreCase) => 1,
             _ => -1,
         };
         for (var i = 0; i < skipped; i++)
@@ -714,7 +725,7 @@ public static partial class Commands
     private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call
         && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
             || IsForBot(text)
-            || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && ExtensionSecret().IsMatch(WithoutEntryOption(call.After)))
+            || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && WithoutEntryOption(call.After) is var set && (ExtensionSecret().IsMatch(set) || IsOwnSecret(set)))
             || (!ByName.ContainsKey(call.First) && CommandCall.Split(call.After) is { After.Length: > 0 } key && key.First.Equals("signin", StringComparison.OrdinalIgnoreCase))
             || (call.First.ToUpperInvariant() is "SERVER" or "NETWORK" or "CHANNEL" && HasNetworkSecret(call.First.ToLowerInvariant(), call.After))
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && HasBouncerSecret(call.After))
@@ -1069,15 +1080,19 @@ public static partial class Commands
         ];
         Show(c, first);
         more.ForEach(m => Show(c, m));
-        return Answer(c, Wording.Sentences(c.Listed));
+        c.App.Announcer.Speak(Wording.Sentences(c.Listed));
+        return Yes;
     }
 
     /// <summary>
     /// What to say about lines that were listed: how many there are, and all of them unless that would
     /// take too long to hear.
     /// </summary>
-    private static string Listed(CommandCall c, string count, string where = "") =>
-        c.Listed.Count is > 0 and <= MostRead && !c.HasListedSecrets ? Wording.Sentences([count + where, .. c.Listed]) : $"{count} listed{where}";
+    private static string Listed(CommandCall c, string count, string where = "")
+    {
+        c.Count = count + where;
+        return c.Listed.Count is > 0 and <= MostRead && !c.HasListedSecrets ? Wording.Sentences([c.Count, .. c.Listed]) : $"{count} listed{where}";
+    }
 
     /// <summary>More lines than this are listed without being read.</summary>
     private const int MostRead = 20;
@@ -1174,16 +1189,9 @@ public static partial class Commands
 
     private static Task<bool> Answer(CommandCall c, string text)
     {
-        // What was listed is in the message list already.
-        if (c.Listed.Count > 0)
-        {
-            c.App.Announcer.Speak(text);
-        }
-        else
-        {
-            c.App.Reply(c.Conversation, text);
-        }
-
+        // What was listed is in the message list already, so only how many there are comes after it.
+        c.App.Reply(c.Conversation, c.Count ?? text, c.Count is null ? null : text);
+        c.Count = null;
         return Yes;
     }
 

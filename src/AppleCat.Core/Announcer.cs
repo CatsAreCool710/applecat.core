@@ -56,11 +56,11 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     /// <summary>
     /// An answer to something the user just did. Always spoken, and at once. What answers a command
-    /// is also a line in the message list, unless it only sums up what the command listed there.
+    /// is also a line in the message list, also when it sums up what the command listed there.
     /// </summary>
     public void Answer(string text)
     {
-        if (app.CommandNow is { Listed.Count: 0 } command)
+        if (app.CommandNow is { } command)
         {
             app.Reply(command.Conversation, text);
         }

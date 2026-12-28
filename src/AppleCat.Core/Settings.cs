@@ -202,8 +202,11 @@ public sealed class TimedMode
 
     public DateTimeOffset At { get; set; }
 
-    /// <summary>When it was set.</summary>
+    /// <summary>When it was set, by the server's clock.</summary>
     public DateTimeOffset Made { get; set; }
+
+    /// <summary>The nick that it was set with, or empty when that isn't known.</summary>
+    public string By { get; set; } = "";
 }
 
 /// <summary>

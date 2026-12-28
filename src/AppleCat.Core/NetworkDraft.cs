@@ -753,7 +753,7 @@ public sealed class NetworkDraft
 
     /// <summary>
     /// Commands with ; between them, as people have them for other programs: a slash is not needed,
-    /// and a wait is in milliseconds. A ^ in front stays, as it hides what comes of a command.
+    /// and a wait of more than 300 is in milliseconds. A ^ in front stays, as it hides what comes of a command.
     /// A ; within a command is written as \; or twice.
     /// </summary>
     public static List<string> ReadCommands(string text)
@@ -770,12 +770,22 @@ public sealed class NetworkDraft
             }
 
             var (name, rest) = CommandCall.Split(command);
-            commands.Add(name.Equals("wait", StringComparison.OrdinalIgnoreCase) && int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds) && milliseconds >= 100
-                ? string.Create(CultureInfo.InvariantCulture, $"/wait {milliseconds / 1000.0}") : (typed.StartsWith('^') ? "/^" : "/") + command);
+            commands.Add(name.Equals("wait", StringComparison.OrdinalIgnoreCase) && ReadWait(rest) is { } seconds
+                ? string.Create(CultureInfo.InvariantCulture, $"/wait {seconds}") : (typed.StartsWith('^') ? "/^" : "/") + command);
         }
 
         return commands;
     }
+
+    private const double LongestWait = 300;
+
+    /// <summary>
+    /// How many seconds a wait is, or null when it isn't a number. The longest is 300, so more than
+    /// that is in milliseconds, as other programs have it. What comes of it stays the same when it
+    /// is read again.
+    /// </summary>
+    internal static double? ReadWait(string text) =>
+        double.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var time) ? time > LongestWait ? Math.Min(time / 1000, LongestWait) : time : null;
 
     /// <summary>Adds or changes the network, with its passwords. It isn't connected to by that.</summary>
     public DraftResult Apply()

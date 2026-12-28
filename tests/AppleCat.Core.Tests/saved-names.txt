@@ -1914,6 +1914,7 @@ TimeWhen: Always
 TimeWhen: Background
 TimeWhen: Foreground
 TimedMode.At
+TimedMode.By
 TimedMode.Channel
 TimedMode.Made
 TimedMode.Mask

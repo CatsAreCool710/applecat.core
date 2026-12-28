@@ -58,7 +58,7 @@ public sealed class KeptTests
         Assert.Contains("the recipe", all[1].ToString(), StringComparison.Ordinal);
 
         Assert.True(await Type(t, "/bookmarks recipe"));
-        Assert.Contains("eggs", cats.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.Contains("eggs", cats.Lines[^2].Text, StringComparison.Ordinal);
         Assert.True(await Type(t, "/bookmarks note 2 for Sunday"));
         Assert.Contains("for Sunday", (await t.App.Bookmarks.ListAsync())[1].ToString(), StringComparison.Ordinal);
         Assert.True(await Type(t, "/bookmarks remove 1"));

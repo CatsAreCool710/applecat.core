@@ -42,7 +42,7 @@ public static class NickCard
         if (user.IsAway)
         {
             var reason = FormattedText.Strip(user.Away?.Reason ?? "");
-            lines.Add(Wording.Capital(Wording.Away(user.Away, network.App.Clock.GetUtcNow())) + (reason.Length > 0 ? ": " + Wording.Shorten(reason, 150) : ""));
+            lines.Add(Wording.Capital(Wording.Away(user.Away, network.ServerTime)) + (reason.Length > 0 ? ": " + Wording.Shorten(reason, 150) : ""));
         }
 
         void Add(string title, string? value)

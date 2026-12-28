@@ -55,7 +55,7 @@ internal sealed class AwayAnswers(ChatNetwork network)
     {
         var (app, p, nick) = (network.App, network.Preferences, message.Sender.Name);
         if (!p.AnswersWhenAway || !network.IsAway || message.Kind == MessageKind.Notice || message.IsHistory || message.IsPrivateInChannel || message.RelayedBy is not null
-            || app.Clock.GetUtcNow() - message.Time > TimeSpan.FromMinutes(p.AwayAnswerNewerThanMinutes) || Knows(nick) || !IsPerson(message) || network.Otr.StateOf(nick) != OtrState.Off || network.Fish.HasLostKey(nick))
+            || network.ServerTime - message.Time > TimeSpan.FromMinutes(p.AwayAnswerNewerThanMinutes) || Knows(nick) || !IsPerson(message) || network.Otr.StateOf(nick) != OtrState.Off || network.Fish.HasLostKey(nick))
         {
             return;
         }

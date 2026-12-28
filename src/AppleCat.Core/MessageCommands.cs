@@ -32,29 +32,7 @@ public static partial class Commands
         new("copy", "[-words, -time or -nick] [-last COUNT] [NUMBER]", "Copies the last message, or the one that many back: only the words, with its time, or only the nick. With -last, that many messages up to it", Copy),
         new("resend", "[NUMBER]", "Sends the newest message of yours again that didn't go out, or the one that many back", Resend),
         new("unfold", "[NUMBER]", "Shows each of the newest joins, parts and quits here that are in one line, or all of the newest long message. With a number, those of the message that many back", Unfold),
-        new("mentions", "[goto NUMBER]", "Lists the latest mentions of you with their numbers, or goes to one", c =>
-        {
-            var (word, rest) = CommandCall.Split(c.Rest);
-            var all = c.App.Conversations.SelectMany(w => w.Lines.Where(l => l is { IsMention: true, IsDeleted: false }).Select(l => (Where: w, Line: l))).Reverse()
-                .OrderByDescending(m => m.Line.Time);
-            if (word.Equals("goto", StringComparison.OrdinalIgnoreCase) && NumberIn(rest) is { } wanted)
-            {
-                return GoTo(c, all.Select(m => ((Conversation, ChatLine)?)m).ElementAtOrDefault(wanted - 1), $"There is no mention {wanted}");
-            }
-
-            if (word.Length > 0)
-            {
-                return Usage(c, "mentions");
-            }
-
-            var found = all.Take(20).Index().Reverse().ToList();
-            foreach (var (index, (where, line)) in found)
-            {
-                Show(c, $"{index + 1}. {where.Title}: {line.Listed}", line.IsSecret);
-            }
-
-            return Answer(c, found.Count == 0 ? "No mentions" : Listed(c, Wording.Count(found.Count, "mention", "mentions")));
-        }),
+        new("mentions", "[goto NUMBER]", "Lists the latest mentions of you with their numbers, or goes to one", Mentioned),
         new("urls", "[COUNT]", "Lists the newest links here, with the numbers that /url takes", c =>
         {
             var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 10;
@@ -179,6 +157,49 @@ public static partial class Commands
             default:
                 return Problem(c, number is null ? "Nothing here is in a group or folded" : line is null ? $"There is no message {number}" : $"Message {number} isn't a group or folded");
         }
+    }
+
+    /// <summary>The same mentions as in their window: those that are kept, and those that are only open.</summary>
+    private static async Task<bool> Mentioned(CommandCall c)
+    {
+        var (word, rest) = CommandCall.Split(c.Rest);
+        var isGoing = word.Equals("goto", StringComparison.OrdinalIgnoreCase) && NumberIn(rest) is not null;
+        if (word.Length > 0 && !isGoing)
+        {
+            return await Usage(c, "mentions");
+        }
+
+        var all = await c.App.Finding.MentionsAsync();
+        if (isGoing)
+        {
+            var wanted = NumberIn(rest)!.Value;
+            if (all.ElementAtOrDefault(wanted - 1) is not { } found)
+            {
+                return await Problem(c, $"There is no mention {wanted}");
+            }
+
+            if (await c.App.OpenAsync(found) is not { } line || c.App.Current is not { } where)
+            {
+                return await Problem(c, "That message isn't in the history any more");
+            }
+
+            c.App.GoToLine(where, line);
+            return true;
+        }
+
+        var shown = all.Take(20).ToList();
+        foreach (var (index, one) in shown.Index().Reverse())
+        {
+            // Two networks can both have a #cats.
+            var network = c.App.Networks.FirstOrDefault(n => n.Config.Id == one.NetworkId);
+            var where = network?.Find(one.Conversation);
+            var isElsewhere = shown.Exists(o => o.NetworkId != one.NetworkId && o.Conversation.Equals(one.Conversation, StringComparison.OrdinalIgnoreCase));
+            var line = one.Line.MessageId is { } id ? where?.Find(id) : where?.Lines.LastOrDefault(l => l.Time == one.Line.Time && l.Sender == one.Line.Sender && l.Text == one.Line.Text);
+            Show(c, $"{index + 1}. {(isElsewhere && network is not null ? network.Title + " " : "")}{where?.Title ?? one.Conversation}: {line?.Listed ?? TextLog.Write(one.Line)}",
+                line?.IsSecret ?? one.Line.Secrecy != Secrecy.None);
+        }
+
+        return await Answer(c, shown.Count == 0 ? "No mentions" : Listed(c, Wording.Count(shown.Count, "mention", "mentions")));
     }
 
     private static async Task<bool> SearchAll(CommandCall c)

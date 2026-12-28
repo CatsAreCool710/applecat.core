@@ -58,6 +58,7 @@ internal sealed class ScriptRunner : IDisposable
     private readonly CancellationTokenSource _ending = new();
     private readonly ConditionalWeakTable<object, StrongBox<int>> _numbers = [];
     private readonly Dictionary<int, WeakReference<object>> _things = [];
+    private readonly List<int> _gone = [];
     private int _last;
     private readonly Dictionary<JsValue, JsValue> _refused = new(ReferenceEqualityComparer.Instance);
     private Dictionary<string, string>? _store;
@@ -331,6 +332,14 @@ internal sealed class ScriptRunner : IDisposable
 
         Give("conversationGet", a => Get(Thing<Conversation>(a[0]), Text(a, 1)));
         Give("conversationLines", a => List(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? [] : where.Lines.Where(l => !l.IsSecret || !App.HidesFromScripts).TakeLast(Count(a[1])).Select(Line)));
+        Give("conversationLine", a => Thing<Conversation>(a[0]) is var where && !IsHidden(where) && where.Find(Text(a, 1)) is { } line && (!line.IsSecret || !App.HidesFromScripts) ? Line(line) : JsValue.Null);
+        Give("networkKeepsHistory", a => Thing<ChatNetwork>(a[0]).KeepsHistory(Text(a, 1)));
+        Give("gone", _ =>
+        {
+            var gone = List(_gone.Select(g => (JsValue)g));
+            _gone.Clear();
+            return gone;
+        });
         Give("conversationLoadOlder", a => Later(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? Task.FromResult(0) : where.Network.LoadOlderAsync(where), count => (double)count));
         Do("conversationOpen", a => App.Current = Thing<Conversation>(a[0]));
         Do("conversationClose", a => Watch(Thing<Conversation>(a[0]).Network.CloseAsync(Thing<Conversation>(a[0]))));
@@ -733,9 +742,11 @@ internal sealed class ScriptRunner : IDisposable
         {
             if (++_last % 100 == 0)
             {
+                // The prelude has an object for each of them too.
                 foreach (var gone in _things.Where(t => !t.Value.TryGetTarget(out _)).Select(t => t.Key).ToList())
                 {
                     _things.Remove(gone);
+                    _gone.Add(gone);
                 }
             }
 

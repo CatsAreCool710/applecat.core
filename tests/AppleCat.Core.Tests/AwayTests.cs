@@ -69,7 +69,7 @@ public class AwayTests
         Assert.Contains("! 1 away in #a", t.Listener.Said);
         Assert.Equal("1", Variables.Fill("$gone", t.Network, t.Conversation("#a")));
 
-        await server.Send(":ann!a@h AWAY");
+        await server.Send(At(clock.GetUtcNow()) + " :ann!a@h AWAY");
         await t.Until(() => !ann.IsAway, "back");
         Assert.Contains(t.Listener.Said, s => s.EndsWith("ann is back, after 2 hours", StringComparison.Ordinal));
 

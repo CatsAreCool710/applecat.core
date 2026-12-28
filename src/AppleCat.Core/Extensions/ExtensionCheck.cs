@@ -46,7 +46,7 @@ internal static partial class ExtensionCheck
         var package = ExtensionPackage.OfScript(file);
         var info = package.Info;
         Common(package, "// @", found);
-        var used = Sixth().IsMatch(source) ? 6 : Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
+        var used = Seventh().IsMatch(source) ? 7 : Sixth().IsMatch(source) ? 6 : Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
         if (used > NeededBy(info))
         {
             found.Add($"It uses what came with API {used}. Write // @needs 0.1.0, API {used}, so that people with an older AppleCat are told to update");
@@ -157,4 +157,7 @@ internal static partial class ExtensionCheck
 
     [GeneratedRegex(@"\.loadOlder\b")]
     private static partial Regex Sixth();
+
+    [GeneratedRegex(@"\.line\(|\bnetwork\.keepsHistory\b")]
+    private static partial Regex Seventh();
 }

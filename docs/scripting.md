@@ -213,6 +213,7 @@ So most need nothing more to work in both. Three things help:
 - `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `applecat.network(key)` finds it again, and `rekey(kept)` changes the keys of an object that began with the name. Do that at the start and on `ready`, as only then it is known how the server compares nicks. `id` is only for as long as the script runs.
 - `name`, `nick`, `account`, `state`, `isConnected`, `isAway`, `capabilities`, `server`, `conversations`
 - `traffic`: how much IRC used of the connection since AppleCat was started, as `linesReceived`, `bytesReceived`, `linesSent` and `bytesSent`. Needs API 3.
+- `keepsHistory(name)` says whether the user's messages in a channel or private chat are saved on this computer, also when it isn't open. Don't keep what is said where they aren't. Needs API 7.
 - `find(name)`, `has(capability)`, `isChannel(name)`, `same(nick, nick)`, and `fold(name)`, the one form that all spellings of a name share there. Use that in keys, and not small letters.
 - `say(target, text)` and `notice(target, text)` are promises of whether it went out. `send(command, ...parameters)`, `raw(line)`
 - `print(text, options)`, `run(command)`, `connect()`, `disconnect(reason)`
@@ -222,6 +223,7 @@ So most need nothing more to work in both. Three things help:
 - `name`, `title`, `kind` (`server`, `channel`, `chat`, `direct` for a direct chat over DCC, or `window`), `network`, `key` (always the same for it, for what you keep about a place), `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
 - `draft` is what is in the message box, and can be set.
 - `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `replyTo` (the `id` of the message that it answers, or `null`), `isOwn`, `isMention` and `isHistory`.
+- `line(id)`: the one with this `id`, however far back in the list, or `null`. Needs API 7.
 - `loadOlder()` gets older messages into the list, from the history on this computer and then from the server, up to a few hundred. It is a promise of how many came, 0 when there are no more. Needs API 6.
 - `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`: promises of whether it went out.
 - `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
@@ -474,6 +476,7 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 - API 4: `App.Write` in plugins, which shows and reads several lines as one answer, `wantCapability`, `password`, the `host` of networks, `tags`, `senderRoles`, `note` and `parameters` in events.
 - API 5: `can`, and `Can` of `App` in plugins.
 - API 6: `loadOlder` of conversations, and `replyTo` of lines.
+- API 7: `line` of conversations, and `keepsHistory` of networks.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 

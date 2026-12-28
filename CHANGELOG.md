@@ -6,6 +6,26 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- How long someone is away goes by the server's clock, is never said longer than it is, is kept up to date in every window, and goes on after AppleCat was closed for a short time (`away.json`).
+- Also by the server's clock now: how old a message is for its sound, for the answer while you are away and for closing old chats, and when a ban for a time was set.
+- What a command lists ends with a line that says how many there are. That was only spoken.
+- `/mentions` has the same mentions as their window, also after `/clear`, and names the network when two have the same channel.
+- `/gsearch -server` shows a message that was sent to two channels at once in both.
+- `/wait` takes more than 300 as milliseconds, and a wait in the commands on connecting or joining stays the same when it is saved again. It could become a thousandth.
+- `/set proxy_password` and `/set paste_key` in an alias, a shortcut or `/debug time` are kept with the passwords, and aren't shown or spoken.
+- Scripts and the settings file don't get what is said in an encrypted direct chat while the same person offers another one. The login for a service with a name of its own is hidden from them too.
+- Names in every script, not only in English letters, are the same in either case where the server says so. When a name differs only like that from one with a FiSH key, nothing is sent there unencrypted.
+- A script called `data.js` isn't loaded or removed. Removing it deleted what every script had saved.
+- Certificates whose key has no password of its own are only in backups that have a password (`Backup.CreateAsync` says how many were left out).
+- Restoring a backup leaves the user's own folders alone, whatever their names, and a wrong password doesn't undo a restore that waits.
+- Automatic away leaves a bouncer alone that was found out only after connecting (`auto_away_bouncers`).
+- A ban for a time that someone else sets again right after yours stays.
+- Private chats that were missed are asked for again the next time when the server couldn't tell all of them.
+- History after a time with nothing to show in it is no longer missing.
+- An upload to PrivateBin that failed is no longer taken for a link.
+- The debug report says only that a nick or user name was changed, also when it has only digits.
+- Old text logs are only deleted by `log_days` when AppleCat surely wrote them.
+- Scripts that run for long use less memory. They have `line` of conversations and `keepsHistory` of networks (API 7).
 - A script or plugin can say which files come with it, such as a list of words, where they are from and under which license: `// @file` in a script, and `files` in `package.json` (`ExtensionInfo.Files`). `/script about` and `/script check` tell of them.
 - When a command needs a module that ZNC hasn't loaded, you hear how to load it.
 - `account_max_chase`, `notify_check_time` and `notify_whois_time`: accounts of people who join, and friends who go away, are noticed on servers that don't tell of them. A network can have its own.

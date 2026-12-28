@@ -84,9 +84,9 @@ public static partial class Commands
         new("speechignore", "[NICK, MASK OR CHANNEL]", "Shows someone's messages without speaking them, or lists for whom that is", c =>
             c.Rest.Length > 0 ? Ignore(c.With($"{c.Rest} {LevelText.Name(Levels.NoSpeech)}")) : ListIgnored(c, i => i.Levels.HasFlag(Levels.NoSpeech), "Not spoken")),
         new("speechunignore", "NICK OR MASK", "Speaks their messages again", Unignore),
-        new("wait", "SECONDS", "Waits before the next of the commands on connecting, or in an alias", async c =>
+        new("wait", "SECONDS", "Waits before the next of the commands on connecting, or in an alias. More than 300 is milliseconds", async c =>
         {
-            if (!double.TryParse(c.Rest, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds) || seconds is <= 0 or > 300)
+            if (NetworkDraft.ReadWait(c.Rest) is not { } seconds || seconds is <= 0 or > 300)
             {
                 return await Usage(c, "wait");
             }

@@ -95,6 +95,12 @@ internal static class OneThread
     }
 }
 
+/// <summary>The time of another clock, while whatever waits does so in real time, as the servers in tests are real.</summary>
+internal sealed class SameTime(TimeProvider clock) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
+}
+
 /// <summary>An app with one network, and nobody at the other end unless a server is given.</summary>
 internal sealed class TestApp : IAsyncDisposable
 {
@@ -116,6 +122,7 @@ internal sealed class TestApp : IAsyncDisposable
             IsActive = true,
             Pace = pace ?? Irc.Net.SendPace.None,
             WebHandler = web,
+            ConnectionClock = clock is null ? null : new SameTime(clock),
             MayCheckForUpdates = checksForUpdates,
             DataFolder = folder ?? Path.Combine(Path.GetTempPath(), "applecat-tests-none"),
             UsualLogFolder = _logs,

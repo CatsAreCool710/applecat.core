@@ -102,6 +102,9 @@ public sealed partial record ExtensionInfo
     /// <summary>A name that can be a file on every system, and is no folder of ours.</summary>
     public static bool IsName(string name) => NameShape().IsMatch(name) && !Reserved().IsMatch(name);
 
+    /// <summary>Such a name has a meaning already: "data" is the folder where all of them keep things.</summary>
+    internal static bool IsReserved(string name) => Reserved().IsMatch(name);
+
     internal static ExtensionInfo Read(ReadOnlySpan<byte> json) =>
         Tidy(JsonSerializer.Deserialize<ExtensionInfo>(json is [0xEF, 0xBB, 0xBF, .. var rest] ? rest : json, _json) ?? new());
 

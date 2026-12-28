@@ -65,7 +65,7 @@ internal static class PrivateBin
             // A page, from something that isn't PrivateBin or that is in front of it.
         }
 
-        if (said is JsonObject its && its["id"] is JsonValue value && value.TryGetValue(out string? id) && id.Length is > 0 and < 100 && id.All(char.IsAsciiLetterOrDigit))
+        if (answer.IsSuccessStatusCode && said is JsonObject its && its["status"] is JsonValue state && state.TryGetValue(out int code) && code == 0 && its["id"] is JsonValue value && value.TryGetValue(out string? id) && id.Length is > 0 and < 100 && id.All(char.IsAsciiLetterOrDigit))
         {
             return new Uri(site, $"{site.AbsolutePath}?{id}#{Base58(key)}");
         }

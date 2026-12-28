@@ -252,6 +252,7 @@ public sealed class Fish : IMessageCipher
     int? IMessageCipher.RoomFor(string conversation, int room) => KeyOf(conversation) switch
     {
         null => null,
+        [] when Alike(conversation) is { } name => throw new InvalidOperationException($"{name} has a key, and this may be the same in other letters. Type the name as it is there."),
         [] => throw new InvalidOperationException("The key can't be read."),
         _ => FishText.RoomFor(room),
     };
@@ -272,7 +273,22 @@ public sealed class Fish : IMessageCipher
             }
         }
 
-        return null;
+        return Alike(conversation) is null ? null : [];
+    }
+
+    /// <summary>
+    /// A name with a key that differs only in the case of letters outside of ASCII. Some servers take
+    /// such for the same and don't say so, and then nothing may go there as it is.
+    /// </summary>
+    private string? Alike(string? conversation)
+    {
+        if (conversation is null || System.Text.Ascii.IsValid(conversation))
+        {
+            return null;
+        }
+
+        static string Plain(string name) => Irc.Protocol.CaseMapping.Unicode.Fold(name).ToUpperInvariant();
+        return _keys.Select(k => k.Name).FirstOrDefault(n => !_network.Names.Equals(n, conversation) && Plain(n) == Plain(conversation));
     }
 
     private void Load() => _keys =

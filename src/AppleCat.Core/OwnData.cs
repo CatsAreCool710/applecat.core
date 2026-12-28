@@ -21,7 +21,7 @@ namespace AppleCat.Core;
 public static class OwnData
 {
     // Each with what is beside it while it is written, and older copies, by the ends that those have.
-    private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip", "log-files.txt", "running.lock"];
+    private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip", "log-files.txt", "own-logs.txt", "away.json", "running.lock"];
     private static readonly string[] _ends = [".new", ".old", ".broken", "-wal", "-shm", "-journal"];
     private static readonly string[] _folders = ["scripts", "plugins", Backup.Certificates, Backup.Themes, Backup.OwnSounds, ColorThemes.Folder, "restore", "restore.new", "update", Backup.Replaced];
 

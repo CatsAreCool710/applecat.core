@@ -58,7 +58,7 @@ public static partial class DebugReport
             var now = option.Read(app.Preferences);
             if (now != option.Read(usual))
             {
-                var isPlain = option.IsSwitch || option.Choices.Contains(now, StringComparer.OrdinalIgnoreCase) || double.TryParse(now, out _);
+                var isPlain = option.IsSwitch || option.IsNumber || option.Choices.Contains(now, StringComparer.OrdinalIgnoreCase);
                 report.Add($"{option.Name}: {(isPlain ? now : "changed")}");
             }
         }

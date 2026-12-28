@@ -523,7 +523,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     return;
                 }
 
-                _irc = new IrcNetwork(BuildSettings(Config.SeenUpTo ?? seen), App.Promises, App.Turns) { ReportsRawLines = App.NeedsRawLines };
+                _irc = new IrcNetwork(BuildSettings(Config.SeenUpTo ?? seen), App.Promises, App.Turns, App.ConnectionClock) { ReportsRawLines = App.NeedsRawLines };
                 _pump = PumpAsync(_irc);
             }
             else
@@ -582,6 +582,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>What time it is for the server, whose times messages have.</summary>
     internal DateTimeOffset ServerTime => _irc?.ServerTime ?? App.Clock.GetUtcNow();
+
+    /// <summary>Who is away here, for the next time that AppleCat is opened.</summary>
+    internal Task<AwayMemory?> WhoIsAwayAsync() => _irc?.WhoIsAwayAsync() ?? Task.FromResult<AwayMemory?>(null);
+
+    /// <summary>What is said in a conversation is kept in the message history, whether it is open or not. What is encrypted there isn't counted.</summary>
+    public bool KeepsHistory(string conversation)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        return Config.Conversations.Find(c => Names.Equals(c.Name, conversation))?.KeepsHistory ?? Config.KeepsHistory ?? App.Preferences.KeepsHistory;
+    }
 
     /// <summary>How many lines and bytes this network took since AppleCat was started, without what encryption adds.</summary>
     public IrcTraffic Moved => _irc?.Traffic ?? default;
@@ -762,6 +772,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 UseClientCertificate = c.UsesBouncerCertificate && c.Bouncer == BouncerKind.Soju,
             },
             SeenUpTo = seenUpTo,
+            AwayBefore = App.AwayKept.Of(c.Id),
+            LoginService = Text(NickServName),
             Playback = c.Playback,
             ClearsPlayback = c.ClearsPlayback,
 
@@ -1240,13 +1252,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 ShowPage(conversation, page);
-                if (page.IsEnd || page.Events.IsEmpty)
+                if (page.IsEnd || page.Newest is null)
                 {
                     break;
                 }
 
                 // If the connection breaks now, it goes on from here.
-                point = PointOf(page.Events.LastOrDefault(e => !e.IsAside) ?? page.Events[^1]);
+                point = page.Newest;
                 conversation.CaughtUpTo(point.Time);
             }
 
@@ -1289,23 +1301,32 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// Everywhere that something was said in a time. A server only tells some at once, and channels
     /// count too, so after a full answer the times that it left out are asked for.
     /// </summary>
-    private async Task<IReadOnlyList<ConversationInfo>> FindConversationsAsync(IrcNetwork irc, DateTimeOffset from, DateTimeOffset to)
+    /// <returns>Them, and the time after which not everything could be asked for, or null when all was.</returns>
+    private async Task<(IReadOnlyList<ConversationInfo> Found, DateTimeOffset? Until)> FindConversationsAsync(IrcNetwork irc, DateTimeOffset from, DateTimeOffset to)
     {
         var all = new Dictionary<string, ConversationInfo>(Names);
         var times = new Stack<(DateTimeOffset From, DateTimeOffset To)>([(from, to)]);
+        DateTimeOffset? until = null;
+        void LeaveOut(DateTimeOffset since) => until = until < since ? until : since;
         for (var i = 0; i < 50 && times.TryPop(out var time); i++)
         {
             var found = await irc.GetConversationsAsync(time.From, time.To, HistoryPage);
-            var count = all.Count;
             foreach (var one in found)
             {
                 all.TryAdd(one.Conversation, one);
             }
 
-            if (found.Length >= Math.Min(HistoryPage, Rules.HistoryLimit ?? HistoryPage) && all.Count > count)
+            if (found.Length >= Math.Min(HistoryPage, Rules.HistoryLimit ?? HistoryPage))
             {
                 // Which end it began at differs. The ends are asked for again, as several can have the same time.
                 var (first, last) = (found.Min(f => f.LastMessageAt), found.Max(f => f.LastMessageAt));
+                if (first == last && (first <= time.From || last >= time.To))
+                {
+                    // More than it tells at once were at the very same time, and there is no other way to ask.
+                    LeaveOut(time.From);
+                    continue;
+                }
+
                 if (last < time.To)
                 {
                     times.Push((last, time.To));
@@ -1318,7 +1339,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
-        return [.. all.Values];
+        foreach (var (since, _) in times)
+        {
+            LeaveOut(since);
+        }
+
+        return ([.. all.Values], until);
     }
 
     /// <summary>Opens the private chats that people wrote in while we were away.</summary>
@@ -1336,11 +1362,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         var chats = Conversations.Where(c => c.Kind == ConversationKind.Chat).ToList();
         var isComplete = false;
+        DateTimeOffset? until = null;
         try
         {
             var since = Config.ChatsSeenUpTo ?? await App.History.NewestAsync(Config.Id) ?? arrivedAt.AddDays(-7);
             SeenBefore = since;
-            foreach (var found in await FindConversationsAsync(irc, since, arrivedAt.AddMinutes(1)))
+            (var all, until) = await FindConversationsAsync(irc, since, arrivedAt.AddMinutes(1));
+            foreach (var found in all)
             {
                 if (Rules.IsChannel(found.Conversation) || Names.Equals(found.Conversation, Nick) || Find(found.Conversation) is not null
                     || LineRedactor.IsService(found.Conversation))
@@ -1409,7 +1437,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _hasAllChats = IsConnected;
         if (isComplete && chats.TrueForAll(c => c.IsCaughtUp))
         {
-            Config.ChatsSeenUpTo = arrivedAt;
+            // What couldn't be asked for is asked for again the next time.
+            Config.ChatsSeenUpTo = until < arrivedAt ? until : arrivedAt;
             App.SaveSoon();
         }
     }
@@ -2030,7 +2059,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public ImmutableArray<string> DescribeWhois(WhoisEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        return [.. Wording.Whois(e, App.Clock.GetUtcNow(), Preferences.HidesChannelIds), .. Profiles.Of(e.User.Nick).Select(p => $"{p.Detail.Title}: {p.Value}")];
+        return [.. Wording.Whois(e, ServerTime, Preferences.HidesChannelIds), .. Profiles.Of(e.User.Nick).Select(p => $"{p.Detail.Title}: {p.Value}")];
     }
 
     public Task<bool> CancelSendingAsync() => SendAsync(async irc =>
@@ -2375,6 +2404,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         // Passwords go no further than this: not on screen, into a file, or to a script.
         happened = happened switch
         {
+            RawLineEvent e => WithoutPassword(e),
             MessageQueuedEvent e when WithoutPassword(e.Conversation, e.Text) is var safe && safe != e.Text => e with { Text = safe },
             SendFailedEvent e when WithoutPassword(e.Target, e.Text) is var safe && safe != e.Text => e with { Text = safe },
             MessageEvent { IsOwn: true, Conversation: { } to } e when WithoutPassword(to, e.Text) is var safe && safe != e.Text => e with { Text = safe },
@@ -2388,7 +2418,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TopicEvent e => e.Channel,
             _ => null,
         };
-        var filtered = IsHiddenFromScripts(about) ? happened : App.Extensions.Filter(this, happened);
+        var filtered = IsHiddenFromScripts(about) || (App.HidesFromScripts && happened is MessageEvent { IsEncrypted: true }) ? happened : App.Extensions.Filter(this, happened);
 
         // Our own message has to be known to have arrived, whatever anyone thinks of it.
         if (filtered is null && happened is MessageEvent { SendId: null })
@@ -2413,7 +2443,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         switch (happened)
         {
             case RawLineEvent raw:
-                App.TellRaw(this, WithoutPassword(raw));
+                App.TellRaw(this, raw);
                 break;
             case MessageEvent e:
                 Message(e);
@@ -2667,7 +2697,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     break;
                 }
 
-                Tell(Find(e.Nick), LineKind.Info, Levels.Crap, Wording.IsAway(e.Nick, e.Away ?? new AwayInfo(e.Reason, e.Time, IsExact: false), App.Clock.GetUtcNow()), e, place: RoutePlace.ServerAndCurrent);
+                Tell(Find(e.Nick), LineKind.Info, Levels.Crap, Wording.IsAway(e.Nick, e.Away ?? new AwayInfo(e.Reason, e.Time, IsExact: false), ServerTime), e, place: RoutePlace.ServerAndCurrent);
 
                 if (!e.IsHistory)
                 {
@@ -3121,7 +3151,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     where.CountUnread(line);
                     if (isMention || (isPrivate && kind != LineKind.Notice))
                     {
-                        App.Sound(isPrivate ? SoundEvent.Private : isNickIn ? SoundEvent.Mention : SoundEvent.HighlightWord, where, App.Clock.GetUtcNow() - e.Time, e.Sender.Name, isPrivate);
+                        App.Sound(isPrivate ? SoundEvent.Private : isNickIn ? SoundEvent.Mention : SoundEvent.HighlightWord, where, ServerTime - e.Time, e.Sender.Name, isPrivate);
                     }
                 }
             }
@@ -3183,7 +3213,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         var before = Rules.CaseMapping;
         Rules = rules;
-        if (rules.Tokens.GetValueOrDefault("CASEMAPPING") is not { Length: > 0 } mapping || mapping == Config.CaseMapping)
+        var mapping = rules.CaseMapping.Name;
+        if (!rules.Tokens.ContainsKey("CASEMAPPING") || mapping == Config.CaseMapping)
         {
             return;
         }
@@ -4122,7 +4153,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void AwayChanged(UserChangedEvent e)
     {
         var nick = e.After.Nick;
-        var now = App.Clock.GetUtcNow();
+        var now = ServerTime;
         if (!e.After.IsAway)
         {
             _awayReplies.Remove(Key(nick));
@@ -4165,7 +4196,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Lists who is away in a channel, the longest first.</summary>
     internal int ListAway(Conversation where, Action<string> show)
     {
-        var now = App.Clock.GetUtcNow();
+        var now = ServerTime;
         var away = where.People.Where(p => p.IsAway).OrderBy(p => p.Member.User.Away?.Since ?? now).ThenBy(p => p.Nick, StringComparer.OrdinalIgnoreCase).ToList();
         away.ForEach(p => show($"{p.Nick}, {Wording.Away(p.Member.User.Away, now, hasReason: true)}"));
         return away.Count;
@@ -4825,17 +4856,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // How long someone is away changes on screen by the minute.
-        if (App.Current is { } shown && shown.Network == this && App.Clock.GetElapsedTime(_awayShownAt) >= TimeSpan.FromMinutes(1))
+        if (App.Clock.GetElapsedTime(_awayShownAt) >= TimeSpan.FromMinutes(1))
         {
+            // More than one can be on screen, in windows of their own.
             _awayShownAt = App.Clock.GetTimestamp();
-            foreach (var person in shown.People.Where(p => p.IsAway).ToList())
+            foreach (var conversation in Conversations.ToList())
             {
-                person.Reword();
-            }
+                foreach (var person in conversation.People.Where(p => p.IsAway).ToList())
+                {
+                    person.Reword();
+                }
 
-            if (shown.Away is not null)
-            {
-                shown.StateChanged();
+                if (conversation.Away is not null)
+                {
+                    conversation.StateChanged();
+                }
             }
         }
     }
@@ -4984,10 +5019,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        if (due.Made != default && entry is { SetAt: { } setAt, SetBy: { } by } && setAt > due.Made.AddMinutes(2) && !Names.Equals(by.Split('!')[0], Nick))
+        // After a netsplit it can be a server that set it, and only the time tells whether it is ours.
+        if (entry is { SetBy: { } by } && by.Split('!')[0] is var nick && !Names.Equals(nick, Nick) && !Names.Equals(nick, due.By)
+            && ((due.By.Length > 0 && !nick.Contains('.', StringComparison.Ordinal)) || (due.Made != default && entry.SetAt > due.Made.AddMinutes(2))))
         {
             Forget(due);
-            App.Announcer.Did($"The time is over for {due.Mask} in {due.Channel}, but {by.Split('!')[0]} set it again since, so it stays");
+            App.Announcer.Did($"The time is over for {due.Mask} in {due.Channel}, but {nick} set it again since, so it stays");
             return;
         }
 
@@ -5016,17 +5053,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Takes a mode back at some time, even after AppleCat was closed.</summary>
     internal void TakeBackLater(string channel, char mode, string mask, DateTimeOffset at)
     {
-        Config.TimedModes.RemoveAll(m => Names.Equals(m.Channel, channel) && m.Mode == mode && m.Mask == mask);
-        Config.TimedModes.Add(new TimedMode { Channel = channel, Mode = mode, Mask = mask, At = at, Made = App.Clock.GetUtcNow() });
+        Forget(channel, mode, mask);
+        Config.TimedModes.Add(new TimedMode { Channel = channel, Mode = mode, Mask = mask, At = at, Made = ServerTime, By = Nick });
         App.SaveSoon();
     }
 
     /// <summary>Nothing more is to be taken back: the user did it.</summary>
     internal void Forget(string channel, char mode, string mask)
     {
-        if (Config.TimedModes.RemoveAll(m => Names.Equals(m.Channel, channel) && m.Mode == mode && m.Mask == mask) > 0)
+        foreach (var done in Config.TimedModes.Where(m => Names.Equals(m.Channel, channel) && m.Mode == mode && m.Mask == mask).ToList())
         {
-            App.SaveSoon();
+            Forget(done);
         }
     }
 
@@ -5100,17 +5137,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         /// <summary>The rules can change, so this holds for every one of them: names that any would call the same match.</summary>
         public int GetHashCode(string obj)
         {
-            var hash = obj.Length;
-            foreach (var c in obj)
+            // The one that finds the most the same, with the brackets that another one adds.
+            var hash = 0;
+            foreach (var c in CaseMapping.Unicode.Fold(obj))
             {
                 hash = (hash * 31) + c switch
                 {
-                    >= 'A' and <= 'Z' => c + 32,
                     '[' => '{',
                     ']' => '}',
                     '\\' => '|',
                     '^' => '~',
-                    > '\u007F' => 0,
                     _ => c,
                 };
             }

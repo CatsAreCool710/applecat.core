@@ -212,7 +212,8 @@ public sealed class ScrollbackTests : IDisposable
         await Type("/clear");
         Assert.Equal("6 lines", await Type("/lastlog -count needle"));
         Assert.StartsWith("The newest 2 lines. ", await Type("/lastlog needle 2"), StringComparison.Ordinal);
-        Assert.EndsWith("<ann> needle 500", here.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.Equal("The newest 2 lines", here.Lines[^1].Text);
+        Assert.EndsWith("<ann> needle 500", here.Lines[^2].Text, StringComparison.Ordinal);
         Assert.StartsWith("1 line. ", await Type("/lastlog -regex ^ann.hay.59[8]$"), StringComparison.Ordinal);
         Assert.Equal("Nothing found", await Type("/lastlog -case NEEDLE"));
 
