@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- A script's command for a nick asks for one when there is none, takes the other person in a private chat, and Tab offers the nicks. One for a message takes the last that someone wrote, and not what AppleCat said since.
 - What answers a command is a line where it was typed, and not only spoken. That goes for scripts and plugins too, such as `/np -me`. A program sets `ChatApp.HasDialog` while a dialog is open, since what is said there answers no command.
 - `NetworkConfig.AddressKind` and `LocalAddress` are `ip_version` and `local_address` in `Own` now, as `Preferences` has them for all networks. `UseProxy` is `ProxyUse`: that of the settings, one of its own, or none. What was saved is taken over.
 - The time of a new line is spoken before it, unless you turn that off. It was off at first.

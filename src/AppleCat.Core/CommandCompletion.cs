@@ -254,7 +254,9 @@ internal static class CommandCompletion
                 return here.Network.Config.Channels.Select(c => c.Name)
                     .Concat(here.Network.Conversations.Where(c => c.Kind == ConversationKind.Channel).Select(c => c.Name));
             default:
-                return null;
+                // What is in the menu of a nick is a command for one.
+                return at == 1 && app.Extensions.Actions.Any(a => a.Place == ActionPlace.Nick && a.Name.Equals(Word(0).TrimStart('/'), StringComparison.OrdinalIgnoreCase))
+                    ? here.People.Select(p => p.Nick) : null;
         }
     }
 

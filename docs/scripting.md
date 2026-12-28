@@ -151,7 +151,7 @@ AppleCat can have windows, or run in a terminal. A script or plugin says what it
 - A `screen` has buttons, or numbers to type for them.
 - `ask`, `confirm`, `pickFile` and `pickFolder` are dialogs, or questions in the terminal.
 - A `page` is a window with headings, or text.
-- What is in a menu is also a command. One for messages takes the number of a message, such as `/read_thread 3` for the third last, and is about the last one without. One for nicks takes a nick, such as `/edit_note bob`.
+- What is in a menu is also a command. One for messages takes the number of a message, such as `/read_thread 3` for the third last, and is about the last one that someone wrote without. One for nicks takes a nick, such as `/edit_note bob`.
 - A `picture` is shown, or told by its text. Terminals show no pictures unless the user wants them.
 
 So most need nothing more to work in both. Three things help:

@@ -318,11 +318,19 @@ public sealed class ExtensionWindowTests : IDisposable
         t.Network.Print(here, LineKind.Message, Levels.Msgs, "no");
         Assert.False(await Type(t, "/keep_it"));
         Assert.True(await Type(t, "/keep_it 3"), Last(t));
+        t.Network.Print(here, LineKind.Message, Levels.Msgs, "last");
+        t.Network.Print(here, LineKind.Info, Levels.ClientNotice, "not someone's");
+        Assert.True(await Type(t, "/keep_it"), Last(t));
+        Assert.StartsWith("kept last of", Last(t), StringComparison.Ordinal);
+        Assert.True(await Type(t, "/keep_it 7"), Last(t));
         Assert.StartsWith("kept first of", Last(t), StringComparison.Ordinal);
         Assert.False(await Type(t, "/keep_it 900"));
         Assert.False(await Type(t, "/keep_it that"));
         Assert.True(await Type(t, "/greet_them bob"));
         Assert.Equal("hi bob", Last(t));
+        Assert.True(await Type(t, "/greet_them"));
+        Assert.Equal("hi ann", Last(t));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/greet_them"));
 
         t.App.Client = new Program();
         await Type(t, "/able");

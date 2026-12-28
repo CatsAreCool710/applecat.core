@@ -458,11 +458,11 @@ public static partial class Commands
 
     /// <summary>
     /// Does what is in a menu. What is in that of messages or nicks can be told which one: the last message
-    /// or an older one by its number, as with /view, or a nick. That is how a terminal has it, without menus.
+    /// or any by its number, as with /view, or a nick. That is how a terminal has it, without menus.
     /// </summary>
     private static Task<bool> Act(CommandCall c, ClientAction action)
     {
-        if (action.RunOn is not { } runOn || action.Place is not (ActionPlace.Message or ActionPlace.Nick) || (action.Place == ActionPlace.Nick && c.Rest.Length == 0))
+        if (action.RunOn is not { } runOn || action.Place is not (ActionPlace.Message or ActionPlace.Nick))
         {
             return action.Run() ? Yes : Problem(c, "Not available now");
         }
@@ -476,7 +476,14 @@ public static partial class Commands
         ActionTarget on;
         if (action.Place == ActionPlace.Nick)
         {
-            on = new(c.Conversation, CommandCall.Split(c.Rest).First);
+            // In a private chat it is about the other one, unless it says who.
+            var nick = CommandCall.Split(c.Rest).First is { Length: > 0 } named ? named : c.Conversation.IsPrivate ? c.Conversation.Name : "";
+            if (nick.Length == 0)
+            {
+                return Problem(c, $"Usage: /{action.Name} NICK");
+            }
+
+            on = new(c.Conversation, nick);
         }
         else
         {
@@ -486,7 +493,8 @@ public static partial class Commands
                 return Problem(c, $"Usage: /{action.Name} [NUMBER], such as 3 for the third last message");
             }
 
-            if (RecentMessages.At(c.Conversation, number) is not { } message)
+            // Without a number it is the last one that someone wrote, and not what AppleCat said since.
+            if ((c.Rest.Length > 0 ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsDeleted: false })) is not { } message)
             {
                 return Problem(c, c.Rest.Length > 0 ? $"There is no message {number} here" : "There is no message here");
             }
