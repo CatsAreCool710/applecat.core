@@ -21,9 +21,9 @@ namespace AppleCat.Core;
 public static class OwnData
 {
     // Each with what is beside it while it is written, and older copies, by the ends that those have.
-    private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip", "log-files.txt"];
+    private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip", "log-files.txt", "running.lock"];
     private static readonly string[] _ends = [".new", ".old", ".broken", "-wal", "-shm", "-journal"];
-    private static readonly string[] _folders = ["scripts", "plugins", Backup.Certificates, Backup.Themes, "restore", "restore.new", Backup.Replaced];
+    private static readonly string[] _folders = ["scripts", "plugins", Backup.Certificates, Backup.Themes, "restore", "restore.new", "update", Backup.Replaced];
 
     /// <summary>Not every file whose name only begins like one of ours: the user can have put that there.</summary>
     private static bool IsOurs(string file)
