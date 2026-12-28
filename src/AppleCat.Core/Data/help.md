@@ -354,6 +354,7 @@ See: buffer, pin
 ## close
 - `/close`: closes this buffer, and leaves the channel
 - `/close ann`: closes another one
+Closing the open one goes back to the one you used last, and closing that to the one before. `/set buffer_after_close neighbor` goes to the next in the list instead.
 See: buffer, part
 
 ## pin

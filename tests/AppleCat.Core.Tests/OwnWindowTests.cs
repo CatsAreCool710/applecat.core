@@ -63,6 +63,64 @@ public class OwnWindowTests
     });
 
     [Fact]
+    public void Closing_goes_back_through_what_was_used() => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var cats);
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "irc.other.test", Nick = "me" });
+        var net = cats.Network;
+        var (ann, bob, eve) = (net.OpenChat("ann"), net.OpenChat("bob"), net.OpenChat("eve"));
+        var sameName = other.OpenChat("ann");
+        void Go(params Conversation[] all) => Array.ForEach(all, c => t.App.Current = c);
+
+        // Each closing goes one further back, also to another network, and not to the next in the list.
+        Go(sameName, cats, eve, ann, bob);
+        await net.CloseAsync(bob);
+        Assert.Same(ann, t.App.Current);
+        await net.CloseAsync(ann);
+        Assert.Same(eve, t.App.Current);
+        Assert.Same(cats, t.App.Previous);
+
+        // What closes while another is open changes nothing, and isn't gone back to.
+        await net.CloseAsync(cats);
+        Assert.Same(eve, t.App.Current);
+        await net.CloseAsync(eve);
+        Assert.Same(sameName, t.App.Current);
+
+        // Going to and fro keeps each once.
+        bob = net.OpenChat("bob");
+        eve = net.OpenChat("eve");
+        Go(bob, eve, bob, eve);
+        await net.CloseAsync(eve);
+        await net.CloseAsync(bob);
+        Assert.Same(sameName, t.App.Current);
+
+        // One with a window of its own is no place to go to.
+        bob = net.OpenChat("bob");
+        eve = net.OpenChat("eve");
+        Go(net.Server, bob, eve);
+        t.App.GiveOwnWindow(bob);
+        await net.CloseAsync(eve);
+        Assert.Same(net.Server, t.App.Current);
+
+        // A buffer of the user's works the same, and so does a network that is removed.
+        var mine = t.App.AddWindow("mine", Levels.Notices)!;
+        Go(sameName, mine);
+        t.App.CloseWindow(mine);
+        Assert.Same(sameName, t.App.Current);
+        Go(net.Server, sameName);
+        await t.App.RemoveNetworkAsync(other, forgetsHistory: false);
+        Assert.Same(net.Server, t.App.Current);
+        Assert.Same(bob, t.App.Previous);
+
+        // As it was before.
+        Assert.True(await Commands.TypedAsync(t.App, net.Server, "/set buffer_after_close neighbor"));
+        var (one, two, three) = (net.OpenChat("one"), net.OpenChat("three"), net.OpenChat("two"));
+        Go(three, one);
+        await net.CloseAsync(one);
+        Assert.Same(two, t.App.Current);
+    });
+
+    [Fact]
     public void Another_nick_keeps_the_window_and_old_places_go() => OneThread.Run(async () =>
     {
         await using var t = ModelTests.InChannel(out var a);

@@ -344,6 +344,7 @@ public static class Options
             Switch<Preferences>("show_typing", "Shows who is typing", p => p.ShowsTyping, (p, v) => p.ShowsTyping = v),
             Switch<Preferences>("show_conversations", "Shows the buffer list", p => p.ShowsConversations, (p, v) => p.ShowsConversations = v),
             Switch<Preferences>("send_on_enter", "Enter sends. Off, it starts a new line and Ctrl+Enter sends", p => p.SendsOnEnter, (p, v) => p.SendsOnEnter = v),
+            Choice<Preferences, AfterClosing>("buffer_after_close", "Where closing the open buffer goes: last for the one you used last, or neighbor for the next one in the list", p => p.AfterClosing, (p, v) => p.AfterClosing = v),
             Switch<Preferences>("open_at_unread", "Opening a buffer goes to its first unread message", p => p.OpensAtUnread, (p, v) => p.OpensAtUnread = v),
             Switch<Preferences>("scroll_from_box", "Page up and Page down in the message box scroll the messages", p => p.PagesFromBox, (p, v) => p.PagesFromBox = v),
             Switch<Preferences>("scroll_half_pages", "Page up and Page down go half a page, so that some lines stay in sight", p => p.ScrollsHalfPages, (p, v) => p.ScrollsHalfPages = v),

@@ -40,6 +40,16 @@ public enum LoginKind
     Key,
 }
 
+/// <summary>Which buffer comes after one that is closed.</summary>
+public enum AfterClosing
+{
+    /// <summary>The one that was used last and is still there.</summary>
+    Last,
+
+    /// <summary>The next one in the list.</summary>
+    Neighbor,
+}
+
 /// <summary>What becomes of the history of a conversation that is closed.</summary>
 public enum ClosedHistory
 {
@@ -1970,6 +1980,9 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>What becomes of the history on this computer when a conversation is closed.</summary>
     public ClosedHistory ClosedHistory { get; set; }
+
+    /// <summary>Which buffer to go to when the open one is closed.</summary>
+    public AfterClosing AfterClosing { get; set; }
 
     /// <summary>What earlier versions had for that.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

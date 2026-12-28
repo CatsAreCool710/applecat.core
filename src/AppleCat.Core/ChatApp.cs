@@ -40,7 +40,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private (string Text, long At)? _logProblem;
     private long? _saveAt;
     private readonly SoundGate _gate;
-    private Conversation? _previous;
+    /// <summary>What was open before, the newest first, with each buffer once. The open one isn't in it.</summary>
+    private readonly List<Conversation> _used = [];
+
+    /// <summary>More than anybody goes back through.</summary>
+    private const int MostUsed = 100;
     private List<Conversation>? _queries;
 
     public ChatApp(
@@ -718,9 +722,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         // A window of the user's stays, and works with another network.
         if (Current is { Kind: not ConversationKind.Window } current && current.Network == network)
         {
-            Current = (Networks.FirstOrDefault(n => n != network && n.IsListed) ?? Networks.FirstOrDefault(n => n != network && n.IsShown))?.Server;
+            Current = (Preferences.AfterClosing == AfterClosing.Last ? LastUsed(c => c.Network != network && !HasOwnWindow(c)) : null)
+                ?? (Networks.FirstOrDefault(n => n != network && n.IsListed) ?? Networks.FirstOrDefault(n => n != network && n.IsShown))?.Server;
         }
 
+        _used.RemoveAll(c => c.Network == network && c.Kind != ConversationKind.Window);
         Networks.Remove(network);
         Settings.Networks.Remove(network.Config);
         network.KnowOnBouncer(network.Config.BouncerNetworkId, network.Config.BouncerNetwork);
@@ -856,7 +862,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The conversation that was open before this one.</summary>
-    public Conversation? Previous => _previous is { } previous && Conversations.Contains(previous.Buffer) ? previous : null;
+    public Conversation? Previous => LastUsed(_ => true);
 
     /// <summary>
     /// The private chat with the newest message. Asked again while that one is open, the one
@@ -1236,7 +1242,25 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         return network.ConnectAsync();
     }
 
+    /// <summary>The one that was open last of those that are still there and fit, apart from the open one.</summary>
+    private Conversation? LastUsed(Func<Conversation, bool> fits)
+    {
+        if (_used.Count == 0)
+        {
+            return null;
+        }
+
+        var there = Conversations.ToHashSet();
+        return _used.Find(c => c.Buffer != Current?.Buffer && there.Contains(c.Buffer) && fits(c));
+    }
+
     internal void Closing(Conversation conversation)
+    {
+        Leaving(conversation);
+        _used.Remove(conversation);
+    }
+
+    private void Leaving(Conversation conversation)
     {
         Splits.Close(conversation);
         if (Current == conversation && conversation.IsPart)
@@ -1249,6 +1273,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         else if (Current == conversation)
         {
             // Rather one in the same window than one that has its own.
+            if (Preferences.AfterClosing == AfterClosing.Last && LastUsed(c => !HasOwnWindow(c)) is { } last)
+            {
+                Current = last;
+                return;
+            }
+
             var all = Conversations.Where(c => c == conversation || !HasOwnWindow(c)).ToList();
             var at = all.IndexOf(conversation);
             all.RemoveAt(at);
@@ -1372,7 +1402,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (oldValue is not null)
         {
             Finding.Unmark(oldValue);
-            _previous = isSameBuffer ? _previous : oldValue;
+            if (!isSameBuffer)
+            {
+                _used.RemoveAll(c => c.Buffer == oldValue.Buffer || c.Buffer == newValue?.Buffer);
+                _used.Insert(0, oldValue);
+                if (_used.Count > MostUsed)
+                {
+                    _used.RemoveAt(MostUsed);
+                }
+            }
         }
 
         Announcer.Forget(newValue);

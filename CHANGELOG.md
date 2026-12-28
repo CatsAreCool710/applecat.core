@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Closing the open buffer goes back to the one that was used last, through all networks. `buffer_after_close` can be `neighbor` for the next in the list. `ChatApp.Previous` goes further back when the last one is gone.
 - `/find` says how many messages have the words (`Finding.Count`), and `/set accent system` says when the system has no accent color.
 - Settings can have another name and description where the usual ones don't fit: on a Mac `taskbar_count` is `dock_count` and `flash_taskbar` is `dock_bounce`. The usual name works there too, but isn't listed. `Options.Offered` and `Needs.In` give them that way.
 - `speech_windows_voice` is `speech_fallback_voice`. The old name goes on working (`NamedSetting.OldNames`).

@@ -496,6 +496,7 @@ $window
 /set bold_text
 /set bouncer_add_networks
 /set box_size
+/set buffer_after_close
 /set caps_lock_check
 /set channel_max_who_sync
 /set channel_sync
@@ -1154,6 +1155,8 @@ AddressKind: IPv4
 AddressKind: IPv6
 AddressKind: PreferIPv4
 AddressKind: PreferIPv6
+AfterClosing: Last
+AfterClosing: Neighbor
 BanKind: Account
 BanKind: Custom
 BanKind: Domain
@@ -1455,6 +1458,7 @@ PlaybackRange: None
 Preferences.ActivityLevels
 Preferences.AddressKind
 Preferences.AddsBouncerNetworks
+Preferences.AfterClosing
 Preferences.AlertGap
 Preferences.AlternateNicks
 Preferences.AlwaysPlaysImportant
