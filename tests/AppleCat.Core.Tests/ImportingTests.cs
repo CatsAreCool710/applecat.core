@@ -27,7 +27,7 @@ public sealed class ImportingTests
         # A comment with "quotes" and { braces
         servers = (
           { address = "irc.example.org"; chatnet = "Example"; port = "6697"; use_tls = "yes"; password = "serv\"er"; },
-          { address = "irc2.example.org"; chatnet = "example"; port = "6667"; },
+          { address = "irc2.example.org"; chatnet = "example"; port = "6667"; password = "second"; },
           { address = "irc.other.example"; chatnet = "Other"; port = "6667"; },
           { address = "silc.example"; chatnet = "Silc"; port = "706"; }
         );
@@ -103,6 +103,7 @@ public sealed class ImportingTests
         Assert.Equal(["ann_"], config.OtherNicks);
         Assert.Equal(["#cats"], config.Channels.Select(c => c.Name));
         Assert.Equal("serv\"er", all[0].Secrets[Secrets.Server(config.Id)]);
+        Assert.Equal("second", all[0].Secrets[Secrets.OtherServer(config.Id, "irc2.example.org", 6667)]);
         Assert.Equal("hunter2", all[0].Secrets[Secrets.Account(config.Id)]);
         Assert.Equal("meow", all[0].Secrets[Secrets.ChannelKey(config.Id, "#cats")]);
         Assert.True(all[0] is { IsOwn: true, HasCommands: true });

@@ -287,6 +287,45 @@ public sealed class CatalogTests : IDisposable
         Assert.Equal(words, new ExtensionInfo { Name = "x", Needs = needs }.NeedsInWords);
 
     [Fact]
+    public void What_works_elsewhere_says_so() => OneThread.Run(async () =>
+    {
+        Offer(("roll", "1.0.0", "a number"));
+        var index = Encoding.UTF8.GetString(_site.Files["scripts/index.json"]);
+        _site.Files["scripts/index.json"] = Encoding.UTF8.GetBytes(index.Replace("\"apps\": []", "\"apps\": [\"gui\"]", StringComparison.Ordinal));
+        await using var t = App();
+        t.App.Kind = ClientKind.Cli;
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        Assert.False(await Type("/script install roll"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "roll works only in the desktop version of AppleCat");
+        t.Network.Server.Clear();
+        await Type("/script find ROL");
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "roll works only in the desktop version of AppleCat");
+        t.Network.Server.Clear();
+        await Type("/script find");
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains("roll", StringComparison.Ordinal));
+        t.App.Kind = ClientKind.Gui;
+        await Type("/script find");
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith("roll 1.0.0", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("windows linux", "gui cli", "Works on Windows and Linux, in the desktop and terminal versions")]
+    [InlineData("windows", "", "Works on Windows")]
+    [InlineData("windows linux macos", "gui", "Works in only the desktop version")]
+    [InlineData("", "cli", "Works in only the terminal version")]
+    [InlineData("", "", "")]
+    public void Where_one_works_is_told_in_words(string systems, string apps, string words) =>
+        Assert.Equal(words, new ExtensionInfo { Name = "x", Systems = [.. systems.Split(' ', StringSplitOptions.RemoveEmptyEntries)], Apps = [.. apps.Split(' ', StringSplitOptions.RemoveEmptyEntries)] }.Places);
+
+    [Fact]
+    public void News_is_only_for_the_version_it_concerns()
+    {
+        ExtensionChange[] all = [new("1.1.0", ["For all", "Desktop: In a menu", "Terminal: By a command"]), new("1.0.0", ["Desktop: A window"])];
+        Assert.Equal(["For all", "In a menu", "A window"], ExtensionChange.For(all, ClientKind.Gui).SelectMany(c => c.What));
+        Assert.Equal(["For all", "By a command"], Assert.Single(ExtensionChange.For(all, ClientKind.Cli)).What);
+    }
+
+    [Fact]
     public void What_is_for_another_kind_of_AppleCat_waits_for_that() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: _folder);
@@ -298,7 +337,7 @@ public sealed class CatalogTests : IDisposable
         its.Unload(its.Find("drawn")!);
         t.App.Settings.Extensions["drawn"].IsOn = true;
         t.App.Kind = ClientKind.Cli;
-        Assert.Equal("drawn works only in AppleCat with windows, and not in a terminal", its.Load("drawn", isPlugin: false));
+        Assert.Equal("drawn works only in the desktop version of AppleCat", its.Load("drawn", isPlugin: false));
         Assert.Null(its.Load("both", isPlugin: false));
 
         // It stays on for the other one, which has the same folder, and nobody is told of it here.

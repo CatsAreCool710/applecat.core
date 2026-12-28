@@ -90,6 +90,26 @@ public sealed partial record ExtensionInfo
     /// <summary>Whether it is for this kind of AppleCat, by what it says.</summary>
     public bool WorksIn(ClientKind kind) => Apps.IsDefaultOrEmpty || Apps.Contains(kind.ToString(), StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The versions of AppleCat that it says it is for, such as "the desktop and terminal versions", or empty when it doesn't say.</summary>
+    [JsonIgnore]
+    public string AppNames => Apps.IsDefaultOrEmpty ? "" : (WorksIn(ClientKind.Gui), WorksIn(ClientKind.Cli)) switch
+    {
+        (true, true) => "the desktop and terminal versions",
+        (true, false) => "only the desktop version",
+        (false, true) => "only the terminal version",
+        _ => "",
+    };
+
+    /// <summary>Where it works, such as "Works on Windows and Linux, in the desktop and terminal versions", or empty when it says nothing of that.</summary>
+    [JsonIgnore]
+    public string Places => (SystemNames, AppNames) switch
+    {
+        ("", "") => "",
+        (var systems, "") => $"Works on {systems}",
+        ("", var apps) => $"Works in {apps}",
+        var (systems, apps) => $"Works on {systems}, in {apps}",
+    };
+
     /// <summary>What it names there and nobody knows.</summary>
     [JsonIgnore]
     internal IEnumerable<string> UnknownApps => Apps.IsDefaultOrEmpty ? [] : Apps.Where(a => !Enum.GetNames<ClientKind>().Contains(a, StringComparer.OrdinalIgnoreCase));

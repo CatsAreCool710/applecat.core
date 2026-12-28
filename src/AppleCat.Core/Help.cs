@@ -15,7 +15,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 
 namespace AppleCat.Core;
 
@@ -37,35 +39,73 @@ public sealed record HelpSection(string Name, string Title, ImmutableArray<strin
 /// <summary>Commands that belong together.</summary>
 public sealed record HelpCategory(string Name, ImmutableArray<string> Paragraphs, ImmutableArray<HelpSection> Sections);
 
-/// <summary>The help for every command, by category, and for topics. It is written in Data/help.md.</summary>
+/// <summary>
+/// The help for every command, by category, and for topics. It is written in Data/help.md. What is only
+/// for some programs or systems is in braces there, such as {desktop: Settings has it too.} or
+/// {linux mac:a signal}, and only they show it: desktop and terminal, windows, linux and mac.
+/// </summary>
 public static partial class Help
 {
     private const string Topics = "Topics";
 
-    public static ImmutableArray<HelpCategory> Categories { get; } = Read();
+    /// <summary>For a program with windows, on this system.</summary>
+    public static ImmutableArray<HelpCategory> Categories => For(isTerminal: false);
+
+    private static readonly ConcurrentDictionary<(string Program, string System), ImmutableArray<HelpCategory>> _read = [];
+
+    private static ImmutableArray<HelpCategory> For(bool isTerminal) =>
+        _read.GetOrAdd((isTerminal ? "terminal" : "desktop", Needs.IsWindows() ? "windows" : Needs.IsMac() ? "mac" : "linux"), static of => Read(of.Program, of.System));
+
+    /// <summary>Before there is an interface, nothing is known to be missing.</summary>
+    private static ImmutableArray<HelpCategory> For(ChatApp? app) => For(app is { Kind: ClientKind.Cli } || (app?.Client is { } client && !client.Can(ClientAbility.Windows)));
 
     /// <summary>The help without what makes no sense in this program.</summary>
     public static ImmutableArray<HelpCategory> Offered(ChatApp app) =>
-        [.. Categories.Select(c => c with
+        [.. For(app).Select(c => c with
         {
             Sections = [.. c.Sections.Where(s => s.Command is null || Needs.WhyNot(app, s.Name) is null)
                 .Select(s => s with { SeeAlso = [.. s.SeeAlso.Where(o => Needs.WhyNot(app, o) is null)] })],
         })];
 
     /// <summary>The topics that aren't about a single command.</summary>
-    public static ImmutableArray<HelpSection> AllTopics { get; } = [.. Categories.Where(c => c.Name == Topics).SelectMany(c => c.Sections)];
+    public static ImmutableArray<HelpSection> AllTopics => [.. Categories.Where(c => c.Name == Topics).SelectMany(c => c.Sections)];
 
     /// <summary>What there is about a command, or null.</summary>
-    public static HelpSection? For(Command command) =>
-        Categories.Where(c => c.Name != Topics).SelectMany(c => c.Sections).FirstOrDefault(s => s.Command == command);
+    /// <param name="app">The program that shows it, or null for one with windows.</param>
+    public static HelpSection? For(Command command, ChatApp? app = null) =>
+        For(app).Where(c => c.Name != Topics).SelectMany(c => c.Sections).FirstOrDefault(s => s.Command == command);
 
-    public static HelpSection? Topic(string name) => AllTopics.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    public static HelpSection? Topic(string name, ChatApp? app = null) =>
+        For(app).Where(c => c.Name == Topics).SelectMany(c => c.Sections).FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-    private static ImmutableArray<HelpCategory> Read()
+    /// <summary>What is only for some, such as {desktop: Settings has it too.} It can have the name of a variable within.</summary>
+    [GeneratedRegex(@"\{(?<who>(?:desktop|terminal|windows|linux|mac)(?: (?:desktop|terminal|windows|linux|mac))*):(?<text>(?:[^{}]|\{[^{}]*\})*)\}")]
+    private static partial Regex Marks();
+
+    [GeneratedRegex(@"\bCtrl\+(?!Tab\b)")]
+    private static partial Regex Ctrl();
+
+    [GeneratedRegex(@"\bAlt\+")]
+    private static partial Regex Alt();
+
+    /// <summary>The text as this program shows it on this system, with its paths and the names of its keys.</summary>
+    internal static string Fitting(string text, string program, string system)
+    {
+        text = Marks().Replace(text, m => m.Groups["who"].Value.Split(' ') is var who && (who.Contains(program) || who.Contains(system)) ? m.Groups["text"].Value : "");
+        if (system == "windows")
+        {
+            return text;
+        }
+
+        text = Paths().Replace(text, m => (system == "mac" ? "/Users/ann/" : "/home/ann/") + m.Groups[1].Value.Replace('\\', '/'));
+        return system == "mac" ? Alt().Replace(Ctrl().Replace(text, "Command+"), "Option+") : text;
+    }
+
+    private static ImmutableArray<HelpCategory> Read(string program, string system)
     {
         using var file = new StreamReader(typeof(Help).Assembly.GetManifestResourceStream("help.md")!);
         var categories = ImmutableArray.CreateBuilder<HelpCategory>();
-        foreach (var part in ("\n" + file.ReadToEnd().ReplaceLineEndings("\n")).Split("\n# ", StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in ("\n" + Fitting(file.ReadToEnd().ReplaceLineEndings("\n"), program, system)).Split("\n# ", StringSplitOptions.RemoveEmptyEntries))
         {
             var sections = part.Split("\n## ");
             var (name, intro, _, _) = Take(sections[0]);
@@ -88,8 +128,8 @@ public static partial class Help
     }
 
     /// <summary>A path as Windows has it, with what goes under someone's own folder elsewhere.</summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"\b[A-Z]:\\(?:Users\\ann\\)?(\S+)")]
-    private static partial System.Text.RegularExpressions.Regex Paths();
+    [GeneratedRegex(@"\b[A-Z]:\\(?:Users\\ann\\)?([^\s`]+)")]
+    private static partial Regex Paths();
 
     private static (string Head, ImmutableArray<string> Paragraphs, ImmutableArray<HelpExample> Examples, ImmutableArray<string> SeeAlso) Take(string text)
     {
@@ -102,7 +142,7 @@ public static partial class Help
             var end = line.IndexOf("`: ", StringComparison.Ordinal);
             if (line.StartsWith("- `", StringComparison.Ordinal) && end > 0)
             {
-                examples.Add(new HelpExample(OperatingSystem.IsWindows() ? line[3..end] : Paths().Replace(line[3..end], m => "/home/ann/" + m.Groups[1].Value.Replace('\\', '/')), line[(end + 3)..]));
+                examples.Add(new HelpExample(line[3..end], line[(end + 3)..]));
             }
             else if (line.StartsWith("See: ", StringComparison.Ordinal))
             {

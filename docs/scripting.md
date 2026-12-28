@@ -154,11 +154,13 @@ AppleCat can have windows, or run in a terminal. A script or plugin says what it
 - What is in a menu is also a command. One for messages takes the number of a message, such as `/read_thread 3` for the third last, and is about the last one that someone wrote without. One for nicks takes a nick, such as `/edit_note bob`.
 - A `picture` is shown, or told by its text. Terminals show no pictures unless the user wants them.
 
-So most need nothing more to work in both. Three things help:
+So most need nothing more to work in both. These help:
 
 - Ask `applecat.can("pictures")` before making something that only some can see, and not what kind of AppleCat it is.
 - Don't put anything only into a menu, a picture or a sound. Give it a command, or say it in the text as well.
-- `// @apps gui` is for a script that makes no sense without windows, and `// @apps cli` for one that is only for terminals. In a plugin's `package.json` it is `"apps": ["gui"]`. Without it, it is for both. People are only offered what is for theirs.
+- `// @apps gui` is for a script that makes no sense without windows, and `// @apps cli` for one that is only for terminals. `// @apps gui cli` says that it was tried in both, and people see that before they install it. In a plugin's `package.json` it is `"apps": ["gui", "cli"]`. Without it, it is offered in both too, but doesn't say so. People are only offered what is for theirs.
+
+What is new can be for one of them only: a `@change` that begins with `Desktop: ` or `Terminal: ` is shown there, without that word.
 
 ## Everything a script has
 

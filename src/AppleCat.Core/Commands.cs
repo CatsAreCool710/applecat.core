@@ -1080,7 +1080,7 @@ public static partial class Commands
             ? HasSecret(text) ? $"/{alias} is an alias with a password in it. " : $"/{alias} stands for {text}. " : "";
         name = DefaultAliases.NamedBy(c.App.Settings, name) ?? name;
         var command = Find(c.App, name);
-        var topic = Help.Topic(name);
+        var topic = Help.Topic(name, c.App);
         if (command is null && topic is null)
         {
             return stands.Length > 0 ? Answer(c, stands.TrimEnd()) : Problem(c, NotHere(c.App, name) ?? $"There is no command or topic {Wording.Shorten(name, 30)}");
@@ -1088,7 +1088,7 @@ public static partial class Commands
 
         var first = command is null ? topic!.Title
             : $"{stands}/{command.Name} {command.Usage}".TrimEnd() + $". {command.About}" + (command.Aliases.Length > 0 ? $". Also /{string.Join(", /", command.Aliases)}" : "");
-        var sections = new[] { command is null ? null : Help.For(command), topic }.OfType<HelpSection>().ToList();
+        var sections = new[] { command is null ? null : Help.For(command, c.App), topic }.OfType<HelpSection>().ToList();
         var others = sections.SelectMany(s => s.SeeAlso).Distinct().Where(o => o != name && o != command?.Name && Needs.WhyNot(c.App, o) is null).ToList();
         List<string> more =
         [

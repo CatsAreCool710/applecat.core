@@ -35,6 +35,63 @@ public class HelpTests
         Assert.Empty(sections.SelectMany(s => s.SeeAlso.Where(o => (o == s.Name && s.Command is not null) || (Commands.All.All(c => c.Name != o) && Help.Topic(o) is null)).Select(o => $"{s.Name}: {o}")));
     }
 
+    [Theory]
+    [InlineData("desktop", "windows")]
+    [InlineData("desktop", "linux")]
+    [InlineData("desktop", "mac")]
+    [InlineData("terminal", "windows")]
+    [InlineData("terminal", "linux")]
+    [InlineData("terminal", "mac")]
+    public void Each_program_shows_only_what_it_has(string program, string system)
+    {
+        using var file = new StreamReader(typeof(Help).Assembly.GetManifestResourceStream("help.md")!);
+        var lines = Help.Fitting(file.ReadToEnd(), program, system).Split('\n').Select((text, i) => $"{i + 1}: {text.TrimEnd('\r')}").ToList();
+        string[] others =
+        [
+            "{desktop", "{terminal", "{windows", "{linux", "{mac",
+            .. program == "terminal" ? [" menu", "Settings window", "page of Settings", "page in Settings", "in Settings", "Settings has", "dragging", "Ctrl+3", "opens a window", "opens the window", "in a window"] : (string[])["with `/set keep_history off`"],
+            .. system == "windows" ? ["/home/", "/Users/", "ifconfig", "ip addr", "Option+"] : (string[])["On Windows", "ipconfig", "C:\\", "\\Users"],
+            .. system switch { "mac" => (string[])["/home/", "ip addr", "Alt+", "Ctrl+F", "Ctrl+3"], "linux" => ["/Users/", "ifconfig", "Option+"], _ => [] },
+        ];
+
+        // Commands that a program doesn't have aren't shown at all, so their lines can say what they like.
+        string[] left = ["## view", "## picture"];
+        var isLeft = false;
+        List<string> wrong = [];
+        foreach (var line in lines)
+        {
+            var text = line[(line.IndexOf(' ', StringComparison.Ordinal) + 1)..];
+            isLeft = text.StartsWith('#') ? program == "terminal" && left.Contains(text) : isLeft;
+            wrong.AddRange(others.Where(o => !isLeft && text.Contains(o, StringComparison.Ordinal)).Select(o => $"{o} in {line}"));
+            if (text.StartsWith("- ", StringComparison.Ordinal) && !text.Contains("`: ", StringComparison.Ordinal))
+            {
+                wrong.Add("No example: " + line);
+            }
+        }
+
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
+
+    [Fact]
+    public void Marks_leave_whole_sentences()
+    {
+        const string Text = "- `/x C:\\Files\\a.txt`: does it{desktop:, as {nick} in Ctrl+3 does}.{linux mac: Not there.}";
+        Assert.Equal("- `/x C:\\Files\\a.txt`: does it, as {nick} in Ctrl+3 does.", Help.Fitting(Text, "desktop", "windows"));
+        Assert.Equal("- `/x /home/ann/Files/a.txt`: does it. Not there.", Help.Fitting(Text, "terminal", "linux"));
+        Assert.Equal("- `/x /Users/ann/Files/a.txt`: does it, as {nick} in Command+3 does. Not there.", Help.Fitting(Text, "desktop", "mac"));
+    }
+
+    [Fact]
+    public void The_terminal_has_an_example_for_every_command_too() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Kind = ClientKind.Cli;
+        Assert.Empty(Commands.All.Where(c => Help.For(c, t.App) is not { Examples.Length: > 0 }).Select(c => c.Name));
+        Assert.Equal(Help.AllTopics.Select(x => x.Name), Help.AllTopics.Select(x => Help.Topic(x.Name, t.App)!.Name));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/help backup"));
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains("opens the window", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void Every_example_is_a_command_there_is() => OneThread.Run(async () =>
     {

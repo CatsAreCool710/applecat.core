@@ -446,6 +446,11 @@ public sealed class ExtensionList(ChatApp app)
             parts.Add(facts.Problem is { } problem ? "It has a mistake: " + problem : uses.Count == 0 ? "Uses nothing outside AppleCat" : "Uses " + Wording.And(uses));
         }
 
+        if (info.Places.Length > 0)
+        {
+            parts.Add(info.Places);
+        }
+
         parts.AddRange(info.Files.Select(f => $"Comes with {f}"));
 
         if (loaded is not null)
@@ -459,7 +464,9 @@ public sealed class ExtensionList(ChatApp app)
             }
 
             Add("Commands", loaded.Commands.Select(c => "/" + c.Command.Name));
-            foreach (var place in Enum.GetValues<ActionPlace>())
+
+            // Where there are no menus, each is only a command, which is named above.
+            foreach (var place in app.Kind == ClientKind.Cli ? [] : Enum.GetValues<ActionPlace>())
             {
                 Add(place switch
                 {
@@ -534,7 +541,7 @@ public sealed class ExtensionList(ChatApp app)
             : null;
     }
 
-    private string NotFor(string name) => $"{name} works only in {(app.Kind == ClientKind.Cli ? "AppleCat with windows, and not in a terminal" : "AppleCat for the terminal")}";
+    private string NotFor(string name) => $"{name} works only in {(app.Kind == ClientKind.Cli ? "the desktop version of AppleCat" : "the terminal version of AppleCat")}";
 
     /// <summary>
     /// Installs a package in place of an older one, whose settings stay, and loads it if that is

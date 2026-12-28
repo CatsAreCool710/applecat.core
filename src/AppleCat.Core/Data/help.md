@@ -41,7 +41,7 @@ See: join, invites, knock
 ## topic
 - `/topic`: shows the topic, who set it and when
 - `/topic Welcome to the cats`: changes it
-- `/topic ` and then Tab: puts the topic there is in the line, to change a part of it
+- `/topic `: with Tab after it, puts the topic there is in the line, to change a part of it
 - `/topic -`: removes it
 See: mode, chanset
 
@@ -114,20 +114,20 @@ See: msg, echo
 ## title
 The site of the link sees that someone at your address, or that of your proxy, asks for the page. The setting link_titles looks up every new link by itself.
 - `/title`: tells what the last link here goes to
-- `/title 3`: the link in the message that Ctrl+3 reads
+- `/title 3`: the link in the third newest message{desktop:, the one that Ctrl+3 reads}
 See: urls, view, picture
 
 ## picture
-Works for links to pictures and to pages that have one. The site sees that someone at your address, or that of your proxy, asks for it. The setting link_pictures shows the pictures of new links by themselves. Pictures that move are still until you choose otherwise with `/set animations hover` or `always`.
+Works for links to pictures and to pages that have one. The site sees that someone at your address, or that of your proxy, asks for it.{desktop: The setting link_pictures shows the pictures of new links by themselves. Pictures that move are still until you choose otherwise with `/set animations hover` or `always`.}
 - `/picture`: shows the picture of the last link here
-- `/picture 3`: the link in the message that Ctrl+3 reads
+- `/picture 3`: the link in the third newest message{desktop:, the one that Ctrl+3 reads}
 - `/picture -hide`: takes the newest picture out of the messages
 See: title, view
 
 ## reply
-On servers and in programs that show replies, yours is shown with the message it answers. The General page of Settings can quote the message too, for older programs.
+On servers and in programs that show replies, yours is shown with the message it answers.{desktop: The General page of Settings can quote the message too, for older programs.}
 - `/reply Yes, I am`: answers the last message that mentions you
-- `/reply -3 That works`: answers the third newest message, the one that Ctrl+3 reads
+- `/reply -3 That works`: answers the third newest message{desktop:, the one that Ctrl+3 reads}
 See: react, redact
 
 ## resend
@@ -170,7 +170,7 @@ A text that makes 5 messages or more is asked about before it is sent. `/set pas
 See: raw, upload
 
 # Reading
-What was said before is kept on this computer, unless you turn that off under History and logs in Settings.
+What was said before is kept on this computer, unless you turn that off{desktop: under History and logs in Settings}{terminal: with `/set keep_history off`}.
 
 ## last
 - `/last`: reads the newest message here
@@ -220,7 +220,7 @@ See: bookmark, search
 See: unread, catchup
 
 ## find
-Each time, it goes to one further back. F3 and Shift+F3 go on with it.
+Each time, it goes to one further back.{desktop: F3 and Shift+F3 go on with it.}
 - `/find dinner`: goes to the last message with dinner in it
 - `/find -newer`: goes to the next newer one with the same words
 - `/find -older`: goes to the next older one
@@ -289,7 +289,7 @@ A link that may be fake isn't opened at once: AppleCat says where it really goes
 See: urls, copy
 
 ## copy
-- `/copy`: copies the last message, in the format that Settings has
+- `/copy`: copies the last message{desktop:, in the format that Settings has}
 - `/copy 3`: copies the third last
 - `/copy -words`: only what was said. -time copies it with the time, and -nick only the nick
 - `/copy -last 5`: the last five messages
@@ -314,7 +314,7 @@ What is cleared stays in the history. Going up from the first message loads it a
 See: scrollback
 
 # Buffers
-Everything in the list is a buffer: servers, channels, private chats, and those that you make yourself. Each has a number for Alt and that number.
+Everything in the list is a buffer: servers, channels, private chats, and those that you make yourself. Each has a number for {windows linux:Alt}{mac:Option} and that number.
 
 ## goto
 Part of a name is enough.
@@ -332,7 +332,7 @@ See: buffer, unread
 - `/buffer number 1`: makes this the first
 - `/buffer move up`: moves it one place up in the numbers
 - `/buffer move 5`: moves it to the fifth place, and the others make room
-- `/buffer order up`: moves it one place up in the list of buffers, as dragging it does
+- `/buffer order up`: moves it one place up in the list of buffers{desktop:, as dragging it does}
 - `/buffer order name`: puts this network's buffers in the order of their names again
 - `/buffer beside #dogs`: shows #dogs beside this one. See the splits topic
 - `/buffer new notices NOTICES`: makes a buffer for all notices. See the levels topic, and the one called own_buffers
@@ -343,7 +343,7 @@ Numbers and the list are two orders that usually agree. `move` changes only the 
 See: goto, close, levels, layout, splits, pin
 
 ## layout
-The numbers of the buffers, their order in the list, which are pinned, which are in windows of their own, and which are beside each other.
+The numbers of the buffers, their order in the list, which are pinned,{desktop: which are in windows of their own,} and which are beside each other.
 - `/layout save`: every buffer keeps its number, also after a restart
 - `/layout save evening`: saves how it is now as evening
 - `/layout load evening`: goes back to that
@@ -367,7 +367,7 @@ See: unpin, goto
 See: pin
 
 ## chanset
-Shows and changes the settings that the Alt+Enter window has.
+Shows and changes the settings of one buffer{desktop:, the same that its Alt+Enter window has}.
 - `/chanset`: lists the settings of this buffer
 - `/chanset muted on`: changes one
 - `/chanset join_on_connect off`: this channel is only joined when you join it
@@ -486,7 +486,7 @@ See: dehilight, mentions, filter, personsound
 ## personsound
 - `/personsound ann private`: messages from ann have AppleCat's sound for a private message. The word after the nick is always a sound
 - `/personsound ann meow`: or one that you added with `/own_sounds`
-- `/personsound ann C:\Sounds\ann.wav`: or a file. With `choose` in its place you find it in a window
+- `/personsound ann C:\Sounds\ann.wav`: or a file.{desktop: With `choose` in its place you find it in a window}
 - `/personsound ann meow -private`: only for her private messages
 - `/personsound ann topic -in #cats,#dogs -network Libera`: only in these channels, on that network
 - `/personsound ann play`: plays it
@@ -508,7 +508,7 @@ See: friend, colors, colortheme, personsound
 
 ## own_sounds
 AppleCat keeps a copy of each, so they still play when the files are gone, and a backup has them too.
-- `/own_sounds add`: finds a sound or a zip file with several in a window
+{desktop:- `/own_sounds add`: finds a sound or a zip file with several in a window}
 - `/own_sounds add ~/Downloads/meow.wav`: or takes it by its name
 - `/own_sounds play meow`: plays it
 - `/own_sounds rename meow kitten`: gives it another name
@@ -745,7 +745,7 @@ See: nick, whois
 See: mode, oper
 
 # Running a channel
-These need op, and some of them halfop. Channel tools in the Buffer menu has the same with lists to choose from.
+These need op, and some of them halfop.{desktop: Channel tools in the Buffer menu has the same with lists to choose from.}
 
 ## op
 - `/op ann bob`: gives both op
@@ -854,7 +854,7 @@ See: invite, exceptions, masks, mode
 See: op, ban, umode
 
 # Server operators
-Only for the people who run a network. Which of these there are, and how a time is written, depends on the server. IRCop tools in the Tools menu has the same.
+Only for the people who run a network. Which of these there are, and how a time is written, depends on the server.{desktop: IRCop tools in the Tools menu has the same.}
 
 ## oper
 The setting opermode has the modes that are set for you when you become one, such as +s.
@@ -1197,7 +1197,7 @@ See: raw, set
 See: cap
 
 # Bouncers
-A bouncer stays connected for you and keeps what you miss. Bouncer networks in the AppleCat menu has the same in a window.
+A bouncer stays connected for you and keeps what you miss.{desktop: Bouncer networks in the AppleCat menu has the same in a window.}
 
 ## bouncer
 For the networks, channels and users of soju or ZNC. It works on any network, and the answers come where you typed it. With more than one bouncer, type it on a network of the one that you mean. The bouncer itself is only in the list while it is open or can't connect, unless `/set show_bouncers on` keeps it there. The options for add and modify are -name, -nick, -user, -realname, -password for the server's password, -port, -tls and -notls, with modify also -address, and on ZNC -alternate_nick. ZNC can't rename a network, and -address adds another server there.
@@ -1230,7 +1230,7 @@ See: bouncer
 See: controlpanel, playback, detach
 
 ## controlpanel
-Changes your networks and settings on ZNC. The Bouncer window and `/bouncer` need this module. Load it once with `/znc LoadMod controlpanel`.
+Changes your networks and settings on ZNC. {desktop:The Bouncer window and `/bouncer` need}{terminal:`/bouncer` needs} this module. Load it once with `/znc LoadMod controlpanel`.
 - `/controlpanel help`: lists what the module can do
 - `/controlpanel Set QuitMsg $me Back tomorrow`: changes what others read when ZNC itself quits
 See: znc
@@ -1276,7 +1276,7 @@ Goes straight to the other person, without the server. You see each other's addr
 See: upload
 
 ## log
-Which files, and how they are named, is under History and logs in Settings.
+{desktop:Which files, and how they are named, is under History and logs in Settings.}{terminal:`/set logs` lists the settings for which files, and how they are named.}
 - `/log`: says whether this buffer is logged
 - `/log on`: logs it to a text file
 - `/log open mentions.log HILIGHT`: also writes every mention to a file
@@ -1302,7 +1302,7 @@ See: export, clear, history
 
 ## backup
 The file has your settings, scripts, themes and history. Saved passwords and encryption keys are only in it when you give it a password. Without a file name it goes to your Documents folder. What you type after -password isn't kept.
-- `/backup`: opens the window for it
+{desktop:- `/backup`: opens the window for it}
 - `/backup create`: makes one, and says where it is
 - `/backup create -nohistory cats.zip`: without the history, to a file in your own folder
 - `/backup create -password PASSWORD`: with your saved passwords
@@ -1348,7 +1348,7 @@ See: setkey, keys
 See: setkey, delkey
 
 # Settings and shortcuts
-Everything in the Settings window can be changed by typing too.
+{desktop:Everything in the Settings window can be changed by typing too.}{terminal:Every setting is shown and changed by typing.}
 
 ## set
 - `/set`: lists every setting
@@ -1369,13 +1369,13 @@ See: toggle, network, chanset
 See: set
 
 ## bind
-- `/bind`: lists the keyboard shortcuts, those of the menus and your own
+- `/bind`: lists the keyboard shortcuts{desktop:, those of the menus and your own}
 - `/bind -list`: lists every action that can have one
 - `/bind -list zoom`: or those with a word in them
 - `/bind Ctrl+F2 /away Lunch`: Ctrl+F2 runs a command, whatever it did before
 - `/bind Ctrl+F2 /away Lunch; /disconnect Lunch`: one shortcut can run several
 - `/bind Ctrl+D,A /join #cats`: a shortcut of two keys, Ctrl+D and then A
-- `/bind F9 search`: F9 does what is in a menu, besides the keys that it has
+{desktop:- `/bind F9 search`: F9 does what is in a menu, besides the keys that it has}
 - `/bind Ctrl+F2`: tells what a shortcut does
 - `/bind -delete Ctrl+F2`: takes it away
 - `/bind -reset F9`: F9 does what it usually does
@@ -1402,7 +1402,7 @@ See: bind, alias
 See: set
 
 ## alias
-AppleCat comes with some, such as /j for /join. They can be changed and removed like your own, here or on the Aliases page of Settings. Between commands goes a ;. $* is all that you type after the name, $0 the first word, $1 the second, and $1- everything from the second on. See the variables topic for more.
+AppleCat comes with some, such as /j for /join. They can be changed and removed like your own{desktop:, here or on the Aliases page of Settings}. Between commands goes a ;. $* is all that you type after the name, $0 the first word, $1 the second, and $1- everything from the second on. See the variables topic for more.
 - `/alias hi /me waves at $*`: makes /hi
 - `/alias -hi`: removes it
 - `/alias awhile /away Back soon ; /wait 300 ; /back`: makes /awhile, which sets you away for five minutes
@@ -1427,7 +1427,7 @@ See: alias, ctcpreplies, echo
 See: set, bind
 
 ## ctcpreplies
-What your program answers when someone asks it for its version or the time. Default messages in Settings has them too.
+What your program answers when someone asks it for its version or the time.{desktop: Default messages in Settings has them too.}
 - `/ctcpreplies`: lists the replies
 - `/ctcpreplies VERSION AppleCat`: changes one
 - `/ctcpreplies -VERSION`: stops answering it
@@ -1502,9 +1502,9 @@ See: timer, alias
 Runs a program or a command of the system's shell, with all that you may do on this computer, and doesn't ask first. Only you see and hear what it writes, unless you send it somewhere. Up to 20 lines are read to you, and of more you hear how many there are.
 
 Options go before the command and can be shortened, as -o for -out. In an alias, leave out variables with the words of others, such as $topic, as the shell would run what they wrote.
-- `/exec ipconfig`: shows what it writes
+- `/exec {windows:ipconfig}{linux:ip addr}{mac:ifconfig}`: shows what it writes
 - `/exec -o ver`: sends it to the open channel or chat. Mistakes that it writes stay with you
-- `/exec -o -limit 10 ipconfig`: sends only the first 10 lines. `/set exec_sent 10` does that every time
+- `/exec -o -limit 10 {windows:ipconfig}{linux:ip addr}{mac:ifconfig}`: sends only the first 10 lines. `/set exec_sent 10` does that every time
 - `/exec -msg ann whoami`: sends it to ann, and with -notice as notices
 - `/exec - COMMAND`: doesn't say that it ended
 - `/exec -name build COMMAND`: gives it a name, to use in place of its number
@@ -1514,7 +1514,7 @@ Options go before the command and can be shortened, as -o for -out. In an alias,
 - `/exec -close`: ends everything that is running, and sends no more of it. `/exec -close %0` ends only number 0
 - `/exec -in %0 yes`: writes yes to it, as if you typed it there
 - `/exec -window %0`: shows its output here from now on
-- `/exec -int %0`: sends it a signal, as with -term, -kill, -hup or -stop. On Windows, all of them end it
+- `/exec -int %0`: {windows:ends it, as -term, -kill, -hup and -stop do}{linux mac:sends it a signal, as with -term, -kill, -hup or -stop}
 
 Everything it writes goes out, however much that is: a few lines at once, and then one every two seconds, so that the server doesn't disconnect you.
 
@@ -1559,7 +1559,7 @@ The file has everything that you and others say, so look through it before you s
 - `/rawlog open`: writes every line to and from the servers to a new file in the logs folder, without passwords
 - `/rawlog open ~/raw.log`: to a file of your own
 - `/rawlog close`: ends it, and says where it is
-- `/rawlog -window`: opens a window with the lines as they come
+{desktop:- `/rawlog -window`: opens a window with the lines as they come}
 See: debug, raw, log
 
 ## recv
@@ -1665,7 +1665,7 @@ Square brackets leave out a part when its variable is empty: [, $topic]. Write $
 
 With a colon, you say how to write one: ${time:h:mm tt} for 5:30 PM, ${date:dddd} for the day of the week, ${topic:40} for at most 40 letters, and ${C:upper} or ${C:lower} for capitals or small letters.
 
-Plugins and scripts can add more. Those begin with whose they are and a dot, such as $np.track from Now playing or $sysinfo.cpu from System info. On the plugin's own page in Settings, $track is enough.
+Plugins and scripts can add more. Those begin with whose they are and a dot, such as $np.track from Now playing or $sysinfo.cpu from System info. {desktop:On the plugin's own page in Settings}{terminal:In the plugin's own settings}, $track is enough.
 
 /variables lists all of them, with what they are now.
 - `/variables np.`: lists those of Now playing

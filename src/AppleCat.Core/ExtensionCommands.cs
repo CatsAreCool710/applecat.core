@@ -240,6 +240,12 @@ public static partial class Commands
             Show(c, $"{item.Info.Name} {item.Info.Version}{state}: {item.Info.About}");
         }
 
+        // Whoever looks for one by name wants to know why it isn't there.
+        foreach (var item in catalog.Elsewhere.Where(i => text.Length > 0 && i.Info.IsPlugin == isPlugin && Has(i.Info.Name)))
+        {
+            Show(c, c.App.Extensions.WhyNot(item.Info) ?? item.Info.Name);
+        }
+
         var (one, many) = isPlugin ? ("plugin", "plugins") : ("script", "scripts");
         return await Answer(c, found.Count == 0 ? $"No {many} found" : Listed(c, Wording.Count(found.Count, one, many)));
     }
@@ -273,7 +279,7 @@ public static partial class Commands
             return await Problem(c, problem);
         }
 
-        return catalog.Find(name, isPlugin) is not { } item ? await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} on AppleCat's site, and no such file")
+        return (catalog.Find(name, isPlugin) ?? catalog.FindElsewhere(name, isPlugin)) is not { } item ? await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} on AppleCat's site, and no such file")
             : await catalog.InstallAsync(item, loads: true) is { } mistake ? await Problem(c, mistake)
             : await Answer(c, "Installed. " + c.App.Extensions.Greeting(item.Info.Name));
     }
@@ -303,7 +309,7 @@ public static partial class Commands
 
         if (updates.Count == 0 && known is not null)
         {
-            Tell(all.InfoOf(known, isPlugin).Changes, isOne: false);
+            Tell(ExtensionChange.For(all.InfoOf(known, isPlugin).Changes, c.App.Kind), isOne: false);
         }
 
         return await Answer(c, updates.Count > 0 ? Listed(c, Wording.Count(updates.Count, "update", "updates"))
@@ -330,7 +336,7 @@ public static partial class Commands
             return await Problem(c, problem);
         }
 
-        return catalog.Find(name, isPlugin) is { } item ? await Ask(c.With(Catalog.PageOf(item.Info).AbsoluteUri), WindowRequest.Browse)
+        return (catalog.Find(name, isPlugin) ?? catalog.FindElsewhere(name, isPlugin)) is { } item ? await Ask(c.With(Catalog.PageOf(item.Info).AbsoluteUri), WindowRequest.Browse)
             : await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} on the site");
     }
 

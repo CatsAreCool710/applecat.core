@@ -25,6 +25,25 @@ namespace AppleCat.Core.Extensions;
 /// <summary>What changed in one version of a script or plugin, in words for the people who use it.</summary>
 public sealed record ExtensionChange(string Version, ImmutableArray<string> What)
 {
+    private const string Desktop = "Desktop: ";
+    private const string Terminal = "Terminal: ";
+
+    /// <summary>
+    /// What concerns this version of AppleCat. A line that begins with "Desktop: " or "Terminal: " is only for
+    /// that one, and is shown without it. A version with nothing else is left out.
+    /// </summary>
+    public static ImmutableArray<ExtensionChange> For(IEnumerable<ExtensionChange> changes, ClientKind kind)
+    {
+        var (its, others) = kind == ClientKind.Cli ? (Terminal, Desktop) : (Desktop, Terminal);
+        return
+        [
+            .. changes.Select(c => c with
+            {
+                What = [.. c.What.Where(w => !w.StartsWith(others, StringComparison.Ordinal)).Select(w => w.StartsWith(its, StringComparison.Ordinal) ? w[its.Length..] : w)],
+            }).Where(c => c.What.Length > 0),
+        ];
+    }
+
     /// <summary>Several, the newest first, as text.</summary>
     public static string TextOf(IEnumerable<ExtensionChange> changes) =>
         string.Join('\n', changes.Select(c => string.Join('\n', c.What.Select(w => "- " + w).Prepend($"New in {c.Version}:"))));

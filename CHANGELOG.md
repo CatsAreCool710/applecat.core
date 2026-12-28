@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- The help is only about the program and system that show it. In `help.md`, `{desktop: …}`, `{terminal: …}`, `{windows: …}`, `{linux: …}` and `{mac: …}` mark what is only for one, also several at once, as in `{linux mac: …}`. `Help.For` and `Help.Topic` take the `ChatApp` for that. On a Mac the keys and paths are those of a Mac.
+- `/plugin about` and `/script about` say on which systems and in which versions of AppleCat something works. Looking for or installing one that doesn't work here says why. `Catalog.Elsewhere` has those, and `ExtensionInfo.Places` says it in words.
+- What is new in a script or plugin can begin with "Desktop: " or "Terminal: " to be shown only there (`ExtensionChange.For`).
+- `/import` keeps the password of every server of a network, and not only of one.
 - Buffer is the word for conversations in everything that people read. The command is `/buffer`, and `/window`, `/w`, `/win`, `/wc`, `/wn`, `/wl` and `/wg` are aliases that come with AppleCat. Names in settings, scripts and plugins stay as they were.
 - A buffer of the user's can hold channels and private chats: `/buffer new NAME #cats #dogs`, `add`, `remove`, `talk`, `next_channel` and `previous_channel`. `ChatApp.Current` is the one that the user types to, `Conversation.Buffer` what it is shown in, and `Conversation.Parts` what a buffer has. `ChatApp.Hold` and `Release` put one in and take it out, `NeighborPart` finds the next, and `AllConversations` has those in buffers too. Programs show the lines of `Current.Buffer`.
 - `CommonNetworks` has 86 networks. Settings from before get the new ones once. `ChatApp.ListedNetworks` is what to list, and `networks_used_only` leaves out those that were never used.

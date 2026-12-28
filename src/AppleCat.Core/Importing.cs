@@ -220,7 +220,8 @@ public static partial class Importing
         }
     }
 
-    private static void AddServerPassword(ImportedNetwork to, string password)
+    /// <param name="server">Which of its servers has it, or null for the first.</param>
+    private static void AddServerPassword(ImportedNetwork to, string password, ServerEntry? server = null)
     {
         if (password.Length == 0)
         {
@@ -230,7 +231,7 @@ public static partial class Importing
         to.IsOwn = true;
         if (Readable(password) is { Length: > 0 } known)
         {
-            to.Secrets[Core.Secrets.Server(to.Config.Id)] = known;
+            to.Secrets[server is null ? Core.Secrets.Server(to.Config.Id) : NetworkEdits.PasswordName(to.Config, server)] = known;
         }
         else
         {
@@ -328,7 +329,7 @@ public static partial class Importing
             if (name.Length > 0 && all.Find(n => n.Config.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known)
             {
                 known.Config.OtherServers.Add(Server(host, port, usesTls));
-                AddServerPassword(known, known.Secrets.ContainsKey(Core.Secrets.Server(known.Config.Id)) ? "" : server.Text("password"));
+                AddServerPassword(known, server.Text("password"), ServerEntry.Read(known.Config.OtherServers[^1]));
                 known.IsOwn |= IsYes(server.Text("autoconnect"));
                 continue;
             }

@@ -68,7 +68,9 @@ internal static class CatalogPages
             list.Append("<ul>\n");
             foreach (var item in group)
             {
-                list.Append(CultureInfo.InvariantCulture, $"<li><a href=\"{item.Info.Name}/\">{Encode(item.Info.Name)}</a>: {Encode(item.Info.About)}</li>\n");
+                // Only what isn't for everyone says so here. The page of each has all of it.
+                var where = item.Info.SystemNames.Length > 0 || !(item.Info.WorksIn(ClientKind.Gui) && item.Info.WorksIn(ClientKind.Cli)) ? ". " + item.Info.Places : "";
+                list.Append(CultureInfo.InvariantCulture, $"<li><a href=\"{item.Info.Name}/\">{Encode(item.Info.Name)}</a>: {Encode(item.Info.About.TrimEnd('.') + where)}</li>\n");
             }
 
             list.Append("</ul>\n");
@@ -95,7 +97,8 @@ internal static class CatalogPages
         Add("Author", Encode(info.Author));
         Add("License", Encode(info.License));
         Add("Website", Uri.TryCreate(info.Website, UriKind.Absolute, out var site) && site.Scheme is "https" or "http" ? $"<a href=\"{Encode(info.Website)}\">{Encode(info.Website)}</a>" : "");
-        Add("Works on", info.SystemNames.Length > 0 ? Encode(info.SystemNames) : "");
+        Add("Works on", Encode(info.SystemNames.Length > 0 ? info.SystemNames : "Windows, Linux and macOS"));
+        Add("Works in", Encode(info.AppNames.Length > 0 ? info.AppNames : "the desktop and terminal versions"));
         Add("Needs AppleCat", Encode(info.NeedsInWords));
         Add("Uses", info.IsPlugin ? "anything, because it is a plugin" : item.Uses.Length > 0 ? Encode(string.Join(", ", item.Uses)) : "nothing besides AppleCat");
         Add("Size", $"{Math.Max(1, item.Size / 1024)} KB");

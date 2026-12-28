@@ -63,6 +63,9 @@ public sealed class Catalog(ChatApp app) : IDisposable
     /// <summary>What was on the site for this system and kind of AppleCat when it was last asked, scripts first, in order of their names.</summary>
     public ImmutableArray<CatalogItem> Items { get; private set; } = [];
 
+    /// <summary>What is on the site for other systems, or for the other version of AppleCat, to say so when someone wants it here.</summary>
+    public ImmutableArray<CatalogItem> Elsewhere { get; private set; } = [];
+
     /// <summary>The list or what is newer in it may have changed.</summary>
     public event Action? Changed;
 
@@ -86,10 +89,14 @@ public sealed class Catalog(ChatApp app) : IDisposable
 
     /// <summary>What an update brings: the changes since the version that is here, the newest first. None when there is no update.</summary>
     public IReadOnlyList<ExtensionChange> News(CatalogItem item) =>
-        IsUpdate(item) ? [.. item.Info.Changes.Where(c => ProgramVersion.IsNewer(c.Version, VersionHere(item)!))] : [];
+        IsUpdate(item) ? ExtensionChange.For(item.Info.Changes.Where(c => ProgramVersion.IsNewer(c.Version, VersionHere(item)!)), app.Kind) : [];
 
     public CatalogItem? Find(string name, bool isPlugin) =>
         Items.FirstOrDefault(i => i.Info.IsPlugin == isPlugin && i.Info.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>One that is on the site and doesn't work here, or null.</summary>
+    public CatalogItem? FindElsewhere(string name, bool isPlugin) =>
+        Elsewhere.FirstOrDefault(i => i.Info.IsPlugin == isPlugin && i.Info.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Where the page about one is.</summary>
     public static Uri PageOf(ExtensionInfo info)
@@ -105,7 +112,8 @@ public sealed class Catalog(ChatApp app) : IDisposable
         try
         {
             var lists = await Task.WhenAll(ListAsync("script"), ListAsync("plugin"));
-            Items = [.. lists.SelectMany(l => l)];
+            var all = lists.SelectMany(l => l).ToLookup(i => i.Info.WorksHere && i.Info.WorksIn(app.Kind));
+            (Items, Elsewhere) = ([.. all[true]], [.. all[false]]);
             app.Settings.CatalogCheckedAt = app.Clock.GetUtcNow();
             app.SaveSoon();
             Changed?.Invoke();
@@ -130,7 +138,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
         return CatalogIndex.Read(await answer.Content.ReadAsStringAsync(limit.Token)).Items
             .Where(i => i is { Info: not null, Sha256: not null, Size: > 0 and <= MostBytes } && i.Info.Kind == kind)
             .Select(i => i with { Info = ExtensionInfo.Tidy(i.Info), Uses = i.Uses.IsDefault ? [] : i.Uses })
-            .Where(i => ExtensionInfo.IsName(i.Info.Name) && i.Info.WorksHere && i.Info.WorksIn(app.Kind))
+            .Where(i => ExtensionInfo.IsName(i.Info.Name))
             .OrderBy(i => i.Info.Name, StringComparer.OrdinalIgnoreCase);
     }
 
