@@ -184,6 +184,15 @@ public sealed class Finding(ChatApp app)
         here.Found = words is not null && here.Search?.At is { } at && !words.Fits(at) ? words with { Line = at } : words;
     }
 
+    /// <summary>How many of the messages that are open here have what is searched for.</summary>
+    public static int Count(Conversation here)
+    {
+        ArgumentNullException.ThrowIfNull(here);
+        return here.Search is not { } search ? 0
+            : search.Text.Length == 0 ? here.Lines.Count(l => l is { IsChat: true, IsDeleted: false, IsMention: true })
+            : WordsOf(here, search.Text) is var words ? here.Lines.Count(words.Fits) : 0;
+    }
+
     private static FoundWords WordsOf(Conversation here, string text)
     {
         var (sender, words) = FromWhom(text);

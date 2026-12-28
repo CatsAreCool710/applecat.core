@@ -46,12 +46,20 @@ public static partial class Commands
         var isNewer = flag.Equals("-newer", StringComparison.OrdinalIgnoreCase);
         var isAgain = isNewer || flag.Equals("-older", StringComparison.OrdinalIgnoreCase);
         var words = isAgain ? after : c.Rest;
+        var isNew = false;
         if ((!isAgain || words.Length > 0 || !Finding.HasStarted(c.Conversation)) && c.Conversation.Search?.Text != words)
         {
             Finding.Start(c.Conversation, words);
+            isNew = true;
         }
 
-        return await c.App.Finding.AgainAsync(c.Conversation, isNewer) is not { } problem || await Problem(c, problem);
+        if (await c.App.Finding.AgainAsync(c.Conversation, isNewer) is { } problem)
+        {
+            return await Problem(c, problem);
+        }
+
+        // Once is enough. The next ones are of the same search.
+        return !isNew || await Answer(c, $"{Finding.Count(c.Conversation)} found here");
     }
 
     private static async Task<bool> LastLog(CommandCall c)

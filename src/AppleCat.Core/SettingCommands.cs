@@ -378,7 +378,7 @@ public static partial class Commands
         }
 
         var (whyNot, note) = changed();
-        return whyNot is not null ? Problem(c, whyNot) : Answer(c, $"{found[0].Name}: {Shown(found[0], on)}{note}");
+        return whyNot is not null ? Problem(c, whyNot) : Answer(c, $"{found[0].Name}: {Shown(found[0], on)}{note}{(found[0].Note?.Invoke(on) is { } more ? ". " + more : "")}");
     }
 
     private static string NoSection(string name) => $"There is no section {name}. /set -section lists them";

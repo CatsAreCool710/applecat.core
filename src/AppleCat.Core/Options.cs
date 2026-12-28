@@ -60,6 +60,9 @@ public sealed record NamedSetting<T>(
     /// <summary>Other names that it is still known by when they are typed. They aren't listed.</summary>
     public ImmutableArray<string> OldNames { get; init; } = [];
 
+    /// <summary>What there is to say about how it is set now, beside the value, or null for nothing.</summary>
+    internal Func<T, string?>? Note { get; init; }
+
     /// <summary>What it is among, such as sounds.</summary>
     public string Section { get; init; } = "";
 }
@@ -376,7 +379,10 @@ public static class Options
         .. In("appearance",
         [
             Choice<Preferences, ThemeChoice>("theme", "The colors", p => p.Theme, (p, v) => p.Theme = v),
-            new("accent", $"The accent color, in buttons, marks and what is selected: theme, system, {string.Join(", ", Accents.All.Select(a => a.Name))}, or a number such as #FF8800", [Accents.OfTheme, Accents.OfSystem, .. Accents.All.Select(a => a.Name)], Accents.Read, Accents.Set),
+            new("accent", $"The accent color, in buttons, marks and what is selected: theme, system, {string.Join(", ", Accents.All.Select(a => a.Name))}, or a number such as #FF8800", [Accents.OfTheme, Accents.OfSystem, .. Accents.All.Select(a => a.Name)], Accents.Read, Accents.Set)
+            {
+                Note = p => p.FollowsSystemAccent && Accents.System is null && Accents.Read(p) == Accents.OfSystem ? "This system has no accent color, so it is that of the theme" : null,
+            },
             Text<Preferences>("colortheme_day", "The color theme while the system uses light colors, default for the usual colors, or nothing to stay with the one in use", p => p.DayColorTheme, (p, v) => p.DayColorTheme = v),
             Text<Preferences>("colortheme_night", "The color theme while the system uses dark colors, default for the usual colors, or nothing to stay with the one in use", p => p.NightColorTheme, (p, v) => p.NightColorTheme = v),
             Number<Preferences>("zoom", "The size of everything in percent", p => (int)Math.Round(p.TextScale * 100), (p, v) => p.TextScale = v / 100d, 50, 400),

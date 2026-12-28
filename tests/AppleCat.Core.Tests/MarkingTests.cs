@@ -91,6 +91,7 @@ public sealed class MarkingTests
         await Commands.TypedAsync(t.App, a, "/find -older");
         Assert.Equal("Cat|cat", Marked(a, "Cat and cat"));
 
+        Assert.Equal(1, a.Lines.Count(l => l.Text.EndsWith(" found here", StringComparison.Ordinal)));
         await Commands.TypedAsync(t.App, a, "/find from:bob cat");
         Assert.Equal(("", "CAT"), (Marked(a, "Cat and cat"), Marked(a, "my CAT")));
         await Commands.TypedAsync(t.App, a, "/find from:bob");

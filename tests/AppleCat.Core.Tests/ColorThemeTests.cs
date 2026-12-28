@@ -93,6 +93,9 @@ public sealed class ColorThemeTests : IDisposable
         Assert.True(await Type("/set accent system"));
         Accents.System = null;
         Assert.Equal(usual, Now());
+        Assert.True(await Type("/set accent theme"));
+        Assert.True(await Type("/set accent system"));
+        Assert.EndsWith("This system has no accent color, so it is that of the theme", t.Listener.Said[^1], StringComparison.Ordinal);
     });
 
     [Fact]
