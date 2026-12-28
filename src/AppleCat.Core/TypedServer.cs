@@ -183,14 +183,14 @@ public sealed record ServerEntry(string Host, int? Port = null)
     }
 
     /// <summary>What goes after the address and the port.</summary>
-    internal string Options => string.Concat(
+    public string Options => string.Concat(
         AddressKind switch { Irc.Net.AddressKind.IPv4 => " -4", Irc.Net.AddressKind.IPv6 => " -6", _ => "" }, LocalAddress.Length > 0 ? " -host " + LocalAddress : "").TrimStart();
 
     /// <summary>It is the same server as the other, whatever else is set.</summary>
     internal bool IsAt(string host, int? port, bool isFirstEncrypted) => Host.Equals(host, StringComparison.OrdinalIgnoreCase) && (port is null || port == PortIn(isFirstEncrypted));
 
     /// <summary>How it is called in a list, such as irc.example.org 6697.</summary>
-    internal string Describe(bool isFirstEncrypted) => string.Create(CultureInfo.InvariantCulture,
+    public string Describe(bool isFirstEncrypted) => string.Create(CultureInfo.InvariantCulture,
         $"{Host} {PortIn(isFirstEncrypted)}{(IsEncrypted(isFirstEncrypted) ? "" : ", without encryption")}{AddressKind switch { Irc.Net.AddressKind.IPv4 => ", only IPv4", Irc.Net.AddressKind.IPv6 => ", only IPv6", _ => "" }}{(LocalAddress.Length > 0 ? $", from {LocalAddress}" : "")}");
 
     public override string ToString()

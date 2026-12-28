@@ -640,8 +640,9 @@ public sealed class NetworkDraft
     /// Commands with ; between them, as people have them for other programs: a slash is not needed,
     /// a ^ in front hides nothing here, and a wait is in milliseconds.
     /// </summary>
-    internal static List<string> ReadCommands(string text)
+    public static List<string> ReadCommands(string text)
     {
+        ArgumentNullException.ThrowIfNull(text);
         List<string> commands = [];
         foreach (var part in text.Replace("\\;", "\u0001", StringComparison.Ordinal).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
