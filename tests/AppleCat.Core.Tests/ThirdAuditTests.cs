@@ -254,7 +254,7 @@ public sealed class ThirdAuditTests : IDisposable
 
             t.App.Current = t.Network.Server;
             Assert.True(await Type(t, $"/backup create {In("typed.zip")}"));
-            Assert.Contains("2 certificates with an unprotected key", t.App.Announcer.Last, StringComparison.Ordinal);
+            Assert.Contains("without 2 certificates whose key isn't protected. Only a backup with a password can have them", t.App.Announcer.Last, StringComparison.Ordinal);
         }
 
         Directory.CreateDirectory(In("two", "restore.zip"));

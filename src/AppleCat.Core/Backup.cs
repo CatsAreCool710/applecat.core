@@ -97,6 +97,10 @@ public static class Backup
         return path;
     }
 
+    /// <summary>What to say after a backup was made without some of the certificates, or nothing when it has all.</summary>
+    public static string LeftOut(int certificates) => certificates == 0 ? ""
+        : $", but without {Wording.Count(certificates, "certificate", "certificates")} whose key isn't protected. Only a backup with a password can have {(certificates == 1 ? "it" : "them")}";
+
     /// <summary>
     /// Makes a backup. Without a <paramref name="password"/> there are no passwords in it, and no
     /// certificates whose key is open in their file. Returns how many of those were left out.

@@ -96,7 +96,7 @@ public static partial class Commands
 
         var leftOut = await Backup.CreateAsync(c.App, path, !typed.Has("nohistory"), typed["password"]);
         return await Answer(c, $"Backup saved to {path}, {(typed["password"].Length > 0 ? "with" : "without")} saved passwords"
-            + (leftOut > 0 ? $". {Wording.Count(leftOut, "certificate", "certificates")} with an unprotected key isn't in it. With -password it is" : ""));
+            + Backup.LeftOut(leftOut));
     }
 
     private static async Task<bool> RestoreBackup(CommandCall c, CommandOptions typed, string path)
