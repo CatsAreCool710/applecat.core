@@ -43,6 +43,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/debug` shows the events that scripts get, why a sound didn't play, all about a line, hidden characters, what scripts and plugins added and how long they take, their mistakes, and memory.
+- `/rawlog` writes the lines to and from the servers to a file, without passwords. `/recv` acts as if the server had sent one.
+- `/script` and `/plugin` have `check`, which says what to mend, and `watch`, which loads one again when it is saved. `/plugin new` begins a plugin.
+- `/soundtheme` has `new`, `check`, `pack` and `play`, and `add` takes a folder too.
 - `/exec` runs a program and shows what it writes, or sends it to a conversation or a person. `/set exec_` has its settings.
 - `timestamp_speech_when`: the time of a line is spoken always, only in the foreground, or only in the background.
 - Scripts and plugins can add what AppleCat doesn't know about a server: extensions to use (`WantCapability`), the details sent with every line (`Tags`), commands with everything in them, what someone is besides op or voice (`SenderRoles`), a note on a message (`Note`), and a new password before each connection (`OnConnecting`, `applecat.password`). This is API 4.

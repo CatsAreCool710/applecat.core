@@ -233,6 +233,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public FileTransfers Files => field ??= new FileTransfers(this);
 
+    /// <summary>What /debug shows.</summary>
+    internal Debugging Debugging { get; } = new();
+
+    internal RawLog RawLog => field ??= new RawLog(this);
+
     /// <summary>What /exec started.</summary>
     internal ExecPrograms Programs => field ??= new ExecPrograms(this);
 
@@ -604,7 +609,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    internal bool NeedsRawLines => ShowsRawLines || Extensions.WantsRawLines;
+    internal bool NeedsRawLines => ShowsRawLines || RawLog.Path is not null || Extensions.WantsRawLines;
 
     /// <summary>Asks the networks that are connected for something that a script or plugin just wanted.</summary>
     internal void AskCapability(string name)
@@ -1192,18 +1197,37 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <returns>Whether it played.</returns>
     internal bool Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false, bool isChosen = false, bool isWithAnother = false)
     {
-        var info = Sounds.Of(sound);
-        var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
-        if (Preferences.PlaysSounds && (isChosen || Sounds.IsOn(Preferences, sound)) && where is not { MutesSounds: true } and not { IsMuted: true } && (isAboutUs || !Quiet.Holds(from, isPrivate))
-            && (IsActive || (Preferences.PlaysSoundsInBackground && (sound != SoundEvent.Typing || Preferences.PlaysTypingInBackground)))
-            && (where is null || !info.HasPlace || IsHeard(where))
-            && !IsQuiet && (isWithAnother || _gate.Lets(sound, age)) && Extensions.OnSound(sound))
+        var whyNot = WhySilent(sound, where, from, isPrivate, isChosen)
+            ?? (isWithAnother || _gate.Lets(sound, age) ? null : "too many sounds at once, or it is about something old")
+            ?? (Extensions.OnSound(sound) ? null : "a script or plugin stopped it");
+        Debugging.Sounded(Sounds.Of(sound).File, whyNot);
+        if (whyNot is null)
         {
             Sounded?.Invoke(sound);
-            return true;
         }
 
-        return false;
+        return whyNot is null;
+    }
+
+    /// <summary>Plays a sound for the user to hear it, whatever is turned off.</summary>
+    internal void Hear(SoundEvent sound) => Sounded?.Invoke(sound);
+
+    /// <summary>Which run of /soundtheme play goes on, or 0 for none.</summary>
+    internal long SoundsToHear { get; set; }
+
+    /// <summary>What the user turned off that a sound needs, or null when nothing holds it back.</summary>
+    private string? WhySilent(SoundEvent sound, Conversation? where, string? from, bool isPrivate, bool isChosen)
+    {
+        var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
+        return !Preferences.PlaysSounds ? "sounds are off"
+            : !isChosen && !Sounds.IsOn(Preferences, sound) ? "it is off in the sound profile"
+            : where is { MutesSounds: true } ? $"sounds are off in {where.Title}"
+            : where is { IsMuted: true } ? $"{where.Title} is muted"
+            : !isAboutUs && Quiet.Holds(from, isPrivate) ? "do not disturb is on"
+            : !IsActive && !Preferences.PlaysSoundsInBackground ? "AppleCat is in the background"
+            : !IsActive && sound == SoundEvent.Typing && !Preferences.PlaysTypingInBackground ? "typing has no sound in the background"
+            : where is not null && Sounds.Of(sound).HasPlace && !IsHeard(where) ? $"{where.Title} isn't open"
+            : IsQuiet ? "a script stopped the event" : null;
     }
 
     /// <summary>
@@ -1466,6 +1490,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Remind();
         RunTimers();
         Extensions.Tick();
+        Extensions.Reload();
         Catalog.Tick();
         Uploads.Tick();
         Files.Tick();
@@ -1721,6 +1746,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Files.StopAll();
         DirectChats.StopAll();
         Programs.CloseAll();
+        SoundsToHear = 0;
+        RawLog.Dispose();
         SaveNow();
 
         try

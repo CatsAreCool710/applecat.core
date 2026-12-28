@@ -399,6 +399,12 @@ See: soundtheme, sounds
 - `/soundtheme`: lists your sound themes
 - `/soundtheme add ~/Downloads/bells.zip`: adds one from a file
 - `/soundtheme default`: goes back to AppleCat's own sounds
+- `/soundtheme play`: plays every sound after its name, to hear what you have. With `/soundtheme play stop` it ends
+- `/soundtheme play Channels`: only those of a group, and with a name such as mention only that one
+- `/soundtheme new ~/Bells`: begins a theme of your own, with a list of the names that sounds need
+- `/soundtheme check ~/Bells`: says what is missing, misnamed, too long, or much louder than the rest
+- `/soundtheme add ~/Bells`: uses it. Do that again after each change
+- `/soundtheme pack ~/Bells`: makes the zip file to give to others
 See: soundprofile, sounds
 
 ## dnd
@@ -1194,7 +1200,10 @@ Scripts are small and written in JavaScript. Plugins are programs that can do an
 - `/script refresh`: gets the list of scripts again, and says which of yours have an update
 - `/script update`: updates all of them
 - `/script folder`: opens the folder for scripts of your own
-See: eval, plugin, timer
+- `/script check hello`: says what to mend before others get it, such as a missing version or an event that there isn't
+- `/script watch hello`: loads it again each time that you save it, and tells you when that went wrong
+- `/script pack hello`: makes the file to give to others
+See: eval, plugin, debug, timer
 
 ## plugin
 - `/plugin find`: lists the plugins that you can get
@@ -1203,6 +1212,9 @@ See: eval, plugin, timer
 - `/plugin news NowPlaying`: says what is new in it
 - `/plugin refresh`: gets the list of plugins again, and says which of yours have an update
 - `/plugin update`: updates all of them
+- `/plugin new Hello`: begins the project of a plugin of your own, in your own folder
+- `/plugin check Hello`: says what to mend before others get it
+- `/plugin watch Hello`: loads it again after each time that you build it
 
 A plugin or script that needs a key for a site takes it with a command of its own, such as `/roomtemp signin`. `/roomtemp signout` forgets it.
 See: script
@@ -1261,6 +1273,36 @@ See: alias, bind, timer
 ## echo
 - `/echo Dinner is ready`: shows a line that only you see, for aliases and timers
 See: speak, variables
+
+# Finding faults
+For when something goes wrong, and for people who make scripts, plugins and sound themes.
+
+## debug
+What it shows is only for you.
+- `/debug events`: shows each thing that happens, as scripts get it, until `/debug events off`
+- `/debug events message`: only messages. `/debug events list` has all the names
+- `/debug sounds`: shows each sound as it plays, or why it didn't
+- `/debug line`: tells all about the newest line here, such as its levels, its ID and hidden characters. With a 3 after it, the third newest
+- `/debug text cаt`: finds hidden characters, and letters from other alphabets that look alike
+- `/debug hooks`: lists what each script and plugin added and listens to, and how long it took
+- `/debug time /names`: runs a command and says how long it took
+- `/debug errors`: lists the mistakes of scripts and plugins
+- `/debug memory`: how much memory AppleCat uses, and for how long it has run
+- `/debug`: says what is shown now
+See: rawlog, recv, debugreport, script
+
+## rawlog
+The file has everything that you and others say, so look through it before you send it to someone.
+- `/rawlog open`: writes every line to and from the servers to a new file in the logs folder, without passwords
+- `/rawlog open ~/raw.log`: to a file of your own
+- `/rawlog close`: ends it, and says where it is
+See: debug, raw, log
+
+## recv
+What your scripts, sounds and filters do then is real, and answers go out as always. So try it where nobody minds.
+- `/recv :ann!ann@example.org PRIVMSG $C :Hello`: as if ann wrote Hello here
+- `/recv :ann!ann@example.org JOIN #cats`: as if she joined #cats
+See: raw, debug, rawlog
 
 # Topics
 

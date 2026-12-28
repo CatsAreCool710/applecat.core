@@ -114,6 +114,8 @@ public static partial class Commands
                 return Answer(c, all.IsEmpty ? "No sound themes, only AppleCat's own" : Listed(c, Wording.Count(all.Length, "sound theme", "sound themes")));
             case "DEFAULT" when rest.Length == 0:
                 return Use("", "AppleCat's own sounds");
+            case "NEW" or "CHECK" or "PACK" or "PLAY" when Named(c.Rest.Trim()) is null:
+                return MakeSoundTheme(c, what.ToUpperInvariant(), rest);
             case "ADD" when rest.Length > 0:
                 try
                 {

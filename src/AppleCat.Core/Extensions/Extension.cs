@@ -644,6 +644,7 @@ public sealed partial class Extension
             return otherwise;
         }
 
+        var began = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             return run();
@@ -655,6 +656,43 @@ public sealed partial class Extension
             Report(e);
             return otherwise;
         }
+        finally
+        {
+            var took = System.Diagnostics.Stopwatch.GetElapsedTime(began);
+            (_runs, _spent, _longest) = (_runs + 1, _spent + took, took > _longest ? took : _longest);
+        }
+    }
+
+    private int _runs;
+    private TimeSpan _spent;
+    private TimeSpan _longest;
+
+    /// <summary>What it added to AppleCat, what it listens to and how long that took, for its maker.</summary>
+    internal string Describe()
+    {
+        var listens = IsPlugin
+            ? new[] { ("events", Events.Count), ("typed text", Typed.Count), ("sending", Sending.Count), ("speech", Spoken.Count), ("sounds", Sounds.Count), ("lines", Lines.Count + Showing.Count),
+                ("switching", Switched.Count), ("Tab", Completing.Count), ("files", Files.Count), ("settings", SettingChanged.Count), ("connecting", Connecting.Count) }
+                .Where(h => h.Item2 > 0).Select(h => h.Item2 == 1 ? h.Item1 : $"{h.Item1} {h.Item2} times").ToList()
+            : ListensTo.Distinct().ToList();
+        var parts = new List<string>
+        {
+            OwnCommands.Count > 0 ? "commands " + string.Join(", ", OwnCommands.Select(c => "/" + c.Command.Name)) : "no commands",
+            listens.Count > 0 ? "listens to " + string.Join(", ", listens) : "listens to nothing",
+        };
+        void Add(int count, string one, string many)
+        {
+            if (count > 0)
+            {
+                parts.Add(Wording.Count(count, one, many));
+            }
+        }
+
+        Add(Timers.Count, "timer", "timers");
+        Add(_settings.Count + _conversationSettings.Count, "setting", "settings");
+        Add(Actions.Count, "menu item", "menu items");
+        Add(_runs, "run", "runs");
+        return string.Join("; ", parts) + (_runs > 0 ? $", {Core.Commands.Milliseconds(_spent)} in all and {Core.Commands.Milliseconds(_longest)} at most" : "");
     }
 
     internal void Unload()

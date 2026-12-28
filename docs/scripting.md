@@ -370,6 +370,18 @@ applecat.Show(list);
 
 The [script template](https://github.com/CatsAreCool710/applecat-script-template) and the [plugin template](https://github.com/CatsAreCool710/applecat-plugin-template) have an example that works, and a check that it can be packed, which GitHub runs for you. To have yours under **Get more**, send it to [applecat-scripts](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/CONTRIBUTING.md) or [applecat-plugins](https://github.com/CatsAreCool710/applecat-plugins/blob/dev/CONTRIBUTING.md).
 
+## Finding mistakes
+
+- `/script watch NAME` loads a script again each time that you save it, and says when something is wrong with it. `/plugin watch NAME` does it for a plugin that you build.
+- `/script check NAME` and `/plugin check NAME` say what to mend before others get it: an event that there isn't, a missing version or license, or an API number that is too low for what it uses.
+- `/debug events` shows each event as a script gets it, with all that is in it. `/debug events message` shows one kind, and `/debug events list` has the names.
+- `/recv LINE` acts as if the server had sent a line, such as `/recv :ann!ann@example.org PRIVMSG #cats :hello`. What your script answers really goes out, so try it where nobody minds.
+- `/debug hooks NAME` lists what it added and listens to, how often it ran and how long that took. Everything runs on the thread of the interface, so AppleCat stands still for that long.
+- `/debug errors` lists the mistakes since AppleCat started.
+- `/eval` runs a piece of JavaScript, and `/debug time COMMAND` measures a command.
+
+`/plugin new NAME` begins the project of a plugin, in your own folder or the one that you give after the name. It is built against the AppleCat that you have, and `dotnet build` puts it straight among your plugins. That needs the .NET SDK.
+
 ## Packages
 
 A package is one file to pass a script or plugin on in. Its name ends in `.applecat`, and in File Explorer Enter opens it in AppleCat, which shows what it says about itself and asks before installing it.

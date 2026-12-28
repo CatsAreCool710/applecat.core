@@ -204,6 +204,7 @@ public sealed class ExtensionList(ChatApp app)
 #pragma warning restore CA1031
         {
             app.Report(e);
+            Note(known, Words(e));
             _loaded.RemoveAll(l => l.Extension == extension);
             extension.Unload();
             runner?.Dispose();
@@ -249,6 +250,102 @@ public sealed class ExtensionList(ChatApp app)
             });
 
             """.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>
+    /// Makes the project of a new plugin in a folder, which is built against this AppleCat and into the
+    /// folder of plugins. Returns what is wrong, or null.
+    /// </summary>
+    internal string? MakePlugin(string name, string folder)
+    {
+        if (!ExtensionInfo.IsName(name) || !(char.IsAsciiLetter(name[0]) && name.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '_')))
+        {
+            return "The name of a plugin can have letters, digits and _, and begins with a letter";
+        }
+
+        if (Available(isPlugin: false).Concat(Available(isPlugin: true)).Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"There is already something called {name}";
+        }
+
+        var core = Path.Combine(AppContext.BaseDirectory, "AppleCat.Core.dll");
+        if (!File.Exists(core))
+        {
+            return "This AppleCat has no library to build plugins with. Begin with github.com/CatsAreCool710/applecat-plugin-template";
+        }
+
+        static string Xml(string text) => System.Security.SecurityElement.Escape(text);
+        try
+        {
+            if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
+            {
+                return $"There is something in {folder} already";
+            }
+
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, name + ".csproj"), $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
+                    <Nullable>enable</Nullable>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                    <!-- Straight to where AppleCat looks for plugins. -->
+                    <OutDir>{Xml(Path.Combine(PluginFolder, name) + Path.DirectorySeparatorChar)}</OutDir>
+                    <GenerateDependencyFile>false</GenerateDependencyFile>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <!-- AppleCat has these already, so they stay out of the plugin. -->
+                    <Reference Include="AppleCat.Core" HintPath="{Xml(core)}" Private="false" />
+                    <Reference Include="AppleCat.Irc" HintPath="{Xml(Path.Combine(AppContext.BaseDirectory, "AppleCat.Irc.dll"))}" Private="false" />
+                    <None Include="package.json" CopyToOutputDirectory="PreserveNewest" />
+                  </ItemGroup>
+                </Project>
+
+                """);
+            File.WriteAllText(Path.Combine(folder, "package.json"), $$"""
+                {
+                  "kind": "plugin",
+                  "name": "{{name}}",
+                  "version": "1.0.0",
+                  "about": "Says what it does",
+                  "author": "",
+                  "license": "",
+                  "needs": "0.1.0, API {{ProgramVersion.Api}}",
+                  "changes": [
+                    { "version": "1.0.0", "what": ["The first version"] }
+                  ]
+                }
+
+                """);
+            File.WriteAllText(Path.Combine(folder, name + "Plugin.cs"), $$"""
+                using AppleCat.Core;
+                using AppleCat.Core.Extensions;
+
+                namespace {{name}};
+
+                public sealed class {{name}}Plugin : IPlugin
+                {
+                    public void Start(Extension applecat)
+                    {
+                        applecat.AddCommand("{{name.ToLowerInvariant()}}", "[TEXT]", "Says a text twice", call =>
+                        {
+                            if (call.Rest.Length == 0)
+                            {
+                                return Task.FromResult(false);
+                            }
+
+                            return call.TellAsync($"{call.Rest} {call.Rest}");
+                        });
+                    }
+                }
+
+                """);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return e.Message;
+        }
     }
 
     /// <summary>Writes a script, all of it or nothing. A loaded one goes on as it was until it is loaded again. Returns what is wrong, or null.</summary>
@@ -569,6 +666,11 @@ public sealed class ExtensionList(ChatApp app)
 
     internal void Change() => Changed?.Invoke();
 
+    /// <summary>What went wrong in them since AppleCat started, the latest last.</summary>
+    internal ImmutableArray<(DateTimeOffset At, string Name, string Text)> Mistakes { get; private set; } = [];
+
+    private void Note(string name, string text) => Mistakes = [.. Mistakes.TakeLast(99), (app.Clock.GetUtcNow(), name, text)];
+
     internal void Report(Extension extension, Exception mistake)
     {
         // The same one again and again is only told once in a while.
@@ -579,6 +681,7 @@ public sealed class ExtensionList(ChatApp app)
         }
 
         _reported[extension.Name] = (text, app.Clock.GetTimestamp());
+        Note(extension.Name, text);
         app.Report(mistake);
         if (!extension.IsPlugin && ScriptRunner.IsRunaway(mistake) && !extension.IsUnloaded)
         {
@@ -611,6 +714,7 @@ public sealed class ExtensionList(ChatApp app)
     /// <summary>Lets them see and change an event. Null when one of them stopped it. Passwords are out of it by now.</summary>
     internal IrcEvent? Filter(ChatNetwork network, IrcEvent happened)
     {
+        app.Debugging.Happened(network, happened);
         foreach (var (extension, run) in Hooks(e => e.Events))
         {
             if (extension.Guard(() => run(network, happened), happened) is not { } next)
@@ -622,6 +726,64 @@ public sealed class ExtensionList(ChatApp app)
         }
 
         return happened;
+    }
+
+    // ---- Loading again what its maker saves.
+
+    private readonly Dictionary<(string Name, bool IsPlugin), (DateTime Loaded, DateTime Seen, Conversation Where)> _watched = [];
+
+    /// <summary>What is loaded again whenever its file changes.</summary>
+    public IEnumerable<string> Watched(bool isPlugin) => _watched.Keys.Where(k => k.IsPlugin == isPlugin).Select(k => k.Name).Order(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Loads it again whenever its file changes from now on, and tells there. Gives its name, or null when there is none.</summary>
+    public string? Watch(string name, bool isPlugin, Conversation where)
+    {
+        if (Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
+        {
+            return null;
+        }
+
+        var time = TimeOf(known, isPlugin);
+        _watched[(known, isPlugin)] = (time, time, where);
+        return known;
+    }
+
+    public bool Unwatch(string name, bool isPlugin) =>
+        _watched.Keys.FirstOrDefault(k => k.IsPlugin == isPlugin && k.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Name: not null } known && _watched.Remove(known);
+
+    /// <summary>What its maker would want to mend in one of them, or nothing.</summary>
+    public IReadOnlyList<string> Check(string name, bool isPlugin)
+    {
+        try
+        {
+            return isPlugin ? ExtensionCheck.Plugin(Path.Combine(PluginFolder, name)) : ExtensionCheck.Script(ScriptPath(name));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return [e.Message];
+        }
+    }
+
+    internal void Reload()
+    {
+        foreach (var (key, (loaded, seen, where)) in _watched.ToList())
+        {
+            var now = TimeOf(key.Name, key.IsPlugin);
+            _watched[key] = (loaded, now, where);
+
+            // Once it stays the same, since an editor or a compiler can take a while to write it.
+            if (now != loaded && now == seen && now != default)
+            {
+                _watched[key] = (now, now, where);
+                app.Write(where, [Load(key.Name, key.IsPlugin) is { } wrong ? $"{key.Name} wasn't loaded again: {wrong}" : $"{key.Name} loaded again"], interrupts: false);
+            }
+        }
+    }
+
+    private DateTime TimeOf(string name, bool isPlugin)
+    {
+        var path = isPlugin ? PluginPath(name) : ScriptPath(name);
+        return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : default;
     }
 
     internal string? OnTyped(Conversation where, string text) => Change(Hooks(e => e.Typed), h => t => h(where, t), text);

@@ -1700,6 +1700,19 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return line;
     }
 
+    /// <summary>Takes a line as if the server had sent it. False when it isn't one, and null when not connected.</summary>
+    public async Task<bool?> SimulateAsync(string line)
+    {
+        try
+        {
+            return _irc is { } irc ? await irc.SimulateAsync(line) : null;
+        }
+        catch (NotConnectedException)
+        {
+            return null;
+        }
+    }
+
     public Task<bool> SendAsync(string command, params string[] parameters) =>
         SendAsync(new IrcMessage(command, parameters));
 

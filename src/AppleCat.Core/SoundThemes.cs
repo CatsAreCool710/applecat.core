@@ -34,13 +34,51 @@ public sealed record SoundTheme(string Id, string Name, string Author, string De
 /// </summary>
 public static class SoundThemes
 {
-    private const string About = "theme.txt";
-    private const long MostOfSound = 5 * 1024 * 1024;
+    internal const string About = "theme.txt";
+    internal const long MostOfSound = 5 * 1024 * 1024;
     private const long MostOfAll = 50 * 1024 * 1024;
     private const int MostOfAbout = 16 * 1024;
 
     private static readonly string[] Endings = [".wav", ".ogg", ".mp3", ".flac", ".m4a", ".opus"];
     private static readonly ImmutableDictionary<string, SoundEvent> ByFile = Sounds.All.ToImmutableDictionary(s => s.File, s => s.Event, StringComparer.OrdinalIgnoreCase);
+
+    internal static bool IsSound(string file) => Endings.Contains(Path.GetExtension(file).ToLowerInvariant());
+
+    /// <summary>The event that a sound is for, by the name of its file.</summary>
+    internal static SoundEvent? EventOf(string file) => ByFile.TryGetValue(Path.GetFileNameWithoutExtension(file), out var sound) ? sound : null;
+
+    /// <summary>Begins a theme: a folder with its theme.txt, and a list of the names that sounds can have.</summary>
+    public static void Begin(string folder, string author)
+    {
+        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
+        {
+            throw new IOException("There is something in that folder already");
+        }
+
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, About), $"Name: {Path.GetFileName(Path.TrimEndingDirectorySeparator(folder))}\nAuthor: {author}\nDescription: \n");
+        File.WriteAllLines(Path.Combine(folder, "names.txt"),
+        [
+            "Put a sound here for each event that you want, named after it, such as mention.wav.",
+            $"It can be {Phrases.Join(Endings.Select(e => e[1..]), "or")}. What has none keeps AppleCat's own sound.",
+            "This list stays out of the theme.",
+            .. Sounds.All.GroupBy(s => s.Group).SelectMany(g => new[] { "", g.Key }.Concat(g.Select(s => $"{s.File}: {s.Name}"))),
+        ]);
+    }
+
+    /// <summary>Makes a theme of a folder with sounds and a theme.txt.</summary>
+    public static void Pack(string folder, string path)
+    {
+        var (name, author, description) = Read(File.ReadAllText(Path.Combine(folder, About))) ?? throw new InvalidDataException("Its theme.txt needs a line that starts with Name: and one with Author:");
+        var files = Directory.EnumerateFiles(folder).Where(f => IsSound(f) && EventOf(f) is not null && new FileInfo(f).Length <= MostOfSound)
+            .GroupBy(f => EventOf(f)!.Value).ToDictionary(g => g.Key, g => g.Order(StringComparer.OrdinalIgnoreCase).First());
+        if (files.Count == 0)
+        {
+            throw new InvalidDataException("It has no sounds that AppleCat knows the names of");
+        }
+
+        Make(path, name, author, description, files);
+    }
 
     /// <summary>All themes that were added, by name.</summary>
     public static ImmutableArray<SoundTheme> List(string dataFolder)
@@ -85,6 +123,20 @@ public static class SoundThemes
     /// </summary>
     public static SoundTheme Add(string dataFolder, string path)
     {
+        if (Directory.Exists(path))
+        {
+            var packed = Path.Combine(Path.GetTempPath(), $"applecat-theme-{Guid.NewGuid():N}.zip");
+            try
+            {
+                Pack(path, packed);
+                return Add(dataFolder, packed);
+            }
+            finally
+            {
+                File.Delete(packed);
+            }
+        }
+
         using var zip = ZipFile.OpenRead(path);
         var about = zip.Entries.FirstOrDefault(e => e.Name.Equals(About, StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException("It has no theme.txt, so it isn't a sound theme");
         var (name, author, _) = Read(Encoding.UTF8.GetString(Unpack(about, MostOfAbout) ?? [])) ?? throw new InvalidDataException("Its theme.txt needs a line that starts with Name: and one with Author:");
@@ -144,6 +196,13 @@ public static class SoundThemes
         return files.SetItems(own.Where(f => File.Exists(f.Value)));
     }
 
+    /// <summary>Where the sounds of a theme are that was added.</summary>
+    public static string FolderOf(string dataFolder, SoundTheme theme)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        return Path.Combine(dataFolder, Backup.Themes, Path.GetFileName(theme.Id));
+    }
+
     /// <summary>Deletes the copy that was made of a theme.</summary>
     public static void Remove(string dataFolder, SoundTheme theme)
     {
@@ -197,7 +256,7 @@ public static class SoundThemes
         return to.ToArray();
     }
 
-    private static (string Name, string Author, string Description)? Read(string text)
+    internal static (string Name, string Author, string Description)? Read(string text)
     {
         string Line(string name, int most) => text.TrimStart('\uFEFF').Split('\n').Select(l => l.Trim())
             .FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase)) is { } line && line[(name.Length + 1)..].Trim() is var value && value.Length <= most ? value : "";

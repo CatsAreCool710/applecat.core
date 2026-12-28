@@ -24,9 +24,9 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, writes, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
@@ -101,6 +101,16 @@ public static partial class Commands
             return News(c, name, isPlugin);
         }
 
+        if (what == "WATCH")
+        {
+            return Watch(c, name, isPlugin);
+        }
+
+        if (what == "CHECK")
+        {
+            return Check(c, name, isPlugin);
+        }
+
         if (name.Length == 0)
         {
             return Usage(c, kind);
@@ -108,6 +118,8 @@ public static partial class Commands
 
         switch (what)
         {
+            case "NEW" when isPlugin:
+                return BeginPlugin(c, rest);
             case "INSTALL":
                 return ExtensionInfo.IsName(rest) && !File.Exists(Uploads.PathOf(rest)) ? InstallFromCatalog(c, rest, isPlugin) : Install(c, rest, isPlugin);
             case "REMOVE":
@@ -141,6 +153,56 @@ public static partial class Commands
             default:
                 return Usage(c, kind);
         }
+    }
+
+    /// <summary>Loads a script or plugin again each time that its maker saves it.</summary>
+    private static Task<bool> Watch(CommandCall c, string name, bool isPlugin)
+    {
+        var all = c.App.Extensions;
+        var (first, after) = CommandCall.Split(name);
+        if (name.Length == 0)
+        {
+            var watched = all.Watched(isPlugin).ToList();
+            return Answer(c, watched.Count == 0 ? $"No {(isPlugin ? "plugin" : "script")} is watched" : "Loaded again when they change: " + Phrases.Join(watched));
+        }
+
+        if (first.Equals("off", StringComparison.OrdinalIgnoreCase) && after.Length > 0)
+        {
+            return all.Unwatch(after, isPlugin) ? Answer(c, $"{after} isn't watched any more") : Problem(c, $"{after} isn't watched");
+        }
+
+        return all.Watch(name, isPlugin, c.Conversation) is { } known ? Answer(c, $"{known} is loaded again each time that its file changes, until AppleCat closes")
+            : Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name}");
+    }
+
+    /// <summary>Says what to mend in one of them, or in all.</summary>
+    private static Task<bool> Check(CommandCall c, string name, bool isPlugin)
+    {
+        var all = c.App.Extensions;
+        var names = all.Available(isPlugin).Where(n => name.Length == 0 || n.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (names.Count == 0)
+        {
+            return Problem(c, name.Length > 0 ? $"There is no {(isPlugin ? "plugin" : "script")} {name}" : $"There are no {(isPlugin ? "plugins" : "scripts")}");
+        }
+
+        List<string> lines = [];
+        foreach (var one in names)
+        {
+            var found = all.Check(one, isPlugin);
+            lines.Add(found.Count == 0 ? $"{one}: nothing to mend" : $"{one}: {Wording.Count(found.Count, "thing", "things")} to mend");
+            lines.AddRange(found);
+        }
+
+        c.App.Write(c.Conversation, lines);
+        return Yes;
+    }
+
+    private static Task<bool> BeginPlugin(CommandCall c, string text)
+    {
+        var (name, folder) = CommandCall.Split(text);
+        folder = Uploads.PathOf(folder.Length > 0 ? folder.Trim('"') : name);
+        return c.App.Extensions.MakePlugin(name, folder) is { } wrong ? Problem(c, wrong)
+            : Answer(c, $"{name} is in {folder}. With the .NET {Environment.Version.Major} SDK, dotnet build there puts it among your plugins. Then /plugin load {name}, and /plugin watch {name} loads it again after each build");
     }
 
     /// <summary>Opens the editor, or tells where the file is.</summary>

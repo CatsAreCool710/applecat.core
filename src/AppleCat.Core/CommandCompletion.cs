@@ -69,8 +69,23 @@ internal static class CommandCompletion
             case "chanset":
                 var skipped = here.Network.Rules.IsChannel(words.ElementAtOrDefault(1) ?? "") ? 1 : 0;
                 return at == 1 + skipped ? Options.Here.Select(o => o.Name) : Values(Options.Here, words[1 + skipped], here, at == 2 + skipped);
+            case "debug" when at == 1:
+                return ["events", "sounds", "hooks", "time", "line", "text", "errors", "memory", "off"];
+            case "debug" when at == 2:
+                return Word(1) switch
+                {
+                    "EVENTS" => ["off", "list", .. Extensions.EventKinds.All.Order(StringComparer.Ordinal)],
+                    "SOUNDS" => ["off"],
+                    "HOOKS" => app.Extensions.Loaded.Select(e => e.Name),
+                    "TIME" => Commands.Names(app).Select(n => "/" + n),
+                    _ => null,
+                };
+            case "rawlog" when at == 1:
+                return ["open", "close"];
+            case "soundtheme" when Word(1) == "PLAY":
+                return at == 2 ? ["all", "stop", .. Sounds.All.Select(s => s.Group).Distinct(), .. Sounds.All.Select(s => s.File)] : null;
             case "script" or "plugin" when at == 1:
-                return [.. name == "script" ? ["new", "edit"] : Array.Empty<string>(), "list", "load", "unload", "reload", "about", "find", "install", "refresh", "update", "news", "remove", "pack", "folder"];
+                return [.. name == "script" ? ["edit"] : Array.Empty<string>(), "new", "check", "watch", "list", "load", "unload", "reload", "about", "find", "install", "refresh", "update", "news", "remove", "pack", "folder"];
             case "script" or "plugin" when at == 2:
                 return Word(1) is "FOLDER" or "LIST" or "NEW" ? [] : Word(1) == "INSTALL" ? app.Catalog.Items.Where(i => i.Info.IsPlugin == (name == "plugin")).Select(i => i.Info.Name) : Word(1) == "UNLOAD" ? app.Extensions.Loaded.Where(e => e.IsPlugin == (name == "plugin")).Select(e => e.Name) : app.Extensions.Available(name == "plugin");
             case "network" when at == 1:
@@ -161,7 +176,7 @@ internal static class CommandCompletion
                     words, Word(1) == "REMOVE" ? 2 : 1);
             case "soundtheme" when Word(1) != "ADD":
                 return Rest(Word(1) == "REMOVE" ? SoundThemes.List(app.DataFolder).Select(t => t.Name)
-                    : [.. SoundThemes.List(app.DataFolder).Select(t => t.Name), "add", "default", "remove"], words, Word(1) == "REMOVE" ? 2 : 1);
+                    : [.. SoundThemes.List(app.DataFolder).Select(t => t.Name), "add", "default", "remove", "new", "check", "pack", "play"], words, Word(1) == "REMOVE" ? 2 : 1);
             case "away" or "aaway" when at == 1:
                 return ["-time"];
             case "bouncer" when Word(1) is "ADD" or "CHANGE":
