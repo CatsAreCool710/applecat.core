@@ -6,6 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Closing a buffer of the user's shows the channel in it that they were at. The closed buffer stayed on the screen until they went elsewhere.
+- `/debug memory` counts as Activity Monitor does on a Mac, and on Linux leaves out what all programs share.
 - Closing the open buffer goes back to the one that was used last, through all networks. `buffer_after_close` can be `neighbor` for the next in the list. `ChatApp.Previous` goes further back when the last one is gone.
 - `/find` says how many messages have the words (`Finding.Count`), and `/set accent system` says when the system has no accent color.
 - Settings can have another name and description where the usual ones don't fit: on a Mac `taskbar_count` is `dock_count` and `flash_taskbar` is `dock_bounce`. The usual name works there too, but isn't listed. `Options.Offered` and `Needs.In` give them that way.

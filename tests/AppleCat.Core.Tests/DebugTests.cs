@@ -105,6 +105,8 @@ public sealed class DebugTests : IDisposable
         Assert.True(await Type(t, "/debug errors"));
         Assert.Contains(Lines(t), l => l.Contains("adds: ", StringComparison.Ordinal) && l.Contains("boom", StringComparison.Ordinal));
         Assert.True(await Type(t, "/debug memory"));
+        Assert.True(OwnMemory.Used() > 1 << 20);
+        Assert.Equal(12 << 10, OwnMemory.OfStatus(["VmHWM:\t    99 kB", "VmRSS:\t    50 kB", "RssAnon:\t     8 kB", "RssFile:\t  40 kB", "RssShmem:\t  1 kB", "VmSwap:\t  3 kB"]));
         Assert.True(await Type(t, "/debug time /debug"));
         Assert.EndsWith(" ms", Lines(t)[^1], StringComparison.Ordinal);
         t.Failures.Clear();

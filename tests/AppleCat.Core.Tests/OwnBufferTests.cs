@@ -186,6 +186,31 @@ public sealed class OwnBufferTests
         Assert.Contains(t.Listener.Take(), s => s.Contains("Only a buffer made with /buffer new", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Closing_one_shows_the_channel_that_the_user_was_at(bool isSplit) => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out _, out var birds);
+        Assert.True(await Type(t, "/buffer new pets #cats #dogs"));
+        if (isSplit)
+        {
+            Assert.Null(t.App.Splits.Open(birds, isBelow: false));
+        }
+
+        t.App.Current = cats;
+        Assert.Same(t.App.Windows[0], t.App.Splits.Here.Shown);
+        var told = 0;
+        t.App.PropertyChanged += (_, e) => told += e.PropertyName == nameof(ChatApp.Current) ? 1 : 0;
+        Assert.True(await Type(t, "/wc"));
+        Assert.Empty(t.App.Windows);
+        Assert.Same(cats, t.App.Current);
+        Assert.Same(cats, t.App.Splits.Here.Shown);
+        Assert.True(told > 0);
+        Assert.Equal(isSplit ? 2 : 1, t.App.Splits.All.Count);
+        Assert.All(t.App.Splits.All, s => Assert.Contains(s.Shown!, t.App.Conversations));
+    });
+
     [Fact]
     public void One_that_is_closed_comes_back_there_and_a_chat_can_be_there_too() => OneThread.Run(async () =>
     {

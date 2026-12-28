@@ -28,10 +28,18 @@ public sealed partial class ChatApp
     /// <summary>Finds out again what belongs in the list. A bouncer itself only does while there is a reason to see it.</summary>
     internal void LookAtList()
     {
+        var before = Current?.Buffer;
         LookAtParts();
         foreach (var network in Networks.ToList())
         {
             network.LookAtList(IsOpen);
+        }
+
+        if (Current is { } still && still.Buffer != before && Splits?.Here.Shown == before)
+        {
+            // The user is at the same channel, but what shows it is another buffer now.
+            Splits!.Follow(still.Buffer);
+            OnPropertyChanged(nameof(Current));
         }
     }
 

@@ -151,8 +151,8 @@ public static partial class Commands
                     var lines = app.Conversations.Sum(w => w.Lines.Count);
                     app.Write(c.Conversation,
                     [
-                        $"Memory: {Phrases.Size(process.WorkingSet64)}, of which {Phrases.Size(GC.GetTotalMemory(forceFullCollection: false))} is AppleCat's own data",
-                        $"{Wording.Count(lines, "line", "lines")} in {Wording.Count(app.Conversations.Count(), "conversation", "conversations")}",
+                        $"Memory: {Phrases.Size(OwnMemory.Used())}, of which {Phrases.Size(GC.GetTotalMemory(forceFullCollection: false))} is AppleCat's own data",
+                        $"{Wording.Count(lines, "line", "lines")} in {Wording.Count(app.Conversations.Count(), "buffer", "buffers")}",
                         $"{Wording.Count(process.Threads.Count, "thread", "threads")}, {Wording.Count(GC.CollectionCount(2), "full cleanup", "full cleanups")}",
                         $"Running for {Phrases.Duration(DateTime.Now - process.StartTime)}",
                     ]);

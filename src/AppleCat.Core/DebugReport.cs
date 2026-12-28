@@ -44,7 +44,7 @@ public static partial class DebugReport
             // The first word is the server's own name.
             var program = network.ServerSoftware is { Length: > 0 } known ? ", " + known : "";
             report.Add($"{index + 1}: {network.State}{program}, bouncer {c.Bouncer}, {(c.UseTls ? "TLS" : "no encryption")}, login {c.Login}"
-                + $"{(network.UsesProxy ? $", proxy {(c.ProxyUse == ProxyUse.On ? c.ProxyKind : app.Preferences.ProxyKind)}" : "")}, {Wording.Count(network.Conversations.Count - 1, "conversation", "conversations")}");
+                + $"{(network.UsesProxy ? $", proxy {(c.ProxyUse == ProxyUse.On ? c.ProxyKind : app.Preferences.ProxyKind)}" : "")}, {Wording.Count(network.Conversations.Count - 1, "buffer", "buffers")}");
             if (network.Capabilities.Count > 0)
             {
                 report.Add("   " + string.Join(' ', network.Capabilities));
