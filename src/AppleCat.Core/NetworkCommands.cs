@@ -63,7 +63,8 @@ public static partial class Commands
     /// <summary>Whether a password is among what was typed after /network, /server or /channel.</summary>
     private static bool HasNetworkSecret(string command, string typed)
     {
-        var (verb, rest) = CommandCall.Split(Verbs.Plain(command, typed));
+        var (first, rest) = CommandCall.Split(typed);
+        var verb = first.ToLowerInvariant();
         switch (command.ToUpperInvariant())
         {
             case "NETWORK":
@@ -117,7 +118,7 @@ public static partial class Commands
                     : moved is null ? await Problem(c, $"There is no network {title}")
                     : !app.MoveNetwork(moved, by.Value) ? await Problem(c, $"{moved.Title} is {(by < 0 ? "first" : "last")} already")
                     : await Answer(c, $"{moved.Title} is number {app.Networks.IndexOf(moved) + 1} of {app.Networks.Count}");
-            case "NEXT" or "PREVIOUS":
+            case "NEXT" or "PREVIOUS" or "PREV":
                 if (app.NeighborNetwork(what.Equals("next", StringComparison.OrdinalIgnoreCase) ? 1 : -1) is not { } neighbor)
                 {
                     return await Problem(c, "There is no other network open");
@@ -220,7 +221,7 @@ public static partial class Commands
             default:
                 // The other words of /network, such as next.
                 return Verbs.Of("network").Contains(what, StringComparer.OrdinalIgnoreCase) || what.Equals("prev", StringComparison.OrdinalIgnoreCase)
-                    ? await Network(c.With(Verbs.Plain("network", c.Rest))) : await GoTo(c, c.Rest);
+                    ? await Network(c) : await GoTo(c, c.Rest);
         }
     }
 
@@ -332,7 +333,8 @@ public static partial class Commands
     private static async Task<bool> Channels(CommandCall c)
     {
         var (what, rest) = CommandCall.Split(c.Rest);
-        if (what.ToUpperInvariant() is "" or "LIST")
+        what = what.ToLowerInvariant();
+        if (what is "" or "list")
         {
             var name = rest.Trim().Trim('"');
             if (name.Length > 0 && NamedNetwork(c.App, name) is null)

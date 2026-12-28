@@ -43,14 +43,14 @@ public class NetworkCommandTests
         Assert.Contains(t.Listener.Take(), s => s.Contains("no server yet", StringComparison.Ordinal));
 
         Assert.False(await Type(t, "/network add Example"));
-        Assert.True(await Type(t, "/network -modify -nick bob -noauto Example"));
+        Assert.True(await Type(t, "/network modify -nick bob -noauto Example"));
         config = Named(t, "Example").Config;
         Assert.Equal(("bob", false, "cat"), (config.Nick, config.ConnectAtStart, config.UserName));
         Assert.True(await Type(t, "/network set -network Example quit_message Bye now"));
         Assert.Equal("Bye now", Named(t, "Example").Config.QuitMessage);
         Assert.False(await Type(t, "/network modify -nick bob Exampel"));
         Assert.False(await Type(t, "/network modify -nonsense Example"));
-        Assert.True(await Type(t, "/network -delete Example"));
+        Assert.True(await Type(t, "/network remove Example"));
         Assert.DoesNotContain(t.App.Networks, n => n.Title == "Example");
     });
 
@@ -76,7 +76,7 @@ public class NetworkCommandTests
         Assert.True(await Type(t, "/network add Example"));
         Assert.True(await Type(t, "/server add -network Example irc.example.org"));
         Assert.True(await Type(t, "/SERVER ADD -4 -network Example irc2.example.org/+7000 hunter2"));
-        Assert.True(await Type(t, "/server -add Example irc3.example.org 6667 -notls"));
+        Assert.True(await Type(t, "/server add Example irc3.example.org 6667 -notls"));
         var config = Named(t, "Example").Config;
         Assert.Equal(["irc.example.org 6697", "irc2.example.org 7000, only IPv4", "irc3.example.org 6667, without encryption"], config.Servers.Select(s => s.Describe(config.UseTls)));
         string? Password(int at) => t.App.Secrets.Find(NetworkEdits.PasswordName(config, config.Servers[at]));
@@ -167,11 +167,11 @@ public class NetworkCommandTests
 
     [Theory]
     [InlineData("/network add -sasl_password hunter2 Example")]
-    [InlineData("/network -add -sasl_password hunter2 Example")]
+    [InlineData("/NETWORK ADD -sasl_password hunter2 Example")]
     [InlineData("/network modify -autosendcmd 'msg NickServ identify hunter2' Example")]
     [InlineData("/network add Example irc.example.org 6697 hunter2")]
     [InlineData("/server add irc.example.org 6697 hunter2")]
-    [InlineData("/server -add -network Example irc.example.org:6697 hunter2")]
+    [InlineData("/Server Add -network Example irc.example.org:6697 hunter2")]
     [InlineData("/server modify -tls_pass hunter2 irc.example.org")]
     [InlineData("/server connect irc.example.org 6697 hunter2")]
     [InlineData("/channel add #cats Test hunter2")]
@@ -195,44 +195,13 @@ public class NetworkCommandTests
         Assert.False(Commands.HasSecret(t.App, t.Network.Server, text));
     });
 
-    [Fact]
-    public void Words_with_a_dash_work_in_every_command() => OneThread.Run(async () =>
-    {
-        await using var t = new TestApp();
-        Assert.True(await Type(t, "/alias -add wave /me waves"));
-        Assert.Equal("/me waves", t.App.Settings.Aliases["wave"]);
-        Assert.True(await Type(t, "/alias -modify wave /me waves at $*"));
-        Assert.Equal("/me waves at $*", t.App.Settings.Aliases["wave"]);
-        Assert.True(await Type(t, "/alias -list"));
-        Assert.True(await Type(t, "/alias -remove wave"));
-        Assert.DoesNotContain("wave", t.App.Settings.Aliases.Keys);
-
-        Assert.True(await Type(t, "/filter -add buy now"));
-        Assert.Equal(["buy now"], t.App.Preferences.Filters);
-        Assert.True(await Type(t, "/filter -remove buy now"));
-        Assert.Empty(t.App.Preferences.Filters);
-        Assert.True(await Type(t, "/timer -add tea 1 600 /echo tea"));
-        Assert.Single(t.App.Timers);
-        Assert.True(await Type(t, "/timer -del tea"));
-        Assert.Empty(t.App.Timers);
-        Assert.True(await Type(t, "/ignore -add spammer"));
-        Assert.True(await Type(t, "/ignore -remove spammer"));
-        Assert.Empty(t.App.Preferences.Ignored);
-        Assert.Empty(t.Network.Config.Ignored);
-        Assert.True(await Type(t, "/layout -save Work"));
-        Assert.True(await Type(t, "/layout -delete Work"));
-        Assert.Empty(t.App.Layouts.Names);
-        Assert.True(Commands.HasSecret(t.App, t.Network.Server, "/alias -add in /msg NickServ identify hunter2"));
-    });
-
     [Theory]
-    [InlineData("/network -mod", "/network -modify ")]
-    [InlineData("/alias -rem", "/alias -remove ")]
+    [InlineData("/network mod", "/network modify ")]
     [InlineData("/server modify irc.te", "/server modify irc.test ")]
-    [InlineData("/network -modify -real", "/network -modify -realname ")]
-    [InlineData("/layout -lo", "/layout -load ")]
+    [InlineData("/network modify -real", "/network modify -realname ")]
+    [InlineData("/server add -net", "/server add -network ")]
     [InlineData("/network add -sasl_mechanism EXT", "/network add -sasl_mechanism EXTERNAL ")]
-    public void Tab_knows_them(string typed, string filled) => OneThread.Run(async () =>
+    public void Tab_knows_words_and_options(string typed, string filled) => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var completed = Completion.Start(t.Network.Server, typed, typed.Length);

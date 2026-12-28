@@ -46,26 +46,6 @@ internal static class CommandCompletion
 
         var name = Commands.Find(app, words[0])?.Name ?? words[0].ToLowerInvariant();
         var at = words.Count;
-        // Dashes are for those who like them.
-        if (at == 1 && word.StartsWith('-') && Verbs.WithDash(name).ToList() is { Count: > 0 } dashed)
-        {
-            return dashed.Concat(name == "server" ? OptionsOf(NetworkDraft.ServerOptions) : AfterPlain(here, app, name, words)?.Where(w => w.StartsWith('-')) ?? []).Distinct();
-        }
-
-        if (at > 1)
-        {
-            var (command, typed) = Verbs.Read(name, string.Join(' ', words.Skip(1)) + " -");
-            words = [command, .. CommandCall.Words(typed).SkipLast(1)];
-            name = command;
-        }
-
-        return AfterPlain(here, app, name, words, word);
-    }
-
-    private static IEnumerable<string>? AfterPlain(Conversation here, ChatApp app, string name, IReadOnlyList<string> words, string word = "-")
-    {
-        var at = words.Count;
-
         string Word(int index) => index < words.Count ? words[index].ToUpperInvariant() : "";
 
         // A channel can go first in many commands, and then all else is one further.

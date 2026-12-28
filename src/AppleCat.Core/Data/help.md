@@ -881,7 +881,7 @@ See: connect, rmreconns, connecting
 See: reconnect, disconnect
 
 ## network
-A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. What has spaces goes in quotes, and '' takes something away. Every word such as add works with a dash too.
+A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. What has spaces goes in quotes, and '' takes something away.
 - `/network list`: lists your networks
 - `/network list Example`: lists what is set for one, with its servers and channels
 - `/network add Example irc.example.org`: adds one, encrypted on port 6697
