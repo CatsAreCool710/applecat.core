@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- The time of a new line is spoken before it, unless you turn that off. It was off at first.
 - `PasteGuard` says when to ask about a long text, and what can be done with it. A single long line counts as the messages it makes, a command with many lines is asked about too, and what is encrypted isn't offered for upload.
 - `/as` and `/x3` ask AuthServ and X3, as `/ns` asks NickServ.
 - When you only take messages from people you accept, you hear who else wants to write to you, and how to let them.
@@ -42,6 +43,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/exec` runs a program and shows what it writes, or sends it to a conversation or a person. `/set exec_` has its settings.
+- `timestamp_speech_when`: the time of a line is spoken always, only in the foreground, or only in the background.
 - Scripts and plugins can add what AppleCat doesn't know about a server: extensions to use (`WantCapability`), the details sent with every line (`Tags`), commands with everything in them, what someone is besides op or voice (`SenderRoles`), a note on a message (`Note`), and a new password before each connection (`OnConnecting`, `applecat.password`). This is API 4.
 - `ChatApp.AskBeforeRemovingAsync` tells what to ask before a network is removed, and whether it has history here.
 - `ChatNetwork.Moved`, and `traffic` of a network in scripts: how many lines and bytes were received and sent. This is API 3.

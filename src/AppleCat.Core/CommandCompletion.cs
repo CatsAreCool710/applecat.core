@@ -52,6 +52,8 @@ internal static class CommandCompletion
         {
             case "help" when at == 1:
                 return Commands.Names(app).Concat(Help.AllTopics.Select(t => t.Name)).Append("topics").Distinct();
+            case "exec":
+                return Commands.AfterExec(app, words);
             case "unalias" or "alias" when at == 1:
                 return app.Settings.Aliases.Keys;
             case "set" when at == 1:

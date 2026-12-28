@@ -211,7 +211,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         var isExpected = app.IsActive && (isFromHere || app.Current == where);
         if (Preferences.Speaks && where.SpeaksOwn && (isExpected || IsHeardFromElsewhere(where, line, isPrivate)))
         {
-            Say(app.IsReading(where) || (!isExpected && !isPrivate) ? Whole(where, line) : $"To {NameOf(where)}, {line.Spoken}", interrupts: false, line);
+            Say(app.IsReading(where) || (!isExpected && !isPrivate) ? Whole(where, line) : app.Wording.Sent(line, SpokenTime, NameOf(where)), interrupts: false, line);
         }
     }
 
@@ -416,6 +416,14 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         Preferences.SpokenNetwork == SpokenNetwork.Always || (Preferences.SpokenNetwork == SpokenNetwork.Several && app.Networks.Count(n => n.IsConnected) > 1)
             ? where.Network.SpokenName : "";
 
+    /// <summary>Where the time goes in what is spoken now, which can depend on whether AppleCat is in front.</summary>
+    private TimePlace SpokenTime => Preferences.SpokenTimeWhen switch
+    {
+        TimeWhen.Foreground when !app.IsActive => TimePlace.None,
+        TimeWhen.Background when app.IsActive => TimePlace.None,
+        _ => Preferences.SpokenTime,
+    };
+
     /// <summary>
     /// A line with where it is from, unless the user is looking at that. In the background that isn't
     /// clear, so there it is always said.
@@ -430,7 +438,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         var hasNetwork = where.IsTalk && (!isHere || line.Kind == LineKind.Message);
         var (channel, network) = (isHere || (isPrivate && line.IsChat) ? "" : where.SpokenTitle, hasNetwork ? NetworkOf(where) : "");
         return isAnswer ? app.Wording.Answered(line, where.Network.Config.SpeechFormats, channel, network, isPrivate && line.IsChat && !isHere)
-            : app.Wording.Spoken(line, where.Network.Config.SpeechFormats, channel, network, isPrivate && line.IsChat && !isHere, isContinued:
+            : app.Wording.Spoken(line, SpokenTime, where.Network.Config.SpeechFormats, channel, network, isPrivate && line.IsChat && !isHere, isContinued:
                 Preferences.SpeaksNickOnce && line.IsContinued && line.Previous == _saidLine);
     }
 

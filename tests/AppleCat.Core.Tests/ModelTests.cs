@@ -121,6 +121,24 @@ public sealed class ModelTests
         Assert.Equal([false, true, false, false, false], lines.Select(l => l.IsMention));
     });
 
+    [Theory]
+    [InlineData(TimeWhen.Always, true, true)]
+    [InlineData(TimeWhen.Foreground, true, false)]
+    [InlineData(TimeWhen.Background, false, true)]
+    public void The_time_is_spoken_where_the_user_wants_it(TimeWhen when, bool inFront, bool behind) => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _);
+        (t.App.Preferences.SpokenTime, t.App.Preferences.SpokenTimeWhen) = (TimePlace.Before, when);
+        var time = t.App.Wording.Time(Noon) + " ";
+        t.App.IsActive = true;
+        t.Listener.Take();
+        t.Network.Handle(Said("ann", "one"));
+        Assert.Equal((inFront ? time : "") + "ann: one", Assert.Single(t.Listener.Take()));
+        t.App.IsActive = false;
+        t.Network.Handle(Said("ann", "two"));
+        Assert.Equal((behind ? time : "") + "ann on #a: two", Assert.Single(t.Listener.Take()));
+    });
+
     [Fact]
     public void Reads_lines_the_way_the_user_wants() => OneThread.Run(async () =>
     {

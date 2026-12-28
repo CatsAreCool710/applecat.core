@@ -257,6 +257,18 @@ public enum TimePlace
     After,
 }
 
+/// <summary>When the time of a line is spoken as it arrives, by which program is in front.</summary>
+public enum TimeWhen
+{
+    Always,
+
+    /// <summary>While AppleCat is in front.</summary>
+    Foreground,
+
+    /// <summary>While another program is.</summary>
+    Background,
+}
+
 /// <summary>How a time is written.</summary>
 public enum TimeFormat
 {
@@ -962,7 +974,10 @@ public sealed class Preferences : ISoundChoice
     public bool SpeaksReactions { get; set; } = true;
 
     /// <summary>The time of a line that is spoken as it arrives.</summary>
-    public TimePlace SpokenTime { get; set; } = TimePlace.None;
+    public TimePlace SpokenTime { get; set; } = TimePlace.Before;
+
+    /// <summary>When that time is spoken.</summary>
+    public TimeWhen SpokenTimeWhen { get; set; }
 
     /// <summary>What a command lists, such as /help and /names, is read without the times that it has in the list.</summary>
     public bool SkipsAnswerTimes { get; set; }
@@ -977,6 +992,21 @@ public sealed class Preferences : ISoundChoice
     public TimePlace ShownTime { get; set; } = TimePlace.Before;
 
     public TimeFormat TimeFormat { get; set; }
+
+    /// <summary>What /exec runs commands with on Windows.</summary>
+    public ExecShell ExecShell { get; set; }
+
+    /// <summary>Where it runs them, or empty for the user's own folder.</summary>
+    public string ExecFolder { get; set; } = "";
+
+    /// <summary>When it says that a program ended.</summary>
+    public ExecEnding ExecEnding { get; set; }
+
+    /// <summary>So many lines of one program are shown at most. 0 is all.</summary>
+    public int ExecShown { get; set; } = 1000;
+
+    /// <summary>So many are sent to others at most. 0 is all.</summary>
+    public int ExecSent { get; set; } = 100;
 
     /// <summary>The pattern for <see cref="TimeFormat.Custom"/>, such as "HH:mm:ss".</summary>
     public string TimePattern { get; set; } = "HH:mm";
@@ -1804,6 +1834,17 @@ public sealed partial class SettingsStore(string folder)
             }
 
             settings.Version = 3;
+        }
+
+        if (settings.Version < 4)
+        {
+            // It was off for everyone at first, and is on as the time in the list is.
+            if (settings.Preferences.SpokenTime == TimePlace.None)
+            {
+                settings.Preferences.SpokenTime = new Preferences().SpokenTime;
+            }
+
+            settings.Version = 4;
         }
 
         return settings;

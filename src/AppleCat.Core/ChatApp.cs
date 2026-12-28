@@ -233,6 +233,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public FileTransfers Files => field ??= new FileTransfers(this);
 
+    /// <summary>What /exec started.</summary>
+    internal ExecPrograms Programs => field ??= new ExecPrograms(this);
+
     public DirectChats DirectChats => field ??= new DirectChats(this);
 
     /// <summary>Commands that run again and again, until AppleCat closes.</summary>
@@ -1717,6 +1720,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Catalog.Dispose();
         Files.StopAll();
         DirectChats.StopAll();
+        Programs.CloseAll();
         SaveNow();
 
         try

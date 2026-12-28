@@ -112,6 +112,7 @@ public static class Options
             Switch<Preferences>("list_newest", "Coming back to the message list goes to the newest line, not to the one selected last", p => p.ListStartsAtNewest, (p, v) => p.ListStartsAtNewest = v),
             Choice<Preferences, TimePlace>("timestamp_list", "Where the time is in a line that is read in the list", p => p.ListTime, (p, v) => p.ListTime = v),
             Choice<Preferences, TimePlace>("timestamp_speech", "Where the time is in a line that is spoken as it comes", p => p.SpokenTime, (p, v) => p.SpokenTime = v),
+            Choice<Preferences, TimeWhen>("timestamp_speech_when", "When that time is spoken: always, only while AppleCat is in the foreground, or only while it is in the background", p => p.SpokenTimeWhen, (p, v) => p.SpokenTimeWhen = v),
             Switch<Preferences>("timestamp_skip_answers", "Reads what commands list, such as /help and /names, without the time that it has in the list", p => p.SkipsAnswerTimes, (p, v) => p.SkipsAnswerTimes = v),
             Choice<Preferences, TimePlace>("timestamp_screen", "Where the time is on screen", p => p.ShownTime, (p, v) => p.ShownTime = v),
             new("timestamp_format", "How the time is written: system, 24, 12 or a pattern such as HH:mm:ss", ["system", "24", "12", "HH:mm:ss"], p => p.TimeFormat switch
@@ -344,6 +345,16 @@ public static class Options
             Switch<Preferences>("dnd_notifications", "Do not disturb stops desktop notifications too", p => p.QuietStopsNotifications, (p, v) => p.QuietStopsNotifications = v),
             Switch<Preferences>("dnd_private", "Lets private messages through Do not disturb", p => p.QuietAllowsPrivate, (p, v) => p.QuietAllowsPrivate = v),
             List<Preferences>("dnd_allow", "The nicks that get through Do not disturb", p => p.QuietAllowed, (p, v) => p.QuietAllowed = v),
+        ]),
+
+        .. In("programs",
+        [
+            Choice<Preferences, ExecShell>("exec_shell", "What /exec runs commands with on Windows: cmd is the Command Prompt. Other systems use sh", p => p.ExecShell, (p, v) => p.ExecShell = v),
+            new("exec_folder", "The folder that /exec runs commands in, or nothing for your own", [], p => p.ExecFolder,
+                (p, v) => v.Length > 0 && !Path.IsPathFullyQualified(v) ? "Type the whole path of a folder" : Done(() => p.ExecFolder = v)),
+            Choice<Preferences, ExecEnding>("exec_ending", "Says that a program ended: always, failed for only when its code isn't 0, or never", p => p.ExecEnding, (p, v) => p.ExecEnding = v),
+            Number<Preferences>("exec_shown", "How many lines of one program /exec shows at most, or 0 for all", p => p.ExecShown, (p, v) => p.ExecShown = v, 0, 100_000),
+            Number<Preferences>("exec_sent", "How many lines of one program /exec sends to others at most, or 0 for all", p => p.ExecSent, (p, v) => p.ExecSent = v, 0, 100_000),
         ]),
 
         .. In("writing",

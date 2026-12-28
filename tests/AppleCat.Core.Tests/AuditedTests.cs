@@ -95,7 +95,18 @@ public sealed class AuditedTests : IDisposable
         var settings = new Settings { Version = version, Preferences = new() { FloodCount = before, FloodLull = 5 } };
         new SettingsStore(_folder).Save(settings);
         var read = new SettingsStore(_folder).Load();
-        Assert.Equal((3, after, version == 1), (read.Version, read.Preferences.FloodCount, read.Networks.Count > 0));
+        Assert.Equal((4, after, version == 1), (read.Version, read.Preferences.FloodCount, read.Networks.Count > 0));
+    }
+
+    [Theory]
+    [InlineData(3, TimePlace.None, TimePlace.Before)]
+    [InlineData(3, TimePlace.After, TimePlace.After)]
+    [InlineData(4, TimePlace.None, TimePlace.None)]
+    public void Times_are_spoken_once_for_those_who_have_older_settings(int version, TimePlace before, TimePlace after)
+    {
+        Assert.Equal(TimePlace.Before, new Preferences().SpokenTime);
+        new SettingsStore(_folder).Save(new Settings { Version = version, Preferences = new() { SpokenTime = before } });
+        Assert.Equal(after, new SettingsStore(_folder).Load().Preferences.SpokenTime);
     }
 
     [Fact]

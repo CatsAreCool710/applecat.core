@@ -144,7 +144,7 @@ public static partial class Commands
             var (first, rest) = CommandCall.Split(c.Rest);
             var hasNumber = int.TryParse(first.TrimStart('-'), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0;
             return (hasNumber ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsDeleted: false })) is not { } line ? Problem(c, hasNumber ? $"There is no message {number}" : "No message")
-                : c.App.Bookmarks.Add(c.Conversation, line, hasNumber ? rest : c.Rest) is { } wrong ? Problem(c, wrong) : Answer(c, $"Bookmarked: {Wording.Shorten(line.Spoken, 80)}");
+                : c.App.Bookmarks.Add(c.Conversation, line, hasNumber ? rest : c.Rest) is { } wrong ? Problem(c, wrong) : Answer(c, $"Bookmarked: {Wording.Shorten(c.App.Wording.Line(line, TimePlace.None), 80)}");
         }),
         new("bookmarks", "[TEXT, goto NUMBER, note NUMBER TEXT or remove NUMBER]", "Lists your bookmarks, the newest first, or goes to one", SavedMessages),
         new("layout", "[save [NAME], load NAME, remove NAME, reset or list]",

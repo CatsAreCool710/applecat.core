@@ -438,6 +438,7 @@ public static partial class Commands
         .. PeopleCommands(),
         .. ShortCommands(),
         .. ScrollbackCommands(),
+        .. ProgramCommands(),
         .. AlertCommands(),
     ];
 

@@ -1238,6 +1238,26 @@ See: wait, alias, times
 - `/wait 5`: waits 5 seconds before the next command of an alias, or on connecting
 See: timer, alias
 
+## exec
+Runs a program or a command of the system's shell, with all that you may do on this computer, and doesn't ask first. Only you see and hear what it writes, unless you send it somewhere. Up to 20 lines are read to you, and of more you hear how many there are.
+
+Options go before the command and can be shortened, as -o for -out. In an alias, leave out variables with the words of others, such as $topic, as the shell would run what they wrote.
+- `/exec ipconfig`: shows what it writes
+- `/exec -o ver`: sends it to the open channel or chat. Mistakes that it writes stay with you
+- `/exec -msg ann whoami`: sends it to ann, and with -notice as notices
+- `/exec - COMMAND`: doesn't say that it ended
+- `/exec -name build COMMAND`: gives it a name, to use in place of its number
+- `/exec -quiet COMMAND`: shows nothing of what it writes
+- `/exec -nosh COMMAND`: starts the program itself, without the shell
+- `/exec`: lists what is running, with numbers
+- `/exec -close %0`: ends number 0 and all that it started
+- `/exec -in %0 yes`: writes yes to it, as if you typed it there
+- `/exec -window %0`: shows its output here from now on
+- `/exec -int %0`: sends it a signal, as with -term, -kill, -hup or -stop. On Windows, all of them end it
+
+/set exec_ lists its settings.
+See: alias, bind, timer
+
 ## echo
 - `/echo Dinner is ready`: shows a line that only you see, for aliases and timers
 See: speak, variables

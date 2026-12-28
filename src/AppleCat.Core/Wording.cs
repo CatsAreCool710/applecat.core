@@ -156,8 +156,12 @@ public sealed class Wording(Func<Preferences> preferences)
     /// A line as it is spoken when it is from somewhere else, or when it isn't clear where the user is.
     /// Private messages have no channel.
     /// </summary>
-    internal string Spoken(ChatLine line, SpeechFormats? formats, string channel, string network, bool isPrivate, bool isContinued = false) =>
-        Whole(line, preferences().SpokenTime, formats, channel, network, isPrivate, isContinued);
+    internal string Spoken(ChatLine line, TimePlace place, SpeechFormats? formats, string channel, string network, bool isPrivate, bool isContinued = false) =>
+        Whole(line, place, formats, channel, network, isPrivate, isContinued);
+
+    /// <summary>A message of the user's own to somewhere else, with who it went to.</summary>
+    internal string Sent(ChatLine line, TimePlace place, string to) =>
+        AddTime($"To {to}, {Line(line, TimePlace.None)}", "", place == TimePlace.None ? "" : Time(line), place);
 
     /// <summary>The same for what a command asked for, which has its time as in the list unless the user leaves that out.</summary>
     internal string Answered(ChatLine line, SpeechFormats? formats, string channel, string network, bool isPrivate)

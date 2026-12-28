@@ -1,0 +1,235 @@
+// Plugins for AppleCat
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Diagnostics;
+using System.Globalization;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core;
+
+/// <summary>One program that was started, until it has ended and all it wrote is shown or sent. All of it on AppleCat's own thread.</summary>
+internal sealed class ExecProcess(int number, ExecRequest request, Conversation where, Process process, ExecLimits limits)
+{
+    /// <summary>More than this at once is only counted aloud, as with the answers of commands.</summary>
+    private const int MostRead = 20;
+
+    private readonly List<string> _shown = [];
+    private readonly Queue<string> _unsent = new();
+    private Task? _sending;
+    private bool _isFlushing;
+    private int _lines;
+    private int _sent;
+    private int _read;
+
+    public int Number { get; } = number;
+
+    public string Name { get; } = request.Name;
+
+    public string Command { get; } = request.Command;
+
+    public DateTimeOffset StartedAt { get; } = where.Network.App.Clock.GetUtcNow();
+
+    /// <summary>Where its output is shown.</summary>
+    public Conversation Where { get; set; } = where;
+
+    public bool IsClosed { get; private set; }
+
+    /// <summary>What it is called in lines about it.</summary>
+    public string Title => $"%{Number.ToString(CultureInfo.InvariantCulture)} ({(Name.Length > 0 ? Name + ": " : "")}{Command})";
+
+    /// <summary>Shows and sends what it writes until it ends.</summary>
+    public async Task FollowAsync()
+    {
+        var reading = Task.WhenAll(ReadAsync(process.StandardOutput.BaseStream, isError: false), ReadAsync(process.StandardError.BaseStream, isError: true));
+        await process.WaitForExitAsync();
+
+        // A program that it started and left behind can keep these open for as long as it runs.
+        try
+        {
+            await reading.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (TimeoutException)
+        {
+            // What comes later isn't of this command.
+        }
+
+        while (_sending is { IsCompleted: false } sending)
+        {
+            await sending;
+        }
+
+        var code = process.ExitCode;
+        var unsent = _sent > limits.Sent && limits.Sent > 0 && !IsClosed ? _sent - limits.Sent : 0;
+        if (unsent > 0)
+        {
+            _shown.Add($"{Phrases.Count(unsent, "more line wasn't sent", "more lines weren't sent")}, as /set exec_sent says");
+        }
+
+        var ending = IsClosed ? $"Process {Title} was closed" : $"Process {Title} ended with code {code.ToString(CultureInfo.InvariantCulture)}";
+        Flush(isEnd: true, request.IsSilent || !limits.Tells(code) ? null : ending);
+        process.Dispose();
+    }
+
+    private async Task ReadAsync(Stream stream, bool isError)
+    {
+        var (reader, buffer) = (new ProgramLines(), new byte[16 * 1024]);
+        try
+        {
+            int count;
+            while ((count = await stream.ReadAsync(buffer)) > 0)
+            {
+                foreach (var line in reader.Add(buffer.AsMemory(0, count)))
+                {
+                    Got(line, isError);
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // It ended in the middle.
+        }
+
+        if (reader.End() is { } last)
+        {
+            Got(last, isError);
+        }
+    }
+
+    private void Got(string line, bool isError)
+    {
+        if (line.Length == 0 || IsClosed)
+        {
+            return;
+        }
+
+        // What went wrong is for the user, wherever the rest goes.
+        if (request.To != ExecTarget.User && !isError)
+        {
+            if (++_sent <= limits.Sent || limits.Sent == 0)
+            {
+                _unsent.Enqueue(line);
+                _sending = _sending is { IsCompleted: false } ? _sending : SendAsync();
+            }
+
+            return;
+        }
+
+        if (request.IsQuiet)
+        {
+            return;
+        }
+
+        _lines++;
+        if (_lines <= limits.Shown || limits.Shown == 0)
+        {
+            _shown.Add(line);
+            if (!_isFlushing)
+            {
+                _isFlushing = true;
+                _ = FlushSoonAsync();
+            }
+        }
+    }
+
+    /// <summary>A program writes its lines one by one, and they are read together.</summary>
+    private async Task FlushSoonAsync()
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(400));
+        _isFlushing = false;
+        Flush(isEnd: false, null);
+    }
+
+    private void Flush(bool isEnd, string? ending)
+    {
+        var app = Where.Network.App;
+        var wasRead = _read;
+        var lines = _shown.ToList();
+        _shown.Clear();
+        _read += lines.Count;
+        if (_lines <= MostRead)
+        {
+            app.Write(Where, ending is null ? lines : [.. lines, ending], interrupts: wasRead == 0);
+            return;
+        }
+
+        app.Write(Where, lines, isSpoken: false);
+        if (isEnd)
+        {
+            var hidden = limits.Shown > 0 && _lines > limits.Shown ? _lines - limits.Shown : 0;
+            List<string> end = [$"{Phrases.Count(_lines, "line")}{(hidden > 0 ? $", the last {hidden.ToString("#,0", CultureInfo.InvariantCulture)} not shown" : "")}"];
+            app.Write(Where, ending is null ? end : [.. end, ending], interrupts: false);
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        while (!IsClosed && _unsent.TryDequeue(out var line))
+        {
+            var isSent = request.To == ExecTarget.Here
+                ? await Where.Network.SayAsync(Where, line)
+                : await Where.Network.SayAsync(request.Target, line, request.To == ExecTarget.Notice ? MessageKind.Notice : MessageKind.Message);
+            if (!isSent)
+            {
+                // It was told why. The rest wouldn't go out either.
+                _unsent.Clear();
+                Close();
+            }
+        }
+    }
+
+    /// <summary>Writes a line to it, as if it was typed there. False when it takes none.</summary>
+    public async Task<bool> WriteAsync(string line)
+    {
+        try
+        {
+            await process.StandardInput.WriteLineAsync(line);
+            await process.StandardInput.FlushAsync();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Ends it with all that it started, and shows and sends no more of it.</summary>
+    public void Close()
+    {
+        IsClosed = true;
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException)
+        {
+            // It has ended already.
+        }
+    }
+
+    /// <summary>Sends it a signal, which only Linux and the Mac have.</summary>
+    public void Signal(string name)
+    {
+        using var sender = Process.Start(new ProcessStartInfo("kill", [$"-{name.ToUpperInvariant()}", process.Id.ToString(CultureInfo.InvariantCulture)]) { UseShellExecute = false });
+        sender?.WaitForExit(1000);
+    }
+}
+
+/// <summary>What the settings said when the program was started. 0 is no limit.</summary>
+internal sealed record ExecLimits(int Shown, int Sent, ExecEnding Ending)
+{
+    public bool Tells(int code) => Ending switch { ExecEnding.Never => false, ExecEnding.Failed => code != 0, _ => true };
+}
