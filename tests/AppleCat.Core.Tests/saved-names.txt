@@ -471,6 +471,7 @@ $window
 /set color.bot
 /set color.error
 /set color.event
+/set color.found
 /set color.halfop
 /set color.irc0
 /set color.irc1
@@ -507,6 +508,7 @@ $window
 /set color.time
 /set color.voice
 /set color.window_text
+/set color_emoji
 /set compact_window
 /set confirm_exit
 /set connect_on_start
@@ -596,6 +598,7 @@ $window
 /set kick_message
 /set knockout_time
 /set lag_min_show
+/set large_emoji
 /set large_targets
 /set line_height
 /set link_guard
@@ -623,6 +626,7 @@ $window
 /set log_networks
 /set log_size
 /set log_timestamp
+/set mark_found
 /set max_wildcard_modes
 /set message_dividers
 /set message_layout
@@ -734,6 +738,7 @@ $window
 /set scripts_read_encrypted
 /set scroll_from_box
 /set scroll_half_pages
+/set scroll_marks
 /set scrollback_lines
 /set send_at_once
 /set send_delay
@@ -1398,6 +1403,7 @@ Preferences.ChecksSpelling
 Preferences.ClosedHistory
 Preferences.ColorTheme
 Preferences.Colors
+Preferences.ColorsEmoji
 Preferences.ColorsEvents
 Preferences.ColorsNicks
 Preferences.ColorsRoles
@@ -1413,6 +1419,7 @@ Preferences.DefaultLevels
 Preferences.DeletesClosedHistory
 Preferences.DimsAway
 Preferences.EncryptsDcc
+Preferences.EnlargesEmoji
 Preferences.EnterTakesSuggestion
 Preferences.ErrorsGo
 Preferences.EventDays
@@ -1510,6 +1517,7 @@ Preferences.LogsMarks
 Preferences.LogsNetworks
 Preferences.LongPaste
 Preferences.LongestReconnectSeconds
+Preferences.MarksFound
 Preferences.MentionWords
 Preferences.MessageKeys
 Preferences.MessageOnce
@@ -1652,6 +1660,7 @@ Preferences.ShowsNotifications
 Preferences.ShowsOwnNickOnce
 Preferences.ShowsPeople
 Preferences.ShowsQuitOnce
+Preferences.ShowsScrollMarks
 Preferences.ShowsServerSupport
 Preferences.ShowsSounds
 Preferences.ShowsStatusBar

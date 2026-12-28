@@ -209,6 +209,9 @@ public sealed class ChatLine : ObservableObject
     /// <summary>The same without formatting.</summary>
     public string ShownPlainText => IsDeleted ? "" : ShownText is var shown && ReferenceEquals(shown, Text) ? PlainText : Irc.Text.FormattedText.Strip(shown);
 
+    /// <summary>It is only a few emoji, which can be shown larger.</summary>
+    public bool HasOnlyEmoji => IsChat && EmojiText.IsOnly(ShownPlainText);
+
     public bool IsOwn { get; init; }
 
     public bool IsMention { get; init; }

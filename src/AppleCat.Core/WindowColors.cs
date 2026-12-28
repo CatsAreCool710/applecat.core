@@ -26,14 +26,20 @@ namespace AppleCat.Core;
 /// <param name="Shade">Behind every other message, when those are shaded.</param>
 public sealed record WindowColors(bool IsDark, Rgb Back, Rgb Text, Rgb Dim, Rgb Selected, Rgb Line, Rgb Accent, Rgb AccentText, Rgb Mention, Rgb Shade)
 {
+    /// <summary>Behind words that were found.</summary>
+    public Rgb Found { get; init; } = Rgb.From(0xFFA733);
+
+    /// <summary>Those words, whatever color they have otherwise.</summary>
+    public Rgb FoundText => ReadableColors.On(Found, Text, ReadableColors.Strong);
+
     public static WindowColors Light { get; } = Make(false, 0xFFFFFF, 0x1A1A1A, 0x595959, 0xCCE4F7, 0x8A8A8A, 0x0B5CAD, 0xFFFFFF, 0xFFF3C4, 0xF2F2F2);
 
-    public static WindowColors Dark { get; } = Make(true, 0x1E1E1E, 0xF2F2F2, 0xCACACA, 0x264F78, 0x808080, 0x6CB8FF, 0x101010, 0x4A3F12, 0x2B2B2B);
+    public static WindowColors Dark { get; } = Make(true, 0x1E1E1E, 0xF2F2F2, 0xCACACA, 0x264F78, 0x808080, 0x6CB8FF, 0x101010, 0x4A3F12, 0x2B2B2B) with { Found = Rgb.From(0xFFD24D) };
 
     /// <summary>Everything at 7 to 1 or more, and lines and marks that stand out.</summary>
     public static WindowColors StrongLight { get; } = Make(false, 0xFFFFFF, 0x000000, 0x000000, 0xFFE680, 0x000000, 0x003A75, 0xFFFFFF, 0xFFF3C4, 0xF2F2F2);
 
-    public static WindowColors StrongDark { get; } = Make(true, 0x000000, 0xFFFFFF, 0xFFFFFF, 0x003A75, 0xFFFFFF, 0xFFE14D, 0x000000, 0x332900, 0x141414);
+    public static WindowColors StrongDark { get; } = Make(true, 0x000000, 0xFFFFFF, 0xFFFFFF, 0x003A75, 0xFFFFFF, 0xFFE14D, 0x000000, 0x332900, 0x141414) with { Found = Rgb.From(0xFFD24D) };
 
     /// <summary>
     /// The colors that the user has, from their own, their color theme, and the usual ones for what neither has.
@@ -86,7 +92,10 @@ public sealed record WindowColors(bool IsDark, Rgb Back, Rgb Text, Rgb Dim, Rgb 
 
         return new(isDark, back, text, preferences.HasFullContrast ? text : ReadableColors.On(selected, own is null ? usual.Dim : ReadableColors.Mix(text, back, 0.25), enough), selected,
             Behind("lines", usual.Line, text, 0.5), accent, ReadableColors.On(accent, usual.AccentText, enough),
-            UnderText(Behind("mention_background", usual.Mention, Rgb.From(0xFFC800), 0.2)), UnderText(Behind("shade", usual.Shade, text, 0.06)));
+            UnderText(Behind("mention_background", usual.Mention, Rgb.From(0xFFC800), 0.2)), UnderText(Behind("shade", usual.Shade, text, 0.06)))
+        {
+            Found = Own("found") ?? usual.Found,
+        };
     }
 
     private static WindowColors Make(bool isDark, params int[] c) =>

@@ -27,7 +27,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ScrollbackCommands() =>
     [
-        new("find", "[-older or -newer] [WORDS]", "Goes to the last message here with these words, and further back each time, or forward with -newer. from:ann finds the messages of ann. Alone, to the last that mentions you", FindHere),
+        new("find", "[-older or -newer] [WORDS] or -clear", "Goes to the last message here with these words, and further back each time, or forward with -newer. from:ann finds the messages of ann. Alone, to the last that mentions you. -clear ends the search, and what was found is no longer marked", FindHere),
         new("lastlog", "[-before N] [-after N] [-count] [-case] [-regex] [-events] [-server] [-LEVEL] [TEXT] [COUNT]",
             "Lists what was said here with a text, oldest first, from as far back as is kept. With -server, from what a soju bouncer keeps", LastLog),
         new("scrollback", "goto TIME OR DAY, unread, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first unread, first or last line", Scrollback),
@@ -48,6 +48,11 @@ public static partial class Commands
     private static async Task<bool> FindHere(CommandCall c)
     {
         var (flag, after) = CommandCall.Split(c.Rest);
+        if (flag.Equals("-clear", StringComparison.OrdinalIgnoreCase) && after.Length == 0)
+        {
+            return Finding.Stop(c.Conversation) ? await Answer(c, "Search cleared") : await Problem(c, "Nothing was searched for here");
+        }
+
         var isNewer = flag.Equals("-newer", StringComparison.OrdinalIgnoreCase);
         var isAgain = isNewer || flag.Equals("-older", StringComparison.OrdinalIgnoreCase);
         var words = isAgain ? after : c.Rest;

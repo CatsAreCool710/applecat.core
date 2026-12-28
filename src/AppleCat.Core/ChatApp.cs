@@ -1254,6 +1254,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         oldValue?.ForgetFirstUnread();
         if (oldValue is not null)
         {
+            Finding.Unmark(oldValue);
             _previous = oldValue;
         }
 

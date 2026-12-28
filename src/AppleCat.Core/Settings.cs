@@ -1217,6 +1217,18 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Every other message has a background of its own.</summary>
     public bool ShadesRows { get; set; }
 
+    /// <summary>Emoji have their colors, and not that of the text.</summary>
+    public bool ColorsEmoji { get; set; } = true;
+
+    /// <summary>A message of only a few emoji shows them larger.</summary>
+    public bool EnlargesEmoji { get; set; } = true;
+
+    /// <summary>What is searched for has a background of its own in the messages.</summary>
+    public bool MarksFound { get; set; } = true;
+
+    /// <summary>Beside the scroll bar, marks show where mentions, bookmarks, found messages and the first unread one are.</summary>
+    public bool ShowsScrollMarks { get; set; } = true;
+
     public Brackets TimeBrackets { get; set; }
 
     /// <summary>Leaves out a time that is the same as that of the line before.</summary>

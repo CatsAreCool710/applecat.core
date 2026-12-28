@@ -334,6 +334,13 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>What was looked for last, and the line it was found in.</summary>
     internal (string Text, ChatLine? At)? Search { get; set; }
 
+    /// <summary>What to mark in the messages. Null when nothing is looked for, and after it was put away.</summary>
+    public FoundWords? Found
+    {
+        get;
+        internal set => SetProperty(ref field, value);
+    }
+
     /// <summary>Every message in it gets a notification, not only mentions.</summary>
     public bool NotifiesAll
     {
@@ -793,6 +800,7 @@ public sealed partial class Conversation : ObservableObject
             {
                 _firstUnread = value;
                 PlaceNewMessages();
+                OnPropertyChanged(nameof(FirstUnread));
             }
         }
     }

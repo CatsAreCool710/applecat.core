@@ -158,6 +158,7 @@ public static class SampleLines
             Line(12, LineKind.Message, Levels.Public, "tabby", "Has anyone tried the new version?"),
             Line(80, LineKind.NewMessages, Levels.None, "", "New messages"),
             Line(80, LineKind.Message, Levels.Public, "marmalade", "Yes, it works \u0002well\u0002, and it has \u000304colors\u0003", "@"),
+            Line(85, LineKind.Message, Levels.Public, "tabby", "\U0001F389"),
             Line(90, LineKind.Action, Levels.Public | Levels.Actions, "tabby", "purrs"),
             Line(110, LineKind.Message, Levels.Public, "whiskerbot", "It is sunny today", "+", isBot: true),
             Line(140, LineKind.Traffic, Levels.Quits, "", "calico quit"),
