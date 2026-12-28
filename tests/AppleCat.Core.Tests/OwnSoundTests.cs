@@ -93,9 +93,9 @@ public sealed class OwnSoundTests
         await t.Until(() => t.Network.Find("#a")?.IsIn != true, "left");
         Assert.Equal([SoundEvent.OwnPart], t.Sounds);
 
-        // Closing a channel is not leaving one as well.
+        // A channel that closes when it is left is not heard twice.
         t.Sounds.Clear();
-        var closing = t.Network.CloseAsync(t.Conversation("#b"));
+        var closing = Commands.TypedAsync(t.App, t.Conversation("#b"), "/part #b");
         await server.Expect("PART #b");
         await server.Send(":me!u@h PART #b", ":bob!u@h PRIVMSG me :hi");
         await t.Until(() => t.Network.Find("bob") is not null, "what came after it");
