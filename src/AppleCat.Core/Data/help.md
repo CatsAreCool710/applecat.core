@@ -444,11 +444,15 @@ See: soundprofile, sounds
 - `/colortheme`: lists the color themes, those that come with AppleCat and yours
 - `/colortheme Midnight`: uses that one
 - `/colortheme default`: goes back to the usual colors, light or dark
+- `/colortheme show Twilight`: shows a few messages in its colors, and says what they are
+- `/colortheme day Lilac`: uses that one while the system has light colors. `/colortheme day off` ends that
+- `/colortheme night Twilight`: uses that one while the system has dark colors
 - `/colortheme save My colors`: keeps the colors you have now as a theme
 - `/colortheme export My colors`: makes a file of it to give to others
 - `/colortheme add ~/Downloads/plum.json`: adds a theme from such a file
 - `/colortheme remove My colors`: removes one of yours
-A color of your own comes before that of the theme: `/set color.accent orange`. `/set color` lists all of them.
+A color of your own comes before that of the theme: `/set color.link orange`. `/set color` lists all of them.
+The accent color is in buttons, marks and what is selected. `/set accent purple` chooses one, `/set accent system` follows the system's, and `/set accent theme` goes back to the theme's.
 Text is made lighter or darker when it couldn't be read on its background.
 See: colors, set
 

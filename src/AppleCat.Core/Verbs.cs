@@ -32,7 +32,7 @@ internal static class Verbs
         ["bookmarks"] = ["goto", "copy", "note", "remove"],
         ["bouncer"] = ["list", "use", "add", "modify", "remove", "on", "off", "import", "login", "logout", "trust", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"],
         ["certificate"] = ["make", "add", "trust"],
-        ["colortheme"] = ["save", "add", "export", "remove"],
+        ["colortheme"] = ["show", "day", "night", "save", "add", "export", "remove"],
         ["dcc"] = ["chat", "send", "get", "close", "show", "trust", "list", "clear"],
         ["dnd"] = ["on", "off", "until", "hours", "allow", "deny", "list"],
         ["exceptions"] = ["list", "add", "remove"],

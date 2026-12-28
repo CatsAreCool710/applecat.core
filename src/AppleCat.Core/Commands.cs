@@ -408,7 +408,7 @@ public static partial class Commands
             "Lists, adds, changes or removes the networks of soju or ZNC, and looks after its channels and users", Bouncer),
         new("soundprofile", "[NAME, save NAME, rename OLD NEW or remove NAME]", "Lists the sound profiles, chooses which sounds are on, or saves the ones that are as your own profile", SoundProfileOf),
         new("soundtheme", "[NAME, default, add FILE or FOLDER, remove NAME, new FOLDER, check [FOLDER], pack FOLDER [FILE], save [-author NAME] NAME [FILE], or play [-theme NAME] [SOUND]]", "Lists your sound themes, chooses one or adds one, and helps to make one. save makes one of the sounds that you have now", SoundThemeOf),
-        new("colortheme", "[NAME, default, save NAME, add FILE, export NAME [FILE] or remove NAME]", "Lists the color themes, chooses one, or keeps your colors as one", ColorThemeOf),
+        new("colortheme", "[NAME, default, show NAME, day NAME, night NAME, save NAME, add FILE, export NAME [FILE] or remove NAME]", "Lists the color themes, shows or chooses one, or keeps your colors as one", ColorThemeOf),
         new("colors", "[-all, or -reset [-yes]]", "Shows the colors for messages with their numbers, or puts the colors that you chose for AppleCat back", ColorsOf),
         new("certificate", "[make, add, or trust [FINGERPRINT or none]]", "Shows your certificate for this network, makes one, has your account take it as a login, or trusts the server's", Certificate, "cert"),
         new("bouncerserv", "COMMAND", "Sends a command to soju", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")

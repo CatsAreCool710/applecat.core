@@ -250,8 +250,9 @@ internal static partial class CommandCompletion
                 return Rest(Word(1) == "REMOVE" ? SoundThemes.List(app.DataFolder).Select(t => t.Name)
                     : [.. SoundThemes.List(app.DataFolder).Select(t => t.Name), "add", "default", "remove", "new", "check", "pack", "save", "play"], words, Word(1) == "REMOVE" ? 2 : 1);
             case "colortheme" when Word(1) is not ("ADD" or "SAVE"):
-                return Rest(Word(1) is "REMOVE" or "EXPORT" ? ColorThemes.List(app.DataFolder).Where(t => Word(1) == "EXPORT" || !ColorThemes.IsOurs(t.Name)).Select(t => t.Name)
-                    : [.. ColorThemes.List(app.DataFolder).Select(t => t.Name), "default", "save", "add", "export", "remove"], words, Word(1) is "REMOVE" or "EXPORT" ? 2 : 1);
+                return Word(1) is "SHOW" or "DAY" or "NIGHT" ? Rest([.. ColorThemes.List(app.DataFolder).Select(t => t.Name), "default", .. Word(1) == "SHOW" ? Array.Empty<string>() : ["off"]], words, 2)
+                    : Rest(Word(1) is "REMOVE" or "EXPORT" ? ColorThemes.List(app.DataFolder).Where(t => Word(1) == "EXPORT" || !ColorThemes.IsOurs(t.Name)).Select(t => t.Name)
+                    : [.. ColorThemes.List(app.DataFolder).Select(t => t.Name), "default", .. Verbs.Of("colortheme")], words, Word(1) is "REMOVE" or "EXPORT" ? 2 : 1);
             case "away" or "aaway" when at == 1:
                 return ["-time"];
             case "scrollback" when at == 1:

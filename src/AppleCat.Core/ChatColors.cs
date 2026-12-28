@@ -74,7 +74,9 @@ public static class ChatColors
     public static Rgb? OwnOf(Preferences preferences, string name)
     {
         ArgumentNullException.ThrowIfNull(preferences);
-        return (preferences.Colors.TryGetValue(name, out var text) ? Parse(text) : null) ?? (preferences.ColorTheme?.Colors.TryGetValue(name, out var its) == true ? Parse(its) : null);
+        return (preferences.Colors.TryGetValue(name, out var text) ? Parse(text) : null)
+            ?? (name == "accent" && preferences.FollowsSystemAccent ? Accents.System : null)
+            ?? (preferences.ColorTheme?.Colors.TryGetValue(name, out var its) == true ? Parse(its) : null);
     }
 
     /// <summary>A color that someone put in a message, as the user has it.</summary>

@@ -427,6 +427,7 @@ $window
 /servlist
 /set
 /set absent_nicks
+/set accent
 /set account_max_chase
 /set activity_levels
 /set alert_flood
@@ -507,6 +508,8 @@ $window
 /set color.time
 /set color.voice
 /set color.window_text
+/set colortheme_day
+/set colortheme_night
 /set compact_window
 /set confirm_exit
 /set connect_on_start
@@ -1409,6 +1412,7 @@ Preferences.ConversationKeys
 Preferences.ConversationTabs
 Preferences.CopyFormat
 Preferences.CtcpReplies
+Preferences.DayColorTheme
 Preferences.DefaultLevels
 Preferences.DeletesClosedHistory
 Preferences.DimsAway
@@ -1438,6 +1442,7 @@ Preferences.FloodSeconds
 Preferences.FoldsMessagesAt
 Preferences.FoldsNetsplits
 Preferences.FollowsChats
+Preferences.FollowsSystemAccent
 Preferences.Font
 Preferences.FriendCheckMinutes
 Preferences.FriendWhoisMinutes
@@ -1540,6 +1545,7 @@ Preferences.NickListSize
 Preferences.NickListWidth
 Preferences.NickMarks
 Preferences.NickSuffix
+Preferences.NightColorTheme
 Preferences.NoticePlaces
 Preferences.NotifiesConnection
 Preferences.NotifiesEncrypted

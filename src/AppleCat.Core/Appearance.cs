@@ -136,12 +136,19 @@ public static class TextArt
 /// <summary>Lines to show what chat looks like with some settings.</summary>
 public static class SampleLines
 {
-    public static ImmutableArray<ChatLine> For(Preferences preferences)
+    public static ImmutableArray<ChatLine> For(Preferences preferences) => Make(preferences, isForColors: false);
+
+    /// <summary>A few with as many of the colors in them as can be, to show what a color theme looks like.</summary>
+    public static ImmutableArray<ChatLine> ForColors(Preferences preferences) => Make(preferences, isForColors: true);
+
+    private static ImmutableArray<ChatLine> Make(Preferences preferences, bool isForColors)
     {
         var wording = new Wording(() => preferences);
         var time = new DateTimeOffset(DateTime.Today.AddHours(14).AddMinutes(5));
-        ChatLine Line(int seconds, LineKind kind, Levels level, string sender, string text, string status = "", bool isBot = false) => new(wording)
+        ChatLine Line(int seconds, LineKind kind, Levels level, string sender, string text, string status = "", bool isBot = false, bool isOwn = false, bool isMention = false) => new(wording)
         {
+            IsOwn = isOwn,
+            IsMention = isMention,
             Time = time.AddSeconds(seconds),
             Kind = kind,
             Level = level,
@@ -150,7 +157,16 @@ public static class SampleLines
             SenderStatus = status,
             IsFromBot = isBot,
         };
-        ImmutableArray<ChatLine> lines =
+        ImmutableArray<ChatLine> lines = isForColors ?
+        [
+            Line(0, LineKind.Traffic, Levels.Joins, "", "tabby joined"),
+            Line(5, LineKind.Message, Levels.Public, "tabby", "Hello everyone"),
+            Line(80, LineKind.Message, Levels.Public, "you", "Hello! See https://example.org", isOwn: true),
+            Line(90, LineKind.Message, Levels.Public, "marmalade", "you: this one mentions you", "@", isMention: true),
+            Line(95, LineKind.Action, Levels.Public | Levels.Actions, "whiskers", "purrs", "+"),
+            Line(140, LineKind.Traffic, Levels.Quits, "", "calico quit"),
+        ]
+        :
         [
             Line(0, LineKind.Day, Levels.None, "", Wording.Day(time)),
             Line(0, LineKind.Traffic, Levels.Joins, "", "tabby joined"),

@@ -55,6 +55,22 @@ public static class ColorThemes
     [
         Make("Paper", isDark: false, "warm and calm", ("background", 0xFAF4E8), ("text", 0x33291D), ("accent", 0x8A4B08), ("own_nick", 0x8A4B08), ("link", 0x7A3E9D), ("time", 0x6B5E4B), ("event", 0x6B5E4B)),
         Make("Midnight", isDark: true, "dark blue", ("background", 0x0F1626), ("text", 0xE3E9F5), ("accent", 0x7FB4FF), ("own_nick", 0x7FB4FF), ("link", 0x8FD3FF), ("time", 0x9AA8C2), ("event", 0x9AA8C2)),
+        Make("Lilac", isDark: false, "light purple, with pink and blue", ("background", 0xF7F1FF), ("text", 0x2B1D42), ("accent", 0x7A2FC0), ("own_nick", 0xB0206E), ("link", 0x1F55B5), ("time", 0x5C4E73), ("event", 0x5C4E73), ("selected", 0xDFCBFA), ("mention_background", 0xFFDDF0)),
+        Make("Twilight", isDark: true, "dark purple, with pink and blue", ("background", 0x1D1430), ("text", 0xF0E9FA), ("accent", 0xC79BFF), ("own_nick", 0xFF9FD6), ("link", 0x8FC1FF), ("time", 0xBCAED4), ("event", 0xBCAED4), ("selected", 0x43307A), ("mention_background", 0x4F1C48)),
+        Make("Cotton candy", isDark: false, "pink and light blue", ("background", 0xFFF2F8), ("text", 0x3A1F30), ("accent", 0xB5206F), ("own_nick", 0x1F5FB0), ("link", 0x1F5FB0), ("time", 0x6B4C60), ("event", 0x6B4C60), ("selected", 0xFFCFE4), ("mention_background", 0xD9EBFF)),
+        Make("Berry", isDark: true, "dark pink", ("background", 0x2A0F1E), ("text", 0xFCE8F1), ("accent", 0xFF8FC4), ("own_nick", 0xFFB3D9), ("link", 0xA9C4FF), ("time", 0xD8AEC2), ("event", 0xD8AEC2), ("selected", 0x6B2149), ("mention_background", 0x1F3560)),
+        Make("Sky", isDark: false, "light blue", ("background", 0xEFF7FF), ("text", 0x12293D), ("accent", 0x0B62B0), ("own_nick", 0x0B62B0), ("link", 0x5B3FB5), ("time", 0x46596C), ("event", 0x46596C), ("selected", 0xC4E0FA), ("mention_background", 0xFFEFC2)),
+        Make("Blueberry", isDark: true, "blue and purple", ("background", 0x161A3A), ("text", 0xE8EAFF), ("accent", 0x9AA8FF), ("own_nick", 0xC7A5FF), ("link", 0x8FD3FF), ("time", 0xAEB3D9), ("event", 0xAEB3D9), ("selected", 0x343C86), ("mention_background", 0x55306B)),
+        Make("Ocean", isDark: true, "blue and green, like deep water", ("background", 0x06212B), ("text", 0xE0F4F5), ("accent", 0x4FD6D2), ("own_nick", 0x7FE3B5), ("link", 0x8CCBFF), ("time", 0x9DBEC5), ("event", 0x9DBEC5), ("selected", 0x0F4A5C), ("mention_background", 0x3A4418)),
+        Make("Mint", isDark: false, "light green", ("background", 0xEFFAF3), ("text", 0x15301F), ("accent", 0x136B45), ("own_nick", 0x136B45), ("link", 0x17609B), ("time", 0x445C4E), ("event", 0x445C4E), ("selected", 0xC5EBD3), ("mention_background", 0xFFF0C4)),
+        Make("Forest", isDark: true, "dark green", ("background", 0x122018), ("text", 0xE6F2E6), ("accent", 0x8FD694), ("own_nick", 0xC9E88A), ("link", 0x9BD0E8), ("time", 0xA9C1AC), ("event", 0xA9C1AC), ("selected", 0x2A4C35), ("mention_background", 0x4A4415)),
+        Make("Peach", isDark: false, "light orange", ("background", 0xFFF4EC), ("text", 0x3B2416), ("accent", 0xA83F0C), ("own_nick", 0xA83F0C), ("link", 0x7A3E9D), ("time", 0x695243), ("event", 0x695243), ("selected", 0xFFD9BF), ("mention_background", 0xFFF0B8)),
+        Make("Ember", isDark: true, "dark red and orange, like a fire", ("background", 0x21110D), ("text", 0xFBEAE2), ("accent", 0xFF9A5C), ("own_nick", 0xFFC266), ("link", 0xFFB3A0), ("time", 0xCDADA2), ("event", 0xCDADA2), ("selected", 0x5E2A1A), ("mention_background", 0x54400F)),
+        Make("Sunset", isDark: true, "purple and orange", ("background", 0x2B1630), ("text", 0xFDEBE6), ("accent", 0xFF9E7A), ("own_nick", 0xFFC36B), ("link", 0xE0A8FF), ("time", 0xCDB0CC), ("event", 0xCDB0CC), ("selected", 0x5F2F62), ("mention_background", 0x5C3A12)),
+        Make("Cocoa", isDark: true, "brown and cream", ("background", 0x261C16), ("text", 0xF3E8DC), ("accent", 0xE0B07A), ("own_nick", 0xE0B07A), ("link", 0xA8CFE0), ("time", 0xC6B49F), ("event", 0xC6B49F), ("selected", 0x4F3A2B), ("mention_background", 0x4D4413)),
+        Make("Pearl", isDark: false, "soft gray", ("background", 0xF3F4F6), ("text", 0x22262B), ("accent", 0x465A73), ("own_nick", 0x465A73), ("link", 0x0B5CAD), ("time", 0x50565E), ("event", 0x50565E), ("selected", 0xD5DBE3), ("mention_background", 0xFFF1C9)),
+        Make("Slate", isDark: true, "cool gray", ("background", 0x20262E), ("text", 0xE8EDF2), ("accent", 0x9DB8D9), ("own_nick", 0x9DB8D9), ("link", 0x8CC8FF), ("time", 0xB4BFCB), ("event", 0xB4BFCB), ("selected", 0x3A4757), ("mention_background", 0x4A4220)),
+        Make("Black", isDark: true, "pure black, which saves power on some screens", ("background", 0x000000), ("text", 0xF2F2F2), ("accent", 0x6CB8FF), ("own_nick", 0x8CC8FF), ("link", 0x8CC8FF), ("time", 0xB8B8B8), ("event", 0xB8B8B8), ("selected", 0x1F3F60), ("mention_background", 0x3A3000)),
         Make("Green terminal", isDark: true, "green on black", ("background", 0x000000), ("text", 0x4DF07A), ("own", 0xB6FFC8), ("action", 0x4DF07A), ("notice", 0x4DF07A), ("mention", 0xE8FFEE), ("nick", 0x8CFFAA), ("accent", 0x4DF07A), ("own_nick", 0xE8FFEE), ("link", 0xA0FFE0), ("time", 0x35B85A), ("event", 0x35B85A)),
         Make("Amber terminal", isDark: true, "amber on black", ("background", 0x0A0700), ("text", 0xFFB637), ("own", 0xFFE0A3), ("action", 0xFFB637), ("notice", 0xFFB637), ("mention", 0xFFF3DC), ("nick", 0xFFD27A), ("accent", 0xFFB637), ("own_nick", 0xFFF3DC), ("link", 0xFFDE73), ("time", 0xC98A1B), ("event", 0xC98A1B)),
 
@@ -83,6 +99,52 @@ public static class ColorThemes
         preferences.ColorTheme = theme;
     }
 
+    /// <summary>What to call the usual colors, where a theme has a name.</summary>
+    public const string Usual = "default";
+
+    /// <summary>Whether there is one for day and one for night, or at least one of the two.</summary>
+    public static bool HasDayAndNight(Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return preferences.DayColorTheme.Length + preferences.NightColorTheme.Length > 0;
+    }
+
+    /// <summary>Uses the one that the user has for day or for night, by whether the system uses dark colors now. Says whether that changed anything.</summary>
+    public static bool FollowSystem(Preferences preferences, string dataFolder, bool isSystemDark)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        var name = isSystemDark ? preferences.NightColorTheme : preferences.DayColorTheme;
+        if (name.Length == 0 || name.Equals(preferences.ColorTheme?.Name ?? Usual, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var theme = Find(dataFolder, name);
+        if (theme is null && !name.Equals(Usual, StringComparison.OrdinalIgnoreCase))
+        {
+            // Its file is gone.
+            return false;
+        }
+
+        preferences.ColorTheme = theme;
+        return true;
+    }
+
+    /// <summary>Uses one now. With one for day and one for night, it takes the place of the one that is in use.</summary>
+    public static void UseNow(Preferences preferences, ColorTheme? theme, bool isSystemDark)
+    {
+        Use(preferences, theme);
+        var name = theme?.Name ?? Usual;
+        if (isSystemDark && preferences.NightColorTheme.Length > 0)
+        {
+            preferences.NightColorTheme = name;
+        }
+        else if (!isSystemDark && preferences.DayColorTheme.Length > 0)
+        {
+            preferences.DayColorTheme = name;
+        }
+    }
+
     /// <summary>A theme of all the colors there are now, those of the theme in use and the user's own.</summary>
     public static ColorTheme Of(Preferences preferences, string name, string author, bool isDark)
     {
@@ -105,7 +167,7 @@ public static class ColorThemes
         ArgumentNullException.ThrowIfNull(name);
         return name.Trim().Length is 0 or > 60 ? "The name can have 1 to 60 characters"
             : IsOurs(name.Trim()) ? $"{name.Trim()} comes with AppleCat, so yours needs another name"
-            : name.Equals("default", StringComparison.OrdinalIgnoreCase) ? "default is for the usual colors, so yours needs another name"
+            : new[] { Usual, "show", "day", "night" }.FirstOrDefault(w => name.Trim().Equals(w, StringComparison.OrdinalIgnoreCase)) is { } word ? $"{word} means something else in /colortheme, so yours needs another name"
             : null;
     }
 

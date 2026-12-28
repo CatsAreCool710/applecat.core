@@ -103,6 +103,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- 16 more color themes, among them Lilac and Twilight in purple with pink and blue. `/colortheme show NAME` shows a few messages in the colors of one, and `ColorThemeExample` has that and a description in words. `ColorWords` says what a color looks like.
+- The accent color can be the system's, or one to choose (`accent`, `Accents`). The program tells the system's in `Accents.System`.
+- One color theme for day and one for night, as the system switches (`colortheme_day`, `colortheme_night`). `ChatApp.IsSystemDark` changes it.
 - **More settings for chatting:** `query_track_nick_changes` keeps a private chat with someone who writes from another nick, `auto_whowas` looks for who left when `/whois` finds nobody, `show_away_once` and `show_own_nickchange_once` tell in one channel, `show_extended_join` and `show_account_notify` tell accounts and real names, `names_on_join_limit` leaves out long lists, and `notice_channel_context` puts a notice about a channel in that channel.
 - `join_auto_chans_on_invite` and `channels_rejoin_unavailable` for joining, `channel_sync` and `channel_max_who_sync` for what is asked about the people in a channel, and `usermode` and `opermode` for your own modes.
 - **For channel ops:** nicks with wildcards in `/kick`, `/op` and the like, with `max_wildcard_modes`, bans by the parts you choose with `ban_type custom` and `/ban -normal`, `kick_first_on_kickban`, `knockout_time`, and `/wall` with `wall_format`.

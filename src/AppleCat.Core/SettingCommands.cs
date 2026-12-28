@@ -116,7 +116,7 @@ public static partial class Commands
         {
             if (ColorThemes.Find(folder, c.Rest.Trim()) is { } wanted)
             {
-                return await Use(wanted, "Color theme: " + wanted.Name + (preferences.Colors.Count == 0 ? "" : ". The colors that you chose yourself stay. /set -default color.NAME puts one back"));
+                return await Use(wanted, "Color theme: " + wanted.Name + (preferences.Colors.Count == 0 ? "" : ". The colors that you chose yourself stay. /set -default color.NAME puts one back, and /set accent theme the accent color"));
             }
 
             switch (what.ToUpperInvariant())
@@ -131,6 +131,39 @@ public static partial class Commands
                     return await Answer(c, Listed(c, Wording.Count(all.Length, "color theme", "color themes")));
                 case "DEFAULT" when rest.Length == 0:
                     return await Use(null, "The usual colors");
+                case "SHOW":
+                    var isUsual = rest.Equals(ColorThemes.Usual, StringComparison.OrdinalIgnoreCase);
+                    if (ColorThemes.Find(folder, rest) is not { } shown && rest.Length > 0 && !isUsual)
+                    {
+                        return await Problem(c, $"There is no color theme {rest}");
+                    }
+
+                    var look = preferences.Copy();
+                    if (rest.Length > 0)
+                    {
+                        look.ColorTheme = ColorThemes.Find(folder, rest);
+                        look.Colors.Clear();
+                        look.FollowsSystemAccent = false;
+                    }
+
+                    c.App.Write(c.Conversation, [.. ColorThemeExample.Lines(look, c.App.IsSystemDark)]);
+                    return await Answer(c, $"{(rest.Length == 0 ? "The colors you have" : look.ColorTheme?.Name ?? "The usual colors")}: {ColorThemeExample.Words(look, c.App.IsSystemDark)}");
+                case "DAY" or "NIGHT":
+                    var isNight = what.Equals("night", StringComparison.OrdinalIgnoreCase);
+                    var its = isNight ? preferences.NightColorTheme : preferences.DayColorTheme;
+                    if (rest.Length > 0)
+                    {
+                        its = rest.Equals("off", StringComparison.OrdinalIgnoreCase) ? "" : rest.Equals(ColorThemes.Usual, StringComparison.OrdinalIgnoreCase) ? ColorThemes.Usual : ColorThemes.Find(folder, rest)?.Name;
+                        if (its is null)
+                        {
+                            return await Problem(c, $"There is no color theme {rest}");
+                        }
+
+                        _ = isNight ? preferences.NightColorTheme = its : preferences.DayColorTheme = its;
+                        c.App.ApplyPreferences();
+                    }
+
+                    return await Answer(c, $"While the system uses {(isNight ? "dark" : "light")} colors: {(its.Length == 0 ? "the color theme in use" : its == ColorThemes.Usual ? "the usual colors" : its)}");
                 case "SAVE" when rest.Length > 0:
                     if (ColorThemes.WhyNot(rest) is { } wrong)
                     {
@@ -177,7 +210,7 @@ public static partial class Commands
 
         Task<bool> Use(ColorTheme? theme, string answer)
         {
-            ColorThemes.Use(preferences, theme);
+            ColorThemes.UseNow(preferences, theme, c.App.IsSystemDark);
             c.App.ApplyPreferences();
             return Answer(c, answer);
         }

@@ -368,6 +368,9 @@ public static class Options
         .. In("appearance",
         [
             Choice<Preferences, ThemeChoice>("theme", "The colors", p => p.Theme, (p, v) => p.Theme = v),
+            new("accent", $"The accent color, in buttons, marks and what is selected: theme, system, {string.Join(", ", Accents.All.Select(a => a.Name))}, or a number such as #FF8800", [Accents.OfTheme, Accents.OfSystem, .. Accents.All.Select(a => a.Name)], Accents.Read, Accents.Set),
+            Text<Preferences>("colortheme_day", "The color theme while the system uses light colors, default for the usual colors, or nothing to stay with the one in use", p => p.DayColorTheme, (p, v) => p.DayColorTheme = v),
+            Text<Preferences>("colortheme_night", "The color theme while the system uses dark colors, default for the usual colors, or nothing to stay with the one in use", p => p.NightColorTheme, (p, v) => p.NightColorTheme = v),
             Number<Preferences>("zoom", "The size of everything in percent", p => (int)Math.Round(p.TextScale * 100), (p, v) => p.TextScale = v / 100d, 50, 400),
             Text<Preferences>("font", "The font, or nothing for the default", p => p.Font, (p, v) => p.Font = v),
             Switch<Preferences>("bold_text", "Bold text in messages", p => p.HasBoldText, (p, v) => p.HasBoldText = v),

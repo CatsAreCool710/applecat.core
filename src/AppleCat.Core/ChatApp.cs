@@ -283,7 +283,18 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public Avatars Avatars => field ??= new Avatars(this);
 
     /// <summary>Whether the system uses dark colors, as far as the program can tell. Only what the user sees depends on it.</summary>
-    public bool IsSystemDark { get; set; }
+    public bool IsSystemDark
+    {
+        get;
+        set
+        {
+            field = value;
+            if (ColorThemes.FollowSystem(Preferences, DataFolder, value))
+            {
+                ApplyPreferences();
+            }
+        }
+    }
 
     public Uploads Uploads => field ??= new Uploads(this);
 
@@ -1911,6 +1922,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Uses changed preferences everywhere.</summary>
     public void ApplyPreferences()
     {
+        ColorThemes.FollowSystem(Preferences, DataFolder, IsSystemDark);
         SilenceAll();
         foreach (var conversation in Networks.SelectMany(n => n.Conversations).Concat(Windows))
         {

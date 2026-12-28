@@ -1175,6 +1175,14 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The color theme in use, or null for the usual colors.</summary>
     public ColorTheme? ColorTheme { get; set; }
 
+    /// <summary>The names of the themes for when the system uses light and dark colors. Empty for whichever is in use.</summary>
+    public string DayColorTheme { get; set; } = "";
+
+    public string NightColorTheme { get; set; } = "";
+
+    /// <summary>The accent color is the system's, unless the user chose one of their own.</summary>
+    public bool FollowsSystemAccent { get; set; }
+
     /// <summary>Shows *this* in bold and _this_ underlined.</summary>
     public bool ShowsEmphasis { get; set; } = true;
 
