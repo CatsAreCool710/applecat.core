@@ -324,6 +324,9 @@ public sealed class ConversationConfig
     /// <summary>What was typed there and not sent yet.</summary>
     public string Draft { get; set; } = "";
 
+    /// <summary>A command in the draft was typed by hand, so it can be sent without asking.</summary>
+    public bool IsDraftTyped { get; set; }
+
     public TypingNews Typing { get; set; }
 
     /// <summary>Whether comings and goings of those who said nothing are hidden. Null for as everywhere else.</summary>
@@ -1470,6 +1473,12 @@ public sealed class Preferences : ISoundChoice
     /// <summary>What <see cref="Irc.Protocol.BanKind.Custom"/> goes by.</summary>
     public Irc.Protocol.BanParts BanParts { get; set; }
 
+    /// <summary>Shows bouncers themselves in the list, and chats with their services. Otherwise they are there only when there is a reason.</summary>
+    public bool ShowsBouncers { get; set; }
+
+    /// <summary>Networks that were added to a bouncer elsewhere are added here too, without asking.</summary>
+    public bool AddsBouncerNetworks { get; set; }
+
     /// <summary>Shows a quit in one of the channels that someone was in, with the names of all of them.</summary>
     public bool ShowsQuitOnce { get; set; }
 
@@ -2036,6 +2045,9 @@ public sealed class Settings
 
     /// <summary>The default aliases that were added before, so that none comes back after the user removed it.</summary>
     public List<string>? AliasesOffered { get; set; }
+
+    /// <summary>Networks of bouncers that the user was told of once, or that are or were here.</summary>
+    public List<string> BouncerNetworksKnown { get; set; } = [];
 
     /// <summary>What the user chose for scripts and plugins, by name.</summary>
     public Dictionary<string, Extensions.ExtensionConfig> Extensions { get; set; } = [];

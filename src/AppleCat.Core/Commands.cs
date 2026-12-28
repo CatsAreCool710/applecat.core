@@ -55,7 +55,10 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
 
     public Conversation Conversation => conversation;
 
-    public ChatNetwork Network => conversation.Network;
+    /// <summary>The network that it is about. That is the conversation's, unless it goes to a bouncer from elsewhere.</summary>
+    public ChatNetwork Network => _through ?? conversation.Network;
+
+    private ChatNetwork? _through;
 
     /// <summary>Everything after the name.</summary>
     public string Rest { get; } = rest.Trim();
@@ -78,7 +81,14 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     internal string? Count { get; set; }
 
     /// <summary>The same place, with other words.</summary>
-    internal CommandCall With(string text) => new(app, conversation, text) { Space = Space, Listed = Listed };
+    internal CommandCall With(string text) => new(app, conversation, text) { Space = Space, Listed = Listed, _through = _through };
+
+    /// <summary>The same through another network, such as that of a bouncer. What it answers comes here.</summary>
+    internal CommandCall Through(ChatNetwork network)
+    {
+        network.AskedIn(conversation);
+        return network == Network ? this : new(app, conversation, Rest) { Space = Space, Listed = Listed, _through = network };
+    }
 
     /// <summary>Where the variables of the script or plugin are whose command it is.</summary>
     internal string? Space { get; init; }
@@ -93,7 +103,7 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     /// <summary>Adds a line here that only the user sees, without speaking it. An answer after that sums up.</summary>
     public void Show(string text)
     {
-        Network.Tell(conversation, LineKind.Info, Levels.ClientCrap, text, isSaid: false);
+        conversation.Network.Tell(conversation, LineKind.Info, Levels.ClientCrap, text, isSaid: false);
         Listed.Add(text);
     }
 
@@ -419,9 +429,9 @@ public static partial class Commands
         new("colors", "[-all, or -reset [-yes]]", "Shows the colors for messages with their numbers, or puts the colors that you chose for AppleCat back", ColorsOf),
         new("certificate", "[make, add, or trust [FINGERPRINT or none]]", "Shows your certificate for this network, makes one, has your account take it as a login, or trusts the server's", Certificate, "cert"),
         new("bouncerserv", "COMMAND", "Sends a command to soju", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")
-            : c.Network.SayToAsync("BouncerServ", c.Rest, MessageKind.Message, null), "soju"),
+            : ToBouncer(c, BouncerKind.Soju, SojuCommands.Service), "soju"),
         new("znc", "COMMAND", "Sends a command to ZNC", c => c.Rest.Length == 0 ? Usage(c, "znc")
-            : c.Network.SayToAsync("*status", c.Rest, MessageKind.Message, null)),
+            : ToBouncer(c, BouncerKind.Znc, "*status")),
         .. PeopleCommands(),
         .. MessageCommands(),
         .. ShortCommands(),

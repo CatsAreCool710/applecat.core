@@ -208,10 +208,28 @@ public static partial class Commands
             || (verb.ToUpperInvariant() is "ADD" or "MODIFY" && rest.Length > 0 && BouncerDraft.HasSecret(rest, verb.Equals("add", StringComparison.OrdinalIgnoreCase)));
     }
 
+    /// <summary>Says something to a bouncer's own service, from whichever network the user is at.</summary>
+    private static Task<bool> ToBouncer(CommandCall c, BouncerKind kind, string service)
+    {
+        var (bouncer, wrong) = c.App.BouncerFor(c.Network, kind);
+        return bouncer is null ? Problem(c, wrong!) : c.Through(bouncer).Network.SayToAsync(service, c.Rest, MessageKind.Message, null);
+    }
+
     private static async Task<bool> Bouncer(CommandCall c)
     {
         var (what, rest) = CommandCall.Split(c.Rest);
         what = what.ToLowerInvariant();
+        if (what != "use")
+        {
+            var (bouncer, wrong) = c.App.BouncerFor(c.Network);
+            if (bouncer is null)
+            {
+                return await Problem(c, wrong!);
+            }
+
+            c = c.Through(bouncer);
+        }
+
         switch (what)
         {
             case "" or "list":
@@ -222,7 +240,7 @@ public static partial class Commands
                     : name.Length == 0 ? await Problem(c, "Type the name of the network to change, after the options") : await ChangeOnBouncer(c, name, draft);
             case "remove" when rest.Length > 0:
                 var typed = CommandOptions.Read(rest, SureOption);
-                return typed.Problem is { } wrong ? await Problem(c, wrong) : await RemoveFromBouncer(c, string.Join(' ', typed.Words), typed.Has("yes"));
+                return typed.Problem is { } mistake ? await Problem(c, mistake) : await RemoveFromBouncer(c, string.Join(' ', typed.Words), typed.Has("yes"));
             default:
                 return _bouncerWork.Contains(what) ? await WorkOnBouncer(c, what) : await Usage(c, "bouncer");
         }

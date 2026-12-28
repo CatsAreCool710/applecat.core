@@ -38,7 +38,7 @@ public sealed class ListOrder(ChatApp app)
         ArgumentNullException.ThrowIfNull(conversation);
         return conversation.Kind switch
         {
-            ConversationKind.Server => [.. app.Networks.Where(n => n.IsShown).Select(n => n.Server)],
+            ConversationKind.Server => [.. app.Networks.Where(n => n.IsListed).Select(n => n.Server)],
             ConversationKind.Window => [.. app.Windows],
             _ => [.. conversation.Network.Conversations.Where(c => c.IsTalk && c.IsPinned == conversation.IsPinned)],
         };

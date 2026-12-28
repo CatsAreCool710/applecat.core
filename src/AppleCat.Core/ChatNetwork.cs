@@ -549,7 +549,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 _irc.UpdateSettings(BuildSettings(null));
             }
 
-            _irc.WatchFor(Config.Friends);
+            _irc.WatchFor(FriendsToWatch);
             _irc.Connect(server);
             App.Announcer.Connection(this, IsConnected ? "already connected" : "connecting");
         }
@@ -592,9 +592,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The settings file can be read by anyone who gets at it, so what isn't kept elsewhere isn't kept there.</summary>
-    private void KeepDraft(Conversation conversation) =>
-        conversation.Remember().Draft = conversation.IsKept && !Encrypts(conversation.Name) && Otr.StateOf(conversation.Name) == OtrState.Off
+    private void KeepDraft(Conversation conversation)
+    {
+        var config = conversation.Remember();
+        config.Draft = conversation.IsKept && !Encrypts(conversation.Name) && Otr.StateOf(conversation.Name) == OtrState.Off
             && !App.DirectChats.IsSecret(this, conversation.Name) && !Commands.HasSecret(App, conversation, conversation.Draft) ? conversation.Draft : "";
+        config.IsDraftTyped = config.Draft.Length > 0 && conversation.IsDraftTyped;
+    }
 
     public void CheckNow() => _irc?.CheckNow();
 
@@ -657,7 +661,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(Title));
         Server.StateChanged();
         RefreshSettings();
-        _irc?.WatchFor(config.Friends);
+        _irc?.WatchFor(FriendsToWatch);
+        App.LookAtList();
         App.TellColors(this);
         App.SaveSoon();
     }
@@ -1001,7 +1006,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             made.IsOnline = OnlineFriends.Contains(name, Names) ? true : null;
         }
 
-        made.Draft = made.Config?.Draft ?? "";
+        (made.Draft, made.IsDraftTyped) = (made.Config?.Draft ?? "", made.Config?.IsDraftTyped == true);
 
         // The network itself is always the first.
         var index = 1;
@@ -1011,6 +1016,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         Conversations.Insert(index, made);
+        App.LookAtList();
         made.Loading = ShowStoredAsync(made, 200, countsUnread: true);
         return made;
     }
@@ -1630,7 +1636,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Answers what the user did, where they are if that is on this network.</summary>
-    private void Reply(string text) => App.Reply(App.Current is { } here && here.Network == this ? here : Server, text);
+    private void Reply(string text) => App.Reply(Here(), text);
 
     /// <summary>Tells of a change that a command, the server or AppleCat itself can be the reason for.</summary>
     private void Changed(string text)
@@ -2113,7 +2119,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             OnlineFriends.Remove(online);
         }
 
-        _irc?.WatchFor(Config.Friends);
+        _irc?.WatchFor(FriendsToWatch);
         App.SaveSoon();
     }
 
@@ -3303,9 +3309,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         kind == LineKind.Notice ? SoundEvent.OwnNotice : kind == LineKind.Action ? SoundEvent.OwnAction
             : isPrivate ? SoundEvent.OwnPrivate : SoundEvent.OwnMessage, where);
 
-    /// <summary>The open conversation if it is on this network, and the network itself if not.</summary>
-    private Conversation Here() => App.Current is { } current && current.Network == this ? current : Server;
-
     private bool IsLogging(ConversationConfig? its, Levels level) =>
         (its?.Logs ?? Config.Logs ?? App.Preferences.WritesLogs) && (App.Preferences.LogLevels & level) != Levels.None;
 
@@ -3515,6 +3518,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
+        _cantConnect = e.Reason != DisconnectReason.Requested && (!_wasConnected || e.RetryIn is null);
+        LastProblem = e.Reason == DisconnectReason.Requested ? null : Wording.Disconnected(e with { RetryIn = null });
+        OnPropertyChanged(nameof(StateText));
+        App.LookAtList();
         _wasConnected = false;
         RefusedCertificate = e.Certificate is { Fingerprint.Length: > 0, CanBeAccepted: true } ? e.Certificate.Fingerprint : null;
         if (RefusedCertificate is not null)
@@ -3576,7 +3583,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         WasAway = false;
         _ownModes.Clear();
         OwnModes = "";
-        if ((Config.UserModes.Trim() is { Length: > 0 } itsOwn ? itsOwn : Preferences.UserModes.Trim()) is { Length: > 0 } modes)
+        FoundBouncer = e.Bouncer;
+        if (!HasNoNetwork && (Config.UserModes.Trim() is { Length: > 0 } itsOwn ? itsOwn : Preferences.UserModes.Trim()) is { Length: > 0 } modes)
         {
             _ = SendAsync("MODE", [Nick, .. CommandCall.Words(modes)]);
         }
@@ -3584,7 +3592,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Silence();
         _ = WatchAsync(RunOwnCommandsAsync());
         _ = WatchAsync(FindMissedChatsAsync(e.Time));
-        FoundBouncer = e.Bouncer;
+        (_cantConnect, LastProblem) = (false, null);
+        App.LookAtList();
         if (Config.Bouncer != BouncerKind.None)
         {
             _ = WatchAsync(TellOfBouncerNetworksAsync());
@@ -4833,11 +4842,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             BouncerNetworks.Remove(e.Network.Id);
             _toldOfNetworks.Remove(e.Network.Id);
+            _toldErrors.Remove(e.Network.Id);
             ToldOfBouncer();
             return;
         }
 
         BouncerNetworks[e.Network.Id] = e.Network;
+        OfferSoon();
         ToldOfBouncer();
 
         // Renamed there: the entries here that stand for it follow.
@@ -4855,7 +4866,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         _toldOfNetworks[e.Network.Id] = text;
-        Tell(null, LineKind.Info, Levels.Crap, text, e);
+        TellState(e.Network, text, e);
     }
 
     /// <summary>What was said last about each of the bouncer's networks.</summary>
@@ -4864,6 +4875,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void Tick()
     {
         Otr.Tick();
+        OfferIfDue();
         TellSplits();
         DoLater();
         EndReplay();

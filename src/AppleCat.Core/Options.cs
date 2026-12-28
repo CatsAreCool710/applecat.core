@@ -296,6 +296,8 @@ public static class Options
             Switch<Preferences>("window_number_commands", "/3 goes to window 3, and so on", p => p.HasNumberCommands, (p, v) => p.HasNumberCommands = v),
             new("cmdchars", "What a command can begin with, such as /. for both /help and .help. The / always works", [], p => p.CommandMarks, (p, v) =>
                 v.Any(c => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '#' or '&' or '$' or '^' or '@' or '"' or '\'') ? "Letters, digits, spaces and # & $ ^ @ and quotes can't be in cmdchars" : Done(() => p.CommandMarks = v.Length == 0 ? "/" : v)),
+            Switch<Preferences>("show_bouncers", "Shows bouncers themselves in the list, and chats with their services. Otherwise they are there only while one is open or can't connect", p => p.ShowsBouncers, (p, v) => p.ShowsBouncers = v),
+            Switch<Preferences>("bouncer_add_networks", "Adds networks that were added to your bouncer elsewhere, without asking", p => p.AddsBouncerNetworks, (p, v) => p.AddsBouncerNetworks = v),
             Switch<Preferences>("show_quit_once", "Shows a quit only in one of the channels that someone was in, with the names of all of them", p => p.ShowsQuitOnce, (p, v) => p.ShowsQuitOnce = v),
             Switch<Preferences>("link_titles", "Looks up the titles of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkTitles, (p, v) => p.ShowsLinkTitles = v),
             Switch<Preferences>("link_pictures", "Shows the pictures of links in new messages. The sites see your address, or that of your proxy", p => p.ShowsLinkPictures, (p, v) => p.ShowsLinkPictures = v),
@@ -673,7 +675,7 @@ public static class Options
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "back_on_message", "away_answer", "away_answer_text", "away_answer_again",
-            "ban_type", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "query_track_nick_changes", "auto_whowas", "channel_sync", "channel_max_who_sync", "account_max_chase", "notify_check_time", "notify_whois_time", "names_on_join_limit", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "kick_first_on_kickban", "knockout_time", "max_wildcard_modes", "opermode", "notice_channel_context", "wall_format", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
+            "show_bouncers", "ban_type", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "query_track_nick_changes", "auto_whowas", "channel_sync", "channel_max_who_sync", "account_max_chase", "notify_check_time", "notify_whois_time", "names_on_join_limit", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "kick_first_on_kickban", "knockout_time", "max_wildcard_modes", "opermode", "notice_channel_context", "wall_format", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
         }.Select(n => Program.First(o => o.Name == n)),
     ];
 

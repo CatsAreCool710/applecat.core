@@ -333,6 +333,7 @@ $window
 /network set show_account_notify
 /network set show_away
 /network set show_away_once
+/network set show_bouncers
 /network set show_capabilities
 /network set show_extended_join
 /network set show_greeting
@@ -469,6 +470,7 @@ $window
 /set background_strength
 /set ban_type
 /set bold_text
+/set bouncer_add_networks
 /set box_size
 /set caps_lock_check
 /set channel_max_who_sync
@@ -769,6 +771,7 @@ $window
 /set show_account_notify
 /set show_away
 /set show_away_once
+/set show_bouncers
 /set show_capabilities
 /set show_colors
 /set show_conversations
@@ -1143,6 +1146,7 @@ ConversationConfig.Draft
 ConversationConfig.Filters
 ConversationConfig.Hidden
 ConversationConfig.HidesIdleTraffic
+ConversationConfig.IsDraftTyped
 ConversationConfig.IsEncrypted
 ConversationConfig.IsMuted
 ConversationConfig.IsOpenChat
@@ -1399,6 +1403,7 @@ PlaybackRange: Missed
 PlaybackRange: None
 Preferences.ActivityLevels
 Preferences.AddressKind
+Preferences.AddsBouncerNetworks
 Preferences.AlertGap
 Preferences.AlternateNicks
 Preferences.AlwaysPlaysImportant
@@ -1683,6 +1688,7 @@ Preferences.ShowsAvatars
 Preferences.ShowsAway
 Preferences.ShowsAwayOnce
 Preferences.ShowsAwayReplyOnce
+Preferences.ShowsBouncers
 Preferences.ShowsCapabilities
 Preferences.ShowsColors
 Preferences.ShowsConversations
@@ -1847,6 +1853,7 @@ ServerNoticeKind: Other
 ServerNoticeKind: Refused
 Settings.Aliases
 Settings.AliasesOffered
+Settings.BouncerNetworksKnown
 Settings.CatalogCheckedAt
 Settings.Extensions
 Settings.IsRunning

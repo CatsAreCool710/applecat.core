@@ -226,7 +226,7 @@ internal sealed class ScriptedServer : IDisposable
     /// <summary>The name and password that the client logged in with.</summary>
     public string Login { get; private set; } = "";
 
-    public async Task Accept(string capabilities = "")
+    public async Task Accept(string capabilities = "", string tokens = "")
     {
         _client?.Dispose();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
@@ -257,7 +257,7 @@ internal sealed class ScriptedServer : IDisposable
             await Send(":s 900 me me!u@h me :You are logged in", ":s 903 me :Done");
         }
 
-        await Send(":s 001 me :Welcome me!u@h", ":s 005 me CHANTYPES=# PREFIX=(ov)@+ MODES=4 :ok", ":s 376 me :End");
+        await Send(":s 001 me :Welcome me!u@h", $":s 005 me {tokens}CHANTYPES=# PREFIX=(ov)@+ MODES=4 :ok", ":s 376 me :End");
     }
 
     public async Task Send(params string[] lines)

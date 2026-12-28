@@ -355,7 +355,11 @@ public sealed partial class ChatNetwork
     /// <summary>A list of the bouncer's networks came or changed.</summary>
     public event Action? BouncerChanged;
 
-    internal void ToldOfBouncer() => BouncerChanged?.Invoke();
+    internal void ToldOfBouncer()
+    {
+        BouncerChanged?.Invoke();
+        OnPropertyChanged(nameof(StateText));
+    }
 
     /// <summary>This connection is to the bouncer itself, and to none of its networks.</summary>
     public bool IsWholeBouncer => Config.Bouncer != BouncerKind.None && Config.BouncerNetwork.Length == 0 && Config.BouncerNetworkId.Length == 0;
@@ -442,9 +446,18 @@ public sealed partial class ChatNetwork
             return;
         }
 
-        if (await ListBouncerNetworksAsync(isAsked: false) && (BouncerNetworks.Count == 0 || BouncerNetworks.Values.Any(n => NetworkEdits.FindBouncerNetwork(App, this, n) is null)))
+        if (!await ListBouncerNetworksAsync(isAsked: false))
         {
-            Tell(null, LineKind.Info, Levels.ClientNotice, BouncerSummary(), isSaid: true);
+            return;
+        }
+
+        if (BouncerNetworks.Count == 0)
+        {
+            TellOfBouncer(BouncerSummary());
+        }
+        else
+        {
+            OfferNetworks();
         }
     }
 
@@ -521,7 +534,7 @@ public sealed partial class ChatNetwork
                 }
             }
 
-            BouncerChanged?.Invoke();
+            ToldOfBouncer();
         }
         catch (Exception e) when (e is RequestFailedException or InvalidOperationException)
         {

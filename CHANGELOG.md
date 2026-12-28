@@ -6,6 +6,12 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- A bouncer itself is only among `ChatApp.Conversations` while it is open, can't connect or is the only network, and so are chats with its services. `show_bouncers` keeps them there, also for one network. `ChatNetwork.IsListed` and `Conversation.IsListed` say what is.
+- `/soju`, `/znc` and `/bouncer` work on any network, and the answers come where they were typed. `ChatApp.Bouncers` has the bouncers there are.
+- What goes wrong between a bouncer and one of its networks is told on that network, and `ChatNetwork.StateText` says how a network is and why.
+- Networks that were added to a bouncer elsewhere are told of once, or added without asking with `bouncer_add_networks`.
+- Nothing that needs a network is sent to soju itself, which answered with "Cannot interact with channels and users on the bouncer connection".
+- `Conversation.IsDraftTyped` says that a command in a draft was typed by hand, and is kept with the draft.
 - Jump to latest shows once 50 newer messages are below (`scroll_jump_latest`, 0 for never), and Jump to first unread can be turned off (`scroll_jump_unread`).
 - `/disconnect` says so when nothing is connected.
 - `alternate_nick` has the nicks to take when yours is in use, for every network without any of its own (`Preferences.AlternateNicks`).

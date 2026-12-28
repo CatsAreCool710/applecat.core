@@ -1201,7 +1201,7 @@ See: cap
 A bouncer stays connected for you and keeps what you miss. Bouncer networks in the AppleCat menu has the same in a window.
 
 ## bouncer
-For the networks, channels and users of soju or ZNC. The options for add and modify are -name, -nick, -user, -realname, -password for the server's password, -port, -tls and -notls, with modify also -address, and on ZNC -alternate_nick. ZNC can't rename a network, and -address adds another server there.
+For the networks, channels and users of soju or ZNC. It works on any network, and the answers come where you typed it. With more than one bouncer, type it on a network of the one that you mean. The bouncer itself is only in the list while it is open or can't connect, unless `/set show_bouncers on` keeps it there. The options for add and modify are -name, -nick, -user, -realname, -password for the server's password, -port, -tls and -notls, with modify also -address, and on ZNC -alternate_nick. ZNC can't rename a network, and -address adds another server there.
 - `/bouncer`: lists the bouncer's networks
 - `/bouncer add -name Example irc.example.org`: adds one. ZNC needs the name
 - `/bouncer add -name Example -nick ann -import irc.example.org 6697`: adds one with a nick, and to AppleCat too

@@ -299,6 +299,10 @@ public sealed partial class Conversation : ObservableObject
     internal bool HasActivity(Levels level) =>
         ((Network.App.Preferences.ActivityLevels | (Kind == ConversationKind.Window ? Levels : Levels.None)) & level) != Levels.None;
 
+    /// <summary>It is in the list of conversations. A bouncer itself is only while there is a reason to see it.</summary>
+    [ObservableProperty]
+    private bool _isListed = true;
+
     [ObservableProperty]
     private string _name;
 
@@ -317,6 +321,9 @@ public sealed partial class Conversation : ObservableObject
 
     /// <summary>What the message box holds while another conversation is open.</summary>
     public string Draft { get; set; } = "";
+
+    /// <summary>No part of the name of a command in it was pasted, so it can be sent without asking.</summary>
+    public bool IsDraftTyped { get; set; }
 
     /// <summary>When this was opened, or the program started.</summary>
     internal DateTimeOffset OpenedAt { get; init; }

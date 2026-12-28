@@ -65,9 +65,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         _gate = new SoundGate(() => Preferences, Clock);
-        _current = Networks.FirstOrDefault(n => n.IsShown)?.Server;
+        _current = (Networks.FirstOrDefault(n => n.IsShown && (!n.IsWholeBouncer || n.Preferences.ShowsBouncers)) ?? Networks.FirstOrDefault(n => n.IsShown))?.Server;
         PlaceWindows();
         Splits = new Splits(this);
+        Splits.Changed += LookAtList;
+        LookAtList();
     }
 
     /// <summary>When this began, as a timestamp of the clock.</summary>
@@ -493,14 +495,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal void TellProblem(string text)
     {
         Announcer.Problem(text);
-        Networks.FirstOrDefault(n => n.IsShown)?.Tell(null, LineKind.Error, Levels.ClientError, text, isSaid: false);
+        Networks.FirstOrDefault(n => n.IsListed)?.Tell(null, LineKind.Error, Levels.ClientError, text, isSaid: false);
     }
 
     /// <summary>Says something that nobody asked for just now, and shows it with the network.</summary>
     public void Inform(string text)
     {
         Announcer.Hint(text);
-        Networks.FirstOrDefault(n => n.IsShown)?.Tell(null, LineKind.Info, Levels.ClientNotice, text, isSaid: false);
+        Networks.FirstOrDefault(n => n.IsListed)?.Tell(null, LineKind.Info, Levels.ClientNotice, text, isSaid: false);
     }
 
     /// <summary>Opens what was open when AppleCat closed, if that is still there.</summary>
@@ -509,7 +511,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var (network, name) = (Settings.Window.OpenNetwork, Settings.Window.OpenName);
         var before = Current;
         var last = network.Length == 0 ? Windows.FirstOrDefault(w => name.Length > 0 && w.Name == name)
-            : Networks.FirstOrDefault(n => n.Config.Id == network && n.IsShown) is not { } its ? null : name.Length == 0 ? its.Server : its.Find(name);
+            : Networks.FirstOrDefault(n => n.Config.Id == network && n.IsListed) is not { } its ? null : name.Length == 0 ? its.Server : its.Find(name);
         if (last is not null)
         {
             await last.Loading;
@@ -585,6 +587,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Settings.Networks.Add(config);
         Networks.Add(network);
         PlaceWindows();
+        LookAtList();
         SaveSoon();
         return network;
     }
@@ -684,11 +687,13 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         // A window of the user's stays, and works with another network.
         if (Current is { Kind: not ConversationKind.Window } current && current.Network == network)
         {
-            Current = Networks.FirstOrDefault(n => n != network && n.IsShown)?.Server;
+            Current = (Networks.FirstOrDefault(n => n != network && n.IsListed) ?? Networks.FirstOrDefault(n => n != network && n.IsShown))?.Server;
         }
 
         Networks.Remove(network);
         Settings.Networks.Remove(network.Config);
+        network.KnowOnBouncer(network.Config.BouncerNetworkId, network.Config.BouncerNetwork);
+        LookAtList();
         foreach (var window in Settings.Windows.Where(w => w.Network == network.Config.Id))
         {
             window.Network = "";
@@ -778,7 +783,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public ObservableCollection<Conversation> Windows { get; } = [];
 
     /// <summary>Every conversation of the networks in use, in the order of the list, and then the user's windows.</summary>
-    public IEnumerable<Conversation> Conversations => Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations).Concat(Windows);
+    public IEnumerable<Conversation> Conversations => Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations).Where(c => c.IsListed).Concat(Windows);
 
     /// <summary>The conversations by number: those with a number of their own there, and the others in the places between.</summary>
     public IReadOnlyList<Conversation?> Numbered
@@ -982,7 +987,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The next or previous network in the list, at the conversation that was open there last.</summary>
     public Conversation? NeighborNetwork(int step)
     {
-        var all = Networks.Where(n => n.IsShown).ToList();
+        var all = Networks.Where(n => n.IsListed).ToList();
         if (all.Count == 0 || (all.Count == 1 && Current?.Network == all[0]))
         {
             return null;
@@ -1251,6 +1256,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         place.IsOpen = true;
+        LookAtList();
         Splits.Leave(conversation);
         SaveSometime();
         return place;
@@ -1275,6 +1281,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(place);
         place.IsOpen = false;
+        LookAtList();
         SaveSometime();
     }
 
@@ -1286,6 +1293,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             newValue.Network.IsShown = true;
             newValue.Network.LastOpen = newValue;
         }
+
+        LookAtList();
 
         if (newValue is not null)
         {
@@ -1672,7 +1681,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Call once a second or so.</summary>
     public void Tick()
     {
-        foreach (var network in Networks)
+        foreach (var network in Networks.ToList())
         {
             network.Tick();
         }
@@ -1982,6 +1991,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             network.ForgetPreferences();
         }
 
+        LookAtList();
         PreferencesChanged?.Invoke();
         SaveSoon();
     }

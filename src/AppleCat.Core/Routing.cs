@@ -76,7 +76,7 @@ public sealed class WindowConfig
 public sealed record IgnoredEntry(string Mask, string Description, bool IsEverywhere)
 {
     /// <summary>As it is in the settings.</summary>
-    internal string Text { get; init; } = "";
+    public string Text { get; internal init; } = "";
 }
 
 /// <summary>One of those who are ignored: "bob", "*!*@host JOINS PARTS" or "#cats PUBLIC -pattern *for my list*".</summary>
