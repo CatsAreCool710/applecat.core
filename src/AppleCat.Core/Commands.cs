@@ -535,26 +535,20 @@ public static partial class Commands
         .Concat(app.Extensions.Commands.Select(c => c.Command.Name))
         .Concat(ActionsOf(app).Select(a => a.Name)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly string[] _handy = ["lag", "topic", "names", "names -count", "unfold", "cycle", "away", "dnd", "typing", "motd", "uptime", "again", "cap info"];
-
     /// <summary>
-    /// Commands that work as they are and that a key is handy for, with what they do: those of plugins
-    /// and scripts, and some of AppleCat's own. What the interface has in its menus isn't among them.
+    /// Every command that a shortcut can run, by its name, with what it does and the script or plugin
+    /// that it is from. One that needs more ends with a space, for that to be typed. What the interface
+    /// has in its menus isn't among them.
     /// </summary>
-    public static IReadOnlyList<(string Command, string About)> WorthKeys(ChatApp app)
+    public static IReadOnlyList<(string Command, string About, string From)> ForKeys(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
         var known = ActionsOf(app).Select(a => a.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var own = _handy
-            .Select(text => (Text: text, Command: All.FirstOrDefault(c => c.Name.Equals(CommandCall.Split(text).First, StringComparison.OrdinalIgnoreCase))))
-            .Where(c => c.Command is not null && !known.Contains(c.Text))
-            .Select(c => ("/" + c.Text, c.Command!.About));
-        return
-        [
-            .. app.Extensions.Loaded.SelectMany(e => e.Commands.Where(c => (c.Command.Usage.Length == 0 || c.Command.Usage[0] == '[') && !known.Contains(c.Command.Name))
-                .Select(c => ("/" + c.Command.Name, $"{e.Name}: {c.Command.About}"))),
-            .. own,
-        ];
+        return [.. All.Select(c => (Command: c, From: ""))
+            .Concat(app.Extensions.Loaded.SelectMany(e => e.Commands.Select(c => (c.Command, From: e.Name))))
+            .Where(c => !known.Contains(c.Command.Name))
+            .OrderBy(c => c.Command.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(c => ($"/{c.Command.Name}{(c.Command.Usage.Length == 0 || c.Command.Usage[0] == '[' ? "" : " ")}", c.Command.About, c.From))];
     }
 
     /// <summary>What the interface can do, which has those of scripts in it. Without one, only theirs.</summary>

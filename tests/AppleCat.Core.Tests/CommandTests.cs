@@ -182,6 +182,13 @@ public sealed class CommandTests
         Assert.False(await Commands.TypedAsync(t.App, here, "/bind -delete F7"));
         Assert.Contains("Ctrl+K, D: /back", await Bind("-list"), StringComparison.Ordinal);
 
+        // Alone, only what has keys. With -list, all that could have some.
+        await Bind("networks none");
+        Assert.DoesNotContain("networks:", await Bind(""), StringComparison.Ordinal);
+        Assert.Contains("networks: no shortcut", await Bind("-list"), StringComparison.Ordinal);
+        await Bind("networks default");
+        Assert.Contains("networks: Ctrl+N", await Bind(""), StringComparison.Ordinal);
+
         Assert.True(await Commands.TypedAsync(t.App, here, "/input be right back"));
         Assert.Equal("be right back", client.Input);
         Assert.True(await Commands.KeyedAsync(t.App, here, "/input  now; then; /input !"));

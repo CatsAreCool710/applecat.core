@@ -55,7 +55,7 @@ public static partial class Commands
         new("server", "[-notls] ADDRESS [PORT] [PASSWORD]", "Connects to a server, and adds it to your networks when it isn't there. The words of /network work here too", Server),
         new("import", "[-all] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in", Import),
         new("input", "TEXT", "Puts text in the message box, where the cursor is or at the end. For shortcuts and aliases", Input),
-        new("bind", "[KEYS /COMMAND or ACTION], [ACTION KEYS], [-delete or -reset KEYS], or [-list] [TEXT]", "Shows, makes, changes or removes keyboard shortcuts. Alone, it lists them", Bind),
+        new("bind", "[KEYS /COMMAND or ACTION], [ACTION KEYS], [-delete or -reset KEYS], or [-list] [TEXT]", "Shows, makes, changes or removes keyboard shortcuts. Alone, it lists them, and with -list all that can have one", Bind),
     ];
 
     private static Task<bool> SoundProfileOf(CommandCall c)
@@ -514,7 +514,7 @@ public static partial class Commands
             var word = CommandCall.Split(what).First;
             if (client.Actions.FirstOrDefault(a => a.Name.Equals(word, StringComparison.OrdinalIgnoreCase)) is not { } action)
             {
-                return Problem(c, $"There is no action {word}. A command starts with a slash. /bind lists the actions");
+                return Problem(c, $"There is no action {word}. A command starts with a slash. /bind -list lists the actions");
             }
 
             if (action.Keys == keys)
@@ -551,7 +551,8 @@ public static partial class Commands
             return done;
         }
 
-        if (name.Equals("-list", StringComparison.OrdinalIgnoreCase))
+        var isList = name.Equals("-list", StringComparison.OrdinalIgnoreCase);
+        if (isList)
         {
             (name, keys) = (keys, "");
         }
@@ -570,9 +571,10 @@ public static partial class Commands
         if (client.Actions.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } action)
         {
             var found = client.Actions.Where(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase)
-                || (name.Length > 0 && a.About.Contains(name, StringComparison.OrdinalIgnoreCase))).ToList();
+                || (name.Length > 0 && a.About.Contains(name, StringComparison.OrdinalIgnoreCase)))
+                .Where(a => a.Keys.Length > 0 || isList || name.Length > 0).ToList();
             var commands = ofCommands.Where(k => name.Length == 0 || k.Key.Contains(name, StringComparison.OrdinalIgnoreCase) || k.Value.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (found.Count + commands.Count == 0 || keys.Length > 0)
+            if (name.Length + keys.Length > 0 && (found.Count + commands.Count == 0 || keys.Length > 0))
             {
                 return Problem(c, $"There is nothing called {name} to give a shortcut");
             }

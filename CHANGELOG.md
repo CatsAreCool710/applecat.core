@@ -45,6 +45,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/bind` lists only what has a shortcut, and `/bind -list` all that can have one. `Commands.ForKeys` has every command for programs that let people choose one, instead of `WorthKeys`.
 - Scripts and plugins can say which kinds of AppleCat they are for, with `@apps gui` or `cli`, and ask what can be shown with `can`. A program sets `ChatApp.Kind`, and says in `IClientActions.Can` whether it has windows, menus and pictures.
 - Without pictures, what a script shows is told in a line, and nothing is downloaded for it.
 - What scripts put into the menu of messages or nicks can be told which one as a command: `/read_thread 3`, or `/edit_note bob`.
@@ -89,7 +90,6 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Tab after `/topic ` puts the topic in the line, with its colors, to change a part of it (`Conversation.FormattedTopic`). `Completion.HasNext` tells when another Tab goes on with what comes next.
 - `ScreenContent` and `applecat.screen`: windows of scripts and plugins with texts and buttons that change while they are open. `IClientActions.ShowScreen` shows them.
 - `ActionPlace.Extras`: a menu that is only there when a script or plugin has something in it.
-- `Commands.WorthKeys`: commands of scripts, plugins and AppleCat that a key is handy for, to list with the shortcuts.
 - `Densities` (`density`): compact, normal or relaxed as one choice for `message_spacing`, `line_height` and `compact_window`.
 - Long messages can show only their start (`fold_messages`, `ChatLine.IsFolded`, `VisibleText` and `Unfold`), and text art can be told apart (`TextArt`, `fit_art`).
 - `SpamGuard` and `/spam`: repeated messages and those that name many people are shown without speech, sounds or notifications, or not at all (`spam_guard`, `spam_hide`, `spam_repeats`, `spam_seconds`, `spam_names`). `scam_warnings` tells when a stranger passes for NickServ or a friend, or wants a dangerous command typed.

@@ -1138,6 +1138,8 @@ See: set
 
 ## bind
 - `/bind`: lists the keyboard shortcuts, those of the menus and your own
+- `/bind -list`: lists every action that can have one
+- `/bind -list zoom`: or those with a word in them
 - `/bind Ctrl+F2 /away Lunch`: Ctrl+F2 runs a command, whatever it did before
 - `/bind Ctrl+F2 /away Lunch; /disconnect Lunch`: one shortcut can run several
 - `/bind Ctrl+D,A /join #cats`: a shortcut of two keys, Ctrl+D and then A

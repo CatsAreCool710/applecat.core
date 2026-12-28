@@ -277,7 +277,7 @@ public sealed class ExtensionWindowTests : IDisposable
         await Type(t, "/closed");
         Assert.Equal("closed 1", Last(t));
         Assert.Equal(ActionPlace.Extras, t.App.Extensions.Actions.Single().Place);
-        Assert.Contains(Commands.WorthKeys(t.App), c => c.Command == "/counter" && c.About.StartsWith("own: ", StringComparison.Ordinal));
+        Assert.Contains(Commands.ForKeys(t.App), c => c.Command == "/counter" && c.From == "own");
     });
 
     [Fact]
