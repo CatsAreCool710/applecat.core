@@ -1379,9 +1379,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>Lines of an answer, which are read as one.</summary>
-    private void Write(Conversation here, IEnumerable<string> texts)
+    /// <summary>
+    /// Shows lines that only the user sees, and reads them as one, as they stand. More of the same
+    /// can wait for its turn, so that it doesn't cut off what came before.
+    /// </summary>
+    public void Write(Conversation here, IEnumerable<string> texts, bool isSpoken = true, bool interrupts = true)
     {
+        ArgumentNullException.ThrowIfNull(here);
+        ArgumentNullException.ThrowIfNull(texts);
         List<string> said = [];
         foreach (var text in texts)
         {
@@ -1391,7 +1396,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Trim(here);
-        Announcer.Answer(Wording.Sentences(said));
+        if (isSpoken && said.Count > 0)
+        {
+            Action<string> say = interrupts ? Announcer.Answer : Announcer.Hint;
+            say(Wording.Sentences(said));
+        }
     }
 
     /// <summary>The same for something that the user may not have asked for, which is as quiet as the rest.</summary>
