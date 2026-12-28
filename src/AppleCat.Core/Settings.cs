@@ -1829,6 +1829,15 @@ public sealed class Preferences : ISoundChoice
     /// <summary>They scroll half a page, so that some lines stay in sight.</summary>
     public bool ScrollsHalfPages { get; set; }
 
+    /// <summary>How many newer messages are below before Jump to latest shows. It takes a whole screen in any case. 0 never shows it.</summary>
+    public int JumpsToLatestAfter { get; set; } = 50;
+
+    /// <summary>Jump to first unread shows while that message is out of sight.</summary>
+    public bool JumpsToUnread { get; set; } = true;
+
+    /// <summary>Windows are drawn with the graphics card. Off, the processor does it, for a driver that makes trouble.</summary>
+    public bool UsesGraphicsCard { get; set; } = true;
+
     /// <summary>Ctrl with the mouse wheel changes the zoom.</summary>
     public bool ZoomsWithWheel { get; set; } = true;
 

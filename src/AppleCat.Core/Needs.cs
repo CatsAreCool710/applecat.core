@@ -32,6 +32,9 @@ public static class Needs
     /// <summary>On Linux the desktop decides these, and a program can't.</summary>
     private static readonly string[] NotOnLinux = ["always_on_top"];
 
+    /// <summary>A Mac always draws with its graphics card.</summary>
+    private static readonly string[] NotOnMac = ["graphics_acceleration"];
+
     /// <summary>Commands and settings share no names, so one table does for both.</summary>
     private static readonly FrozenDictionary<string, ClientAbility> All = new Dictionary<ClientAbility, string>
     {
@@ -41,8 +44,8 @@ public static class Needs
             format_preview format_bar conversation_tabs nick_cards avatars network_icons show_topicbar show_statusbar show_conversations show_nicklist
             tree_width nicklist_width compact_window density always_on_top keep_running flash_window flash_taskbar taskbar_count thick_focus large_targets icons
             zoom font line_height message_spacing message_size box_size tree_size nicklist_size fit_art message_dividers message_shading full_contrast
-            window_font color_title_bar message_buttons background_picture background_strength window_opacity
-            mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box list_newest open_at_unread
+            window_font color_title_bar message_buttons background_picture background_strength window_opacity graphics_acceleration
+            mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box scroll_jump_latest scroll_jump_unread list_newest open_at_unread
             color_emoji large_emoji scroll_marks
             keys_messages_once keys_messages_twice keys_messages_three_times keys_messages_other_once keys_messages_other_twice keys_messages_other_three_times
             suggestions suggestion_keys suggestion_enter spelling spelling_language spelling_words caps_lock_check
@@ -58,7 +61,10 @@ public static class Needs
     /// <summary>Whether this is Linux. A test can say otherwise.</summary>
     internal static Func<bool> IsLinux { get; set; } = OperatingSystem.IsLinux;
 
-    internal static IEnumerable<string> Names => All.Keys.Concat(OnlyWindows).Concat(NotOnLinux);
+    /// <summary>Whether this is a Mac. A test can say otherwise.</summary>
+    internal static Func<bool> IsMac { get; set; } = OperatingSystem.IsMacOS;
+
+    internal static IEnumerable<string> Names => All.Keys.Concat(OnlyWindows).Concat(NotOnLinux).Concat(NotOnMac);
 
     /// <summary>Why a command or setting that comes with AppleCat isn't in this program, or null when it is.</summary>
     internal static string? WhyNot(ChatApp app, string name)
@@ -76,7 +82,8 @@ public static class Needs
 
         if (!All.TryGetValue(name, out var ability) || client.Can(ability))
         {
-            return NotOnLinux.Contains(name) && IsLinux() ? $"{name} isn't possible on Linux, where only the desktop can keep a window on top" : null;
+            return NotOnLinux.Contains(name) && IsLinux() ? $"{name} isn't possible on Linux, where only the desktop can keep a window on top"
+                : NotOnMac.Contains(name) && IsMac() ? $"{name} isn't needed on a Mac, which always does that" : null;
         }
 
         return ability switch

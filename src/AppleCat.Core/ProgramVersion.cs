@@ -40,7 +40,7 @@ public static class ProgramVersion
     /// version is out. The versions of AppleCat for each system count for themselves, and this is the
     /// same in all of them.
     /// </summary>
-    public const int Api = 7;
+    public const int Api = 8;
 
     /// <summary>
     /// Whether AppleCat is new enough for a script or plugin that needs "0.1.0", or "0.1.0, API 2".

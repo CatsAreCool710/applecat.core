@@ -71,6 +71,8 @@ file static class Tables
         ("metadata", "TARGET COMMAND [KEY] [VALUE]", 3, "Asks for or changes facts the server keeps"),
         ("oper", "NAME PASSWORD", 1, "Becomes a server operator"),
         ("kill", "NICK REASON", 1, "Disconnects someone from the network"),
+        ("gzline", "ADDRESS TIME REASON, or -ADDRESS", 2, "Bans an IP address from the whole network, on UnrealIRCd, or lifts the ban"),
+        ("tempshun", "NICK REASON, or -NICK", 1, "Has the server ignore someone until they disconnect, on UnrealIRCd, or lifts that"),
         ("wallops", "MESSAGE", 0, "Writes to everyone who gets wallops"),
         ("globops", "MESSAGE", 0, "Writes to all server operators"),
         ("locops", "MESSAGE", 0, "Writes to this server's operators"),

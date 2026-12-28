@@ -160,6 +160,7 @@ $window
 /globops
 /goto
 /gsearch
+/gzline
 /halfop
 /help
 /hilight
@@ -520,10 +521,10 @@ $window
 /set color.time
 /set color.voice
 /set color.window_text
-/set colortheme_day
-/set colortheme_night
 /set color_emoji
 /set color_title_bar
+/set colortheme_day
+/set colortheme_night
 /set compact_window
 /set confirm_exit
 /set connect_on_start
@@ -575,6 +576,7 @@ $window
 /set format_bar
 /set format_preview
 /set full_contrast
+/set graphics_acceleration
 /set group_traffic
 /set hide_levels
 /set high_contrast
@@ -754,6 +756,8 @@ $window
 /set scripts_read_encrypted
 /set scroll_from_box
 /set scroll_half_pages
+/set scroll_jump_latest
+/set scroll_jump_unread
 /set scroll_marks
 /set scrollback_lines
 /set send_at_once
@@ -1049,6 +1053,7 @@ $window
 /squery
 /squit
 /stats
+/tempshun
 /time
 /timer
 /title
@@ -1516,6 +1521,8 @@ Preferences.IsNickAtStartOnly
 Preferences.IsQuietAway
 Preferences.JoinsKnownOnInvite
 Preferences.JoinsOnInvite
+Preferences.JumpsToLatestAfter
+Preferences.JumpsToUnread
 Preferences.KeepsAwake
 Preferences.KeepsEncrypted
 Preferences.KeepsEvents
@@ -1784,6 +1791,7 @@ Preferences.UpdateCheck
 Preferences.UploadField
 Preferences.UploadSite
 Preferences.UserModes
+Preferences.UsesGraphicsCard
 Preferences.UsesOwnClock
 Preferences.UsesProxy
 Preferences.UsesWindowsVoice

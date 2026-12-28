@@ -280,6 +280,8 @@ So that nobody writes these again, and all of them sound the same. In a plugin t
 - `phrases.temperature(celsius, unit)`: 23.4°C. The unit is `C`, `F` or `both`.
 - `applecat.convert(5, "miles", "km")`: 8.04672, or `null` when one can't become the other. It knows distances, weights, temperatures, volumes and speeds, by their usual names and short forms.
 - `applecat.unit("km")`: its `name`, `one` (kilometer), `kind`, `usual` (miles, what others want it in) and `say(value)`, such as 8.05 kilometers. `null` for one that isn't known.
+- `applecat.hash("sha256", text)`: what the text comes to, as `sha256sum` says it. The kinds are `md5`, `sha1`, `sha256`, `sha384` and `sha512`. Never keep a password that way. Needs API 8.
+- `applecat.uuid()`: a new random id, such as 3f1c2f0e-8a55-4c1e-9d55-0f2f5d0a7c11. Needs API 8.
 
 A script can't load another one. What several need belongs here: ask for it in an issue.
 
@@ -477,6 +479,7 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 - API 5: `can`, and `Can` of `App` in plugins.
 - API 6: `loadOlder` of conversations, and `replyTo` of lines.
 - API 7: `line` of conversations, and `keepsHistory` of networks.
+- API 8: `hash` and `uuid`.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 

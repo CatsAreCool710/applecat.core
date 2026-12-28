@@ -73,7 +73,7 @@ public static class SettingSections
         new("accessibility", "Making it easier to see and use", ["full_contrast", "high_contrast", "bold_text", "large_targets", "thick_focus", "flash_window", "caps_lock_check", "sound_captions"]),
         new("message_list", "How messages look", ["message_*", "density", "compact_window", "fold_messages", "nick_brackets", "show_nickmode_empty", "nick_column", "icons", "avatars", "network_icons"]),
         new("effects", "Pictures behind messages, moving pictures and a see-through window", ["background_*", "window_opacity", "animations"]),
-        new("window", "The window itself", ["color_title_bar", "show_conversations", "show_topicbar", "show_statusbar", "lag_min_show", "conversation_tabs", "tree_width", "always_on_top", "keep_awake", "taskbar_count", "flash_taskbar", "confirm_exit", "keep_running"]),
+        new("window", "The window itself", ["color_title_bar", "graphics_acceleration", "show_conversations", "show_topicbar", "show_statusbar", "lag_min_show", "conversation_tabs", "tree_width", "always_on_top", "keep_awake", "taskbar_count", "flash_taskbar", "confirm_exit", "keep_running"]),
         new("event_sounds", "The sound of each event", ["sound.*", "sound_file.*"]),
         new("sound_flood", "What happens when many sounds come at once", ["sound_limit", "sound_flood*", "sound_important", "sound_quiet_floods", "alert_flood"]),
         new("person_sounds", "Sounds for people", ["person_sounds*"]),

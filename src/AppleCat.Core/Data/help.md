@@ -908,6 +908,16 @@ See: kline, zline, eline, masks
 - `/zline 192.0.2.7 1h Flooding`: bans an IP address
 See: gline, dline
 
+## gzline
+- `/gzline *@192.0.2.7 1d Flooding`: bans an IP address from every server of the network, on UnrealIRCd
+- `/gzline -*@192.0.2.7`: lifts the ban
+See: zline, gline
+
+## tempshun
+- `/tempshun ann Flooding`: has the server ignore ann until they disconnect, on UnrealIRCd
+- `/tempshun -ann`: lifts it
+See: shun, kill
+
 ## dline
 - `/dline 192.0.2.7 1h Flooding`: bans an IP address, on servers with dline
 See: kline, zline

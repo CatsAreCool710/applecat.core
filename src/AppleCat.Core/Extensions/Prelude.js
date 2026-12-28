@@ -401,6 +401,8 @@
       temperature: (celsius, unit = "C", decimals = 1) => host.phraseTemperature(Number(celsius), String(unit), Number(decimals)),
     }),
     convert: (value, from, to) => host.convert(Number(value), String(from), String(to)),
+    hash: (kind, text) => host.hash(String(kind), String(text)),
+    uuid: () => host.uuid(),
     unit(name) {
       const found = host.unit(String(name));
       return found && Object.freeze({ name: found[0], one: found[1], kind: found[2], usual: found[3], say: value => host.sayUnit(Number(value), found[0]) });

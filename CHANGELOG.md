@@ -6,6 +6,11 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Jump to latest shows once 50 newer messages are below (`scroll_jump_latest`, 0 for never), and Jump to first unread can be turned off (`scroll_jump_unread`).
+- `ScrollRules` says how a list of messages moves, the same in every program: when it follows new ones, how near to the bottom counts as there, and when Jump to latest shows.
+- `graphics_acceleration` says whether windows are drawn with the graphics card (`Preferences.UsesGraphicsCard`). A Mac doesn't have it.
+- Scripts have `hash` and `uuid` (API 8).
+- `/gzline` and `/tempshun`, for server operators on UnrealIRCd.
 - Presets for what is spoken have the word "mention" before or after a message, a short form, only the message and the time last. Those for how the list reads have it after the nick, first or not at all, and the time last. `/format list` tells them all.
 - No comma follows a period, question mark or exclamation mark in what is read, as in "hello., mention". Screen readers say the name of a period that has one after it.
 - Window text can be read on any background color of your own, also on those between light and dark.

@@ -175,6 +175,23 @@ internal sealed class ScriptRunner : IDisposable
 
     // ---- What a script can do.
 
+    /// <summary>What a text comes to, as others work it out from its UTF-8. The older kinds are only for comparing, as with the sum that a site gives.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350", Justification = "It protects nothing here.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351", Justification = "It protects nothing here.")]
+    internal static string HashOf(string kind, string text)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        return Convert.ToHexStringLower(kind.Replace("-", "", StringComparison.Ordinal).ToUpperInvariant() switch
+        {
+            "MD5" => System.Security.Cryptography.MD5.HashData(bytes),
+            "SHA1" => System.Security.Cryptography.SHA1.HashData(bytes),
+            "SHA256" => System.Security.Cryptography.SHA256.HashData(bytes),
+            "SHA384" => System.Security.Cryptography.SHA384.HashData(bytes),
+            "SHA512" => System.Security.Cryptography.SHA512.HashData(bytes),
+            _ => throw new ArgumentException($"{kind} isn't one of md5, sha1, sha256, sha384, sha512"),
+        });
+    }
+
     private JsObject Host()
     {
         var host = new JsObject(_engine);
@@ -402,6 +419,8 @@ internal sealed class ScriptRunner : IDisposable
         T Named<T>(string name) where T : struct, Enum => Enum.TryParse<T>(name, ignoreCase: true, out var found) && Enum.IsDefined(found) && !char.IsAsciiDigit(name[0]) ? found
             : throw new ArgumentException($"{name} isn't one of {string.Join(", ", Enum.GetNames<T>()).ToLowerInvariant()}");
         double Value(JsValue[] a, int at) => TypeConverter.ToNumber(a[at]);
+        Give("hash", a => HashOf(Text(a, 0), Text(a, 1)));
+        Give("uuid", _ => Guid.NewGuid().ToString());
         Give("phraseCount", a => Phrases.Count((long)Value(a, 0), Text(a, 1), a[2].IsUndefined() ? null : Text(a, 2)));
         Give("phraseNumber", a => Phrases.Number(Value(a, 0), (int)Value(a, 1)));
         Give("phraseBrief", a => Phrases.Brief(Value(a, 0)));
