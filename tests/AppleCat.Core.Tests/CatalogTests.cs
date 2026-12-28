@@ -90,7 +90,11 @@ public sealed class CatalogTests : IDisposable
         Assert.False(await Type("/script install hiss"));
 
         // An update takes the place of the old one, and stays loaded.
-        Offer(("purr", "1.10.0", "PURR"), ("meow", "2.0.0", "meow"));
+        Assert.True(await Type("/script refresh"));
+        Assert.Equal("! 2 scripts on AppleCat's site. Yours are up to date", t.Listener.Said[^1]);
+        Offer(("purr", "1.10.0", "PURR"), ("meow", "2.0.0", "meow"), ("hiss", "1.0.0", "hiss"));
+        Assert.True(await Type("/script refresh"));
+        Assert.Equal("! 3 scripts on AppleCat's site, new: hiss. Update for yours: purr 1.10.0. /script update installs it", t.Listener.Said[^1]);
         Assert.True(await Type("/script update"));
         Assert.Equal("! Updated purr 1.10.0", t.Listener.Said[^1]);
         Assert.True(await Type("/purr"));

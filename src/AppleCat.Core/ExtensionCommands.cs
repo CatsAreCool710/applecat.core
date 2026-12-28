@@ -24,9 +24,9 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
             "Loads, writes, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], remove NAME, pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
@@ -84,6 +84,11 @@ public static partial class Commands
         if (what == "FIND")
         {
             return FindInCatalog(c, rest, isPlugin);
+        }
+
+        if (what == "REFRESH")
+        {
+            return Refresh(c, isPlugin);
         }
 
         if (what == "UPDATE")
@@ -170,6 +175,27 @@ public static partial class Commands
 
         var (one, many) = isPlugin ? ("plugin", "plugins") : ("script", "scripts");
         return await Answer(c, found.Count == 0 ? $"No {many} found" : Listed(c, Wording.Count(found.Count, one, many)));
+    }
+
+    /// <summary>Asks AppleCat's site for the list again, and tells what is newer in it.</summary>
+    private static async Task<bool> Refresh(CommandCall c, bool isPlugin)
+    {
+        var catalog = c.App.Catalog;
+        var before = catalog.Items;
+        if (await catalog.RefreshAsync() is { } problem)
+        {
+            return await Problem(c, problem);
+        }
+
+        var kind = isPlugin ? "plugin" : "script";
+        var now = catalog.Items.Where(i => i.Info.IsPlugin == isPlugin).ToList();
+        var added = before.IsEmpty ? [] : now.Where(i => !before.Any(b => b.Info.IsPlugin == isPlugin && b.Info.Name.Equals(i.Info.Name, StringComparison.OrdinalIgnoreCase))).Select(i => i.Info.Name).ToList();
+        var updates = catalog.Updates.Where(u => u.Info.IsPlugin == isPlugin).Select(u => $"{u.Info.Name} {u.Info.Version}").ToList();
+        var text = $"{Wording.Count(now.Count, kind, kind + "s")} on AppleCat's site"
+            + (added.Count > 0 ? $", new: {string.Join(", ", added)}" : "")
+            + (updates.Count > 0 ? $". {(updates.Count == 1 ? "Update" : "Updates")} for yours: {string.Join(", ", updates)}. /{kind} update installs {(updates.Count == 1 ? "it" : "them")}" : ". Yours are up to date");
+        Show(c, text);
+        return await Answer(c, text);
     }
 
     private static async Task<bool> InstallFromCatalog(CommandCall c, string name, bool isPlugin)

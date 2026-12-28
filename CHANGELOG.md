@@ -19,6 +19,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/plugin refresh` and `/script refresh` get the list from AppleCat's site again, and say what is new and which of yours have an update.
 - `/cap` and `ServerCapabilities`: what a server offers besides plain IRC, what is used, refused or turned off, and turning one on or off while connected. `show_capabilities` tells it as lines on connecting, and `show_greeting` hides what servers say to everyone.
 - `/again`: speaks again what was spoken last, or a number of times back (`Announcer.Again`).
 - `speech_own` and `speech_summary` for one conversation, `speech_levels`, `speech_servers`, `speech_busy_count` and `speech_busy_seconds` for one network.
