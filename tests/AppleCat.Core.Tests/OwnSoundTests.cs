@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using Microsoft.Extensions.Time.Testing;
+
 namespace AppleCat.Core.Tests;
 
 /// <summary>The sounds of what the user does in the program itself.</summary>
@@ -24,7 +26,8 @@ public sealed class OwnSoundTests
     public void Opening_closing_and_going_elsewhere_can_be_told_apart() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config());
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config(), clock: clock);
         t.App.Preferences.LimitsSounds = false;
         t.App.IsActive = true;
         await t.App.StartAsync();
@@ -33,6 +36,7 @@ public sealed class OwnSoundTests
         {
             SoundEvent[] heard = [.. t.Sounds];
             t.Sounds.Clear();
+            clock.Advance(TimeSpan.FromMilliseconds(300));
             return heard;
         }
 
@@ -48,6 +52,17 @@ public sealed class OwnSoundTests
         Assert.Equal([SoundEvent.BufferClosed], Heard());
         t.App.Current = t.Network.Server;
         Assert.Equal([SoundEvent.Switched], Heard());
+
+        // A key that is held down is not a buzz.
+        for (var i = 0; i < 10; i++)
+        {
+            t.App.Current = i % 2 == 0 ? t.Network.Find("ann") ?? t.App.Windows[0] : t.Network.Server;
+            clock.Advance(TimeSpan.FromMilliseconds(50));
+        }
+
+        Assert.Equal([SoundEvent.Switched, SoundEvent.Switched], Heard());
+        t.App.Current = t.Network.Server;
+        Heard();
         Assert.False(await Type("/nothing_of_the_sort"));
         Assert.Equal([SoundEvent.CommandFailed], Heard());
         t.App.OwnSound(SoundEvent.Copied);
@@ -63,6 +78,7 @@ public sealed class OwnSoundTests
         using var server = new ScriptedServer();
         var t = new TestApp(server.Config("#a", "#b"));
         t.App.Preferences.PlaysSoundsInBackground = false;
+        t.App.Preferences.SoundSwitches[SoundEvent.Switched] = true;
         await t.App.StartAsync();
         await server.Accept();
         await t.Until(() => t.Network.IsConnected, "connected");
@@ -70,6 +86,8 @@ public sealed class OwnSoundTests
         await server.Send(":me!u@h JOIN #a", ":me!u@h JOIN #b", ":s 366 me #a :End", ":s 366 me #b :End");
         await t.Until(() => t.Network.Find("#b") is { IsIn: true }, "in both");
         Assert.Single(t.Sounds, SoundEvent.OwnJoin);
+        Assert.DoesNotContain(SoundEvent.Switched, t.Sounds);
+        Assert.DoesNotContain(SoundEvent.Join, t.Sounds);
         t.Sounds.Clear();
         await server.Send(":me!u@h PART #a");
         await t.Until(() => t.Network.Find("#a")?.IsIn != true, "left");

@@ -447,6 +447,9 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
+    /// <summary>The user was in it before, so going there isn't opening it.</summary>
+    internal bool WasShown { get; set; }
+
     /// <summary>It was chosen for this channel, so it is told there also while another buffer is open.</summary>
     internal bool AlwaysShowsAway => Config?.ShowsAway == true;
 

@@ -1513,13 +1513,21 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>When something that went wrong was heard last.</summary>
     private long? _failedAt;
 
-    private long? _closedAt;
+    private readonly Dictionary<SoundEvent, long> _ownAt = [];
 
     /// <summary>The user goes to another buffer because one opens or closes, which has a sound of its own.</summary>
     private bool _isOpeningOrClosing;
 
     /// <summary>Plays the sound for what the user did in the program itself: copied something, or came to the first or last message.</summary>
-    public void OwnSound(SoundEvent sound) => Sound(sound, null);
+    /// <remarks>A key that is held down does it many times a second, which would be a buzz. So the same one is heard four times a second at most.</remarks>
+    public void OwnSound(SoundEvent sound)
+    {
+        if (!_ownAt.TryGetValue(sound, out var at) || Clock.GetElapsedTime(at) >= TimeSpan.FromMilliseconds(250))
+        {
+            _ownAt[sound] = Clock.GetTimestamp();
+            Sound(sound, null);
+        }
+    }
 
     /// <summary>A command of the user's didn't work. What went wrong can have been heard already.</summary>
     internal void CommandFailed()
@@ -1531,16 +1539,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The user closed a buffer. Several at once are heard once.</summary>
-    internal void SoundClosed()
-    {
-        if (_closedAt is not { } at || Clock.GetElapsedTime(at) > TimeSpan.FromMilliseconds(250))
-        {
-            _closedAt = Clock.GetTimestamp();
-            Sound(SoundEvent.BufferClosed, null);
-        }
-    }
-
-    private Conversation? _openedLast;
+    internal void SoundClosed() => OwnSound(SoundEvent.BufferClosed);
 
     /// <summary>Tells one that the user just opened from one that was there.</summary>
     private void SoundOpened(Conversation buffer)
@@ -1550,14 +1549,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var isNew = buffer != _openedLast && Clock.GetUtcNow() - buffer.OpenedAt < TimeSpan.FromSeconds(2)
+        var isNew = !buffer.WasShown && Clock.GetUtcNow() - buffer.OpenedAt < TimeSpan.FromSeconds(2)
             && (buffer.Kind == ConversationKind.Window || (buffer.Kind is ConversationKind.Chat or ConversationKind.Direct && !buffer.Lines.Any(l => l.IsChat)));
-        if (isNew)
-        {
-            _openedLast = buffer;
-        }
-
-        Sound(isNew ? SoundEvent.BufferOpened : SoundEvent.Switched, null);
+        buffer.WasShown = true;
+        OwnSound(isNew ? SoundEvent.BufferOpened : SoundEvent.Switched);
     }
 
     /// <summary>Plays a sound for the user to hear it, whatever is turned off.</summary>
