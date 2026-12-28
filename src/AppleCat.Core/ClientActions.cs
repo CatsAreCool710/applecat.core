@@ -94,6 +94,12 @@ public enum ClientAbility
 
     /// <summary>Conversations beside each other, as <see cref="Splits"/> has them. Without it, there is one at a time.</summary>
     Splits,
+
+    /// <summary>Colors for its title bar. Without it, the desktop draws that as it likes.</summary>
+    TitleBar,
+
+    /// <summary>A window that lets what is behind it through. Without it, nothing puts windows together that way.</summary>
+    SeeThrough,
 }
 
 /// <summary>What the interface adds to the commands. A window has much of it, and a terminal little.</summary>

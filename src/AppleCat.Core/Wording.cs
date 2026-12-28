@@ -415,6 +415,10 @@ public sealed class Wording(Func<Preferences> preferences)
     internal static string Sentences(IEnumerable<string> lines) =>
         string.Join(' ', lines.Where(l => l.Length > 0).Select(l => l[^1] is '.' or '!' or '?' or ':' ? l : l + "."));
 
+    /// <summary>"2 mentions, 5 unread", or nothing.</summary>
+    public static string New(int mentions, int unread) => string.Join(", ",
+        [.. mentions > 0 ? (string[])[Count(mentions, "mention", "mentions")] : [], .. unread > 0 ? (string[])[$"{unread} unread"] : []]);
+
     public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{count.ToString("N0", Culture)} {many}";
 
     internal static string Because(string reason) =>
