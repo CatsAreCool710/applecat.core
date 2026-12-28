@@ -205,4 +205,15 @@ public sealed class PackageTests : IDisposable
         Assert.Equal("a needs a newer AppleCat than this one. Update AppleCat first", t.App.Extensions.Install(package, loads: true));
         Assert.Empty(t.App.Extensions.Available(isPlugin: false));
     });
+
+    [Fact]
+    public async Task A_file_that_is_being_read_can_be_removed()
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-");
+        var path = Path.Combine(folder.FullName, "words.txt");
+        await File.WriteAllTextAsync(path, new string('a', 50 << 20), TestContext.Current.CancellationToken);
+        var read = ScriptRunner.ReadAsync(path, TestContext.Current.CancellationToken);
+        folder.Delete(recursive: true);
+        Assert.Equal(50 << 20, (await read).Length);
+    }
 }

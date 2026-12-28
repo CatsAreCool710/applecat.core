@@ -16,6 +16,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - Text can be read on what is selected with any color of your own.
 - Paths in the help's examples look as they do on the system it runs on.
 - `/portable_copy` is only on Windows. On Linux and Mac, AppleCat comes in packages.
+- A script can be updated or removed while it reads one of its files.
 - Scripts get older messages with `loadOlder` of a conversation, and what a line answers with its `replyTo` (API 6).
 - `/network` and `/server` add, change and remove networks and their servers with options such as `-nick` and `-sasl_username`, and `/channel` does so for channels, with a command to run when a bot is there. A server can be typed in any usual way, such as irc.example.org:+6697 or an ircs: link. A network can be added without a server.
 - Each server of a network can have its own password, kind of address and local address (`NetworkConfig.Servers`, `ServerEntry`, `NetworkEdits.PlaceServers`). `ChatNetwork.ReadServer` is gone.

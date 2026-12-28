@@ -421,7 +421,7 @@ internal sealed class ScriptRunner : IDisposable
         Do("secretSet", a => App.Secrets.Keep(SecretName(Text(a, 0)), a[1].IsNull() ? null : Text(a, 1)));
         Do("storeSet", a => Keep(Text(a, 0), a[1].IsNull() ? null : Text(a, 1)));
 
-        Give("fileRead", a => WithFile(_extension.FileOf(Text(a, 0)), path => File.ReadAllTextAsync(path, _ending.Token), text => text));
+        Give("fileRead", a => WithFile(_extension.FileOf(Text(a, 0)), path => ReadAsync(path, _ending.Token), text => text));
         Give("fileWrite", a => WithFile(Text(a, 0), async path =>
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -875,6 +875,14 @@ internal sealed class ScriptRunner : IDisposable
         Options.All(App).FirstOrDefault(o => o.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"There is no setting {name}");
 
     // ---- What takes time.
+
+    /// <summary>Reads a file that can be removed meanwhile, as when the script is updated or taken out.</summary>
+    internal static async Task<string> ReadAsync(string path, CancellationToken stop)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
+        using var reader = new StreamReader(file);
+        return await reader.ReadToEndAsync(stop);
+    }
 
     /// <summary>A promise for the script. Everything after waiting is on AppleCat's thread again.</summary>
     private JsValue Later<T>(Task<T> work, Func<T, JsValue> with)
