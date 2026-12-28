@@ -135,11 +135,24 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
         return at == letters.Length;
     }
 
+    /// <summary>The letters with their accents apart. A text with half a character or something that is none stays as it is.</summary>
+    private static string Apart(string text)
+    {
+        try
+        {
+            return text.Normalize(NormalizationForm.FormD);
+        }
+        catch (ArgumentException)
+        {
+            return text;
+        }
+    }
+
     /// <summary>The words in lower case, without accents and signs.</summary>
     private static string[] Words(string text)
     {
         var plain = new StringBuilder();
-        foreach (var c in text.Normalize(NormalizationForm.FormD))
+        foreach (var c in Apart(text))
         {
             if (char.IsLetterOrDigit(c))
             {

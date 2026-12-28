@@ -377,13 +377,13 @@ public static partial class Commands
         static bool IsOff(string text) => text.Equals("off", StringComparison.OrdinalIgnoreCase);
         if (IsOff(name) && rest.Length == 0)
         {
-            timers.Clear();
+            c.App.StopTimers();
             return Answer(c, "No timers now");
         }
 
         if (IsOff(rest))
         {
-            return timers.RemoveAll(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0
+            return c.App.StopTimer(name)
                 ? Answer(c, $"{name} is stopped") : Problem(c, $"There is no timer {name}");
         }
 

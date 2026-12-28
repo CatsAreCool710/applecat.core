@@ -341,8 +341,10 @@ public sealed class CommandTests
         var here = t.App.Networks[0].Server;
         Assert.True(await Commands.TypedAsync(t.App, here, "/timer tea 2 60 /echo tea time"));
         int Count() => here.Lines.Count(l => l.Text == "tea time");
+        var changes = 0;
+        t.App.TimersChanged += () => changes++;
         t.App.Tick();
-        Assert.Equal(0, Count());
+        Assert.Equal((0, 0), (Count(), changes));
         for (var i = 1; i < 5; i++)
         {
             clock.Advance(TimeSpan.FromSeconds(61));
@@ -350,7 +352,14 @@ public sealed class CommandTests
             Assert.Equal(Math.Min(i, 2), Count());
         }
 
+        // A list of them is told each time that one runs, starts or stops.
         Assert.Empty(t.App.Timers);
+        Assert.Equal(2, changes);
         Assert.False(await Commands.TypedAsync(t.App, here, "/timer tea off"));
+        Assert.Equal(2, changes);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/timer tea 0 60 /echo tea time"));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/timer TEA off"));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/timer off"));
+        Assert.Equal(5, changes);
     });
 }

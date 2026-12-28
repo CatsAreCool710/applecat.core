@@ -312,8 +312,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public DirectChats DirectChats => field ??= new DirectChats(this);
 
-    /// <summary>Commands that run again and again, until AppleCat closes.</summary>
+    /// <summary>Commands that run again and again, until AppleCat closes. <see cref="StartTimer"/> and <see cref="StopTimer"/> change them.</summary>
     public List<CommandTimer> Timers { get; } = [];
+
+    /// <summary>A timer was started, has run or has ended, so a list of them needs to be made again.</summary>
+    public event Action? TimersChanged;
 
     public event Action<Alert>? Alerted;
 
@@ -1687,6 +1690,26 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         Timers.RemoveAll(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         Timers.Add(new CommandTimer { Name = name, Text = text, Every = every, Left = times, Where = where, At = Clock.GetTimestamp() });
+        TimersChanged?.Invoke();
+    }
+
+    /// <summary>Stops a timer, or says that there is none by that name any more.</summary>
+    public bool StopTimer(string name)
+    {
+        var isStopped = Timers.RemoveAll(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0;
+        if (isStopped)
+        {
+            TimersChanged?.Invoke();
+        }
+
+        return isStopped;
+    }
+
+    /// <summary>Stops all timers.</summary>
+    public void StopTimers()
+    {
+        Timers.Clear();
+        TimersChanged?.Invoke();
     }
 
     private long? _zoneCheckedAt;
@@ -1732,7 +1755,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             if (!Networks.Contains(network))
             {
                 // Nothing that it does could go anywhere.
-                Timers.Remove(timer);
+                StopTimer(timer.Name);
                 continue;
             }
 
@@ -1748,6 +1771,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 Timers.Remove(timer);
             }
 
+            TimersChanged?.Invoke();
             _ = Commands.DoAsync(this, timer.Where, timer.Text);
         }
     }

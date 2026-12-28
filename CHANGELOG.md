@@ -6,6 +6,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `ChatApp.TimersChanged` tells when a timer was started, has run or has ended. `StopTimer` and `StopTimers` stop them.
+- On a Mac, Option+Shift with a number does more with recent messages, since Command+Shift+3 to 5 take pictures of the screen. `always_on_top` isn't offered on Linux, where it isn't possible.
+- A search for an emoji with half a character in it finds nothing instead of failing.
 - How long someone is away goes by the server's clock, is never said longer than it is, is kept up to date in every window, and goes on after AppleCat was closed for a short time (`away.json`).
 - Also by the server's clock now: how old a message is for its sound, for the answer while you are away and for closing old chats, and when a ban for a time was set.
 - What a command lists ends with a line that says how many there are. That was only spoken.

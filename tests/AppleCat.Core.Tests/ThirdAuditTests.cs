@@ -51,6 +51,21 @@ public sealed class ThirdAuditTests : IDisposable
         return (server, t);
     }
 
+    [Theory]
+    [InlineData("\uD83D")]
+    [InlineData("\uFFFE")]
+    [InlineData("smil\uDE00e")]
+    public void Text_with_half_a_character_is_searched_for_without_failing(string text)
+    {
+        _ = Emoji.Find(text);
+        Assert.Null(LinkGuard.CheckText("no link here " + text));
+        _ = LinkGuard.CheckText($"see https://ex{text}ample.org/");
+    }
+
+    [Fact]
+    public void On_a_mac_no_number_takes_a_picture_of_the_screen() =>
+        Assert.Equal(OperatingSystem.IsMacOS() ? NumberKeys.AltShift : NumberKeys.CtrlShift, new Preferences().OtherMessageKeys);
+
     [Fact]
     public void Being_away_goes_by_the_servers_clock_and_never_says_too_much() => OneThread.Run(async () =>
     {

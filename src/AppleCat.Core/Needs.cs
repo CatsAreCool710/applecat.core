@@ -29,6 +29,9 @@ public static class Needs
     /// <summary>Only on Windows. Elsewhere a package takes care of where a program is.</summary>
     private static readonly string[] OnlyWindows = ["exec_shell", "portable_copy"];
 
+    /// <summary>On Linux the desktop decides these, and a program can't.</summary>
+    private static readonly string[] NotOnLinux = ["always_on_top"];
+
     /// <summary>Commands and settings share no names, so one table does for both.</summary>
     private static readonly FrozenDictionary<string, ClientAbility> All = new Dictionary<ClientAbility, string>
     {
@@ -50,7 +53,10 @@ public static class Needs
     /// <summary>Whether this is Windows. A test can say otherwise.</summary>
     internal static Func<bool> IsWindows { get; set; } = OperatingSystem.IsWindows;
 
-    internal static IEnumerable<string> Names => All.Keys.Concat(OnlyWindows);
+    /// <summary>Whether this is Linux. A test can say otherwise.</summary>
+    internal static Func<bool> IsLinux { get; set; } = OperatingSystem.IsLinux;
+
+    internal static IEnumerable<string> Names => All.Keys.Concat(OnlyWindows).Concat(NotOnLinux);
 
     /// <summary>Why a command or setting that comes with AppleCat isn't in this program, or null when it is.</summary>
     internal static string? WhyNot(ChatApp app, string name)
@@ -61,7 +67,17 @@ public static class Needs
         }
 
         // Before there is an interface, nothing is known to be missing.
-        return app.Client is not { } client || !All.TryGetValue(name, out var ability) || client.Can(ability) ? null : ability switch
+        if (app.Client is not { } client)
+        {
+            return null;
+        }
+
+        if (!All.TryGetValue(name, out var ability) || client.Can(ability))
+        {
+            return NotOnLinux.Contains(name) && IsLinux() ? $"{name} isn't possible on Linux, where only the desktop can keep a window on top" : null;
+        }
+
+        return ability switch
         {
             ClientAbility.Pictures => $"{name} is only for an AppleCat that shows pictures",
             ClientAbility.Updates => $"{name} isn't needed here. AppleCat is updated with the other programs of this computer",

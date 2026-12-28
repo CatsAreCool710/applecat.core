@@ -1792,8 +1792,8 @@ public sealed class Preferences : ISoundChoice
 
     public MessageAction MessageThrice { get; set; } = MessageAction.CopyLink;
 
-    /// <summary>What is held with the numbers for more of these.</summary>
-    public NumberKeys OtherMessageKeys { get; set; } = NumberKeys.CtrlShift;
+    /// <summary>What is held with the numbers for more of these. On a Mac, Command+Shift+3 to 5 take pictures of the screen.</summary>
+    public NumberKeys OtherMessageKeys { get; set; } = OperatingSystem.IsMacOS() ? NumberKeys.AltShift : NumberKeys.CtrlShift;
 
     public MessageAction OtherMessageOnce { get; set; } = MessageAction.CopyOther;
 

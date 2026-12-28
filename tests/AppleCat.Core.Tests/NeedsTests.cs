@@ -71,9 +71,18 @@ public sealed class NeedsTests
             Assert.DoesNotContain("portable_copy", Commands.Names(t.App));
             Assert.DoesNotContain("portable_copy", HelpPage.Commands(t.App), StringComparison.Ordinal);
             Assert.Equal("/portable_copy is only for Windows", await Say("/portable_copy E:\\AppleCat"));
+
+            // On Linux only the desktop can keep a window on top.
+            Needs.IsLinux = () => false;
+            Assert.Contains(Options.Offered(t.App), o => o.Name == "always_on_top");
+            Needs.IsLinux = () => true;
+            Assert.DoesNotContain(Options.Offered(t.App), o => o.Name == "always_on_top");
+            Assert.StartsWith("always_on_top isn't possible on Linux", await Say("/set always_on_top on"), StringComparison.Ordinal);
+            Assert.False(t.App.Preferences.StaysOnTop);
         }
         finally
         {
+            Needs.IsLinux = OperatingSystem.IsLinux;
             Needs.IsWindows = OperatingSystem.IsWindows;
         }
 
