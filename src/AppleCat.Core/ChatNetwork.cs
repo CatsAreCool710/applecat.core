@@ -1639,6 +1639,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Says something to a channel or a person by name, whether there is a conversation or not. False when it didn't go out.</summary>
+    public Task<bool> SayAsync(string target, string text, MessageKind kind = MessageKind.Message) => SayToAsync(target, text, kind, null);
+
     /// <summary>Says something to a channel or a person, whether there is a conversation or not.</summary>
     internal async Task<bool> SayToAsync(string target, string text, MessageKind kind, string? replyTo, Conversation? where = null)
     {
