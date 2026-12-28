@@ -22,11 +22,14 @@ namespace AppleCat.Core.Tests;
 
 public sealed class OtrTests
 {
+    /// <summary>A Mac only has the library when its user installed it. Where AppleCat's builds need it, a missing one is a failure.</summary>
+    public static bool CanRun => Otr.IsAvailable || !OperatingSystem.IsMacOS();
+
     // Making one takes a moment, so the tests share two.
     private static readonly Lazy<string> AnnKey = new(OtrEngine.MakeKey);
     private static readonly Lazy<string> BobKey = new(OtrEngine.MakeKey);
 
-    [Fact]
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
     public void Talks_verifies_and_ends()
     {
         using var ann = new OtrEngine(AnnKey.Value, 0x1234567, _ => 300);
@@ -103,7 +106,7 @@ public sealed class OtrTests
     }
 
     /// <summary>Whoever takes a nick must not get what was meant for the one who had it.</summary>
-    [Theory]
+    [Theory(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
     [InlineData(false)]
     [InlineData(true)]
     public void A_nick_that_changes_hands_ends_it_and_keeps_plain_text_in(bool isTheTalkerWhoMoves) => OneThread.Run(async () =>
@@ -162,7 +165,7 @@ public sealed class OtrTests
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "in the open"));
     });
 
-    [Fact]
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
     public void After_closing_it_refuses_and_doesnt_take_the_program_down()
     {
         var engine = new OtrEngine(AnnKey.Value, 0x100, _ => 400);
@@ -174,7 +177,7 @@ public sealed class OtrTests
         Assert.Throws<ObjectDisposedException>(engine.Poll);
     }
 
-    [Fact]
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
     public void Knows_keys_from_before()
     {
         using var ann = new OtrEngine(AnnKey.Value, 0x100, _ => 400);

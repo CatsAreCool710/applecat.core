@@ -76,7 +76,7 @@ public sealed class AuditTests : IDisposable
         Assert.Equal(password is null ? null : "/msg NickServ IDENTIFY hunter2", secrets.Find(Secrets.Commands(t.Network.Config.Id)));
     });
 
-    [Fact]
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(OtrTests.CanRun), SkipType = typeof(OtrTests))]
     public void A_new_otr_key_never_lets_the_next_message_out_in_the_open() => OneThread.Run(async () =>
     {
         var (server, t) = await In();
