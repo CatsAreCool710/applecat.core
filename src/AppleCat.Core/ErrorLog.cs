@@ -69,6 +69,7 @@ public static class ErrorLog
                     File.Move(Path, Path + ".old", overwrite: true);
                 }
 
+                PrivateFile.Prepare(Path);
                 File.AppendAllText(Path, $"{DateTimeOffset.Now:O} {text}{Environment.NewLine}");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)

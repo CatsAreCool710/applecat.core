@@ -289,7 +289,7 @@ public sealed class ExtensionWindowTests : IDisposable
     });
 
     /// <summary>A program that has windows, as far as the core can tell.</summary>
-    private sealed class Program : IClientActions
+    internal sealed class Program : IClientActions
     {
         public IReadOnlyList<ClientAction> Actions => [];
 

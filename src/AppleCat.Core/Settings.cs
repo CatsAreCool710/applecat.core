@@ -165,6 +165,32 @@ public enum NetworkPace
     Unlimited,
 }
 
+/// <summary>Someone the user doesn't know, and what they wrote. See <see cref="Strangers"/>.</summary>
+public sealed class HeldRequest
+{
+    public string Nick { get; set; } = "";
+
+    public string Address { get; set; } = "";
+
+    public DateTimeOffset Since { get; set; }
+
+    public int Count { get; set; }
+
+    public List<HeldText> Texts { get; set; } = [];
+}
+
+/// <summary>One message of someone who waits.</summary>
+public sealed class HeldText
+{
+    public DateTimeOffset Time { get; set; }
+
+    public string Text { get; set; } = "";
+
+    public bool IsAction { get; set; }
+
+    public string? Id { get; set; }
+}
+
 /// <summary>A mode of a channel, such as a ban, that is taken back at some time.</summary>
 public sealed class TimedMode
 {
@@ -175,6 +201,9 @@ public sealed class TimedMode
     public string Mask { get; set; } = "";
 
     public DateTimeOffset At { get; set; }
+
+    /// <summary>When it was set.</summary>
+    public DateTimeOffset Made { get; set; }
 }
 
 /// <summary>
@@ -514,6 +543,9 @@ public sealed class NetworkConfig
     /// <summary>People whose private messages the user took, so that they never wait again.</summary>
     public List<string> Known { get; set; } = [];
 
+    /// <summary>What strangers wrote who still wait, so that closing AppleCat loses nothing.</summary>
+    public List<HeldRequest> Requests { get; set; } = [];
+
     /// <summary>How the server compares names, so that the history is found before it says so again.</summary>
     public string CaseMapping { get; set; } = "";
 
@@ -527,7 +559,7 @@ public sealed class NetworkConfig
     internal void KeepStateOf(NetworkConfig other)
     {
         (Conversations, OtrKeys, OtrFingerprint, OtrInstance) = (other.Conversations, other.OtrKeys, other.OtrFingerprint, other.OtrInstance);
-        (CaseMapping, ChatsSeenUpTo, SeenUpTo, TimedModes) = (other.CaseMapping, other.ChatsSeenUpTo, other.SeenUpTo, other.TimedModes);
+        (CaseMapping, ChatsSeenUpTo, SeenUpTo, TimedModes, Requests) = (other.CaseMapping, other.ChatsSeenUpTo, other.SeenUpTo, other.TimedModes, other.Requests);
     }
 
     /// <summary>Bots that pass on what others say in another chat.</summary>
@@ -1679,7 +1711,7 @@ internal static class SafeFile
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var newer = path + ".new";
-        using (var file = new FileStream(newer, FileMode.Create, FileAccess.Write))
+        using (var file = PrivateFile.Create(newer))
         using (var writer = new StreamWriter(file))
         {
             writer.Write(text);

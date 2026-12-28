@@ -104,6 +104,9 @@ public sealed class DirectChats(ChatApp app)
 
     public static bool IsName(string name) => name.Length > 1 && name.StartsWith(Sign, StringComparison.Ordinal);
 
+    /// <summary>What is said there is encrypted, was so, or is going to be. One that is gone could have been.</summary>
+    internal bool IsSecret(ChatNetwork network, string? name) => name is not null && IsName(name) && With(network, name[Sign.Length..]) is not { IsSecure: false };
+
     public DirectChat? With(ChatNetwork network, string nick) => _all.LastOrDefault(c => c.Network == network && network.Names.Equals(c.Nick, nick));
 
     /// <summary>The newest that someone offers.</summary>

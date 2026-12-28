@@ -171,18 +171,21 @@ public sealed class ExtensionPackage
             var file = Path.Combine(folder, Main);
             File.WriteAllBytes(file + ".new", _files[Main]);
             Swap(Path.Combine(folder, Info.Name), _files.Where(f => f.Key.StartsWith(Beside, StringComparison.OrdinalIgnoreCase))
-                .Select(f => new KeyValuePair<string, byte[]>(f.Key[Beside.Length..], f.Value)));
-            File.Move(file + ".new", file, overwrite: true);
+                .Select(f => new KeyValuePair<string, byte[]>(f.Key[Beside.Length..], f.Value)), () => File.Move(file + ".new", file, overwrite: true));
             return;
         }
 
         Swap(Path.Combine(folder, Info.Name), _files.Append(new(ExtensionInfo.FileName, Info.Write())));
     }
 
-    /// <summary>Puts files in a folder in place of all that is there. A full disk leaves the old ones as they were.</summary>
-    private static void Swap(string place, IEnumerable<KeyValuePair<string, byte[]>> files)
+    /// <summary>
+    /// Puts files in a folder in place of all that is there. A full disk leaves the old ones as they
+    /// were, and so does <paramref name="finish"/> when it fails.
+    /// </summary>
+    private static void Swap(string place, IEnumerable<KeyValuePair<string, byte[]>> files, Action? finish = null)
     {
         var (fresh, old) = (place + ".new", place + ".old");
+        var hasFresh = false;
         Delete(fresh);
         try
         {
@@ -213,11 +216,23 @@ public sealed class ExtensionPackage
                 if (Directory.Exists(fresh))
                 {
                     Directory.Move(fresh, place);
+                    hasFresh = true;
                 }
+
+                finish?.Invoke();
             }
-            catch when (Directory.Exists(old) && !Directory.Exists(place))
+            catch
             {
-                Directory.Move(old, place);
+                if (hasFresh)
+                {
+                    Delete(place);
+                }
+
+                if (Directory.Exists(old) && !Directory.Exists(place))
+                {
+                    Directory.Move(old, place);
+                }
+
                 throw;
             }
         }

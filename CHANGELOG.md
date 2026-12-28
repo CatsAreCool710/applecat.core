@@ -6,6 +6,17 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- What strangers wrote who still wait (`hold_strangers`) is there again after a restart.
+- `/find` goes on past pages that are hidden as a whole, and takes in only what leads to a match.
+- Private chats that began while the user was away are all found, also on servers that tell only a few at once.
+- A ban for a time stays when someone else set it again since. One that the server didn't lift is tried again.
+- An update of a script replaces it together with its files, or not at all.
+- Bookmarks go along when someone changes their nick. A chat that is closed doesn't bring back a draft that was sent.
+- Scripts get nothing of encrypted direct chats, and no command with a password in it, whether typed or still in the message box. A key typed with `/set` isn't kept for the Up key.
+- The password for a login service with a name of the user's own is hidden in raw lines.
+- Restoring a backup takes out only what is AppleCat's, and says when there isn't enough room. Making one touches no other file beside it.
+- Deleting AppleCat's data, or old logs, leaves files that only have a name like one of AppleCat's, or were there before.
+- On Linux and Mac, only the user can read the settings, passwords, history and logs.
 - Mentions and private messages go quiet only after 8 in 10 seconds, not 3, and come back after 3 quiet seconds. Who chose other numbers keeps them.
 - Scripts don't get messages of people the user ignores, and a channel's key is hidden from them. A variable belongs to the script or plugin that added it first.
 - A channel or network can show what is hidden more widely (`Conversation.AllHidden`, `show_levels` for a network), and `/window hidelevel -JOINS` does so. What happens to the user themself is always shown.
@@ -19,6 +30,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Keys for sites (`Extension.AddKey`, `applecat.key`): the command of a script or plugin gets `signin`, which opens the site's page, asks for the key and tries it, and `signout`. `Extension.SendAsync` asks a site through the user's proxy.
+- For scripts: `network.key`, `keepsHistory` of a conversation, `redirect: "manual"` for `fetch`, and `say` and `notice` tell whether it went out.
 - `/plugin refresh` and `/script refresh` get the list from AppleCat's site again, and say what is new and which of yours have an update.
 - `/cap` and `ServerCapabilities`: what a server offers besides plain IRC, what is used, refused or turned off, and turning one on or off while connected. `show_capabilities` tells it as lines on connecting, and `show_greeting` hides what servers say to everyone.
 - `/again`: speaks again what was spoken last, or a number of times back (`Announcer.Again`).

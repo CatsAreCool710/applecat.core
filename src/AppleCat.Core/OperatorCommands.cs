@@ -115,13 +115,13 @@ public static partial class Commands
             user = await c.Network.LookUpAsync(who) ?? user;
         }
 
-        if (c.Network.Rules.BanMask(user ?? new UserInfo(who), kind) is { } mask)
+        if (c.Network.Rules.BanMask(user ?? new UserInfo(who), kind, c.Network.ServerName) is { } mask)
         {
             return mask;
         }
 
         // By account is only what the user prefers, and most people have none.
-        if (kind == BanKind.Account && !isChosen && user is { Host.Length: > 0 } && c.Network.Rules.BanMask(user, BanKind.Host) is { } instead)
+        if (kind == BanKind.Account && !isChosen && user is { Host.Length: > 0 } && c.Network.Rules.BanMask(user, BanKind.Host, c.Network.ServerName) is { } instead)
         {
             return instead;
         }

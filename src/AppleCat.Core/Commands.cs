@@ -605,8 +605,20 @@ public static partial class Commands
             return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + Fill(p, rest, conversation).Trim().TrimStart('/'), depth + 1));
         }
 
-        return IsKeyCommand(text) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(text))
+        return IsKeyCommand(text) || IsSecretSetting(app, name, rest) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(text))
             || (Inner(text) is { } inner && (HasSecret(inner) || (depth < 5 && HasSecret(app, conversation, "/" + inner.TrimStart('/'), depth + 1))));
+    }
+
+    /// <summary>A password or key of an extension, with as much of its name as /set needs.</summary>
+    private static bool IsSecretSetting(ChatApp app, string command, string rest)
+    {
+        if (!command.Equals("set", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var (setting, value) = CommandCall.Split(rest);
+        return value.Length > 0 && Options.Find(Options.All(app), setting).Any(o => o.IsSecret);
     }
 
     /// <summary>What is run by a command that runs others, or null.</summary>
@@ -629,8 +641,14 @@ public static partial class Commands
         return skipped >= 0 && rest.Length > 0 ? rest : null;
     }
 
+    /// <summary>What looks like a secret of an extension, also of one that isn't loaded.</summary>
+    [GeneratedRegex(@"^\S+\.\S*(?:key|password|secret|token)\S*\s+\S", RegexOptions.IgnoreCase)]
+    private static partial Regex ExtensionSecret();
+
     private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call
         && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
+            || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && ExtensionSecret().IsMatch(call.After))
+            || (!ByName.ContainsKey(call.First) && CommandCall.Split(call.After) is { After.Length: > 0 } key && key.First.Equals("signin", StringComparison.OrdinalIgnoreCase))
             || (call.First.Equals("server", StringComparison.OrdinalIgnoreCase) && HasServerPassword(call.After))
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "LOGIN" or "USER" or "COMMANDS")
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && Values(call.After).Values.ContainsKey("pass"))
@@ -669,7 +687,7 @@ public static partial class Commands
         }
 
         // A script's command by the name of one of AppleCat's would get to see passwords.
-        var isHidden = app.HidesFromScripts && (HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text));
+        var isHidden = HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text);
         if (((isHidden ? ByName.GetValueOrDefault(name) : null) ?? Find(app, name)) is not { } command)
         {
             app.Reply(conversation, $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");

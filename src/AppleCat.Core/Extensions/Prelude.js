@@ -59,8 +59,8 @@
     has(capability) { return this.capabilities.includes(capability); }
     raw(line) { host.networkRaw(this.id, String(line)); }
     send(command, ...parameters) { host.networkSend(this.id, String(command), parameters.map(String)); }
-    say(target, text) { host.networkSay(this.id, String(target), String(text), "message", null); }
-    notice(target, text) { host.networkSay(this.id, String(target), String(text), "notice", null); }
+    say(target, text) { return host.networkSay(this.id, String(target), String(text), "message", null); }
+    notice(target, text) { return host.networkSay(this.id, String(target), String(text), "notice", null); }
     print(text, options) { this.server.print(text, options); }
     run(text) { this.server.run(text); }
     connect() { host.networkConnect(this.id); }
@@ -73,6 +73,7 @@
 
   define(Network.prototype, {
     name() { return host.networkGet(this.id, "name"); },
+    key() { return host.networkGet(this.id, "key"); },
     nick() { return host.networkGet(this.id, "nick"); },
     account() { return host.networkGet(this.id, "account"); },
     state() { return host.networkGet(this.id, "state"); },
@@ -88,9 +89,9 @@
       Object.defineProperty(this, "id", { value: id });
     }
 
-    say(text, options = {}) { host.networkSay(this.network.id, this.name, String(text), options.kind ?? "message", options.replyTo ?? null); }
-    action(text) { this.say(text, { kind: "action" }); }
-    notice(text) { this.say(text, { kind: "notice" }); }
+    say(text, options = {}) { return host.networkSay(this.network.id, this.name, String(text), options.kind ?? "message", options.replyTo ?? null); }
+    action(text) { return this.say(text, { kind: "action" }); }
+    notice(text) { return this.say(text, { kind: "notice" }); }
     print(text, options = {}) {
       if (options.picture !== undefined) {
         host.printPicture(this.id, String(text), String(options.picture), described(options.pictureText), options.speak ?? this.isCurrent);
@@ -104,10 +105,11 @@
     tell(text) {
       const [, isAction, said] = /^(\/me )?(.*)$/is.exec(String(text));
       if (this.kind === "channel" || this.kind === "chat" || this.kind === "direct") {
-        this.say(said, { kind: isAction ? "action" : "message" });
-      } else {
-        this.print(isAction ? `${this.network.nick} ${said}` : said);
+        return this.say(said, { kind: isAction ? "action" : "message" });
       }
+
+      this.print(isAction ? `${this.network.nick} ${said}` : said);
+      return Promise.resolve(true);
     }
 
     run(text) { host.run(this.id, String(text)); }
@@ -126,6 +128,7 @@
     topic() { return host.conversationGet(this.id, "topic"); },
     unread() { return host.conversationGet(this.id, "unread"); },
     mentions() { return host.conversationGet(this.id, "mentions"); },
+    keepsHistory() { return host.conversationGet(this.id, "keepsHistory"); },
     isEncrypted() { return host.conversationGet(this.id, "isEncrypted"); },
     isCurrent() { return host.conversationGet(this.id, "isCurrent"); },
     network() { return network(host.conversationGet(this.id, "network")); },
@@ -392,10 +395,27 @@
     exists: path => host.fileExists(String(path)),
   };
 
+  const key = (service, options = {}) => {
+    const check = options.check;
+    const found = host.addKey(String(service), String(options.name ?? "api_key"), String(options.what ?? "API key"), String(options.page ?? ""), String(options.about ?? ""),
+      String(options.command ?? ""), options.optional === true, check === undefined ? null : (typed, done) => {
+        const say = answer => typeof answer === "object" && answer !== null ? done(answer.works ?? null, String(answer.text ?? "")) : done(typeof answer === "boolean" ? answer : null, "");
+        new Promise(tell => tell(functionFor("key's check", check)(typed))).then(say, mistake => done(null, String(mistake?.message ?? mistake)));
+      });
+    return {
+      get value() { return found("value"); },
+      get missing() { return found("missing"); },
+      get refused() { return found("refused"); },
+      signIn: () => found("signin"),
+    };
+  };
+
+  define(applecat, { key: () => key });
+
   const fetch = (address, options = {}) => host.fetch(
     String(address), options.method ?? "GET", Object.entries(options.headers ?? {}).map(([name, value]) => [name, String(value)]),
     options.body === undefined ? null : String(options.body),
-    options.form ? Object.entries(options.form).map(([name, value]) => [name, typeof value === "object" ? null : String(value), value?.path ?? null]) : null).then(answer => ({
+    options.form ? Object.entries(options.form).map(([name, value]) => [name, typeof value === "object" ? null : String(value), value?.path ?? null]) : null, options.redirect !== "manual").then(answer => ({
       ok: answer.status >= 200 && answer.status < 300,
       status: answer.status,
       url: answer.url,

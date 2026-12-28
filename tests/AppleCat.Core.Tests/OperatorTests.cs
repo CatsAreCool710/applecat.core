@@ -166,8 +166,11 @@ public sealed class OperatorTests
                 Assert.InRange((timed.At - t.App.Clock.GetUtcNow()).TotalMinutes, 29, 30);
                 timed.At = t.App.Clock.GetUtcNow();
                 t.App.Tick();
+                await server.Expect("MODE #a +b");
+                await server.Send(":s 367 me #a *!*@home.example.org me!u@h", ":s 368 me #a :End");
                 await server.Expect("MODE #a -b *!*@home.example.org");
-                Assert.Empty(t.Network.Config.TimedModes);
+                await server.Send(":me!u@h MODE #a -b *!*@home.example.org");
+                await t.Until(() => t.Network.Config.TimedModes.Count == 0, "done");
             }
         }
     });

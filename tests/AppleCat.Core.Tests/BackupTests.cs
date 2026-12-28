@@ -113,10 +113,10 @@ public sealed class BackupTests : IDisposable
 
         Zip("other.zip", ("a.txt", "a"));
         Zip("broken.zip", ("settings.json", "{ broken"));
-        Zip("outside.zip", ("settings.json", "{}"), ("../../outside.txt", "a"));
+        Zip("outside.zip", ("settings.json", "{}"), ("scripts/../../../outside.txt", "a"));
         await Assert.ThrowsAsync<InvalidDataException>(() => Backup.PrepareAsync(In("other.zip"), In("two"), null, _ => new MemorySecretStore()));
         await Assert.ThrowsAsync<InvalidDataException>(() => Backup.PrepareAsync(In("broken.zip"), In("two"), null, _ => new MemorySecretStore()));
-        await Assert.ThrowsAsync<IOException>(() => Backup.PrepareAsync(In("outside.zip"), In("two"), null, _ => new MemorySecretStore()));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Backup.PrepareAsync(In("outside.zip"), In("two"), null, _ => new MemorySecretStore()));
         Assert.Empty(Directory.EnumerateFileSystemEntries(In("two")));
         Assert.False(File.Exists(In("outside.txt")));
     });

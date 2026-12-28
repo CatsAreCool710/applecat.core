@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using AppleCat.Irc.Text;
 
 namespace AppleCat.Core;
 
@@ -75,6 +76,8 @@ public sealed class Finding(ChatApp app)
         var (sender, words) = FromWhom(search.Text);
         bool Fits(ChatLine l) => l is { IsChat: true, IsDeleted: false } && (search.Text.Length == 0 ? l.IsMention
             : (sender.Length == 0 || here.Network.Names.Equals(l.Sender, sender)) && l.PlainText.Contains(words, StringComparison.CurrentCultureIgnoreCase));
+        bool FitsStored(StoredLine l) => l.Kind <= LineKind.Notice && !l.IsDeleted && (search.Text.Length == 0 ? l.IsMention
+            : (sender.Length == 0 || here.Network.Names.Equals(l.Sender, sender)) && FormattedText.Strip(l.Text).Contains(words, StringComparison.CurrentCultureIgnoreCase));
         var from = search.At is { } at && here.Lines.IndexOf(at) is >= 0 and var i ? i : here.Lines.Count;
         while (true)
         {
@@ -93,9 +96,9 @@ public sealed class Finding(ChatApp app)
                 return "No newer one";
             }
 
-            // Past the oldest line that is in, the history goes on.
+            // Past the oldest line that is in, the history goes on. Only what leads to a match is taken in.
             var oldest = here.Lines.FirstOrDefault(l => !l.IsSeparator);
-            if (!here.IsTalk || await here.Network.LoadStoredAsync(here, 1000) == 0)
+            if (!here.IsTalk || !await here.Network.LoadToStoredAsync(here, FitsStored))
             {
                 here.Search = (search.Text, null);
                 return from < here.Lines.Count ? "No older one. The next starts at the newest" : "Not found";

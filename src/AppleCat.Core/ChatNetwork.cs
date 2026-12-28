@@ -268,7 +268,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (e.IsOwn)
         {
-            LastSaid = e.IsEncrypted || Encrypts(name) ? "" : LineRedactor.RedactMessage(name, text);
+            LastSaid = e.IsEncrypted || Encrypts(name) ? "" : WithoutPassword(name, text);
             LastTold = isPrivate ? name : LastTold;
             if (isPrivate)
             {
@@ -362,12 +362,31 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Private chats that are Off-the-Record.</summary>
     public Otr Otr { get; }
 
+    /// <summary>The address of the server, or null behind a bouncer, which doesn't tell it.</summary>
+    internal string? ServerName => Config.Bouncer == BouncerKind.None ? Config.Host : null;
+
     /// <summary>What is said there is encrypted, or isn't sent.</summary>
     internal bool Encrypts(string? conversation) => Fish.Has(conversation) || Otr.StateOf(conversation) is OtrState.On or OtrState.Ended;
 
     /// <summary>What is said there is no business of scripts.</summary>
     internal bool IsHiddenFromScripts(string? conversation) =>
-        App.HidesFromScripts && (Encrypts(conversation) || Otr.StateOf(conversation) == OtrState.Waiting);
+        App.HidesFromScripts && (Encrypts(conversation) || Otr.StateOf(conversation) == OtrState.Waiting || App.DirectChats.IsSecret(this, conversation));
+
+    /// <summary>A text for someone without a password in it. The service that the user logs in to is one, whatever its name.</summary>
+    internal string WithoutPassword(string to, string text) =>
+        LineRedactor.RedactMessage(Names.Equals(to.Split('@')[0], NickServName.Split('@')[0]) ? NickServ : to, text);
+
+    /// <summary>The same for a line as it is sent.</summary>
+    private RawLineEvent WithoutPassword(RawLineEvent raw)
+    {
+        if (!IrcMessage.TryParse(raw.Line, out var line) || line is not { Command: "PRIVMSG" or "NOTICE", Parameters: [var to, _, ..] })
+        {
+            return raw;
+        }
+
+        var safe = WithoutPassword(to, line.Last);
+        return safe == line.Last ? raw : raw with { Line = raw.Line[..raw.Line.LastIndexOf(line.Last, StringComparison.Ordinal)] + safe };
+    }
 
     internal Task<Uri> UploadAsync(Stream content, string name, string type, CancellationToken cancellation) =>
         _irc is { } irc ? irc.UploadAsync(content, name, type, cancellation) : throw new InvalidOperationException("Only while CanUpload is so.");
@@ -505,13 +524,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void Remember()
     {
         Config.SeenUpTo = _irc?.SeenUpTo ?? Config.SeenUpTo;
+        Strangers.Remember();
         foreach (var conversation in Conversations.Where(c => c.IsTalk && (c.Draft.Length > 0 || c.Config is { Draft.Length: > 0 })))
         {
-            // The settings file can be read by anyone who gets at it, so what isn't kept elsewhere isn't kept there.
-            conversation.Remember().Draft = conversation.IsKept && !Encrypts(conversation.Name) && Otr.StateOf(conversation.Name) == OtrState.Off
-                && !Commands.HasSecret(App, conversation, conversation.Draft) ? conversation.Draft : "";
+            KeepDraft(conversation);
         }
     }
+
+    /// <summary>The settings file can be read by anyone who gets at it, so what isn't kept elsewhere isn't kept there.</summary>
+    private void KeepDraft(Conversation conversation) =>
+        conversation.Remember().Draft = conversation.IsKept && !Encrypts(conversation.Name) && Otr.StateOf(conversation.Name) == OtrState.Off
+            && !App.DirectChats.IsSecret(this, conversation.Name) && !Commands.HasSecret(App, conversation, conversation.Draft) ? conversation.Draft : "";
 
     public void CheckNow() => _irc?.CheckNow();
 
@@ -820,6 +843,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         App.Closing(conversation);
+        if (conversation.Config is { Draft.Length: > 0 } || (conversation.IsTalk && conversation.Draft.Length > 0))
+        {
+            // Or what was sent since the settings were last written would be in the message box again.
+            KeepDraft(conversation);
+        }
+
         Conversations.Remove(conversation);
         if (conversation.IsTalk && isByUser && App.Preferences.ClosedHistory == ClosedHistory.Delete)
         {
@@ -883,14 +912,49 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal Task<int> LoadStoredAsync(Conversation conversation, int limit = 200) =>
         conversation.HasAllStored ? Task.FromResult(0) : ShowStoredAsync(conversation, limit);
 
+    /// <summary>
+    /// Looks for the next older line in the history file, page by page, and takes in what is up to it.
+    /// Without one, nothing is taken in. False when there is none.
+    /// </summary>
+    internal async Task<bool> LoadToStoredAsync(Conversation conversation, Func<StoredLine, bool> fits)
+    {
+        await conversation.Loading;
+        var before = conversation.OldestStored;
+        while (!conversation.HasAllStored)
+        {
+            var page = await App.History.LatestAsync(Config.Id, Key(conversation), 1000, before);
+            if (page.IsEmpty || !Conversations.Contains(conversation))
+            {
+                return false;
+            }
+
+            if (page.LastOrDefault(fits) is { } found)
+            {
+                using var whole = conversation.StayWhole();
+                while (!conversation.HasAllStored && !(conversation.OldestStored is { } oldest && (oldest.Time < found.Time || (oldest.Time == found.Time && oldest.Id <= found.Id))))
+                {
+                    await LoadStoredAsync(conversation, 1000);
+                }
+
+                return true;
+            }
+
+            before = page[0];
+        }
+
+        return false;
+    }
+
     /// <summary>Gets what is older until it goes back to a time, from the history file and then the server.</summary>
     internal async Task LoadBackToAsync(Conversation conversation, DateTimeOffset time)
     {
         await conversation.Loading;
         using var whole = conversation.StayWhole();
         bool IsThere() => conversation.Lines.FirstOrDefault(l => !l.IsSeparator)?.Time <= time;
-        while (!IsThere() && conversation.IsTalk && await LoadStoredAsync(conversation, 1000) > 0)
+        while (!IsThere() && conversation is { IsTalk: true, HasAllStored: false })
         {
+            // A page can be hidden as a whole, which isn't the end of it.
+            await LoadStoredAsync(conversation, 1000);
         }
 
         // A server can have years of it, which isn't worth the wait.
@@ -1098,7 +1162,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 // If the connection breaks now, it goes on from here.
-                point = PointOf(page.Events[^1]);
+                point = PointOf(page.Events.LastOrDefault(e => !e.IsAside) ?? page.Events[^1]);
                 conversation.CaughtUpTo(point.Time);
             }
 
@@ -1137,6 +1201,42 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Everywhere that something was said in a time. A server only tells some at once, and channels
+    /// count too, so after a full answer the times that it left out are asked for.
+    /// </summary>
+    private async Task<IReadOnlyList<ConversationInfo>> FindConversationsAsync(IrcNetwork irc, DateTimeOffset from, DateTimeOffset to)
+    {
+        var all = new Dictionary<string, ConversationInfo>(Names);
+        var times = new Stack<(DateTimeOffset From, DateTimeOffset To)>([(from, to)]);
+        for (var i = 0; i < 50 && times.TryPop(out var time); i++)
+        {
+            var found = await irc.GetConversationsAsync(time.From, time.To, HistoryPage);
+            var count = all.Count;
+            foreach (var one in found)
+            {
+                all.TryAdd(one.Conversation, one);
+            }
+
+            if (found.Length >= Math.Min(HistoryPage, Rules.HistoryLimit ?? HistoryPage) && all.Count > count)
+            {
+                // Which end it began at differs. The ends are asked for again, as several can have the same time.
+                var (first, last) = (found.Min(f => f.LastMessageAt), found.Max(f => f.LastMessageAt));
+                if (last < time.To)
+                {
+                    times.Push((last, time.To));
+                }
+
+                if (first > time.From)
+                {
+                    times.Push((time.From, first));
+                }
+            }
+        }
+
+        return [.. all.Values];
+    }
+
     /// <summary>Opens the private chats that people wrote in while we were away.</summary>
     private async Task FindMissedChatsAsync(DateTimeOffset arrivedAt)
     {
@@ -1156,7 +1256,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             var since = Config.ChatsSeenUpTo ?? await App.History.NewestAsync(Config.Id) ?? arrivedAt.AddDays(-7);
             SeenBefore = since;
-            foreach (var found in await irc.GetConversationsAsync(since, arrivedAt.AddMinutes(1)))
+            foreach (var found in await FindConversationsAsync(irc, since, arrivedAt.AddMinutes(1)))
             {
                 if (Rules.IsChannel(found.Conversation) || Names.Equals(found.Conversation, Nick) || Find(found.Conversation) is not null
                     || LineRedactor.IsService(found.Conversation))
@@ -1491,7 +1591,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         ForgetNewPassword(new IrcMessage("PRIVMSG", target, text));
-        if (LineRedactor.RedactMessage(target, text) == text && !IsHiddenFromScripts(place))
+        if (WithoutPassword(target, text) == text && !IsHiddenFromScripts(place))
         {
             if (App.Extensions.OnSending(where ?? Find(target) ?? Server, text) is not { } changed)
             {
@@ -2080,9 +2180,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         // Passwords go no further than this: not on screen, into a file, or to a script.
         happened = happened switch
         {
-            MessageQueuedEvent e when LineRedactor.RedactMessage(e.Conversation, e.Text) is var safe && safe != e.Text => e with { Text = safe },
-            SendFailedEvent e when LineRedactor.RedactMessage(e.Target, e.Text) is var safe && safe != e.Text => e with { Text = safe },
-            MessageEvent { IsOwn: true, Conversation: { } to } e when LineRedactor.RedactMessage(to, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            MessageQueuedEvent e when WithoutPassword(e.Conversation, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            SendFailedEvent e when WithoutPassword(e.Target, e.Text) is var safe && safe != e.Text => e with { Text = safe },
+            MessageEvent { IsOwn: true, Conversation: { } to } e when WithoutPassword(to, e.Text) is var safe && safe != e.Text => e with { Text = safe },
             _ => happened,
         };
         var about = happened switch
@@ -2118,7 +2218,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         switch (happened)
         {
             case RawLineEvent raw:
-                App.TellRaw(this, raw);
+                App.TellRaw(this, WithoutPassword(raw));
                 break;
             case MessageEvent e:
                 Message(e);
@@ -2637,7 +2737,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Sender = sender,
             SenderStatus = e.IsHistory || relayed is not null ? "" : StatusOf(own, sender),
             RelayedBy = relayed is not null ? e.Sender.Name : e.RelayedBy ?? "",
-            Text = unreadable ?? (e.IsOwn ? LineRedactor.RedactMessage(name ?? "", text) : text),
+            Text = unreadable ?? (e.IsOwn ? WithoutPassword(name ?? "", text) : text),
             IsEncrypted = e.IsEncrypted || unreadable is not null,
             IsNotEncrypted = !e.IsEncrypted && unreadable is null && Encrypts(name),
             MessageId = e.MessageId,
@@ -3622,6 +3722,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         where.ChangeModes(e.Changes);
+        foreach (var change in e.Changes.Where(c => c is { IsAdded: false, Value: not null }))
+        {
+            // Gone, whoever did it. One that someone sets later is theirs.
+            Forget(where.Name, change.Mode, change.Value!);
+        }
+
         foreach (var member in e.Members)
         {
             where.SetPerson(member);
@@ -4326,11 +4432,60 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>When the server was last asked to take back what was for a time.</summary>
+    private readonly Dictionary<TimedMode, DateTimeOffset> _liftedAt = [];
+
+    /// <summary>
+    /// Takes back what was for a time. It is kept until the server did it, and tried again. A ban that
+    /// someone else set again since, by the channel's list, stays.
+    /// </summary>
+    private async Task LiftAsync(TimedMode due, bool isFirst)
+    {
+        if (Find(due.Channel) is not { } where)
+        {
+            return;
+        }
+
+        var entry = (await FetchListAsync(where, due.Mode))?.FirstOrDefault(e => e.Mask.Equals(due.Mask, StringComparison.OrdinalIgnoreCase));
+        if (!Config.TimedModes.Contains(due))
+        {
+            return;
+        }
+
+        if (due.Made != default && entry is { SetAt: { } setAt, SetBy: { } by } && setAt > due.Made.AddMinutes(2) && !Names.Equals(by.Split('!')[0], Nick))
+        {
+            Forget(due);
+            App.Announcer.Personal($"The time is over for {due.Mask} in {due.Channel}, but {by.Split('!')[0]} set it again since, so it stays");
+            return;
+        }
+
+        if (isFirst)
+        {
+            App.Announcer.Personal($"The time is over for {due.Mask} in {due.Channel}");
+        }
+
+        await SendAsync("MODE", due.Channel, "-" + due.Mode, due.Mask);
+        if (entry is null && where.Listings.ContainsKey(due.Mode))
+        {
+            // It isn't on the list, so the server says nothing about it.
+            Forget(due);
+        }
+    }
+
+    private void Forget(TimedMode done)
+    {
+        _liftedAt.Remove(done);
+        if (Config.TimedModes.Remove(done))
+        {
+            App.SaveSoon();
+        }
+    }
+
     /// <summary>Takes a mode back at some time, even after AppleCat was closed.</summary>
     internal void TakeBackLater(string channel, char mode, string mask, DateTimeOffset at)
     {
         Config.TimedModes.RemoveAll(m => Names.Equals(m.Channel, channel) && m.Mode == mode && m.Mask == mask);
-        Config.TimedModes.Add(new TimedMode { Channel = channel, Mode = mode, Mask = mask, At = at });
+        Config.TimedModes.Add(new TimedMode { Channel = channel, Mode = mode, Mask = mask, At = at, Made = App.Clock.GetUtcNow() });
         App.SaveSoon();
     }
 
@@ -4358,12 +4513,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
-        foreach (var due in Config.TimedModes.Where(m => m.At <= now && IsConnected && Find(m.Channel) is { IsIn: true, KnowsPeople: true, IsOperator: true }).ToList())
+        foreach (var due in Config.TimedModes.Where(m => m.At <= now && IsConnected && Find(m.Channel) is { IsIn: true, KnowsPeople: true, IsOperator: true }
+            && !(_liftedAt.TryGetValue(m, out var tried) && now - tried < TimeSpan.FromMinutes(2))).ToList())
         {
-            Config.TimedModes.Remove(due);
-            App.SaveSoon();
-            App.Announcer.Personal($"The time is over for {due.Mask} in {due.Channel}");
-            _ = SendAsync("MODE", due.Channel, "-" + due.Mode, due.Mask);
+            var isFirst = !_liftedAt.ContainsKey(due);
+            _liftedAt[due] = now;
+            _ = WatchAsync(LiftAsync(due, isFirst));
         }
 
         if (Config.Ignored.Exists(i => IgnoredLines.Parse(i).Until <= now))

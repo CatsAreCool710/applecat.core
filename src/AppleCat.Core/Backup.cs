@@ -87,11 +87,11 @@ public static class Backup
         settings.IsRunning = false;
         var secrets = string.IsNullOrEmpty(password) ? null
             : app.Secrets.Names.Select(n => (Name: n, Secret: app.Secrets.Find(n))).Where(s => s.Secret is not null).ToDictionary(s => s.Name, s => s.Secret!);
-        var newer = path + ".new";
-        var history = path + ".history";
+        // Beside the backup, where there is room for it, under names that nobody else has there.
+        var mark = $"{path}.{Guid.NewGuid():N}";
+        var (newer, history) = (mark + ".new", mark + ".history");
         try
         {
-            File.Delete(history);
             if (hasHistory)
             {
                 await app.History.CopyToAsync(history);
@@ -99,7 +99,7 @@ public static class Backup
 
             await Task.Run(() =>
             {
-                using (var zip = new ZipArchive(new FileStream(newer, FileMode.Create, FileAccess.ReadWrite), ZipArchiveMode.Create))
+                using (var zip = new ZipArchive(PrivateFile.Create(newer, replaces: false), ZipArchiveMode.Create))
                 {
                     using (var entry = zip.CreateEntry(SettingsName).Open())
                     {
@@ -157,24 +157,12 @@ public static class Backup
         ArgumentNullException.ThrowIfNull(protect);
         return Task.Run(() =>
         {
-            var contents = Look(path);
             var (unpacked, ready, waiting) = (Path.Combine(dataFolder, Waiting + ".zip"), Path.Combine(dataFolder, Waiting + ".new"), Path.Combine(dataFolder, Waiting));
             Clear(unpacked, ready, waiting);
             try
             {
                 Directory.CreateDirectory(ready);
-
-                // .NET refuses names that would end up outside the folder.
-                ZipFile.ExtractToDirectory(path, unpacked);
-                foreach (var name in _folders.Append(SettingsName).Append(HistoryName))
-                {
-                    var from = Path.Combine(unpacked, name);
-                    if (Path.Exists(from))
-                    {
-                        Directory.Move(from, Path.Combine(ready, name));
-                    }
-                }
-
+                var passwords = Unpack(path, ready);
                 var store = new SettingsStore(ready);
                 _ = store.Load();
                 if (store.Problem is { } problem)
@@ -182,10 +170,10 @@ public static class Backup
                     throw new InvalidDataException("Its settings can't be read: " + problem);
                 }
 
-                if (contents.HasPasswords && !string.IsNullOrEmpty(password))
+                if (passwords is not null && !string.IsNullOrEmpty(password))
                 {
                     var secrets = protect(ready);
-                    foreach (var (name, secret) in Decrypt(File.ReadAllBytes(Path.Combine(unpacked, PasswordsName)), password))
+                    foreach (var (name, secret) in Decrypt(passwords, password))
                     {
                         secrets.Keep(name, secret);
                     }
@@ -205,9 +193,83 @@ public static class Backup
             }
             finally
             {
-                Clear(unpacked, ready);
+                Clear(ready);
             }
         });
+    }
+
+    private const int MostFiles = 100_000;
+    private const int MostPasswordBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Takes out what is AppleCat's and leaves the rest. What a file says about its sizes can be
+    /// wrong, so no more than that is written. Gives the passwords, still encrypted.
+    /// </summary>
+    private static byte[]? Unpack(string path, string into)
+    {
+        _ = Look(path);
+        using var zip = ZipFile.OpenRead(path);
+        var root = Path.GetFullPath(into) + Path.DirectorySeparatorChar;
+        var wanted = zip.Entries.Select(e => (Entry: e, Name: e.FullName.Replace('\\', '/')))
+            .Where(e => !e.Name.EndsWith('/') && (e.Name is SettingsName or HistoryName || _folders.Any(f => e.Name.StartsWith(f + "/", StringComparison.Ordinal)))).ToList();
+        if (wanted.Count > MostFiles)
+        {
+            throw new InvalidDataException("It has too many files for a backup");
+        }
+
+        if (wanted.Sum(e => e.Entry.Length) is var needed && Room(into) is { } room && needed > room)
+        {
+            throw new IOException($"There isn't enough room: it needs {Uploads.Size(needed)}, and {Uploads.Size(room)} are free");
+        }
+
+        foreach (var (entry, name) in wanted)
+        {
+            var file = Path.GetFullPath(Path.Combine(into, name));
+            if (!file.StartsWith(root, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("It has a file that would go outside AppleCat's folder");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            using var from = entry.Open();
+            using var to = PrivateFile.Create(file);
+            Copy(from, to, entry.Length);
+        }
+
+        if (zip.GetEntry(PasswordsName) is not { } kept)
+        {
+            return null;
+        }
+
+        using var secrets = kept.Open();
+        using var bytes = new MemoryStream();
+        Copy(secrets, bytes, MostPasswordBytes);
+        return bytes.ToArray();
+    }
+
+    private static void Copy(Stream from, Stream to, long most)
+    {
+        var part = new byte[81920];
+        for (int read; (read = from.Read(part)) > 0; to.Write(part, 0, read))
+        {
+            if ((most -= read) < 0)
+            {
+                throw new InvalidDataException("One of its files is larger than it says");
+            }
+        }
+    }
+
+    /// <summary>How much fits on the disk of a folder, or null when it doesn't say.</summary>
+    private static long? Room(string folder)
+    {
+        try
+        {
+            return new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

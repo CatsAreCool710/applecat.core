@@ -67,9 +67,8 @@ public static partial class NetworkEdits
         }
 
         const string Probe = "Zq7vXw2kPt";
-        var service = config.NickServName.Length > 0 ? config.NickServName : "NickServ";
         return !config.NickServCommand.Contains("$password", StringComparison.Ordinal) ? "The login command needs $password in it, such as IDENTIFY $account $password"
-            : LineRedactor.RedactMessage(service, FillLogin(config.NickServCommand, "account", Probe, "nick")).Contains(Probe, StringComparison.Ordinal)
+            : LineRedactor.RedactMessage("NickServ", FillLogin(config.NickServCommand, "account", Probe, "nick")).Contains(Probe, StringComparison.Ordinal)
                 ? "AppleCat couldn't hide the password in that command. Start it with IDENTIFY, LOGIN or AUTH" : null;
     }
 

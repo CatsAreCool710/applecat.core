@@ -78,14 +78,46 @@ public sealed class Strangers
     private readonly HashSet<string> _met;
     private readonly Queue<long> _told = [];
 
-    internal Strangers(ChatNetwork network) =>
+    internal Strangers(ChatNetwork network)
+    {
         (_network, _held, _met) = (network, new Dictionary<string, HeldChat>(network.Names), new HashSet<string>(network.Names));
+        foreach (var kept in network.Config.Requests.Where(r => r.Nick.Length > 0))
+        {
+            var held = new HeldChat(kept.Nick) { Address = kept.Address, Since = kept.Since, Count = kept.Count };
+            var at = kept.Address.IndexOf('@', StringComparison.Ordinal);
+            var source = at > 0 ? new IrcSource(kept.Nick, kept.Address[..at], kept.Address[(at + 1)..]) : new IrcSource(kept.Nick);
+            held.Messages.AddRange(kept.Texts.Select(t => new MessageEvent
+            {
+                Sender = source,
+                Conversation = kept.Nick,
+                Text = t.Text,
+                Time = t.Time,
+                MessageId = t.Id,
+                Kind = t.IsAction ? MessageKind.Action : MessageKind.Message,
+            }));
+            _held[kept.Nick] = held;
+        }
+    }
+
+    /// <summary>Puts those who wait into the settings. What was encrypted isn't written down.</summary>
+    internal void Remember() => _network.Config.Requests =
+    [
+        .. Waiting.Select(h => new HeldRequest
+        {
+            Nick = h.Nick, Address = h.Address, Since = h.Since, Count = h.Count,
+            Texts = [.. h.Messages.Where(m => !m.IsEncrypted).Select(m => new HeldText { Time = m.Time, Text = m.Text, IsAction = m.Kind == MessageKind.Action, Id = m.MessageId })],
+        }),
+    ];
 
     /// <summary>Those who wait, the newest last.</summary>
     public IReadOnlyList<HeldChat> Waiting => [.. _held.Values.Where(h => !h.IsRefused).OrderBy(h => h.Since)];
 
     /// <summary>Someone came or went, or wrote more.</summary>
-    private void Change() => _network.App.TellRequests();
+    private void Change()
+    {
+        _network.App.TellRequests();
+        _network.App.SaveSoon();
+    }
 
     /// <summary>Someone the user wrote to, or took a message from. It lasts while AppleCat runs, and longer for those in <see cref="NetworkConfig.Known"/>.</summary>
     internal void Meet(string nick) => _met.Add(nick);

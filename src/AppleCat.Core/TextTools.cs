@@ -325,7 +325,7 @@ public sealed class Completion
         IEnumerable<string> choices;
         var isCommand = text.StartsWith('/') && !text.StartsWith("//", StringComparison.Ordinal);
         IReadOnlyList<string> Offer(IEnumerable<string> found, IEqualityComparer<string> names) =>
-            network.App.HidesFromScripts && (conversation.IsEncrypted || Commands.HasSecret(network.App, conversation, text)) ? [.. found.Distinct(names)]
+            network.IsHiddenFromScripts(conversation.Name) || Commands.HasSecret(network.App, conversation, text) ? [.. found.Distinct(names)]
                 : network.App.Extensions.OnComplete(conversation, text[..start], word, [.. found.Distinct(names)]);
         if (start > 0 && isCommand && word.StartsWith('$'))
         {

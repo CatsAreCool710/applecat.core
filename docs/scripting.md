@@ -169,7 +169,9 @@ These are the names, each with what it has besides. `any` stands for all of them
   - `choices` is a list, or an object with what each value is called, such as `{ short: "Short", long: "With seconds" }`.
   - `least` and `most` are for a number, and `lines: true` for a text of several lines.
   - `secret: true` is for a password or key. It is kept as `secrets` are, and `/set` doesn't show it.
+    For a key of a site, use `key` instead.
   - `tab` puts it on a tab with others that have the same one.
+- `key(service, { page, about, command, check, optional, name, what })` is a key of the user's own for a site, such as an API key. See [Keys for sites](#keys-for-sites).
 - `conversationSetting(name, options)` is one that every channel and private chat has for itself, with the same options but `secret`. It is in Conversation settings, and `/set` changes it for the open conversation. It returns an object with `get(where)` and `set(where, value)`.
 - `variable(name, value, about)` sets a variable such as `$song` for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `fill(text, conversation)` fills in the variables that `/variables` lists.
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
@@ -187,17 +189,18 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 ### A network
 
+- `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `id` is only for as long as the script runs.
 - `name`, `nick`, `account`, `state`, `isConnected`, `isAway`, `capabilities`, `server`, `conversations`
 - `find(name)`, `has(capability)`, `isChannel(name)`, `same(nick, nick)`
-- `say(target, text)`, `notice(target, text)`, `send(command, ...parameters)`, `raw(line)`
+- `say(target, text)` and `notice(target, text)` are promises of whether it went out. `send(command, ...parameters)`, `raw(line)`
 - `print(text, options)`, `run(command)`, `connect()`, `disconnect(reason)`
 
 ### A conversation
 
-- `name`, `title`, `kind` (`server`, `channel`, `chat` or `window`), `network`, `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`
+- `name`, `title`, `kind` (`server`, `channel`, `chat` or `window`), `network`, `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
 - `draft` is what is in the message box, and can be set.
 - `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `isOwn`, `isMention` and `isHistory`.
-- `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`
+- `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`: promises of whether it went out.
 - `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
 - `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the conversation is open, unless `speak` says otherwise. `notify: true` shows a notification too. `picture` and `pictureText` put a picture under it, such as `print("Your card", { picture: "queen.png", pictureText: "Queen of hearts" })`.
 - `run(command)`, `open()`, `close()`, `person(nick)`
@@ -211,9 +214,37 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 All of these return promises.
 
-- `fetch(address, { method, headers, body, form })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`.
+- `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
+
+### Keys for sites
+
+A script or plugin that needs a key says so once, and AppleCat does the rest in the same way for all of them:
+
+```js
+const key = applecat.key("Example Weather", {
+  page: "https://weather.example.org/keys",
+  command: "weather",
+  about: "It is free.",
+  check: async key => (await ask(key)).ok,
+});
+```
+
+- `command` is a command of the script's own. It gets the words `signin` and `signout`: `/weather signin` opens the page in the browser, and asks for the key in a window. Nothing else is called `signin`, so nobody has to know which script a general command would be about.
+- `check` tries a key before it is kept, and says `true`, `false`, or `{ works, text }`. `works: null` means that it couldn't be found out, such as without a connection. A key that is refused doesn't replace one that worked.
+- `optional: true` is for a script that works without one too. `what` is what the key is called, when that isn't "API key".
+- `key.value` is the key, or empty. `key.missing` and `key.refused` are what to answer when there is none, or when the site doesn't take it any more. `key.signIn()` asks for it.
+
+It is a secret setting, so it is kept as passwords are, `/set` doesn't show it, the Up key doesn't bring it back, and other scripts don't see it typed.
+
+What every one of them keeps to:
+
+- Ask for a key, never for the user's password.
+- Send the key to its own site only, over https, in a header and not in the address.
+- Without a key, answer with `missing` and ask the site nothing. Don't open the page by yourself: the user does that with `signin`.
+- Never print a key, or put it in a mistake's text.
+- Tell the user, in the README, what is asked, how often, and what someone with the key could do.
 
 ## Plugins
 
@@ -252,6 +283,20 @@ var isOn = applecat.AddConversationSetting(new ExtensionSetting("rolls", "Roll t
 applecat.AddCommand("roll", "", "Rolls a die", c => c.TellAsync(format()));
 ```
 
+A key for a site, with the [same rules](#keys-for-sites) as in scripts. `SendAsync` asks a site through the user's proxy, if there is one, and follows nothing to another site:
+
+```csharp
+var key = applecat.AddKey(new ExtensionKey("Example Weather")
+{
+    Page = new("https://weather.example.org/keys"),
+    Command = "weather",
+    Check = async typed => new KeyCheck(await WorksAsync(typed)),
+});
+using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.weather.example.org/now");
+request.Headers.Add("X-Api-Key", key.Value);
+using var answer = await applecat.SendAsync(request);
+```
+
 `TellAsync` fills in the variables and says the text, as an action when it starts with `/me`. What is in `[brackets]` is left out when a variable in it is empty. With `-me` after the command only the user hears it.
 
 A window with a list, which the program shows in its own way:
@@ -268,7 +313,7 @@ applecat.Show(list);
 
 ## Beginning one
 
-The [script template](https://github.com/CatsAreCool710/applecat-script-template) and the [plugin template](https://github.com/CatsAreCool710/applecat-plugin-template) have an example that works, tests for it, and make packages by themselves. To have yours under **Get more**, send it to [applecat-scripts](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/CONTRIBUTING.md) or [applecat-plugins](https://github.com/CatsAreCool710/applecat-plugins/blob/dev/CONTRIBUTING.md).
+The [script template](https://github.com/CatsAreCool710/applecat-script-template) and the [plugin template](https://github.com/CatsAreCool710/applecat-plugin-template) have an example that works, and a check that it can be packed, which GitHub runs for you. To have yours under **Get more**, send it to [applecat-scripts](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/CONTRIBUTING.md) or [applecat-plugins](https://github.com/CatsAreCool710/applecat-plugins/blob/dev/CONTRIBUTING.md).
 
 ## Packages
 

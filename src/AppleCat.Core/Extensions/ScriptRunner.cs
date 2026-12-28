@@ -40,7 +40,6 @@ internal sealed class ScriptRunner : IDisposable
 {
     internal static readonly TimeSpan LongestRun = TimeSpan.FromSeconds(2);
     private const long MostMemory = 256 * 1024 * 1024;
-    private const int LongestAnswer = 10 * 1024 * 1024;
 
     private static readonly Lazy<Prepared<Acornima.Ast.Script>> Prelude = new(() =>
     {
@@ -49,20 +48,8 @@ internal sealed class ScriptRunner : IDisposable
         return Engine.PrepareScript(reader.ReadToEnd(), "AppleCat");
     });
 
-    private static readonly Lazy<HttpClient> Web = new(() => Client(new SocketsHttpHandler()));
-
-    private static HttpClient Client(HttpMessageHandler handler)
-    {
-        var web = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = LongestAnswer };
-        web.DefaultRequestHeaders.UserAgent.ParseAdd($"AppleCat/{ChatApp.Version}");
-        return web;
-    }
-
-    /// <summary>
-    /// The proxy that a script's requests go through: that of the open conversation's network, or of any
-    /// that is connected. Someone who hides their address there doesn't want a script to show it.
-    /// </summary>
-    private ProxySettings? Proxy => App.Current?.Network.Proxy ?? App.Networks.Where(n => n.IsConnected).Select(n => n.Proxy).FirstOrDefault(p => p is not null);
+    private static readonly Lazy<HttpClient> Web = new(() => Extension.ClientOf(new SocketsHttpHandler()));
+    private static readonly Lazy<HttpClient> Straight = new(() => Extension.ClientOf(new SocketsHttpHandler { AllowAutoRedirect = false }));
 
     private readonly Extension _extension;
     private readonly string _source;
@@ -71,6 +58,7 @@ internal sealed class ScriptRunner : IDisposable
     private readonly CancellationTokenSource _ending = new();
     private readonly ConditionalWeakTable<object, StrongBox<int>> _numbers = [];
     private readonly Dictionary<int, WeakReference<object>> _things = [];
+    private int _last;
     private readonly Dictionary<JsValue, JsValue> _refused = new(ReferenceEqualityComparer.Instance);
     private Dictionary<string, string>? _store;
     private JsValue _show = JsValue.Undefined;
@@ -248,6 +236,28 @@ internal sealed class ScriptRunner : IDisposable
             var read = _extension.AddSetting(SettingOf(a));
             return new ClrFunction(_engine, "read", (_, _) => read());
         });
+        Give("addKey", a =>
+        {
+            _extension.Uses.Add(ScriptFacts.Secrets);
+            var ask = a[7];
+            var key = _extension.AddKey(new ExtensionKey(Text(a, 0))
+            {
+                Name = Text(a, 1),
+                What = Text(a, 2),
+                Page = Text(a, 3).Length == 0 ? null : new Uri(Text(a, 3)),
+                About = Text(a, 4),
+                Command = Text(a, 5),
+                IsOptional = a[6].AsBoolean(),
+                Check = ask.IsNull() ? null : typed => CheckKeyAsync(ask, typed),
+            });
+            return new ClrFunction(_engine, "key", (_, b) => Text(b, 0) switch
+            {
+                "value" => key.Value,
+                "missing" => key.Missing,
+                "refused" => key.Refused,
+                _ => Later(key.SignInAsync(), isDone => isDone),
+            });
+        });
         Give("addConversationSetting", a =>
         {
             var setting = SettingOf(a);
@@ -274,7 +284,7 @@ internal sealed class ScriptRunner : IDisposable
         Do("networkRaw", a => Watch(IrcMessage.TryParse(Text(a, 1), out var message)
             ? Thing<ChatNetwork>(a[0]).SendAsync(message) : throw new ArgumentException("That isn't a line of IRC")));
         Do("networkSend", a => Watch(Thing<ChatNetwork>(a[0]).SendAsync(Text(a, 1), [.. a[2].AsArray().Select(p => p.ToString())])));
-        Do("networkSay", a => Say(Thing<ChatNetwork>(a[0]), Text(a, 1), Text(a, 2), Text(a, 3), a[4].IsNull() ? null : Text(a, 4)));
+        Give("networkSay", a => Say(Thing<ChatNetwork>(a[0]), Text(a, 1), Text(a, 2), Text(a, 3), a[4].IsNull() ? null : Text(a, 4)));
         Do("networkConnect", a => Watch(Thing<ChatNetwork>(a[0]).ConnectAsync()));
         Do("networkDisconnect", a => Watch(Thing<ChatNetwork>(a[0]).DisconnectAsync(a[1].IsNull() ? null : Text(a, 1))));
         Give("networkSame", a => Thing<ChatNetwork>(a[0]).Names.Equals(Text(a, 1), Text(a, 2)));
@@ -378,7 +388,7 @@ internal sealed class ScriptRunner : IDisposable
         }, _ending.Token), _ => JsValue.Undefined));
         Give("fileExists", a => WithFile(_extension.FileOf(Text(a, 0)), path => Task.Run(() => File.Exists(path), _ending.Token), isThere => isThere));
         Give("fetch", a => Later(FetchAsync(Text(a, 0), Text(a, 1), [.. a[2].AsArray().Select(h => (h.Get("0").ToString(), h.Get("1").ToString()))], a[3].IsNull() ? null : Text(a, 3),
-            a[4].IsNull() ? null : [.. a[4].AsArray().Select(f => (f.Get("0").ToString(), f.Get("1") is JsString value ? value.ToString() : null, f.Get("2") is JsString path ? path.ToString() : null))]), answer =>
+            a[4].IsNull() ? null : [.. a[4].AsArray().Select(f => (f.Get("0").ToString(), f.Get("1") is JsString value ? value.ToString() : null, f.Get("2") is JsString path ? path.ToString() : null))], a[5].AsBoolean()), answer =>
         {
             var made = new JsObject(_engine);
             made.Set("status", answer.Status);
@@ -658,7 +668,15 @@ internal sealed class ScriptRunner : IDisposable
 
         if (!_numbers.TryGetValue(thing, out var number))
         {
-            number = new StrongBox<int>(_things.Count + 1);
+            if (++_last % 100 == 0)
+            {
+                foreach (var gone in _things.Where(t => !t.Value.TryGetTarget(out _)).Select(t => t.Key).ToList())
+                {
+                    _things.Remove(gone);
+                }
+            }
+
+            number = new StrongBox<int>(_last);
             _numbers.Add(thing, number);
             _things[number.Value] = new WeakReference<object>(thing);
         }
@@ -686,6 +704,7 @@ internal sealed class ScriptRunner : IDisposable
     private JsValue Get(ChatNetwork network, string what) => what switch
     {
         "name" => network.Title,
+        "key" => network.Config.Id,
         "nick" => network.Nick,
         "account" => network.Account ?? JsValue.Null,
         "state" => ScriptValues.Lower(network.State.ToString()),
@@ -707,7 +726,8 @@ internal sealed class ScriptRunner : IDisposable
         "isCurrent" => where == App.Current,
         "isEncrypted" => where.IsEncrypted,
         "network" => Number(where.Network),
-        "draft" => IsHidden(where) ? "" : where == App.Current && App.Client is { } client ? client.Input : where.Draft,
+        "draft" => IsHidden(where) ? "" : (where == App.Current && App.Client is { } client ? client.Input : where.Draft) is var draft && Commands.HasSecret(App, where, draft) ? "" : draft,
+        "keepsHistory" => where.IsKept,
         "people" => List(where.People.Select(p =>
         {
             var person = (JsObject)ScriptValues.ToScript(_engine, p.Member.User);
@@ -733,7 +753,7 @@ internal sealed class ScriptRunner : IDisposable
         return made;
     }
 
-    private bool IsHidden(Conversation where) => App.HidesFromScripts && where.IsEncrypted;
+    private bool IsHidden(Conversation where) => App.HidesFromScripts && (where.IsEncrypted || where.Network.IsHiddenFromScripts(where.Name));
 
     private bool IsHidden(FoundLine found) => App.HidesFromScripts && (found.Line.Secrecy != Secrecy.None
         || App.Networks.FirstOrDefault(n => n.Config.Id == found.NetworkId)?.IsHiddenFromScripts(found.Conversation) == true);
@@ -750,14 +770,14 @@ internal sealed class ScriptRunner : IDisposable
         return made;
     }
 
-    private void Say(ChatNetwork network, string target, string text, string kind, string? replyTo)
+    private JsValue Say(ChatNetwork network, string target, string text, string kind, string? replyTo)
     {
         if (!Enum.TryParse<MessageKind>(kind, ignoreCase: true, out var known))
         {
             throw new ArgumentException($"A message can't be a {kind}");
         }
 
-        Watch(network.SayToAsync(target, text, known, replyTo));
+        return Later(network.SayToAsync(target, text, known, replyTo), isSent => isSent);
     }
 
     private void Print(Conversation where, string text, string levels, bool isSpoken, bool isError, bool notifies = false)
@@ -849,6 +869,28 @@ internal sealed class ScriptRunner : IDisposable
         return true;
     }
 
+    /// <summary>Lets a script try a key. It says whether the key works, with null for not knowing, and more in words.</summary>
+    private Task<KeyCheck> CheckKeyAsync(JsValue ask, string key)
+    {
+        var answer = new TaskCompletionSource<KeyCheck>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Done(JsValue works, string text) => answer.TrySetResult(new(works.IsBoolean() ? works.AsBoolean() : null, text));
+        var isAsked = _extension.Guard(() =>
+        {
+            Call(ask, key, new ClrFunction(_engine, "done", (_, a) =>
+            {
+                Done(a[0], Text(a, 1));
+                return JsValue.Undefined;
+            }));
+            return true;
+        }, false);
+        if (!isAsked)
+        {
+            Done(JsValue.Null, "The script had a mistake");
+        }
+
+        return answer.Task;
+    }
+
     /// <summary>A path of a script's. Without a folder, it is in the script's own.</summary>
     private string PathOf(string path) => Path.GetFullPath(path, Path.GetFullPath(_extension.DataFolder));
 
@@ -870,7 +912,7 @@ internal sealed class ScriptRunner : IDisposable
     }
 
     private async Task<(int Status, string Address, string Text, List<(string Name, string Value)> Headers)> FetchAsync(
-        string address, string method, List<(string Name, string Value)> headers, string? body, List<(string Name, string? Value, string? Path)>? form)
+        string address, string method, List<(string Name, string Value)> headers, string? body, List<(string Name, string? Value, string? Path)>? form, bool isFollowed)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
         {
@@ -895,9 +937,9 @@ internal sealed class ScriptRunner : IDisposable
         }
 
         // This computer itself is out of a proxy's reach.
-        var proxy = uri.IsLoopback ? null : Proxy;
-        using var own = proxy is null ? null : Client(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy) });
-        using var answer = await (own ?? Web.Value).SendAsync(request, _ending.Token);
+        var proxy = uri.IsLoopback ? null : _extension.Proxy;
+        using var own = proxy is null ? null : Extension.ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), AllowAutoRedirect = isFollowed });
+        using var answer = await (own ?? (isFollowed ? Web : Straight).Value).SendAsync(request, _ending.Token);
         return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await answer.Content.ReadAsStringAsync(_ending.Token),
             [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);
     }
@@ -967,7 +1009,7 @@ internal sealed class ScriptRunner : IDisposable
     /// <summary>Fills in variables, without what is being typed in a conversation that is hidden from scripts.</summary>
     private string FillFor(Conversation where, string text)
     {
-        App.HidesInput = App.Current is { } open && IsHidden(open);
+        App.HidesInput = App.Current is { } open && (IsHidden(open) || Commands.HasSecret(App, open, App.Client?.Input ?? ""));
         try
         {
             return Variables.Fill(text, where.Network, where);

@@ -138,7 +138,7 @@ public abstract class SecretFile : ISecretStore
             }
 
             var newer = _path + ".new";
-            using (var file = new FileStream(newer, FileMode.Create, FileAccess.Write))
+            using (var file = PrivateFile.Create(newer))
             {
                 JsonSerializer.Serialize(file, _secrets);
                 file.Flush(flushToDisk: true);

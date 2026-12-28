@@ -62,7 +62,7 @@ public class OptionTests
         // And these /join, /friend and /ignore. The others are what AppleCat keeps for itself.
         Assert.Empty(Missing<NetworkConfig>(
             Changed(Options.Network), "AlsoSpoken", "Channels", "Friends", "Ignored",
-            "Id", "BouncerNetworkId", "CaseMapping", "ChatsSeenUpTo", "SeenUpTo", "Conversations", "NickServAddress", "OtrFingerprint", "OtrInstance", "OtrKeys", "TimedModes"));
+            "Id", "BouncerNetworkId", "CaseMapping", "ChatsSeenUpTo", "SeenUpTo", "Conversations", "NickServAddress", "OtrFingerprint", "OtrInstance", "OtrKeys", "Requests", "TimedModes"));
     }
 
     [Theory]

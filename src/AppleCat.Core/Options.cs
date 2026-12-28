@@ -35,6 +35,9 @@ public sealed record NamedSetting<T>(
     /// <summary>It is on or off.</summary>
     public bool IsSwitch { get; init; }
 
+    /// <summary>It is a password or key. What is typed for it is no business of scripts, and isn't kept for the Up key.</summary>
+    public bool IsSecret { get; init; }
+
     /// <summary>It is a number, between two others.</summary>
     internal bool IsNumber { get; init; }
 

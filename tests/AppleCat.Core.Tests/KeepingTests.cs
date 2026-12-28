@@ -112,8 +112,10 @@ public sealed class KeepingTests : IDisposable
                 await server.Send(":ann!u@h MODE #a +o me");
                 await t.Until(() => t.Conversation("#a").IsOperator, "op");
                 t.App.Tick();
+                await server.Expect("MODE #a +b");
+                await server.Send(":s 368 me #a :End");
                 await server.Expect("MODE #a -b x!*@*");
-                Assert.Empty(t.Network.Config.TimedModes);
+                await t.Until(() => t.Network.Config.TimedModes.Count == 0, "done");
             }
         }
     });

@@ -162,7 +162,7 @@ public sealed partial class Extension
     {
         CheckName(name);
         OwnCommands.RemoveAll(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        OwnCommands.Add(new(new Command(name, usage, about, run), complete));
+        OwnCommands.Add(new(new Command(name, usage, about, WithKey(name, run)), WithKey(name, complete)));
         _all.Change();
     }
 
@@ -343,6 +343,7 @@ public sealed partial class Extension
             (_, value) => Change(setting, isSwitch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting) == "on" ? "off" : "on" : value))
         {
             IsSwitch = isSwitch,
+            IsSecret = setting.Kind == ExtensionSettingKind.Secret,
         });
         return () => Read(setting);
     }

@@ -277,8 +277,16 @@ internal sealed class TextLog : IAsyncDisposable
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var file = PartOf(path, mostBytes);
+            var isNew = !File.Exists(file);
+            if (isNew)
+            {
+                PrivateFile.Prepare(file);
+            }
+
             await File.AppendAllTextAsync(file, text).ConfigureAwait(false);
-            if (Written().Add(file) && ListPath is { } list && Directory.Exists(Path.GetDirectoryName(list)))
+
+            // A file that was there before has something in it that isn't from here, so it is never deleted.
+            if (isNew && Written().Add(file) && ListPath is { } list && Directory.Exists(Path.GetDirectoryName(list)))
             {
                 await File.AppendAllTextAsync(list, file + Environment.NewLine).ConfigureAwait(false);
             }

@@ -107,6 +107,7 @@ public sealed class HistoryStore : IAsyncDisposable
                 _transaction?.Commit();
                 _transaction?.Dispose();
                 _transaction = null;
+                PrivateFile.Prepare(path);
                 using var copy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
                 copy.Open();
                 db.BackupDatabase(copy);
@@ -345,6 +346,10 @@ public sealed class HistoryStore : IAsyncDisposable
             "UPDATE OR IGNORE lines SET conversation = $to WHERE network = $network AND conversation = $from",
             ("$network", networkId), ("$from", from), ("$to", to));
         command.ExecuteNonQuery();
+        using var kept = Command(db,
+            "UPDATE OR IGNORE bookmarks SET conversation = $to WHERE network = $network AND conversation = $from",
+            ("$network", networkId), ("$from", from), ("$to", to));
+        kept.ExecuteNonQuery();
     });
 
     /// <summary>Every conversation that something is kept from, with how much, the latest first.</summary>
@@ -496,6 +501,18 @@ public sealed class HistoryStore : IAsyncDisposable
         var db = new SqliteConnection(source);
         try
         {
+            if (new SqliteConnectionStringBuilder(source).DataSource is var path && path != ":memory:")
+            {
+                try
+                {
+                    PrivateFile.Prepare(path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // SQLite says what is wrong with the place, if anything is.
+                }
+            }
+
             db.Open();
             Prepare(db);
             failure = null;

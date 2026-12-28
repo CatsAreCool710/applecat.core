@@ -20,9 +20,26 @@ namespace AppleCat.Core;
 /// <summary>What AppleCat keeps in its data folder, by name, for those who want all of it gone.</summary>
 public static class OwnData
 {
-    // Each with what is beside it while it is written, and older copies, which start with the same name.
+    // Each with what is beside it while it is written, and older copies, by the ends that those have.
     private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip", "log-files.txt"];
+    private static readonly string[] _ends = [".new", ".old", ".broken", "-wal", "-shm", "-journal"];
     private static readonly string[] _folders = ["scripts", "plugins", Backup.Certificates, Backup.Themes, "restore", "restore.new", Backup.Replaced];
+
+    /// <summary>Not every file whose name only begins like one of ours: the user can have put that there.</summary>
+    private static bool IsOurs(string file)
+    {
+        while (!_files.Contains(file, StringComparer.OrdinalIgnoreCase))
+        {
+            if (_ends.FirstOrDefault(e => file.EndsWith(e, StringComparison.OrdinalIgnoreCase)) is not { } end)
+            {
+                return false;
+            }
+
+            file = file[..^end.Length];
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Deletes these and nothing else, and then the folder, if nothing else is in it. A folder that
@@ -48,7 +65,7 @@ public static class OwnData
             }
         }
 
-        foreach (var file in Directory.GetFiles(folder).Where(f => _files.Any(n => Path.GetFileName(f).StartsWith(n, StringComparison.OrdinalIgnoreCase))))
+        foreach (var file in Directory.GetFiles(folder).Where(f => IsOurs(Path.GetFileName(f))))
         {
             Try(file, () => File.Delete(file));
         }

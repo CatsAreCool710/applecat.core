@@ -40,7 +40,7 @@ public static class OwnCertificate
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
 
         // Never over another one, which an account may depend on.
-        using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
+        using var stream = PrivateFile.Create(file, replaces: false);
         stream.Write(made.Export(X509ContentType.Pkcs12, password));
     }
 
