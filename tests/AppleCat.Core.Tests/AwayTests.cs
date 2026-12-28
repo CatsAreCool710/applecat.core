@@ -31,6 +31,7 @@ public class AwayTests
         var config = server.Config();
         config.Friends.Add("ann");
         var settings = new Settings { Networks = [config, new NetworkConfig { ConnectAtStart = false, Name = "Other", Host = "irc.test", Nick = "me" }] };
+        settings.Preferences.ShowsAway = true;
         change?.Invoke(settings);
         var t = new TestApp(clock: clock, settings: settings) { Server = server };
         await t.App.StartAsync();
@@ -82,6 +83,40 @@ public class AwayTests
         await server.Send(":bob!b@h AWAY");
         await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text.StartsWith("bob is back", StringComparison.Ordinal)), "told in the channel");
         Assert.Empty(t.Failures);
+    });
+
+    [Fact]
+    public void A_channel_can_tell_who_goes_away_on_its_own() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, new FakeTimeProvider(DateTimeOffset.UtcNow), s => s.Preferences.ShowsAway = false);
+        var a = t.Conversation("#a");
+        async Task<(bool IsShown, bool IsSaid)> Goes(string why)
+        {
+            await server.Send($":bob!b@h AWAY :{why}", ":bob!b@h AWAY", $":s NOTICE me :after {why}");
+            await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("after " + why, StringComparison.Ordinal)), why);
+            return (a.Lines.Any(l => l.Text.Contains("away: " + why, StringComparison.Ordinal)), t.Listener.Said.Any(s => s.Contains("away: " + why, StringComparison.Ordinal)));
+        }
+
+        t.App.IsActive = true;
+        t.App.Current = a;
+        Assert.Equal((false, false), await Goes("one"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/chanset show_away on"));
+        Assert.Equal((true, true), await Goes("two"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/chanset speech_away off"));
+        Assert.Equal((true, false), await Goes("three"));
+
+        // The background has a choice of its own.
+        t.App.IsActive = false;
+        Assert.Equal((true, true), await Goes("four"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/set speech_away_background off"));
+        Assert.Equal((true, false), await Goes("five"));
+
+        // Chosen for this channel, it is there also when another buffer is open.
+        t.App.Current = t.Network.Server;
+        Assert.Equal((true, false), await Goes("six"));
+        Assert.True(await Commands.TypedAsync(t.App, a, "/chanset show_away off"));
+        Assert.Equal((false, false), await Goes("seven"));
     });
 
     [Fact]

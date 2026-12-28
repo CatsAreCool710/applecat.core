@@ -61,7 +61,7 @@ public static class SettingSections
         new("strangers", "First messages of people you don't know", ["hold_strangers*"]),
         new("server_notices", "What the server says", ["notices_*", "show_greeting", "show_motd", "show_capabilities", "show_server_support"]),
         new("routing", "Which window something goes to", ["activity_levels", "autocreate_query_level", "window_*", "route_*", "hide_levels"]),
-        new("traffic", "Joins, parts, quits and other changes in channels", ["fold_netsplits", "group_traffic", "smart_filter*", "show_away", "show_away_message", "show_hosts", "list_channel_modes", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "netsplit_max_nicks", "netjoin_max_nicks", "notice_channel_context"]),
+        new("traffic", "Joins, parts, quits and other changes in channels", ["fold_netsplits", "group_traffic", "smart_filter*", "show_away", "show_away_message", "speech_away*", "show_hosts", "list_channel_modes", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "netsplit_max_nicks", "netjoin_max_nicks", "notice_channel_context"]),
         new("joining", "Joining and leaving channels", ["join_on_invite", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "invite_ask", "show_topic_on_join", "names_on_join*", "channel_sync", "channel_max_who_sync", "account_max_chase", "focus_joined", "rejoin_after_kick", "keep_left_channels"]),
         new("queries", "When private chats open and close", ["autocreate_own_query", "autoclose_query", "query_track_nick_changes"]),
         new("mentions", "What counts as a mention of you", ["nick_at_start_only", "highlight_*"]),

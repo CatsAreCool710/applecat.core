@@ -109,9 +109,12 @@ $window
 /chanset number
 /chanset pictures
 /chanset pinned
+/chanset show_away
 /chanset smart_filter
 /chanset sounds
 /chanset speech
+/chanset speech_away
+/chanset speech_away_background
 /chanset speech_background
 /chanset speech_filters
 /chanset speech_levels
@@ -367,6 +370,8 @@ $window
 /network set smart_filter
 /network set sounds
 /network set speech
+/network set speech_away
+/network set speech_away_background
 /network set speech_background
 /network set speech_busy_count
 /network set speech_busy_seconds
@@ -827,8 +832,12 @@ $window
 /set sound.away
 /set sound.back
 /set sound.banned
+/set sound.buffer_closed
+/set sound.buffer_opened
+/set sound.command_failed
 /set sound.connect_failed
 /set sound.connected
+/set sound.copied
 /set sound.ctcp
 /set sound.dcc_done
 /set sound.dcc_failed
@@ -836,6 +845,7 @@ $window
 /set sound.deop
 /set sound.devoice
 /set sound.disconnected
+/set sound.edge
 /set sound.encrypted
 /set sound.gone_away
 /set sound.highlight_word
@@ -866,11 +876,13 @@ $window
 /set sound.own_deop
 /set sound.own_devoice
 /set sound.own_invite
+/set sound.own_join
 /set sound.own_kick
 /set sound.own_message
 /set sound.own_nick
 /set sound.own_notice
 /set sound.own_op
+/set sound.own_part
 /set sound.own_private
 /set sound.own_reaction
 /set sound.own_topic
@@ -880,14 +892,17 @@ $window
 /set sound.private
 /set sound.quit
 /set sound.reacted
+/set sound.reminder
 /set sound.send_failed
 /set sound.snote
 /set sound.snote_alert
 /set sound.snote_connect
 /set sound.snote_exit
+/set sound.switched
 /set sound.topic
 /set sound.typing
 /set sound.unencrypted
+/set sound.upload_done
 /set sound.voice
 /set sound.wallops
 /set sound_background
@@ -898,8 +913,12 @@ $window
 /set sound_file.away
 /set sound_file.back
 /set sound_file.banned
+/set sound_file.buffer_closed
+/set sound_file.buffer_opened
+/set sound_file.command_failed
 /set sound_file.connect_failed
 /set sound_file.connected
+/set sound_file.copied
 /set sound_file.ctcp
 /set sound_file.dcc_done
 /set sound_file.dcc_failed
@@ -907,6 +926,7 @@ $window
 /set sound_file.deop
 /set sound_file.devoice
 /set sound_file.disconnected
+/set sound_file.edge
 /set sound_file.encrypted
 /set sound_file.gone_away
 /set sound_file.highlight_word
@@ -937,11 +957,13 @@ $window
 /set sound_file.own_deop
 /set sound_file.own_devoice
 /set sound_file.own_invite
+/set sound_file.own_join
 /set sound_file.own_kick
 /set sound_file.own_message
 /set sound_file.own_nick
 /set sound_file.own_notice
 /set sound_file.own_op
+/set sound_file.own_part
 /set sound_file.own_private
 /set sound_file.own_reaction
 /set sound_file.own_topic
@@ -951,14 +973,17 @@ $window
 /set sound_file.private
 /set sound_file.quit
 /set sound_file.reacted
+/set sound_file.reminder
 /set sound_file.send_failed
 /set sound_file.snote
 /set sound_file.snote_alert
 /set sound_file.snote_connect
 /set sound_file.snote_exit
+/set sound_file.switched
 /set sound_file.topic
 /set sound_file.typing
 /set sound_file.unencrypted
+/set sound_file.upload_done
 /set sound_file.voice
 /set sound_file.wallops
 /set sound_flood
@@ -983,6 +1008,8 @@ $window
 /set spam_repeats
 /set spam_seconds
 /set speech
+/set speech_away
+/set speech_away_background
 /set speech_background
 /set speech_background_personal
 /set speech_busy_count
@@ -1221,9 +1248,12 @@ ConversationConfig.PlaceId
 ConversationConfig.PlaceTime
 ConversationConfig.ReadUpTo
 ConversationConfig.Shown
+ConversationConfig.ShowsAway
 ConversationConfig.ShowsPictures
 ConversationConfig.SkipsJoin
 ConversationConfig.SoundsMutedUntil
+ConversationConfig.SpeaksAway
+ConversationConfig.SpeaksAwayInBackground
 ConversationConfig.SpeechFilters
 ConversationConfig.Spoken
 ConversationConfig.TellsAway
@@ -1800,6 +1830,8 @@ Preferences.SpamNames
 Preferences.SpamRepeats
 Preferences.SpamSeconds
 Preferences.Speaks
+Preferences.SpeaksAway
+Preferences.SpeaksAwayInBackground
 Preferences.SpeaksConnection
 Preferences.SpeaksEncrypted
 Preferences.SpeaksFriends
@@ -1939,8 +1971,12 @@ SoundEvent: Action
 SoundEvent: Away
 SoundEvent: Back
 SoundEvent: Banned
+SoundEvent: BufferClosed
+SoundEvent: BufferOpened
+SoundEvent: CommandFailed
 SoundEvent: ConnectFailed
 SoundEvent: Connected
+SoundEvent: Copied
 SoundEvent: Ctcp
 SoundEvent: DccDone
 SoundEvent: DccFailed
@@ -1948,6 +1984,7 @@ SoundEvent: DccOffer
 SoundEvent: Deop
 SoundEvent: Devoice
 SoundEvent: Disconnected
+SoundEvent: Edge
 SoundEvent: Encrypted
 SoundEvent: GoneAway
 SoundEvent: HighlightWord
@@ -1978,11 +2015,13 @@ SoundEvent: OwnBan
 SoundEvent: OwnDeop
 SoundEvent: OwnDevoice
 SoundEvent: OwnInvite
+SoundEvent: OwnJoin
 SoundEvent: OwnKick
 SoundEvent: OwnMessage
 SoundEvent: OwnNick
 SoundEvent: OwnNotice
 SoundEvent: OwnOp
+SoundEvent: OwnPart
 SoundEvent: OwnPrivate
 SoundEvent: OwnReaction
 SoundEvent: OwnTopic
@@ -1992,14 +2031,17 @@ SoundEvent: Part
 SoundEvent: Private
 SoundEvent: Quit
 SoundEvent: Reacted
+SoundEvent: Reminder
 SoundEvent: SendFailed
 SoundEvent: Snote
 SoundEvent: SnoteAlert
 SoundEvent: SnoteConnect
 SoundEvent: SnoteExit
+SoundEvent: Switched
 SoundEvent: Topic
 SoundEvent: Typing
 SoundEvent: Unencrypted
+SoundEvent: UploadDone
 SoundEvent: Voice
 SoundEvent: Wallops
 SoundPlace: All

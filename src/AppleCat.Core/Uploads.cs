@@ -212,6 +212,7 @@ public sealed class Uploads(ChatApp app)
             _running.Remove(upload);
         }
 
+        app.Sound(SoundEvent.UploadDone, null);
         if (Finished is { } finished)
         {
             finished(where, link.AbsoluteUri);

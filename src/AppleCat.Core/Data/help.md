@@ -717,8 +717,10 @@ Others see it when they look you up or write to you.
 Channels that you chose with /awaytell are told when you go and when you are back.
 With the setting back_on_message on, sending a message marks you back.
 With the setting away_answer on, each person who writes to you privately gets one answer until you are back, as a notice. The server tells them too, but not every program shows that. Bots, services, people you ignore and OTR chats get no answer
-When someone else in the open channel goes away or comes back, you are told, with their away message. These settings change that:
-With show_away off, nobody in channels is told of. Friends are, and people you have a private chat with
+When a friend goes away or comes back, or someone you have a private chat with, you are told, with their away message. For everyone in channels that is off. These settings change it:
+With show_away on, you are told of everyone in the channel that is open
+With speech_away off, it is shown and not spoken. speech_away_background is the same for while AppleCat is in the background
+`/chanset show_away on` turns it on for one channel alone, and then you are told also while another buffer is open. speech_away and speech_away_background can be different there too
 With show_away_message off, the away messages are left out, also your own
 With show_away_once off, it is told in every channel that you share, and not only in the open one
 With smart_filter on, only those who said something lately are told of, also when they join or quit

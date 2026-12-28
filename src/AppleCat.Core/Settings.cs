@@ -342,6 +342,13 @@ public sealed class ConversationConfig
     /// <summary>Whether comings and goings of those who said nothing are hidden. Null for as everywhere else.</summary>
     public bool? HidesIdleTraffic { get; set; }
 
+    /// <summary>Whether it is told there who goes away and comes back, and whether that is spoken. Null for as everywhere else.</summary>
+    public bool? ShowsAway { get; set; }
+
+    public bool? SpeaksAway { get; set; }
+
+    public bool? SpeaksAwayInBackground { get; set; }
+
     /// <summary>A channel that isn't joined when AppleCat connects, only when the user joins it.</summary>
     public bool SkipsJoin { get; set; }
 
@@ -1584,8 +1591,13 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Joins, parts and quits say where someone connects from.</summary>
     public bool ShowsHosts { get; set; }
 
-    /// <summary>Tells in channels when people go away and come back.</summary>
-    public bool ShowsAway { get; set; } = true;
+    /// <summary>Tells in channels when people go away and come back. Few want that from every channel, and one can have it on its own.</summary>
+    public bool ShowsAway { get; set; }
+
+    /// <summary>Speaks it where it is shown, while the program is in front.</summary>
+    public bool SpeaksAway { get; set; } = true;
+
+    public bool SpeaksAwayInBackground { get; set; } = true;
 
     /// <summary>The reason for being away is told with it, also the user's own.</summary>
     public bool ShowsAwayMessage { get; set; } = true;
@@ -2185,11 +2197,11 @@ public sealed partial class SettingsStore(string folder)
         }
 
         // The long list came with 6.
-        if (settings.Version < 7)
+        if (settings.Version < 8)
         {
-            // It was off for everyone at first, and so there was a sound that nothing explained.
-            settings.Preferences.ShowsAway = true;
-            settings.Version = 7;
+            // 7 turned it on for everyone, which was too much. Whoever had it on before chose that.
+            settings.Preferences.ShowsAway &= settings.Version != 7;
+            settings.Version = 8;
         }
 
         return settings;

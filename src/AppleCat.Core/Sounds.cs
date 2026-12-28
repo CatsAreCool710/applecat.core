@@ -89,6 +89,16 @@ public enum SoundEvent
     SnoteAlert,
     Snote,
     Wallops,
+    BufferOpened,
+    BufferClosed,
+    OwnJoin,
+    OwnPart,
+    CommandFailed,
+    UploadDone,
+    Switched,
+    Copied,
+    Edge,
+    Reminder,
 }
 
 /// <summary>The conversations whose messages and events have a sound.</summary>
@@ -139,6 +149,7 @@ public static class Sounds
         Free(SoundEvent.Reacted, "Messages", "Reaction to you"),
         Free(SoundEvent.OwnReaction, "Messages", "Your reaction"),
         In(SoundEvent.Typing, "Messages", "Typing"),
+        Free(SoundEvent.Reminder, "Messages", "Reminder of a missed mention") with { IsUsuallyOn = false },
         Anywhere(SoundEvent.Away, "Messages", "Away reply", isOn: false),
         Anywhere(SoundEvent.Ctcp, "Messages", "CTCP request", isOn: false),
         In(SoundEvent.Join, "Channels", "Join"),
@@ -160,6 +171,8 @@ public static class Sounds
         Anywhere(SoundEvent.Knock, "Channels", "Knock"),
         In(SoundEvent.GoneAway, "Channels", "Someone goes away") with { IsUsuallyOn = false },
         In(SoundEvent.Back, "Channels", "Someone comes back") with { IsUsuallyOn = false },
+        Free(SoundEvent.OwnJoin, "You", "You join a channel"),
+        Free(SoundEvent.OwnPart, "You", "You leave a channel"),
         Important(SoundEvent.Kicked, "You", "You are kicked"),
         Important(SoundEvent.Banned, "You", "You are banned from a channel"),
         Important(SoundEvent.Locked, "You", "You can't join a channel"),
@@ -186,6 +199,7 @@ public static class Sounds
         Anywhere(SoundEvent.DccOffer, "Friends and files", "File offered"),
         Free(SoundEvent.DccDone, "Friends and files", "File transfer complete"),
         Free(SoundEvent.DccFailed, "Friends and files", "File transfer failed"),
+        Free(SoundEvent.UploadDone, "Friends and files", "Upload complete"),
         Free(SoundEvent.Encrypted, "Encryption", "Encryption turned on"),
         Free(SoundEvent.Unencrypted, "Encryption", "Encryption turned off"),
         Anywhere(SoundEvent.SnoteConnect, "Server notices", "Someone connects to the server"),
@@ -193,6 +207,12 @@ public static class Sounds
         Anywhere(SoundEvent.SnoteAlert, "Server notices", "Kill, ban or flood"),
         Anywhere(SoundEvent.Snote, "Server notices", "Other server notice"),
         Anywhere(SoundEvent.Wallops, "Server notices", "Wallops", isOn: false),
+        Free(SoundEvent.BufferOpened, "Buffers and commands", "You open a buffer"),
+        Free(SoundEvent.BufferClosed, "Buffers and commands", "You close a buffer"),
+        Free(SoundEvent.CommandFailed, "Buffers and commands", "A command didn't work"),
+        Free(SoundEvent.Switched, "Buffers and commands", "You go to another buffer") with { IsUsuallyOn = false },
+        Free(SoundEvent.Copied, "Buffers and commands", "Something is copied") with { IsUsuallyOn = false },
+        Free(SoundEvent.Edge, "Buffers and commands", "First or last message") with { IsUsuallyOn = false },
     ];
 
     private static readonly ImmutableDictionary<SoundEvent, SoundInfo> ByEvent = All.ToImmutableDictionary(s => s.Event);

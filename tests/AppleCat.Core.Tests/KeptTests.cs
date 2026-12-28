@@ -95,9 +95,16 @@ public sealed class KeptTests
     {
         await using var t = App(out _);
         var sounds = new List<SoundEvent>();
+        t.App.Preferences.LimitsSounds = false;
         t.App.Sounded += sounds.Add;
         Assert.True(await Type(t, "/personsound ann private"));
+
+        // It is played when it is chosen.
+        Assert.Equal([SoundEvent.Private], sounds);
+        sounds.Clear();
         Assert.False(await Type(t, "/personsound bob nothing_like_it"));
+        Assert.Equal([SoundEvent.CommandFailed], sounds);
+        sounds.Clear();
         t.Network.Handle(Said("Ann", "#cats", "hi"));
         Assert.Equal([SoundEvent.Private], sounds);
         sounds.Clear();

@@ -76,15 +76,16 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public void Who_goes_away_is_told_until_the_user_turns_it_off()
+    public void Who_goes_away_is_told_only_when_the_user_wants_it()
     {
-        var store = new SettingsStore(_folder);
-        store.Save(new Settings { Version = 6, Preferences = new Preferences { ShowsAway = false } });
-        var read = store.Load();
-        Assert.True(read.Preferences.ShowsAway);
-        read.Preferences.ShowsAway = false;
-        store.Save(read);
-        Assert.False(new SettingsStore(_folder).Load().Preferences.ShowsAway);
+        // The last version turned it on by itself. Before that, only the user did.
+        foreach (var (version, isKept) in new[] { (6, true), (7, false), (8, true) })
+        {
+            new SettingsStore(_folder).Save(new Settings { Version = version, Preferences = new Preferences { ShowsAway = true } });
+            Assert.Equal(isKept, new SettingsStore(_folder).Load().Preferences.ShowsAway);
+        }
+
+        Assert.False(new Preferences().ShowsAway);
     }
 
     [Fact]

@@ -84,6 +84,7 @@ public static class SoundProfiles
     [
         SoundEvent.Message, SoundEvent.Action, SoundEvent.Notice, SoundEvent.Reacted, SoundEvent.Invite, SoundEvent.Banned, SoundEvent.Locked, SoundEvent.Memo,
         SoundEvent.DccOffer, SoundEvent.DccDone, SoundEvent.NotifyOnline, SoundEvent.NotifyOffline, SoundEvent.Identified, SoundEvent.Encrypted, SoundEvent.Unencrypted,
+        SoundEvent.UploadDone,
     ];
 
     private static readonly SoundEvent[] InChannels =
@@ -91,7 +92,8 @@ public static class SoundProfiles
         SoundEvent.Op, SoundEvent.Deop, SoundEvent.Voice, SoundEvent.Devoice, SoundEvent.Topic, SoundEvent.Knock, SoundEvent.OwnMessage, SoundEvent.OwnAction,
         SoundEvent.OwnNotice, SoundEvent.OwnPrivate, SoundEvent.OwnReaction, SoundEvent.OwnKick, SoundEvent.Identify,
         SoundEvent.OwnBan, SoundEvent.OwnUnban, SoundEvent.OwnOp, SoundEvent.OwnDeop, SoundEvent.OwnVoice, SoundEvent.OwnDevoice,
-        SoundEvent.OwnTopic, SoundEvent.OwnInvite, SoundEvent.OwnNick,
+        SoundEvent.OwnTopic, SoundEvent.OwnInvite, SoundEvent.OwnNick, SoundEvent.OwnJoin, SoundEvent.OwnPart,
+        SoundEvent.BufferOpened, SoundEvent.BufferClosed, SoundEvent.CommandFailed,
     ];
 
     private static readonly SoundEvent[] Coming =

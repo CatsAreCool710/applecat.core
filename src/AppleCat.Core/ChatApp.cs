@@ -905,6 +905,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             // What it held gets its own place again.
             config.Places.Clear();
+            SoundClosed();
             LookAtList();
             Closing(window);
             Settings.Windows.Remove(config);
@@ -971,7 +972,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             var bound = Networks.FirstOrDefault(n => n.Config.Id == config.Network);
             if (Windows.FirstOrDefault(w => w.Window == config) is not { } window)
             {
-                Windows.Add(new Conversation(bound ?? Networks.FirstOrDefault(n => n.IsShown) ?? Networks[0], config.Name, ConversationKind.Window, config) { IsIn = true });
+                Windows.Add(new Conversation(bound ?? Networks.FirstOrDefault(n => n.IsShown) ?? Networks[0], config.Name, ConversationKind.Window, config) { IsIn = true, OpenedAt = Clock.GetUtcNow() });
             }
             else if (!Networks.Contains(window.Network))
             {
@@ -1134,7 +1135,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             _joining = null;
             if (conversation.Network.Preferences.GoesToJoined && MayOpen())
             {
+                _isOpeningOrClosing = true;
                 Current = conversation;
+                _isOpeningOrClosing = false;
                 _entered = conversation;
                 Announcer.Entered(conversation, "You joined", isResult: true);
             }
@@ -1256,7 +1259,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void Closing(Conversation conversation)
     {
+        _isOpeningOrClosing = true;
         Leaving(conversation);
+        _isOpeningOrClosing = false;
         _used.Remove(conversation);
     }
 
@@ -1397,6 +1402,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (!isSameBuffer)
         {
             Leave(oldValue);
+            if (oldValue is not null && newValue is not null)
+            {
+                SoundOpened(newValue.Buffer);
+            }
         }
 
         if (oldValue is not null)
@@ -1490,10 +1499,65 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Debugging.Sounded(Sounds.Of(sound).File, whyNot);
         if (whyNot is null)
         {
+            if (sound is SoundEvent.SendFailed or SoundEvent.ConnectFailed or SoundEvent.DccFailed or SoundEvent.IdentifyFailed)
+            {
+                _failedAt = Clock.GetTimestamp();
+            }
+
             Sounded?.Invoke(sound);
         }
 
         return whyNot is null;
+    }
+
+    /// <summary>When something that went wrong was heard last.</summary>
+    private long? _failedAt;
+
+    private long? _closedAt;
+
+    /// <summary>The user goes to another buffer because one opens or closes, which has a sound of its own.</summary>
+    private bool _isOpeningOrClosing;
+
+    /// <summary>Plays the sound for what the user did in the program itself: copied something, or came to the first or last message.</summary>
+    public void OwnSound(SoundEvent sound) => Sound(sound, null);
+
+    /// <summary>A command of the user's didn't work. What went wrong can have been heard already.</summary>
+    internal void CommandFailed()
+    {
+        if (_failedAt is not { } at || Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(1))
+        {
+            Sound(SoundEvent.CommandFailed, null);
+        }
+    }
+
+    /// <summary>The user closed a buffer. Several at once are heard once.</summary>
+    internal void SoundClosed()
+    {
+        if (_closedAt is not { } at || Clock.GetElapsedTime(at) > TimeSpan.FromMilliseconds(250))
+        {
+            _closedAt = Clock.GetTimestamp();
+            Sound(SoundEvent.BufferClosed, null);
+        }
+    }
+
+    private Conversation? _openedLast;
+
+    /// <summary>Tells one that the user just opened from one that was there.</summary>
+    private void SoundOpened(Conversation buffer)
+    {
+        if (_isOpeningOrClosing)
+        {
+            return;
+        }
+
+        var isNew = buffer != _openedLast && Clock.GetUtcNow() - buffer.OpenedAt < TimeSpan.FromSeconds(2)
+            && (buffer.Kind == ConversationKind.Window || (buffer.Kind is ConversationKind.Chat or ConversationKind.Direct && !buffer.Lines.Any(l => l.IsChat)));
+        if (isNew)
+        {
+            _openedLast = buffer;
+        }
+
+        Sound(isNew ? SoundEvent.BufferOpened : SoundEvent.Switched, null);
     }
 
     /// <summary>Plays a sound for the user to hear it, whatever is turned off.</summary>
@@ -1522,7 +1586,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             : where is { MutesSounds: true } ? $"sounds are off in {where.Title}"
             : where is { IsMuted: true } ? $"{where.Title} is muted"
             : !isAboutUs && Quiet.Holds(from, isPrivate) ? "do not disturb is on"
-            : !IsActive && !Preferences.PlaysSoundsInBackground ? "AppleCat is in the background"
+            : !IsActive && !IsLeaving && !Preferences.PlaysSoundsInBackground ? "AppleCat is in the background"
             : !IsActive && sound == SoundEvent.Typing && !Preferences.PlaysTypingInBackground ? "typing has no sound in the background"
             : where is not null && Sounds.Of(sound).HasPlace && !IsHeard(where) ? $"{where.Title} isn't open"
             : IsQuiet ? "a script stopped the event" : null;
@@ -2138,9 +2202,19 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// </summary>
     public void Rescue(TimeSpan limit) => Task.WaitAll([History.DisposeAsync().AsTask(), _log.DisposeAsync().AsTask()], limit);
 
+    /// <summary>AppleCat is ending.</summary>
+    internal bool IsLeaving { get; private set; }
+
     /// <summary>Leaves every network and saves everything.</summary>
     public async ValueTask DisposeAsync()
     {
+        // Once for all networks, and at once: the program can be gone before a server answers.
+        IsLeaving = true;
+        if (Networks.Any(n => n.IsConnected))
+        {
+            Sound(SoundEvent.Disconnected, null);
+        }
+
         Extensions.UnloadAll();
         Catalog.Dispose();
         Files.StopAll();

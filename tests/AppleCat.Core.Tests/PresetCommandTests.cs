@@ -131,6 +131,7 @@ public sealed class PresetCommandTests : IDisposable
         var theme = SoundThemes.Add(_folder, file);
         Assert.Equal("My sounds, by Ann Cat", theme.Title);
 
+        t.Sounds.Clear();
         List<(SoundEvent, int)> tried = [];
         t.App.SoundTried += (its, files) => tried.Add((its, files.Count));
         Assert.True(await Type(t, "/soundtheme play -theme \"My sounds\" mention"));

@@ -291,7 +291,7 @@ public sealed class ExtensionTests : IDisposable
         t.App.Announcer.Say("secret");
         t.App.Announcer.Say("a colour");
         t.App.Sound(SoundEvent.Private, null);
-        Assert.Empty(t.Sounds);
+        Assert.DoesNotContain(SoundEvent.Private, t.Sounds);
         t.Network.Handle(From("ann", "one"));
         Assert.True(await Type(t, "/lines"));
         Assert.DoesNotContain("secret", Said(t));

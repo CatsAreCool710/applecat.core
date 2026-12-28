@@ -130,7 +130,7 @@ public sealed partial class ChatApp
         {
             _remindedAt = Clock.GetTimestamp();
             _reminded++;
-            Sound(SoundEvent.Mention, null);
+            Sound(Sounds.IsOn(Preferences, SoundEvent.Reminder) ? SoundEvent.Reminder : SoundEvent.Mention, null);
         }
     }
 }

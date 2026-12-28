@@ -173,6 +173,8 @@ public static class Options
             Switch<Preferences>("speech_topic_on_join", "Speaks the topic when you join a channel, and who set it", p => p.SpeaksTopicOnJoin, (p, v) => p.SpeaksTopicOnJoin = v),
             Switch<Preferences>("speech_typing", "Speaks who is typing", p => p.SpeaksTyping, (p, v) => p.SpeaksTyping = v),
             Switch<Preferences>("speech_typing_background", "Speaks who is typing in the current buffer while AppleCat is in the background", p => p.SpeaksTypingInBackground, (p, v) => p.SpeaksTypingInBackground = v),
+            Switch<Preferences>("speech_away", "Speaks who goes away and comes back, where that is shown, while AppleCat is in front", p => p.SpeaksAway, (p, v) => p.SpeaksAway = v),
+            Switch<Preferences>("speech_away_background", "Speaks who goes away and comes back, where that is shown, while AppleCat is in the background", p => p.SpeaksAwayInBackground, (p, v) => p.SpeaksAwayInBackground = v),
             Switch<Preferences>("speech_summary", "Counts messages instead of reading them when many come at once", p => p.SumsUpBusyChannels, (p, v) => p.SumsUpBusyChannels = v),
             Number<Preferences>("speech_busy_count", "How many messages of a busy channel are read before the rest are summarized", p => p.BusyCount, (p, v) => p.BusyCount = v, 1, 100),
             Number<Preferences>("speech_busy_seconds", "The seconds they are counted in", p => p.BusySeconds, (p, v) => p.BusySeconds = v, 1, 120),
@@ -482,7 +484,7 @@ public static class Options
             Switch<Preferences>("sound_reading", "Plays the sounds of mentions and private messages in the buffer that you are reading", p => p.PlaysWhenReading, (p, v) => p.PlaysWhenReading = v),
             Number<Preferences>("missed_minutes", "How many minutes old a message is when it counts as missed", p => p.MissedMinutes, (p, v) => p.MissedMinutes = v, 0, 1440),
             Switch<Preferences>("notifications", "Shows notifications", p => p.ShowsNotifications, (p, v) => p.ShowsNotifications = v),
-            Switch<Preferences>("show_away", "Shows and speaks in channels when people go away and come back. Their sound plays only when it is told", p => p.ShowsAway, (p, v) => p.ShowsAway = v),
+            Switch<Preferences>("show_away", "Shows in channels when people go away and come back. Their sound plays only where it is shown. A channel can have its own choice", p => p.ShowsAway, (p, v) => p.ShowsAway = v),
             Switch<Preferences>("show_away_message", "Tells the away message too when someone goes away, and when you do", p => p.ShowsAwayMessage, (p, v) => p.ShowsAwayMessage = v),
             Switch<Preferences>("show_hosts", "Shows hosts in joins, parts and quits", p => p.ShowsHosts, (p, v) => p.ShowsHosts = v),
             Text<Preferences>("spelling_language", "Language to check spelling in, such as en-US, or empty for the system's", p => p.SpellingLanguage, (p, v) => p.SpellingLanguage = v.Trim()),
@@ -682,7 +684,7 @@ public static class Options
     [
         .. new[]
         {
-            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
+            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_away", "speech_away_background", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
             "highlight_nick", "notify_mentions", "notify_private", "notify_login", "notify_reconnect", "invite_ask", "show_topic_on_join", "away_reply_once", "history_fetch", "ip_version", "ipv4_fallback", "local_address", "connect_timeout", "reconnect_seconds", "reconnect_longest", "reconnect_tries", "rejoin_channels", "ping_seconds", "ping_timeout", "send_delay", "send_at_once", "smart_filter",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_away_message", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "focus_joined", "join_on_invite", "rejoin_after_kick",
@@ -840,6 +842,9 @@ public static class Options
         Of<Conversation>("speech_levels", "Lines that are spoken there", c => c.SpokenLevels, (c, v) => c.SpokenLevels = v, Levels.All),
         Of<Conversation>("levels", "Lines it takes besides its own", c => c.Levels, (c, v) => c.Levels = v, Levels.None),
         Switch<Conversation>("smart_filter", "Hides joins, parts, quits and nick changes there of those who haven't said anything lately", c => c.HidesIdleTraffic, (c, v) => c.HidesIdleTraffic = v),
+        Away("show_away", "Shows there who goes away and comes back", c => c.ShowsAway, (c, v) => c.ShowsAway = v),
+        Away("speech_away", "Speaks that while AppleCat is in front", c => c.SpeaksAway, (c, v) => c.SpeaksAway = v),
+        Away("speech_away_background", "Speaks that while AppleCat is in the background", c => c.SpeaksAwayInBackground, (c, v) => c.SpeaksAwayInBackground = v),
         Of<Conversation>("hide_levels", "Lines that aren't shown there. It can show what is hidden elsewhere", c => c.AllHidden, (c, v) => c.AllHidden = v, Levels.None),
         Switch<Conversation>("pictures", "Shows the pictures of links there", c => c.ShowsPictures, (c, v) => c.ShowsPictures = v),
         new("background_picture", "The picture behind the messages there, by its whole path, or none. Default is the one in the settings", ["default", "none"],
@@ -902,6 +907,11 @@ public static class Options
         new(name, about, ["on", "off", "default"], c => read(c) switch { true => "on", false => "off", _ => "default" }, (c, text) =>
             text.Equals("default", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
                 : Turned(text, read(c) ?? usual(c.Usual ?? new())) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default");
+
+    private static NamedSetting<Conversation> Away(string name, string about, Func<Conversation, bool> read, Action<Conversation, bool> write) =>
+        new(name, about, OnOff, c => read(c) ? "on" : "off", (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that"
+            : Turned(v, read(c)) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on or off")
+        { IsSwitch = true };
 
     /// <summary>One of the kinds, or custom with what it goes by, such as "custom nick domain".</summary>
     private static NamedSetting<Preferences> BanType()

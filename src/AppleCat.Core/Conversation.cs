@@ -405,6 +405,53 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
+    /// <summary>Who goes away and comes back is told there.</summary>
+    public bool ShowsAway
+    {
+        get => Config?.ShowsAway ?? Network.Preferences.ShowsAway;
+        set
+        {
+            if (value != ShowsAway)
+            {
+                Remember().ShowsAway = Own(value, Network.Preferences.ShowsAway);
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
+    /// <summary>That is spoken while the program is in front.</summary>
+    public bool SpeaksAway
+    {
+        get => Config?.SpeaksAway ?? Network.Preferences.SpeaksAway;
+        set
+        {
+            if (value != SpeaksAway)
+            {
+                Remember().SpeaksAway = Own(value, Network.Preferences.SpeaksAway);
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
+    /// <summary>That is spoken while another program is in front.</summary>
+    public bool SpeaksAwayInBackground
+    {
+        get => Config?.SpeaksAwayInBackground ?? Network.Preferences.SpeaksAwayInBackground;
+        set
+        {
+            if (value != SpeaksAwayInBackground)
+            {
+                Remember().SpeaksAwayInBackground = Own(value, Network.Preferences.SpeaksAwayInBackground);
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
+    /// <summary>It was chosen for this channel, so it is told there also while another buffer is open.</summary>
+    internal bool AlwaysShowsAway => Config?.ShowsAway == true;
+
+    internal bool SpeaksAwayNow => Network.App.IsActive ? SpeaksAway : SpeaksAwayInBackground;
+
     public bool TellsAway
     {
         get => Kind == ConversationKind.Channel && Config?.TellsAway == true;

@@ -6,13 +6,15 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Ten new sounds: `BufferOpened`, `BufferClosed`, `OwnJoin`, `OwnPart`, `CommandFailed` and `UploadDone`, and off at first `Switched`, `Copied`, `Edge` and `Reminder`. The core plays them, except that a program calls `ChatApp.OwnSound` when it copies something or when a key finds no newer message.
+- `ChatApp.DisposeAsync` plays the sound of disconnecting once for all networks, also with the window hidden. The program lets it play to its end.
 - Closing a buffer of the user's shows the channel in it that they were at. The closed buffer stayed on the screen until they went elsewhere.
 - `/debug memory` counts as Activity Monitor does on a Mac, and on Linux leaves out what all programs share.
 - Closing the open buffer goes back to the one that was used last, through all networks. `buffer_after_close` can be `neighbor` for the next in the list. `ChatApp.Previous` goes further back when the last one is gone.
 - `/find` says how many messages have the words (`Finding.Count`), and `/set accent system` says when the system has no accent color.
 - Settings can have another name and description where the usual ones don't fit: on a Mac `taskbar_count` is `dock_count` and `flash_taskbar` is `dock_bounce`. The usual name works there too, but isn't listed. `Options.Offered` and `Needs.In` give them that way.
 - `speech_windows_voice` is `speech_fallback_voice`. The old name goes on working (`NamedSetting.OldNames`). Its description says which voice that is on each system (`SettingWords`).
-- Who goes away or comes back in the open channel is told, with the away message (`show_away`, `show_away_message`, and the smart filter counts too). The sound never comes without it. Going away oneself tells the message as well.
+- With `show_away`, which is off at first, who goes away or comes back in the open channel is told. A channel can have its own choice (`ShowsAway`), and `speech_away` and `speech_away_background` say whether it is spoken. It comes with the away message (`show_away`, `show_away_message`, and the smart filter counts too). The sound never comes without it. Going away oneself tells the message as well.
 - `ClientAbility.TitleBar` and `ClientAbility.SeeThrough`: a program that can't have them says so, and `color_title_bar` or `window_opacity` isn't offered there.
 - The help is only about the program and system that show it. In `help.md`, `{desktop: …}`, `{terminal: …}`, `{windows: …}`, `{linux: …}` and `{mac: …}` mark what is only for one, also several at once, as in `{linux mac: …}`. `Help.For` and `Help.Topic` take the `ChatApp` for that. On a Mac the keys and paths are those of a Mac.
 - `/plugin about` and `/script about` say on which systems and in which versions of AppleCat something works. Looking for or installing one that doesn't work here says why. `Catalog.Elsewhere` has those, and `ExtensionInfo.Places` says it in words.

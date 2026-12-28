@@ -571,7 +571,16 @@ public static partial class Commands
     /// text can stay there.
     /// </summary>
     public static Task<bool> TypedAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo = null) =>
-        text.Trim().Length == 0 ? Task.FromResult(false) : app.AsUserAsync(() => ReadAsync(app, conversation, Meant(text, app.Preferences), replyTo));
+        text.Trim().Length == 0 ? Task.FromResult(false) : app.AsUserAsync(async () =>
+        {
+            var isDone = await ReadAsync(app, conversation, Meant(text, app.Preferences), replyTo);
+            if (!isDone && IsCommand(text, app.Preferences))
+            {
+                app.CommandFailed();
+            }
+
+            return isDone;
+        });
 
     /// <summary>
     /// What was typed, with a / where the user's own sign for commands is, as in .help. A sign that no
@@ -1007,6 +1016,7 @@ public static partial class Commands
         {
             if (count == 0)
             {
+                app.OwnSound(SoundEvent.Edge);
                 app.Announcer.Answer("No older messages");
             }
             else

@@ -928,6 +928,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        if (isByUser)
+        {
+            App.SoundClosed();
+        }
+
         if (conversation.Kind == ConversationKind.Direct && App.DirectChats.With(this, conversation.Nick) is { State: not DirectChatState.Offered } direct)
         {
             App.DirectChats.Close(direct);
@@ -3533,7 +3538,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.Announcer.Connection(this, text);
         if (_wasConnected || e.Reason != DisconnectReason.Requested)
         {
-            App.Sound(_wasConnected ? SoundEvent.Disconnected : SoundEvent.ConnectFailed, null);
+            if (!App.IsLeaving)
+            {
+                App.Sound(_wasConnected ? SoundEvent.Disconnected : SoundEvent.ConnectFailed, null);
+            }
+
             if (_wasConnected && e.Reason != DisconnectReason.Requested)
             {
                 _wasLost = true;
@@ -3671,6 +3680,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         where.TopicSetBy = "";
         Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts), e, isSaid: false);
         RememberChannel(e.Channel);
+        if (IsSettled)
+        {
+            App.Sound(SoundEvent.OwnJoin, null);
+        }
+        else
+        {
+            // All those that are joined after connecting are heard once.
+            SoundOnce(SoundEvent.OwnJoin, "", 10);
+        }
+
         App.JoinedChannel(where);
         _ = WatchAsync(CatchUpAsync(where, e.Time));
     }
@@ -3837,7 +3856,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        _closing.Remove(channel);
+        var isClosing = _closing.Remove(channel);
         if (_cycling.Remove(channel, out var since) && App.Clock.GetElapsedTime(since) < TimeSpan.FromMinutes(1))
         {
             _ = JoinAsync(channel);
@@ -3858,6 +3877,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (kick is null)
         {
             App.Announcer.Did(text);
+            if (!isClosing)
+            {
+                App.Sound(SoundEvent.OwnPart, null);
+            }
         }
 
         if (Find(channel) is not { } where)
@@ -4215,14 +4238,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var chat = Find(nick) is { Kind: ConversationKind.Chat } open ? open : null;
         if (chat is not null)
         {
-            Tell(chat, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend);
+            Tell(chat, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend && chat.SpeaksAwayNow);
         }
 
         var isIgnored = IsIgnored(new IrcSource(nick, e.After.User, e.After.Host), Levels.Crap, null);
-        List<Conversation> channels = !Preferences.ShowsAway || isIgnored ? [] : [.. Conversations.Where(c => c.Kind == ConversationKind.Channel
-            && (!Preferences.ShowsAwayOnce || c == App.Current) && c.FindPerson(nick) is not null
+        List<Conversation> channels = isIgnored ? [] : [.. Conversations.Where(c => c.Kind == ConversationKind.Channel && c.ShowsAway
+            && (!Preferences.ShowsAwayOnce || c.AlwaysShowsAway || c == App.Current) && c.FindPerson(nick) is not null
             && (isFriend || !c.HidesIdleTraffic || c.HasSpoken(nick, e.Time, TimeSpan.FromMinutes(Preferences.IdleMinutes))))];
-        channels.ForEach(c => Tell(c, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend));
+
+        // Shown in all of them, and said once.
+        var said = channels.Find(App.IsReading) ?? channels.Find(App.IsHeard) ?? channels.FirstOrDefault();
+        channels.ForEach(c => Tell(c, LineKind.Traffic, Levels.Crap, text, e, isSaid: !isFriend && c == said && c.SpeaksAwayNow));
 
         if (!e.IsHistory && !isIgnored)
         {
