@@ -441,6 +441,8 @@ public sealed class ExtensionList(ChatApp app)
             parts.Add(facts.Problem is { } problem ? "It has a mistake: " + problem : uses.Count == 0 ? "Uses nothing outside AppleCat" : "Uses " + Wording.And(uses));
         }
 
+        parts.AddRange(info.Files.Select(f => $"Comes with {f}"));
+
         if (loaded is not null)
         {
             void Add(string what, IEnumerable<string> names)

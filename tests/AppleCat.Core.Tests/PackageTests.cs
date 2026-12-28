@@ -59,6 +59,44 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
+    public void Files_that_come_with_it_are_named_and_say_where_they_are_from() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(Path.Combine(_folder, "game", "lists"));
+        File.WriteAllText(Path.Combine(_folder, "game", "lists", "words.txt"), "cat\ntiger");
+        File.WriteAllText(Path.Combine(_folder, "game", "LICENSES.txt"), "Terms");
+        const string Source = """
+            // A game.
+            // @version 1.0.0
+            // @author Ann Example
+            // @license MIT
+            // @file lists/words.txt Words for games; https://example.org; CC0-1.0
+            files.read("lists/words.txt").then(text => applecat.print(text.split("\n").length + " words"));
+            """;
+        var path = Pack("game", Source);
+        var package = ExtensionPackage.Open(path);
+        Assert.Equal([new("lists/words.txt", "Words for games", "https://example.org", "CC0-1.0")], package.Info.Files);
+        Assert.Null(all.Install(package, loads: true));
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.EndsWith("2 words", StringComparison.Ordinal)), "the words");
+        Assert.Contains("Comes with lists/words.txt: Words for games, from https://example.org, license CC0-1.0.", all.Describe("game", isPlugin: false), StringComparison.Ordinal);
+        Assert.Empty(all.Check("game", isPlugin: false));
+
+        // Its maker is told of one that has no name there, and of one without a license.
+        File.WriteAllText(all.ScriptPath("game"), Source.Replace("; CC0-1.0", "", StringComparison.Ordinal));
+        Assert.Equal(["lists/words.txt is from https://example.org, but it doesn't say under which license"], all.Check("game", isPlugin: false));
+        File.WriteAllText(all.ScriptPath("game"), Source.Replace("@file", "file", StringComparison.Ordinal));
+        Assert.Equal(["lists/words.txt comes with it, but it doesn't say what that is. Write // @file lists/words.txt What it is; where it is from; its license"], all.Check("game", isPlugin: false));
+
+        // One that is named has to be there.
+        Assert.Contains("words.txt", Assert.Throws<InvalidDataException>(() => Pack("other", "// @file words.txt Words")).Message, StringComparison.Ordinal);
+        Assert.Contains("words.txt", Assert.Throws<InvalidDataException>(() => ExtensionPackage.Open(Zip(("a.dll", "x"),
+            ("package.json", """{ "kind": "plugin", "name": "a", "files": [{ "name": "words.txt" }] }""")))).Message, StringComparison.Ordinal);
+        Assert.Equal([new("words.txt")], ExtensionPackage.Open(Zip(("a.dll", "x"), ("words.txt", "cat"),
+            ("package.json", """{ "kind": "plugin", "name": "a", "files": [{ "name": "words.txt" }] }"""))).Info.Files);
+    });
+
+    [Fact]
     public void A_script_is_packed_shown_installed_updated_and_removed() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));

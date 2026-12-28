@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- A script or plugin can say which files come with it, such as a list of words, where they are from and under which license: `// @file` in a script, and `files` in `package.json` (`ExtensionInfo.Files`). `/script about` and `/script check` tell of them.
 - When a command needs a module that ZNC hasn't loaded, you hear how to load it.
 - `account_max_chase`, `notify_check_time` and `notify_whois_time`: accounts of people who join, and friends who go away, are noticed on servers that don't tell of them. A network can have its own.
 - `channel_sync` and `channel_max_who_sync` count at once when they are changed while connected, and a network's own `wall_format` and `max_wildcard_modes` count.

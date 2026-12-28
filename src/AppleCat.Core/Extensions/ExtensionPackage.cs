@@ -49,6 +49,15 @@ public sealed class ExtensionPackage
     /// <summary>Where a script's package has its pictures, sounds and other files.</summary>
     private const string Beside = "files/";
 
+    /// <summary>The files that come with it besides its own code, by the names that it uses for them.</summary>
+    internal IEnumerable<string> FilesBeside =>
+        (Info.IsPlugin ? _files.Keys.Where(f => Path.GetExtension(f).ToUpperInvariant() is not (".DLL" or ".PDB" or ".JSON" or ".XML" or ".SO" or ".DYLIB" or ".EXE" or ".MD" or ""))
+            : _files.Keys.Where(f => f.StartsWith(Beside, StringComparison.OrdinalIgnoreCase)).Select(f => f[Beside.Length..]))
+        .Where(f => !_terms.Any(t => Path.GetFileName(f).StartsWith(t, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>What files with licenses are called, which say themselves what they are.</summary>
+    private static readonly string[] _terms = ["license", "copying", "notice"];
+
     /// <summary>What a script uses outside AppleCat. A plugin can use anything.</summary>
     public IReadOnlyCollection<string> Uses => Info.IsPlugin ? [] : ScriptFacts.Of(Source).Uses;
 
@@ -277,6 +286,11 @@ public sealed class ExtensionPackage
             && !(info.IsPlugin && !info.Systems.IsDefaultOrEmpty && info.Systems.All(s => package._files.ContainsKey($"{s}/{package.Main}"))))
         {
             throw new InvalidDataException($"The package has no {package.Main}. It may be made for a newer AppleCat: look for updates, and try again.");
+        }
+
+        if (info.Files.FirstOrDefault(f => !package._files.ContainsKey(info.IsPlugin ? f.Name : Beside + f.Name)) is { } missing)
+        {
+            throw new InvalidDataException($"The package says that {missing.Name} comes with it, but it isn't there.");
         }
 
         if (!info.IsPlugin && ScriptFacts.Of(package.Source).Problem is { } problem)

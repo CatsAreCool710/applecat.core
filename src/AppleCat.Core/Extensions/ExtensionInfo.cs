@@ -72,6 +72,9 @@ public sealed partial record ExtensionInfo
     /// <summary>What changed, the newest version first.</summary>
     public ImmutableArray<ExtensionChange> Changes { get; init; } = [];
 
+    /// <summary>The files that come with it, such as a list of words, with where they are from.</summary>
+    public ImmutableArray<ExtensionFile> Files { get; init; } = [];
+
     [JsonIgnore]
     public bool IsPlugin => Kind == "plugin";
 
@@ -102,7 +105,7 @@ public sealed partial record ExtensionInfo
     internal static ExtensionInfo Read(ReadOnlySpan<byte> json) =>
         Tidy(JsonSerializer.Deserialize<ExtensionInfo>(json is [0xEF, 0xBB, 0xBF, .. var rest] ? rest : json, _json) ?? new());
 
-    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes, Systems = Systems.IsDefaultOrEmpty ? default : Systems, Apps = Apps.IsDefaultOrEmpty ? default : Apps }, _json);
+    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes, Systems = Systems.IsDefaultOrEmpty ? default : Systems, Apps = Apps.IsDefaultOrEmpty ? default : Apps, Files = Files.IsDefaultOrEmpty ? default : Files }, _json);
 
     /// <summary>What the comments at the start of a script say.</summary>
     internal static ExtensionInfo OfScript(string name, string source)
@@ -110,6 +113,7 @@ public sealed partial record ExtensionInfo
         var tags = new Dictionary<string, string>(StringComparer.Ordinal);
         var about = "";
         var changes = new List<ExtensionChange>();
+        var files = new List<ExtensionFile>();
         foreach (var line in Start().Match(source).Value.Split('\n').Select(l => l.Trim().TrimStart('/', '*').TrimEnd('/', '*').Trim()))
         {
             if (Tag().Match(line) is { Success: true } tag)
@@ -127,6 +131,11 @@ public sealed partial record ExtensionInfo
                     {
                         changes.Add(new(parts[0], [parts[1]]));
                     }
+                }
+
+                if (tag.Groups["name"].Value == "file")
+                {
+                    files.Add(ExtensionFile.Of(tag.Groups["text"].Value.Trim()));
                 }
 
                 tags.TryAdd(tag.Groups["name"].Value, tag.Groups["text"].Value.Trim());
@@ -152,6 +161,7 @@ public sealed partial record ExtensionInfo
             Systems = [.. Of("systems").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)],
             Apps = [.. Of("apps").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)],
             Changes = [.. changes],
+            Files = [.. files],
         });
     }
 
@@ -177,6 +187,11 @@ public sealed partial record ExtensionInfo
             Group = One(info.Group, 40),
             Systems = info.Systems.IsDefaultOrEmpty ? [] : [.. info.Systems.Take(10).Select(s => One(s, 40)).Where(s => s.Length > 0)],
             Apps = info.Apps.IsDefaultOrEmpty ? [] : [.. info.Apps.Take(10).Select(a => One(a, 40)).Where(a => a.Length > 0)],
+            Files = info.Files.IsDefaultOrEmpty ? [] :
+            [
+                .. info.Files.Where(f => f is { Name.Length: > 0 }).Take(50)
+                    .Select(f => new ExtensionFile(One(f.Name).Replace('\\', '/'), One(f.About), One(f.Source, 500), One(f.License))),
+            ],
             Changes = info.Changes.IsDefaultOrEmpty ? [] :
             [
                 .. info.Changes.Where(c => c is { Version.Length: > 0, What.IsDefaultOrEmpty: false }).Take(30)

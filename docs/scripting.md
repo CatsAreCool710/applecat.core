@@ -422,6 +422,31 @@ A package is one file to pass a script or plugin on in. Its name ends in `.apple
 
 Pictures, sounds and other files of a script go in a folder with its name beside it, such as `dice` beside `dice.js`. They are packed too, and the script finds them by their names, as it does files in its own folder.
 
+### Files that come with it
+
+A script or plugin can bring data, such as a list of words, so that it doesn't have to ask a site. Say of each file what it is, where it is from, and its license. People see that before they install it, and `/script check` tells you when one has no name there.
+
+In a script it is a comment at the start, with `;` between the three:
+
+```js
+// @file words.txt English words for games; https://example.org/words; CC0-1.0
+
+const wordsOf = async () => new Set((await files.read("words.txt")).split("\n"));
+```
+
+A plugin has them in its `package.json`:
+
+```json
+  "files": [
+    { "name": "words.txt", "about": "English words for games", "source": "https://example.org/words", "license": "CC0-1.0" }
+  ]
+```
+
+- `words.txt` is in the folder with the script's name beside it, or beside the plugin's library. A plugin finds it with `FileOf("words.txt")`.
+- Leave out where it is from and the license when you made the file yourself.
+- Only take what its license lets you pass on under yours. Terms that have to come along go in a file such as `LICENSES.txt`, which needs no name here.
+- A file of the same name in the script's or plugin's own folder is read instead, so people can use one of their own.
+
 It is a zip file with `package.json` and the files: `NAME.js` for a script, and `NAME.dll` with whatever else it needs for a plugin. For a script AppleCat writes `package.json` from its comments. A plugin has one in its folder:
 
 ```json

@@ -43,8 +43,9 @@ internal static partial class ExtensionCheck
             }
         }
 
-        var info = ExtensionPackage.OfScript(file).Info;
-        Common(info, "// @", found);
+        var package = ExtensionPackage.OfScript(file);
+        var info = package.Info;
+        Common(package, "// @", found);
         var used = Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
         if (used > NeededBy(info))
         {
@@ -56,9 +57,10 @@ internal static partial class ExtensionCheck
 
     public static List<string> Plugin(string folder)
     {
-        var info = ExtensionPackage.OfPlugin(folder).Info;
+        var package = ExtensionPackage.OfPlugin(folder);
+        var info = package.Info;
         var found = new List<string>();
-        Common(info, "", found);
+        Common(package, "", found);
         if (!info.Name.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)), StringComparison.Ordinal))
         {
             found.Add($"It is called {info.Name} in package.json, but its folder is called {Path.GetFileName(Path.TrimEndingDirectorySeparator(folder))}");
@@ -67,8 +69,9 @@ internal static partial class ExtensionCheck
         return found;
     }
 
-    private static void Common(ExtensionInfo info, string mark, List<string> found)
+    private static void Common(ExtensionPackage package, string mark, List<string> found)
     {
+        var info = package.Info;
         void Need(string value, string name, string why)
         {
             if (value.Length == 0)
@@ -88,6 +91,16 @@ internal static partial class ExtensionCheck
         if (info.Version.Length > 0 && !info.Changes.IsDefaultOrEmpty && info.Changes[0].Version != info.Version)
         {
             found.Add($"What is new is told for {info.Changes[0].Version}, but this is {info.Version}");
+        }
+
+        foreach (var file in package.FilesBeside.Where(f => !info.Files.Any(i => i.Name.Equals(f, StringComparison.OrdinalIgnoreCase))).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            found.Add($"{file} comes with it, but it doesn't say what that is. {(mark.Length > 0 ? $"Write // @file {file} What it is; where it is from; its license" : "Name it in files, in package.json")}");
+        }
+
+        foreach (var file in info.Files.Where(f => f.Source.Length > 0 && f.License.Length == 0))
+        {
+            found.Add($"{file.Name} is from {file.Source}, but it doesn't say under which license");
         }
 
         foreach (var app in info.UnknownApps)
