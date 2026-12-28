@@ -267,6 +267,8 @@ internal sealed class ScriptRunner : IDisposable
                 new ClrFunction(_engine, "change", (_, of) => _extension.Change(setting, Thing<Conversation>(of[0]), of[1].ToString()) is { } problem ? problem : JsValue.Null),
             ]);
         });
+        Give("getSpace", a => _extension.VariableSpace);
+        Do("setSpace", a => _extension.VariableSpace = Text(a, 0));
         Do("setVariable", a => _extension.SetVariable(Text(a, 0), a[1].IsNull() ? null : Text(a, 1), Text(a, 2)));
         Give("fill", a => Thing<Conversation>(a[1]) is var where && IsHidden(where) ? throw new ArgumentException("That conversation is hidden from scripts")
             : FillFor(where, Text(a, 0)));
@@ -1012,7 +1014,7 @@ internal sealed class ScriptRunner : IDisposable
         App.HidesInput = App.Current is { } open && (IsHidden(open) || Commands.HasSecret(App, open, App.Client?.Input ?? ""));
         try
         {
-            return Variables.Fill(text, where.Network, where);
+            return _extension.Fill(text, where);
         }
         finally
         {

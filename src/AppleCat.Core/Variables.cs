@@ -26,7 +26,8 @@ public sealed record Variable(string Name, string About, bool NeedsPlace = false
 
 /// <summary>
 /// The variables in CTCP replies, in messages for leaving and the like, in aliases and for scripts,
-/// such as $J for AppleCat's version. The program and scripts can add more.
+/// such as $J for AppleCat's version. The program can add more, and so can scripts and plugins, whose
+/// names begin with whose they are, such as $np.track.
 /// </summary>
 public static partial class Variables
 {
@@ -62,31 +63,36 @@ public static partial class Variables
     /// Fills them in. A name that isn't one stays as it is, and $$ is a dollar sign. ${name} is for
     /// where a letter follows.
     /// </summary>
-    public static string Fill(string text, ChatNetwork network, Conversation? where = null)
+    /// <param name="space">Whose text it is, such as np. Its own variables go without that there: $track is $np.track.</param>
+    public static string Fill(string text, ChatNetwork network, Conversation? where = null, string? space = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(network);
-        return Names().Replace(text, m => m.Value == "$$" ? "$" : ValueOf(NameIn(m.Value), network, where) ?? m.Value);
+        return Names().Replace(text, m => m.Value == "$$" ? "$" : ValueOf(NameIn(m.Value), network, where, space) ?? BeforeDot(m.Value, network, where, space) ?? m.Value);
     }
+
+    /// <summary>What it is when the dot isn't part of the name, as in "I'm on $network.Bye".</summary>
+    private static string? BeforeDot(string found, ChatNetwork network, Conversation? where, string? space) =>
+        !found.StartsWith("${", StringComparison.Ordinal) && found.IndexOf('.', StringComparison.Ordinal) is > 0 and var dot && ValueOf(found[1..dot], network, where, space) is { } value ? value + found[dot..] : null;
 
     /// <summary>
     /// What would be said for a text such as "/me has $memory[, $battery]": filled in, without what
     /// is in [brackets] when a variable in it is empty.
     /// </summary>
-    public static (string Text, bool IsAction) Compose(string text, ChatNetwork network, Conversation? where = null)
+    public static (string Text, bool IsAction) Compose(string text, ChatNetwork network, Conversation? where = null, string? space = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         var isAction = text.StartsWith("/me ", StringComparison.OrdinalIgnoreCase);
-        return (Fill(WithoutEmpty(isAction ? text[4..] : text, network, where), network, where), isAction);
+        return (Fill(WithoutEmpty(isAction ? text[4..] : text, network, where, space), network, where, space), isAction);
     }
 
     /// <summary>
     /// Leaves out what is in [brackets] when a variable in it is empty, and only the brackets when
     /// none is. The variables stay to be filled in, and so do brackets without any.
     /// </summary>
-    internal static string WithoutEmpty(string text, ChatNetwork network, Conversation? where) => Groups().Replace(text, group =>
+    internal static string WithoutEmpty(string text, ChatNetwork network, Conversation? where, string? space = null) => Groups().Replace(text, group =>
     {
-        var values = Names().Matches(group.Value).Where(m => m.Value != "$$").Select(m => ValueOf(NameIn(m.Value), network, where)).OfType<string>().ToList();
+        var values = Names().Matches(group.Value).Where(m => m.Value != "$$").Select(m => ValueOf(NameIn(m.Value), network, where, space) ?? BeforeDot(m.Value, network, where, space)).OfType<string>().ToList();
         return values.Count == 0 ? group.Value : values.Contains("") ? "" : group.Value[1..^1];
     });
 
@@ -97,18 +103,18 @@ public static partial class Variables
     /// What one stands for, or null for a name that isn't one there. Without a conversation any
     /// thread may ask, as those of connections do for CTCP replies.
     /// </summary>
-    internal static string? ValueOf(string name, ChatNetwork network, Conversation? where = null) =>
-        name.Split(':', 2) is [var plain, var format] ? Formatted(plain, format, network, where) : Plain(name, network, where);
+    internal static string? ValueOf(string name, ChatNetwork network, Conversation? where = null, string? space = null) =>
+        name.Split(':', 2) is [var plain, var format] ? Formatted(plain, format, network, where, space) : Plain(name, network, where, space);
 
     /// <summary>
     /// One with how to write it, as in ${time:h:mm tt}, ${users:N0} or ${topic:40}: a format of .NET
     /// for a time or number, upper or lower, or how long it can be. One that doesn't fit changes nothing.
     /// </summary>
-    private static string? Formatted(string name, string format, ChatNetwork network, Conversation? where)
+    private static string? Formatted(string name, string format, ChatNetwork network, Conversation? where, string? space)
     {
-        if (Plain(name, network, where) is not { } value || value.Length == 0 || format.Length == 0)
+        if (Plain(name, network, where, space) is not { } value || value.Length == 0 || format.Length == 0)
         {
-            return Plain(name, network, where);
+            return Plain(name, network, where, space);
         }
 
         DateTimeOffset? moment = name switch
@@ -130,6 +136,10 @@ public static partial class Variables
             return value;
         }
     }
+
+    /// <summary>The own ones of whoever wrote the text come first, so that a later version of AppleCat takes none away.</summary>
+    private static string? Plain(string name, ChatNetwork network, Conversation? where, string? space) =>
+        (space is null || name.Contains('.', StringComparison.Ordinal) ? null : network.App.AddedVariable($"{space}.{name}")) ?? Plain(name, network, where);
 
     private static string? Plain(string name, ChatNetwork network, Conversation? where) => name switch
     {
@@ -204,7 +214,7 @@ public static partial class Variables
 
     private static string Length(TimeSpan time) => time.Days > 0 ? $"{time.Days}d {time.Hours}h" : time.Hours > 0 ? $"{time.Hours}h {time.Minutes}m" : $"{time.Minutes}m";
 
-    [GeneratedRegex(@"\$(?:\$|\{[A-Za-z]+(?::[^{}]*)?\}|[A-Za-z]+\b)")]
+    [GeneratedRegex(@"\$(?:\$|\{[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)?(?::[^{}]*)?\}|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)?\b)")]
     private static partial Regex Names();
 
     [GeneratedRegex(@"\[[^\[\]]*\]")]

@@ -1238,7 +1238,10 @@ Square brackets leave out a part when its variable is empty: [, $topic]. Write $
 
 With a colon, you say how to write one: ${time:h:mm tt} for 5:30 PM, ${date:dddd} for the day of the week, ${topic:40} for at most 40 letters, and ${C:upper} or ${C:lower} for capitals or small letters.
 
-/variables lists all of them, with what they are now. Plugins and scripts can add more.
+Plugins and scripts can add more. Those begin with whose they are and a dot, such as $np.track from Now playing or $sysinfo.cpu from System info. On the plugin's own page in Settings, $track is enough.
+
+/variables lists all of them, with what they are now.
+- `/variables np.`: lists those of Now playing
 - `/alias where /say I'm in $C on $network`: tells others where you are
 - `/variables`: lists them
 See: alias, bind, echo

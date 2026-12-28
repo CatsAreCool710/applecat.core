@@ -325,7 +325,11 @@
       });
     },
 
-    // $song in aliases, messages and CTCP replies. Null takes it away.
+    // What its variables have before the dot. Its name, unless it chooses another first.
+    get variableSpace() { return host.getSpace(); },
+    set variableSpace(name) { host.setSpace(String(name)); },
+
+    // song is $myscript.song in aliases, messages and CTCP replies. Null takes it away.
     variable(name, value, about = "") {
       host.setVariable(String(name).replace(/^\$/, ""), value === null || value === undefined ? null : String(value), String(about));
     },

@@ -52,6 +52,8 @@ public sealed partial class Extension
 
     internal SiteKey? KeyOf(string command) => _keys.Find(k => k.About.Command.Equals(command, StringComparison.OrdinalIgnoreCase));
 
+    private Func<CommandCall, Task<bool>> WithSpace(Func<CommandCall, Task<bool>> run) => c => run(new CommandCall(c.App, c.Conversation, c.Rest) { Space = VariableSpace });
+
     /// <summary>What a command does, and before it what every one with a key does the same way.</summary>
     private Func<CommandCall, Task<bool>> WithKey(string command, Func<CommandCall, Task<bool>> run) => c =>
     {

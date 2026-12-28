@@ -162,7 +162,7 @@ public sealed partial class Extension
     {
         CheckName(name);
         OwnCommands.RemoveAll(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        OwnCommands.Add(new(new Command(name, usage, about, WithKey(name, run)), WithKey(name, complete)));
+        OwnCommands.Add(new(new Command(name, usage, about, WithKey(name, WithSpace(run))), WithKey(name, complete)));
         _all.Change();
     }
 
@@ -494,36 +494,81 @@ public sealed partial class Extension
         return null;
     }
 
-    private readonly HashSet<string> _variables = [];
+    private readonly HashSet<string> _variables = new(StringComparer.OrdinalIgnoreCase);
+    private string? _space;
 
-    /// <summary>The variables that this one adds.</summary>
-    public IReadOnlyList<Variable> Variables => [.. App.AddedVariables.Where(v => _variables.Contains(v.Name))];
+    /// <summary>
+    /// What its variables have before the dot, such as np in $np.track, so that those of all scripts
+    /// and plugins stay apart. It is the name in small letters, unless it chooses another before it
+    /// adds the first one. In its own settings and texts they go without it.
+    /// </summary>
+    public string VariableSpace
+    {
+        get => _space ??= UsualSpace();
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (!ChatApp.IsVariablePart(value) || AppleCat.Core.Variables.All.Any(v => v.Name == value))
+            {
+                throw new ArgumentException($"{value} can't be before the dot of variables. Use letters and digits, a letter first, and not what is a variable of AppleCat.");
+            }
 
-    /// <summary>Sets a variable such as $song, for aliases, messages and CTCP replies. Null takes it away.</summary>
+            if (_variables.Count > 0)
+            {
+                throw new InvalidOperationException("Choose it before adding variables");
+            }
+
+            _space = value;
+        }
+    }
+
+    private string UsualSpace()
+    {
+        var name = string.Concat(Name.Where(char.IsAsciiLetterOrDigit)).ToLowerInvariant();
+        return ChatApp.IsVariablePart(name) ? name : "x" + name;
+    }
+
+    /// <summary>The variables that this one adds, by the names that they have in its own texts: track for $np.track.</summary>
+    public IReadOnlyList<Variable> Variables =>
+        [.. App.AddedVariables.Where(v => _variables.Contains(v.Name)).Select(v => v with { Name = v.Name[(VariableSpace.Length + 1)..] })];
+
+    /// <summary>Fills in variables and says the text in a conversation, as <see cref="ChatApp.TellAsync(Conversation, string, bool)"/> does. Its own go without what is before the dot.</summary>
+    public Task<bool> TellAsync(Conversation where, string text, bool isOnlyForUser = false) => App.TellAsync(where, text, isOnlyForUser, VariableSpace);
+
+    /// <summary>Fills in variables. Its own go without what is before the dot.</summary>
+    public string Fill(string text, Conversation where)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        return AppleCat.Core.Variables.Fill(text, where.Network, where, VariableSpace);
+    }
+
+    /// <summary>Sets a variable such as song, which is $myplugin.song everywhere else. Null takes it away.</summary>
     public void SetVariable(string name, string? value, string about = "")
     {
+        ArgumentNullException.ThrowIfNull(name);
+        var full = $"{VariableSpace}.{name}";
         if (value is null)
         {
-            if (_variables.Remove(name))
+            if (_variables.Remove(full))
             {
-                App.RemoveVariable(name);
+                App.RemoveVariable(full);
             }
 
             return;
         }
 
-        App.AddVariable(name, about.Length > 0 ? about : "from " + Name, () => value, this);
-        _variables.Add(name);
+        App.AddVariable(VariableSpace, name, about.Length > 0 ? about : "from " + Name, () => value, this);
+        _variables.Add(full);
     }
 
     /// <summary>
-    /// Adds a variable that is worked out each time something asks for it. Any thread may ask, as
+    /// Adds a variable, such as track for $np.track, that is worked out each time something asks for it. Any thread may ask, as
     /// those of connections do for CTCP replies, so <paramref name="read"/> has to stand that, and be quick.
     /// </summary>
     public void AddVariable(string name, string about, Func<string> read)
     {
         ArgumentNullException.ThrowIfNull(read);
-        App.AddVariable(name, about.Length > 0 ? about : "from " + Name, () =>
+        App.AddVariable(VariableSpace, name, about.Length > 0 ? about : "from " + Name, () =>
         {
             try
             {
@@ -536,7 +581,7 @@ public sealed partial class Extension
                 return "";
             }
         }, this);
-        _variables.Add(name);
+        _variables.Add($"{VariableSpace}.{name}");
     }
 
     /// <summary>Does something every so often, or once. Returns a number to stop it with.</summary>

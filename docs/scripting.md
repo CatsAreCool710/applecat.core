@@ -173,7 +173,7 @@ These are the names, each with what it has besides. `any` stands for all of them
   - `tab` puts it on a tab with others that have the same one.
 - `key(service, { page, about, command, check, optional, name, what })` is a key of the user's own for a site, such as an API key. See [Keys for sites](#keys-for-sites).
 - `conversationSetting(name, options)` is one that every channel and private chat has for itself, with the same options but `secret`. It is in Conversation settings, and `/set` changes it for the open conversation. It returns an object with `get(where)` and `set(where, value)`.
-- `variable(name, value, about)` sets a variable such as `$song` for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `fill(text, conversation)` fills in the variables that `/variables` lists.
+- `variable(name, value, about)` sets a variable for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `variable("song", …)` of a script `radio.js` is `$radio.song` everywhere, and only `$song` in the script's own settings and `fill`. See [Names of variables](#names-of-variables). `fill(text, conversation)` fills in the variables that `/variables` lists.
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
@@ -217,6 +217,15 @@ All of these return promises.
 - `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
+
+### Names of variables
+
+What scripts and plugins add begins with whose it is, and a dot: `$np.track`, `$sysinfo.cpu`, `$roomtemp.temps`. So two of them never want the same name, AppleCat can add variables without taking one away, and typing `$np.` and Tab lists all of one plugin.
+
+- Before the dot is the name of the script or plugin in small letters. When its command is shorter or better known, take that: `applecat.variableSpace = "np"`, or `applecat.VariableSpace = "np"` in a plugin, before the first variable is added.
+- After the dot is a short word of letters and digits. Don't say again whose it is: `$roomtemp.temps`, not `$roomtemp.roomtemps`.
+- In its own settings, and in what it says with `fill` or `TellAsync`, the short names are enough: `/me has $temps`. AppleCat's own variables, such as `$network`, work there too, unless it has one of the same name.
+- The README lists the full names.
 
 ### Keys for sites
 
@@ -270,6 +279,8 @@ Variables of a plugin are worked out each time that something asks for them. Scr
 ```csharp
 applecat.AddVariable("cores", "how many threads the processor runs at once", () => Environment.ProcessorCount.ToString());
 ```
+
+In a plugin called Example that is `$example.cores`, by the [same rules](#names-of-variables) as in scripts.
 
 Any thread may ask for one, so `read` has to be quick and stand that.
 

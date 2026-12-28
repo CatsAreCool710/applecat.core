@@ -72,18 +72,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>When this began, as a timestamp of the clock.</summary>
     internal long StartedAt { get; }
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string About, Func<string> Read, object? Owner)> _variables = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string About, Func<string> Read, object? Owner)> _variables = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The variables that the program and scripts added, in order of their names.</summary>
     public IReadOnlyList<Variable> AddedVariables => [.. _variables.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => new Variable(v.Key, v.Value.About))];
 
     /// <summary>
-    /// Adds a variable such as $song, or changes it. Threads of connections read it, for CTCP
-    /// replies. Its name has letters only, two or more, and can't be one of AppleCat's.
+    /// Adds a variable of the program, such as $song, or changes it. Threads of connections read it,
+    /// for CTCP replies. Its name has letters only, two or more, and can't be one of AppleCat's.
+    /// Those of scripts and plugins are in a space of their own: see <see cref="Extensions.Extension.VariableSpace"/>.
     /// </summary>
-    public void AddVariable(string name, string about, Func<string> read) => AddVariable(name, about, read, owner: null);
-
-    internal void AddVariable(string name, string about, Func<string> read, object? owner)
+    public void AddVariable(string name, string about, Func<string> read)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (name.Length < 2 || !name.All(char.IsAsciiLetter) || Variables.All.Any(v => v.Name == name))
@@ -91,14 +90,28 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             throw new ArgumentException($"${name} can't be the name of a new variable. Use two letters or more, and not one that AppleCat has.");
         }
 
+        _variables[name] = (about, read, null);
+    }
+
+    internal void AddVariable(string space, string name, string about, Func<string> read, object owner)
+    {
+        if (!IsVariablePart(name))
+        {
+            throw new ArgumentException($"${space}.{name} can't be the name of a variable. After the dot come letters and digits, a letter first.");
+        }
+
         // The first one keeps it, so that the other going away doesn't take it along.
-        if (owner is not null && _variables.TryGetValue(name, out var there) && there.Owner is not null && there.Owner != owner)
+        name = $"{space}.{name}";
+        if (_variables.TryGetValue(name, out var there) && there.Owner is not null && there.Owner != owner)
         {
             throw new ArgumentException($"${name} is a variable of another script or plugin already.");
         }
 
         _variables[name] = (about, read, owner);
     }
+
+    /// <summary>Whether it can stand before or after the dot of a variable.</summary>
+    internal static bool IsVariablePart(string name) => name.Length > 0 && char.IsAsciiLetter(name[0]) && name.All(char.IsAsciiLetterOrDigit);
 
     internal bool HasVariable(string name) => _variables.ContainsKey(name);
 
@@ -140,10 +153,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// with /me. What is in [brackets] is left out when a variable in it is empty. Only the user
     /// hears it when asked for, and where there is nobody to say it to.
     /// </summary>
-    public async Task<bool> TellAsync(Conversation where, string text, bool isOnlyForUser = false)
+    public Task<bool> TellAsync(Conversation where, string text, bool isOnlyForUser = false) => TellAsync(where, text, isOnlyForUser, space: null);
+
+    internal async Task<bool> TellAsync(Conversation where, string text, bool isOnlyForUser, string? space)
     {
         ArgumentNullException.ThrowIfNull(where);
-        var (said, isAction) = Variables.Compose(text, where.Network, where);
+        var (said, isAction) = Variables.Compose(text, where.Network, where, space);
         if (!isOnlyForUser && where.IsTalk)
         {
             return await where.Network.SayAsync(where, said, isAction ? MessageKind.Action : MessageKind.Message);

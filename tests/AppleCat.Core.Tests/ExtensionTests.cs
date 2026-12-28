@@ -125,9 +125,10 @@ public sealed class ExtensionTests : IDisposable
             """);
         Assert.True(await Type(t, "/filled"));
         Assert.Equal("Cats for ann", Texts(t)[^1]);
-        Assert.Equal("Cats", Variables.Fill("$song", t.Network));
+        Assert.Equal("Cats, $song, NET. and Net.Bye", Variables.Fill("$own.song, $song, ${network:upper}. and $network.Bye", t.Network));
+        Assert.Equal(["$own.song"], Completion.Start(t.App.Current!, "/say $OWN.", 10)!.Choices);
         t.App.Extensions.Unload(t.App.Extensions.Loaded.Single());
-        Assert.Equal("$song", Variables.Fill("$song", t.Network));
+        Assert.Equal("$own.song", Variables.Fill("$own.song", t.Network));
     });
 
     [Fact]
@@ -196,7 +197,7 @@ public sealed class ExtensionTests : IDisposable
         Assert.Null(own.Change(greets, ann, "off"));
         Assert.DoesNotContain("own.greets", ann.Config!.Added.Keys);
         Assert.Equal("7", bob.Config!.Added["own.size"]);
-        Assert.Equal("one two", Variables.Fill("$two", t.Network));
+        Assert.Equal("one two", Variables.Fill("$own.two", t.Network));
     });
 
     [Fact]
@@ -629,17 +630,20 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
-    public void Two_scripts_cannot_have_one_variable_and_a_broken_one_can_be_removed() => OneThread.Run(async () =>
+    public void Scripts_keep_their_variables_apart_and_a_broken_one_can_be_removed() => OneThread.Run(async () =>
     {
         await using var t = Start("applecat.variable('mood', 'happy', 'how it is');");
-        var before = Variables.Fill("$mood", t.Network);
-        Assert.Contains("another", Load(t, "other", "applecat.variable('mood', 'sad', 'how it is');"), StringComparison.Ordinal);
-        Assert.Equal(before, Variables.Fill("$mood", t.Network));
+        Assert.Null(Load(t, "other", "applecat.variable('mood', 'sad'); applecat.variable('network', 'mine');"));
+        Assert.Equal("happy sad mine Net", Variables.Fill("$own.mood $other.mood $other.network $network", t.Network));
+        Assert.Contains("another", Load(t, "third", "applecat.variableSpace = 'own'; applecat.variable('mood', 'bad');"), StringComparison.Ordinal);
+        Assert.Contains("can't be", Load(t, "fourth", "applecat.variableSpace = 'network';"), StringComparison.Ordinal);
+        Assert.Contains("before", Load(t, "fifth", "applecat.variable('a', 'b'); applecat.variableSpace = 'six';"), StringComparison.Ordinal);
+        Assert.Equal("happy", Variables.Fill("$own.mood", t.Network));
         Assert.NotNull(Load(t, "broken", "nothing.like.this();"));
         t.App.Settings.Extensions["broken"] = new() { IsOn = true };
         Assert.Null(t.App.Extensions.Remove("broken", isPlugin: false));
         Assert.False(t.App.Settings.Extensions["broken"].IsOn);
-        Assert.Equal(2, t.Failures.Count);
+        Assert.Equal(4, t.Failures.Count);
         t.Failures.Clear();
     });
 
@@ -658,14 +662,14 @@ public sealed class ExtensionTests : IDisposable
         Assert.Contains("plugged in", Said(t));
 
         // Its variables are worked out each time, also for scripts.
-        Assert.Equal("1 2", Variables.Fill("$asked $asked", t.Network));
-        Assert.Equal("[]", Variables.Fill("[$broken]", t.Network));
-        Assert.Null(Load(t, "asks", "applecat.command('ask', (text, where) => where.print(applecat.fill('$asked')));"));
+        Assert.Equal("1 2", Variables.Fill("$test.asked ${TEST.asked}", t.Network));
+        Assert.Equal("[]", Variables.Fill("[$test.broken]", t.Network));
+        Assert.Null(Load(t, "asks", "applecat.command('ask', (text, where) => where.print(applecat.fill(\"$test.asked\")));"));
         Assert.True(await Type(t, "/ask"));
         Assert.Equal("3", Texts(t)[^1]);
         Assert.True(await Type(t, "/plugin unload AppleCat.TestPlugin"));
         Assert.False(await Type(t, "/plugged"));
-        Assert.Equal("$asked", Variables.Fill("$asked", t.Network));
+        Assert.Equal("$test.asked", Variables.Fill("$test.asked", t.Network));
         File.Delete(Path.Combine(folder, "AppleCat.TestPlugin.dll"));
     });
 

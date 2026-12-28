@@ -27,6 +27,7 @@ public sealed class TestPlugin : IPlugin
         ArgumentNullException.ThrowIfNull(applecat);
         applecat.OnEvent<MessageEvent>((_, message) => message with { Text = message.Text + ", says a plugin" });
         var asked = 0;
+        applecat.VariableSpace = "test";
         applecat.AddVariable("asked", "how often this was asked for", () => $"{++asked}");
         applecat.AddVariable("broken", "", () => throw new InvalidOperationException());
         applecat.AddCommand("plugged", "", "Says that it is there", call =>

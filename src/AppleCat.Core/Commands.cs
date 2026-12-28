@@ -74,14 +74,17 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     internal bool HasListedSecrets { get; set; }
 
     /// <summary>The same place, with other words.</summary>
-    internal CommandCall With(string text) => new(app, conversation, text);
+    internal CommandCall With(string text) => new(app, conversation, text) { Space = Space };
+
+    /// <summary>Where the variables of the script or plugin are whose command it is.</summary>
+    internal string? Space { get; init; }
 
     /// <summary>
     /// Fills in the variables of a text and says it here, as an action when it starts with /me. What
     /// is in [brackets] is left out when a variable in it is empty. Only the user hears it with -me
     /// somewhere after the command, and where there is nobody to say it to.
     /// </summary>
-    public Task<bool> TellAsync(string text) => app.TellAsync(conversation, text, Words(Rest).Contains("-me", StringComparer.OrdinalIgnoreCase));
+    public Task<bool> TellAsync(string text) => app.TellAsync(conversation, text, Words(Rest).Contains("-me", StringComparer.OrdinalIgnoreCase), Space);
 
     /// <summary>Adds a line here that only the user sees, without speaking it.</summary>
     public void Show(string text) => Network.Tell(conversation, LineKind.Info, Levels.ClientCrap, text, isSaid: false);
