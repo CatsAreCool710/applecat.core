@@ -87,10 +87,12 @@ public sealed class CommandTests
             return t.App.Announcer.Last;
         }
 
-        Assert.Equal("text_size: 120", await Type("/set textsize 120"));
+        Assert.Equal("zoom: 120", await Type("/set zoom 120"));
         Assert.Equal(1.2, t.App.Preferences.TextScale);
-        Assert.Equal("text_size: 100", await Type("/set -default text_size"));
-        Assert.Equal("text_size is a number from 50 to 400", await Type("/set text_size 1", false));
+        Assert.Equal("message_size: 150", await Type("/set messagesize 150"));
+        Assert.Equal((150, 100, 100, 100), (t.App.Preferences.MessageSize, t.App.Preferences.BoxSize, t.App.Preferences.TreeSize, t.App.Preferences.NickListSize));
+        Assert.Equal("message_size: 100", await Type("/set -default message_size"));
+        Assert.Equal("zoom is a number from 50 to 400", await Type("/set zoom 1", false));
         Assert.Equal("show_nicklist: off", await Type("/toggle show_nicklist"));
         Assert.Equal("sound.mention: off", await Type("/set sound.mention off"));
         Assert.Equal("quit_message: gone fishing", await Type("/set quit_message gone fishing"));
@@ -309,7 +311,7 @@ public sealed class CommandTests
         Assert.Equal("/set theme dark ", Complete(here, "/set theme d"));
         Assert.Equal("/set hide_levels JOINS ", Complete(here, "/set hide_levels jo"));
         Assert.Equal("/set hide_levels JOINS PARTS ", Complete(here, "/set hide_levels JOINS pa"));
-        Assert.Equal("/set text_size 100 ", Complete(here, "/set text_size "));
+        Assert.Equal("/set zoom 100 ", Complete(here, "/set zoom "));
         Assert.Equal("/window hidelevel ", Complete(here, "/window hi"));
         Assert.Equal("/speech off ", Complete(here, "/speech of"));
         Assert.Equal("/network set playback none ", Complete(here, "/network set playback n"));

@@ -228,7 +228,7 @@ public static class Options
         .. In("appearance",
         [
             Choice<Preferences, ThemeChoice>("theme", "The colors", p => p.Theme, (p, v) => p.Theme = v),
-            Number<Preferences>("text_size", "The size of text in percent", p => (int)Math.Round(p.TextScale * 100), (p, v) => p.TextScale = v / 100d, 50, 400),
+            Number<Preferences>("zoom", "The size of everything in percent", p => (int)Math.Round(p.TextScale * 100), (p, v) => p.TextScale = v / 100d, 50, 400),
             Text<Preferences>("font", "The font, or nothing for the default", p => p.Font, (p, v) => p.Font = v),
             Switch<Preferences>("bold_text", "Bold text in messages", p => p.HasBoldText, (p, v) => p.HasBoldText = v),
             Choice<Preferences, MessageLayout>("message_layout", "Messages in one line, with nicks in columns, grouped under their nick, or as the list formats say", p => p.Layout, (p, v) => p.Layout = v),
@@ -268,7 +268,10 @@ public static class Options
             Switch<Preferences>("event_colors", "Colors for joins, and for parts, quits and kicks", p => p.ColorsEvents, (p, v) => p.ColorsEvents = v),
             Switch<Preferences>("show_topicbar", "Shows the topic above the messages", p => p.ShowsTopic, (p, v) => p.ShowsTopic = v),
             Switch<Preferences>("show_statusbar", "Shows the status bar", p => p.ShowsStatusBar, (p, v) => p.ShowsStatusBar = v),
-            Number<Preferences>("nicklist_size", "The size of the nick list in percent", p => p.NickListSize, (p, v) => p.NickListSize = v, 50, 200),
+            Number<Preferences>("message_size", "The text size of messages in percent of the zoom", p => p.MessageSize, (p, v) => p.MessageSize = v, 50, 300),
+            Number<Preferences>("box_size", "The text size of the message box in percent of the zoom", p => p.BoxSize, (p, v) => p.BoxSize = v, 50, 300),
+            Number<Preferences>("tree_size", "The text size of the conversation list in percent of the zoom", p => p.TreeSize, (p, v) => p.TreeSize = v, 50, 300),
+            Number<Preferences>("nicklist_size", "The text size of the nick list in percent of the zoom", p => p.NickListSize, (p, v) => p.NickListSize = v, 50, 300),
             Switch<Preferences>("show_nicklist", "Shows the nick list", p => p.ShowsPeople, (p, v) => p.ShowsPeople = v),
         ]),
 
@@ -627,7 +630,7 @@ public static class Options
 
     /// <summary>
     /// The settings that a name means: that one, or all that have it in theirs. The signs between
-    /// words don't matter, so textsize is text_size.
+    /// words don't matter, so messagesize is message_size.
     /// </summary>
     public static ImmutableArray<NamedSetting<T>> Find<T>(ImmutableArray<NamedSetting<T>> options, string name)
     {

@@ -1089,6 +1089,15 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The size of the nick list in percent of the rest.</summary>
     public int NickListSize { get; set; } = 100;
 
+    /// <summary>The size of the messages in percent of the rest.</summary>
+    public int MessageSize { get; set; } = 100;
+
+    /// <summary>The size of the message box in percent of the rest.</summary>
+    public int BoxSize { get; set; } = 100;
+
+    /// <summary>The size of the conversation list in percent of the rest.</summary>
+    public int TreeSize { get; set; } = 100;
+
     /// <summary>Asks sites for the titles of links that are sent. They see the address of who asks, so this is off at first.</summary>
     public bool ShowsLinkTitles { get; set; }
 
@@ -1952,7 +1961,10 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.TextScale = Math.Clamp(settings.Preferences.TextScale, 0.5, 4);
         settings.Preferences.FoldsMessagesAt = settings.Preferences.FoldsMessagesAt <= 0 ? 0 : Math.Max(100, settings.Preferences.FoldsMessagesAt);
         settings.Preferences.LineHeight = Math.Clamp(settings.Preferences.LineHeight, 100, 250);
-        settings.Preferences.NickListSize = Math.Clamp(settings.Preferences.NickListSize, 50, 200);
+        settings.Preferences.NickListSize = Math.Clamp(settings.Preferences.NickListSize, 50, 300);
+        settings.Preferences.MessageSize = Math.Clamp(settings.Preferences.MessageSize, 50, 300);
+        settings.Preferences.BoxSize = Math.Clamp(settings.Preferences.BoxSize, 50, 300);
+        settings.Preferences.TreeSize = Math.Clamp(settings.Preferences.TreeSize, 50, 300);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
         settings.Preferences.SoundSwitches ??= [];
         Options.CheckNumbers(settings.Preferences);

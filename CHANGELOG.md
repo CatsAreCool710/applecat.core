@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Messages, the message box and the conversation list have text sizes of their own (`message_size`, `box_size`, `tree_size`), as the nick list has. The setting for the zoom is called `zoom`, not `text_size`.
 - `Preferences.PersonSounds` is the list `SoundsOfPeople` now. What was saved before is taken over. Many messages at once no longer play the file of someone for each.
 - Off-the-Record that is answered by itself always starts, also when the connection is slow. AppleCat could forget the other one halfway.
 - What strangers wrote who still wait (`hold_strangers`) is there again after a restart.
