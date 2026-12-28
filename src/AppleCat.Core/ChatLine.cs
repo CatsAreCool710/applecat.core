@@ -219,11 +219,17 @@ public sealed class ChatLine : ObservableObject
     /// <summary>The sender runs the network.</summary>
     public bool IsFromServerOperator { get; init; }
 
+    /// <summary>What else a script or plugin says the sender is, such as "subscriber".</summary>
+    public ImmutableArray<string> OtherRoles { get; init; } = [];
+
+    /// <summary>What a script or plugin says about the message, such as "first message", or empty.</summary>
+    public string Note { get; init; } = "";
+
     /// <summary>What the sender is there, such as "op" or "bot", or nothing.</summary>
-    public string Role => Wording.Role(SenderStatus, IsFromBot, IsFromServerOperator);
+    public string Role => string.Join(", ", Roles.Select(r => r.Name));
 
     /// <summary>The same, one by one.</summary>
-    public ImmutableArray<RoleMark> Roles => RoleMark.Of(SenderStatus, IsFromServerOperator, IsFromBot);
+    public ImmutableArray<RoleMark> Roles => [.. RoleMark.Of(SenderStatus, IsFromServerOperator, IsFromBot), .. OtherRoles.Select(r => new RoleMark(Core.Role.Other, "", r))];
 
     /// <summary>The line in the parts and the order that the user's list formats give it.</summary>
     public ImmutableArray<FormatPiece> Pieces => _wording.Pieces(this);

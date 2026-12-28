@@ -745,6 +745,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ReconnectDelay = TimeSpan.FromSeconds(Preferences.ReconnectSeconds),
             ArrivalDelay = TimeSpan.FromSeconds(c.JoinDelay),
             UnwantedCapabilities = [.. c.UnwantedCapabilities],
+            WantsCapability = App.Extensions.WantsCapability,
+            FreshSecrets = App.Extensions.SecretsFor(this),
             SendEncoding = c.SendsOldEncoding && c.OldEncoding.Length > 0 ? Encoding(c.OldEncoding) : Irc.Text.TextEncodings.Utf8,
             FallbackEncoding = Encoding(c.OldEncoding),
             MayAnswer = who => !IsIgnored(who, Levels.Ctcps),
@@ -2827,6 +2829,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             IsPrivateInChannel = e.IsPrivateInChannel,
             IsFromBot = e.IsFromBot || who?.IsBot == true,
             IsFromServerOperator = e.IsFromServerOperator || who?.IsServerOperator == true,
+            OtherRoles = [.. e.SenderRoles.Select(OneLine).Where(r => r.Length > 0)],
+            Note = OneLine(e.Note),
             IsUnspoken = ignoring.IsNoSpeech || (!e.IsOwn && IsSilenced(own, Irc.Text.FormattedText.Strip(text), isMention)),
         };
 

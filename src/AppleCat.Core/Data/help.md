@@ -374,7 +374,7 @@ See: speak
 See: soundprofile, soundtheme, notifications, dnd, times
 
 ## notifications
-- `/notifications off until 14:30`: no Windows notifications from here until then
+- `/notifications off until 14:30`: no notifications from here until then
 - `/notifications on`: turns them on again
 - `/notifications #cats off 2h`: none from #cats for two hours
 See: sounds, dnd, times

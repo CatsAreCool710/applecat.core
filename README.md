@@ -2,7 +2,7 @@
 
 What AppleCat does on every system: networks, conversations, commands, settings, history, logs, scripts, encryption, sounds, and what is said to people who use a screen reader. It has no windows of its own. [AppleCat for Windows](https://github.com/CatsAreCool710/applecat.windows) is built on it, and other programs, with windows or in a terminal, can be too. IRC itself is in [AppleCat.Irc](https://github.com/CatsAreCool710/applecat.irc), which comes as a submodule.
 
-Status: written, and tested automatically on Windows, partly against a real Ergo server. Not yet tried on Mac or Linux.
+Status: written, and tested automatically on Windows, partly against a real Ergo server.
 
 ## Using it
 

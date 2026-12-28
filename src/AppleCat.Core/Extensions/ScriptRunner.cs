@@ -193,6 +193,32 @@ internal sealed class ScriptRunner : IDisposable
             IsOn = a[6].IsNull() ? null : on => CallOn(a[6], on).AsBoolean(),
             IsFor = a[7].IsNull() ? null : on => CallOn(a[7], on).AsBoolean(),
         }));
+        Do("wantCapability", a => _extension.WantCapability(Text(a, 0)));
+        Do("onConnecting", a => _extension.OnConnecting((network, _) =>
+        {
+            var answer = new TaskCompletionSource<FreshSecrets?>();
+            Call(a[0], Number(network),
+                new ClrFunction(_engine, "done", (_, of) =>
+                {
+                    if (of[2].IsString())
+                    {
+                        answer.TrySetException(new Irc.Net.SignInNeededException(of[2].AsString()));
+                    }
+                    else
+                    {
+                        string? Given(int at) => of[at].IsString() ? of[at].AsString() : null;
+                        answer.TrySetResult(Given(0) is null && Given(1) is null ? null : new FreshSecrets { ServerPassword = Given(0), AccountPassword = Given(1) });
+                    }
+
+                    return JsValue.Undefined;
+                }),
+                new ClrFunction(_engine, "fail", (_, of) =>
+                {
+                    answer.TrySetException(new InvalidOperationException(of[0].ToString()));
+                    return JsValue.Undefined;
+                }));
+            return answer.Task;
+        }));
         Do("removeAction", a => _extension.RemoveAction(Text(a, 0)));
         Give("makeList", MakeList);
         Give("makeScreen", MakeScreen);
@@ -726,6 +752,7 @@ internal sealed class ScriptRunner : IDisposable
     {
         "name" => network.Title,
         "key" => network.Config.Id,
+        "host" => network.Config.Host.Trim(),
         "nick" => network.Nick,
         "account" => network.Account ?? JsValue.Null,
         "state" => ScriptValues.Lower(network.State.ToString()),

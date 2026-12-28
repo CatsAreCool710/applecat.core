@@ -603,6 +603,16 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal bool NeedsRawLines => ShowsRawLines || Extensions.WantsRawLines;
 
+    /// <summary>Asks the networks that are connected for something that a script or plugin just wanted.</summary>
+    internal void AskCapability(string name)
+    {
+        foreach (var network in Networks.Where(n => n.IsConnected && n.OfferedCapabilities.ContainsKey(name) && !n.Capabilities.Contains(name)
+            && !n.Config.UnwantedCapabilities.Contains(name, StringComparer.OrdinalIgnoreCase)))
+        {
+            _ = network.SendAsync(irc => irc.RequestCapabilitiesAsync([name]));
+        }
+    }
+
     /// <summary>Scripts and plugins don't see encrypted conversations.</summary>
     internal bool HidesFromScripts => !Preferences.ScriptsReadEncrypted;
 

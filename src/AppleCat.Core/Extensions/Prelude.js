@@ -76,6 +76,7 @@
   define(Network.prototype, {
     name() { return host.networkGet(this.id, "name"); },
     key() { return host.networkGet(this.id, "key"); },
+    host() { return host.networkGet(this.id, "host"); },
     nick() { return host.networkGet(this.id, "nick"); },
     account() { return host.networkGet(this.id, "account"); },
     state() { return host.networkGet(this.id, "state"); },
@@ -224,6 +225,23 @@
         return handler(given) !== false;
       }, Number(priority) || 0);
     },
+
+    // A password for each connection to a network, for servers whose passwords don't last.
+    password(handler) {
+      functionFor("A password", handler);
+      host.onConnecting((where, done, fail) => {
+        const failed = mistake => fail(String(mistake?.message ?? mistake));
+        try {
+          Promise.resolve(handler(network(where))).then(given => {
+            const text = value => value === undefined || value === null ? null : String(value);
+            done(text(given?.server), text(given?.account), text(given?.signIn));
+          }).catch(failed);
+        } catch (mistake) {
+          failed(mistake);
+        }
+      });
+    },
+    wantCapability: name => host.wantCapability(String(name)),
 
     command(name, options) {
       const run = functionFor("A command", typeof options === "function" ? options : options?.run);

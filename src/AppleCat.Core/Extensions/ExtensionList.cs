@@ -529,6 +529,7 @@ public sealed class ExtensionList(ChatApp app)
         }
 
         app.UpdateRawLines();
+        UpdateConnecting();
         Change();
     }
 
@@ -693,6 +694,67 @@ public sealed class ExtensionList(ChatApp app)
         }
 
         return all;
+    }
+
+    // Networks ask from threads of their own, so they get copies.
+    private volatile ImmutableHashSet<string> _capabilities = ImmutableHashSet<string>.Empty;
+    private volatile bool _makesSecrets;
+
+    internal void UpdateConnecting()
+    {
+        _capabilities = Loaded.SelectMany(e => e.Capabilities).ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
+        _makesSecrets = Loaded.Any(e => e.Connecting.Count > 0);
+    }
+
+    internal bool WantsCapability(string name) => _capabilities.Contains(name);
+
+    /// <summary>Asks for a network's password on AppleCat's own thread, whichever this is called from.</summary>
+    internal Func<CancellationToken, Task<FreshSecrets?>> SecretsFor(ChatNetwork network)
+    {
+        var here = SynchronizationContext.Current;
+        return cancellation =>
+        {
+            if (!_makesSecrets)
+            {
+                return Task.FromResult<FreshSecrets?>(null);
+            }
+
+            if (here is null)
+            {
+                return AskAsync(network, cancellation);
+            }
+
+            var answer = new TaskCompletionSource<FreshSecrets?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            here.Post(_ => _ = PassOnAsync(), null);
+            return answer.Task;
+
+            async Task PassOnAsync()
+            {
+                try
+                {
+                    answer.TrySetResult(await AskAsync(network, cancellation));
+                }
+#pragma warning disable CA1031 // The network tells what went wrong.
+                catch (Exception e)
+#pragma warning restore CA1031
+                {
+                    answer.TrySetException(e);
+                }
+            }
+        };
+    }
+
+    private async Task<FreshSecrets?> AskAsync(ChatNetwork network, CancellationToken cancellation)
+    {
+        foreach (var (extension, run) in Hooks(e => e.Connecting))
+        {
+            if (!extension.IsUnloaded && await run(network, cancellation) is { } fresh)
+            {
+                return fresh;
+            }
+        }
+
+        return null;
     }
 
     internal void OnFile(FileTransfer transfer) => Tell(Hooks(e => e.Files), h => h(transfer));

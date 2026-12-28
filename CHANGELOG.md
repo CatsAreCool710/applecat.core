@@ -42,6 +42,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Scripts and plugins can add what AppleCat doesn't know about a server: extensions to use (`WantCapability`), the details sent with every line (`Tags`), commands with everything in them, what someone is besides op or voice (`SenderRoles`), a note on a message (`Note`), and a new password before each connection (`OnConnecting`, `applecat.password`). This is API 4.
 - `ChatApp.AskBeforeRemovingAsync` tells what to ask before a network is removed, and whether it has history here.
 - `ChatNetwork.Moved`, and `traffic` of a network in scripts: how many lines and bytes were received and sent. This is API 3.
 - For scripts and plugins: `phrases` writes counts, lists, sizes, durations and temperatures as people say them, and `convert` knows units of distance, weight, temperature, volume and speed.

@@ -28,13 +28,17 @@ namespace AppleCat.Site;
 /// <param name="Body">What is under the heading of the page, given how a link to another page is written.</param>
 internal sealed record Guide(string Name, string Title, bool IsReference, Func<Func<string, string>, string> Body)
 {
+    private const string Web = ".web.md";
     private const string Repository = "https://github.com/CatsAreCool710/";
     private static readonly MarkdownPipeline _pipeline = new MarkdownPipelineBuilder().UseAutoIdentifiers().UsePipeTables().DisableHtml().Build();
 
-    /// <summary>The guides that are written by hand, in the order of their file names, and those that the program knows itself.</summary>
-    public static List<Guide> ReadAll(string folder, string scripting)
+    /// <summary>
+    /// The guides that are written by hand, in the order of their file names, and those that the program
+    /// knows itself. One in a file that ends in .web.md is about other systems, so it is only for the web.
+    /// </summary>
+    public static List<Guide> ReadAll(string folder, string scripting, bool isForWeb)
     {
-        var all = Directory.GetFiles(folder, "*.md").Order(StringComparer.Ordinal).Select(f => Of(Path.GetFileNameWithoutExtension(f).TrimStart("0123456789-".ToCharArray()), f)).ToList();
+        var all = Directory.GetFiles(folder, "*.md").Where(f => isForWeb || !f.EndsWith(Web, StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(f => Of(Path.GetFileName(f).Replace(Web, ".md", StringComparison.Ordinal)[..^3].TrimStart("0123456789-".ToCharArray()), f)).ToList();
         all.Add(new Guide("commands", "Commands", true, _ => HelpPage.Commands(null)));
         all.Add(new Guide("settings", "Settings", true, _ => Settings()));
         all.Add(new Guide("variables", "Variables", true, _ => VariablesPage()));

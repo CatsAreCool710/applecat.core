@@ -276,6 +276,11 @@ public sealed class Wording(Func<Preferences> preferences)
             about += ", encrypted" + (line.ReplyTo is null ? "" : ",");
         }
 
+        if (line.Note.Length > 0)
+        {
+            about += $", {line.Note}" + (line.ReplyTo is null ? "" : ",");
+        }
+
         if (line.RepliesTo is { } original)
         {
             about += original.ShownPlainText.Length > 0 && nickIsRightBefore && choice.SpeaksReplies

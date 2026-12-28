@@ -96,6 +96,10 @@ public sealed partial class Extension
 
     internal List<Hook<Action<FileTransfer>>> Files { get; } = [];
 
+    internal List<Hook<Func<ChatNetwork, CancellationToken, Task<FreshSecrets?>>>> Connecting { get; } = [];
+
+    internal HashSet<string> Capabilities { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     internal List<Hook<Action<string, Conversation?>>> SettingChanged { get; } = [];
 
     internal List<ExtensionCommand> OwnCommands { get; } = [];
@@ -153,6 +157,36 @@ public sealed partial class Extension
         Completing.Add(new(handler, priority));
 
     public void OnUnload(Action handler) => _unloading.Add(handler);
+
+    /// <summary>
+    /// Asked for a password each time before a network connects, also by itself, for a server whose
+    /// passwords don't last. Give null for a network that isn't yours: then the next one is asked, and at
+    /// last the password in the network's settings goes. What you give is used once and kept nowhere.
+    /// When it fails, AppleCat says why and tries again later, except after a
+    /// <see cref="Irc.Net.SignInNeededException"/>. It isn't asked for networks behind a bouncer.
+    /// </summary>
+    public void OnConnecting(Func<ChatNetwork, CancellationToken, Task<FreshSecrets?>> handler, int priority = 0)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        Connecting.Add(new(handler, priority));
+        _all.UpdateConnecting();
+    }
+
+    /// <summary>
+    /// Has AppleCat use an extension of the server that it doesn't know, wherever one is offered by that
+    /// name. What it brings is in the <see cref="IrcEvent.Tags"/> of events, and in <see cref="ServerReplyEvent"/>.
+    /// </summary>
+    public void WantCapability(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) || name[0] is '-' or ':')
+        {
+            throw new ArgumentException($"{name} can't be the name of a server's extension", nameof(name));
+        }
+
+        Capabilities.Add(name);
+        _all.UpdateConnecting();
+        App.AskCapability(name);
+    }
 
     // ---- Adding.
 

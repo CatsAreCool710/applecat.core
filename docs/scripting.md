@@ -94,7 +94,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `loginFailed`: Logging in failed. `failure`, `detail`.
 - `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
 - `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`.
-- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `isPublic`. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. A game or count for a channel takes only public ones, and never repeats another.
+- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `senderRoles`, `note`, `isPublic`. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. A game or count for a channel takes only public ones, and never repeats another.
 - `sendFailed`: A message of ours didn't get through. `sendId`, `target`, `text`, `detail`, `mayHaveArrived`.
 - `ctcpRequest`: Someone's program asked ours something, such as its version. `sender`, `target`, `command`, `argument`, `wasAnswered`.
 - `ctcpReply`: An answer to a question we asked someone's program. `sender`, `command`, `argument`.
@@ -122,7 +122,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `joinFailed`: A channel couldn't be joined. `channel`, `code`, `detail`.
 - `channelForwarded`: A channel sent us to another one instead. `channel`, `to`, `detail`.
 - `channelKeyChanged`: A channel got a key, or has none any more. `channel`, `key`, which is `[hidden]` or `null`.
-- `serverReply`: Anything else the server said. `severity`, `code`, `context`, `text`.
+- `serverReply`: Anything else the server said, such as a command that AppleCat doesn't know. `severity`, `code`, `context`, `text`, `parameters`.
 - `lineSkipped`: A line that made our own code fail. `command`, `detail`.
 - `typing`: Someone started or stopped typing. `sender`, `conversation`, `state`.
 - `clientTag`: Another program put a tag on a message without text, for others of its kind. `sender`, `conversation`, `name`, `value`.
@@ -208,6 +208,30 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
 - `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the conversation is open, unless `speak` says otherwise. `notify: true` shows a notification too. `picture` and `pictureText` put a picture under it, such as `print("Your card", { picture: "queen.png", pictureText: "Queen of hearts" })`.
 - `run(command)`, `open()`, `close()`, `person(nick)`
+
+### Servers with more to them
+
+Some networks send more than AppleCat knows, or let people in differently. A script or plugin can add what is missing. All of this needs API 4.
+
+- `applecat.wantCapability(name)` has AppleCat use an extension of the server that it doesn't know, wherever one is offered by that name.
+- `e.tags`, in every event from a network, has the details that the server sent along, by their names. `serverReply` has the commands that AppleCat doesn't know, and returning `false` keeps them from being shown.
+- `e.senderRoles` of a `message` is a list of what the sender is besides op or voice, and `e.note` a few words about the message. Set them, and they are shown and read with it. They aren't kept in the history.
+- `applecat.password(handler)` is asked before every connection to a network, for a server whose passwords don't last. It can return a promise. Give `server`, `account` or both, or nothing for a network that isn't yours. A mistake in it is told, and AppleCat tries again later. `{ signIn: "Type /example signin" }` tells that, and AppleCat doesn't try again by itself. It isn't asked for networks behind a bouncer.
+
+```js
+applecat.wantCapability("example.org/badges");
+applecat.on("message", e => {
+  if (e.tags.badges?.includes("subscriber")) e.senderRoles = ["subscriber"];
+  if (e.tags["first-message"] === "1") e.note = "first message";
+});
+
+applecat.password(async network => {
+  if (network.host !== "irc.example.org") return;
+  return { server: await newPassword() };
+});
+```
+
+In a plugin these are `WantCapability`, `Tags`, `ServerReplyEvent`, `SenderRoles`, `Note` and `OnConnecting`, and a `SignInNeededException` is what ends the tries.
 
 ### Things to keep
 
@@ -378,6 +402,8 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 `needs` is the oldest AppleCat that it works with, and the number of what it uses, as in `"0.1.0, API 2"`. Without a number it is 1. Whoever has an older one is told to update AppleCat first, instead of getting something that can't start. What came with each number:
 
 - API 2: `key` and `AddKey`, `SendAsync`, `phrases`, `convert` and `unit`, `letters`, `rekey`, the `key` of networks and conversations, `fold`, `isPublic`, `keepsHistory`, `redirect` for `fetch`, `variableSpace`, and that `say` and `notice` tell whether it went out.
+- API 3: `traffic`.
+- API 4: `wantCapability`, `password`, the `host` of networks, `tags`, `senderRoles`, `note` and `parameters` in events.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 

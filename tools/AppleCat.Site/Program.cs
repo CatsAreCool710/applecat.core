@@ -34,10 +34,10 @@ try
     switch (args)
     {
         case ["docs", var guides, var scripting, var output, .. var rest]:
-            Pages.WriteSite(Guide.ReadAll(guides, scripting), output, isDevelopment: rest is ["dev"]);
+            Pages.WriteSite(Guide.ReadAll(guides, scripting, isForWeb: true), output, isDevelopment: rest is ["dev"]);
             return 0;
         case ["help", var guides, var scripting, var output, var version]:
-            HelpProject.Write(Guide.ReadAll(guides, scripting), output, version);
+            HelpProject.Write(Guide.ReadAll(guides, scripting, isForWeb: false), output, version);
             return 0;
         case ["catalog", "scripts" or "plugins", var packages, var output]:
             CatalogPages.Write(args[1], packages, output);
