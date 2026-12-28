@@ -413,7 +413,7 @@ public sealed class ExtensionList(ChatApp app)
     internal string? WhyNot(ExtensionInfo info)
     {
         return !info.WorksHere ? $"{info.Name} works only on {info.SystemNames}"
-            : info.Needs.Length > 0 && !ProgramVersion.Meets(info.Needs, ChatApp.Version) ? $"{info.Name} needs AppleCat {info.Needs} or later"
+            : info.Needs.Length > 0 && !ProgramVersion.Meets(info.Needs, ChatApp.Version) ? $"{info.Name} needs a newer AppleCat than this one. Update AppleCat first"
             : Available(!info.IsPlugin).Contains(info.Name, StringComparer.OrdinalIgnoreCase) ? $"There is a {(info.IsPlugin ? "script" : "plugin")} called {info.Name} already"
             : null;
     }

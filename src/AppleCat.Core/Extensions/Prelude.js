@@ -66,6 +66,8 @@
     connect() { host.networkConnect(this.id); }
     disconnect(reason) { host.networkDisconnect(this.id, reason === undefined ? null : String(reason)); }
     same(one, other) { return host.networkSame(this.id, String(one), String(other)); }
+    // The one form that all spellings of a name share there, for keys.
+    fold(name) { return host.networkFold(this.id, String(name)); }
     isChannel(name) { return host.networkIsChannel(this.id, String(name)); }
     toString() { return this.name; }
     toJSON() { return this.name; }
@@ -123,6 +125,7 @@
 
   define(Conversation.prototype, {
     name() { return host.conversationGet(this.id, "name"); },
+    key() { return host.conversationGet(this.id, "key"); },
     title() { return host.conversationGet(this.id, "title"); },
     kind() { return host.conversationGet(this.id, "kind"); },
     topic() { return host.conversationGet(this.id, "topic"); },
@@ -206,6 +209,11 @@
           Object.defineProperty(given, "where", {
             get: () => typeof place === "string" ? given.network.find(place) : given.network.server, configurable: true,
           });
+        }
+
+        // What everyone in the channel could read, unlike a private reply that is shown in it.
+        if (event === "message") {
+          given.isPublic = given.where?.kind === "channel" && !given.isPrivateInChannel && !given.onlyFor && !given.isEncrypted;
         }
 
         if (event === "file") {
@@ -369,6 +377,18 @@
     unit(name) {
       const found = host.unit(String(name));
       return found && Object.freeze({ name: found[0], one: found[1], kind: found[2], usual: found[3], say: value => host.sayUnit(Number(value), found[0]) });
+    },
+    // With their accents, and joined emoji as one.
+    letters: text => host.letters(String(text)),
+    // For what was kept by the names of networks, as "net/nick": the same by their keys.
+    rekey(kept, join = (one, other) => other ?? one) {
+      const made = {};
+      for (const [old, value] of Object.entries(kept)) {
+        const its = applecat.networks.find(n => old.toLowerCase().startsWith(`${n.name.toLowerCase()}/`));
+        const key = its ? `${its.key}/${its.fold(old.slice(its.name.length + 1))}` : old;
+        made[key] = key in made ? join(made[key], value) : value;
+      }
+      return made;
     },
     plain: text => host.plain(String(text)),
     matches: (mask, text) => host.matches(String(mask), String(text)),

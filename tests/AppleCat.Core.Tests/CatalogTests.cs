@@ -250,4 +250,19 @@ public sealed class CatalogTests : IDisposable
     [InlineData("0.2.0-dev.1", "0.2.0", false)]
     [InlineData("newest", "1.0.0", false)]
     public void Versions_are_compared_by_number(string version, string than, bool isNewer) => Assert.Equal(isNewer, ProgramVersion.IsNewer(version, than));
+
+    [Theory]
+    [InlineData("0.1.0", "0.1.0-dev.5", true)]
+    [InlineData("0.2.0", "0.1.0", false)]
+    [InlineData("0.1.0, API 2", "0.1.0-dev.5", true)]
+    [InlineData("0.1.0, API 9999", "0.1.0", false)]
+    [InlineData("0.2.0, API 2", "0.1.0", false)]
+    [InlineData("0.1.0, API x", "0.1.0", false)]
+    public void What_a_package_needs_is_compared(string needs, string has, bool isMet)
+    {
+        Assert.Equal(isMet, ProgramVersion.Meets(needs, has));
+
+        // Builds from before the number only try to read it as a version, and refuse it.
+        Assert.Equal(needs.Contains("API", StringComparison.Ordinal), !NuGet.Versioning.NuGetVersion.TryParse(needs, out _));
+    }
 }

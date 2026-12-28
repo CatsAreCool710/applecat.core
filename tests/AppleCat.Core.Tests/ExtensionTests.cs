@@ -646,6 +646,28 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Scripts_know_who_could_read_a_message_and_keep_things_by_key() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            const heard = [];
+            applecat.on("message", e => { heard.push(`${e.text} ${e.isPublic}`); });
+            applecat.command("told", (text, where) => {
+              const net = where.network;
+              where.print([heard.join(), applecat.letters("ae\u0301x\u{1F468}\u200D\u{1F469}").length, net.fold("[Ann]"), where.key === `${net.key}/${net.fold(where.name)}`,
+                applecat.network(net.key).name, Object.entries(applecat.rekey({ "net/[a]": 1, "NET/{A}": 2, "gone/b": 3 }, (a, b) => a + b)).map(([k, v]) => k.replace(net.key, "KEY") + v)].join("|"));
+            });
+            """);
+        t.Network.Open("#a", ConversationKind.Channel);
+        MessageEvent Said(string text) => new() { Sender = new IrcSource("ann", "u", "h"), Conversation = "#a", Text = text, Kind = MessageKind.Message };
+        t.Network.Handle(Said("one"));
+        t.Network.Handle(Said("two") with { IsPrivateInChannel = true });
+        t.Network.Handle(Said("three") with { OnlyFor = "@" });
+        t.Network.Handle(Said("four") with { Conversation = "ann" });
+        Assert.True(await Type(t, "/told"));
+        Assert.Equal("one true,two false,three false,four false|4|{ann}|true|Net|KEY/{a}3,gone/b3", Texts(t)[^1]);
+    });
+
+    [Fact]
     public void Scripts_keep_their_variables_apart_and_a_broken_one_can_be_removed() => OneThread.Run(async () =>
     {
         await using var t = Start("applecat.variable('mood', 'happy', 'how it is');");

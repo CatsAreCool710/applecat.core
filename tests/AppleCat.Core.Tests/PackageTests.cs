@@ -164,7 +164,7 @@ public sealed class PackageTests : IDisposable
         var package = ExtensionPackage.Open(Zip(("package.json", """{ "kind": "script", "name": "a", "author": "Ann\nChecked by AppleCat\u202e", "needs": "99.0" }"""), ("a.js", "fetch('https://example.org')")));
         Assert.Equal("Ann Checked by AppleCat", package.Info.Author);
         Assert.Equal(["the web"], package.Uses);
-        Assert.Equal("a needs AppleCat 99.0 or later", t.App.Extensions.Install(package, loads: true));
+        Assert.Equal("a needs a newer AppleCat than this one. Update AppleCat first", t.App.Extensions.Install(package, loads: true));
         Assert.Empty(t.App.Extensions.Available(isPlugin: false));
     });
 }

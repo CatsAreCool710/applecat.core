@@ -33,7 +33,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - For scripts and plugins: `phrases` writes counts, lists, sizes, durations and temperatures as people say them, and `convert` knows units of distance, weight, temperature, volume and speed.
 - Variables of scripts and plugins begin with whose they are, such as `$np.track` and `$sysinfo.cpu`. In the plugin's own settings `$track` is enough. The names without that are gone everywhere else.
 - Keys for sites (`Extension.AddKey`, `applecat.key`): the command of a script or plugin gets `signin`, which opens the site's page, asks for the key and tries it, and `signout`. `Extension.SendAsync` asks a site through the user's proxy.
-- For scripts: `network.key`, `keepsHistory` of a conversation, `redirect: "manual"` for `fetch`, and `say` and `notice` tell whether it went out.
+- Packages can say `"needs": "0.1.0, API 2"`, so that nobody gets a script or plugin that uses more than their AppleCat has.
+- For scripts: `isPublic` of a message, `letters`, `rekey`, `fold` and the `key` of a conversation, `network.key`, `keepsHistory` of a conversation, `redirect: "manual"` for `fetch`, and `say` and `notice` tell whether it went out.
 - `/plugin refresh` and `/script refresh` get the list from AppleCat's site again, and say what is new and which of yours have an update.
 - `/cap` and `ServerCapabilities`: what a server offers besides plain IRC, what is used, refused or turned off, and turning one on or off while connected. `show_capabilities` tells it as lines on connecting, and `show_greeting` hides what servers say to everyone.
 - `/again`: speaks again what was spoken last, or a number of times back (`Announcer.Again`).

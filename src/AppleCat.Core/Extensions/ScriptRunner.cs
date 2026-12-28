@@ -278,7 +278,7 @@ internal sealed class ScriptRunner : IDisposable
         Give("networks", _ => List(App.Networks.Select(Number)));
         Give("conversations", _ => List(App.Conversations.Select(Number)));
         Give("current", _ => Number(App.Current));
-        Give("networkCalled", a => Number(App.Networks.FirstOrDefault(n => n.Title.Equals(Text(a, 0), StringComparison.OrdinalIgnoreCase))));
+        Give("networkCalled", a => Number(App.Networks.FirstOrDefault(n => n.Config.Id == Text(a, 0)) ?? App.Networks.FirstOrDefault(n => n.Title.Equals(Text(a, 0), StringComparison.OrdinalIgnoreCase))));
         Give("conversationCalled", a => Number(App.Conversations.FirstOrDefault(n => n.Title.Equals(Text(a, 0), StringComparison.OrdinalIgnoreCase))));
 
         Give("networkGet", a => Get(Thing<ChatNetwork>(a[0]), Text(a, 1)));
@@ -290,6 +290,7 @@ internal sealed class ScriptRunner : IDisposable
         Do("networkConnect", a => Watch(Thing<ChatNetwork>(a[0]).ConnectAsync()));
         Do("networkDisconnect", a => Watch(Thing<ChatNetwork>(a[0]).DisconnectAsync(a[1].IsNull() ? null : Text(a, 1))));
         Give("networkSame", a => Thing<ChatNetwork>(a[0]).Names.Equals(Text(a, 1), Text(a, 2)));
+        Give("networkFold", a => Thing<ChatNetwork>(a[0]).Rules.CaseMapping.Fold(Text(a, 1)));
         Give("networkIsChannel", a => Thing<ChatNetwork>(a[0]).Rules.IsChannel(Text(a, 1)));
 
         Give("conversationGet", a => Get(Thing<Conversation>(a[0]), Text(a, 1)));
@@ -360,6 +361,11 @@ internal sealed class ScriptRunner : IDisposable
         Give("convert", a => Units.Convert(Value(a, 0), Text(a, 1), Text(a, 2)) is { } value ? value : JsValue.Null);
         Give("unit", a => Units.Find(Text(a, 0)) is { } unit ? JsValue.FromObject(_engine, new[] { unit.Name, unit.One, unit.Kind, unit.Usual }) : JsValue.Null);
         Give("sayUnit", a => Units.Say(Value(a, 0), Units.Find(Text(a, 1))!));
+        Give("letters", a =>
+        {
+            var text = Text(a, 0);
+            return List(StringInfo.ParseCombiningCharacters(text) is var starts ? starts.Select((s, i) => (JsValue)text[s..(i + 1 < starts.Length ? starts[i + 1] : text.Length)]) : []);
+        });
         Give("plain", a => FormattedText.Strip(Text(a, 0)));
         Give("matches", a => IrcMask.IsMatch(Text(a, 0), Text(a, 1), App.Current?.Network.Rules.CaseMapping ?? CaseMapping.Rfc1459));
         Give("getOption", a => Option(Text(a, 0)).Read(App.Preferences));
@@ -733,6 +739,7 @@ internal sealed class ScriptRunner : IDisposable
     private JsValue Get(Conversation where, string what) => what switch
     {
         "name" => where.Name,
+        "key" => $"{where.Network.Config.Id}/{where.Network.Rules.CaseMapping.Fold(where.Name)}",
         "title" => where.Title,
         "kind" => ScriptValues.Lower(where.Kind.ToString()),
         "topic" => IsHidden(where) ? "" : where.Topic,
@@ -765,6 +772,9 @@ internal sealed class ScriptRunner : IDisposable
         made.Set("isOwn", line.IsOwn);
         made.Set("isMention", line.IsMention);
         made.Set("isHistory", line.IsHistory);
+        made.Set("isEncrypted", line.IsSecret);
+        made.Set("isPrivateInChannel", line.IsPrivateInChannel);
+        made.Set("onlyFor", line.OnlyFor);
         return made;
     }
 

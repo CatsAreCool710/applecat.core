@@ -54,7 +54,7 @@ applecat.command("shout", {
 });
 ```
 
-The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@systems` for a script that works only on some, such as `windows linux`, and `@needs` for the oldest version of AppleCat that it works with. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
+The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@systems` for a script that works only on some, such as `windows linux`, and `@needs` for the oldest version of AppleCat that it works with, such as `0.1.0, API 2`. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
 
 ## Events
 
@@ -93,7 +93,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `loginFailed`: Logging in failed. `failure`, `detail`.
 - `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
 - `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`.
-- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`.
+- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `isPublic`. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. A game or count for a channel takes only public ones, and never repeats another.
 - `sendFailed`: A message of ours didn't get through. `sendId`, `target`, `text`, `detail`, `mayHaveArrived`.
 - `ctcpRequest`: Someone's program asked ours something, such as its version. `sender`, `target`, `command`, `argument`, `wasAnswered`.
 - `ctcpReply`: An answer to a question we asked someone's program. `sender`, `command`, `argument`.
@@ -185,20 +185,21 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `pickFolder({ title })` does the same for a folder.
 - `search(words, { conversation, network, count })`: the history on this computer, as a promise. Without words it has the newest messages of the conversation.
 - `phrases` and `convert` write numbers, times, lists and units as people say them. See [Phrases and units](#phrases-and-units).
+- `letters(text)` is a list of its letters as people see them, with their accents and joined emoji whole. Use it to turn a text around or color it.
 - `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
 - `name`, `folder` (the script's own), `version` (AppleCat's)
 
 ### A network
 
-- `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `id` is only for as long as the script runs.
+- `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `applecat.network(key)` finds it again, and `rekey(kept)` changes the keys of an object that began with the name. `id` is only for as long as the script runs.
 - `name`, `nick`, `account`, `state`, `isConnected`, `isAway`, `capabilities`, `server`, `conversations`
-- `find(name)`, `has(capability)`, `isChannel(name)`, `same(nick, nick)`
+- `find(name)`, `has(capability)`, `isChannel(name)`, `same(nick, nick)`, and `fold(name)`, the one form that all spellings of a name share there. Use that in keys, and not small letters.
 - `say(target, text)` and `notice(target, text)` are promises of whether it went out. `send(command, ...parameters)`, `raw(line)`
 - `print(text, options)`, `run(command)`, `connect()`, `disconnect(reason)`
 
 ### A conversation
 
-- `name`, `title`, `kind` (`server`, `channel`, `chat` or `window`), `network`, `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
+- `name`, `title`, `kind` (`server`, `channel`, `chat` or `window`), `network`, `key` (always the same for it, for what you keep about a place), `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
 - `draft` is what is in the message box, and can be set.
 - `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `isOwn`, `isMention` and `isHistory`.
 - `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`: promises of whether it went out.
@@ -371,6 +372,10 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
   ]
 }
 ```
+
+`needs` is the oldest AppleCat that it works with, and the number of what it uses, as in `"0.1.0, API 2"`. Without a number it is 1. Whoever has an older one is told to update AppleCat first, instead of getting something that can't start. What came with each number:
+
+- API 2: `key` and `AddKey`, `SendAsync`, `phrases`, `convert` and `unit`, `letters`, `rekey`, the `key` of networks and conversations, `fold`, `isPublic`, `keepsHistory`, `redirect` for `fetch`, `variableSpace`, and that `say` and `notice` tell whether it went out.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 

@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using System.Reflection;
 using NuGet.Versioning;
 
@@ -34,7 +35,21 @@ public static class ProgramVersion
     public static bool IsNewer(string version, string than) =>
         NuGetVersion.TryParse(version, out var one) && NuGetVersion.TryParse(than, out var other) && one > other;
 
-    /// <summary>Whether AppleCat is new enough. A development build counts as the version that it leads to.</summary>
+    /// <summary>
+    /// What scripts and plugins can use, as a number that goes up when something is added after a
+    /// version is out. The versions of AppleCat for each system count for themselves, and this is the
+    /// same in all of them.
+    /// </summary>
+    public const int Api = 2;
+
+    /// <summary>
+    /// Whether AppleCat is new enough for a script or plugin that needs "0.1.0", or "0.1.0, API 2".
+    /// A development build counts as the version that it leads to. Builds from before there was an
+    /// API number can't read the second form, and so refuse it as they should.
+    /// </summary>
     internal static bool Meets(string needs, string has) =>
+        needs.Split(", API ", 2) is [var version, var api] ? int.TryParse(api, NumberStyles.None, CultureInfo.InvariantCulture, out var least) && least <= Api && MeetsVersion(version, has) : MeetsVersion(needs, has);
+
+    private static bool MeetsVersion(string needs, string has) =>
         NuGetVersion.TryParse(needs, out var least) && NuGetVersion.TryParse(has, out var own) && own.Version >= least.Version;
 }
