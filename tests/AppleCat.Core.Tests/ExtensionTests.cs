@@ -425,7 +425,7 @@ public sealed class ExtensionTests : IDisposable
     [InlineData("/msg NickServ@services.dal.net identify pa55")]
     [InlineData("/bouncerserv user create -username ann -password pa55")]
     [InlineData("/controlpanel AddUser ann pa55")]
-    [InlineData("/bouncer add host=irc.test pass=pa55")]
+    [InlineData("/bouncer add -password pa55 irc.test")]
     [InlineData("/alias in msg NickServ identify pa55")]
     [InlineData("/timer in 1 9999 /msg NickServ identify pa55")]
     [InlineData("/allserv ns identify pa55")]

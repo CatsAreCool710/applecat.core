@@ -215,10 +215,10 @@ public static partial class Commands
             return c.Rest.StartsWith(Typed, StringComparison.OrdinalIgnoreCase) ? await c.App.Uploads.PasteAsync(c.Conversation, c.Rest[Typed.Length..].Trim())
                 : await c.App.Uploads.PasteFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
-        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], or list]", "Talks straight to someone, or sends and receives files, over DCC. Alone, lists them", Files),
+        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], trust [[-remove] ACCOUNT], list, or clear]", "Talks straight to someone, or sends and receives files, over DCC. Alone, lists them", Files),
         new("pin", "[up or down]", "Keeps this conversation above the others, or moves it among those that are", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
-        new("invites", "[CHANNEL]", "Lists the invite exceptions of a channel (+I)", c => ListOf(c, 'I', "invites"), "invexlist"),
+        new("invites", ExceptionUsage, "Lists the invite exceptions of a channel (+I), or adds or removes some", c => Exceptions(c, 'I', "invites"), "invexlist"),
         .. Tables.Questions.Select(n => new Command(n, "[NICK]", $"Asks someone's program for its {n.ToUpperInvariant()} answer", c => Ctcp(c, n))),
         new("nctcp", "NICK COMMAND [TEXT]", "Sends a CTCP reply", c =>
         {
@@ -460,6 +460,8 @@ public static partial class Commands
                 // It lasts as long as they talk.
                 _ = c.Network.WatchAsync(chats.StartAsync(c.Network, nick, isSecure));
                 return true;
+            case "TRUST":
+                return await Trust(c, rest);
             case "CLEAR":
                 files.Clear();
                 return await Answer(c, "Finished transfers cleared");

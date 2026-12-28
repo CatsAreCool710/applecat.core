@@ -522,14 +522,6 @@ public sealed class RoutingTests
     });
 
     [Fact]
-    public void Reads_values_with_and_without_quotes()
-    {
-        var (values, left) = Commands.Values("My net host=irc.example.org name=\"Another net\" pass=a=b error=");
-        Assert.Equal("My net", left);
-        Assert.Equal(["error=", "host=irc.example.org", "name=Another net", "pass=a=b"], values.Select(v => $"{v.Key}={v.Value}").Order(StringComparer.Ordinal));
-    }
-
-    [Fact]
     public void Lists_bans_where_they_belong() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);

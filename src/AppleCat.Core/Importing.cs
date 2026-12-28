@@ -112,6 +112,9 @@ public static partial class Importing
         return app.Networks.FirstOrDefault(n => !IsUntouched(n) && IsSame(n.Config, network.Config));
     }
 
+    /// <summary>Whether it is there but was never used, so that it can still be taken over.</summary>
+    internal static bool IsUnused(ChatApp app, ImportedNetwork network) => app.Networks.Any(n => IsUntouched(n) && IsSame(n.Config, network.Config));
+
     /// <summary>Adds one with its passwords. One of the well-known networks that was never used becomes it.</summary>
     public static ChatNetwork Add(ChatApp app, ImportedNetwork network)
     {

@@ -43,6 +43,9 @@ public sealed record NamedSetting<T>(
 
     internal bool TakesLevels { get; init; }
 
+    /// <summary>What it is until someone changes it, where that is known without looking at other settings.</summary>
+    internal string? Usual { get; init; }
+
     /// <summary>What it is among, such as sounds.</summary>
     public string Section { get; init; } = "";
 }
@@ -614,7 +617,7 @@ public static class Options
         Text<NetworkConfig>("user_name", "The name before the @ in your address", c => c.UserName, (c, v) => c.UserName = v),
         Text<NetworkConfig>("real_name", "Your real name, or whatever you like there", c => c.RealName, (c, v) => c.RealName = v),
         Switch<NetworkConfig>("answer_nickserv", "Logs in again when NickServ asks who you are", c => c.AnswersNickServ, (c, v) => c.AnswersNickServ = v),
-        Choice<NetworkConfig, LoginKind>("login", "How to log in. Passwords are kept by the network's window", c => c.Login, (c, v) => c.Login = v),
+        Choice<NetworkConfig, LoginKind>("login", "How to log in. /network modify -sasl_password takes the password", c => c.Login, (c, v) => c.Login = v),
         Text<NetworkConfig>("account", "The account to log in to", c => c.Account, (c, v) => c.Account = v),
         Text<NetworkConfig>("services_host", "Where NickServ has to answer from to get your password, or nothing for the first that answers", c => c.NickServAddress, (c, v) => c.NickServAddress = v),
         Text<NetworkConfig>("certificate_file", "The certificate to log in with", c => c.CertificateFile, (c, v) => c.CertificateFile = v),
@@ -703,6 +706,13 @@ public static class Options
                 return o.Write(usual, v) ?? Done(() => c.Own[o.Name] = o.Read(usual));
             })),
     ];
+
+    /// <summary>Those of <see cref="Here"/>, and those that scripts and plugins have for this conversation.</summary>
+    public static ImmutableArray<NamedSetting<Conversation>> For(Conversation where)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        return [.. Here, .. where.Network.App.Extensions.Loaded.SelectMany(e => e.NamedSettingsOf(where))];
+    }
 
     public static ImmutableArray<NamedSetting<Conversation>> Here { get; } =
     [

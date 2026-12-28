@@ -117,7 +117,7 @@ public static partial class Commands
 
         if (kind == BouncerKind.None)
         {
-            return await Problem(c, "This network doesn't go through a bouncer");
+            return await Problem(c, NoBouncer);
         }
 
         var isZnc = kind == BouncerKind.Znc;
@@ -129,9 +129,9 @@ public static partial class Commands
             case "certificate":
                 return await PinCertificate(c, words);
             case "users":
-                return isZnc ? await ToPanel(c, "ListUsers") : await Tell(c, "user status");
+                return await BouncerUser(c, "list", isZnc);
             case "user":
-                return await User(c, words, isZnc);
+                return await BouncerUser(c, rest, isZnc);
             case "notice":
                 return rest.Length == 0 ? await Usage(c, "bouncer") : await Tell(c, isZnc ? "Broadcast " + rest : SojuCommands.Notice(rest));
             case "channel":
@@ -218,43 +218,6 @@ public static partial class Commands
     private static Task<bool> Tell(CommandCall c, string command) => c.Network.TellBouncerAsync(command);
 
     private static Task<bool> ToPanel(CommandCall c, string command) => c.Network.SendAsync("ZNC", "*controlpanel", command);
-
-    private static async Task<bool> User(CommandCall c, string[] words, bool isZnc) => words switch
-    {
-        ["add", var name, var password] => isZnc ? await ToPanel(c, $"AddUser {name} {password}") : await Tell(c, SojuCommands.AddUser(name, password, isAdmin: false)),
-        ["add", var name, var password, "admin"] => !isZnc ? await Tell(c, SojuCommands.AddUser(name, password, isAdmin: true))
-            : await ToPanel(c, $"AddUser {name} {password}") && await ToPanel(c, $"Set Admin {name} true"),
-        ["remove", var name] => isZnc ? await ToPanel(c, $"DelUser {name}") : await Tell(c, SojuCommands.RemoveUser(name)),
-        ["on" or "off", var name] => isZnc ? await Problem(c, "ZNC can't turn a user off") : await Tell(c, SojuCommands.EnableUser(name, words[0] == "on")),
-        _ => await Usage(c, "bouncer"),
-    };
-
-    private static async Task<bool> BouncerChannel(CommandCall c, string rest, bool isZnc)
-    {
-        var (changes, left) = Values(rest);
-        var channel = left.Length > 0 ? left : c.Conversation.Kind == ConversationKind.Channel ? c.Conversation.Name : "";
-        if (channel.Length > 0 && c.Network.WhyNotOnBouncer(channel) is { } unclear)
-        {
-            return await Problem(c, unclear);
-        }
-
-        if (channel.Length == 0 || changes.Count == 0 || changes.Keys.Except(["relay", "reattach", "detach", "after", "buffer"]).Any())
-        {
-            return await Usage(c, "bouncer");
-        }
-
-        if (isZnc)
-        {
-            return changes.TryGetValue("buffer", out var size) && changes.Count == 1 && size.Length > 0 && size.All(char.IsAsciiDigit)
-                ? await Tell(c, $"SetBuffer {channel} {size}") : await Problem(c, "ZNC has buffer=LINES for a channel");
-        }
-
-        var filter = changes.Where(v => v.Key is "relay" or "reattach" or "detach").FirstOrDefault(v => !SojuCommands.Filters.Contains(v.Value));
-        return filter.Key is not null ? await Problem(c, $"{filter.Key} is one of {string.Join(", ", SojuCommands.Filters)}")
-            : changes.TryGetValue("after", out var after) && SojuCommands.WhyNotTime(after) is { } wrong ? await Problem(c, wrong)
-            : SojuCommands.Channel(channel, changes.GetValueOrDefault("relay"), changes.GetValueOrDefault("reattach"), changes.GetValueOrDefault("detach"), after) is { } command
-                ? await Tell(c, command) : await Problem(c, "soju keeps everything, so it has no buffer to set");
-    }
 
     /// <summary>Logging in to the bouncer with this computer's certificate.</summary>
     private static async Task<bool> PinCertificate(CommandCall c, string[] words)
@@ -421,7 +384,8 @@ public sealed partial class ChatNetwork
         var usesCertificate = Config.Login == LoginKind.Certificate;
         if (!parts.Success || (string.IsNullOrEmpty(password) && !usesCertificate))
         {
-            return $"AppleCat can't tell your login on {NameOf(FoundBouncer)}. Choose {NameOf(FoundBouncer)} and fill it in on the Bouncer tab of the network's settings";
+            return $"AppleCat can't tell your login on {NameOf(FoundBouncer)}. Choose {NameOf(FoundBouncer)} and fill it in on the Bouncer tab of the network's settings, or type "
+                + $"/network modify -bouncer {Options.NameOf(FoundBouncer)} -bouncer_user NAME -bouncer_password PASSWORD {CommandOptions.Quoted(Title)}";
         }
 
         var changed = Config.Copy();
@@ -445,7 +409,7 @@ public sealed partial class ChatNetwork
     public string BouncerSummary()
     {
         var missing = BouncerNetworks.Values.Where(n => NetworkEdits.FindBouncerNetwork(App, this, n) is null).Select(n => n.Name).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
-        return BouncerNetworks.Count == 0 ? $"{BouncerName} has no networks yet. To add one, {App.BouncerPlace}type /bouncer add host=irc.libera.chat name=libera import=yes"
+        return BouncerNetworks.Count == 0 ? $"{BouncerName} has no networks yet. To add one, {App.BouncerPlace}type /bouncer add -import -name libera irc.libera.chat"
             : missing.Count == 0 ? $"All of {BouncerName}'s networks are in AppleCat"
             : $"{BouncerName} has {Wording.Count(missing.Count, "network that isn't", "networks that aren't")} in AppleCat yet: {Wording.Names(missing)}. To add {(missing.Count == 1 ? "it" : "them")}, "
                 + $"{App.BouncerPlace}type /bouncer import all";

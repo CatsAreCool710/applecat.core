@@ -24,7 +24,11 @@ namespace AppleCat.Core;
 /// <param name="IsDone">The account is there, and we are logged in to it.</param>
 /// <param name="NeedsCode">A code was sent to the user, who has to give it back.</param>
 /// <param name="Text">What the server said.</param>
-public sealed record AccountAnswer(bool IsDone, bool NeedsCode, string Text);
+public sealed record AccountAnswer(bool IsDone, bool NeedsCode, string Text)
+{
+    /// <summary>NickServ was asked, and says itself what came of it.</summary>
+    public bool IsAsked { get; init; }
+}
 
 /// <summary>Making an account with the server itself. Other networks have NickServ for that.</summary>
 public sealed partial class ChatNetwork
@@ -35,7 +39,61 @@ public sealed partial class ChatNetwork
         "INVALID_EMAIL", "UNACCEPTABLE_EMAIL", "INVALID_CODE", "COMPLETE_CONNECTION_REQUIRED", "TEMPORARILY_UNAVAILABLE", "INVALID_PARAMS", "DISALLOWED",
     ];
 
+    private const int LongestPassword = 300;
+
     private TaskCompletionSource<AccountAnswer>? _registering;
+
+    /// <summary>An account that waits for its code, with the password it was made with.</summary>
+    private (string Account, string Password)? _unverified;
+
+    /// <summary>The account that waits for the code which the user was sent, or null.</summary>
+    public string? Unverified => _unverified?.Account;
+
+    /// <summary>What is wrong with a password for a new account, or null.</summary>
+    public static string? WhyNotPassword(string password)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        return password.Length == 0 ? "Type a password"
+            : password.Any(char.IsWhiteSpace) ? "A password can't have spaces in it" : password.Length > LongestPassword ? "That password is too long" : null;
+    }
+
+    /// <summary>Makes an account as this network does it, with the server or NickServ, and logs in to it from then on. NickServ makes that of our nick.</summary>
+    public async Task<AccountAnswer> RegisterAsync(string account, string email, string password)
+    {
+        if (!MakesAccounts)
+        {
+            return await AskNickServForAccountAsync(email, password)
+                ? new AccountAnswer(false, false, "Sent. NickServ answers with a notice, which says what to do next") { IsAsked = true } : new AccountAnswer(false, false, "There is no connection");
+        }
+
+        var answer = await MakeAccountAsync(account, email, password);
+        _unverified = answer.NeedsCode ? (account, password) : null;
+        if (answer.IsDone)
+        {
+            KeepLogin(account, password);
+        }
+
+        return answer;
+    }
+
+    /// <summary>Gives back the code for the account that waits for it. A wrong one can be tried again.</summary>
+    public async Task<AccountAnswer> FinishAccountAsync(string code)
+    {
+        if (_unverified is not var (account, password))
+        {
+            return new AccountAnswer(false, false, "No account waits for a code");
+        }
+
+        var answer = await VerifyAccountAsync(account, code);
+        if (!answer.IsDone)
+        {
+            return answer with { NeedsCode = true };
+        }
+
+        _unverified = null;
+        KeepLogin(account, password);
+        return answer;
+    }
 
     /// <summary>The server makes accounts itself.</summary>
     public bool MakesAccounts => Can("draft/account-registration");

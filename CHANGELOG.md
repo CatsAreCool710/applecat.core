@@ -50,6 +50,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/network add` and `modify` take a proxy and a bouncer with their passwords (`-proxy_address`, `-bouncer soju` and so on). `/network remove -history` deletes what was saved too, and `/network register` and `verify` make an account (`ChatNetwork.RegisterAsync`, `FinishAccountAsync`). `/server modify -first` makes a server the first to try.
+- `/bouncer add` and `modify` have the options of `/network`, for soju and ZNC, in place of values such as `host=`. `/bouncer channel modify` and `/bouncer user add -admin` go with that, and removing a network or user needs `-yes`. A window calls `Commands.AddToBouncerAsync`, `ChangeOnBouncerAsync`, `RemoveFromBouncerAsync` and `AddBouncerUserAsync` with a `BouncerDraft`.
+- `/exceptions` and `/invites` add and remove too, `/kick` and `/kickban` take several nicks with commas, `/dcc trust` has the accounts whose files are taken (`ChatNetwork.SetTrustedSender`), `/import` has `-list` and `-network`, and `/chanset` has the settings of scripts and plugins, with `-default` (`Options.For`).
 - Paste sites: privatebin.net and any other site that runs PrivateBin, which get the text encrypted, and pastebin.com with your own key: `paste_site`, `paste_key`.
 - `split_line_end` and `split_line_start` mark where a message too long for one line goes on.
 

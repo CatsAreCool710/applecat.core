@@ -340,6 +340,8 @@ Shows and changes the settings that the Alt+Enter window has.
 - `/chanset`: lists the settings of this conversation
 - `/chanset muted on`: changes one
 - `/chanset join_on_connect off`: this channel is only joined when you join it
+- `/chanset welcome.greets on`: changes what the script welcome has for each conversation
+- `/chanset -default welcome.greets`: puts such a setting back to how it was at first
 See: set, network, sounds, alerts
 
 # Speech and alerts
@@ -719,6 +721,7 @@ See: voice
 ## kick
 - `/kick ann Please calm down`: removes ann, who can come back
 - `/kick #cats ann`: does it in another channel, without a reason
+- `/kick ann,bob Enough`: removes both
 See: kickban, ban, knockout
 
 ## ban
@@ -737,6 +740,7 @@ See: ban, bans
 ## kickban
 - `/kickban ann Enough`: bans ann and then kicks
 - `/kickban -time 30m ann Enough`: takes the ban away after half an hour
+- `/kickban ann,bob Enough`: does it with both
 - `/kickban -account ann`: bans ann's account, whatever host it comes from
 See: kick, ban, knockout, masks
 
@@ -768,14 +772,20 @@ See: ban, unban, exceptions
 See: mute, unmute
 
 ## exceptions
-To add one, type /mode +e and a mask, and with -e to take it away.
+Not every server has them. A nick stands for its address, as with /ban, and -time takes the exception away again.
 - `/exceptions`: lists who can join in spite of a ban
-See: bans, invites, mode
+- `/exceptions add ann`: lets ann in, whatever ban fits
+- `/exceptions add -time 2h *!*@example.org`: does so for a mask, for two hours
+- `/exceptions remove 2`: takes away the second in the list. A nick or a mask works too
+See: bans, invites, masks, mode
 
 ## invites
-To add one, type /mode +I and a mask, and with -I to take it away.
+For channels that only take invited people (+i). Not every server has them.
 - `/invites`: lists who can join without an invitation
-See: invite, exceptions, mode
+- `/invites add ann`: adds ann's address
+- `/invites add -account ann`: adds ann's account, whatever the address is
+- `/invites remove 1`: takes away the first in the list. A nick or a mask works too
+See: invite, exceptions, masks, mode
 
 ## mode
 - `/mode`: shows the modes of this channel
@@ -881,7 +891,7 @@ See: connect, rmreconns, connecting
 See: reconnect, disconnect
 
 ## network
-A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. What has spaces goes in quotes, and '' takes something away.
+A network has a name, one or more servers, and everything that is the same on all of them, such as your nick. The options for add and modify are -nick, -alternate_nick, -user, -realname and -usermode, -sasl_username, -sasl_password and -sasl_mechanism for logging in, -autosendcmd for commands after connecting, with ; between them and wait in milliseconds, -auto or -noauto for connecting when AppleCat starts, -cmdspeed for the seconds between messages and -cmdmax for how many can go at once, -host for the address of this computer to use, and -noproxy. A proxy only for this network takes -proxy_address, -proxy_port, -proxy_kind with socks5 or http, -proxy_user and -proxy_password. For a network behind a bouncer, there are -bouncer with soju or znc, -bouncer_user, -bouncer_password, -bouncer_network for its name there, and -device for the name of this computer. What has spaces goes in quotes, and '' takes something away.
 - `/network list`: lists your networks
 - `/network list Example`: lists what is set for one, with its servers and channels
 - `/network add Example irc.example.org`: adds one, encrypted on port 6697
@@ -890,22 +900,28 @@ A network has a name, one or more servers, and everything that is the same on al
 - `/network add -autosendcmd "msg bot hello; wait 2000; join #cats" Example`: does this after connecting
 - `/network add -wizard`: asks for one thing after the other
 - `/network modify -nick bob -auto Example`: changes one
+- `/network add -bouncer soju -bouncer_user ann -bouncer_password PASSWORD Home bouncer.example.org`: adds a bouncer
 - `/network remove Example`: removes it with its passwords. Its history stays
+- `/network remove -history Example`: says how much history there is. With -yes too, deletes it together with the network
+- `/network register -email ann@example.org -password PASSWORD ann`: makes an account on the network you are in, and logs in to it from then on. Without a name, it is that of your nick
+- `/network verify CODE`: finishes that, with the code you were sent
 - `/network connect Example`: connects to it. Disconnect works in the same way
 - `/network next`: goes to the next connected one
 - `/network set quit_message Good night`: changes a setting of this network
 - `/network set -network Example quit_message Good night`: changes one of another
 - `/network move up`: moves this network up in the list. Down, first and last work too
-See: server, channel, connect, set, login, chanset
+See: server, channel, connect, bouncer, set, login, register, chanset
 
 ## import
 Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Nothing connects by itself.
 - `/import C:\Users\ann\config`: adds the networks that you changed something in, such as the nick or channels
 - `/import -all C:\Users\ann\config`: adds the ones that the program came with too
+- `/import -list C:\Users\ann\config`: only lists what is in the file, and which of it you have already
+- `/import -network Example C:\Users\ann\config`: adds only that one. For several, type -network again before each
 See: network, server
 
 ## server
-The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.example.org/+6697, and links such as ircs://irc.example.org work too. Without one it is 6697, and the connection is encrypted unless you say -notls. A network can have several servers, which are tried in turn when one can't be reached. The options for add and modify are -network, -port, -4 or -6 for only that kind of address, -host for the address of this computer to use, -tls_cert and -tls_pass for a certificate of your own, -tls_pinned_cert for a fingerprint to trust, and those of /network that start with cmd, -auto, -noauto and -noproxy, which count for the whole network. A - for the password takes it away.
+The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.example.org/+6697, and links such as ircs://irc.example.org work too. Without one it is 6697, and the connection is encrypted unless you say -notls. A network can have several servers, which are tried in turn when one can't be reached. The options for add and modify are -network, -first for the one to try first, -port, -4 or -6 for only that kind of address, -host for the address of this computer to use, -tls_cert and -tls_pass for a certificate of your own, -tls_pinned_cert for a fingerprint to trust, and those of /network that start with cmd, -auto, -noauto and -noproxy, which count for the whole network. A - for the password takes it away.
 - `/server irc.example.org`: connects to it, and adds it to your networks
 - `/server irc.example.org 6697 PASSWORD`: the same for a server with a password
 - `/server -notls irc.example.org`: connects without encryption, on port 6667
@@ -915,6 +931,7 @@ The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.ex
 - `/server add irc.example.org:7000`: adds a network with that server
 - `/server add -wizard`: asks for one thing after the other
 - `/server modify -4 irc2.example.org`: changes one, here to use only IPv4
+- `/server modify -first irc2.example.org`: makes it the one that is tried first
 - `/server remove irc2.example.org`: takes one away. Add the port or the network when there are several
 See: network, channel, connect, disconnect
 
@@ -945,9 +962,9 @@ Logs you in without a password, on networks that support it.
 See: login, bouncer
 
 ## register
-On some servers only. On others, /ns register does it.
+On some servers only. On others, /ns register does it. /network register does it on both, and logs in to the account from then on.
 - `/register * ann@example.org PASSWORD`: makes an account by the name of your nick
-See: verify, login, ns
+See: verify, network, login, ns
 
 ## verify
 - `/verify ann CODE`: finishes making the account, with the code from the email
@@ -1078,11 +1095,20 @@ See: cap
 A bouncer stays connected for you and keeps what you miss. Bouncer networks in the AppleCat menu has the same in a window.
 
 ## bouncer
+For the networks, channels and users of soju or ZNC. The options for add and modify are -name, -nick, -user, -realname, -password for the server's password, -port, -tls and -notls, with modify also -address, and on ZNC -alternate_nick. ZNC can't rename a network, and -address adds another server there.
 - `/bouncer`: lists the bouncer's networks
-- `/bouncer add host=irc.example.org name=Example`: adds one
+- `/bouncer add -name Example irc.example.org`: adds one. ZNC needs the name
+- `/bouncer add -name Example -nick ann -import irc.example.org 6697`: adds one with a nick, and to AppleCat too
+- `/bouncer modify -nick bob Example`: changes one
+- `/bouncer remove Example`: says what goes with it. With -yes, removes it from the bouncer
+- `/bouncer import Example`: adds one that the bouncer has to AppleCat
 - `/bouncer off Example`: disconnects the bouncer from it
 - `/bouncer trust Example 54:39:3F…`: accepts the certificate with this fingerprint from its server, even when it has expired or signed itself
 - `/bouncer trust Example none`: goes back to the usual check, on soju
+- `/bouncer channel modify -relay highlight -after 2h #cats`: on soju, passes on only highlights while the channel is detached, and detaches it after two quiet hours. -reattach and -detach say what brings it back or keeps it. They take default, none, highlight or message
+- `/bouncer channel modify -buffer 500 #cats`: on ZNC, keeps 500 lines
+- `/bouncer user`: lists the bouncer's users, if you run it
+- `/bouncer user add -admin bob PASSWORD`: adds one, here an administrator. `/bouncer user remove bob` takes one away
 - `/bouncer status`: asks soju how it is
 See: bouncerserv, network, detach, certificate
 
@@ -1135,6 +1161,8 @@ Goes straight to the other person, without the server. You see each other's addr
 - `/dcc close chat ann`: ends or declines it
 - `/dcc send ann C:\Files\cat.jpg`: offers ann a file
 - `/dcc get ann`: takes the file that ann offers
+- `/dcc trust ann`: takes files up to 1 GB from the account ann without asking. Without a name, it lists those accounts
+- `/dcc trust -remove ann`: asks again
 See: upload
 
 ## log

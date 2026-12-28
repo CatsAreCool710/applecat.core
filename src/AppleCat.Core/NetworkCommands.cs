@@ -36,9 +36,9 @@ public static partial class Commands
 
     private static IEnumerable<Command> NetworkCommands() =>
     [
-        new("network", "[list [NAME], add [-wizard] [OPTIONS] NAME [ADDRESS [PORT]], modify [OPTIONS] NAME, remove NAME, connect NAME, disconnect NAME, next, previous, move up or down, or set [NAME] [VALUE]]",
+        new("network", "[list [NAME], add [-wizard] [OPTIONS] NAME [ADDRESS [PORT]], modify [OPTIONS] NAME, remove [-history] [-yes] NAME, connect NAME, disconnect NAME, next, previous, move up or down, register [-email ADDRESS] [-password PASSWORD] [ACCOUNT], verify CODE, or set [NAME] [VALUE]]",
             "Lists, adds, changes or removes your networks. Its set changes the one that is open", Network),
-        new("server", "[OPTIONS] ADDRESS [PORT] [PASSWORD], or [list, add, modify or remove] [-network NAME] [OPTIONS] ADDRESS [PORT] [PASSWORD]",
+        new("server", "[OPTIONS] ADDRESS [PORT] [PASSWORD], or [list, add, modify or remove] [-network NAME] [-first] [OPTIONS] ADDRESS [PORT] [PASSWORD]",
             "Connects to a server, and adds it to your networks when it isn't there. Also lists and changes the servers of your networks", Server),
         new("channel", "[list, add or modify [-auto or -noauto] [-bots NICKS] [-botcmd COMMAND] CHANNEL [NETWORK] [KEY], or remove CHANNEL [NETWORK]]",
             "Lists, adds, changes or removes the channels that your networks know, and what to do after joining one", Channels),
@@ -68,10 +68,12 @@ public static partial class Commands
         switch (command.ToUpperInvariant())
         {
             case "NETWORK":
-                return verb is "add" or "modify" && NetworkDraft.HasSecret(rest, isServer: false);
+                return (verb is "add" or "modify" && NetworkDraft.HasSecret(rest, isServer: false)) || (verb == "register" && HasRegisterSecret(rest));
+            case "SERVER" when !Verbs.Of(command).Contains(verb) && IsPlace(verb):
+                return HasNetworkSecret("network", typed);
             case "SERVER":
                 return verb is "add" or "modify" or "connect" ? NetworkDraft.HasSecret(rest, isServer: true)
-                    : !Verbs.Of(command).Contains(verb) && !IsPlace(verb) && NetworkDraft.HasSecret(typed, isServer: true);
+                    : !Verbs.Of(command).Contains(verb) && NetworkDraft.HasSecret(typed, isServer: true);
             default:
                 // The last word can be a key, or a part of the network's name.
                 var read = CommandOptions.Read(rest, ChannelOptions);
@@ -103,13 +105,11 @@ public static partial class Commands
             case "ADD" or "MODIFY":
                 return rest.Length == 0 ? await Usage(c, "network") : await Draft(c, NetworkDraft.Read(app, rest, isServer: false, isChange: what.Equals("modify", StringComparison.OrdinalIgnoreCase)));
             case "REMOVE":
-                if (name.Length == 0 || NamedNetwork(app, name) is not { } unwanted)
-                {
-                    return await Problem(c, $"Type the whole name of the network to remove{(name.Length > 0 ? $". There is no {name}" : "")}");
-                }
-
-                await app.RemoveNetworkAsync(unwanted, forgetsHistory: false);
-                return await Answer(c, $"Removed {unwanted.Title}. Its history stays");
+                return await RemoveNetwork(c, rest);
+            case "REGISTER":
+                return await Register(c, rest);
+            case "VERIFY":
+                return await Verify(c, rest);
             case "MOVE":
                 var (place, title) = CommandCall.Split(rest);
                 var moved = title.Length == 0 ? c.Network : NamedNetwork(app, title.Trim('"'));
@@ -156,6 +156,36 @@ public static partial class Commands
         }
     }
 
+    private static readonly ImmutableDictionary<string, bool> RemoveOptions = new Dictionary<string, bool> { ["history"] = false, ["yes"] = false }.ToImmutableDictionary();
+
+    /// <summary>What was said there stays, unless that is to go too. It can't be undone, so the word for it is asked for.</summary>
+    private static async Task<bool> RemoveNetwork(CommandCall c, string text)
+    {
+        var app = c.App;
+        var typed = CommandOptions.Read(text, RemoveOptions);
+        var name = string.Join(' ', typed.Words);
+        if (typed.Problem is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
+        if (name.Length == 0 || NamedNetwork(app, name) is not { } unwanted)
+        {
+            return await Problem(c, $"Type the whole name of the network to remove{(name.Length > 0 ? $". There is no {name}" : "")}");
+        }
+
+        var saved = (await app.History.ListAsync()).Where(s => s.NetworkId == unwanted.Config.Id).ToList();
+        var forgets = typed.Has("history");
+        if (forgets && saved.Count > 0 && !typed.Has("yes"))
+        {
+            return await Answer(c, $"{unwanted.Title} has {Wording.Count(saved.Sum(s => s.Count), "line", "lines")} from {Wording.Count(saved.Count, "conversation", "conversations")} in the history. "
+                + $"To remove it and delete them for good, type /network remove -history -yes {CommandOptions.Quoted(unwanted.Title)}");
+        }
+
+        await app.RemoveNetworkAsync(unwanted, forgets);
+        return await Answer(c, $"Removed {unwanted.Title}{(saved.Count == 0 ? "" : forgets ? " and its history" : ". Its history stays")}");
+    }
+
     /// <summary>What is set for one network, and its servers and channels.</summary>
     private static Task<bool> ListNetwork(CommandCall c, ChatNetwork network)
     {
@@ -166,6 +196,16 @@ public static partial class Commands
         if (config.Login != LoginKind.None)
         {
             Show(c, $"Login: {(config.Account.Length > 0 ? config.Account : config.Nick)}, {config.Login switch { LoginKind.Password => "with a password", LoginKind.NickServ => "through NickServ", LoginKind.Key => "with a key", _ => "with a certificate" }}");
+        }
+
+        if (config.Bouncer != BouncerKind.None)
+        {
+            Show(c, $"Bouncer: {network.BouncerName}, user {config.BouncerUser}{(config.BouncerNetwork.Length > 0 ? $", network {config.BouncerNetwork}" : "")}{(config.Device.Length > 0 ? $", device {config.Device}" : "")}");
+        }
+
+        if (config.ProxyUse == ProxyUse.On)
+        {
+            Show(c, $"Proxy: {Options.NameOf(config.ProxyKind)}, {config.ProxyHost} {config.ProxyPort.ToString(CultureInfo.InvariantCulture)}{(config.ProxyUser.Length > 0 ? $", user {config.ProxyUser}" : "")}");
         }
 
         foreach (var command in config.CommandsOnConnect)
@@ -318,7 +358,7 @@ public static partial class Commands
 
             app.Announcer.Answer(network is null ? $"Added {done.Network.Title} to your networks" : at is null ? done.Text : $"{done.Network.Title} has this from now on");
             network = done.Network;
-            at ??= network.Config.Servers.Length - 1;
+            at = draft.IsFirst ? 0 : at ?? network.Config.Servers.Length - 1;
         }
 
         app.Current = network!.Server;

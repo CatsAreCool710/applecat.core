@@ -54,6 +54,26 @@ public enum NetworkField
     ConnectAtStart,
     SendDelay,
     SendAtOnce,
+
+    /// <summary>The address of a proxy that only this network uses.</summary>
+    ProxyAddress,
+    ProxyPort,
+
+    /// <summary>socks5 or http.</summary>
+    ProxyKind,
+    ProxyUser,
+    ProxyPassword,
+
+    /// <summary>The bouncer it goes through: soju, znc or none.</summary>
+    Bouncer,
+    BouncerUser,
+    BouncerPassword,
+
+    /// <summary>The network's name on the bouncer.</summary>
+    BouncerNetwork,
+
+    /// <summary>This computer's name for the bouncer.</summary>
+    Device,
 }
 
 /// <summary>What came of <see cref="NetworkDraft.Apply"/>.</summary>
@@ -100,6 +120,16 @@ public sealed class NetworkDraft
         ["sasl_password"] = true,
         ["notls"] = false,
         ["tls"] = false,
+        ["proxy_address"] = true,
+        ["proxy_port"] = true,
+        ["proxy_kind"] = true,
+        ["proxy_user"] = true,
+        ["proxy_password"] = true,
+        ["bouncer"] = true,
+        ["bouncer_user"] = true,
+        ["bouncer_password"] = true,
+        ["bouncer_network"] = true,
+        ["device"] = true,
     });
 
     internal static ImmutableDictionary<string, bool> ServerOptions { get; } = Shared.AddRange(new Dictionary<string, bool>
@@ -116,7 +146,17 @@ public sealed class NetworkDraft
         ["tls_pinned_cert"] = true,
         ["network"] = true,
         ["port"] = true,
+        ["first"] = false,
     });
+
+    /// <summary>The options for a proxy and a bouncer, with what each sets. Those that others depend on come first.</summary>
+    private static readonly (string Option, NetworkField Field)[] Ways =
+    [
+        ("proxy_address", NetworkField.ProxyAddress), ("proxy_port", NetworkField.ProxyPort), ("proxy_kind", NetworkField.ProxyKind),
+        ("proxy_user", NetworkField.ProxyUser), ("proxy_password", NetworkField.ProxyPassword),
+        ("bouncer", NetworkField.Bouncer), ("bouncer_user", NetworkField.BouncerUser), ("bouncer_password", NetworkField.BouncerPassword),
+        ("bouncer_network", NetworkField.BouncerNetwork), ("device", NetworkField.Device),
+    ];
 
     /// <summary>What <see cref="NetworkField.Login"/> takes, besides none.</summary>
     public static IReadOnlyList<string> LoginMethods { get; } = ["password", "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512", "EXTERNAL", "ECDSA-NIST256P-CHALLENGE", "NickServ"];
@@ -149,7 +189,7 @@ public sealed class NetworkDraft
     {
         _config = other._config.Copy();
         _config.Usual = _app.Preferences;
-        (_server, _kind, _localAddress) = (other._server, other._kind, other._localAddress);
+        (_server, _kind, _localAddress, IsFirst) = (other._server, other._kind, other._localAddress, other.IsFirst);
         foreach (var (name, value) in other._secrets)
         {
             _secrets[name] = value;
@@ -161,6 +201,9 @@ public sealed class NetworkDraft
 
     /// <summary>The user wants to be asked for what is missing. See <see cref="IClientActions.StartWizard"/>.</summary>
     public bool IsWizard { get; private init; }
+
+    /// <summary>The server goes before the others of its network, and is tried first.</summary>
+    public bool IsFirst { get; private init; }
 
     /// <summary>What is wrong with what was typed, or null.</summary>
     public string? Problem { get; private set; }
@@ -200,7 +243,7 @@ public sealed class NetworkDraft
     {
         var typed = CommandOptions.Read(text, isServer ? ServerOptions : NetworkOptions);
         var words = isServer ? NameFirst(typed.Words).Server : Parts(typed.Words).Server;
-        return typed["sasl_password"].Length > 0 || typed["tls_pass"].Length > 0
+        return typed["sasl_password"].Length > 0 || typed["tls_pass"].Length > 0 || typed["proxy_password"].Length > 0 || typed["bouncer_password"].Length > 0
             || (typed["autosendcmd"] is { Length: > 0 } commands && ReadCommands(commands).Any(Core.Commands.HasSecret))
             || (words.Count > 1 && TypedServer.Read(words) is not { Server.Password: null or "-" });
     }
@@ -248,6 +291,11 @@ public sealed class NetworkDraft
         draft.Try(typed, "sasl_username", NetworkField.Account);
         draft.Try(typed, "sasl_password", NetworkField.Password);
         draft.Try(typed, "sasl_mechanism", NetworkField.Login);
+        foreach (var (option, field) in Ways)
+        {
+            draft.Try(typed, option, field);
+        }
+
         draft.TakeShared(typed);
         var unneeded = Unneeded.Where(typed.Has).Select(o => "-" + o).ToList();
         if (unneeded.Count > 0)
@@ -289,7 +337,7 @@ public sealed class NetworkDraft
         }
 
         (ChatNetwork Network, int At)? place = found.Count == 0 ? null : (found[0].Network, found[0].At);
-        var draft = new NetworkDraft(app, isServer: true, place?.Network ?? network, place?.At) { IsWizard = typed.Has("wizard"), Problem = problem };
+        var draft = new NetworkDraft(app, isServer: true, place?.Network ?? network, place?.At) { IsWizard = typed.Has("wizard"), IsFirst = typed.Has("first"), Problem = problem };
         if (wanted.Length > 0 && network is null)
         {
             draft.Try(NetworkField.Name, wanted);
@@ -335,7 +383,7 @@ public sealed class NetworkDraft
     private static ChatNetwork? Named(ChatApp app, string name) => name.Length == 0 ? null : app.Networks.FirstOrDefault(n => n.Title.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Also a network's name before the address of its server, without -network.</summary>
-    private static (string Name, List<string> Server) NameFirst(List<string> words)
+    internal static (string Name, List<string> Server) NameFirst(List<string> words)
     {
         var at = words.Count > 1 && !TypedServer.LooksLikeOne(words[0]) && TypedServer.ReadPort(words[1]) is null ? words.FindIndex(1, TypedServer.LooksLikeOne) : -1;
         return at > 0 ? (string.Join(' ', words.Take(at)), words[at..]) : ("", words);
@@ -446,7 +494,7 @@ public sealed class NetworkDraft
     public string? Set(NetworkField field, string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        value = field is NetworkField.Password or NetworkField.ServerPassword or NetworkField.CertificatePassword ? value : value.Trim();
+        value = field is NetworkField.Password or NetworkField.ServerPassword or NetworkField.CertificatePassword or NetworkField.ProxyPassword or NetworkField.BouncerPassword ? value : value.Trim();
         var problem = Take(field, value);
         if (problem is null)
         {
@@ -590,6 +638,32 @@ public sealed class NetworkDraft
 
                 _config.ConnectAtStart = connects;
                 return null;
+            case NetworkField.ProxyPassword:
+                _secrets[Secrets.Proxy(_config.Id)] = value;
+                return UseProxy(value);
+            case NetworkField.ProxyAddress or NetworkField.ProxyUser when value.Any(char.IsWhiteSpace):
+                return field == NetworkField.ProxyAddress ? "An address has no spaces" : "The user name on the proxy has no spaces";
+            case NetworkField.ProxyAddress or NetworkField.ProxyPort or NetworkField.ProxyKind or NetworkField.ProxyUser:
+                return Write(field switch
+                {
+                    NetworkField.ProxyAddress => "proxy_address",
+                    NetworkField.ProxyPort => "proxy_port",
+                    NetworkField.ProxyKind => "proxy_kind",
+                    _ => "proxy_user",
+                }, value) ?? UseProxy(value);
+            case NetworkField.BouncerPassword:
+                _secrets[Secrets.Bouncer(_config.Id)] = value;
+                return null;
+            case NetworkField.BouncerUser or NetworkField.Device when value.Any(char.IsWhiteSpace):
+                return field == NetworkField.Device ? "This computer's name for a bouncer has no spaces" : "The user name on the bouncer has no spaces";
+            case NetworkField.Bouncer or NetworkField.BouncerUser or NetworkField.BouncerNetwork or NetworkField.Device:
+                return Write(field switch
+                {
+                    NetworkField.Bouncer => "bouncer",
+                    NetworkField.BouncerUser => "bouncer_user",
+                    NetworkField.BouncerNetwork => "bouncer_network",
+                    _ => "device",
+                }, field == NetworkField.Bouncer && value.Length == 0 ? "none" : value);
             default:
                 var name = field switch
                 {
@@ -598,8 +672,32 @@ public sealed class NetworkDraft
                     NetworkField.SendDelay => "send_delay",
                     _ => "send_at_once",
                 };
-                return Options.Network.First(o => o.Name == name).Write(_config, value.Length == 0 && name != "user_modes" ? "default" : value);
+                return Write(name, value.Length == 0 && name != "user_modes" ? "default" : value);
         }
+    }
+
+    /// <summary>Changes it as /network set does.</summary>
+    private string? Write(string option, string value) => Options.Network.First(o => o.Name == option).Write(_config, value);
+
+    /// <summary>Who says something about a proxy wants the network to go through that one.</summary>
+    private string? UseProxy(string value)
+    {
+        _config.ProxyUse = value.Length > 0 ? ProxyUse.On : _config.ProxyUse;
+        return null;
+    }
+
+    /// <summary>What is missing for the proxy or the bouncer that was just set, or null.</summary>
+    private string? WhyNotWay()
+    {
+        bool IsSaid(params NetworkField[] fields) => fields.Any(_given.Contains);
+        string? Secret(string name) => _secrets.GetValueOrDefault(name) ?? _app.Secrets.Find(name);
+        return _config is { ProxyUse: ProxyUse.On, ProxyHost: "" } && IsSaid(NetworkField.ProxyAddress, NetworkField.ProxyPort, NetworkField.ProxyKind, NetworkField.ProxyUser, NetworkField.ProxyPassword)
+                ? "The proxy's address is missing. -proxy_address takes it"
+            : !IsSaid(NetworkField.Bouncer, NetworkField.BouncerUser, NetworkField.BouncerPassword, NetworkField.BouncerNetwork) ? null
+            : _config.Bouncer == BouncerKind.None ? _given.Contains(NetworkField.Bouncer) ? null : "Say which bouncer it is, with -bouncer soju or -bouncer znc"
+            : _config.BouncerUser.Length == 0 ? "Your user name on the bouncer is missing. -bouncer_user takes it"
+            : !_config.UsesBouncerCertificate && Secret(Secrets.Bouncer(_config.Id)) is not { Length: > 0 } ? "Your password on the bouncer is missing. -bouncer_password takes it"
+            : null;
     }
 
     /// <summary>The server that the other answers are about.</summary>
@@ -698,6 +796,11 @@ public sealed class NetworkDraft
             return new(null, wrong);
         }
 
+        if (WhyNotWay() is { } missing)
+        {
+            return new(null, missing);
+        }
+
         var hasPassword = (_secrets.GetValueOrDefault(Secrets.Account(_config.Id)) ?? _app.Secrets.Find(Secrets.Account(_config.Id))) is { Length: > 0 };
         if (_config.Bouncer == BouncerKind.None && _config.Login is LoginKind.Password or LoginKind.NickServ && !hasPassword)
         {
@@ -753,7 +856,19 @@ public sealed class NetworkDraft
         var isFirstEncrypted = _config.UseTls;
         List<(ServerEntry Server, string Password)> all = [.. _config.Servers.Select(s => (s, _app.Secrets.Find(NetworkEdits.PasswordName(_config, s)) ?? ""))];
         var old = _at is { } at ? all[at] : default;
-        var usesTls = typed.UsesTls ?? (old.Server is { } was && was.PortIn(isFirstEncrypted) == typed.Port ? was.IsEncrypted(isFirstEncrypted) : true);
+
+        // What nobody said anything about stays, unless it is another server now.
+        if (old.Server is { } was && was.Host.Equals(typed.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            var (port, isEncrypted) = (was.PortIn(isFirstEncrypted), was.IsEncrypted(isFirstEncrypted));
+            typed = typed with
+            {
+                Port = typed.Port ?? (typed.UsesTls is null || typed.UsesTls == isEncrypted ? port : null),
+                UsesTls = typed.UsesTls ?? (typed.Port is null || typed.Port == port ? isEncrypted : null),
+            };
+        }
+
+        var usesTls = typed.UsesTls ?? true;
         if (!usesTls && _config.Bouncer != BouncerKind.None && isFirstEncrypted && all.Count > 0)
         {
             return (null, "Your password for the bouncer would go to this server without encryption");
@@ -768,15 +883,14 @@ public sealed class NetworkDraft
         var password = typed.Password is { } its ? its == "-" ? "" : its : old.Password ?? "";
         if (_at is { } index)
         {
-            all[index] = (server, password);
-        }
-        else
-        {
-            all.Add((server, password));
+            all.RemoveAt(index);
         }
 
+        all.Insert(IsFirst ? 0 : _at ?? all.Count, (server, password));
         NetworkEdits.PlaceServers(_config, all, _secrets);
-        return (_at is not null ? $"Changed {server.Describe(usesTls)}, in {_config.Name}"
+        var isFirst = IsFirst && all.Count > 1 ? ". It is tried first" : "";
+        return (_at is not null ? $"Changed {server.Describe(usesTls)}, in {_config.Name}{isFirst}"
+            : isFirst.Length > 0 ? $"Added {server.Describe(usesTls)} to {_config.Name}{isFirst}"
             : all.Count == 1 ? $"Added {server.Describe(usesTls)} to {_config.Name}"
             : $"Added {server.Describe(usesTls)} to {_config.Name}, as server {all.Count} of it", null);
     }
