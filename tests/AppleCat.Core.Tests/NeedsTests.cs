@@ -28,6 +28,54 @@ public sealed class NeedsTests
     }
 
     [Fact]
+    public void Settings_are_called_what_fits_the_system() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Client = new ExtensionWindowTests.Program();
+        async Task<string> Say(string line)
+        {
+            _ = await Commands.TypedAsync(t.App, t.Network.Server, line);
+            return t.Network.Server.Lines[^1].Text;
+        }
+
+        Assert.Empty(SettingWords.Settings.Except(Options.Program.Select(o => o.Name)));
+        try
+        {
+            (Needs.IsWindows, Needs.IsLinux, Needs.IsMac) = (() => false, () => false, () => true);
+            var names = Options.Offered(t.App).Select(o => o.Name).ToList();
+            Assert.Contains("dock_count", names);
+            Assert.DoesNotContain("taskbar_count", names);
+            Assert.Equal(["dock_count"], SettingSections.In(t.App).SelectMany(s => Options.Offered(t.App).Where(o => o.Section == s)).Select(o => o.Name).Where(n => n.EndsWith("_count", StringComparison.Ordinal) && n.StartsWith("dock", StringComparison.Ordinal)));
+
+            // Both names change the same, and what is said has the one that fits.
+            Assert.Equal("dock_count: off", await Say("/set dock_count off"));
+            Assert.False(t.App.Preferences.ShowsWaitingOnTaskbar);
+            Assert.Equal("dock_count: on", await Say("/set taskbar_count on"));
+            _ = await Say("/toggle taskbar_count");
+            Assert.False(t.App.Preferences.ShowsWaitingOnTaskbar);
+            Assert.Equal("dock_count is on or off", await Say("/set taskbar_count perhaps"));
+            _ = await Say("/set -default taskbar_count");
+            Assert.True(t.App.Preferences.ShowsWaitingOnTaskbar);
+            Assert.All(Options.Offered(t.App), o => Assert.DoesNotMatch(@"taskbar|Ctrl|\bAlt\b", o.About));
+            Assert.Contains("Command", Options.Offered(t.App).Single(o => o.Name == "mouse_zoom").About, StringComparison.Ordinal);
+
+            (Needs.IsLinux, Needs.IsMac) = (() => true, () => false);
+            Assert.All(Options.Offered(t.App), o => Assert.DoesNotContain("on the taskbar", o.About, StringComparison.Ordinal));
+            Assert.Contains("Ctrl", Options.Offered(t.App).Single(o => o.Name == "mouse_zoom").About, StringComparison.Ordinal);
+            Assert.Equal("taskbar_count: off", await Say("/set taskbar_count off"));
+        }
+        finally
+        {
+            (Needs.IsWindows, Needs.IsLinux, Needs.IsMac) = (OperatingSystem.IsWindows, OperatingSystem.IsLinux, OperatingSystem.IsMacOS);
+        }
+
+        // Its old name works, but nothing lists it.
+        Assert.Equal("speech_fallback_voice: on", await Say("/set speech_windows_voice on"));
+        Assert.True(t.App.Preferences.UsesWindowsVoice);
+        Assert.DoesNotContain(CommandCompletion.After(t.Network.Server, ["set"], "") ?? [], n => n == "speech_windows_voice");
+    });
+
+    [Fact]
     public void A_terminal_leaves_out_what_needs_windows() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
@@ -45,7 +93,7 @@ public sealed class NeedsTests
 
         t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
         Assert.DoesNotContain(Commands.Names(t.App), n => n is "view" or "picture");
-        Assert.DoesNotContain(Options.Offered(t.App), o => o.Name is "zoom" or "link_pictures" or "update_check");
+        Assert.DoesNotContain(Options.Offered(t.App), o => o.Name is "zoom" or "link_pictures" or "update_check" or "speech_suggestions");
         Assert.Contains(Options.Offered(t.App), o => o.Name == "theme");
         Assert.DoesNotContain(Help.Offered(t.App).SelectMany(c => c.Sections), s => s.Name == "view" || s.SeeAlso.Contains("view"));
         Assert.DoesNotContain("/view", HelpPage.Commands(t.App), StringComparison.Ordinal);

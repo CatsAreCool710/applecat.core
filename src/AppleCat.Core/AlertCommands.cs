@@ -35,7 +35,7 @@ public static partial class Commands
             Turn(c, "alerts", "Alerts", w => w.MutedUntil, (w, v) => w.MutedUntil = v)),
         new("personsound", "[NICK [SOUND, FILE, choose, play, pause, resume or off] [-private, -channels or -in CHANNELS] [-network NETWORK]]", "A sound of their own for the messages of someone, everywhere or only in some places: one of AppleCat's, one of yours or a file. Alone, it lists them", PersonSound),
         new("nick_color", "[-network NETWORK] [NICK [COLOR or default]]", "A color of its own for a nick on this network, by a name such as purple or a number. Default is the automatic one. Alone, it lists them", NickColor),
-        new("own_sounds", "[add [FILE], play NAME, rename NAME NEWNAME or remove NAME]", "Your own sounds, which AppleCat keeps a copy of, for people. Add takes a sound or a zip file with several, and alone it finds one in a window", OwnSound),
+        new("own_sounds", "[add [FILE], play NAME, rename NAME NEWNAME or remove NAME]", "Your own sounds, which AppleCat keeps a copy of, for people. Add takes a sound or a zip file with several", OwnSound),
         new("dnd", "[TIME, on, off, hours FROM-TO, hours off, allow NICK, deny NICK or list] [-a]",
             "Do not disturb: holds back speech, sounds and notifications. A time is 30 for minutes, 2h, 1d or until 14:30. -a says you are away meanwhile. Alone, it turns it on or off", Quiet),
     ];

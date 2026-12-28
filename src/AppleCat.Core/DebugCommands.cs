@@ -30,7 +30,7 @@ public static partial class Commands
     private static IEnumerable<Command> DebugCommands() =>
     [
         new("debug", DebugUsage, "Shows what goes on inside AppleCat: the events that scripts get, why a sound didn't play, all about a message, and more", Debug),
-        new("rawlog", "[open [FILE], close or -window]", "Writes every line to and from the servers to a file, without passwords, or shows them in a window. Alone, it says whether there is a file", RawLogOf),
+        new("rawlog", "[open [FILE], close or -window]", "Writes every line to and from the servers to a file, without passwords, or shows them. Alone, it says whether there is a file", RawLogOf),
         new("recv", "LINE", "Acts as if the server had sent a line, to try out a script, a sound or a filter", Receive),
     ];
 

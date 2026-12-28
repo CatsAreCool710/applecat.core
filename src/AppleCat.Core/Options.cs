@@ -57,6 +57,9 @@ public sealed record NamedSetting<T>(
 
     internal bool IsList => TakesLevels || Entries is not null;
 
+    /// <summary>Other names that it is still known by when they are typed. They aren't listed.</summary>
+    public ImmutableArray<string> OldNames { get; init; } = [];
+
     /// <summary>What it is among, such as sounds.</summary>
     public string Section { get; init; } = "";
 }
@@ -185,11 +188,11 @@ public static class Options
             Switch<Preferences>("speech_reactions", "Reads reactions with their message", p => p.SpeaksReactions, (p, v) => p.SpeaksReactions = v),
             Switch<Preferences>("speech_plain_names", "Speaks channel names as words", p => p.SpeaksPlainNames, (p, v) => p.SpeaksPlainNames = v),
 
-            Switch<Preferences>("speech_windows_voice", "Uses the system's own voice when no screen reader is running", p => p.UsesWindowsVoice, (p, v) => p.UsesWindowsVoice = v),
+            Switch<Preferences>("speech_fallback_voice", "Speaks with the fallback voice when no screen reader is running", p => p.UsesWindowsVoice, (p, v) => p.UsesWindowsVoice = v) with { OldNames = ["speech_windows_voice"] },
             Text<Preferences>("voice", "The name of the system's voice, or nothing for the usual one", p => p.Voice, (p, v) => p.Voice = v),
-            Number<Preferences>("voice_speed", "How fast the system's voice speaks, from 0 to 100", p => p.VoiceSpeed, (p, v) => p.VoiceSpeed = v, 0, 100),
-            Number<Preferences>("voice_pitch", "How high the system's voice is, from 0 to 100", p => p.VoicePitch, (p, v) => p.VoicePitch = v, 0, 100),
-            Number<Preferences>("voice_volume", "How loud the system's voice is, from 0 to 100", p => p.VoiceVolume, (p, v) => p.VoiceVolume = v, 0, 100),
+            Number<Preferences>("voice_speed", "How fast the fallback voice speaks, from 0 to 100", p => p.VoiceSpeed, (p, v) => p.VoiceSpeed = v, 0, 100),
+            Number<Preferences>("voice_pitch", "How high the fallback voice is, from 0 to 100", p => p.VoicePitch, (p, v) => p.VoicePitch = v, 0, 100),
+            Number<Preferences>("voice_volume", "How loud the fallback voice is, from 0 to 100", p => p.VoiceVolume, (p, v) => p.VoiceVolume = v, 0, 100),
         ]),
 
         .. In("timestamps",
@@ -860,7 +863,7 @@ public static class Options
     {
         static string Fold(string text) => text.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
         name = Fold(name);
-        return options.FirstOrDefault(o => Fold(o.Name) == name) is { } exact ? [exact]
+        return (options.FirstOrDefault(o => Fold(o.Name) == name) ?? options.FirstOrDefault(o => o.OldNames.Any(n => Fold(n) == name))) is { } exact ? [exact]
             : [.. options.Where(o => Fold(o.Name).Contains(name, StringComparison.Ordinal))];
     }
 

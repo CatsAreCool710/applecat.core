@@ -82,10 +82,10 @@ public static partial class Help
     [GeneratedRegex(@"\{(?<who>(?:desktop|terminal|windows|linux|mac)(?: (?:desktop|terminal|windows|linux|mac))*):(?<text>(?:[^{}]|\{[^{}]*\})*)\}")]
     private static partial Regex Marks();
 
-    [GeneratedRegex(@"\bCtrl\+(?!Tab\b)")]
+    [GeneratedRegex(@"\bCtrl\b(?!\+Tab\b)")]
     private static partial Regex Ctrl();
 
-    [GeneratedRegex(@"\bAlt\+")]
+    [GeneratedRegex(@"\bAlt\b")]
     private static partial Regex Alt();
 
     /// <summary>The text as this program shows it on this system, with its paths and the names of its keys.</summary>
@@ -98,8 +98,11 @@ public static partial class Help
         }
 
         text = Paths().Replace(text, m => (system == "mac" ? "/Users/ann/" : "/home/ann/") + m.Groups[1].Value.Replace('\\', '/'));
-        return system == "mac" ? Alt().Replace(Ctrl().Replace(text, "Command+"), "Option+") : text;
+        return KeysOf(text, system);
     }
+
+    /// <summary>A text with the names that keys have on a system.</summary>
+    internal static string KeysOf(string text, string system) => system == "mac" ? Alt().Replace(Ctrl().Replace(text, "Command"), "Option") : text;
 
     private static ImmutableArray<HelpCategory> Read(string program, string system)
     {

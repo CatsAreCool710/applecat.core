@@ -572,6 +572,8 @@ $window
 /set dnd_hours
 /set dnd_notifications
 /set dnd_private
+/set dock_bounce
+/set dock_count
 /set emoji_names
 /set emoji_skin_tone
 /set emphasis
@@ -986,6 +988,7 @@ $window
 /set speech_connection
 /set speech_emoji
 /set speech_encrypted
+/set speech_fallback_voice
 /set speech_filters
 /set speech_format.action
 /set speech_format.channel

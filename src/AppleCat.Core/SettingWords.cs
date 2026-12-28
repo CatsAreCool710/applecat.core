@@ -1,0 +1,66 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Collections.Immutable;
+
+namespace AppleCat.Core;
+
+/// <summary>
+/// What a setting is called and how it is explained where the usual words don't fit, such as on a
+/// Mac, which has a Dock and no taskbar. The usual name goes on working there, but isn't listed.
+/// </summary>
+internal static class SettingWords
+{
+    private const string Linux = "linux";
+    private const string Mac = "mac";
+
+    /// <param name="Name">What it is called there, or null for the usual name.</param>
+    private sealed record Other(string Setting, string System, string? Name, string About);
+
+    private static readonly Other[] All =
+    [
+        new("taskbar_count", Linux, null, "The program's icon in the dock or panel shows how many mentions and private messages wait"),
+        new("flash_taskbar", Linux, null, "The program's icon in the dock or panel asks for attention"),
+        new("taskbar_count", Mac, "dock_count", "The program's icon in the Dock shows how many mentions and private messages wait"),
+        new("flash_taskbar", Mac, "dock_bounce", "The program's icon in the Dock bounces"),
+    ];
+
+    /// <summary>Every name that a setting has only on some systems.</summary>
+    internal static IEnumerable<string> Names => All.Select(o => o.Name).OfType<string>();
+
+    internal static IEnumerable<string> Settings => All.Select(o => o.Setting);
+
+    /// <summary>A setting as this system calls it. Done twice, it stays the same.</summary>
+    internal static NamedSetting<T> Here<T>(NamedSetting<T> setting)
+    {
+        var system = Needs.IsMac() ? Mac : Needs.IsLinux() ? Linux : "";
+        var other = Array.Find(All, o => o.Setting == setting.Name && o.System == system);
+        var about = Help.KeysOf(other?.About ?? setting.About, system);
+        if (other?.Name is not { } name)
+        {
+            return about == setting.About ? setting : setting with { About = about };
+        }
+
+        return setting with
+        {
+            Name = name,
+            About = about,
+            OldNames = setting.OldNames.Add(setting.Name),
+            Write = (on, value) => setting.Write(on, value)?.Replace(setting.Name, name, StringComparison.Ordinal),
+        };
+    }
+}

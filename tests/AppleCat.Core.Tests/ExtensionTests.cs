@@ -72,6 +72,24 @@ public sealed class ExtensionTests : IDisposable
     private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
 
     [Fact]
+    public void What_a_plugin_needs_is_found_beside_it()
+    {
+        // No list of .NET says so in an app on a Mac.
+        Directory.CreateDirectory(Path.Combine(_folder, "de"));
+        var native = OperatingSystem.IsWindows() ? "purr.dll" : OperatingSystem.IsMacOS() ? "libpurr.dylib" : "libpurr.so";
+        foreach (var file in new[] { "Tags.dll", Path.Combine("de", "Tags.resources.dll"), native })
+        {
+            File.WriteAllText(Path.Combine(_folder, file), "");
+        }
+
+        Assert.Equal(Path.Combine(_folder, "Tags.dll"), PluginRunner.LibraryIn(_folder, new("Tags, Version=1.2.3.0")));
+        Assert.Equal(Path.Combine(_folder, "de", "Tags.resources.dll"), PluginRunner.LibraryIn(_folder, new("Tags.resources, Culture=de")));
+        Assert.Null(PluginRunner.LibraryIn(_folder, new("Other")));
+        Assert.Equal(Path.Combine(_folder, native), PluginRunner.NativeIn(_folder, "purr"));
+        Assert.Null(PluginRunner.NativeIn(_folder, "other"));
+    }
+
+    [Fact]
     public void Scripts_can_be_begun_saved_and_checked() => OneThread.Run(async () =>
     {
         await using var t = Start();

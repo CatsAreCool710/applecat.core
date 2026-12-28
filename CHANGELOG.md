@@ -6,6 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Settings can have another name and description where the usual ones don't fit: on a Mac `taskbar_count` is `dock_count` and `flash_taskbar` is `dock_bounce`. The usual name works there too, but isn't listed. `Options.Offered` and `Needs.In` give them that way.
+- `speech_windows_voice` is `speech_fallback_voice`. The old name goes on working (`NamedSetting.OldNames`).
 - The help is only about the program and system that show it. In `help.md`, `{desktop: …}`, `{terminal: …}`, `{windows: …}`, `{linux: …}` and `{mac: …}` mark what is only for one, also several at once, as in `{linux mac: …}`. `Help.For` and `Help.Topic` take the `ChatApp` for that. On a Mac the keys and paths are those of a Mac.
 - `/plugin about` and `/script about` say on which systems and in which versions of AppleCat something works. Looking for or installing one that doesn't work here says why. `Catalog.Elsewhere` has those, and `ExtensionInfo.Places` says it in words.
 - What is new in a script or plugin can begin with "Desktop: " or "Terminal: " to be shown only there (`ExtensionChange.For`).
@@ -331,6 +333,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- Plugins load in the app for the Mac. .NET doesn't say there what a plugin needs, so what is beside it is taken.
 - A password for a channel's bot, as in `/msg bot op PASSWORD`, is treated as one: the Up key doesn't bring it back, scripts don't see it, and `/channel list` doesn't show it.
 - `/exec -o` waits between lines also when a program writes them slowly, so `/exec -close` stops those too.
 - A password in `/network set -network Example commands` is kept out of the Up key's history and away from scripts, as one without `-network` is.

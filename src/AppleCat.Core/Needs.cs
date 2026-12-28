@@ -48,21 +48,35 @@ public static class Needs
             mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box scroll_jump_latest scroll_jump_unread list_newest open_at_unread
             color_emoji large_emoji scroll_marks
             keys_messages_once keys_messages_twice keys_messages_three_times keys_messages_other_once keys_messages_other_twice keys_messages_other_three_times
-            suggestions suggestion_keys suggestion_enter spelling spelling_language spelling_words caps_lock_check
+            suggestions speech_suggestions suggestion_keys suggestion_enter spelling spelling_language spelling_words caps_lock_check
             speech_locked away_on_lock
             """,
         [ClientAbility.Pictures] = "picture link_pictures link_picture_width pictures animations",
         [ClientAbility.Updates] = "update update_check update_channel update_window",
     }.SelectMany(n => n.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(name => (name, n.Key))).ToFrozenDictionary(n => n.name, n => n.Key);
 
-    /// <summary>Whether this is Windows. A test can say otherwise.</summary>
-    internal static Func<bool> IsWindows { get; set; } = OperatingSystem.IsWindows;
+    private static readonly AsyncLocal<Func<bool>?> _isWindows = new(), _isLinux = new(), _isMac = new();
+
+    /// <summary>Whether this is Windows. A test can say otherwise, for itself and not for those that run beside it.</summary>
+    internal static Func<bool> IsWindows
+    {
+        get => _isWindows.Value ?? OperatingSystem.IsWindows;
+        set => _isWindows.Value = value;
+    }
 
     /// <summary>Whether this is Linux. A test can say otherwise.</summary>
-    internal static Func<bool> IsLinux { get; set; } = OperatingSystem.IsLinux;
+    internal static Func<bool> IsLinux
+    {
+        get => _isLinux.Value ?? OperatingSystem.IsLinux;
+        set => _isLinux.Value = value;
+    }
 
     /// <summary>Whether this is a Mac. A test can say otherwise.</summary>
-    internal static Func<bool> IsMac { get; set; } = OperatingSystem.IsMacOS;
+    internal static Func<bool> IsMac
+    {
+        get => _isMac.Value ?? OperatingSystem.IsMacOS;
+        set => _isMac.Value = value;
+    }
 
     internal static IEnumerable<string> Names => All.Keys.Concat(OnlyWindows).Concat(NotOnLinux).Concat(NotOnMac);
 
@@ -94,6 +108,6 @@ public static class Needs
         };
     }
 
-    /// <summary>The settings that this program has.</summary>
-    internal static ImmutableArray<NamedSetting<T>> In<T>(ChatApp app, ImmutableArray<NamedSetting<T>> settings) => [.. settings.Where(s => WhyNot(app, s.Name) is null)];
+    /// <summary>The settings that this program has, by the names they have on this system.</summary>
+    internal static ImmutableArray<NamedSetting<T>> In<T>(ChatApp app, ImmutableArray<NamedSetting<T>> settings) => [.. settings.Where(s => WhyNot(app, s.Name) is null).Select(SettingWords.Here)];
 }

@@ -36,7 +36,7 @@ public sealed class SavedNamesTests
         // These stand for a command that has another name now.
         names.UnionWith(DefaultAliases.All.Select(a => "/" + a.Key));
         names.UnionWith(Variables.All.Select(v => "$" + v.Name));
-        names.UnionWith(Options.Program.Select(o => "/set " + o.Name));
+        names.UnionWith(Options.Program.SelectMany(o => o.OldNames.Prepend(o.Name)).Concat(SettingWords.Names).Select(n => "/set " + n));
         names.UnionWith(Options.Network.Select(o => "/network set " + o.Name));
         names.UnionWith(Options.Here.Select(o => "/chanset " + o.Name));
         SavedNames.Check(List, "", names);

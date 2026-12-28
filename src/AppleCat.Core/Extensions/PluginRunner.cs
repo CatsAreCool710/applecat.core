@@ -42,9 +42,43 @@ internal sealed class PluginRunner(string path) : IDisposable
         _place.Unload();
     }
 
+    /// <summary>A library beside a plugin, or null. Texts in another language are in a folder named after it.</summary>
+    internal static string? LibraryIn(string folder, AssemblyName name) =>
+        Path.Combine(folder, name.CultureName ?? "", name.Name + ".dll") is var file && File.Exists(file) ? file : null;
+
+    /// <summary>A library beside a plugin that isn't one of .NET, by the names it can have on this system, or null.</summary>
+    internal static string? NativeIn(string folder, string name)
+    {
+        var ending = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
+        return new[] { name, name + ending, "lib" + name + ending }.Select(n => Path.Combine(folder, n)).FirstOrDefault(File.Exists);
+    }
+
     private sealed class Place(string path) : AssemblyLoadContext(Path.GetFileNameWithoutExtension(path), isCollectible: true)
     {
-        private readonly AssemblyDependencyResolver _resolver = new(path);
+        private readonly string _folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        private readonly AssemblyDependencyResolver? _resolver = ResolverFor(path);
+
+        /// <summary>
+        /// Only for a plugin with a list of what it needs, which can be in folders of their own. .NET
+        /// reads that list only in a program that its own starter has started, which an app on a Mac
+        /// isn't. There, and without a list, what a plugin needs is beside it.
+        /// </summary>
+        private static AssemblyDependencyResolver? ResolverFor(string path)
+        {
+            if (!File.Exists(Path.ChangeExtension(path, ".deps.json")))
+            {
+                return null;
+            }
+
+            try
+            {
+                return new(path);
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+        }
 
         /// <summary>From memory, so that the file can be built again while it is loaded.</summary>
         public Assembly Load(string file)
@@ -63,10 +97,10 @@ internal sealed class PluginRunner(string path) : IDisposable
                 return null;
             }
 
-            return _resolver.ResolveAssemblyToPath(assemblyName) is { } file ? Load(file) : null;
+            return (_resolver?.ResolveAssemblyToPath(assemblyName) ?? LibraryIn(_folder, assemblyName)) is { } file ? Load(file) : null;
         }
 
         protected override nint LoadUnmanagedDll(string unmanagedDllName) =>
-            _resolver.ResolveUnmanagedDllToPath(unmanagedDllName) is { } file ? LoadUnmanagedDllFromPath(file) : 0;
+            (_resolver?.ResolveUnmanagedDllToPath(unmanagedDllName) ?? NativeIn(_folder, unmanagedDllName)) is { } file ? LoadUnmanagedDllFromPath(file) : 0;
     }
 }

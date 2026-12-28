@@ -36,7 +36,7 @@ public static class SettingSections
     /// <summary>All of them, in the order to list them in.</summary>
     public static ImmutableArray<SettingSection> All { get; } =
     [
-        new("voice", "AppleCat's own voice, for when no screen reader runs", ["voice*", "speech_windows_voice"]),
+        new("voice", "The fallback voice, for when no screen reader runs", ["voice*", "speech_fallback_voice"]),
         new("speech_busy", "Reading less in busy channels", ["speech_summary", "speech_busy_*"]),
         new("speech_background", "What is spoken while AppleCat isn't in front", ["speech_background*", "speech_locked", "notify_in_front"]),
         new("speech_scripts", "What scripts and plugins may speak", ["speech_scripts*"]),
