@@ -2388,6 +2388,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case MessageEvent e:
                 Message(e);
+                if (e is { IsOwn: false, IsHistory: false } && BouncerText.HowToLoad(e.Sender.Name, e.Text) is { } hint)
+                {
+                    Tell(null, LineKind.Info, Levels.ClientCrap, hint);
+                }
+
                 if (e.Conversation is not { } about || !DirectChats.IsName(about))
                 {
                     AnswerNickServ(e);

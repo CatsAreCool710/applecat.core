@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- When a command needs a module that ZNC hasn't loaded, you hear how to load it.
 - `account_max_chase`, `notify_check_time` and `notify_whois_time`: accounts of people who join, and friends who go away, are noticed on servers that don't tell of them. A network can have its own.
 - `channel_sync` and `channel_max_who_sync` count at once when they are changed while connected, and a network's own `wall_format` and `max_wildcard_modes` count.
 - `/network`, `/server` and `/channel` work alike: all take `-network` when they list, say so when nothing would change, and word what is missing in the same way. `/channel add` joins a channel on connecting that was only kept before, and `/server` takes `-password`.

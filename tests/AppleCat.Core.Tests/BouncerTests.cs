@@ -55,6 +55,26 @@ public sealed class BouncerTests : IDisposable
     [InlineData("ann", "Added IRC Server irc.test +6697 hunter2 to network cat for user me.", "Added IRC Server irc.test +6697 hunter2 to network cat for user me.")]
     public void A_password_that_ZNC_repeats_is_hidden(string sender, string text, string shown) => Assert.Equal(shown, BouncerText.WithoutPassword(sender, text));
 
+    [Theory]
+    [InlineData("*status", "No such module controlpanel", "/znc LoadMod controlpanel loads it")]
+    [InlineData("*status", "No such module certauth", "A ZNC administrator can load it")]
+    [InlineData("*status", "No such module cats", null)]
+    [InlineData("ann", "No such module controlpanel", null)]
+    public void A_module_that_ZNC_does_not_have_comes_with_what_to_do(string sender, string text, string? hint) =>
+        Assert.Equal(hint is not null, BouncerText.HowToLoad(sender, text)?.Contains(hint ?? "", StringComparison.Ordinal) ?? false);
+
+    [Fact]
+    public void What_to_do_about_a_missing_module_is_shown_and_spoken() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Send(":*status!znc@znc.in PRIVMSG me :No such module controlpanel");
+        await t.Until(() => t.App.Networks[0].Server.Lines.Any(l => l.Text.StartsWith("That needs ZNC's controlpanel", StringComparison.Ordinal)), "the hint");
+        Assert.Contains(t.Listener.Said, said => said.Contains("/znc LoadMod controlpanel loads it", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void Turns_a_network_of_ZNC_off_and_changes_its_login() => OneThread.Run(async () =>
     {

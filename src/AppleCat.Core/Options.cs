@@ -458,7 +458,7 @@ public static class Options
             Switch<Preferences>("notify_friends", "Notifies you when friends come online", p => p.NotifiesFriends, (p, v) => p.NotifiesFriends = v),
             Switch<Preferences>("notify_friends_offline", "Notifies you when friends go offline", p => p.NotifiesFriendsGone, (p, v) => p.NotifiesFriendsGone = v),
             Number<Preferences>("notify_check_time", "Minutes between checks of which friends are online, on servers that don't tell by themselves", p => p.FriendCheckMinutes, (p, v) => p.FriendCheckMinutes = v, 1, 60),
-            Number<Preferences>("notify_whois_time", "Minutes between checks of whether a friend is away, with /whois, on servers that don't tell by themselves. 0 never checks. It isn't done through ZNC", p => p.FriendWhoisMinutes, (p, v) => p.FriendWhoisMinutes = v, 0, 1440),
+            Number<Preferences>("notify_whois_time", "Minutes between checks of whether a friend is away, with /whois, on servers that don't tell by themselves. 0 never checks", p => p.FriendWhoisMinutes, (p, v) => p.FriendWhoisMinutes = v, 0, 1440),
             Switch<Preferences>("notify_reactions", "Notifies you of reactions to your messages", p => p.NotifiesReactions, (p, v) => p.NotifiesReactions = v),
             Number<Preferences>("remind", "Minutes until the sound comes again for a mention or private message that waits, or 0 for never", p => p.RemindMinutes, (p, v) => p.RemindMinutes = v, 0, 1440),
             Number<Preferences>("remind_times", "How many times at most, or 0 for until you read it", p => p.RemindTimes, (p, v) => p.RemindTimes = v, 0, 100),

@@ -268,7 +268,7 @@ See: history, clear
 See: scrollback, playback, export, deletehistory
 
 ## playback
-For ZNC with its playback module.
+For ZNC with its playback module. A ZNC administrator loads it once, with `/znc LoadMod playback`.
 - `/playback`: asks again for what was said here
 - `/playback LIST`: sends the module a command
 See: history, znc
@@ -1177,6 +1177,7 @@ For the networks, channels and users of soju or ZNC. The options for add and mod
 - `/bouncer remove Example`: says what goes with it. With -yes, removes it from the bouncer
 - `/bouncer import Example`: adds one that the bouncer has to AppleCat
 - `/bouncer off Example`: disconnects the bouncer from it
+- `/bouncer away Example off`: on soju, no longer marks you as away there while none of your programs is connected
 - `/bouncer trust Example 54:39:3F…`: accepts the certificate with this fingerprint from its server, even when it has expired or signed itself
 - `/bouncer trust Example none`: goes back to the usual check, on soju
 - `/bouncer channel modify -relay highlight -after 2h #cats`: on soju, passes on only highlights while the channel is detached, and detaches it after two quiet hours. -reattach and -detach say what brings it back or keeps it. They take default, none, highlight or message
@@ -1194,10 +1195,13 @@ See: bouncer
 ## znc
 - `/znc help`: lists what ZNC can do
 - `/znc ListNetworks`: lists your networks there
+- `/znc LoadMod controlpanel`: loads a module, here the one that `/bouncer` needs
 See: controlpanel, playback, detach
 
 ## controlpanel
+Changes your networks and settings on ZNC. The Bouncer window and `/bouncer` need this module. Load it once with `/znc LoadMod controlpanel`.
 - `/controlpanel help`: lists what the module can do
+- `/controlpanel Set QuitMsg $me Back tomorrow`: changes what others read when ZNC itself quits
 See: znc
 
 # Files

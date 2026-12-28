@@ -94,6 +94,19 @@ internal static partial class BouncerText
     public static string WithoutPassword(string sender, string text) =>
         sender.Equals("*controlpanel", StringComparison.OrdinalIgnoreCase) ? ServerChanged().Replace(text, "$1(password)$2") : text;
 
+    /// <summary>What to do about a module that AppleCat's own commands need and ZNC says it doesn't have.</summary>
+    public static string? HowToLoad(string sender, string text) =>
+        !sender.Equals("*status", StringComparison.OrdinalIgnoreCase) || NoModule().Match(text) is not { Success: true } match ? null
+        : match.Groups[1].Value.ToLowerInvariant() switch
+        {
+            "controlpanel" => "That needs ZNC's controlpanel module. /znc LoadMod controlpanel loads it, and then you can try again",
+            var name and ("certauth" or "playback") => $"That needs ZNC's {name} module. A ZNC administrator can load it with /znc LoadMod {name}",
+            _ => null,
+        };
+
+    [GeneratedRegex(@"^No such module (\w+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex NoModule();
+
     [GeneratedRegex(@"^((?:Added|Deleted) IRC Server \S+ \+?\d+ )\S+( (?:to|from) network .*)$", RegexOptions.CultureInvariant)]
     private static partial Regex ServerChanged();
 }
