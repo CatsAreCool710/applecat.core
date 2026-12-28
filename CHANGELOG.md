@@ -6,7 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
-- `ChatApp.Splits` has the conversations that are beside each other in the window, with `/window beside`, `below`, `next_split`, `previous_split`, `swap_splits`, `close_split` and `split_size`. Layouts and the settings keep them.
+- `ChatApp.Splits` has the conversations that are beside each other in the window, with `/window beside`, `below`, `next_split`, `previous_split`, `swap_splits`, `close_split` and `split_size`. Layouts and the settings keep them. A program that shows one at a time answers no to `ClientAbility.Splits`, and the commands say so.
 - `ChatApp.ListOrder` moves conversations and networks in the list by hand, and says where a dragged one would land. `/window order` does so by command. `/window move` still changes only the number.
 - `ChatApp.TimersChanged` tells when a timer was started, has run or has ended. `StopTimer` and `StopTimers` stop them.
 - On a Mac, Option+Shift with a number does more with recent messages, since Command+Shift+3 to 5 take pictures of the screen. `always_on_top` isn't offered on Linux, where it isn't possible.

@@ -145,6 +145,11 @@ public static partial class Commands
     private static Task<bool> OpenSplit(CommandCall c, string name, bool isBelow)
     {
         var app = c.App;
+        if (app.Client is { } client && !client.Can(ClientAbility.Splits))
+        {
+            return Problem(c, "This AppleCat shows one conversation at a time");
+        }
+
         var where = name.Length == 0 ? c.Conversation
             : int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? app.Numbered.ElementAtOrDefault(number - 1)
             : app.Search(name) is [{ } found, ..] ? found : null;

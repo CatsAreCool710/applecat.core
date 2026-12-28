@@ -91,6 +91,9 @@ public enum ClientAbility
 
     /// <summary>Updating itself. Without it, the system does that.</summary>
     Updates,
+
+    /// <summary>Conversations beside each other, as <see cref="Splits"/> has them. Without it, there is one at a time.</summary>
+    Splits,
 }
 
 /// <summary>What the interface adds to the commands. A window has much of it, and a terminal little.</summary>

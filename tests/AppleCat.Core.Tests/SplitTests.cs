@@ -48,6 +48,17 @@ public class SplitTests
     }
 
     [Fact]
+    public void A_program_that_shows_one_at_a_time_says_so() => OneThread.Run(async () =>
+    {
+        await using var t = App("#a", "#b");
+        t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
+        Assert.False(await Type(t, "/window beside #a"));
+        Assert.False(await Type(t, "/window below"));
+        Assert.False(t.App.Splits.IsSplit);
+        Assert.Contains(t.Listener.Said, s => s.Contains("one conversation at a time", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void Commands_open_go_through_swap_and_close_splits() => OneThread.Run(async () =>
     {
         await using var t = App("#a", "#b", "#c");
