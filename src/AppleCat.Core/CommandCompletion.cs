@@ -72,7 +72,11 @@ internal static class CommandCompletion
                 return Options.Offered(app).Where(o => o.IsSwitch).Select(o => o.Name);
             case "chanset":
                 var skipped = here.Network.Rules.IsChannel(words.ElementAtOrDefault(1) ?? "") ? 1 : 0;
-                return at == 1 + skipped ? Needs.In(app, Options.Here).Select(o => o.Name) : Values(Needs.In(app, Options.Here), words[1 + skipped], here, at == 2 + skipped);
+                var place = skipped == 0 ? here : here.Network.Find(words[1]) ?? here;
+                var settings = Needs.In(app, Options.For(place));
+                return at == 1 + skipped ? settings.Select(o => o.Name).Concat(["-default", "-clear"])
+                    : Word(1 + skipped) is "-DEFAULT" or "-CLEAR" ? at == 2 + skipped ? settings.Where(o => Word(1 + skipped) == "-CLEAR" || o.Usual is not null).Select(o => o.Name) : null
+                    : Values(settings, words[1 + skipped], place, at == 2 + skipped);
             case "debug" when at == 1:
                 return ["events", "sounds", "hooks", "time", "line", "text", "errors", "memory", "off"];
             case "debug" when at == 2:
@@ -100,6 +104,18 @@ internal static class CommandCompletion
                 return OptionsOf(NetworkDraft.NetworkOptions);
             case "network" when Word(1) is "ADD" or "MODIFY" && words[^1].Equals("-sasl_mechanism", StringComparison.OrdinalIgnoreCase):
                 return NetworkDraft.LoginMethods;
+            case "network" when Word(1) is "ADD" or "MODIFY" && Word(at - 1) is "-BOUNCER" or "-PROXY_KIND":
+                return Options.Network.First(o => o.Name.Equals(words[at - 1][1..], StringComparison.OrdinalIgnoreCase)).Choices;
+            case "network" when Word(1) is "REMOVE" && word.StartsWith('-'):
+                return ["-history", "-yes"];
+            case "network" when Word(1) is "REGISTER" or "VERIFY":
+                return word.StartsWith('-') ? Word(1) == "VERIFY" ? ["-network"] : OptionsOf(Commands.RegisterOptions) : [];
+            case "exceptions" or "invites" when at == 1:
+                return Verbs.Of(name).Concat(here.Network.Conversations.Where(c => c.Kind == ConversationKind.Channel).Select(c => c.Name));
+            case "exceptions" or "invites" when Word(1) == "ADD" && word.StartsWith('-'):
+                return ["-host", "-nick", "-user", "-domain", "-account", "-time"];
+            case "exceptions" or "invites" when Word(1) == "REMOVE" && here.ListOf(name == "invites" ? 'I' : 'e') is { Count: > 0 } masks:
+                return masks;
             case "server" when Word(1) is "ADD" or "MODIFY" or "REMOVE" && word.StartsWith('-'):
                 return OptionsOf(NetworkDraft.ServerOptions);
             case "server" when Word(1) is "MODIFY" or "REMOVE":
@@ -122,6 +138,8 @@ internal static class CommandCompletion
                 return networks.Concat(Verbs.Of(name));
             case "find" when at == 1:
                 return ["-older", "-newer"];
+            case "network" when Word(1) is "REMOVE" or "MODIFY" && at > 2 && words[2].StartsWith('-'):
+                return networks.Select(CommandOptions.Quoted);
             case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT" or "MODIFY" or "LIST":
                 return Rest(networks, words, 2);
             case "network" when Word(1) == "SET":
@@ -183,9 +201,17 @@ internal static class CommandCompletion
                 return Verbs.Of(name);
             case "bouncer" when Word(1) == "IMPORT":
                 return Rest(here.Network.BouncerNetworks.Values.Select(n => n.Name).Append("all"), words, 2);
+            case "bouncer" when Word(1) is "ADD" or "MODIFY" && word.StartsWith('-'):
+                return OptionsOf(Word(1) == "ADD" ? BouncerDraft.NewOptions : BouncerDraft.Options);
+            case "bouncer" when Word(1) == "ADD":
+                return [];
+            case "bouncer" when Word(1) == "REMOVE" && word.StartsWith('-'):
+                return ["-yes"];
+            case "bouncer" when Word(1) == "MODIFY" || (Word(1) == "REMOVE" && Word(2) == "-YES"):
+                return here.Network.BouncerNetworks.Values.Select(n => CommandOptions.Quoted(n.Name));
             case "bouncer" when Word(1) is "REMOVE" or "ON" or "OFF" or "LOGOUT":
                 return Rest(here.Network.BouncerNetworks.Values.Select(n => n.Name), words, 2);
-            case "bouncer" when at == 2 && Word(1) is "CHANGE" or "LOGIN" or "COMMANDS" or "AWAY":
+            case "bouncer" when at == 2 && Word(1) is "LOGIN" or "COMMANDS" or "AWAY":
                 return here.Network.BouncerNetworks.Values.Select(n => n.Name);
             case "certificate" when at == 1:
                 return Verbs.Of(name);
@@ -194,9 +220,17 @@ internal static class CommandCompletion
             case "bouncer" when at == 2 && Word(1) == "CERTIFICATE":
                 return ["add", "list", "remove"];
             case "bouncer" when at == 2 && Word(1) == "USER":
-                return ["add", "remove", "on", "off"];
+                return ["list", "add", "remove", "on", "off"];
+            case "bouncer" when Word(1) == "USER" && word.StartsWith('-'):
+                return Word(2) switch { "ADD" => ["-admin"], "REMOVE" => ["-yes"], _ => [] };
+            case "bouncer" when at == 2 && Word(1) == "CHANNEL":
+                return ["list", "modify"];
+            case "bouncer" when Word(1) == "CHANNEL" && word.StartsWith('-'):
+                return OptionsOf(Commands.BouncerChannelOptions);
+            case "bouncer" when Word(1) == "CHANNEL" && Word(at - 1) is "-RELAY" or "-REATTACH" or "-DETACH":
+                return SojuCommands.Filters;
             case "bouncer" when Word(1) == "CHANNEL":
-                return SojuCommands.Filters.SelectMany(f => new[] { "relay=" + f, "reattach=" + f, "detach=" + f }).Append("after=");
+                return here.Network.Conversations.Where(c => c.Kind == ConversationKind.Channel).Select(c => c.Name);
             case "soundprofile" when Word(1) != "SAVE":
                 return Rest(Word(1) == "REMOVE" ? app.Preferences.OwnSoundProfiles.Keys : [.. SoundProfiles.List(app.Preferences).Select(p => p.Name), "save", "remove"],
                     words, Word(1) == "REMOVE" ? 2 : 1);
@@ -208,8 +242,6 @@ internal static class CommandCompletion
                     : [.. ColorThemes.List(app.DataFolder).Select(t => t.Name), "default", "save", "add", "export", "remove"], words, Word(1) is "REMOVE" or "EXPORT" ? 2 : 1);
             case "away" or "aaway" when at == 1:
                 return ["-time"];
-            case "bouncer" when Word(1) is "ADD" or "CHANGE":
-                return ["host=", "port=", "tls=", "name=", "nickname=", "username=", "realname=", "pass=", .. Word(1) == "ADD" ? new[] { "import=yes" } : []];
             case "scrollback" when at == 1:
                 return Verbs.Of(name);
             case "scrollback" when at == 2 && Word(1) == "GOTO":
@@ -234,7 +266,15 @@ internal static class CommandCompletion
                     .Concat(app.DirectChats.All.Where(d => d.Network == here.Network).Select(d => d.Nick)).Distinct(here.Network.Names);
             case "dcc" when Word(1) is "GET" or "CLOSE":
                 return Rest(app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Name), words, 3);
+            case "dcc" when at == 2 && Word(1) == "TRUST":
+                return here.People.Select(p => p.Member.User.Account).OfType<string>().Append("-remove").Distinct(StringComparer.OrdinalIgnoreCase);
+            case "dcc" when Word(1) == "TRUST":
+                return Word(2) == "-REMOVE" && at == 3 ? here.Network.Config.TrustedSenders : [];
+            case "import" when word.StartsWith('-'):
+                return ["-all", "-list", "-network"];
             case "import":
+                var typed = Commands.ReadImport(string.Concat(words.Skip(1).Select(w => w + " ")) + "\0");
+                return typed.Problem is null && typed.Path is [.., '\0'] ? Files(typed.Path[..^1], word) : [];
             case "upload":
                 return Files(string.Concat(words.Skip(1).Select(w => w + " ")), word);
             case "timer" when at == 1:

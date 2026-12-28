@@ -161,7 +161,7 @@ public class LoginTests
         Assert.Contains("! 2 networks. libera: connected. oftc: disconnected.", t.Listener.Said);
         Assert.Contains(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text == "oftc: disconnected");
 
-        const string Command = "/bouncer add name=hack host=irc.hackint.org nickname=meow pass=hunter2";
+        const string Command = "/bouncer add -name hack -nick meow -password hunter2 irc.hackint.org";
         Assert.True(Commands.HasSecret(t.App, t.App.Current!, Command));
         var adding = Commands.TypedAsync(t.App, t.App.Current!, Command);
         await Tell();

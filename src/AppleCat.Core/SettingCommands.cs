@@ -44,7 +44,7 @@ public static partial class Commands
             c.App.ApplyPreferences();
             return Answer(c, $"{found[0].Name}: {found[0].Read(c.App.Preferences)}");
         }),
-        new("chanset", "[CHANNEL] [NAME] [VALUE]", "Shows or changes a setting of this conversation: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
+        new("chanset", "[CHANNEL] [NAME] [VALUE], or [CHANNEL] -default or -clear NAME", "Shows or changes a setting of this conversation, also those that scripts and plugins have for each: " + string.Join(", ", Options.Here.Select(o => o.Name)), c =>
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var other = c.Network.Rules.IsChannel(first) ? c.Network.Find(first) : null;
@@ -53,9 +53,10 @@ public static partial class Commands
                 return Problem(c, $"{first} isn't open");
             }
 
-            return SetOption(other is null ? c : c.With(rest), Options.Here, other ?? c.Conversation, null, c.App.SaveSoon);
+            var where = other ?? c.Conversation;
+            return SetOption(other is null ? c : c.With(rest), Options.For(where), where, null, c.App.SaveSoon);
         }, "here"),
-        new("import", "[-all] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in", Import),
+        new("import", "[-all, -list or -network NAME] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in, and with -network, only that one. -list only says which there are", Import),
         new("input", "TEXT", "Puts text in the message box, where the cursor is or at the end. For shortcuts and aliases", Input),
         new("bind", "[KEYS /COMMAND or ACTION], [ACTION KEYS], [-delete or -reset KEYS], or [-list] [TEXT]", "Shows, makes, changes or removes keyboard shortcuts. Alone, it lists them, and with -list all that can have one", Bind),
     ];
@@ -270,14 +271,9 @@ public static partial class Commands
         if (isDefault || isClearing)
         {
             (name, value) = CommandCall.Split(value);
-            if (isDefault && usual is null)
-            {
-                return Problem(c, "These settings have no default to go back to here");
-            }
-
             if (name.Length == 0 || value.Length > 0)
             {
-                return Problem(c, $"/set {(isDefault ? "-default" : "-clear")} needs the name of one setting");
+                return Problem(c, $"{(isDefault ? "-default" : "-clear")} needs the name of one setting");
             }
         }
 
@@ -311,7 +307,12 @@ public static partial class Commands
             return Which(c, found);
         }
 
-        var wanted = isClearing ? (found[0].IsSwitch ? "off" : "") : isDefault ? found[0].Read(usual!) : value;
+        if (isDefault && usual is null && found[0].Usual is null)
+        {
+            return Problem(c, $"{found[0].Name} has no default to go back to here");
+        }
+
+        var wanted = isClearing ? (found[0].IsSwitch ? "off" : "") : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
         if (found[0].Write(on, wanted) is { } wrong)
         {
             return Problem(c, wrong);
@@ -364,42 +365,6 @@ public static partial class Commands
     private static Task<bool> Which<T>(CommandCall c, ImmutableArray<NamedSetting<T>> found) => Problem(c, found.IsEmpty
         ? $"There is no setting {CommandCall.Split(c.Rest).First}"
         : $"Which one: {string.Join(", ", found.Take(10).Select(o => o.Name))}{(found.Length > 10 ? " and more" : "")}?");
-
-    private static async Task<bool> Import(CommandCall c)
-    {
-        var path = c.Rest.Trim();
-        var isAll = path.StartsWith("-all ", StringComparison.OrdinalIgnoreCase);
-        path = (isAll ? path[5..] : path).Trim().Trim('"');
-        if (path.Length == 0)
-        {
-            return await Usage(c, "import");
-        }
-
-        IReadOnlyList<ImportedNetwork> found;
-        try
-        {
-            found = await Importing.ReadAsync([Uploads.PathOf(path)]);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return await Problem(c, e.Message);
-        }
-
-        if (found.Count == 0)
-        {
-            return await Problem(c, "There are no networks in that file that AppleCat can read");
-        }
-
-        var wanted = found.Where(n => (isAll || n.IsOwn) && Importing.Known(c.App, n) is null).ToList();
-        foreach (var network in wanted)
-        {
-            Importing.Add(c.App, network);
-            Show(c, network.ToString());
-        }
-
-        return await Answer(c, wanted.Count > 0 ? Importing.Told(wanted)
-            : found.Any(n => n.IsOwn) || isAll ? "All of them are in your networks already" : $"Nothing was changed in its {Wording.Count(found.Count, "network", "networks")}. To add them all, type /import -all and the file");
-    }
 
     private static bool IsNetwork(ChatApp app, string name) => app.Networks.Any(n => n.Title.StartsWith(name, StringComparison.OrdinalIgnoreCase));
 

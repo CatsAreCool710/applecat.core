@@ -72,7 +72,7 @@ public static partial class Commands
     [
         new("ban", BanUsage, "Bans someone from the channel, for good or for a time", c => Ban(c, isAdded: true), "b"),
         new("unban", "[CHANNEL] NICK, MASK OR NUMBER…", "Removes bans. The numbers are those that /bans lists", c => Ban(c, isAdded: false)),
-        new("kickban", "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK [REASON]", "Kicks and bans someone", KickBan),
+        new("kickban", "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK[,NICK…] [REASON]", "Kicks and bans someone, or several at once", KickBan),
         new("mute", BanUsage, "Stops someone from talking in the channel, on servers that can", c => Mute(c, isAdded: true), "quiet"),
         new("unmute", "[CHANNEL] NICK, MASK OR NUMBER…", "Removes a mute. The numbers are those that /quiets lists", c => Mute(c, isAdded: false), "unquiet"),
         new("knockout", "[TIME] NICK [REASON]", "Bans and removes someone, and lifts the ban after 5 minutes or as long as you say, such as 30 for minutes or 2h", KnockOut),
@@ -219,7 +219,7 @@ public static partial class Commands
             {
                 if (number < 1 || number > known.Length)
                 {
-                    return await Problem(c, $"There is no number {number}. List them first with {(list == 'b' ? "/bans" : "/quiets")}");
+                    return await Problem(c, $"There is no number {number}. List them first with /{ListCommand(list)}");
                 }
 
                 values.Add(known[number - 1]);
@@ -234,7 +234,7 @@ public static partial class Commands
                 var fitting = known.Where(k => BanMasks.Fits(k, user, c.Network.Rules.CaseMapping)).ToList();
                 if (fitting.Count == 0)
                 {
-                    return await Problem(c, $"No {(list == 'q' ? "quiet" : "ban")} in {channel} that can be seen fits {name}");
+                    return await Problem(c, $"No {list switch { 'q' => "quiet", 'e' or 'I' => "exception", _ => "ban" }} in {channel} that can be seen fits {name}");
                 }
 
                 values.AddRange(fitting);
@@ -276,18 +276,18 @@ public static partial class Commands
             return await Problem(c, wrong);
         }
 
-        var (nick, reason) = CommandCall.Split(request.Rest);
-        if (request.Channel is not { } channel || nick.Length == 0)
+        var (nicks, reason) = TakeNicks(request.Rest);
+        if (request.Channel is not { } channel || nicks.Count == 0)
         {
             return await Usage(c, "kickban");
         }
 
-        if (nick.AsSpan().ContainsAny("!@*?$"))
+        if (nicks.Exists(n => n.AsSpan().ContainsAny("!@*?$")))
         {
             return await Problem(c, "/kickban needs a nick. /ban bans a mask");
         }
 
-        return await Add(c, request, channel, 'b', [nick], m => ('b', m)) && await Kick(c.With($"{channel} {nick} {reason}"));
+        return await Add(c, request, channel, 'b', [.. nicks], m => ('b', m)) && await Kick(c.With($"{channel} {string.Join(',', nicks)} {reason}"));
     }
 
     private static async Task<bool> KnockOut(CommandCall c)

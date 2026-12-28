@@ -490,7 +490,7 @@ public sealed partial class Extension
         Settings.Add(new(full, setting.Label + " (in the open conversation)", isSwitch ? ["on", "off"] : setting.Choices,
             p => ReferenceEquals(p, App.Preferences) && App.Current is { } here ? Read(setting, here) : setting.Usual,
             (_, value) => App.Current is not { } here || !IsFor(setting, here) ? "a channel or private chat has to be open"
-                : Change(setting, here, isSwitch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting, here) == "on" ? "off" : "on" : value))
+                : ChangeTyped(setting, here, value))
         {
             IsSwitch = isSwitch,
         });
@@ -499,6 +499,17 @@ public sealed partial class Extension
 
     /// <summary>The settings that a conversation has from this one, in the order they were added.</summary>
     public IReadOnlyList<ExtensionSetting> SettingsOf(Conversation where) => [.. _conversationSettings.Select(s => s.Setting).Where(s => IsFor(s, where))];
+
+    /// <summary>The same by name, for /chanset.</summary>
+    internal IEnumerable<NamedSetting<Conversation>> NamedSettingsOf(Conversation where) => SettingsOf(where).Select(s => new NamedSetting<Conversation>(
+        Full(s), s.Label, s.Kind == ExtensionSettingKind.Switch ? ["on", "off"] : s.Choices, c => Read(s, c), (c, value) => ChangeTyped(s, c, value))
+    {
+        IsSwitch = s.Kind == ExtensionSettingKind.Switch,
+        Usual = s.Usual,
+    });
+
+    private string? ChangeTyped(ExtensionSetting setting, Conversation where, string value) =>
+        Change(setting, where, setting.Kind == ExtensionSettingKind.Switch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting, where) == "on" ? "off" : "on" : value);
 
     private bool IsFor(ExtensionSetting setting, Conversation where) =>
         where.IsTalk && _conversationSettings.Find(s => s.Setting == setting).IsFor is var isFor && (isFor is null || Guard(() => isFor(where), false));

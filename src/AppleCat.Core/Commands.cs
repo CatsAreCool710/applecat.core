@@ -234,11 +234,11 @@ public static partial class Commands
             [] => Invitations(c),
             _ => Usage(c, "invite"),
         }),
-        new("kick", "[CHANNEL] NICK [REASON]", "Kicks someone from the channel", Kick),
+        new("kick", "[CHANNEL] NICK[,NICK…] [REASON]", "Kicks someone from the channel, or several at once", Kick),
         new("bans", "[CHANNEL] [NICK or TEXT]", "Lists the bans of a channel, or only those that fit someone or have a text in them",
             c => c.TakeChannel().Text.Length > 0 ? FindBans(c) : ListOf(c, 'b', "bans"), "banlist"),
         new("quiets", "[CHANNEL]", "Lists the mutes of a channel (+q)", c => ListOf(c, 'q', "quiets"), "quietlist"),
-        new("exceptions", "[CHANNEL]", "Lists the ban exceptions of a channel (+e)", c => ListOf(c, 'e', "exceptions"), "exceptlist"),
+        new("exceptions", ExceptionUsage, "Lists the ban exceptions of a channel (+e), or adds or removes some", c => Exceptions(c, 'e', "exceptions"), "exceptlist"),
         new("op", "[CHANNEL] NICK…", "Gives op (+o)", c => Status(c, 'o', true)),
         new("deop", "[CHANNEL] NICK…", "Removes op (-o)", c => Status(c, 'o', false), "dop"),
         new("halfop", "[CHANNEL] NICK…", "Gives halfop (+h)", c => Status(c, 'h', true)),
@@ -434,10 +434,10 @@ public static partial class Commands
         Service("bs", "BotServ"),
         Service("as", "AuthServ"),
         Service("x3", "X3"),
-        new("bouncer", "[use, add host=ADDRESS name=NAME… import=yes, change NAME WHAT=VALUE…, remove, on, off, import or logout NAME, login NAME ACCOUNT PASSWORD, trust NAME FINGERPRINT or none, commands NAME COMMAND; COMMAND, "
-            + "away NAME on or off, channel [CHANNEL] relay=, reattach=, detach= or after=, certificate [add, list or remove FINGERPRINT], users, user add NAME PASSWORD [admin], "
-            + "user remove, on or off NAME, notice TEXT, or status]",
-            "Lists or changes the networks of soju or ZNC. Put quotes around a value with spaces", Bouncer),
+        new("bouncer", "[list, add [-name NAME] [-import] [OPTIONS] ADDRESS [PORT] [PASSWORD], modify [OPTIONS] NAME, remove [-yes] NAME, use, on, off, import or logout NAME, login NAME ACCOUNT PASSWORD, "
+            + "trust NAME FINGERPRINT or none, commands NAME COMMAND; COMMAND, away NAME on or off, channel [list, or modify [-relay, -reattach or -detach WHAT] [-after TIME] [-buffer LINES] [CHANNEL]], "
+            + "certificate [add, list or remove FINGERPRINT], user [list, add [-admin] NAME PASSWORD, remove [-yes] NAME, or on or off NAME], notice TEXT, or status]",
+            "Lists, adds, changes or removes the networks of soju or ZNC, and looks after its channels and users", Bouncer),
         new("soundprofile", "[NAME, save NAME or remove NAME]", "Lists the sound profiles, chooses which sounds are on, or saves the ones that are as your own profile", SoundProfileOf),
         new("soundtheme", "[NAME, default, add FILE or FOLDER, remove NAME, new FOLDER, check [FOLDER], pack FOLDER [FILE], or play [NAME]]", "Lists your sound themes, chooses one or adds one, and helps to make one", SoundThemeOf),
         new("colortheme", "[NAME, default, save NAME, add FILE, export NAME [FILE] or remove NAME]", "Lists the color themes, chooses one, or keeps your colors as one", ColorThemeOf),
@@ -699,7 +699,7 @@ public static partial class Commands
         {
             "ALLCHAN" or "ALLSERV" => 0,
             "ALIAS" or "BIND" or "FOREACH" => 1,
-            "NETWORK" when CommandCall.Split(rest) is { After: var set } && CommandCall.Split(set).First.Equals("commands", StringComparison.OrdinalIgnoreCase) => 2,
+            "NETWORK" or "SERVER" when CommandCall.Split(rest) is { After: var set } && CommandCall.Split(set).First.Equals("commands", StringComparison.OrdinalIgnoreCase) => 2,
             "TIMER" => 3,
             _ => -1,
         };
@@ -729,8 +729,7 @@ public static partial class Commands
             || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && ExtensionSecret().IsMatch(call.After))
             || (!ByName.ContainsKey(call.First) && CommandCall.Split(call.After) is { After.Length: > 0 } key && key.First.Equals("signin", StringComparison.OrdinalIgnoreCase))
             || (call.First.ToUpperInvariant() is "SERVER" or "NETWORK" or "CHANNEL" && HasNetworkSecret(call.First.ToLowerInvariant(), call.After))
-            || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "LOGIN" or "USER" or "COMMANDS")
-            || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && Values(call.After).Values.ContainsKey("pass"))
+            || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && HasBouncerSecret(call.After))
             || (call.First.Equals("bitlbee", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "IDENTIFY" or "REGISTER" or "ACCOUNT")
             || (call.First.Equals("otr", StringComparison.OrdinalIgnoreCase) && call.After.StartsWith("auth", StringComparison.OrdinalIgnoreCase)));
 
@@ -961,130 +960,6 @@ public static partial class Commands
 
     private static Task<bool> ListOf(CommandCall c, char mode, string command) => c.TakeChannel().Channel is { } channel
         ? c.Network.SendAsync("MODE", channel, "+" + mode) : Usage(c, command);
-
-    private static async Task<bool> Bouncer(CommandCall c)
-    {
-        var (what, rest) = CommandCall.Split(c.Rest);
-        if (_bouncerWork.Contains(what.ToLowerInvariant()))
-        {
-            return await WorkOnBouncer(c, what.ToLowerInvariant());
-        }
-
-        var isZnc = c.Network.Config.Bouncer == BouncerKind.Znc;
-        if (c.Network.Config.Bouncer != BouncerKind.None && !await c.Network.ListBouncerNetworksAsync(isAsked: true))
-        {
-            return false;
-        }
-
-        var networks = c.Network.BouncerNetworks.Values;
-        if (what.Length == 0 || what.Equals("list", StringComparison.OrdinalIgnoreCase))
-        {
-            foreach (var network in networks.OrderBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase))
-            {
-                Show(c, $"{network.Name}: {network.State}{(network.Error is { } error ? ", " + error : "")}");
-            }
-
-            return await Answer(c, networks.Count == 0 ? "No networks from a bouncer here" : Listed(c, Wording.Count(networks.Count, "network", "networks")));
-        }
-
-        if (what.Equals("add", StringComparison.OrdinalIgnoreCase))
-        {
-            var (values, left) = Values(rest);
-            var isWanted = values.Remove("import", out var import) && import.ToUpperInvariant() is "YES" or "ON" or "1" or "TRUE";
-            if (left.Length > 0 || !values.TryGetValue("host", out var host) || (isZnc && !values.ContainsKey("name")))
-            {
-                return await Usage(c, "bouncer");
-            }
-
-            var added = "";
-            var called = values.GetValueOrDefault("name", host);
-            if (!(isZnc ? await AddToZnc(c, values) : await c.Network.SendAsync(async irc => added = await irc.AddBouncerNetworkAsync(values))))
-            {
-                return false;
-            }
-
-            if (!isWanted)
-            {
-                return isZnc || await Answer(c, $"Added {called}");
-            }
-
-            // What came of it on ZNC shows in its list.
-            if (isZnc && (!await c.Network.ListBouncerNetworksAsync(isAsked: true)
-                || !c.Network.BouncerNetworks.Values.Any(n => n.Name.Equals(called, StringComparison.OrdinalIgnoreCase))))
-            {
-                return false;
-            }
-
-            var made = c.Network.BouncerNetworks.Values.FirstOrDefault(n => isZnc ? n.Name.Equals(called, StringComparison.OrdinalIgnoreCase) : n.Id == added)
-                ?? new BouncerNetwork(added, System.Collections.Immutable.ImmutableSortedDictionary<string, string>.Empty.Add("name", called));
-            var here = c.App.AddBouncerNetwork(c.Network, made);
-            await here.ConnectAsync();
-            return await Answer(c, $"Added {here.Title} to {c.Network.BouncerName} and to AppleCat");
-        }
-
-        // The name is what is left when the values are taken out, since it can have spaces.
-        var (changes, name) = Values(rest);
-        var isRemoval = what.Equals("remove", StringComparison.OrdinalIgnoreCase);
-        if ((!isRemoval && !what.Equals("change", StringComparison.OrdinalIgnoreCase)) || name.Length == 0 || isRemoval == changes.Count > 0)
-        {
-            return await Usage(c, "bouncer");
-        }
-
-        if (networks.FirstOrDefault(n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } found)
-        {
-            return await Problem(c, $"The bouncer has no network {name}");
-        }
-
-        if (isZnc)
-        {
-            // What came of it, ZNC says itself.
-            return isRemoval ? await c.Network.SendAsync("ZNC", "*status", $"DelNetwork {found.Name}")
-                : await Problem(c, "Change ZNC's networks with /controlpanel, such as /controlpanel SetNetwork Nick $me NETWORK NICK");
-        }
-
-        return isRemoval
-            ? await c.Network.SendAsync(irc => irc.RemoveBouncerNetworkAsync(found.Id)) && await Answer(c, $"Removed {found.Name}")
-            : await c.Network.SendAsync(irc => irc.ChangeBouncerNetworkAsync(found.Id, changes)) && await Answer(c, $"Changed {found.Name}");
-    }
-
-    /// <summary>ZNC adds a network by its name, and one of its modules knows the rest.</summary>
-    private static async Task<bool> AddToZnc(CommandCall c, Dictionary<string, string> values)
-    {
-        var name = values["name"];
-        if (name.Length == 0 || !name.All(n => char.IsAsciiLetterOrDigit(n) || n is '-' or '_'))
-        {
-            return await Problem(c, "ZNC's names for networks have only letters, numbers, - and _");
-        }
-
-        if (values.Values.Any(v => v.Any(char.IsWhiteSpace)))
-        {
-            return await Problem(c, "ZNC doesn't take values with spaces here");
-        }
-
-        var usesTls = !(values.TryGetValue("tls", out var tls) && tls is "0" or "no" or "off" or "false");
-        var port = values.GetValueOrDefault("port", usesTls ? "6697" : "6667");
-        var pass = values.TryGetValue("pass", out var password) ? " " + password : "";
-        return await Tell("*status", $"AddNetwork {name}")
-            && await Tell("*controlpanel", $"AddServer $me {name} {values["host"]} {(usesTls ? "+" : "")}{port.TrimStart('+')}{pass}")
-            && (!values.TryGetValue("nickname", out var nick) || await Tell("*controlpanel", $"SetNetwork Nick $me {name} {nick}"));
-
-        Task<bool> Tell(string module, string command) => c.Network.SendAsync("ZNC", module, command);
-    }
-
-    /// <summary>Takes words such as host=irc.example.org or name="My net" out of a text.</summary>
-    internal static (Dictionary<string, string> Values, string Left) Values(string text)
-    {
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (Match match in Value().Matches(text))
-        {
-            values[match.Groups["name"].Value.ToLowerInvariant()] = match.Groups["quoted"].Success ? match.Groups["quoted"].Value : match.Groups["value"].Value;
-        }
-
-        return (values, string.Join(' ', CommandCall.Words(Value().Replace(text, " "))));
-    }
-
-    [GeneratedRegex("""(?<!\S)(?<name>[A-Za-z][A-Za-z0-9-]*)=(?:"(?<quoted>[^"]*)"|(?<value>\S*))""")]
-    private static partial Regex Value();
 
     private static async Task<bool> Cycle(CommandCall c)
     {
@@ -1541,15 +1416,22 @@ public static partial class Commands
     private static async Task<bool> Kick(CommandCall c)
     {
         var (channel, rest) = c.TakeChannel();
-        var (nick, reason) = CommandCall.Split(rest);
-        if (channel is null || nick.Length == 0)
+        var (nicks, reason) = TakeNicks(rest);
+        if (channel is null || nicks.Count == 0)
         {
             return await Usage(c, "kick");
         }
 
+        // One by one, since few servers take several at once.
         reason = reason.Length > 0 ? reason : c.Network.KickMessage;
-        return await (reason.Length == 0
-            ? c.Network.SendAsync("KICK", channel, nick) : c.Network.SendAsync("KICK", channel, nick, ChatNetwork.OneLine(reason)));
+        var isDone = true;
+        foreach (var nick in nicks.Distinct(c.Network.Names))
+        {
+            isDone &= await (reason.Length == 0
+                ? c.Network.SendAsync("KICK", channel, nick) : c.Network.SendAsync("KICK", channel, nick, ChatNetwork.OneLine(reason)));
+        }
+
+        return isDone;
     }
 
     private static async Task<bool> Status(CommandCall c, char mode, bool isAdded)

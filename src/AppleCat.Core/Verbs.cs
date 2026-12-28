@@ -24,15 +24,17 @@ internal static class Verbs
 {
     private static readonly FrozenDictionary<string, string[]> Known = new Dictionary<string, string[]>
     {
-        ["network"] = ["list", "add", "modify", "remove", "connect", "disconnect", "move", "next", "previous", "set"],
+        ["network"] = ["list", "add", "modify", "remove", "connect", "disconnect", "move", "next", "previous", "register", "verify", "set"],
         ["server"] = ["list", "add", "modify", "remove", "connect", "disconnect"],
         ["channel"] = ["list", "add", "modify", "remove"],
         ["bookmarks"] = ["goto", "note", "remove"],
-        ["bouncer"] = ["list", "use", "add", "change", "remove", "on", "off", "import", "login", "logout", "trust", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"],
+        ["bouncer"] = ["list", "use", "add", "modify", "remove", "on", "off", "import", "login", "logout", "trust", "commands", "away", "channel", "certificate", "users", "user", "notice", "status"],
         ["certificate"] = ["make", "add", "trust"],
         ["colortheme"] = ["save", "add", "export", "remove"],
-        ["dcc"] = ["chat", "send", "get", "close", "list", "clear"],
+        ["dcc"] = ["chat", "send", "get", "close", "trust", "list", "clear"],
         ["dnd"] = ["on", "off", "until", "hours", "allow", "deny", "list"],
+        ["exceptions"] = ["list", "add", "remove"],
+        ["invites"] = ["list", "add", "remove"],
         ["layout"] = ["save", "load", "remove", "reset", "list"],
         ["log"] = ["on", "off", "where", "file", "list", "open", "close"],
         ["own_sounds"] = ["add", "play", "remove", "rename"],

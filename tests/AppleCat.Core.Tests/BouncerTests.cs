@@ -117,9 +117,9 @@ public sealed class BouncerTests : IDisposable
             return isSent ? await server.Expect("PRIVMSG BouncerServ") : t.App.Announcer.Last;
         }
 
-        Assert.Equal("PRIVMSG BouncerServ :user create -username \"ann\" -password \"pa55\" -admin", await Type("/bouncer user add ann pa55 admin"));
-        Assert.Equal("PRIVMSG BouncerServ :channel update \"#a\" -relay-detached none -detach-after 2h", await Type("/bouncer channel #a relay=none after=2h"));
-        Assert.Contains("relay is one of", await Type("/bouncer channel #a relay=some", false), StringComparison.Ordinal);
+        Assert.Equal("PRIVMSG BouncerServ :user create -username \"ann\" -password \"pa55\" -admin", await Type("/bouncer user add -admin ann pa55"));
+        Assert.Equal("PRIVMSG BouncerServ :channel update \"#a\" -relay-detached none -detach-after 2h", await Type("/bouncer channel modify -relay none -after 2h #a"));
+        Assert.Contains("-relay takes one of", await Type("/bouncer channel modify -relay some #a", false), StringComparison.Ordinal);
         Assert.Equal("PRIVMSG BouncerServ :server notice \"Back soon\"", await Type("/bouncer notice Back soon"));
         Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("pa55", StringComparison.Ordinal));
     });
@@ -140,7 +140,7 @@ public sealed class BouncerTests : IDisposable
         await TellStatus();
         await t.Until(() => t.Listener.Said.Exists(s => s.Contains("soju has no networks yet", StringComparison.Ordinal)), "told that there are none");
 
-        var typing = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer add host=irc.libera.chat name=libera import=yes");
+        var typing = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer add -import -name libera irc.libera.chat");
         await TellStatus();
         var asked = await server.Expect("BOUNCER ADDNETWORK ");
         Assert.Contains("host=irc.libera.chat", asked, StringComparison.Ordinal);
