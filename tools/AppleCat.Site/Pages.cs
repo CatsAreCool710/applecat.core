@@ -18,6 +18,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using AppleCat.Core;
 
 namespace AppleCat.Site;
 
@@ -63,7 +64,7 @@ internal static class Pages
         <ul>
         <li>Several networks at once, with bouncers such as ZNC and soju</li>
         <li>Speech through your screen reader, with your choice of what is said and how</li>
-        <li>Sounds for 54 events, and notifications that you can answer</li>
+        <li>Sounds for {Sounds.All.Length} events, and notifications that you can answer</li>
         <li>History that starts where you left off, and text logs</li>
         <li>Scripts and plugins</li>
         </ul>
