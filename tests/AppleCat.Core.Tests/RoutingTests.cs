@@ -118,6 +118,18 @@ public sealed class RoutingTests
     });
 
     [Fact]
+    public void Removing_a_network_asks_only_about_what_there_is() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _);
+        var title = t.Network.Title;
+        Assert.Equal(($"Remove {title}?", false), await t.App.AskBeforeRemovingAsync(t.Network));
+        t.App.Secrets.Keep(Secrets.Account(t.Network.Config.Id), "pa55");
+        Assert.Equal(($"Remove {title} and its saved passwords?", false), await t.App.AskBeforeRemovingAsync(t.Network));
+        t.App.History.Add(t.Network.Config.Id, "bob", new StoredLine(Noon, LineKind.Message, "bob", "hi"));
+        Assert.True((await t.App.AskBeforeRemovingAsync(t.Network)).HasHistory);
+    });
+
+    [Fact]
     public void Hidden_levels_and_errors_go_where_they_are_told() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);

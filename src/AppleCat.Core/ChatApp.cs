@@ -512,6 +512,30 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         LineAsked?.Invoke(conversation, line);
     }
 
+    private static IEnumerable<string> SecretsOf(ChatNetwork network)
+    {
+        var id = network.Config.Id;
+        return new[]
+        {
+            Core.Secrets.Account(id), Core.Secrets.Server(id), Core.Secrets.Bouncer(id),
+            Core.Secrets.Proxy(id), Core.Secrets.Certificate(id), Core.Secrets.Commands(id),
+            Core.Secrets.OtrKey(id),
+        }
+        .Concat(network.Config.Channels.Select(c => Core.Secrets.ChannelKey(id, c.Name)))
+        .Concat(network.Fish.Names.Select(n => Core.Secrets.FishKey(id, n)));
+    }
+
+    /// <summary>
+    /// What to ask before a network is removed, and whether it has history here that can go too.
+    /// One that never connected has nothing to ask about.
+    /// </summary>
+    public async Task<(string Question, bool HasHistory)> AskBeforeRemovingAsync(ChatNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        var hasSecrets = SecretsOf(network).Any(s => Secrets.Find(s) is { Length: > 0 });
+        return ($"Remove {network.Title}{(hasSecrets ? " and its saved passwords" : "")}?", await History.NewestAsync(network.Config.Id) is not null);
+    }
+
     /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
     public async Task RemoveNetworkAsync(ChatNetwork network, bool forgetsHistory)
     {
@@ -530,14 +554,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         PlaceWindows();
         var id = network.Config.Id;
-        foreach (var secret in new[]
-        {
-            Core.Secrets.Account(id), Core.Secrets.Server(id), Core.Secrets.Bouncer(id),
-            Core.Secrets.Proxy(id), Core.Secrets.Certificate(id), Core.Secrets.Commands(id),
-            Core.Secrets.OtrKey(id),
-        }
-        .Concat(network.Config.Channels.Select(c => Core.Secrets.ChannelKey(id, c.Name)))
-        .Concat(network.Fish.Names.Select(n => Core.Secrets.FishKey(id, n))))
+        foreach (var secret in SecretsOf(network))
         {
             Secrets.Keep(secret, null);
         }
