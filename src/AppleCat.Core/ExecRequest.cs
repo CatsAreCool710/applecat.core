@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
+
 namespace AppleCat.Core;
 
 /// <summary>Where the output of a program goes.</summary>
@@ -32,8 +34,11 @@ internal enum ExecTarget
 /// <summary>What was asked for with /exec.</summary>
 internal sealed record ExecRequest
 {
-    private static readonly string[] _options = ["nosh", "out", "msg", "notice", "name", "in", "window", "close", "quiet"];
+    private static readonly string[] _options = ["nosh", "out", "msg", "notice", "name", "in", "window", "close", "quiet", "limit"];
     private static readonly string[] _signals = ["hup", "int", "quit", "kill", "term", "usr1", "usr2", "stop", "cont"];
+
+    /// <summary>In place of the number of a program: all that are running.</summary>
+    public const string Everything = "*";
 
     public static IEnumerable<string> Options => _options.Select(o => "-" + o);
 
@@ -52,6 +57,9 @@ internal sealed record ExecRequest
 
     /// <summary>Doesn't say that it ended.</summary>
     public bool IsSilent { get; init; }
+
+    /// <summary>So many lines are shown or sent at most, in place of what the settings say. 0 is all.</summary>
+    public int? Most { get; init; }
 
     /// <summary>Shows nothing of what it writes.</summary>
     public bool IsQuiet { get; init; }
@@ -113,13 +121,19 @@ internal sealed record ExecRequest
                 "notice" => request with { To = ExecTarget.Notice, Target = Value() },
                 "name" => request with { Name = Value() },
                 "quiet" => request with { IsQuiet = true },
+                "limit" => request with { Most = int.TryParse(Value(), NumberStyles.None, CultureInfo.InvariantCulture, out var most) ? most : -1 },
                 "window" => request with { MovesHere = true },
-                "close" => request with { Signal = "close", Running = Value() },
+                "close" => request with { Signal = "close", Running = Value() is { Length: > 0 } which ? which : Everything },
                 _ => request with { Running = Value() },
             };
             if (request.To is ExecTarget.Message or ExecTarget.Notice && request.Target.Length == 0)
             {
                 return (request, "To whom? Give a nick or a channel after it");
+            }
+
+            if (request.Most < 0)
+            {
+                return (request, "How many lines? Give a number after -limit, as in -limit 10");
             }
 
             if (fits[0] is "close" or "in" && request.Running.Length == 0)

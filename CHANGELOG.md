@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `/exec` sends all that a program writes to others, and no longer stops at 100 lines (`exec_sent`). It is in the list of programs until the last line went out, and `/exec -close` alone ends everything and sends no more. Nothing could stop it. `-limit 10` limits one command.
 - A script's command for a nick asks for one when there is none, takes the other person in a private chat, and Tab offers the nicks. One for a message takes the last that someone wrote, and not what AppleCat said since.
 - What answers a command is a line where it was typed, and not only spoken. That goes for scripts and plugins too, such as `/np -me`. A program sets `ChatApp.HasDialog` while a dialog is open, since what is said there answers no command.
 - `NetworkConfig.AddressKind` and `LocalAddress` are `ip_version` and `local_address` in `Own` now, as `Preferences` has them for all networks. `UseProxy` is `ProxyUse`: that of the settings, one of its own, or none. What was saved is taken over.

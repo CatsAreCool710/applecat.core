@@ -17,6 +17,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
 
 namespace AppleCat.Core;
@@ -27,6 +28,10 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
     /// <summary>More than this at once is only counted aloud, as with the answers of commands.</summary>
     private const int MostRead = 20;
 
+    /// <summary>So many lines go at once, and the rest one by one.</summary>
+    private const int FreeLines = 4;
+
+    private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _shown = [];
     private readonly Queue<string> _unsent = new();
     private Task? _sending;
@@ -67,6 +72,13 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
             // What comes later isn't of this command.
         }
 
+        // It is still running for the user, who can end it, until the last line went out.
+        if (_unsent.Count > FreeLines && !IsClosed)
+        {
+            var app = Where.Network.App;
+            app.Write(Where, [$"{Phrases.Count(_unsent.Count, "line")} still to send, {(int)SendPace.Usual.PerLine.TotalSeconds} seconds or more for each. /exec -close stops it"], interrupts: false);
+        }
+
         while (_sending is { IsCompleted: false } sending)
         {
             await sending;
@@ -76,7 +88,7 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
         var unsent = _sent > limits.Sent && limits.Sent > 0 && !IsClosed ? _sent - limits.Sent : 0;
         if (unsent > 0)
         {
-            _shown.Add($"{Phrases.Count(unsent, "more line wasn't sent", "more lines weren't sent")}, as /set exec_sent says");
+            _shown.Add($"{Phrases.Count(unsent, "more line wasn't sent", "more lines weren't sent")}");
         }
 
         var ending = IsClosed ? $"Process {Title} was closed" : $"Process {Title} ended with code {code.ToString(CultureInfo.InvariantCulture)}";
@@ -177,8 +189,23 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
 
     private async Task SendAsync()
     {
-        while (!IsClosed && _unsent.TryDequeue(out var line))
+        // What AppleCat and a bouncer have taken can't be taken back. So it goes to them as slowly
+        // as they send it on, and stops when the user says so.
+        for (var number = 0; !IsClosed && _unsent.TryDequeue(out var line); number++)
         {
+            if (number >= FreeLines)
+            {
+                try
+                {
+                    await _stopped.Task.WaitAsync(SendPace.Usual.PerLine + TimeSpan.FromSeconds((double)line.Length / SendPace.Usual.BytesPerSecond));
+                    return;
+                }
+                catch (TimeoutException)
+                {
+                    // Nobody stopped it, so it is the turn of the next line.
+                }
+            }
+
             var isSent = request.To == ExecTarget.Here
                 ? await Where.Network.SayAsync(Where, line)
                 : await Where.Network.SayAsync(request.Target, line, request.To == ExecTarget.Notice ? MessageKind.Notice : MessageKind.Message);
@@ -210,6 +237,7 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
     public void Close()
     {
         IsClosed = true;
+        _stopped.TrySetResult();
         try
         {
             process.Kill(entireProcessTree: true);

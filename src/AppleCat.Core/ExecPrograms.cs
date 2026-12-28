@@ -77,7 +77,7 @@ internal sealed class ExecPrograms(ChatApp app)
 
         // The lowest free number, so that the usual one program is always the same.
         var number = Enumerable.Range(0, _running.Count + 1).First(n => _running.TrueForAll(r => r.Number != n));
-        var running = new ExecProcess(number, request, where, started, new(app.Preferences.ExecShown, app.Preferences.ExecSent, app.Preferences.ExecEnding));
+        var running = new ExecProcess(number, request, where, started, new(request.Most ?? app.Preferences.ExecShown, request.Most ?? app.Preferences.ExecSent, app.Preferences.ExecEnding));
         _running.Add(running);
         _ = FollowAsync(running);
         return null;

@@ -43,6 +43,14 @@ public static partial class Commands
         }
 
         var programs = c.App.Programs;
+        if (request.Running == ExecRequest.Everything)
+        {
+            // What has to stop has to stop at once, without looking up its number.
+            var all = programs.Running;
+            programs.CloseAll();
+            return !all.IsEmpty || await Problem(c, "No program is running");
+        }
+
         if (request.Running.Length > 0)
         {
             return programs.Find(request.Running) is { } running ? await ChangeProgram(c, request, running)

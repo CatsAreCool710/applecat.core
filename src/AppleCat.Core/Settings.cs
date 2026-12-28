@@ -1031,8 +1031,8 @@ public sealed class Preferences : ISoundChoice
     /// <summary>So many lines of one program are shown at most. 0 is all.</summary>
     public int ExecShown { get; set; } = 1000;
 
-    /// <summary>So many are sent to others at most. 0 is all.</summary>
-    public int ExecSent { get; set; } = 100;
+    /// <summary>So many are sent to others at most, 0 is all.</summary>
+    public int ExecSent { get; set; }
 
     /// <summary>The pattern for <see cref="TimeFormat.Custom"/>, such as "HH:mm:ss".</summary>
     public string TimePattern { get; set; } = "HH:mm";
@@ -1936,6 +1936,17 @@ public sealed partial class SettingsStore(string folder)
             }
 
             settings.Version = 4;
+        }
+
+        if (settings.Version < 5)
+        {
+            // Everything goes out now, until the user stops it.
+            if (settings.Preferences.ExecSent == 100)
+            {
+                settings.Preferences.ExecSent = new Preferences().ExecSent;
+            }
+
+            settings.Version = 5;
         }
 
         return settings;

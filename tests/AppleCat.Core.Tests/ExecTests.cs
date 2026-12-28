@@ -125,10 +125,38 @@ public sealed class ExecTests : IDisposable
         Assert.True(await Type(t, "/exec -m ann echo oops 1>&2&& echo one&& echo two&& echo three"));
         await t.Until(() => Lines(t).Any(l => l.Contains("ended with code", StringComparison.Ordinal)), "the end");
         Assert.Contains("oops", Lines(t).Select(l => l.Trim()));
-        Assert.Contains("1 more line wasn't sent, as /set exec_sent says", Lines(t));
+        Assert.Contains("1 more line wasn't sent", Lines(t));
         Assert.EndsWith("one", await server.Expect("PRIVMSG ann"), StringComparison.Ordinal);
         Assert.EndsWith("two", await server.Expect("PRIVMSG ann"), StringComparison.Ordinal);
         Assert.DoesNotContain(server.Received, l => l.Contains("three", StringComparison.Ordinal) || l.Contains("oops", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Much_of_it_can_be_stopped_on_its_way_to_others() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), folder: _folder) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var rows = OperatingSystem.IsWindows() ? "for /l %i in (1,1,45) do @echo row%i" : "for i in $(seq 45); do echo row$i; done";
+
+        Assert.True(await Type(t, "/exec -msg ann " + rows));
+        await t.Until(() => Lines(t).Any(l => l.Contains(" lines still to send", StringComparison.Ordinal)), "all of them");
+        Assert.Single(t.App.Programs.Running);
+        Assert.True(await Type(t, "/exec -close"));
+        await t.Until(() => t.App.Programs.Running.IsEmpty, "stopped");
+        Assert.False(await Type(t, "/exec -close"));
+
+        // Once with a limit, and what goes with it.
+        Assert.False(await Type(t, "/exec -limit many -msg ann " + rows));
+        Assert.True(await Type(t, "/exec -limit 2 -msg bob " + rows));
+        await t.Until(() => Lines(t).Contains("43 more lines weren't sent"), "the limit");
+        Assert.Equal(0, t.App.Preferences.ExecSent);
+        await t.Network.SayAsync("ann", "enough");
+        await server.Expect("PRIVMSG ann enough");
+        Assert.InRange(server.Received.Count(l => l.StartsWith("PRIVMSG ann row", StringComparison.Ordinal)), 1, 5);
+        Assert.Equal(2, server.Received.Count(l => l.StartsWith("PRIVMSG bob row", StringComparison.Ordinal)));
     });
 
     [Theory]
@@ -147,7 +175,7 @@ public sealed class ExecTests : IDisposable
     [InlineData("-n dir", "-n can be -nosh or -notice or -name")]
     [InlineData("-bad dir", "/exec has no option -bad")]
     [InlineData("-msg", "To whom? Give a nick or a channel after it")]
-    [InlineData("-close", "Which program? /exec lists them")]
+    [InlineData("-in", "Which program? /exec lists them")]
     [InlineData("-kill", "Which program? /exec lists them")]
     public void A_wrong_option_is_told(string text, string wrong) => Assert.Equal(wrong, ExecRequest.Read(text).Wrong);
 
