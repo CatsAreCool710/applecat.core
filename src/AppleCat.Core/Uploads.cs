@@ -92,6 +92,62 @@ public sealed class Uploads(ChatApp app)
         return SendAsync(where, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n"))), "text.txt");
     }
 
+    /// <summary>Puts a long text on the paste site in the settings, which everyone with the link can read.</summary>
+    public async Task<bool> PasteAsync(Conversation where, string text)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        ArgumentNullException.ThrowIfNull(text);
+        if (PasteSite.Of(app.Preferences) is not { } site)
+        {
+            app.Announcer.Answer("There is no paste site. /set paste_site takes one");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            app.Announcer.Answer("There is no text in it");
+            return false;
+        }
+
+        text = text.ReplaceLineEndings("\n");
+        await using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
+        return await SendAsync(where, content, "The text", async stop =>
+        {
+            using var own = new HttpClientHandler { UseCookies = false };
+            using var web = Web(where.Network, own);
+            return await site.SendAsync(web, text, stop);
+        });
+    }
+
+    /// <summary>Puts a text file there.</summary>
+    public async Task<bool> PasteFileAsync(Conversation where, string path)
+    {
+        const long Longest = 1_000_000;
+        try
+        {
+            path = PathOf(path);
+            if (new FileInfo(path).Length > Longest)
+            {
+                app.Announcer.Answer($"{Path.GetFileName(path)} is too long. Up to {Size(Longest)} can go there");
+                return false;
+            }
+
+            var text = await File.ReadAllTextAsync(path);
+            if (text.Contains('\0', StringComparison.Ordinal))
+            {
+                app.Announcer.Answer($"{Path.GetFileName(path)} isn't a text file. /upload sends other files");
+                return false;
+            }
+
+            return await PasteAsync(where, text);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            app.Announcer.Answer(e.Message);
+            return false;
+        }
+    }
+
     /// <summary>Several lines as one, with a space between them.</summary>
     public static string JoinLines(string text)
     {
@@ -112,6 +168,13 @@ public sealed class Uploads(ChatApp app)
             return false;
         }
 
+        return await SendAsync(where, content, name, stop => site is null
+            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop));
+    }
+
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send)
+    {
+        var network = where.Network;
         using var stop = new CancellationTokenSource();
         var upload = new Upload(where, name, content.Length, content, stop) { SaidAt = app.Clock.GetTimestamp() };
         _running.Add(upload);
@@ -119,7 +182,7 @@ public sealed class Uploads(ChatApp app)
         Uri link;
         try
         {
-            link = site is null ? await network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop.Token) : await ToSiteAsync(network, site, content, name, stop.Token);
+            link = await send(stop.Token);
         }
         catch (OperationCanceledException)
         {
@@ -167,13 +230,7 @@ public sealed class Uploads(ChatApp app)
     private async Task<Uri> ToSiteAsync(ChatNetwork network, Uri site, Stream content, string name, CancellationToken stop)
     {
         using var own = new HttpClientHandler { UseCookies = false };
-        if (network.Proxy is { } proxy)
-        {
-            own.Proxy = LinkPreviews.Through(proxy);
-        }
-
-        using var web = Download.Client(app.WebHandler ?? own);
-        web.Timeout = TimeSpan.FromMinutes(30);
+        using var web = Web(network, own);
         using var file = new StreamContent(content);
         file.Headers.ContentType = new(MimeUtility.GetMimeMapping(name));
         using var form = new MultipartFormDataContent { { file, app.Preferences.UploadField.Trim() is { Length: > 0 } field ? field : "file", name } };
@@ -184,8 +241,24 @@ public sealed class Uploads(ChatApp app)
             throw new IOException($"{site.Host} says {(int)answer.StatusCode} {answer.ReasonPhrase}");
         }
 
-        return Links.Find(text[..Math.Min(text.Length, 20000)].Replace("\\/", "/", StringComparison.Ordinal).Replace('"', ' '), Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel)
-            .Select(l => new Uri(l.Target)).FirstOrDefault(l => l.Scheme is "http" or "https") ?? throw new IOException($"{site.Host} gave no link");
+        return LinkIn(text) ?? throw new IOException($"{site.Host} gave no link");
+    }
+
+    /// <summary>The first link in what a site answers: a page, data, or only the link.</summary>
+    internal static Uri? LinkIn(string text) =>
+        Links.Find(text[..Math.Min(text.Length, 20000)].Replace("\\/", "/", StringComparison.Ordinal).Replace('"', ' '), Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel)
+            .Select(l => new Uri(l.Target)).FirstOrDefault(l => l.Scheme is "http" or "https");
+
+    private HttpClient Web(ChatNetwork network, HttpClientHandler own)
+    {
+        if (network.Proxy is { } proxy)
+        {
+            own.Proxy = LinkPreviews.Through(proxy);
+        }
+
+        var web = Download.Client(app.WebHandler ?? own);
+        web.Timeout = TimeSpan.FromMinutes(30);
+        return web;
     }
 
     /// <summary>Says now and then how far a big file is.</summary>

@@ -135,7 +135,7 @@ public sealed class ExecTests : IDisposable
     public void Much_of_it_can_be_stopped_on_its_way_to_others() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config(), folder: _folder) { Server = server };
+        await using var t = new TestApp(server.Config(), folder: _folder, pace: Irc.Net.SendPace.Usual) { Server = server };
         await t.App.StartAsync();
         await server.Accept();
         await t.Until(() => t.Network.IsConnected, "connected");

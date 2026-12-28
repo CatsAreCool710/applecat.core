@@ -73,10 +73,10 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
         }
 
         // It is still running for the user, who can end it, until the last line went out.
-        if (_unsent.Count > FreeLines && !IsClosed)
+        if (_unsent.Count > FreeLines && !IsClosed && Where.Network.PaceNow != SendPace.None)
         {
             var app = Where.Network.App;
-            app.Write(Where, [$"{Phrases.Count(_unsent.Count, "line")} still to send, {(int)SendPace.Usual.PerLine.TotalSeconds} seconds or more for each. /exec -close stops it"], interrupts: false);
+            app.Write(Where, [$"{Phrases.Count(_unsent.Count, "line")} still to send, {Where.Network.PaceNow.PerLine.TotalSeconds:0.#} seconds or more for each. /exec -close stops it"], interrupts: false);
         }
 
         while (_sending is { IsCompleted: false } sending)
@@ -197,7 +197,8 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
             {
                 try
                 {
-                    await _stopped.Task.WaitAsync(SendPace.Usual.PerLine + TimeSpan.FromSeconds((double)line.Length / SendPace.Usual.BytesPerSecond));
+                    var pace = Where.Network.PaceNow;
+                    await _stopped.Task.WaitAsync(pace.PerLine + TimeSpan.FromSeconds((double)line.Length / pace.BytesPerSecond));
                     return;
                 }
                 catch (TimeoutException)

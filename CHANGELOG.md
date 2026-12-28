@@ -47,6 +47,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `PasteSite` and `Uploads.PasteAsync` put a long text on dpaste.com, dpaste.org, paste.rs or a site of the user's own (`paste_site`, `paste_field`, `paste_days`). `/paste` does it with a file. `PasteGuard.Choices` offers it as `PasteChoice.Site`, last, as others can read it.
+- `PasteGuard.Usual` is what the user wants done with every long text without a question (`paste_long`).
+- `send_delay` and `send_at_once` say how fast lines go out, for all networks or one.
+- `spam_lines` takes many messages of one person for spam, and `spam_ignore` ignores who sent spam for some minutes. Both are off.
 - Color themes: `ColorThemes` has six, and keeps, reads and writes those of the user. `/colortheme` chooses and keeps them. `WindowColors.Of` has the colors of windows, and `ChatColors.Of` those of messages, always readable. A program sets `ChatApp.IsSystemDark`.
 - `ChatColors.Window` can be changed too, such as the background and the accent, and `ChatColors.Numbered` are the 16 colors of messages. `/colors` shows them. `ColorNames` has a name for each of the 99.
 - `TypedStyles` shows `*this*` in bold and `_this_` underlined (`typed_styles`, off).

@@ -525,7 +525,7 @@ Spam is the same text again and again, from one person or several, or a message 
 - `/spam`: lists what it caught last
 - `/spam clear`: forgets that list
 
-The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come.
+The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come. With `/set spam_lines 8`, 8 messages of one person in spam_seconds are spam too, whatever is in them. `/set spam_ignore 5` also ignores who sent spam for 5 minutes.
 See: ignore, filter, requests, set
 
 ## unignore
@@ -1079,7 +1079,19 @@ Needs a server or bouncer that takes files.
 - `/upload C:\Files\cat.jpg`: uploads a file and gives you its link
 - `/upload`: says how far a file is
 - `/upload stop`: stops it
-See: dcc
+See: paste, dcc
+
+## paste
+Puts a text on a paste site, for one link in place of many messages. It is dpaste.com, unless you choose another. Anyone who has the link can read the text.
+- `/paste C:\Files\notes.txt`: puts a text file there, and gives you the link
+- `/paste -text a few words`: puts what you typed there
+
+dpaste.com, dpaste.org and paste.rs work without an account: `/set paste_site dpaste.org`. `/set paste_site none` uses none. `/set paste_days 30` has the site keep new texts for 30 days, where it lets you choose.
+
+AppleCat asks before it sends a text that makes 5 messages or more. `/set paste_verify_lines 10` asks from 10 on. `/set paste_long one_line` joins them into one line without asking, and `/set paste_long paste_site` always uses the site.
+
+/set paste_ lists all of these settings.
+See: upload, exec, set
 
 ## dcc
 Goes straight to the other person, without the server. You see each other's address. With `-secure` it is encrypted, if their client can do that. Both of you are then shown a fingerprint: when it is the same, nobody is in between.

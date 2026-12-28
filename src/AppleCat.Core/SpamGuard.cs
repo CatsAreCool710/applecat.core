@@ -61,15 +61,20 @@ public sealed partial class SpamGuard(ChatNetwork network)
 
         string? reason = null;
         var letters = string.Concat(text.Where(char.IsLetter)).ToLowerInvariant();
+        _said.Enqueue((now, nick, letters));
         if (letters.Length >= FewestLetters)
         {
             // It can come from many nicks, with other numbers at the end each time.
-            _said.Enqueue((now, nick, letters));
             var same = _said.Where(s => s.Text == letters).ToList();
             if (same.Count >= p.SpamRepeats)
             {
                 reason = same.Select(s => s.Nick).Distinct(network.Names).Count() is > 1 and var many ? $"{many} people wrote the same" : $"Written {same.Count} times";
             }
+        }
+
+        if (reason is null && p.SpamLines > 0 && _said.Count(s => network.Names.Equals(s.Nick, nick)) is var lines && lines >= p.SpamLines)
+        {
+            reason = $"Wrote {lines} messages in {Phrases.Count(p.SpamSeconds, "second")}";
         }
 
         if (reason is null && channel is not null && p.SpamNames > 0

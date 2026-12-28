@@ -759,6 +759,24 @@ public sealed class Preferences : ISoundChoice
     /// <summary>A text that makes this many messages or more is asked about first: it was most likely pasted by mistake. 0 for never.</summary>
     public int PasteAsksFrom { get; set; } = 5;
 
+    /// <summary>What happens with such a text.</summary>
+    public LongPaste LongPaste { get; set; }
+
+    /// <summary>One of <see cref="Core.PasteSite.Known"/>, the address of another, or "none".</summary>
+    public string PasteSite { get; set; } = Core.PasteSite.Known[0];
+
+    /// <summary>What another site calls the text in its form. Empty for one that takes the text as it is.</summary>
+    public string PasteField { get; set; } = "content";
+
+    /// <summary>After how many days a paste site should delete a text.</summary>
+    public int PasteDays { get; set; } = 7;
+
+    /// <summary>Milliseconds from one line to the next when many are sent. 0 sends them all at once.</summary>
+    public int SendDelay { get; set; } = 2000;
+
+    /// <summary>So many lines go out before that begins.</summary>
+    public int SendAtOnce { get; set; } = 5;
+
     /// <summary>Writing something ends being away.</summary>
     public bool ReturnsOnWriting { get; set; }
 
@@ -1262,6 +1280,12 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>How many people in a channel a message names to be spam, or 0 for any number.</summary>
     public int SpamNames { get; set; } = 6;
+
+    /// <summary>How many messages of one person within <see cref="SpamSeconds"/> are a flood, or 0 for no limit.</summary>
+    public int SpamLines { get; set; }
+
+    /// <summary>For how many minutes whoever sent spam is ignored, or 0 for not at all.</summary>
+    public int SpamIgnoreMinutes { get; set; }
 
     /// <summary>Warns of private messages that try to trick the user.</summary>
     public bool WarnsOfScams { get; set; } = true;

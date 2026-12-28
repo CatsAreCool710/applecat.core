@@ -204,6 +204,17 @@ public static partial class Commands
 
             return await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
+        new("paste", "FILE, or -text TEXT", "Puts a text on the paste site in the settings, and gives you the link", async c =>
+        {
+            if (c.Rest.Length == 0)
+            {
+                return await Usage(c, "paste");
+            }
+
+            const string Typed = "-text ";
+            return c.Rest.StartsWith(Typed, StringComparison.OrdinalIgnoreCase) ? await c.App.Uploads.PasteAsync(c.Conversation, c.Rest[Typed.Length..].Trim())
+                : await c.App.Uploads.PasteFileAsync(c.Conversation, c.Rest.Trim('"'));
+        }),
         new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], or list]", "Talks straight to someone, or sends and receives files, over DCC. Alone, lists them", Files),
         new("pin", "[up or down]", "Keeps this conversation above the others, or moves it among those that are", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),

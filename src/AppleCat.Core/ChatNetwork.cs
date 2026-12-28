@@ -330,8 +330,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         NetworkPace.Slow => new SendPace(TimeSpan.FromSeconds(4), 60, TimeSpan.FromSeconds(8)),
         NetworkPace.Fast => new SendPace(TimeSpan.FromSeconds(0.5), 1000, TimeSpan.FromSeconds(10)),
         NetworkPace.Unlimited => SendPace.None,
-        _ => SendPace.Usual,
+        _ => PaceOf(Preferences.SendDelay, Preferences.SendAtOnce),
     };
+
+    /// <summary>So many lines at once, and then one each time so many milliseconds went by.</summary>
+    private static SendPace PaceOf(int delay, int atOnce)
+    {
+        var usual = new Preferences();
+        return delay == 0 ? SendPace.None
+            : (delay, atOnce) == (usual.SendDelay, usual.SendAtOnce) ? SendPace.Usual
+            // A long line counts for more, as servers have it.
+            : new SendPace(TimeSpan.FromMilliseconds(delay), Math.Max(1, SendPace.Usual.BytesPerSecond * usual.SendDelay / delay), TimeSpan.FromMilliseconds(delay * atOnce));
+    }
 
     /// <summary>The server takes files, and gives links to them.</summary>
     public bool CanUpload => IsConnected && Rules.FileHost is not null;
@@ -2826,6 +2836,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         own?.Spoke(e.Sender.Name, e.Time);
         var isSpam = !e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect && !LineRedactor.IsKnownService(sender, e.Sender.Host)
             && Spam.Check(sender, isPrivate ? null : own, isPrivate ? sender : name, Irc.Text.FormattedText.Strip(text), e.Time) is not null;
+        if (isSpam && App.Preferences.SpamIgnoreMinutes > 0)
+        {
+            // With the address, as whoever floods a channel has another nick soon.
+            var mask = e.Sender is { User.Length: > 0, Host.Length: > 0 } ? $"*!{e.Sender.User}@{e.Sender.Host}" : sender;
+            SetIgnored(mask, true, IgnoredLines.WriteUntil(App.Clock.GetUtcNow().AddMinutes(App.Preferences.SpamIgnoreMinutes)));
+            Tell(own, LineKind.Info, Levels.ClientNotice, $"Ignoring {sender} for {Phrases.Count(App.Preferences.SpamIgnoreMinutes, "minute")}, for spam. /unignore {mask} ends it");
+        }
+
         if (isSpam && App.Preferences.HidesSpam)
         {
             return;

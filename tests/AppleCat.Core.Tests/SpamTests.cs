@@ -36,6 +36,32 @@ public class SpamTests
         t.Network.Handle(new MessageEvent { Sender = new IrcSource(who, "u", "h"), Conversation = where == "me" ? who : where, Text = text, Kind = MessageKind.Message, Time = _clock.GetUtcNow() });
 
     [Fact]
+    public void Whoever_floods_is_ignored_for_a_while() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        (t.App.Preferences.GuardsSpam, t.App.Preferences.SpamLines, t.App.Preferences.SpamIgnoreMinutes) = (true, 4, 5);
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "in #a");
+        for (var i = 1; i <= 6; i++)
+        {
+            await server.Send($":bob!b@b.example PRIVMSG #a :{i}");
+        }
+
+        await server.Send(":ann!a@a.example PRIVMSG #a :hello");
+        bool Has(string text) => t.Conversation("#a").Lines.Any(l => l.Text == text);
+        await t.Until(() => Has("hello"), "ann");
+        Assert.True(Has("4"));
+        Assert.False(Has("5"));
+        Assert.Equal("Wrote 4 messages in 60 seconds", t.Network.Spam.Caught[0].Reason);
+        Assert.True(Has("Ignoring bob for 5 minutes, for spam. /unignore *!b@b.example ends it"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/unignore *!b@b.example"));
+        Assert.Empty(t.Network.IgnoredEntries);
+    });
+
+    [Fact]
     public void The_same_again_and_again_is_quiet() => OneThread.Run(async () =>
     {
         await using var t = Start(out var cats);

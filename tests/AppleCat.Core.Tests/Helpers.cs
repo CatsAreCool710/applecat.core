@@ -102,7 +102,7 @@ internal sealed class TestApp : IAsyncDisposable
     private readonly string _logs = Path.Combine(Path.GetTempPath(), $"applecat-tests-logs-{Guid.NewGuid():N}");
 
     public TestApp(NetworkConfig? config = null, HistoryStore? history = null, TimeProvider? clock = null, Settings? settings = null, string? folder = null,
-        HttpMessageHandler? web = null, bool checksForUpdates = false)
+        HttpMessageHandler? web = null, bool checksForUpdates = false, Irc.Net.SendPace? pace = null)
     {
         if (!OneThread.IsOn)
         {
@@ -114,7 +114,7 @@ internal sealed class TestApp : IAsyncDisposable
         App = new ChatApp(settings, null, Secrets, new Irc.Net.MemorySecurePromiseStore(), history ?? new HistoryStore(null), Listener, clock)
         {
             IsActive = true,
-            Pace = Irc.Net.SendPace.None,
+            Pace = pace ?? Irc.Net.SendPace.None,
             WebHandler = web,
             MayCheckForUpdates = checksForUpdates,
             DataFolder = folder ?? Path.Combine(Path.GetTempPath(), "applecat-tests-none"),

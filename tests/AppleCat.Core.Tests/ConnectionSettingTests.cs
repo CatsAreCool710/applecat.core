@@ -26,7 +26,7 @@ public sealed class ConnectionSettingTests
     [Fact]
     public void Settings_count_for_all_networks_unless_one_has_its_own() => OneThread.Run(async () =>
     {
-        await using var t = new TestApp();
+        await using var t = new TestApp(pace: SendPace.Usual);
         Task<bool> Type(string line) => Commands.TypedAsync(t.App, t.Network.Server, line);
         NetworkSettings Made() => t.Network.BuildSettings(null);
         var usual = new NetworkSettings { Host = "irc.test", Nick = "me" };
@@ -46,6 +46,13 @@ public sealed class ConnectionSettingTests
         Assert.Equal((20, 90, 30, 120, 4), ((int)made.ConnectTimeout.TotalSeconds, (int)made.PingEvery.TotalSeconds, (int)made.PingTimeout.TotalSeconds, (int)made.LongestReconnectDelay.TotalSeconds, made.ReconnectTries));
         Assert.Equal(RejoinKind.None, made.Rejoins);
         Assert.False(await Type("/set local_address cats"));
+
+        Assert.Same(SendPace.Usual, made.Pace);
+        Assert.True(await Type("/set send_delay 500"));
+        Assert.True(await Type("/set send_at_once 8"));
+        Assert.Equal(new SendPace(TimeSpan.FromSeconds(0.5), 480, TimeSpan.FromSeconds(4)), Made().Pace);
+        Assert.True(await Type("/network set send_delay 0"));
+        Assert.Same(SendPace.None, Made().Pace);
 
         Assert.True(await Type("/network set ip_version ipv6"));
         Assert.True(await Type("/network set local_address"));

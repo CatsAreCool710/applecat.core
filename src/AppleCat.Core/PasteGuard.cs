@@ -28,6 +28,19 @@ public enum PasteChoice
     Upload,
     InOneLine,
     AsItIs,
+
+    /// <summary>Put it on a paste site with <see cref="Uploads.PasteAsync"/>, and send the link.</summary>
+    Site,
+}
+
+/// <summary>What happens with a long text.</summary>
+public enum LongPaste
+{
+    Ask,
+    Upload,
+    OneLine,
+    Send,
+    PasteSite,
 }
 
 /// <summary>
@@ -46,6 +59,23 @@ public static class PasteGuard
         ArgumentNullException.ThrowIfNull(text);
         var most = where.Network.App.Preferences.PasteAsksFrom;
         return most > 0 && Pieces(where, text) is { Length: var count } && count >= most ? count : null;
+    }
+
+    /// <summary>What the user wants done with every such text without a question, where that is possible, or null to ask.</summary>
+    public static PasteChoice? Usual(Conversation where, string text)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        PasteChoice? usual = where.Network.App.Preferences.LongPaste switch
+        {
+            LongPaste.Upload => PasteChoice.Upload,
+            LongPaste.OneLine => PasteChoice.InOneLine,
+            LongPaste.Send => PasteChoice.AsItIs,
+            LongPaste.PasteSite => PasteChoice.Site,
+            _ => null,
+        };
+
+        // A command isn't what anyone thinks of when choosing that.
+        return usual is { } choice && !IsCommand(text) && Choices(where, text).Any(c => c.Choice == choice) ? choice : null;
     }
 
     /// <summary>
@@ -74,6 +104,13 @@ public static class PasteGuard
         choices.Add((PasteChoice.AsItIs, IsTogether(where, text)
             ? $"Send it as one message with {pieces.Length} lines"
             : $"Send it as {pieces.Length} messages{(wait >= TimeSpan.FromSeconds(5) ? $", which takes about {Wording.Duration(wait)}" : "")}"));
+
+        // Last, as others can read it: nobody should end up there by pressing Enter once too often.
+        if (!IsCommand(text) && !where.IsEncrypted && where.Network.IsConnected && PasteSite.Of(network.App.Preferences) is { } paste)
+        {
+            choices.Add((PasteChoice.Site, $"Put it on {paste.Name}{(paste.Days is { } days ? $" for {Phrases.Count(days, "day")}" : "")}, and send the link. Anyone who has the link can read it"));
+        }
+
         return choices;
     }
 
