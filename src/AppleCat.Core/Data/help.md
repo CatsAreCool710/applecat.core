@@ -12,6 +12,7 @@ See: part, cycle, list, invite, knock
 Closes the conversation too, unless `/set keep_left_channels` is on. Then it stays open to read, and `/part` once more closes it. The reason is optional, and the one from your default messages is used without it.
 - `/part`: leaves this channel
 - `/part #cats Good night`: leaves #cats with a reason
+- `/part -keep #cats`: leaves it, and its messages stay open to read
 See: join, wc, partall, detach
 
 ## cycle
@@ -115,6 +116,7 @@ See: urls, view, picture
 Works for links to pictures and to pages that have one. The site sees that someone at your address, or that of your proxy, asks for it. The setting link_pictures shows the pictures of new links by themselves.
 - `/picture`: shows the picture of the last link here
 - `/picture 3`: the link in the message that Ctrl+3 reads
+- `/picture -hide`: takes the newest picture out of the messages
 See: title, view
 
 ## reply
@@ -122,6 +124,12 @@ On servers and in programs that show replies, yours is shown with the message it
 - `/reply Yes, I am`: answers the last message that mentions you
 - `/reply -3 That works`: answers the third newest message, the one that Ctrl+3 reads
 See: react, redact
+
+## resend
+A message didn't go out when the server refused it, or when the connection broke before anyone could tell.
+- `/resend`: sends the newest message here again that didn't go out
+- `/resend 3`: sends the third last again
+See: cancel, reconnect
 
 ## react
 - `/react :thumbsup:`: reacts to the last message
@@ -174,7 +182,8 @@ See: last, unread, markread
 See: catchup, goto, markread
 
 ## mentions
-- `/mentions`: lists the latest messages that mention you, from every conversation
+- `/mentions`: lists the latest messages that mention you, from every conversation, each with its number
+- `/mentions goto 2`: goes to the second newest
 See: hilight, last, missed
 
 ## missed
@@ -195,13 +204,14 @@ See: bookmarks, search
 - `/bookmarks`: lists them, the newest first
 - `/bookmarks recipe`: lists those with a word in the message or the note
 - `/bookmarks goto 2`: goes to the second message
+- `/bookmarks copy 2`: copies it with its note
 - `/bookmarks note 2 for Sunday`: changes its note
 - `/bookmarks remove 2`: removes the bookmark. The message stays
 See: bookmark, search
 
 ## markread
 - `/markread`: marks this conversation as read
-- `/markread all`: marks all of them
+- `/markread -all`: marks all of them
 See: unread, catchup
 
 ## find
@@ -225,6 +235,9 @@ See: help, set
 
 ## gsearch
 - `/gsearch dinner`: lists the messages from every conversation here
+- `/gsearch -nick ann dinner`: only those that ann wrote
+- `/gsearch -network Example -channel #cats dinner`: only from there. -channel alone means a channel of this network
+- `/gsearch -server dinner`: also what your bouncer keeps, when it can search
 See: search, lastlog
 
 ## lastlog
@@ -245,7 +258,9 @@ See: history, clear
 
 ## history
 - `/history`: loads older messages, from this computer and from the server
-See: scrollback, playback
+- `/history list`: lists every conversation that something is kept from, also of networks that you removed
+- `/history list #cats`: only those with a text in them
+See: scrollback, playback, export, deletehistory
 
 ## playback
 For ZNC with its playback module.
@@ -254,7 +269,7 @@ For ZNC with its playback module.
 See: history, znc
 
 ## urls
-- `/urls`: lists the newest 10 links here
+- `/urls`: lists the newest 10 links here, with the numbers for /url
 - `/urls 30`: lists 30
 See: url, copy
 
@@ -262,12 +277,17 @@ See: url, copy
 - `/url`: opens the newest link here
 - `/url 2`: opens the second newest
 - `/url copy 1`: copies it instead
+- `/url goto 2`: goes to the message with the second newest
+- `/url -all`: lists the links of every conversation
 A link that may be fake isn't opened at once: AppleCat says where it really goes and what is wrong with it, and asks. That is when the site's name has letters of another alphabet that look like ordinary ones, or another name stands in front of an @. `/set link_guard off` turns this off.
 See: urls, copy
 
 ## copy
 - `/copy`: copies the last message, in the format that Settings has
 - `/copy 3`: copies the third last
+- `/copy -words`: only what was said. -time copies it with the time, and -nick only the nick
+- `/copy -last 5`: the last five messages
+- `/copy -time -last 5 3`: five messages up to the third last, each with its time
 See: last, urls, view
 
 ## view
@@ -278,12 +298,13 @@ See: copy, last
 ## unfold
 For joins, parts and quits that `/set group_traffic on` puts in one line, such as "3 joined, 1 left", and for long messages of which `/set fold_messages 500` shows only the start.
 - `/unfold`: shows each line of the newest group here, or all of the newest long message
+- `/unfold 4`: does so for the fourth last message
 See: set, levels
 
 ## clear
 What is cleared stays in the history. Going up from the first message loads it again.
 - `/clear`: clears this conversation
-- `/clear all`: clears every conversation
+- `/clear -all`: clears every conversation
 See: scrollback
 
 # Conversations
@@ -340,6 +361,7 @@ Shows and changes the settings that the Alt+Enter window has.
 - `/chanset`: lists the settings of this conversation
 - `/chanset muted on`: changes one
 - `/chanset join_on_connect off`: this channel is only joined when you join it
+- `/chanset -add highlight_words lunch`: adds one word to a list. -remove takes one out
 See: set, network, sounds, alerts
 
 # Speech and alerts
@@ -392,6 +414,7 @@ A profile says which sounds are on. A sound theme says what they sound like, and
 - `/soundprofile`: lists AppleCat's profiles and yours
 - `/soundprofile Essentials`: uses one
 - `/soundprofile save Night`: keeps the sounds that are on now as your own profile
+- `/soundprofile rename Night Late evening`: gives yours another name. A name with spaces that isn't the last goes in quotes
 - `/soundprofile remove Night`: removes it
 See: soundtheme, sounds
 
@@ -401,6 +424,8 @@ See: soundtheme, sounds
 - `/soundtheme default`: goes back to AppleCat's own sounds
 - `/soundtheme play`: plays every sound after its name, to hear what you have. With `/soundtheme play stop` it ends
 - `/soundtheme play Channels`: only those of a group, and with a name such as mention only that one
+- `/soundtheme play -theme Bells mention`: plays a sound of a theme that isn't in use
+- `/soundtheme save -author ann My sounds`: makes a theme of the sounds that you have now, with your own files, in the logs folder. A file for it can come last
 - `/soundtheme new ~/Bells`: begins a theme of your own, with a list of the names that sounds need
 - `/soundtheme check ~/Bells`: says what is missing, misnamed, too long, or much louder than the rest
 - `/soundtheme add ~/Bells`: uses it. Do that again after each change
@@ -421,7 +446,8 @@ See: colors, set
 
 ## colors
 - `/colors`: the 16 usual colors for messages, each with its number
-- `/colors all`: all 99
+- `/colors -all`: all 99
+- `/colors -reset`: says how many colors you chose yourself. With `-yes` they are the usual ones again
 What each of the first 16 looks like to you can be changed too: `/set color.irc4 #FF6060`.
 See: colortheme, set
 
@@ -545,7 +571,7 @@ See: speechignore
 
 ## filter
 - `/filter free coins`: hides messages with that in them
-- `/filter here *lottery*`: only in this channel, where mentions still show
+- `/filter -here *lottery*`: only in this channel, where mentions still show
 - `/filter -free coins`: takes the first away again
 - `/filter`: lists them
 See: speechfilter, ignore, hilight
@@ -553,7 +579,7 @@ See: speechfilter, ignore, hilight
 ## speechfilter
 The messages stay in the list, and only aren't spoken. For a channel with a file server, for example, which says the same thing again and again.
 - `/speechfilter for my list of`: messages with that in them aren't spoken
-- `/speechfilter here *queue*slots*`: only in this conversation, where mentions are still spoken. With a * it is what the whole message is like
+- `/speechfilter -here *queue*slots*`: only in this conversation, where mentions are still spoken. With a * it is what the whole message is like
 - `/speechfilter -for my list of`: speaks those again
 - `/speechfilter`: lists them
 See: filter, speechignore, levels
@@ -895,6 +921,7 @@ A network has a name, one or more servers, and everything that is the same on al
 - `/network next`: goes to the next connected one
 - `/network set quit_message Good night`: changes a setting of this network
 - `/network set -network Example quit_message Good night`: changes one of another
+- `/network set -add other_nicks ann_`: adds one entry to a list. -remove takes one out
 - `/network move up`: moves this network up in the list. Down, first and last work too
 See: server, channel, connect, set, login, chanset
 
@@ -1012,7 +1039,7 @@ See: as, cs
 
 ## lag
 - `/lag`: measures how long the server takes to answer
-- `/lag all`: measures every network
+- `/lag -all`: measures every network
 See: ping
 
 ## lusers
@@ -1135,6 +1162,7 @@ Goes straight to the other person, without the server. You see each other's addr
 - `/dcc close chat ann`: ends or declines it
 - `/dcc send ann C:\Files\cat.jpg`: offers ann a file
 - `/dcc get ann`: takes the file that ann offers
+- `/dcc show ann`: opens the folder with the last file from or for ann
 See: upload
 
 ## log
@@ -1151,6 +1179,7 @@ See: export, lastlog, levels
 - `/export -days 7 -messages`: only what people said in the last week
 - `/export -nohosts`: leaves out where people connect from
 - `/export -all C:\Logs\Cats`: each conversation of this network, in a folder
+- `/export -network Example -conversation #cats`: another conversation, which needn't be open. For a network that you removed, type `-network removed`
 See: log, search
 
 ## deletehistory
@@ -1158,7 +1187,31 @@ This can't be undone. Text logs stay, and so does what the server or your bounce
 - `/deletehistory`: says how much there is from this conversation
 - `/deletehistory -yes`: deletes it
 - `/deletehistory #cats -yes`: the same for another conversation, which needn't be open
+- `/deletehistory -network Example #cats -yes`: for one on another network. For a network that you removed, type `-network removed`
 See: export, clear, history
+
+## backup
+The file has your settings, scripts, themes and history. Saved passwords and encryption keys are only in it when you give it a password. Without a file name it goes to your Documents folder. What you type after -password isn't kept.
+- `/backup`: opens the window for it
+- `/backup create`: makes one, and says where it is
+- `/backup create -nohistory cats.zip`: without the history, to a file in your own folder
+- `/backup create -password PASSWORD`: with your saved passwords
+- `/backup restore cats.zip`: says what it would replace
+- `/backup restore -password PASSWORD -yes cats.zip`: puts the backup in place of what you have, and starts AppleCat again
+See: portable_copy, import, export
+
+## portable_copy
+A portable copy runs from its folder without being installed, such as from a USB stick. One that is there already gets this version and keeps its data.
+- `/portable_copy`: asks for the folder
+- `/portable_copy E:\AppleCat`: creates one there
+- `/portable_copy -data E:\AppleCat`: with your settings, history and saved passwords. The passwords only work for you on this computer
+See: backup, update
+
+## update
+- `/update`: looks for a newer AppleCat, and tells what is new in it
+- `/update -install`: gets it, installs it and starts AppleCat again
+- `/update -skip`: doesn't tell you of this version again
+See: set, version
 
 # Encryption
 
@@ -1194,6 +1247,8 @@ Everything in the Settings window can be changed by typing too.
 - `/set update_channel dev`: AppleCat updates to development builds, and with `stable` only to finished releases
 - `/set -default quit_message`: puts one back as it was at first
 - `/set -clear quit_message`: empties it
+- `/set -add spelling_words purr`: adds one word to a list, and leaves the others as they are
+- `/set -remove spelling_words purr`: takes it out. Tab goes through what is in the list
 See: toggle, network, chanset
 
 ## toggle
@@ -1212,7 +1267,16 @@ See: set
 - `/bind -delete Ctrl+F2`: takes it away
 - `/bind -reset F9`: F9 does what it usually does
 - `/bind search default`: gives something its usual keys back
+- `/bind -reset -all`: says how many shortcuts you changed. With `-yes` they are the usual ones again. Those that run a command stay
 See: alias, input, help
+
+## format
+There are three: speech for what is spoken, messages for what the lines look like, and reading for how they read in the list. Each has presets, and `/set speech_format.message`, `/set list_format.message` and `/set read_format.message` write your own.
+- `/format`: says what is in use
+- `/format list`: lists all presets with their numbers
+- `/format speech 2`: takes the second one for what is spoken
+- `/format messages Classic`: the start of its name is enough
+See: set, speech, colortheme
 
 ## input
 - `/input brb`: puts brb in the message box
@@ -1263,6 +1327,7 @@ Scripts are small and written in JavaScript. Plugins are programs that can do an
 - `/script news`: says what is new in those with an update
 - `/script new hello`: begins a script of your own and opens it
 - `/script edit later`: opens a script to change it
+- `/script page later`: opens its web page
 - `/script refresh`: gets the list of scripts again, and says which of yours have an update
 - `/script update`: updates all of them
 - `/script folder`: opens the folder for scripts of your own
@@ -1276,6 +1341,7 @@ See: eval, plugin, debug, timer
 - `/plugin install NowPlaying`: gets one and installs it
 - `/plugin list`: lists yours
 - `/plugin news NowPlaying`: says what is new in it
+- `/plugin page NowPlaying`: opens its web page
 - `/plugin refresh`: gets the list of plugins again, and says which of yours have an update
 - `/plugin update`: updates all of them
 - `/plugin new Hello`: begins the project of a plugin of your own, in your own folder
@@ -1365,6 +1431,7 @@ The file has everything that you and others say, so look through it before you s
 - `/rawlog open`: writes every line to and from the servers to a new file in the logs folder, without passwords
 - `/rawlog open ~/raw.log`: to a file of your own
 - `/rawlog close`: ends it, and says where it is
+- `/rawlog -window`: opens a window with the lines as they come
 See: debug, raw, log
 
 ## recv

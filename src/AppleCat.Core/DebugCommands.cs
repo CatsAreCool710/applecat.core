@@ -30,7 +30,7 @@ public static partial class Commands
     private static IEnumerable<Command> DebugCommands() =>
     [
         new("debug", DebugUsage, "Shows what goes on inside AppleCat: the events that scripts get, why a sound didn't play, all about a message, and more", Debug),
-        new("rawlog", "[open [FILE] or close]", "Writes every line to and from the servers to a file, without passwords. Alone, it says whether it does", RawLogOf),
+        new("rawlog", "[open [FILE], close or -window]", "Writes every line to and from the servers to a file, without passwords, or shows them in a window. Alone, it says whether there is a file", RawLogOf),
         new("recv", "LINE", "Acts as if the server had sent a line, to try out a script, a sound or a filter", Receive),
     ];
 
@@ -62,6 +62,8 @@ public static partial class Commands
                     : Path.Combine(c.App.LogFolder, $"raw {c.App.Clock.GetLocalNow().ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture)}.log");
                 return log.Open(file) is { } wrong ? Problem(c, "No raw log: " + wrong)
                     : Answer(c, $"The raw log goes to {file}. It has everything that is said, but no passwords. /rawlog close ends it");
+            case "-WINDOW" when rest.Length == 0:
+                return OpenWindow(c, "raw", "rawlog");
             case "CLOSE" when log.Path is { } open:
                 log.Close();
                 return Answer(c, $"The raw log is closed. It is in {open}");

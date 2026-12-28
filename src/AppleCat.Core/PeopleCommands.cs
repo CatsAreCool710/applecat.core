@@ -146,20 +146,9 @@ public static partial class Commands
             return (hasNumber ? RecentMessages.At(c.Conversation, number) : c.Conversation.Lines.LastOrDefault(l => l is { IsChat: true, IsDeleted: false })) is not { } line ? Problem(c, hasNumber ? $"There is no message {number}" : "No message")
                 : c.App.Bookmarks.Add(c.Conversation, line, hasNumber ? rest : c.Rest) is { } wrong ? Problem(c, wrong) : Answer(c, $"Bookmarked: {Wording.Shorten(c.App.Wording.Line(line, TimePlace.None), 80)}");
         }),
-        new("bookmarks", "[TEXT, goto NUMBER, note NUMBER TEXT or remove NUMBER]", "Lists your bookmarks, the newest first, or goes to one", SavedMessages),
+        new("bookmarks", "[TEXT, goto NUMBER, copy NUMBER, note NUMBER TEXT or remove NUMBER]", "Lists your bookmarks, the newest first, or goes to one or copies it", SavedMessages),
         new("layout", "[save [NAME], load NAME, remove NAME, reset or list]",
             "Saves the numbers of all windows, the pins and the windows of their own under a name, to go back to with load. save alone keeps every number as it is now, and reset lets them follow the list again", Layout),
-        new("mentions", "", "Lists the latest mentions of you", c =>
-        {
-            var found = c.App.Conversations.SelectMany(w => w.Lines.Where(l => l is { IsMention: true, IsDeleted: false }).Select(l => (Where: w, Line: l)))
-                .OrderByDescending(m => m.Line.Time).Take(20).Reverse().ToList();
-            foreach (var (where, line) in found)
-            {
-                Show(c, $"{where.Title}: {line.Listed}", line.IsSecret);
-            }
-
-            return Answer(c, found.Count == 0 ? "No mentions" : Listed(c, Wording.Count(found.Count, "mention", "mentions")));
-        }),
         new("count", "", "Counts the users here, and the ops and voices among them", c =>
         {
             var people = c.Conversation.People;
@@ -215,7 +204,7 @@ public static partial class Commands
             return c.Rest.StartsWith(Typed, StringComparison.OrdinalIgnoreCase) ? await c.App.Uploads.PasteAsync(c.Conversation, c.Rest[Typed.Length..].Trim())
                 : await c.App.Uploads.PasteFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
-        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], or list]", "Talks straight to someone, or sends and receives files, over DCC. Alone, lists them", Files),
+        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], show [NICK] [FILE], or list]", "Talks straight to someone, or sends and receives files, over DCC. show opens the folder of a file. Alone, lists them", Files),
         new("pin", "[up or down]", "Keeps this conversation above the others, or moves it among those that are", c => Pin(c, true)),
         new("unpin", "", "Puts this conversation back among the others", c => Pin(c, false)),
         new("invites", "[CHANNEL]", "Lists the invite exceptions of a channel (+I)", c => ListOf(c, 'I', "invites"), "invexlist"),
@@ -484,6 +473,10 @@ public static partial class Commands
                 }
 
                 return await Problem(c, "No such file is offered");
+            case "SHOW":
+                return files.All.LastOrDefault(t => t.IsHere && t.Network == c.Network && (nick.Length == 0 || c.Network.Names.Equals(t.Nick, nick))
+                    && (name.Length == 0 || t.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) is not { } shown ? await Problem(c, "No such file")
+                    : c.App.Client?.ShowInFolder(shown.Path) == true ? await Answer(c, $"Showing {shown.Name}") : await Answer(c, $"{shown.Name} is in {Path.GetDirectoryName(shown.Path)}");
             case "CLOSE" or "REJECT" or "STOP":
                 var isChat = nick.Equals("chat", StringComparison.OrdinalIgnoreCase);
                 var other = isChat ? name : nick;
@@ -552,7 +545,7 @@ public static partial class Commands
         var all = await c.App.Bookmarks.ListAsync();
         var (what, rest) = CommandCall.Split(c.Rest);
         var (which, note) = CommandCall.Split(rest);
-        if (what.ToUpperInvariant() is "GOTO" or "NOTE" or "REMOVE" && int.TryParse(which, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        if (what.ToUpperInvariant() is "GOTO" or "COPY" or "NOTE" or "REMOVE" && int.TryParse(which, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
         {
             if (number < 1 || number > all.Length)
             {
@@ -564,6 +557,8 @@ public static partial class Commands
             {
                 case "GOTO":
                     return await c.App.OpenAsync(bookmark.Found) is not null || await Problem(c, "The message isn't in the history any more. The bookmark still has it");
+                case "COPY":
+                    return await Ask(c.With(bookmark.ToString()), WindowRequest.Copy);
                 case "NOTE":
                     c.App.Bookmarks.Note(bookmark, note);
                     return await Answer(c, note.Length == 0 ? "Note removed" : $"Note: {note}");

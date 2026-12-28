@@ -113,7 +113,7 @@ public static partial class Commands
         new("help", "[COMMAND or TOPIC, or topics]", "Lists the commands by category, or tells how to use one, with examples", HelpWith, "commands"),
 
         new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join),
-        new("part", "[CHANNEL] [REASON]", "Parts a channel and closes it", Part),
+        new("part", "[-keep] [CHANNEL] [REASON]", "Parts a channel and closes it, or with -keep leaves its messages open", Part),
         new("close", "", "Closes this conversation and parts the channel", async c =>
         {
             await c.Network.CloseAsync(c.Conversation);
@@ -156,19 +156,6 @@ public static partial class Commands
             return line is null ? await Problem(c, number > 0 ? $"There is no message {number}" : "There is no link here")
                 : await Answer(c, await c.App.LinkPreviews.AskAsync(ChatApp.HomeOf(c.Conversation, line), line));
         }),
-        new("picture", "[NUMBER]", "Shows the picture of the last link in a window, or of the link in the message that many back", async c =>
-        {
-            var number = 0;
-            if (c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0))
-            {
-                return await Usage(c, "picture");
-            }
-
-            var line = number > 0 ? RecentMessages.At(c.Conversation, number)
-                : c.Conversation.Lines.LastOrDefault(l => l is { IsDeleted: false } && (l.Preview is { Image.IsEmpty: false } || LinkPreviews.LinkIn(l) is not null));
-            return line is null ? await Problem(c, number > 0 ? $"There is no message {number}" : "There is no link here")
-                : await c.App.ShowPictureAsync(ChatApp.HomeOf(c.Conversation, line), line) is not { } problem || await Problem(c, problem);
-        }),
         new("reply", "[-NUMBER] MESSAGE", "Replies to the last message that mentions you, or the last one. With a number, such as -3, to the one that many back", c =>
         {
             var (number, text) = Numbered(c.Rest);
@@ -184,29 +171,12 @@ public static partial class Commands
                     is { IsChat: true, IsDeleted: false } line ? c.Network.ReactAsync(c.Conversation, line, CommandCall.Split(text).First)
                     : Problem(c, number is null ? "There is nothing here to react to" : $"Message {number} can't be reacted to");
         }),
-        new("copy", "[NUMBER]", "Copies the last message, or the one that many back", c =>
-            c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var back) && back > 0) ? Usage(c, "copy")
-                : RecentMessages.At(c.Conversation, c.Rest.Length == 0 ? 1 : int.Parse(c.Rest, System.Globalization.CultureInfo.InvariantCulture)) is { } line
-                    ? Ask(c.With(c.App.Wording.Copied(line)), WindowRequest.Copy) : Problem(c, "No message")),
         new("view", "[NUMBER]", "Opens the last message, or the one that many back, in a window where you can read it by letter, word and line", c =>
         {
             var back = 1;
             return c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out back) && back > 0) ? Usage(c, "view")
                 : RecentMessages.At(c.Conversation, back) is null ? Problem(c, "No message")
                 : Ask(c.With(back.ToString(System.Globalization.CultureInfo.InvariantCulture)), WindowRequest.View);
-        }),
-        new("unfold", "", "Shows each of the newest joins, parts and quits here that are in one line, or all of the newest long message", c =>
-        {
-            switch (c.Conversation.Lines.LastOrDefault(l => !l.Group.IsEmpty || l.IsFolded))
-            {
-                case { IsFolded: true } folded:
-                    folded.Unfold();
-                    return Answer(c, folded.Listed);
-                case { } group:
-                    return Answer(c, $"{c.Conversation.ShowEach(group)} lines");
-                default:
-                    return Problem(c, "Nothing here is in a group or folded");
-            }
         }),
         new("cancel", "", "Cancels queued messages", c => c.Network.CancelSendingAsync()),
 
@@ -308,7 +278,7 @@ public static partial class Commands
             await c.Network.ConnectAsync();
             return true;
         }),
-        new("lag", "[all]", "Measures the lag to the server, or to every connected network", LagAsync, "lagcheck"),
+        new("lag", "[-all]", "Measures the lag to the server, or to every connected network", LagAsync, "lagcheck"),
         new("setname", "NAME", "Changes your real name, on servers that allow it", c => c.Rest.Length == 0
             ? Usage(c, "setname") : c.Network.SendAsync("SETNAME", ChatNetwork.OneLine(c.Rest))),
         new("lusers", "", "Asks how many users are on the network", c => c.Network.SendAsync("LUSERS")),
@@ -329,14 +299,9 @@ public static partial class Commands
 
         new("debugreport", "", "Shows a report about AppleCat to send to whoever looks into a fault. It has no messages, names or passwords", c => Ask(c, WindowRequest.DebugReport)),
         new("search", "[WORDS]", "Searches the history on this computer", c => Ask(c, WindowRequest.Search)),
-        new("history", "", "Loads older messages", async c =>
+        new("clear", "[-all]", "Clears what is on screen here, or in every conversation. The history stays", c =>
         {
-            var count = await LoadOlderAsync(c.App, c.Conversation);
-            return count >= 0;
-        }),
-        new("clear", "[all]", "Clears what is on screen here, or in every conversation. The history stays", c =>
-        {
-            var all = c.Rest.Equals("all", StringComparison.OrdinalIgnoreCase);
+            var all = IsAll(c.Rest);
             foreach (var one in all ? [.. c.App.Conversations] : new[] { c.Conversation })
             {
                 one.Clear();
@@ -433,18 +398,22 @@ public static partial class Commands
             + "away NAME on or off, channel [CHANNEL] relay=, reattach=, detach= or after=, certificate [add, list or remove FINGERPRINT], users, user add NAME PASSWORD [admin], "
             + "user remove, on or off NAME, notice TEXT, or status]",
             "Lists or changes the networks of soju or ZNC. Put quotes around a value with spaces", Bouncer),
-        new("soundprofile", "[NAME, save NAME or remove NAME]", "Lists the sound profiles, chooses which sounds are on, or saves the ones that are as your own profile", SoundProfileOf),
-        new("soundtheme", "[NAME, default, add FILE or FOLDER, remove NAME, new FOLDER, check [FOLDER], pack FOLDER [FILE], or play [NAME]]", "Lists your sound themes, chooses one or adds one, and helps to make one", SoundThemeOf),
+        new("soundprofile", "[NAME, save NAME, rename OLD NEW or remove NAME]", "Lists the sound profiles, chooses which sounds are on, or saves the ones that are as your own profile", SoundProfileOf),
+        new("soundtheme", "[NAME, default, add FILE or FOLDER, remove NAME, new FOLDER, check [FOLDER], pack FOLDER [FILE], save [-author NAME] NAME [FILE], or play [-theme NAME] [SOUND]]", "Lists your sound themes, chooses one or adds one, and helps to make one. save makes one of the sounds that you have now", SoundThemeOf),
         new("colortheme", "[NAME, default, save NAME, add FILE, export NAME [FILE] or remove NAME]", "Lists the color themes, chooses one, or keeps your colors as one", ColorThemeOf),
-        new("colors", "[all]", "Shows the colors for messages with their numbers", ColorsOf),
+        new("colors", "[-all, or -reset [-yes]]", "Shows the colors for messages with their numbers, or puts the colors that you chose for AppleCat back", ColorsOf),
         new("certificate", "[make, add, or trust [FINGERPRINT or none]]", "Shows your certificate for this network, makes one, has your account take it as a login, or trusts the server's", Certificate, "cert"),
         new("bouncerserv", "COMMAND", "Sends a command to soju", c => c.Rest.Length == 0 ? Usage(c, "bouncerserv")
             : c.Network.SayToAsync("BouncerServ", c.Rest, MessageKind.Message, null), "soju"),
         new("znc", "COMMAND", "Sends a command to ZNC", c => c.Rest.Length == 0 ? Usage(c, "znc")
             : c.Network.SayToAsync("*status", c.Rest, MessageKind.Message, null)),
         .. PeopleCommands(),
+        .. MessageCommands(),
         .. ShortCommands(),
         .. ScrollbackCommands(),
+        .. KeptCommands(),
+        .. ToolCommands(),
+        .. PresetCommands(),
         .. ProgramCommands(),
         .. DebugCommands(),
         .. AlertCommands(),
@@ -677,7 +646,7 @@ public static partial class Commands
             return false;
         }
 
-        var (setting, value) = CommandCall.Split(rest);
+        var (setting, value) = CommandCall.Split(WithoutEntryOption(rest));
         return value.Length > 0 && Options.Find(Options.All(app), setting).Any(o => o.IsSecret);
     }
 
@@ -685,11 +654,15 @@ public static partial class Commands
     private static string? Inner(string text)
     {
         var (name, rest) = CommandCall.Split(text.Trim().TrimStart('/'));
+        if (name.Equals("network", StringComparison.OrdinalIgnoreCase))
+        {
+            return CommandsSet(rest) is { Length: > 0 } commands ? commands : null;
+        }
+
         var skipped = name.ToUpperInvariant() switch
         {
             "ALLCHAN" or "ALLSERV" => 0,
             "ALIAS" or "BIND" => 1,
-            "NETWORK" when CommandCall.Split(rest) is { After: var set } && CommandCall.Split(set).First.Equals("commands", StringComparison.OrdinalIgnoreCase) => 2,
             "TIMER" => 3,
             _ => -1,
         };
@@ -707,11 +680,12 @@ public static partial class Commands
 
     private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call
         && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
-            || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && ExtensionSecret().IsMatch(call.After))
+            || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && ExtensionSecret().IsMatch(WithoutEntryOption(call.After)))
             || (!ByName.ContainsKey(call.First) && CommandCall.Split(call.After) is { After.Length: > 0 } key && key.First.Equals("signin", StringComparison.OrdinalIgnoreCase))
             || (call.First.ToUpperInvariant() is "SERVER" or "NETWORK" or "CHANNEL" && HasNetworkSecret(call.First.ToLowerInvariant(), call.After))
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "LOGIN" or "USER" or "COMMANDS")
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && Values(call.After).Values.ContainsKey("pass"))
+            || (call.First.Equals("backup", StringComparison.OrdinalIgnoreCase) && HasBackupPassword(call.After))
             || (call.First.Equals("bitlbee", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "IDENTIFY" or "REGISTER" or "ACCOUNT")
             || (call.First.Equals("otr", StringComparison.OrdinalIgnoreCase) && call.After.StartsWith("auth", StringComparison.OrdinalIgnoreCase)));
 
@@ -1350,7 +1324,8 @@ public static partial class Commands
 
     private static async Task<bool> Part(CommandCall c)
     {
-        var (channel, reason) = c.TakeChannel();
+        var isKept = CommandCall.Split(c.Rest) is var (first, after) && first.Equals("-keep", StringComparison.OrdinalIgnoreCase);
+        var (channel, reason) = isKept ? c.With(after).TakeChannel() : c.TakeChannel();
         var names = channel?.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList() ?? [];
         while (names.Count > 0 && CommandCall.Split(reason) is { First.Length: > 0 } next && next.First.Split(',', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } more
             && Array.TrueForAll(more, m => c.Network.Find(m) is { Kind: ConversationKind.Channel }))
@@ -1366,7 +1341,7 @@ public static partial class Commands
 
         foreach (var where in names.Distinct(c.Network.Names).Select(c.Network.Find).OfType<Conversation>().ToList())
         {
-            await c.Network.LeaveAsync(where, reason);
+            await c.Network.LeaveAsync(where, reason, isKept ? true : null);
         }
 
         return true;

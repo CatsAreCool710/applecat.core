@@ -36,6 +36,25 @@ public sealed partial class ChatApp
         return Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId)?.Title;
     }
 
+    /// <summary>What to call the network of a kept conversation when it isn't in the list any more.</summary>
+    public const string RemovedNetwork = "a removed network";
+
+    /// <summary>All that something is kept from, by network and name.</summary>
+    public async Task<IReadOnlyList<SavedConversation>> KeptAsync() =>
+        [.. (await History.ListAsync()).OrderBy(s => NetworkOf(s) ?? RemovedNetwork, StringComparer.CurrentCultureIgnoreCase).ThenBy(NameOf, StringComparer.CurrentCultureIgnoreCase)];
+
+    /// <summary>A kept conversation in one line, with how much there is of it.</summary>
+    public string Describe(SavedConversation saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        return $"{NameOf(saved)} on {NetworkOf(saved) ?? RemovedNetwork}, {Wording.Count(saved.Count, "line", "lines")}, last {Wording.Moment(saved.Last)}";
+    }
+
+    /// <summary>Whether this is what a kept conversation is called.</summary>
+    internal bool IsNamed(SavedConversation saved, string name) =>
+        saved.Name == (Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId)?.HistoryKey(name) ?? name)
+            || NameOf(saved).Equals(name, StringComparison.OrdinalIgnoreCase);
+
     private Conversation? OpenOf(string networkId, string key) =>
         Networks.FirstOrDefault(n => n.Config.Id == networkId) is { } network ? network.Conversations.FirstOrDefault(c => c.IsTalk && network.HistoryKey(c.Name) == key) : null;
 

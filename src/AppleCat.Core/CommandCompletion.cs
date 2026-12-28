@@ -20,7 +20,7 @@ using System.Collections.Immutable;
 namespace AppleCat.Core;
 
 /// <summary>What can come next in a command, for Tab.</summary>
-internal static class CommandCompletion
+internal static partial class CommandCompletion
 {
     private static readonly ImmutableArray<string> LevelNames = ["ALL", "NONE", "EVENTS", .. LevelText.Each.Select(LevelText.Name), "HILIGHT", "NO_ACT", "NO_SPEECH", "DEFAULT"];
     private static IEnumerable<string> OptionsOf(ImmutableDictionary<string, bool> options) => options.Keys.Select(o => "-" + o);
@@ -48,6 +48,16 @@ internal static class CommandCompletion
         var at = words.Count;
         string Word(int index) => index < words.Count ? words[index].ToUpperInvariant() : "";
 
+        if (IsAboutEntries(here, name, words, out var entries))
+        {
+            return entries;
+        }
+
+        if (AfterOption(here, name, words, word) is { } offered)
+        {
+            return offered;
+        }
+
         // A channel can go first in many commands, and then all else is one further.
         IEnumerable<string> networks = app.Networks.Select(n => n.Title);
         switch (name)
@@ -59,7 +69,7 @@ internal static class CommandCompletion
             case "unalias" or "alias" when at == 1:
                 return app.Settings.Aliases.Keys;
             case "set" when at == 1:
-                return Options.Offered(app).Select(o => o.Name).Concat(["-default", "-clear", "-section"]);
+                return Options.Offered(app).Select(o => o.Name).Concat(["-add", "-remove", "-default", "-clear", "-section"]);
             case "set" when Word(1) == "-SECTION":
                 return at == 2 ? Options.Offered(app).Select(o => o.Section).Where(s => s.Length > 0).Distinct() : null;
             case "set" when Word(1) is "-DEFAULT" or "-CLEAR":
@@ -70,7 +80,7 @@ internal static class CommandCompletion
                 return Options.Offered(app).Where(o => o.IsSwitch).Select(o => o.Name);
             case "chanset":
                 var skipped = here.Network.Rules.IsChannel(words.ElementAtOrDefault(1) ?? "") ? 1 : 0;
-                return at == 1 + skipped ? Needs.In(app, Options.Here).Select(o => o.Name) : Values(Needs.In(app, Options.Here), words[1 + skipped], here, at == 2 + skipped);
+                return at == 1 + skipped ? Needs.In(app, Options.Here).Select(o => o.Name).Concat(["-add", "-remove"]) : Values(Needs.In(app, Options.Here), words[1 + skipped], here, at == 2 + skipped);
             case "debug" when at == 1:
                 return ["events", "sounds", "hooks", "time", "line", "text", "errors", "memory", "off"];
             case "debug" when at == 2:
@@ -123,11 +133,13 @@ internal static class CommandCompletion
             case "network" when Word(1) is "REMOVE" or "CONNECT" or "DISCONNECT" or "MODIFY" or "LIST":
                 return Rest(networks, words, 2);
             case "network" when Word(1) == "SET":
-                return at == 2 ? Options.Network.Select(o => o.Name).Concat(["-default", "-clear"]) : Values(Options.Network, words[2], here.Network.Config, at == 3);
+                return at == 2 ? Options.Network.Select(o => o.Name).Concat(["-add", "-remove", "-default", "-clear"]) : Values(Options.Network, words[2], here.Network.Config, at == 3);
             case "connect" when at >= 1:
                 return Rest(networks, words, 1);
             case "bind" when at == 1:
                 return [.. app.Client?.Actions.Select(a => a.Name) ?? [], "Ctrl+", "Alt+", "Ctrl+Shift+", "-list", "-delete", "-reset"];
+            case "bind" when at == 2 && Word(1) == "-RESET":
+                return ["-all", "Ctrl+", "Alt+", "Shift+"];
             case "requests" when at == 1:
                 return Verbs.Of(name);
             case "bind" when at == 2:
@@ -196,11 +208,11 @@ internal static class CommandCompletion
             case "bouncer" when Word(1) == "CHANNEL":
                 return SojuCommands.Filters.SelectMany(f => new[] { "relay=" + f, "reattach=" + f, "detach=" + f }).Append("after=");
             case "soundprofile" when Word(1) != "SAVE":
-                return Rest(Word(1) == "REMOVE" ? app.Preferences.OwnSoundProfiles.Keys : [.. SoundProfiles.List(app.Preferences).Select(p => p.Name), "save", "remove"],
-                    words, Word(1) == "REMOVE" ? 2 : 1);
-            case "soundtheme" when Word(1) != "ADD":
+                return Rest(Word(1) is "REMOVE" or "RENAME" ? app.Preferences.OwnSoundProfiles.Keys : [.. SoundProfiles.List(app.Preferences).Select(p => p.Name), "save", "rename", "remove"],
+                    words, Word(1) is "REMOVE" or "RENAME" ? 2 : 1);
+            case "soundtheme" when Word(1) is not ("ADD" or "SAVE" or "PLAY"):
                 return Rest(Word(1) == "REMOVE" ? SoundThemes.List(app.DataFolder).Select(t => t.Name)
-                    : [.. SoundThemes.List(app.DataFolder).Select(t => t.Name), "add", "default", "remove", "new", "check", "pack", "play"], words, Word(1) == "REMOVE" ? 2 : 1);
+                    : [.. SoundThemes.List(app.DataFolder).Select(t => t.Name), "add", "default", "remove", "new", "check", "pack", "save", "play"], words, Word(1) == "REMOVE" ? 2 : 1);
             case "colortheme" when Word(1) is not ("ADD" or "SAVE"):
                 return Rest(Word(1) is "REMOVE" or "EXPORT" ? ColorThemes.List(app.DataFolder).Where(t => Word(1) == "EXPORT" || !ColorThemes.IsOurs(t.Name)).Select(t => t.Name)
                     : [.. ColorThemes.List(app.DataFolder).Select(t => t.Name), "default", "save", "add", "export", "remove"], words, Word(1) is "REMOVE" or "EXPORT" ? 2 : 1);

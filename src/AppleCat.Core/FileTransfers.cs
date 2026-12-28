@@ -108,6 +108,9 @@ public sealed class FileTransfer
 
     public int? Percent => Size is > 0 and var size ? (int)Math.Clamp(Moved * 100 / size, 0, 100) : null;
 
+    /// <summary>The whole file is on this computer.</summary>
+    public bool IsHere => Path.Length > 0 && (IsSending || State == TransferState.Done);
+
     public bool IsOver => State is TransferState.Done or TransferState.Failed;
 
     internal DccMessage? Offer { get; init; }

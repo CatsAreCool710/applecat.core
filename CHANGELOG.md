@@ -50,6 +50,17 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/set -add` and `-remove` change one entry of a setting that is a list, such as `spelling_words` or `link_trusted`. `/network set` and `/chanset` do so too, and Tab goes through what is in the list.
+- `/history list` lists all conversations that something is kept from. `/export` and `/deletehistory` reach them with `-network`, also those of networks that were removed (`ChatApp.KeptAsync`, `ChatApp.Describe`).
+- `/backup create` and `/backup restore`, `/portable_copy FOLDER`, and `/update -install` and `-skip`. A program does its part in `IClientActions.RestoreBackupAsync`, `CopyPortableAsync`, `UpdateAsync` and `SkipUpdateAsync`, and answers with a `ClientAnswer`. Typed alone, they open the program's window for it.
+- `/copy -words`, `-time` and `-nick`, and `-last 5` for several messages. `/bookmarks copy 2` copies a bookmark.
+- `/resend` sends a message again that didn't go out (`ChatApp.SendAgainAsync`).
+- `/gsearch` takes `-nick`, `-network`, `-channel` and `-server`. `Finding.SearchAsync` searches the history and the bouncers together.
+- `/mentions` and `/urls` number what they list, and `/mentions goto 2` and `/url goto 2` go there.
+- `/format` chooses a preset for how messages are spoken, shown and read. `/colors -reset` and `/bind -reset -all` put all colors or shortcuts back.
+- `/soundprofile rename`, `/soundtheme save`, which makes a theme of the sounds in use, and `/soundtheme play -theme NAME`. A program plays those in `ChatApp.SoundTried`.
+- `/part -keep` leaves a channel and keeps its messages open, `/unfold 3` shows all of an older message, `/picture -hide` takes a picture out, `/rawlog -window` opens the raw log window, `/dcc show` opens the folder of a file (`IClientActions.ShowInFolder`), and `/script page NAME` and `/plugin page NAME` open a web page.
+- `-all` and `-here` work where the words `all` and `here` do.
 - Paste sites: privatebin.net and any other site that runs PrivateBin, which get the text encrypted, and pastebin.com with your own key: `paste_site`, `paste_key`.
 - `split_line_end` and `split_line_start` mark where a message too long for one line goes on.
 
@@ -214,6 +225,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- A password in `/network set -network Example commands` is kept out of the Up key's history and away from scripts, as one without `-network` is.
 - A password in a command on two keys, or typed after a space, stays a secret.
 - One setting that can't be read no longer costs all the others, and settings that another program has open are waited for.
 - `/motd` shows the message of the day also when it is hidden on connecting.

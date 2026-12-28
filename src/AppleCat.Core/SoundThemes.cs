@@ -35,6 +35,10 @@ public sealed record SoundTheme(string Id, string Name, string Author, string De
 public static class SoundThemes
 {
     internal const string About = "theme.txt";
+
+    /// <summary>How long its name can be, in characters.</summary>
+    public const int LongestName = 80;
+
     internal const long MostOfSound = 5 * 1024 * 1024;
     private const long MostOfAll = 50 * 1024 * 1024;
     private const int MostOfAbout = 16 * 1024;

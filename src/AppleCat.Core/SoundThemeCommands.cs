@@ -51,6 +51,8 @@ public static partial class Commands
                     var into = at.Item2.Length > 0 ? Uploads.PathOf(at.Item2.Trim('"')) : from + ".zip";
                     SoundThemes.Pack(from, into);
                     return await Answer(c, $"The theme is in {into}. Others add it with /soundtheme add");
+                case "SAVE":
+                    return await SaveSoundTheme(c, rest);
                 case "PLAY":
                     return await PlaySounds(c, rest);
                 default:
@@ -88,6 +90,20 @@ public static partial class Commands
             return true;
         }
 
+        IReadOnlyDictionary<SoundEvent, string>? files = null;
+        if (CommandCall.Split(which) is var (option, after) && option.Equals("-theme", StringComparison.OrdinalIgnoreCase))
+        {
+            (var name, which) = TakeValue(after);
+            var isOurs = name.ToUpperInvariant() is "DEFAULT" or "APPLECAT";
+            var theme = SoundThemes.List(c.App.DataFolder).FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || t.Title.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (theme is null && !isOurs)
+            {
+                return await Problem(c, name.Length == 0 ? "-theme needs the name of a sound theme" : $"There is no sound theme {name}");
+            }
+
+            files = SoundThemes.FilesOf(c.App.DataFolder, theme?.Id ?? "", new Dictionary<SoundEvent, string>());
+        }
+
         var wanted = which.Length == 0 || which.Equals("all", StringComparison.OrdinalIgnoreCase) ? Sounds.All
             : [.. Sounds.All.Where(s => s.File.Equals(which, StringComparison.OrdinalIgnoreCase) || s.Name.Equals(which, StringComparison.OrdinalIgnoreCase) || s.Group.Equals(which, StringComparison.OrdinalIgnoreCase))];
         if (wanted.IsEmpty)
@@ -97,18 +113,18 @@ public static partial class Commands
 
         if (wanted is [var only])
         {
-            c.App.Hear(only.Event);
+            c.App.Hear(only.Event, files);
             return true;
         }
 
         // Another one that begins, or stop, ends this one.
         var turn = c.App.SoundsToHear = Environment.TickCount64;
         c.App.Write(c.Conversation, [$"{Wording.Count(wanted.Length, "sound", "sounds")}. /soundtheme play stop ends it"]);
-        _ = PlayAll(c.App, wanted, turn);
+        _ = PlayAll(c.App, wanted, turn, files);
         return true;
     }
 
-    private static async Task PlayAll(ChatApp app, IEnumerable<SoundInfo> sounds, long turn)
+    private static async Task PlayAll(ChatApp app, IEnumerable<SoundInfo> sounds, long turn, IReadOnlyDictionary<SoundEvent, string>? files)
     {
         foreach (var sound in sounds)
         {
@@ -125,7 +141,7 @@ public static partial class Commands
                 return;
             }
 
-            app.Hear(sound.Event);
+            app.Hear(sound.Event, files);
         }
     }
 }

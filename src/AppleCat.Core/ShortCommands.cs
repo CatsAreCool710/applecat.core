@@ -42,10 +42,10 @@ public static partial class Commands
 
     private static IEnumerable<Command> ShortCommands() =>
     [
-        new("url", "[NUMBER, copy NUMBER or all]", "Opens the newest link here, or copies it. 2 is the second newest. With all, lists the links of every conversation", Url),
-        new("markread", "[NAME or all]", "Marks this conversation, another or all of them as read", c =>
+        new("url", "[NUMBER, copy NUMBER, goto NUMBER or -all]", "Opens the newest link here, copies it, or goes to its message. 2 is the second newest. With -all, lists the links of every conversation", Url),
+        new("markread", "[NAME or -all]", "Marks this conversation, another or all of them as read", c =>
         {
-            var all = c.Rest.Equals("all", StringComparison.OrdinalIgnoreCase);
+            var all = IsAll(c.Rest);
             var wanted = c.Rest.Length == 0 ? c.Conversation : c.Network.Find(c.Rest) ?? (c.App.Search(c.Rest) is [var found, ..] ? found : null);
             if (!all && wanted is null)
             {
@@ -108,7 +108,7 @@ public static partial class Commands
 
     private static async Task<bool> LagAsync(CommandCall c)
     {
-        var networks = c.Rest.Equals("all", StringComparison.OrdinalIgnoreCase) ? c.App.Networks.Where(n => n.IsConnected).ToList() : [c.Network];
+        var networks = IsAll(c.Rest) ? c.App.Networks.Where(n => n.IsConnected).ToList() : [c.Network];
         var lags = await Task.WhenAll(networks.Select(async n => (Network: n, Lag: await n.MeasureLagAsync())));
         return lags.Length == 0 ? await Problem(c, "Not connected")
             : await Answer(c, string.Join(". ", lags.Select(l => $"Lag to {l.Network.SpokenName}: " + (l.Lag is { } lag ? Wording.Lag(lag)
@@ -155,14 +155,10 @@ public static partial class Commands
 
     private static Task<bool> Url(CommandCall c)
     {
-        static IEnumerable<(Conversation Where, ChatLine Line, string Link)> Of(Conversation where) => where.Lines
-            .Where(l => l is { IsChat: true, IsDeleted: false })
-            .SelectMany(l => where.Network.App.LinksOf(l, where.Network.Rules).Select(k => (where, l, k.Target)))
-            .Where(l => !where.Network.Rules.IsChannel(l.Target));
         var (word, after) = CommandCall.Split(c.Rest);
-        if (word.Equals("all", StringComparison.OrdinalIgnoreCase))
+        if (IsAll(word))
         {
-            var all = c.App.Conversations.SelectMany(Of).OrderBy(l => l.Line.Time).TakeLast(50).ToList();
+            var all = c.App.Conversations.SelectMany(LinksIn).OrderBy(l => l.Line.Time).TakeLast(50).ToList();
             foreach (var (where, line, link) in all)
             {
                 Show(c, $"{where.Title}, {line.Sender}: {link}", line.IsSecret);
@@ -172,14 +168,16 @@ public static partial class Commands
         }
 
         var copies = word.Equals("copy", StringComparison.OrdinalIgnoreCase);
-        var number = copies ? after : c.Rest;
+        var isGoing = word.Equals("goto", StringComparison.OrdinalIgnoreCase);
+        var number = copies || isGoing ? after : c.Rest;
         var back = 1;
         if (number.Length > 0 && (!int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out back) || back == 0))
         {
             return Usage(c, "url");
         }
 
-        return Of(c.Conversation).Reverse().Skip(back - 1).Select(l => l.Link).FirstOrDefault() is { } wanted
-            ? Ask(c.With(wanted), copies ? WindowRequest.Copy : WindowRequest.Browse) : Answer(c, "No links here");
+        var found = LinksIn(c.Conversation).Reverse().Skip(back - 1).ToList();
+        return isGoing && found.Count > 0 ? GoTo(c, (found[0].Where, found[0].Line), "")
+            : found.Count > 0 && found[0].Link is var wanted ? Ask(c.With(wanted), copies ? WindowRequest.Copy : WindowRequest.Browse) : Answer(c, "No links here");
     }
 }
