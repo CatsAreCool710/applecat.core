@@ -73,6 +73,72 @@ public sealed class OwnSoundTests
     });
 
     [Fact]
+    public void Where_one_goes_can_be_heard() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config("#a"), clock: clock);
+        t.App.Preferences.LimitsSounds = false;
+        t.App.IsActive = true;
+        await t.App.StartAsync();
+        var channel = t.Network.OpenLeft("#a");
+        foreach (var nick in new[] { "ann", "bob" })
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/query " + nick));
+        }
+
+        SoundEvent[] Goes(params Func<Conversation?>[] ways)
+        {
+            t.Sounds.Clear();
+            foreach (var way in ways)
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(300));
+                t.App.Current = way();
+            }
+
+            return [.. t.Sounds];
+        }
+
+        Conversation? Server() => t.Network.Server;
+        Conversation? Channel() => channel;
+        Goes(Server, Channel, Server);
+
+        // Off at first.
+        Assert.Empty(Goes(Channel, t.App.NextQuery, t.App.NextQuery, t.App.NextQuery));
+        t.App.Preferences.SoundSwitches[SoundEvent.SwitchedPrivate] = true;
+        t.App.Preferences.SoundSwitches[SoundEvent.SwitchedBack] = true;
+        Assert.Equal([SoundEvent.SwitchedPrivate, SoundEvent.SwitchedPrivate, SoundEvent.SwitchedBack], Goes(t.App.NextQuery, t.App.NextQuery, t.App.NextQuery));
+        Assert.Equal(channel, t.App.Current);
+
+        // There and back with the last viewed buffer, of any kind.
+        Goes(Server);
+        Assert.Equal([SoundEvent.SwitchedBack, SoundEvent.SwitchedBack], Goes(t.App.GoingBack, t.App.GoingBack));
+        Assert.Equal(t.Network.Server, t.App.Current);
+
+        // What has none that is on has the one for any buffer.
+        Assert.Empty(Goes(Channel, Server));
+        t.App.Preferences.SoundSwitches[SoundEvent.Switched] = true;
+        Assert.Equal([SoundEvent.Switched, SoundEvent.Switched], Goes(Channel, Server));
+        t.App.Preferences.SoundSwitches[SoundEvent.SwitchedChannel] = true;
+        Assert.Equal([SoundEvent.SwitchedChannel, SoundEvent.Switched], Goes(Channel, Server));
+
+        // Only looked up and not gone to, it isn't heard later.
+        _ = t.App.GoingBack();
+        Assert.Equal([SoundEvent.SwitchedPrivate, SoundEvent.SwitchedChannel], Goes(() => t.Network.Find("ann"), Channel));
+
+        // A key that is held down is not a buzz, whatever it goes to.
+        t.Sounds.Clear();
+        clock.Advance(TimeSpan.FromMilliseconds(300));
+        for (var i = 0; i < 10; i++)
+        {
+            t.App.Current = t.App.NextQuery();
+            clock.Advance(TimeSpan.FromMilliseconds(50));
+        }
+
+        Assert.Equal(2, t.Sounds.Count);
+    });
+
+    [Fact]
     public void Joining_and_leaving_are_heard_and_leaving_the_program_once() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

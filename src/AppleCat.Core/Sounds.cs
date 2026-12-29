@@ -99,6 +99,9 @@ public enum SoundEvent
     Copied,
     Edge,
     Reminder,
+    SwitchedPrivate,
+    SwitchedChannel,
+    SwitchedBack,
 }
 
 /// <summary>The conversations whose messages and events have a sound.</summary>
@@ -211,6 +214,9 @@ public static class Sounds
         Free(SoundEvent.BufferClosed, "Buffers and commands", "You close a buffer"),
         Free(SoundEvent.CommandFailed, "Buffers and commands", "A command didn't work"),
         Free(SoundEvent.Switched, "Buffers and commands", "You go to another buffer") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedPrivate, "Buffers and commands", "You go to a private chat") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedChannel, "Buffers and commands", "You go to a channel") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedBack, "Buffers and commands", "You go back to where you were") with { IsUsuallyOn = false },
         Free(SoundEvent.Copied, "Buffers and commands", "Something is copied") with { IsUsuallyOn = false },
         Free(SoundEvent.Edge, "Buffers and commands", "First or last message") with { IsUsuallyOn = false },
     ];

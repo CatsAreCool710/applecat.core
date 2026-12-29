@@ -120,7 +120,7 @@ public static partial class Commands
                     : rest.Equals("active", StringComparison.OrdinalIgnoreCase) ? GoTo(c, app.NextWithActivity(), "Nothing unread")
                     : GoTo(c, app.Search(rest) is [{ } found, ..] ? found : null, "No buffer by that name");
             case "LAST":
-                return GoTo(c, app.Previous, "There is no last buffer");
+                return GoTo(c, app.GoingBack(), "There is no last buffer");
             case "ACTIVE":
                 return GoTo(c, app.NextWithActivity(rest.Trim().Equals("back", StringComparison.OrdinalIgnoreCase)), "Nothing unread");
             case "NEXT":

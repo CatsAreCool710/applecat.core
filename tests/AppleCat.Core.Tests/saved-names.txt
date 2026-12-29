@@ -905,6 +905,9 @@ $window
 /set sound.snote_connect
 /set sound.snote_exit
 /set sound.switched
+/set sound.switched_back
+/set sound.switched_channel
+/set sound.switched_private
 /set sound.topic
 /set sound.typing
 /set sound.unencrypted
@@ -986,6 +989,9 @@ $window
 /set sound_file.snote_connect
 /set sound_file.snote_exit
 /set sound_file.switched
+/set sound_file.switched_back
+/set sound_file.switched_channel
+/set sound_file.switched_private
 /set sound_file.topic
 /set sound_file.typing
 /set sound_file.unencrypted
@@ -2052,6 +2058,9 @@ SoundEvent: SnoteAlert
 SoundEvent: SnoteConnect
 SoundEvent: SnoteExit
 SoundEvent: Switched
+SoundEvent: SwitchedBack
+SoundEvent: SwitchedChannel
+SoundEvent: SwitchedPrivate
 SoundEvent: Topic
 SoundEvent: Typing
 SoundEvent: Unencrypted

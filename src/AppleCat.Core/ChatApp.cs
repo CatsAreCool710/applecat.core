@@ -54,6 +54,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private Conversation? _queriesFrom;
     private Conversation? _queriesAt;
 
+    /// <summary>Where the user is about to go back to.</summary>
+    private Conversation? _backTo;
+
     public ChatApp(
         Settings settings, SettingsStore? store, ISecretStore secrets, ISecurePromiseStore promises,
         HistoryStore history, ISpeaker speaker, TimeProvider? clock = null)
@@ -881,6 +884,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The conversation that was open before this one.</summary>
     public Conversation? Previous => LastUsed(_ => true);
 
+    /// <summary>The same, for a program that goes there now. Going there is heard as going back.</summary>
+    public Conversation? GoingBack() => _backTo = Previous;
+
     /// <summary>
     /// The private chat with the newest message. Asked again while the user is still there, the one
     /// before it, and so on. After the last one it is where the user was before the first, so
@@ -919,7 +925,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         // All were seen, or there is only this one.
         _queries = null;
-        return _queriesFrom is { } from && from != Current && all.Contains(from) ? from
+        return _backTo = _queriesFrom is { } from && from != Current && all.Contains(from) ? from
             : LastUsed(c => !c.IsPrivate) ?? Previous ?? Current?.Network?.Server;
     }
 
@@ -1601,11 +1607,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>Plays the sound for what the user did in the program itself: copied something, or came to the first or last message.</summary>
     /// <remarks>A key that is held down does it many times a second, which would be a buzz. So the same one is heard four times a second at most.</remarks>
-    public void OwnSound(SoundEvent sound)
+    public void OwnSound(SoundEvent sound) => OwnSound(sound, sound);
+
+    /// <param name="pace">The sound whose pace it shares.</param>
+    private void OwnSound(SoundEvent sound, SoundEvent pace)
     {
-        if (!_ownAt.TryGetValue(sound, out var at) || Clock.GetElapsedTime(at) >= TimeSpan.FromMilliseconds(250))
+        if (!_ownAt.TryGetValue(pace, out var at) || Clock.GetElapsedTime(at) >= TimeSpan.FromMilliseconds(250))
         {
-            _ownAt[sound] = Clock.GetTimestamp();
+            _ownAt[pace] = Clock.GetTimestamp();
             Sound(sound, null);
         }
     }
@@ -1625,6 +1634,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Tells one that the user just opened from one that was there.</summary>
     private void SoundOpened(Conversation buffer)
     {
+        var isBack = buffer == _backTo;
+        _backTo = null;
         if (_isOpeningOrClosing)
         {
             return;
@@ -1633,7 +1644,16 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var isNew = !buffer.WasShown && Clock.GetUtcNow() - buffer.OpenedAt < TimeSpan.FromSeconds(2)
             && (buffer.Kind == ConversationKind.Window || (buffer.Kind is ConversationKind.Chat or ConversationKind.Direct && !buffer.Lines.Any(l => l.IsChat)));
         buffer.WasShown = true;
-        OwnSound(isNew ? SoundEvent.BufferOpened : SoundEvent.Switched);
+        if (isNew)
+        {
+            OwnSound(SoundEvent.BufferOpened);
+            return;
+        }
+
+        // Its own sound, or the one for any buffer.
+        var own = isBack ? SoundEvent.SwitchedBack : buffer.IsPrivate ? SoundEvent.SwitchedPrivate
+            : buffer.Kind == ConversationKind.Channel ? SoundEvent.SwitchedChannel : SoundEvent.Switched;
+        OwnSound(Sounds.IsOn(Preferences, own) ? own : SoundEvent.Switched, SoundEvent.Switched);
     }
 
     /// <summary>Plays a sound for the user to hear it, whatever is turned off.</summary>
