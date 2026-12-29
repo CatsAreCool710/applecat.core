@@ -182,6 +182,42 @@ public sealed class FishTests
         Assert.Equal("x", cipher.Decrypt("ann2", cipher.Encrypt("ann", "x")));
     });
 
+    [Theory]
+    [InlineData("#cats", true)]
+    [InlineData("ann", true)]
+    [InlineData("ann", false)]
+    public void No_reaction_goes_to_an_encrypted_conversation(string name, bool isFish) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config("#cats");
+        config.OtrChats = isFish ? [] : ["ann"];
+        await using var t = new TestApp(config) { Server = server };
+        t.App.Preferences.KeepsEncrypted = true;
+        await t.App.StartAsync();
+        await server.Accept("message-tags");
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #cats", $"@msgid=1 :ann!u@h PRIVMSG {(name == "ann" ? "me" : name)} :hello", "@msgid=2 :bob!b@elsewhere PRIVMSG me :hi");
+        await t.Until(() => t.Network.Find(name)?.Find("1") is not null && t.Network.Find("bob")?.Find("2") is not null, "heard");
+        var (where, line) = (t.Conversation(name), t.Conversation(name).Find("1")!);
+        if (isFish)
+        {
+            Assert.True(ChatNetwork.CanReactTo(where, line));
+            Assert.True(await Commands.TypedAsync(t.App, where, $"/setkey {name} a long enough key"));
+        }
+
+        Assert.False(ChatNetwork.CanReactTo(where, line));
+        Assert.DoesNotContain(MessageButton.React, MessageButtons.For(where, line));
+        Assert.False(await Commands.TypedAsync(t.App, where, "/react 👍"));
+        Assert.Contains(t.Listener.Said, s => s.Contains("Reactions can't be encrypted", StringComparison.Ordinal));
+
+        // A window that shows lines of others goes by where a line is from.
+        var bob = t.Conversation("bob");
+        Assert.True(ChatNetwork.CanReactTo(bob, bob.Find("2")!));
+        Assert.True(await Commands.TypedAsync(t.App, bob, "/react 👍"));
+        Assert.Contains("reply=2", await server.Expect("@"), StringComparison.Ordinal);
+        Assert.DoesNotContain(server.Received, l => l.Contains("reply=1", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void Nothing_is_sent_when_the_key_is_lost() => OneThread.Run(async () =>
     {

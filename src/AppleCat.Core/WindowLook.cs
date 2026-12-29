@@ -96,7 +96,7 @@ public static class MessageButtons
             all.Add(MessageButton.Reply);
         }
 
-        if (isMessage && line.MessageId is not null && home.Network.CanReact)
+        if (ChatNetwork.CanReactTo(shown, line))
         {
             all.Add(MessageButton.React);
         }

@@ -139,6 +139,7 @@ A message didn't go out when the server refused it, or when the connection broke
 See: cancel, reconnect
 
 ## react
+Not in encrypted buffers, as a reaction can't be encrypted.
 - `/react :thumbsup:`: reacts to the last message
 - `/react 😀`: the same with the emoji itself
 - `/react -3 😀`: reacts to the third newest message

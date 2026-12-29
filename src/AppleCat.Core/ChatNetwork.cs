@@ -2270,6 +2270,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public Task<bool> ReactAsync(Conversation conversation, ChatLine line, string reaction) =>
         line.Source is { } source ? source.Network.ReactAsync(source.Conversation, line, reaction) : ReactAsync(conversation.Name, line, reaction);
 
+    /// <summary>
+    /// Whether what is said there, or was said in a line, is encrypted. A reaction goes to the server as it is, so
+    /// it would tell a part of the talk to everyone in between.
+    /// </summary>
+    private bool KeepsReactionsOut(string conversation, ChatLine line) =>
+        line.IsEncrypted || Encrypts(conversation) || Otr.StateOf(conversation) != OtrState.Off;
+
+    /// <summary>Whether the user can react to a line, wherever it is shown.</summary>
+    public static bool CanReactTo(Conversation shown, ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(shown);
+        ArgumentNullException.ThrowIfNull(line);
+        var (network, conversation) = line.Source is { } source ? (source.Network, source.Conversation) : (shown.Network, shown.Name);
+        return line is { IsChat: true, IsDeleted: false, MessageId: not null } && network.CanReact && !network.KeepsReactionsOut(conversation, line);
+    }
+
     private Task<bool> ReactAsync(string conversation, ChatLine line, string reaction)
     {
         if (line.MessageId is not { } id || !CanReact)
@@ -2278,7 +2294,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return Task.FromResult(false);
         }
 
+        // One that went out before it was encrypted can be taken back.
         var has = line.Reactions.Any(r => r.Text == reaction && r.Nicks.Contains(Nick, Names));
+        if (!has && KeepsReactionsOut(conversation, line))
+        {
+            Reply("Reactions can't be encrypted, so none is sent here");
+            return Task.FromResult(false);
+        }
+
         return SendAsync(irc => irc.ReactAsync(conversation, id, reaction, !has));
     }
 
