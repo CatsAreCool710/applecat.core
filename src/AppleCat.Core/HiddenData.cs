@@ -131,11 +131,15 @@ internal static class HiddenData
         };
     }
 
+    /// <summary>What a PNG is drawn from: its size and colors, the picture, how large it is meant to be, and how it moves.</summary>
+    private static readonly string[] Drawn =
+        ["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "mDCV", "cLLI", "sBIT", "bKGD", "pHYs", "acTL", "fcTL", "fdAT"];
+
     private static bool Strip(PNGFile picture)
     {
         var had = picture.Properties.Count > 0;
         picture.Properties.Clear();
-        return picture.Chunks.RemoveAll(c => c.Type is "eXIf" or "tEXt" or "zTXt" or "iTXt" or "tIME") > 0 || had;
+        return picture.Chunks.RemoveAll(c => !Drawn.Contains(c.Type)) > 0 || had;
     }
 
     /// <summary>How many bytes of a PNG are the picture. Each part of it says how long it is, and the last has a name of its own.</summary>

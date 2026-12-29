@@ -96,6 +96,42 @@ public sealed class HiddenDataTests
     }
 
     [Fact]
+    public void A_png_keeps_only_what_it_is_drawn_from()
+    {
+        byte[] zipped;
+        using (var packed = new MemoryStream())
+        {
+            using (var zip = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress))
+            {
+                zip.Write("Ann"u8);
+            }
+
+            zipped = packed.ToArray();
+        }
+
+        (string Name, byte[] Data)[] hidden =
+        [
+            ("caBX", [.. "made by Ann"u8]), ("prVt", [.. "made by Ann"u8]), ("dSIG", [.. "made by Ann"u8]), ("sTER", [1]),
+            ("tIME", [7, 234, 12, 29, 8, 5, 0]), ("iTXt", [.. "Author\0\0\0\0\0Ann"u8]), ("zTXt", [.. "Author\0\0"u8, .. zipped]),
+        ];
+        foreach (var (name, data) in hidden)
+        {
+            var (clean, trouble) = HiddenData.Check(new MemoryStream(PngWith(Chunk(name, data))));
+            Assert.True(clean is not null && Png.AsSpan().SequenceEqual(clean), $"{name}: {trouble}");
+        }
+
+        // One that isn't as it should be is told.
+        Assert.Contains("-keep", HiddenData.Check(new MemoryStream(PngWith(Chunk("tIME", "made by Ann"u8)))).Trouble, StringComparison.Ordinal);
+
+        // Colors for bright screens, and one that moves, with a part that nobody knows.
+        byte[] screen = [.. Chunk("cICP", [9, 16, 0, 1]), .. Chunk("mDCV", new byte[24]), .. Chunk("cLLI", new byte[8])];
+        Assert.Equal(new CheckedFile(null, null), HiddenData.Check(new MemoryStream(PngWith(screen))));
+        byte[] moving = [.. Chunk("acTL", [0, 0, 0, 1, 0, 0, 0, 0]), .. Chunk("fcTL", [0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 10, 0, 0])];
+        byte[] next = Chunk("fdAT", [0, 0, 0, 1, 1, 2, 3]);
+        Assert.Equal((byte[])[.. PngWith(moving)[..^12], .. next, .. Png[^12..]], HiddenData.Check(new MemoryStream([.. PngWith(moving, Chunk("caBX", "Ann"u8))[..^12], .. next, .. Png[^12..]])).Clean);
+    }
+
+    [Fact]
     public void Text_in_a_png_goes_too()
     {
         var png = PngWith(Chunk("tEXt", "Comment\0Ann's kitchen"u8));
