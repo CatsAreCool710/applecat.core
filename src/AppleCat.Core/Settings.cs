@@ -725,6 +725,9 @@ public sealed class NetworkConfig
 
     public string AwayMessage { get; set; } = "";
 
+    /// <summary>The nick to have while away there, or empty for the same as elsewhere.</summary>
+    public string AwayNick { get; set; } = "";
+
     /// <summary>What older messages that aren't UTF-8 are written in. Empty for Western European.</summary>
     public string OldEncoding { get; set; } = "";
 
@@ -1808,6 +1811,9 @@ public sealed class Preferences : ISoundChoice
 
     public string AwayMessage { get; set; } = "Away";
 
+    /// <summary>The nick to have while away, where $N is the usual one, or empty to keep it.</summary>
+    public string AwayNick { get; set; } = "";
+
     /// <summary>What others see when AppleCat marks the user away by itself, or empty for the same.</summary>
     public string AutoAwayMessage { get; set; } = "";
 
@@ -2443,6 +2449,7 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.PartMessage ??= "";
         settings.Preferences.KickMessage ??= "";
         settings.Preferences.AwayMessage ??= "";
+        settings.Preferences.AwayNick ??= "";
         settings.Preferences.AutoAwayMessage ??= "";
         settings.Preferences.AwayNews ??= "";
         settings.Preferences.BackNews ??= "";
@@ -2515,6 +2522,7 @@ public sealed partial class SettingsStore(string folder)
             network.PartMessage ??= "";
             network.KickMessage ??= "";
             network.AwayMessage ??= "";
+            network.AwayNick ??= "";
             network.CtcpReplies = CtcpText.Checked(network.CtcpReplies ?? CtcpText.None);
             network.Conversations.ForEach(c => c.MentionWords ??= []);
         }

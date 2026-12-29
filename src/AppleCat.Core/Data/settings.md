@@ -581,6 +581,13 @@ See: variables
 ## away_message
 - `/set away_message Out for lunch`: used for /away without a reason
 
+## away_nick
+Many channels don't like it when nicks change often, and the server can refuse it. People who write your usual nick still mention you. On networks where nicks are registered, add this one to your account too, or services may take it away.
+- `/set away_nick $N|away`: ann is ann|away while she is away, and ann again when she is back
+- `/set away_nick -clear`: keeps your nick
+- `/network set away_nick $N_afk`: another one for this network
+- `/network set away_nick $N`: keeps your nick on this network
+
 ## autoaway_message
 - `/set autoaway_message Not at the computer`: used when AppleCat marks you away by itself
 

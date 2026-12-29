@@ -242,6 +242,7 @@ $window
 /network set away_answer_again
 /network set away_answer_text
 /network set away_message
+/network set away_nick
 /network set away_reply_once
 /network set back_on_message
 /network set ban_type
@@ -496,6 +497,7 @@ $window
 /set away_answer_seconds
 /set away_answer_text
 /set away_message
+/set away_nick
 /set away_on_lock
 /set away_reply_once
 /set back_announce_text
@@ -1376,6 +1378,7 @@ NetworkConfig.AddressKind
 NetworkConfig.AlsoSpoken
 NetworkConfig.AnswersNickServ
 NetworkConfig.AwayMessage
+NetworkConfig.AwayNick
 NetworkConfig.Bouncer
 NetworkConfig.BouncerNetwork
 NetworkConfig.BouncerNetworkId
@@ -1531,6 +1534,7 @@ Preferences.AwayAnswersAtMost
 Preferences.AwayMessage
 Preferences.AwayNews
 Preferences.AwayNewsGapMinutes
+Preferences.AwayNick
 Preferences.BackNews
 Preferences.BackgroundPicture
 Preferences.BackgroundStrength

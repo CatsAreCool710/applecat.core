@@ -105,6 +105,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Spam = new SpamGuard(this);
         Fish = new Fish(this);
         AwayAnswers = new AwayAnswers(this);
+        AwayNick = new AwayNick(this);
         Otr = new Otr(this);
         _closing = new HashSet<string>(Names);
         _staying = new HashSet<string>(Names);
@@ -333,15 +334,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 e.Sender.Name, e.Text, e.MessageId, IsOwn: e.IsOwn, IsMention: !e.IsOwn && HasMention(e.Text))))];
     }
 
+    /// <summary>What others call us: our nick, and while we have another for being away, the usual one too.</summary>
+    private ImmutableArray<string> OwnNicks => [.. new[] { Nick, AwayNick.Usual }.OfType<string>().Where(n => n.Length > 0)];
+
     /// <summary>Whether a text from somewhere else, which nobody was told of here, has our nick or a word that is a mention.</summary>
     internal bool HasMention(string text) => MentionsNow()(text);
 
     /// <summary>The same as it is set now, for a thread that goes through many.</summary>
     internal Func<string, bool> MentionsNow()
     {
-        var (nick, mapping, atStart) = (Preferences.HighlightsNick ? Nick : "", Rules.CaseMapping, Preferences.IsNickAtStartOnly);
+        var (nicks, mapping, atStart) = (Preferences.HighlightsNick ? OwnNicks : [], Rules.CaseMapping, Preferences.IsNickAtStartOnly);
         ImmutableArray<string> words = [.. App.Preferences.MentionWords, .. Config.MentionWords];
-        return text => (nick.Length > 0 && Mentions.IsFor(text, nick, mapping, _ => false, atStart)) || Mentions.IsIn(text, "", words, mapping);
+        return text => nicks.Any(n => Mentions.IsFor(text, n, mapping, _ => false, atStart)) || Mentions.IsIn(text, "", words, mapping);
     }
 
     /// <summary>The same for all that can be typed. The bouncer finds the words, and what it knows nothing of is left out here.</summary>
@@ -1899,6 +1903,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     internal AwayAnswers AwayAnswers { get; }
 
+    internal AwayNick AwayNick { get; }
+
     /// <summary>
     /// Marks the user away, with the usual message when there is no reason. After <paramref name="time"/>
     /// they are back by themselves.
@@ -2939,6 +2945,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     TellChannelsOfAway(isBack: false);
                 }
 
+                if (e.IsAway && !e.IsHistory)
+                {
+                    AwayNick.WentAway();
+                }
+                else if (!e.IsHistory)
+                {
+                    AwayNick.Returned();
+                }
+
                 break;
             case AwayReplyEvent e:
                 var hadReply = _awayReplies.TryGetValue(Key(e.Nick), out var before) && before == (e.Away?.Reason ?? e.Reason);
@@ -3297,7 +3312,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         var mentions = !e.IsOwn && name is not null && !ignoring.IsNoMention && !isSpam;
-        var isNickIn = mentions && Preferences.HighlightsNick && Mentions.IsFor(text, Nick, Rules.CaseMapping, n => own?.FindPerson(n) is not null, Preferences.IsNickAtStartOnly);
+        var isNickIn = mentions && Preferences.HighlightsNick && OwnNicks.Any(nick => (nick == Nick || own?.FindPerson(nick) is null)
+            && Mentions.IsFor(text, nick, Rules.CaseMapping, n => own?.FindPerson(n) is not null, Preferences.IsNickAtStartOnly));
         var unreadable = e.IsEncrypted ? null : Fish.Unreadable(name, e.Text);
         var answersUs = mentions && own?.Find(e.ReplyTo) is { IsOwn: true };
         var isMention = isNickIn || answersUs || (mentions && Mentions.IsIn(text, "", [.. App.Preferences.MentionWords, .. Config.MentionWords, .. own?.MentionWords ?? []], Rules.CaseMapping));
@@ -3823,6 +3839,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             _ = WatchAsync(IdentifyAsync(Config.Account, password));
         }
 
+        // Back since the connection was lost, so nothing will say it.
+        AwayNick.Changed();
+        if (AwayText.Length == 0 && e.Bouncer == BouncerKind.None)
+        {
+            AwayNick.Returned();
+        }
+
         WasAway = false;
         _ownModes.Clear();
         OwnModes = "";
@@ -3855,6 +3878,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void NickRefused(NickRefusedEvent e)
     {
+        AwayNick.Refused(e.Nick);
         var text = $"The nick {e.Nick} was refused: {e.Detail}{(e.Trying is { } next ? $". Trying {next}" : "")}";
         Tell(null, LineKind.Error, Levels.ClientError, text, e, isSaid: e.Trying is not null, Preferences.ErrorsGo);
         if (e.Trying is null)
@@ -4312,6 +4336,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
 
             Nick = e.NewNick;
+            AwayNick.Changed();
             Tell(null, LineKind.Info, Levels.Nicks, Wording.NickChanged(e), e, isSaid: false);
             Changed(Wording.NickChanged(e));
             Otr.Renamed(e.NewNick);

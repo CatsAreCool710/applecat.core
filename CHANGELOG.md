@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **Away nick:** with `/set away_nick $N|away` you have another nick while you are away, and your usual one again when you are back. Each network can have its own, and your usual nick is still a mention.
 - **`/script test NAME`** tries out a script in a pretend channel: the examples of its help, people who talk, a bot, a new nick, a lost connection, leaving and unloading. It says what went wrong (`ScriptTrial`). It has an AppleCat of its own, with no real network, no websites and no programs.
 - **Categories for scripts and plugins:** `/script find -category` lists them, and `/script find -category games` what is in one (`Categories`). Libraries are only listed when they are asked for.
 - `applecat.openLink` and `URL` for scripts.

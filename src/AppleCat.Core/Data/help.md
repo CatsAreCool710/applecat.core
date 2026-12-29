@@ -737,6 +737,7 @@ Others see it when they look you up or write to you.
 - `/away -time 30m Lunch`: for half an hour, and then you are back by yourself. `/awayfor 30m Lunch` does the same
 - `/away`: sets you back when you are away, and otherwise away with your usual message
 Channels that you chose with /awaytell are told when you go and when you are back.
+With the setting away_nick, such as `/set away_nick $N|away`, you have another nick while you are away, and your usual one again when you are back. A network can have its own.
 With the setting back_on_message on, sending a message marks you back.
 With the setting away_answer on, each person who writes to you privately gets one answer until you are back, as a notice. The server tells them too, but not every program shows that. Bots, services, people you ignore and OTR chats get no answer
 When a friend goes away or comes back, or someone you have a private chat with, you are told, with their away message. For everyone in channels that is off. These settings change it:

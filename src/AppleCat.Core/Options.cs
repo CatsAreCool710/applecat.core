@@ -598,6 +598,8 @@ public static class Options
             Text<Preferences>("part_message", "What others see when you leave a channel", p => p.PartMessage, (p, v) => p.PartMessage = v),
             Text<Preferences>("kick_message", "The reason for a kick when you type none", p => p.KickMessage, (p, v) => p.KickMessage = v),
             Text<Preferences>("away_message", "What others see when you are away and typed no reason", p => p.AwayMessage, (p, v) => p.AwayMessage = v),
+            new("away_nick", "The nick to have while you are away, where $N is your usual one, or empty to keep it", [], p => p.AwayNick,
+                (p, v) => v.Any(char.IsWhiteSpace) ? "A nick has no spaces" : Done(() => p.AwayNick = v)),
             Text<Preferences>("autoaway_message", "What others see when AppleCat marks you away by itself, or nothing for the same", p => p.AutoAwayMessage, (p, v) => p.AutoAwayMessage = v),
             Number<Preferences>("auto_away", "After how many minutes without the keyboard or mouse you are marked away, or 0 for never", p => p.AutoAwayMinutes, (p, v) => p.AutoAwayMinutes = v, 0, 1440),
             Switch<Preferences>("away_on_lock", "Marks you away while the computer is locked", p => p.IsAwayWhenLocked, (p, v) => p.IsAwayWhenLocked = v),
@@ -791,6 +793,8 @@ public static class Options
         Text<NetworkConfig>("part_message", "What others there see when you leave a channel", c => c.PartMessage, (c, v) => c.PartMessage = v),
         Text<NetworkConfig>("kick_message", "The reason for a kick there when you type none", c => c.KickMessage, (c, v) => c.KickMessage = v),
         Text<NetworkConfig>("away_message", "What others there see when you are away and typed no reason", c => c.AwayMessage, (c, v) => c.AwayMessage = v),
+        new("away_nick", "The nick to have there while you are away, where $N is your usual one, or empty for the same as elsewhere", [], c => c.AwayNick,
+            (c, v) => v.Any(char.IsWhiteSpace) ? "A nick has no spaces" : Done(() => c.AwayNick = v)),
         .. CtcpReplies.Known.Where(n => n != "CLIENTINFO").Select(n => new NamedSetting<NetworkConfig>(
             CtcpText.SettingOf(n), $"The reply to CTCP {n} there, nothing for none, or default", ["default"], c => c.CtcpReplies.GetValueOrDefault(n) ?? "default",
             (c, v) => Done(() => c.CtcpReplies = v.Equals("default", StringComparison.OrdinalIgnoreCase) ? c.CtcpReplies.Remove(n) : c.CtcpReplies.SetItem(n, v)))),
