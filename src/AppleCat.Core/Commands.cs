@@ -129,7 +129,7 @@ public static partial class Commands
 {
     public static ImmutableArray<Command> All { get; } =
     [
-        new("help", "[COMMAND, SETTING or SUBJECT, or topics]", "Lists the commands by category, or tells about a command, a setting or a subject such as timestamps", HelpWith, "commands"),
+        new("help", "[COMMAND, SETTING or SUBJECT, topics, plugin NAME, or script NAME]", "Lists the commands by category, or tells about a command, a setting, a subject such as timestamps, or a plugin or script", HelpWith, "commands"),
 
         new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join),
         new("part", "[-keep] [CHANNEL] [REASON]", "Parts a channel and closes it, or with -keep leaves its messages open", Part),
@@ -1122,9 +1122,9 @@ public static partial class Commands
             return Ask(c, WindowRequest.Help);
         }
 
-        if (second.Length > 0 && name.ToUpperInvariant() is "PLUGIN" or "SCRIPT" && c.App.Extensions.Find(second) is { } meant)
+        if (second.Length > 0 && name.ToUpperInvariant() is "PLUGIN" or "SCRIPT")
         {
-            return Tell(c, ExtensionHelp.Of(meant, c.Conversation));
+            return HelpOf(c, second, isPlugin: name.Equals("plugin", StringComparison.OrdinalIgnoreCase));
         }
 
         if (second.Length > 0 && name.ToUpperInvariant() is "SET" or "TOGGLE" or "NETWORK" or "CHANSET" && SettingHelp.For(c.App, second, c.Conversation, name) is { } asked)
@@ -1155,13 +1155,7 @@ public static partial class Commands
             return Tell(c, ExtensionHelp.Of(extension, c.Conversation));
         }
 
-        // A plugin with several commands comes first when one of them has its name.
         var owner = command is null ? null : ExtensionHelp.OwnerOf(c.App, command);
-        if (owner is { Commands.Count: > 1 } && owner == extension && topic is null)
-        {
-            return Tell(c, [.. stands.Length > 0 ? (string[])[stands.TrimEnd()] : [], .. ExtensionHelp.Of(owner, c.Conversation, asked: command)]);
-        }
-
         var subject = SettingHelp.SubjectOf(c.App, name) is { } about ? SettingHelp.Subject(c.App, about) : null;
         var setting = SettingHelp.For(c.App, name, c.Conversation);
         if (command is null && topic is null)
@@ -1182,14 +1176,27 @@ public static partial class Commands
             .. sections.SelectMany(s => s.Paragraphs.Concat(s.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About}"))),
             .. subject is null ? (string[])[] : [$"In the settings, {subject.Title}", .. subject.Paragraphs, $"Settings for this: {string.Join(", ", subject.Examples.Select(e => e.Text))}. /help and the name of one tells about it"],
             .. setting is null ? (string[])[] : [$"There is a setting {name} too. /help set {name} tells about it"],
-            .. others.Count == 0 ? (string[])[] : [$"See also /help {string.Join(", ", others)}"],
+            .. others.Count == 0 ? (string[])[] : [$"See also /help {string.Join(", ", others.Select(o => ExtensionHelp.Asked(c.App, o)))}"],
             .. owner is null ? extension is null ? (string[])[] : [$"There is a {KindOf(extension)} {extension.Name} too. /help {KindOf(extension)} {extension.Name} tells about it"]
-                : owner == extension ? ExtensionHelp.Of(owner, c.Conversation, hasTold: true)
-                : [$"It is from the {KindOf(owner)} {owner.Name}. /help {owner.Name} tells about its settings and all else"],
+                : [$"It is from the {KindOf(owner)} {owner.Name}. /help {KindOf(owner)} {owner.Name} tells about its settings and all else"],
         ];
         return Tell(c, [first, .. more]);
 
         static string KindOf(Extension e) => e.IsPlugin ? "plugin" : "script";
+    }
+
+    /// <summary>All about a plugin or script, for /help plugin NAME and /plugin help NAME. Its commands come first when only a name is asked for.</summary>
+    private static Task<bool> HelpOf(CommandCall c, string name, bool isPlugin)
+    {
+        var all = c.App.Extensions;
+        if (all.Loaded.FirstOrDefault(e => e.IsPlugin == isPlugin && e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } loaded)
+        {
+            return Tell(c, ExtensionHelp.Of(loaded, c.Conversation));
+        }
+
+        var kind = isPlugin ? "plugin" : "script";
+        return Problem(c, all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known
+            ? $"{known} isn't loaded, and only tells how it is used when it is. /{kind} load {known} loads it" : $"There is no {kind} {name}. /{kind} list has yours");
     }
 
     /// <summary>Help is always read in full.</summary>

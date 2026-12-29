@@ -6,7 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
-- **Help for everything:** `/help timestamp_format` tells what a setting can be, what it is now, how it came, and examples, and `/help timestamps` tells about a subject with all its settings. `/help NowPlaying` tells about a plugin or script: its commands, settings, how to change what it says, and its variables. What nothing is called is looked for in names and descriptions. (`SettingHelp`, `ExtensionHelp`, `HelpPage.Settings`)
+- **Help for everything:** `/help timestamp_format` tells what a setting can be, what it is now, how it came, and examples, and `/help timestamps` tells about a subject with all its settings. `/help plugin NowPlaying` tells about a plugin, and `/help script NAME` about a script: its commands, settings, how to change what it says, and its variables. What nothing is called is looked for in names and descriptions. (`SettingHelp`, `ExtensionHelp`, `HelpPage.Settings`)
 - `applecat.help` in scripts and `Extension.Help` in plugins have the help and examples of commands and settings. `/script check` and `/plugin check` say what has none.
 - `/set -preset` lists the texts that a plugin or script offers for a setting, with what each says now, and takes one by its number or name.
 - Settings of scripts and plugins that have several lines, such as words that aren't wanted, can be changed by command: `/set -add` and `-remove` for one of them, or all at once with ; between them.

@@ -230,7 +230,7 @@ public static partial class SettingHelp
         others = [.. others.Where(o => Needs.WhyNot(app, o) is null)];
         if (!others.IsEmpty)
         {
-            lines.Add($"See also /help {string.Join(", ", others)}");
+            lines.Add($"See also /help {string.Join(", ", others.Select(o => ExtensionHelp.Asked(app, o)))}");
         }
 
         return [.. lines.Where(l => l.Length > 0)];

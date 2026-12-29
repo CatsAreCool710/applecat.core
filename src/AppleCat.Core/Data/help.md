@@ -1490,7 +1490,7 @@ See: alias, ctcpreplies, echo
 - `/help timestamps`: tells about a subject, and lists its settings
 - `/help timestamp_format`: tells about one setting: what it can be, what it is, and examples
 - `/help set speech`: about the setting, where a command has the same name. `/help network NAME` and `/help chanset NAME` do that for the settings of a network and a buffer
-- `/help NowPlaying`: tells about a plugin or script: its commands, settings, texts and variables
+- `/help plugin NowPlaying`: tells about a plugin: its commands, settings, texts and variables. `/help script NAME` does that for a script
 - `/help levels`: tells about a topic
 - `/help topics`: lists the topics
 
@@ -1535,7 +1535,7 @@ See: eval, plugin, debug, timer
 - `/plugin check Hello`: says what to mend before others get it
 - `/plugin watch Hello`: loads it again after each time that you build it
 
-/help and the name of a plugin or script that is loaded tells how to use it: its commands and settings, how to change what it says, and its variables.
+/help plugin NAME tells how to use one that is loaded: its commands and settings, how to change what it says, and its variables. /help script NAME does that for a script.
 
 A plugin or script that needs a key for a site takes it with a command of its own, such as `/roomtemp signin`. `/roomtemp signout` forgets it.
 See: script

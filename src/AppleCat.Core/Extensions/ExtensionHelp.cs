@@ -46,14 +46,16 @@ public static class ExtensionHelp
         app.Extensions.Commands.FirstOrDefault(c => c.Command.Name.Equals(command.Name, StringComparison.OrdinalIgnoreCase)) is { } first
             ? app.Extensions.Loaded.FirstOrDefault(e => e.Commands.Contains(first)) : null;
 
+    /// <summary>What to type after /help for a name. A command comes first, so a plugin or script with the same name needs the word before it.</summary>
+    internal static string Asked(ChatApp app, string name) =>
+        app.Extensions.Find(name) is { } extension && Commands.Find(app, name) is not null ? $"{(extension.IsPlugin ? "plugin" : "script")} {extension.Name}" : name;
+
     internal static IEnumerable<string> Lines(HelpSection? section) => section is null ? [] :
         section.Paragraphs.Select(p => (p.StartsWith("- ", StringComparison.Ordinal) ? p[2..] : p).Replace("`", "", StringComparison.Ordinal))
             .Concat(section.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About}"));
 
     /// <summary>Everything about it, for /help and its name.</summary>
-    /// <param name="hasTold">Whether its commands were told already.</param>
-    /// <param name="asked">One of its commands that has the same name, to tell more about.</param>
-    internal static IReadOnlyList<string> Of(Extension of, Conversation? where, bool hasTold = false, Command? asked = null)
+    internal static IReadOnlyList<string> Of(Extension of, Conversation? where)
     {
         var info = of.App.Extensions.InfoOf(of.Name, of.IsPlugin);
         var kind = of.IsPlugin ? "plugin" : "script";
@@ -62,15 +64,10 @@ public static class ExtensionHelp
         var texts = of.OwnSettings.Where(s => s.HasVariables).ToList();
         var lines = new List<string> { $"{of.Name}{(info.Version.Length > 0 ? " " + info.Version : "")}, a {kind}{(info.About.Length > 0 ? ": " + info.About.TrimEnd('.') : "")}" };
         lines.AddRange(Lines(written));
-        if (!hasTold && of.Commands.Count > 0)
+        if (of.Commands.Count > 0)
         {
             lines.Add("Its commands. /help and the name of one tells more");
             lines.AddRange(of.Commands.Select(c => $"{$"/{c.Command.Name} {c.Command.Usage}".TrimEnd()}: {c.Command.About}"));
-            if (asked is not null && Lines(OfCommand(of, asked)).ToList() is { Count: > 0 } more)
-            {
-                lines.Add($"More about /{asked.Name}");
-                lines.AddRange(more);
-            }
         }
 
         if (of.OwnSettings.Count > 0)
@@ -102,7 +99,7 @@ public static class ExtensionHelp
         lines.Add($"/{kind} about {of.Name} tells what else it does and uses");
         if (!written.SeeAlso.IsEmpty)
         {
-            lines.Add($"See also /help {string.Join(", ", written.SeeAlso)}");
+            lines.Add($"See also /help {string.Join(", ", written.SeeAlso.Select(o => Asked(of.App, o)))}");
         }
 
         return lines;

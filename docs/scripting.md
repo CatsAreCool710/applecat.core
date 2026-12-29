@@ -149,7 +149,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 ## Help
 
-`/help` and the name of your script or plugin tells people how to use it, in windows and in a terminal. It knows your commands, settings, presets and variables by itself. Write what they can't tell, above all examples:
+`/help script` and the name of your script tells people how to use it, in windows and in a terminal. For a plugin it is `/help plugin`. The name alone is enough when no command has it, since commands come first. It knows your commands, settings, presets and variables by itself. Write what they can't tell, above all examples:
 
 ```js
 applecat.help(`

@@ -24,9 +24,9 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, writes, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
@@ -146,6 +146,8 @@ public static partial class Commands
 
                 all.TurnOff(loaded.Name);
                 return Answer(c, $"{loaded.Name} unloaded");
+            case "HELP":
+                return HelpOf(c, name, isPlugin);
             case "ABOUT":
                 if (all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
                 {
