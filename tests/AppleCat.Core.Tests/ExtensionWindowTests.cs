@@ -422,6 +422,8 @@ public sealed class ExtensionWindowTests : IDisposable
 
         public IReadOnlyList<string>? Answers { get; set; }
 
+        public Task<IReadOnlyList<string>?>? Pending { get; init; }
+
         public string? Bind(string action, string? keys) => null;
 
         public ShownPicture? Picture { get; private set; }
@@ -447,7 +449,7 @@ public sealed class ExtensionWindowTests : IDisposable
         public Task<IReadOnlyList<string>?> AskAsync(Question question)
         {
             Asked = question;
-            return Task.FromResult(Answers);
+            return Pending ?? Task.FromResult(Answers);
         }
     }
 }

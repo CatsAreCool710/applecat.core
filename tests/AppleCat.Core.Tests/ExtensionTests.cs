@@ -1018,6 +1018,60 @@ public sealed class ExtensionTests : IDisposable
             Task.FromResult(new HttpResponseMessage { Content = new StringContent(request.RequestUri!.AbsolutePath) });
     }
 
+    [Theory]
+    [InlineData("reply")]
+    [InlineData("page")]
+    [InlineData("question")]
+    [InlineData("program")]
+    public void Unloading_a_script_ends_its_waiting_command(string kind) => OneThread.Run(async () =>
+    {
+        using var site = new WaitingSite();
+        var question = new TaskCompletionSource<IReadOnlyList<string>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var program = new ExtensionWindowTests.Program { Pending = question.Task };
+        await using var t = new TestApp(folder: _folder, web: site);
+        t.App.Client = program;
+        t.App.Current = t.Network.Server;
+        var work = kind switch
+        {
+            "reply" => "applecat.waitFor(where)",
+            "page" => "fetch('http://127.0.0.1:0/wait')",
+            "question" => "applecat.ask('Who?')",
+            _ => OperatingSystem.IsWindows()
+                ? $"programs.run({System.Text.Json.JsonSerializer.Serialize(Path.Combine(Environment.SystemDirectory, "cmd.exe"))}, '/d', '/c', 'for /l %i in (1,1,5000) do @echo %i')"
+                : "programs.run('/bin/sleep', '5')",
+        };
+        Assert.Null(Load(t, "own", $$"""
+            applecat.command("waiting", async (_, where) => {
+              const answer = {{work}};
+              where.print("Waiting");
+              await answer;
+              where.print("Done");
+            });
+            """));
+        try
+        {
+            var pending = Type(t, "/waiting");
+            Assert.Contains(t.Network.Server.Lines, line => line.PlainText == "Waiting");
+            Assert.False(pending.IsCompleted);
+            t.App.Extensions.Unload(t.App.Extensions.Loaded.Single());
+            Assert.False(await pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.DoesNotContain(t.Network.Server.Lines, line => line.PlainText == "Done");
+        }
+        finally
+        {
+            question.TrySetResult(null);
+        }
+    });
+
+    private sealed class WaitingSite : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new HttpResponseMessage();
+        }
+    }
+
     [Fact]
     public void A_script_sends_a_form_with_a_file() => OneThread.Run(async () =>
     {

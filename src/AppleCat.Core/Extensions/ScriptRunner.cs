@@ -798,9 +798,11 @@ internal sealed class ScriptRunner : IDisposable
         return result;
     }
 
-    private Task<bool> Command(JsValue run, CommandCall call)
+    private async Task<bool> Command(JsValue run, CommandCall call)
     {
-        var done = new TaskCompletionSource<bool>();
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Unloading takes away the timers and listeners that could finish the command.
+        using var ending = _ending.Token.Register(() => done.TrySetResult(false));
         Call(run, call.Rest, Number(call.Conversation),
             new ClrFunction(_engine, "done", (_, given) =>
             {
@@ -813,7 +815,7 @@ internal sealed class ScriptRunner : IDisposable
                 done.TrySetResult(false);
                 return JsValue.Undefined;
             }));
-        return done.Task;
+        return await done.Task;
     }
 
     private void OnRejected(object? sender, PromiseRejectionTrackerEventArgs e)
