@@ -156,12 +156,23 @@ public sealed class Uploads(ChatApp app)
         return string.Join(' ', text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
     }
 
+    /// <summary>The upload site of the user's own, where the server takes no files.</summary>
+    internal Uri? SiteFor(ChatNetwork network) =>
+        network is { IsConnected: true, CanUpload: false } && Uri.TryCreate(app.Preferences.UploadSite.Trim(), UriKind.Absolute, out var own) && own.Scheme == "https" ? own : null;
+
+    /// <summary>Where files from a network go, to ask before: the network, or a site.</summary>
+    public string Place(ChatNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        return SiteFor(network)?.Host ?? network.Title;
+    }
+
     /// <summary>Sends what is in a stream, and closes it.</summary>
     public async Task<bool> SendAsync(Conversation where, Stream content, string name)
     {
         await using var _ = content;
         var network = where.Network;
-        var site = network is { IsConnected: true, CanUpload: false } && Uri.TryCreate(app.Preferences.UploadSite.Trim(), UriKind.Absolute, out var own) && own.Scheme == "https" ? own : null;
+        var site = SiteFor(network);
         if (!network.CanUpload && site is null)
         {
             app.Announcer.Answer(!network.IsConnected ? "Not connected"

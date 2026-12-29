@@ -358,6 +358,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The server takes files, and gives links to them.</summary>
     public bool CanUpload => IsConnected && Rules.FileHost is not null;
 
+    /// <summary>Files can go somewhere from here: to the server, or to an upload site of the user's own.</summary>
+    public bool CanSendFiles => CanUpload || App.Uploads.SiteFor(this) is not null;
+
     internal SharedMarks Shared { get; }
 
     /// <summary>What people say about themselves here.</summary>

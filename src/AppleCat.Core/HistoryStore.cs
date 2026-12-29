@@ -417,22 +417,38 @@ public sealed class HistoryStore : IAsyncDisposable
         _isForgetting |= command.ExecuteNonQuery() > 0;
     });
 
+    /// <summary>
+    /// How many lines go with <see cref="ForgetBefore"/> for all, the same only for events, and
+    /// <see cref="ShrinkTo"/>. The last can only be estimated.
+    /// </summary>
+    internal Task<int> CountForgottenAsync(DateTimeOffset? before, DateTimeOffset? eventsBefore, long bytes) => Ask(db =>
+    {
+        using var command = Command(db, $"""
+            SELECT COUNT(*) FROM lines
+            WHERE time < $time OR (time < $events AND kind NOT IN ({(int)LineKind.Message}, {(int)LineKind.Action}, {(int)LineKind.Notice}))
+            """, ("$time", before?.ToUnixTimeMilliseconds() ?? long.MinValue), ("$events", eventsBefore?.ToUnixTimeMilliseconds() ?? long.MinValue));
+        var old = Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        return (int)Math.Min(int.MaxValue, bytes > 0 && Used(db) is var used && used > bytes ? Math.Max(old, MoreThan(Number(db, "SELECT COUNT(*) FROM lines"), bytes, used)) : old);
+    }, 0);
+
+    private static long Number(SqliteConnection db, string what)
+    {
+        using var command = Command(db, what);
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static long Used(SqliteConnection db) => (Number(db, "PRAGMA page_count") - Number(db, "PRAGMA freelist_count")) * Number(db, "PRAGMA page_size");
+
+    /// <summary>How many of the lines are too much. A little more than their share, so that it doesn't start again with the next message.</summary>
+    private static long MoreThan(long count, long bytes, long used) => Math.Min(count, Math.Max(100, (long)(count * (1.02 - ((double)bytes / used)))));
+
     /// <summary>Forgets the oldest until the rest takes no more than this many bytes.</summary>
     public void ShrinkTo(long bytes) => Do(db =>
     {
-        long Ask(string what)
-        {
-            using var command = Command(db, what);
-            return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        var page = Ask("PRAGMA page_size");
-        long Used() => (Ask("PRAGMA page_count") - Ask("PRAGMA freelist_count")) * page;
         var hasForgotten = false;
-        while (Used() is var used && used > bytes && Ask("SELECT COUNT(*) FROM lines") is > 0 and var count)
+        while (Used(db) is var used && used > bytes && Number(db, "SELECT COUNT(*) FROM lines") is > 0 and var count)
         {
-            // A little more than its share, so that it doesn't start again with the next message.
-            var some = Math.Max(100, (long)(count * (1.02 - ((double)bytes / used))));
+            var some = MoreThan(count, bytes, used);
             using var command = Command(db, "DELETE FROM lines WHERE id IN (SELECT id FROM lines ORDER BY time, id LIMIT $some)", ("$some", some));
             hasForgotten |= command.ExecuteNonQuery() > 0;
         }

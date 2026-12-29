@@ -1306,11 +1306,24 @@ See: export, lastlog, levels
 - `/export`: writes everything kept from here to a text file in the logs folder, and says where
 - `/export cats.txt`: writes it to a file in your own folder, where Documents is too
 - `/export C:\Logs\cats.txt`: writes it to that file
+- `/export -buffer #cats`: another buffer, which needn't be open. `-network Example` says on which network, and `-network removed` is for networks that you removed
+- `/export -all C:\Logs\Cats`: each buffer of this network, in a folder. With `-closed`, only those that aren't open. `-network all` takes all networks
+
+What goes in:
 - `/export -days 7 -messages`: only what people said in the last week
+- `/export -from 2026-12-01 -to 2026-12-24`: only these days, both included
+- `/export -only messages,joins`: only some kinds of lines: messages, actions, joins (and parts), quits, and other, such as topics and modes
 - `/export -nohosts`: leaves out where people connect from
-- `/export -all C:\Logs\Cats`: each buffer of this network, in a folder
-- `/export -network Example -buffer #cats`: another buffer, which needn't be open. For a network that you removed, type `-network removed`
-See: log, search
+- `/export -nonicks`: writes nick1, nick2 and so on in place of the nicks, and leaves out where people connect from. Other things that people wrote about themselves stay
+
+What it looks like:
+- `/export -format html`: a web page, with a heading for each day. `csv` is for a spreadsheet, `json` for other programs, and `text` is the usual
+- `/export -files month`: a new file for each month, in a folder. Also `day` and `year`
+- `/export -time "[HH:mm]"`: another time before each line. `iso`, `unix` and `none` work too, and `-utc` writes it in UTC
+- `/export -colors`: keeps colors, bold and the like
+- `/export -header -day_lines`: begins with what it is from, and has a line where a new day starts
+- `/export -zip`: puts everything in one zip file. `-password PASSWORD` encrypts it. The names of the files in it can still be seen, and not every program can open one with a password. 7-Zip can
+See: log, search, history, deletehistory
 
 ## deletehistory
 This can't be undone. Text logs stay, and so does what the server or your bouncer keeps.

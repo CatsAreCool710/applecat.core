@@ -257,6 +257,32 @@ public sealed class AgreedTests : IDisposable
     });
 
     [Fact]
+    public void Keeping_history_for_less_time_asks_before_anything_is_deleted() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.example", Nick = "me" });
+        t.App.Current = t.Network.Server;
+        var (id, now) = (t.Network.Config.Id, t.App.Clock.GetUtcNow());
+        t.App.History.Add(id, "#a", new StoredLine(now.AddDays(-40), LineKind.Message, "ann", "old"));
+        t.App.History.Add(id, "#a", new StoredLine(now.AddDays(-20), LineKind.Traffic, "", "bob joined"));
+        t.App.History.Add(id, "#a", new StoredLine(now, LineKind.Message, "ann", "new"));
+        async Task<int> Kept() => (await t.App.KeptAsync()).Sum(s => s.Count);
+
+        Assert.True(await Type(t, "/set history_days 60"));
+        Assert.False(await Type(t, "/set history_days 3"));
+        Assert.Contains(t.App.Current.Lines, l => l.Text == "That deletes 2 lines of history for good. /set history_days 3 -yes does it");
+        Assert.False(await Type(t, "/set event_days 10"));
+        Assert.Equal((60, 0, 3), (t.App.Preferences.HistoryDays, t.App.Preferences.EventDays, await Kept()));
+
+        Assert.True(await Type(t, "/set event_days 10 -yes"));
+        Assert.Equal((10, 2), (t.App.Preferences.EventDays, await Kept()));
+        Assert.Equal(1, await t.App.WouldForgetAsync(30, 10, 0));
+        Assert.Equal(0, await t.App.WouldForgetAsync(50, 10, 0));
+        Assert.True(await Type(t, "/set history_days 30 -yes"));
+        Assert.Equal(1, await Kept());
+        Assert.True(await Type(t, "/set history_days 0"));
+    });
+
+    [Fact]
     public void A_long_history_is_exported_whole_and_in_order() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.example", Nick = "me" });

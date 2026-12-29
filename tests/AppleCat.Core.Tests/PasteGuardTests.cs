@@ -62,7 +62,13 @@ public sealed class PasteGuardTests
         Assert.Equal("Send it as 5 messages", PasteGuard.Choices(here, Lines(5))[^1].Text);
         Assert.Equal("Send 40 messages to ann", PasteGuard.Question(here, Lines(40), 40));
 
+        Assert.False(t.Network.CanSendFiles);
         t.App.Preferences.UploadSite = "https://files.example/up";
+        Assert.True(t.Network.CanSendFiles);
+        Assert.Equal("files.example", t.App.Uploads.Place(t.Network));
+        t.App.KeepUnsent(here, Lines(5));
+        Assert.Equal(Lines(5), t.App.SentFrom(here)[^1]);
+        Assert.Contains(here.Lines, l => l.Text == "Your long text is kept. The Up key brings it back");
         Assert.Equal([PasteChoice.Upload, PasteChoice.InOneLine, PasteChoice.AsItIs], Of(Lines(5)));
         Assert.Equal("Upload it to files.example as a text file, and send the link", PasteGuard.Choices(here, Lines(5))[0].Text);
         Assert.Equal([PasteChoice.InOneLine, PasteChoice.AsItIs], Of("/me " + Lines(5)));

@@ -896,6 +896,55 @@ public sealed class ExtensionList(ChatApp app)
         _makesSecrets = Loaded.Any(e => e.Connecting.Count > 0);
     }
 
+    private static readonly TimeSpan MostPreparing = TimeSpan.FromSeconds(10);
+
+    /// <summary>Lets extensions look up what their variables in a text stand for, before it is filled in.</summary>
+    /// <param name="space">Whose text it is. That extension has looked already.</param>
+    internal async Task PrepareAsync(string text, string? space = null)
+    {
+        if (!text.Contains('$', StringComparison.Ordinal) || !Loaded.Any(e => e.Preparing.Count > 0))
+        {
+            return;
+        }
+
+        var wanted = Variables.NamesIn(text).Select(n => n.Split('.', 2)).Where(n => n.Length == 2).ToLookup(n => n[0], n => n[1], StringComparer.OrdinalIgnoreCase);
+        List<Task> all = [];
+        foreach (var (extension, run) in Hooks(e => e.Preparing))
+        {
+            var names = extension.VariableSpace.Equals(space, StringComparison.OrdinalIgnoreCase) ? [] : wanted[extension.VariableSpace].Where(extension.HasVariable).ToHashSet(StringComparer.Ordinal);
+            if (names.Count > 0)
+            {
+                all.Add(RunAsync(extension, run, names));
+            }
+        }
+
+        if (all.Count > 0)
+        {
+            try
+            {
+                await Task.WhenAll(all).WaitAsync(MostPreparing, app.Clock);
+            }
+            catch (TimeoutException)
+            {
+                // There is what was known before, or nothing.
+            }
+        }
+
+        static async Task RunAsync(Extension extension, Func<IReadOnlySet<string>, Task> run, IReadOnlySet<string> names)
+        {
+            try
+            {
+                await run(names);
+            }
+#pragma warning disable CA1031 // The text is filled in all the same.
+            catch (Exception e)
+#pragma warning restore CA1031
+            {
+                extension.Report(e);
+            }
+        }
+    }
+
     internal bool WantsCapability(string name) => _capabilities.Contains(name);
 
     /// <summary>Asks for a network's password on AppleCat's own thread, whichever this is called from.</summary>

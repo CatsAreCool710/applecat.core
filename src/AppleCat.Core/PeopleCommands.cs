@@ -340,6 +340,7 @@ public static partial class Commands
         }
 
         var isDone = true;
+        await c.App.Extensions.PrepareAsync(fills ? c.Rest : "");
         foreach (var place in all)
         {
             // A variable such as $C is what it is there.

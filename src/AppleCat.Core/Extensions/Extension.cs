@@ -98,6 +98,7 @@ public sealed partial class Extension
     internal List<Hook<Action<FileTransfer>>> Files { get; } = [];
 
     internal List<Hook<Func<ChatNetwork, CancellationToken, Task<FreshSecrets?>>>> Connecting { get; } = [];
+    internal List<Hook<Func<IReadOnlySet<string>, Task>>> Preparing { get; } = [];
 
     internal HashSet<string> Capabilities { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -172,6 +173,16 @@ public sealed partial class Extension
         Connecting.Add(new(handler, priority));
         _all.UpdateConnecting();
     }
+
+    /// <summary>
+    /// Called with the names of your variables, such as track, before a text with them is filled in: one
+    /// of the user's, for a key, an alias or a message. For values that take time to look up, so that
+    /// nothing waits while they are. After ten seconds the text is filled in with what there is. It
+    /// isn't called for what your extension says itself.
+    /// </summary>
+    public void OnVariablesWanted(Func<IReadOnlySet<string>, Task> handler, int priority = 0) => Preparing.Add(new(handler, priority));
+
+    internal bool HasVariable(string name) => _variables.Contains($"{VariableSpace}.{name}");
 
     /// <summary>
     /// Has AppleCat use an extension of the server that it doesn't know, wherever one is offered by that

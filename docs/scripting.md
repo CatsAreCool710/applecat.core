@@ -357,7 +357,13 @@ applecat.AddVariable("cores", "how many threads the processor runs at once", () 
 
 In a plugin called Example that is `$example.cores`, by the [same rules](#names-of-variables) as in scripts.
 
-Any thread may ask for one, so `read` has to be quick and stand that.
+Any thread may ask for one, so `read` has to be quick and stand that. For something that takes time, `OnVariablesWanted` gets the names that a text of the user's is about to need. Look them up there, and let `read` give what you found:
+
+```csharp
+applecat.OnVariablesWanted(async names => _heat = names.Contains("heat") ? await MeasureAsync() : _heat);
+```
+
+It is for keys, aliases and messages, and isn't called for what your plugin says itself. After ten seconds the text goes out with what there is.
 
 Settings of a plugin get a page in the settings window, like AppleCat's own:
 

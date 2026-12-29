@@ -366,6 +366,12 @@ public sealed class AuditedTests : IDisposable
         Assert.True(await Type(t, here, "/cap on away-notify"));
         Assert.Equal("CAP REQ away-notify", await server.Expect("CAP REQ"));
         Assert.DoesNotContain("away-notify", t.Network.Config.UnwantedCapabilities);
+
+        // Turned on while it isn't offered, it is used as soon as it is.
+        Assert.True(await Type(t, here, "/cap off invite-notify"));
+        Assert.True(await Type(t, here, "/cap on invite-notify"));
+        await server.Send(":s CAP me NEW :invite-notify");
+        Assert.Equal("CAP REQ invite-notify", await server.Expect("CAP REQ"));
         Assert.False(await Type(t, here, "/cap off sasl"));
         Assert.False(await Type(t, here, "/cap off ecko-message"));
     });

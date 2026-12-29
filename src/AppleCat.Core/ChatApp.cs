@@ -213,6 +213,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal async Task<bool> TellAsync(Conversation where, string text, bool isOnlyForUser, string? space)
     {
         ArgumentNullException.ThrowIfNull(where);
+        await Extensions.PrepareAsync(text, space);
         var (said, isAction) = Variables.Compose(text, where.Network, where, space);
         if (!isOnlyForUser && where.IsTalk)
         {
@@ -559,6 +560,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Forgets messages that are older than the user wants. Now and then, since AppleCat can run for months.</summary>
+    /// <summary>
+    /// How many lines of the history would be deleted for good with these settings: how many days it is
+    /// kept, how many days its events are, and how many megabytes it can take. To ask before, as it is done at once.
+    /// </summary>
+    public Task<int> WouldForgetAsync(int days, int eventDays, int megabytes) =>
+        (days, eventDays, megabytes) == (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes) ? Task.FromResult(0)
+            : History.CountForgottenAsync(days > 0 ? Clock.GetUtcNow().AddDays(-days) : null, eventDays > 0 ? Clock.GetUtcNow().AddDays(-eventDays) : null, megabytes * 1024L * 1024);
+
     private void ForgetOld()
     {
         _forgotAt = Clock.GetTimestamp();
@@ -1186,7 +1195,27 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public void WasSent(Conversation conversation, string text)
     {
         ArgumentNullException.ThrowIfNull(conversation);
-        var isKept = !Commands.HasSecret(this, conversation, text);
+        Remember(conversation, text, !Commands.HasSecret(this, conversation, text));
+    }
+
+    /// <summary>
+    /// A text didn't get to the server or the paste site, and something else is in the message box by
+    /// now. The Up key brings it back.
+    /// </summary>
+    public void KeepUnsent(Conversation conversation, string text)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        Remember(conversation, text, isKept: true);
+
+        // After what went wrong, which is still being said.
+        const string Told = "Your long text is kept. The Up key brings it back";
+        conversation.Add(conversation.Network.NewLine(LineKind.Info, Levels.ClientCrap, Told, Clock.GetUtcNow()));
+        Trim(conversation);
+        Announcer.Say(Told);
+    }
+
+    private void Remember(Conversation conversation, string text, bool isKept)
+    {
         foreach (var list in new[] { conversation.Sent, _sent })
         {
             list.Remove(text);

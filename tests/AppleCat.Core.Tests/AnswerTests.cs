@@ -81,6 +81,49 @@ public sealed class AnswerTests : IDisposable
     });
 
     [Fact]
+    public void A_plugin_can_look_up_its_variables_before_they_are_filled_in() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: _folder);
+        t.App.Current = t.Network.Server;
+        var its = Loaded(t);
+        var (heat, asked, isStuck) = ("", new List<string>(), false);
+        its.AddVariable("heat", "how hot it is", () => heat);
+        its.AddVariable("other", "something else", () => "x");
+        its.OnVariablesWanted(async names =>
+        {
+            asked.Add(string.Join(' ', names));
+            await (isStuck ? Task.Delay(Timeout.Infinite) : Task.Delay(1));
+            heat = "50 degrees";
+        });
+        var full = $"${its.VariableSpace}.heat";
+
+        Assert.True(await t.App.TellAsync(t.App.Current, $"It is {full} on ${{{its.VariableSpace}.nothing}} $time", isOnlyForUser: true));
+        Assert.StartsWith("It is 50 degrees on ", t.App.Current.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.Equal(["heat"], asked);
+
+        // Only when they are in it.
+        await t.App.TellAsync(t.App.Current, "It is $time", isOnlyForUser: true);
+        Assert.Single(asked);
+
+        heat = "";
+        t.App.Settings.Aliases["warm"] = $"echo {full}";
+        await Commands.TypedAsync(t.App, t.App.Current, "/warm");
+        Assert.Equal("50 degrees", t.App.Current.Lines[^1].Text);
+        heat = "";
+        await Commands.KeyedAsync(t.App, t.App.Current, $"/echo now {full}");
+        Assert.Equal("now 50 degrees", t.App.Current.Lines[^1].Text);
+
+        // One that never ends is waited for only so long.
+        isStuck = true;
+        var late = Commands.KeyedAsync(t.App, t.App.Current, $"/echo then {full}");
+        Assert.False(late.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(11));
+        await late;
+        Assert.Equal("then 50 degrees", t.App.Current.Lines[^1].Text);
+    });
+
+    [Fact]
     public void What_a_plugin_offers_for_the_status_bar_is_there_when_it_is_turned_on() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);

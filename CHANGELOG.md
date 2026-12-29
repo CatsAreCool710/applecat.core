@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **Exporting in more ways:** `/export` writes text, web pages, tables for a spreadsheet or JSON, with one file for everything or one for each day, month or year, from and to a day, with only some kinds of lines, with another time or in UTC, with a header, with colors, and in a zip file that can have a password. `-nonicks` puts nick1, nick2 and so on in place of the nicks, and `-closed` and `-network all` take more buffers at once (`ChatApp.ExportAsync`, `ExportChoice`, `ExportResult`).
+- `ChatApp.WouldForgetAsync` tells how many lines a shorter keeping time or a smaller history would delete, so that a program can ask first. `/set history_days`, `event_days` and `history_size` do, and `-yes` answers it.
+- `Extension.OnVariablesWanted` lets a plugin look up slow values before a text with its variables is filled in, so that nothing waits.
+- `ChatNetwork.CanSendFiles` is true wherever `/upload` works, also with an upload site of your own. `ChatApp.KeepUnsent` keeps a long text that couldn't be uploaded for the Up key.
 - `Importing.Doubt` tells what to ask before a network is imported, when a server can't be placed or a bouncer has no encryption. `ImportDoubt.Answer` takes the answer, and `/import` has `-bouncer`, `-server`, `-apart` and `-without` for it.
 - **Buffers that you closed:** `/history list -closed` lists channels and chats that something is kept from and that aren't open. `/history open #cats` opens one to read it, without joining (`ChatApp.OpenKept`, `ChatApp.IsOpen`).
 - `ChatApp.DeleteHistoryAsync` tells whether the history is really gone, and `ChatNetwork.LeaveAsync` whether the channel was left. `BackupContents.Folders` tells what else a backup replaces.
@@ -353,6 +357,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- Variables of scripts and plugins, such as `$np.track`, work in aliases too.
+- `/cap on` and `/cap off` count from the next connection on also when there is nothing to switch at the moment.
+- What is exported is written to the end or not at all, and a long history no longer fills the memory. Bans and the like lose their addresses too with `-nohosts`.
 - A bouncer that a file lists as a server of the network itself is imported as a bouncer, known by its login or because several networks go there. It was left out, or added beside the network. Addresses that end in .ts.net count as close by.
 - `/part #cats,Bob` never closes a private chat, and a channel stays in the list when the server couldn't be told that you leave it.
 - Two bouncers on one computer with different ports are two, and networks with one name of two bouncer users are kept apart.

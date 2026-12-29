@@ -61,113 +61,60 @@ public sealed partial class ChatApp
     /// <summary>The file that a conversation is written to when none was chosen.</summary>
     public string ExportPath(string network, string name) => Path.Combine(LogFolder, $"{TextLog.FileName(network)} {TextLog.FileName(name)}.txt");
 
-    /// <summary>Writes what is kept from a conversation to a text file. Gives how many lines, or what went wrong.</summary>
+    /// <summary>Writes what is kept from a conversation to a file. Gives how many lines, or what went wrong.</summary>
     public async Task<(int Count, string? Problem)> ExportAsync(string networkId, string key, string path, ExportChoice? choice = null)
     {
-        choice ??= new ExportChoice();
-        var since = choice.Since ?? DateTimeOffset.UnixEpoch;
-        bool Fits(StoredLine l) => !l.IsDeleted && (!choice.IsOnlyMessages || l.Kind is LineKind.Message or LineKind.Action or LineKind.Notice);
-        var page = await History.PageAsync(networkId, key, since, null, ExportPage);
-
-        // The file is only made when there is something for it.
-        while (!page.IsEmpty && !page.Any(Fits))
-        {
-            page = await History.PageAsync(networkId, key, since, page[^1], ExportPage);
-        }
-
-        if (page.IsEmpty)
-        {
-            return (0, NothingKept);
-        }
-
-        var count = 0;
-        try
-        {
-            if (Path.GetDirectoryName(Path.GetFullPath(path)) is { } folder)
-            {
-                Directory.CreateDirectory(folder);
-            }
-
-            try
-            {
-                PrivateFile.Prepare(path);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // Some USB sticks know nothing about whose file it is. What really fails, fails below.
-            }
-
-            // What comes in while it is written is for the next time.
-            var end = Clock.GetUtcNow();
-            await using var file = new StreamWriter(path);
-            for (; !page.IsEmpty; page = await History.PageAsync(networkId, key, since, page[^1], ExportPage))
-            {
-                foreach (var line in page.Where(Fits))
-                {
-                    var text = TextLog.Write(line);
-                    await file.WriteLineAsync(choice.HidesAddresses && line.Kind is not (LineKind.Message or LineKind.Action or LineKind.Notice) ? Address().Replace(text, "") : text);
-                    count++;
-                }
-
-                if (page[^1].Time > end)
-                {
-                    break;
-                }
-            }
-
-            return (count, null);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return (0, e.Message);
-        }
+        var result = await ExportAsync([new SavedConversation(networkId, key, 0, default, default)], path, choice);
+        return (result.Lines, result.Problem);
     }
 
     /// <summary>Writes each conversation of a network, or of all, to a file of its own in a folder.</summary>
     public async Task<(int Files, string? Problem)> ExportAllAsync(string? networkId, string folder, ExportChoice? choice = null)
     {
-        var files = 0;
-        string? trouble = null;
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var saved in (await History.ListAsync()).Where(s => networkId is null || s.NetworkId == networkId))
-        {
-            var network = Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId)?.Title ?? saved.NetworkId;
-            var path = Path.Combine(folder, Path.GetFileName(ExportPath(network, saved.Name)));
-            var (name, ending) = (Path.GetFileNameWithoutExtension(path), Path.GetExtension(path));
-
-            // Two channels can have the same name once it has only what file names can have in them.
-            for (var number = 2; !used.Add(path); number++)
-            {
-                path = Path.Combine(folder, $"{name} ({number}){ending}");
-            }
-
-            if (File.Exists(path))
-            {
-                // One that is there from before stays, and the others go on.
-                trouble ??= $"There is a file {path} already";
-                continue;
-            }
-
-            var (count, problem) = await ExportAsync(saved.NetworkId, saved.Name, path, choice);
-            if (count > 0)
-            {
-                files++;
-            }
-            else if (problem is not null && problem != NothingKept)
-            {
-                trouble ??= problem;
-            }
-        }
-
-        return (files, trouble ?? (files == 0 ? NothingKept : null));
+        var result = await ExportAsync([.. (await History.ListAsync()).Where(s => networkId is null || s.NetworkId == networkId)], folder, choice, isFolder: true);
+        return (result.Files, result.Problem);
     }
 
-    private const int ExportPage = 2000;
-    private const string NothingKept = "No history for this buffer";
+    /// <summary>
+    /// Writes histories to files. The path is that of the file when it is one: a zip file, or that
+    /// of one conversation when not each day or month has its own. Otherwise it is a folder. A file
+    /// that was chosen is replaced, but none that is in a folder already.
+    /// </summary>
+    public Task<ExportResult> ExportAsync(IReadOnlyList<SavedConversation> which, string path, ExportChoice? choice = null, bool isFolder = false, IProgress<int>? progress = null, CancellationToken stop = default)
+    {
+        ArgumentNullException.ThrowIfNull(which);
+        choice ??= new ExportChoice();
+        var sources = which.Select(s =>
+        {
+            var network = Networks.FirstOrDefault(n => n.Config.Id == s.NetworkId);
+            var rules = network?.Rules ?? Irc.Protocol.ServerRules.Default;
+            return new Exporter.Source(s, network?.Title ?? s.NetworkId, NameOf(s), rules.IsChannel(s.Name), rules);
+        }).ToList();
+        var now = Clock.GetUtcNow();
 
-    /// <summary>Where someone connects from, behind their nick.</summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@" ?\([^()\s@]+@[^()\s]+\)")]
-    private static partial System.Text.RegularExpressions.Regex Address();
+        // A long one takes a while, and a zip file has to be packed.
+        return Task.Run(
+            async () =>
+            {
+                using var exporter = new Exporter(History, choice, now, progress, stop);
+                return await exporter.RunAsync(sources, path, isFolder).ConfigureAwait(false);
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>Where an export goes when nothing was chosen, for <see cref="ExportAsync(IReadOnlyList{SavedConversation}, string, ExportChoice?, bool, IProgress{int}?, CancellationToken)"/>.</summary>
+    public string ExportPath(IReadOnlyList<SavedConversation> which, ExportChoice choice, bool isFolder = false)
+    {
+        ArgumentNullException.ThrowIfNull(which);
+        ArgumentNullException.ThrowIfNull(choice);
+        var ending = choice.MakesZip ? ".zip" : !isFolder && choice.Files == ExportFiles.One && which.Count == 1 ? choice.Ending : "";
+        return Path.ChangeExtension(which.Count == 1 && !(choice.HidesNicks && !Irc.Protocol.ServerRules.Default.IsChannel(which[0].Name))
+            ? ExportPath(NetworkOf(which[0]) ?? RemovedNetwork, NameOf(which[0]))
+            : Path.Combine(LogFolder, $"Export {Clock.GetLocalNow():yyyy-MM-dd HH.mm}.txt"), null) + ending;
+    }
+
+    /// <summary>What was chosen for the last export, for the next one. Without the password.</summary>
+    public ExportChoice LastExport { get; set => field = value with { Password = "", Since = null, Until = null }; } = new();
 
     /// <summary>Deletes everything that is kept from a conversation, and clears it if it is open. Text logs, and what the server keeps, stay.</summary>
     public void DeleteHistory(string networkId, string key) => _ = DeleteHistoryAsync(networkId, key);
@@ -208,17 +155,4 @@ public sealed partial class ChatApp
         Current = conversation;
         return conversation;
     }
-}
-
-/// <summary>What of a history goes into a file.</summary>
-public sealed record ExportChoice
-{
-    /// <summary>Only from then on.</summary>
-    public DateTimeOffset? Since { get; init; }
-
-    /// <summary>What people said, without joins and the like.</summary>
-    public bool IsOnlyMessages { get; init; }
-
-    /// <summary>Leaves out where people connect from.</summary>
-    public bool HidesAddresses { get; init; }
 }

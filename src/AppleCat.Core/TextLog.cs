@@ -130,12 +130,18 @@ internal sealed class TextLog : IAsyncDisposable
     /// <summary>A line as it is in a log.</summary>
     public static string Write(StoredLine line, string time = LogStyle.UsualTime, bool keepsFormatting = false, string place = "")
     {
+        var when = time.Length == 0 ? "" : line.Time.ToLocalTime().DateTime.ToString(time, CultureInfo.InvariantCulture) + " ";
+        when += place.Length == 0 ? "" : FormattedText.Strip(place).ReplaceLineEndings(" ") + " ";
+        return when + Say(line, keepsFormatting);
+    }
+
+    /// <summary>The same without the time.</summary>
+    internal static string Say(StoredLine line, bool keepsFormatting)
+    {
         // A line end in a message would look like a line that someone else wrote.
         var text = (keepsFormatting ? line.Text : FormattedText.Strip(line.Text)).ReplaceLineEndings(" ");
         var sender = line.RelayedBy.Length > 0 ? $"{line.Sender} via {line.RelayedBy}" : line.Sender;
-        var when = time.Length == 0 ? "" : line.Time.ToLocalTime().DateTime.ToString(time, CultureInfo.InvariantCulture) + " ";
-        when += place.Length == 0 ? "" : FormattedText.Strip(place).ReplaceLineEndings(" ") + " ";
-        return when + line.Kind switch
+        return line.Kind switch
         {
             LineKind.Message => $"<{line.OnlyFor}{sender}> {text}",
             LineKind.Action => $"* {sender} {text}",

@@ -655,6 +655,7 @@ public static partial class Commands
         var isDone = true;
         foreach (var one in NextCommand().Split(command))
         {
+            await app.Extensions.PrepareAsync(one);
             isDone &= await TypedAsync(app, where, FillTyped(one, where));
         }
 
@@ -764,6 +765,7 @@ public static partial class Commands
             || (call.First.ToUpperInvariant() is "SERVER" or "NETWORK" or "CHANNEL" && HasNetworkSecret(call.First.ToLowerInvariant(), call.After))
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && HasBouncerSecret(call.After))
             || (call.First.Equals("backup", StringComparison.OrdinalIgnoreCase) && HasBackupPassword(call.After))
+            || (call.First.Equals("export", StringComparison.OrdinalIgnoreCase) && HasExportPassword(call.After))
             || (call.First.Equals("bitlbee", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(call.After).First.ToUpperInvariant() is "IDENTIFY" or "REGISTER" or "ACCOUNT")
             || (call.First.Equals("otr", StringComparison.OrdinalIgnoreCase) && call.After.StartsWith("auth", StringComparison.OrdinalIgnoreCase)));
 
@@ -830,6 +832,7 @@ public static partial class Commands
         // What was typed after the name is put in last, so that a ; in it is only text.
         foreach (var part in SplitCommands(body))
         {
+            await app.Extensions.PrepareAsync(part);
             var command = "/" + Fill(part, rest, conversation).Trim().TrimStart('/');
             if (!await RunAsync(app, conversation, command, null, within))
             {
@@ -859,13 +862,13 @@ public static partial class Commands
         {
             "$$" => "$",
             "$*" or "$0-" => rest,
-            var name when char.IsAsciiLetter(name[1]) || name[1] == '{' => Variables.ValueOf(Variables.NameIn(name), conversation.Network, conversation) ?? name,
+            var name when char.IsAsciiLetter(name[1]) || name[1] == '{' => Variables.Meaning(name, conversation.Network, conversation),
             var place when place[^1] == '-' => string.Join(' ', words.Skip(int.Parse(place.AsSpan(1..^1), CultureInfo.InvariantCulture))),
             var place => words.ElementAtOrDefault(int.Parse(place.AsSpan(1), CultureInfo.InvariantCulture)) ?? "",
         });
     }
 
-    [GeneratedRegex(@"\$(?:\$|\*|[0-9]-?|\{[A-Za-z]+(?::[^{}]*)?\}|[A-Za-z]+\b)")]
+    [GeneratedRegex(@"\$(?:\*|[0-9]-?)|" + Variables.NamePattern)]
     private static partial Regex Filled();
 
     /// <summary>Only the places for what is typed after an alias, to see what it says without any.</summary>
@@ -1439,6 +1442,9 @@ public static partial class Commands
 
                 ServerCapabilities.Turn(network.Config, known, isOn);
                 c.App.SaveSoon();
+
+                // Also without anything to switch now, or it would come back with the next connection.
+                network.RefreshSettings();
                 string[] now = network.IsConnected ? [.. known.Names.Where(n => isOn ? network.OfferedCapabilities.ContainsKey(n) && !network.Capabilities.Contains(n) : network.Capabilities.Contains(n))] : [];
                 return (now.Length == 0 || await network.SendAsync(irc => irc.RequestCapabilitiesAsync([.. now.Take(isOn ? 1 : now.Length).Select(n => isOn ? n : "-" + n)])))
                     && await Answer(c, $"{names[0]} is {(isOn ? "on" : "off")} on {network.Title}");

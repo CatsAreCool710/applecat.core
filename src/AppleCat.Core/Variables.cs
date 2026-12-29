@@ -68,8 +68,12 @@ public static partial class Variables
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(network);
-        return Names().Replace(text, m => m.Value == "$$" ? "$" : ValueOf(NameIn(m.Value), network, where, space) ?? BeforeDot(m.Value, network, where, space) ?? m.Value);
+        return Names().Replace(text, m => m.Value == "$$" ? "$" : Meaning(m.Value, network, where, space));
     }
+
+    /// <summary>What $name or ${name} in a text stands for, or the same again when it is none.</summary>
+    internal static string Meaning(string found, ChatNetwork network, Conversation? where, string? space = null) =>
+        ValueOf(NameIn(found), network, where, space) ?? BeforeDot(found, network, where, space) ?? found;
 
     /// <summary>What it is when the dot isn't part of the name, as in "I'm on $network.Bye".</summary>
     private static string? BeforeDot(string found, ChatNetwork network, Conversation? where, string? space) =>
@@ -95,6 +99,9 @@ public static partial class Variables
         var values = Names().Matches(group.Value).Where(m => m.Value != "$$").Select(m => ValueOf(NameIn(m.Value), network, where, space) ?? BeforeDot(m.Value, network, where, space)).OfType<string>().ToList();
         return values.Count == 0 ? group.Value : values.Contains("") ? "" : group.Value[1..^1];
     });
+
+    /// <summary>The names in a text, without what says how to write them.</summary>
+    internal static IEnumerable<string> NamesIn(string text) => Names().Matches(text).Where(m => m.Value != "$$").Select(m => NameIn(m.Value).Split(':')[0]);
 
     /// <summary>The name in $name or ${name}.</summary>
     internal static string NameIn(string found) => found.Trim('$', '{', '}');
@@ -214,7 +221,9 @@ public static partial class Variables
 
     private static string Length(TimeSpan time) => time.Days > 0 ? $"{time.Days}d {time.Hours}h" : time.Hours > 0 ? $"{time.Hours}h {time.Minutes}m" : $"{time.Minutes}m";
 
-    [GeneratedRegex(@"\$(?:\$|\{[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)?(?::[^{}]*)?\}|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)?\b)")]
+    internal const string NamePattern = @"\$(?:\$|\{[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)?(?::[^{}]*)?\}|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)?\b)";
+
+    [GeneratedRegex(NamePattern)]
     private static partial Regex Names();
 
     [GeneratedRegex(@"\[[^\[\]]*\]")]

@@ -26,7 +26,7 @@ internal static partial class CommandCompletion
     /// <summary>The options of commands that also take other words. They are offered once a dash is typed.</summary>
     private static readonly FrozenDictionary<string, string[]> Dashed = new Dictionary<string, string[]>
     {
-        ["export"] = ["-days", "-messages", "-nohosts", "-network", "-buffer", "-all"],
+        ["export"] = ["-days", "-from", "-to", "-only", "-messages", "-nohosts", "-nonicks", "-format", "-files", "-time", "-utc", "-colors", "-header", "-day_lines", "-zip", "-password", "-network", "-buffer", "-all", "-closed"],
         ["deletehistory"] = ["-network", "-yes"],
         ["gsearch"] = ["-nick", "-network", "-channel", "-server"],
         ["nick_color"] = ["-network"],
@@ -71,13 +71,17 @@ internal static partial class CommandCompletion
         // What takes a value, and the value itself.
         switch (name, last)
         {
-            case ("export" or "deletehistory" or "history", "-NETWORK"):
+            case ("export", "-NETWORK"):
+                return networks.Append(Commands.RemovedNetworks).Append(Commands.AllNetworks);
+            case ("export", "-FORMAT" or "-FILES" or "-ONLY" or "-TIME"):
+                return Commands.ExportWords(last[1..].ToLowerInvariant());
+            case ("deletehistory" or "history", "-NETWORK"):
                 return networks.Append(Commands.RemovedNetworks);
             case ("gsearch" or "nick_color", "-NETWORK"):
                 return networks;
             case ("export", "-BUFFER" or "-CONVERSATION") or ("gsearch", "-CHANNEL"):
                 return here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name);
-            case ("export", "-DAYS") or ("copy", "-LAST") or ("backup", "-PASSWORD"):
+            case ("export", "-DAYS" or "-FROM" or "-TO" or "-PASSWORD") or ("copy", "-LAST") or ("backup", "-PASSWORD"):
                 return [];
             case ("soundtheme", "-THEME"):
                 return SoundThemes.List(app.DataFolder).Select(t => CommandOptions.Quoted(t.Name)).Append("default");

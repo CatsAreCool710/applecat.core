@@ -37,7 +37,7 @@ public static partial class Commands
                 : word.Equals("open", StringComparison.OrdinalIgnoreCase) ? await OpenKept(c, rest)
                 : await Usage(c, "history");
         }),
-        new("export", "[-days NUMBER] [-messages] [-nohosts] [-network NAME] [-buffer NAME or -all] [FILE or FOLDER]", "Writes everything kept from a buffer to a text file", Export),
+        new("export", "[-buffer NAME, -all or -closed] [-network NAME] [-from DAY] [-to DAY] [-days NUMBER] [-only KINDS] [-messages] [-nohosts] [-nonicks] [-format NAME] [-files one, year, month or day] [-time FORMAT] [-utc] [-colors] [-header] [-day_lines] [-zip] [-password PASSWORD] [FILE or FOLDER]", "Writes what is kept from buffers to files: as text, as a web page, for a spreadsheet, or for other programs", Export),
         new("deletehistory", "[-network NAME] [BUFFER] [-yes]", "Deletes a buffer's history from this computer. Text logs and bookmarks stay. Without -yes it only says how much there is", DeleteHistory),
     ];
 
@@ -110,74 +110,172 @@ public static partial class Commands
         };
     }
 
+    private static readonly ImmutableDictionary<string, bool> ExportOptions = new Dictionary<string, bool>
+    {
+        ["days"] = true,
+        ["from"] = true,
+        ["to"] = true,
+        ["only"] = true,
+        ["messages"] = false,
+        ["nohosts"] = false,
+        ["nonicks"] = false,
+        ["format"] = true,
+        ["files"] = true,
+        ["time"] = true,
+        ["utc"] = false,
+        ["colors"] = false,
+        ["header"] = false,
+        ["day_lines"] = false,
+        ["zip"] = false,
+        ["password"] = true,
+        ["network"] = true,
+        ["buffer"] = true,
+        ["conversation"] = true,
+        ["all"] = false,
+        ["closed"] = false,
+    }.ToImmutableDictionary();
+
+    /// <summary>All networks, after -network.</summary>
+    internal const string AllNetworks = "all";
+
+    private static readonly (string Word, ExportKinds Kinds)[] KindWords =
+        [("messages", ExportKinds.Messages), ("actions", ExportKinds.Actions), ("joins", ExportKinds.Joins), ("quits", ExportKinds.Quits), ("other", ExportKinds.Other)];
+
+    internal static IEnumerable<string> ExportWords(string option) => option switch
+    {
+        "format" => Enum.GetNames<ExportFormat>().Select(n => n.ToLowerInvariant()),
+        "files" => Enum.GetNames<ExportFiles>().Select(n => n.ToLowerInvariant()),
+        "only" => KindWords.Select(k => k.Word),
+        "time" => ExportChoice.Times.Select(t => t.Length == 0 ? "none" : t == ExportChoice.Iso ? "iso" : CommandOptions.Quoted(t)),
+        _ => [],
+    };
+
+    /// <summary>There is a password in it for the zip file.</summary>
+    private static bool HasExportPassword(string rest) => CommandOptions.Read(rest, ExportOptions).Has("password");
+
+    /// <summary>What the options say, or what is wrong with them.</summary>
+    private static (ExportChoice Choice, string? Problem) ReadExport(ChatApp app, CommandOptions typed)
+    {
+        var problem = typed.Problem;
+        T One<T>(string option)
+            where T : struct, Enum
+        {
+            if (typed.Has(option) && (!Enum.TryParse<T>(typed[option], ignoreCase: true, out var value) || !ExportWords(option).Contains(typed[option], StringComparer.OrdinalIgnoreCase)))
+            {
+                problem ??= $"-{option} takes {Wording.Or(ExportWords(option))}";
+                return default;
+            }
+
+            return typed.Has(option) ? Enum.Parse<T>(typed[option], ignoreCase: true) : default;
+        }
+
+        var now = app.Clock.GetUtcNow();
+        DateTimeOffset? Day(string option)
+        {
+            if (!typed.Has(option))
+            {
+                return null;
+            }
+
+            var at = ExportChoice.DayOf(typed[option], isEnd: option == "to", typed.Has("utc"), now);
+            problem ??= at is null ? $"-{option} takes a day such as {app.Clock.GetLocalNow():yyyy-MM-dd}" : null;
+            return at;
+        }
+
+        var days = 0;
+        if (typed.Has("days") && !(int.TryParse(typed["days"], out days) && days is > 0 and < 100_000))
+        {
+            problem ??= "-days takes a number of days";
+        }
+
+        var kinds = typed.Has("messages") ? ExportKinds.Said : typed.Has("only") ? ExportKinds.None : ExportKinds.All;
+        foreach (var word in typed["only"].Split([',', ' '], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kind = KindWords.FirstOrDefault(k => k.Word.Equals(word, StringComparison.OrdinalIgnoreCase)).Kinds;
+            problem ??= kind == ExportKinds.None ? $"-only takes {Wording.Or(ExportWords("only"))}, or several with commas between them" : null;
+            kinds |= kind;
+        }
+
+        var time = !typed.Has("time") ? LogStyle.UsualTime : typed["time"].ToUpperInvariant() switch
+        {
+            "NONE" or "" => "",
+            "ISO" => ExportChoice.Iso,
+            "UNIX" => ExportChoice.Unix,
+            _ => typed["time"],
+        };
+        problem ??= ExportChoice.WhyNotTime(time);
+        return (new ExportChoice
+        {
+            Since = days > 0 ? now.AddDays(-days) : Day("from"),
+            Until = Day("to"),
+            Kinds = kinds,
+            HidesAddresses = typed.Has("nohosts") || typed.Has("nonicks"),
+            HidesNicks = typed.Has("nonicks"),
+            Format = One<ExportFormat>("format"),
+            Files = One<ExportFiles>("files"),
+            Time = time,
+            IsUtc = typed.Has("utc"),
+            KeepsFormatting = typed.Has("colors"),
+            HasHeader = typed.Has("header"),
+            MarksDays = typed.Has("day_lines"),
+            IsZip = typed.Has("zip"),
+            Password = typed["password"],
+        }, problem);
+    }
+
     private static async Task<bool> Export(CommandCall c)
     {
         var here = c.Conversation;
-        var rest = c.Rest;
-        var (choice, isAll) = (new ExportChoice(), false);
-        string? network = null, conversation = null;
-        while (rest.StartsWith('-'))
+        var typed = CommandOptions.Read(c.Rest, ExportOptions);
+        var (choice, wrong) = ReadExport(c.App, typed);
+        if (wrong is not null)
         {
-            var (option, after) = CommandCall.Split(rest);
-            rest = after;
-            switch (option.ToUpperInvariant())
-            {
-                case "-ALL":
-                    isAll = true;
-                    break;
-                case "-MESSAGES":
-                    choice = choice with { IsOnlyMessages = true };
-                    break;
-                case "-NOHOSTS":
-                    choice = choice with { HidesAddresses = true };
-                    break;
-                case "-DAYS" when CommandCall.Split(rest) is var (number, left) && int.TryParse(number, out var days) && days is > 0 and < 100_000:
-                    (choice, rest) = (choice with { Since = c.App.Clock.GetUtcNow().AddDays(-days) }, left);
-                    break;
-                case "-NETWORK" when rest.Length > 0:
-                    (network, rest) = TakeValue(rest);
-                    break;
-                case "-BUFFER" or "-CONVERSATION" when rest.Length > 0:
-                    (conversation, rest) = TakeValue(rest);
-                    break;
-                default:
-                    return await Usage(c, "export");
-            }
+            return await Problem(c, wrong);
         }
 
-        // A name alone is a file in the user's own folder. The program's folder is no place for it.
-        var path = rest.Trim('"', ' ') is { Length: > 0 } typed ? Uploads.PathOf(typed) : "";
-        if (isAll)
+        var network = typed.Has("network") ? typed["network"] : null;
+        var name = typed.Has("buffer") ? typed["buffer"] : typed.Has("conversation") ? typed["conversation"] : null;
+        IReadOnlyList<SavedConversation> which;
+        if (typed.Has("all") || typed.Has("closed"))
         {
-            var networks = network is null ? [c.Network.Config.Id] : await KeptNetworks(c.App, network);
-            if (networks.Count != 1)
+            var isEverywhere = AllNetworks.Equals(network, StringComparison.OrdinalIgnoreCase);
+            var networks = network is null ? [c.Network.Config.Id] : isEverywhere ? [] : await KeptNetworks(c.App, network);
+            if (networks.Count == 0 && !isEverywhere)
             {
-                return await Problem(c, networks.Count == 0 ? $"There is no network {network}" : $"There are {networks.Count} removed networks. Type one of these after -network: {string.Join("; ", networks)}");
+                return await Problem(c, $"There is no network {network}");
             }
 
-            path = path.Length > 0 ? path : Path.Combine(c.App.LogFolder, $"Export {c.App.Clock.GetLocalNow():yyyy-MM-dd HH.mm}");
-            var (files, wrong) = await c.App.ExportAllAsync(networks[0], path, choice);
-            return wrong is null ? await Answer(c, $"{Wording.Count(files, "buffer", "buffers")} written to {path}") : await Problem(c, wrong);
+            which = [.. (await c.App.KeptAsync()).Where(s => (isEverywhere || networks.Contains(s.NetworkId)) && (!typed.Has("closed") || !c.App.IsOpen(s)))];
+            if (which.Count == 0)
+            {
+                return await Problem(c, typed.Has("closed") ? "No closed buffer has history" : "No history is saved");
+            }
         }
-
-        if (conversation is null && (network is not null || !here.IsTalk))
+        else if (name is not null)
         {
-            return await Problem(c, network is null ? "Only channels and private chats can be exported" : "Say which buffer with -buffer, or take all with -all");
-        }
-
-        SavedConversation? found = null;
-        if (conversation is not null)
-        {
-            (found, var why) = await FindKept(c, network, conversation);
+            var (found, why) = await FindKept(c, network, name);
             if (found is null)
             {
                 return await Problem(c, why!);
             }
+
+            which = [found];
+        }
+        else if (network is not null || !here.IsTalk)
+        {
+            return await Problem(c, network is null ? "Only channels and private chats can be exported" : "Say which buffer with -buffer, or take all with -all");
+        }
+        else
+        {
+            which = [new SavedConversation(c.Network.Config.Id, c.Network.HistoryKey(here.Name), 0, default, default)];
         }
 
-        if (path.Length == 0)
+        // A name alone is a file in the user's own folder. The program's folder is no place for it.
+        var isFolder = !choice.MakesZip && (typed.Has("all") || typed.Has("closed") || choice.Files != ExportFiles.One);
+        var path = string.Join(' ', typed.Words) is { Length: > 0 } text ? Uploads.PathOf(text) : c.App.ExportPath(which, choice, isFolder);
+        if (choice.MakesZip && !Path.HasExtension(path))
         {
-            path = found is null ? c.App.ExportPath(c.Network.Title, here.Name) : c.App.ExportPath(c.App.NetworkOf(found) ?? ChatApp.RemovedNetwork, c.App.NameOf(found));
+            path += ".zip";
         }
 
         if (File.Exists(path))
@@ -185,8 +283,9 @@ public static partial class Commands
             return await Problem(c, $"There is a file {path} already");
         }
 
-        var (count, problem) = await c.App.ExportAsync(found?.NetworkId ?? c.Network.Config.Id, found?.Name ?? c.Network.HistoryKey(here.Name), path, choice);
-        return problem is null ? await Answer(c, $"{Wording.Count(count, "line", "lines")} written to {path}") : await Problem(c, problem);
+        var result = await c.App.ExportAsync(which, path, choice, isFolder: isFolder);
+        var written = $"{Wording.Count(result.Lines, "line", "lines")}{(which.Count > 1 ? $" from {Wording.Count(result.Buffers, "buffer", "buffers")}" : "")} written to {path}";
+        return result.Problem is null ? await Answer(c, written) : await Problem(c, result.Files == 0 ? result.Problem : $"{result.Problem}. {written}");
     }
 
     private static async Task<bool> DeleteHistory(CommandCall c)
