@@ -210,6 +210,38 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The networks a soju looks after, when we are connected to soju itself.</summary>
     public Dictionary<string, BouncerNetwork> BouncerNetworks { get; } = [];
 
+    /// <summary>The most channels of a list that are kept, and the most characters in all of their topics.</summary>
+    private const int MostListed = 100_000;
+    private const int MostListedText = 16_000_000;
+    private int _listedText;
+    private bool _isListCut;
+
+    /// <summary>Buffers for channels that we aren't in and that nobody asked for. Past these, what is said there goes to the server's.</summary>
+    internal const int MostStrayChannels = 50;
+
+    /// <summary>New chats that others may open within <see cref="ChatsWithin"/>. What comes from more of them goes to the server's buffer.</summary>
+    internal const int MostNewChats = 50;
+    private static readonly TimeSpan ChatsWithin = TimeSpan.FromMinutes(5);
+    private readonly Queue<long> _newChats = [];
+
+    private bool MayOpenStray() => Conversations.Count(c => c is { Kind: ConversationKind.Channel, IsIn: false } && !Config.Channels.Exists(k => Names.Equals(k.Name, c.Name))) < MostStrayChannels;
+
+    private bool MayOpenChat()
+    {
+        while (_newChats.TryPeek(out var first) && App.Clock.GetElapsedTime(first) >= ChatsWithin)
+        {
+            _newChats.Dequeue();
+        }
+
+        if (_newChats.Count >= MostNewChats)
+        {
+            return false;
+        }
+
+        _newChats.Enqueue(App.Clock.GetTimestamp());
+        return true;
+    }
+
     /// <summary>The network's channels, from the last time they were listed.</summary>
     public List<ListedChannelEvent> Channels { get; } = [];
 
@@ -2267,6 +2299,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         _listedAt = App.Clock.GetTimestamp();
         Channels.Clear();
+        (_listedText, _isListCut) = (0, false);
         if (await SendAsync("LIST"))
         {
             return true;
@@ -3026,11 +3059,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 break;
+            case ListedChannelEvent when Channels.Count >= MostListed || _listedText >= MostListedText:
+                _isListCut = true;
+                break;
             case ListedChannelEvent e:
                 Channels.Add(e);
+                _listedText += e.Channel.Length + e.Topic.Length;
                 break;
             case ListEndedEvent:
                 _listedAt = null;
+                if (_isListCut)
+                {
+                    _isListCut = false;
+                    Trouble($"The list of channels was too long. The first {Wording.Count(Channels.Count, "channel", "channels")} are there");
+                }
+
                 App.TellListed(this);
                 break;
             case ServerSupportEvent e when Preferences.ShowsServerSupport:
@@ -3285,7 +3328,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
             if (!isPrivate)
             {
-                own = Open(name, ConversationKind.Channel);
+                own = MayOpenStray() ? Open(name, ConversationKind.Channel) : null;
+            }
+            else if (!isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None && !LineRedactor.IsKnownService(name) && !MayOpenChat())
+            {
+                // It goes to the server's buffer.
             }
             else if (isDirect || (!LineRedactor.IsKnownService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None)))
             {
@@ -5112,6 +5159,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             'q' => ("quiet", "quiets"),
             _ => ($"entry for mode {e.Mode}", $"entries for mode {e.Mode}"),
         };
+        if (!e.IsWhole)
+        {
+            Tell(Find(e.Channel), LineKind.Error, Levels.ClientError, $"The list of {many} is too long. Only the first {e.Entries.Length} are there", e);
+        }
+
         if (Find(e.Channel)?.TakeList(e.Mode, e.Entries) == true)
         {
             return;

@@ -22,7 +22,9 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using AppleCat.Core;
+using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
+using Microsoft.Extensions.Time.Testing;
 
 namespace AppleCat.Core.Tests;
 
@@ -222,6 +224,59 @@ public sealed class CarefulTests : IDisposable
         Assert.Equal([new string('A', 64)], t.Network.Config.AcceptedCertificates);
         web.Stop();
         await serving;
+    });
+
+    // ---- What a server can open and fill.
+
+    [Fact]
+    public void A_server_can_open_only_so_many_buffers() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero));
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", Channels = [new ChannelConfig { Name = "#mine" }] }, clock: clock);
+        void Say(string who, string? where, string text = "hi") => t.Network.Handle(new MessageEvent
+        {
+            Sender = IrcSource.Parse($"{who}!u@{who}.test"),
+            Kind = MessageKind.Message,
+            Conversation = where ?? who,
+            Text = text,
+            Time = clock.GetUtcNow(),
+        });
+        int Count(ConversationKind kind) => t.Network.Conversations.Count(c => c.Kind == kind && c.Name != "#mine");
+        for (var i = 0; i < 100; i++)
+        {
+            Say("ann", $"#x{i}", $"to #x{i}");
+            Say($"n{i}", null, $"from n{i}");
+        }
+
+        Assert.Equal((ChatNetwork.MostStrayChannels, ChatNetwork.MostNewChats), (Count(ConversationKind.Channel), Count(ConversationKind.Chat)));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("to #x99", StringComparison.Ordinal));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("from n99", StringComparison.Ordinal));
+
+        // Those that are there go on, as do the user's own channels, and later there is room again.
+        Say("n1", null, "again");
+        Assert.Equal("again", t.Conversation("n1").Lines[^1].Text);
+        Say("ann", "#mine", "here");
+        Assert.Equal("here", t.Conversation("#mine").Lines[^1].Text);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Say("late", null);
+        Assert.NotNull(t.Network.Find("late"));
+    });
+
+    [Fact]
+    public void A_list_that_is_too_long_ends_and_says_so() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var topic = new string('x', 50_000);
+        for (var i = 0; i < 1000; i++)
+        {
+            t.Network.Handle(new ListedChannelEvent($"#c{i}", 1, topic));
+        }
+
+        t.Network.Handle(new ListEndedEvent());
+        Assert.InRange(t.Network.Channels.Count, 300, 330);
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith("The list of channels was too long", StringComparison.Ordinal));
+        t.Network.Handle(new ChannelListEvent("#a", 'b', [new ChannelListEntry("*!*@bad.test", null, null)]) { IsWhole = false });
+        Assert.Contains(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text == "The list of bans is too long. Only the first 1 are there");
     });
 
     /// <summary>Takes files from everyone who connects, one after the other.</summary>
