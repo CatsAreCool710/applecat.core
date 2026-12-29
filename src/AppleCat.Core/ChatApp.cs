@@ -1989,6 +1989,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         Announcer.Tick();
         Remind();
+        TellTest();
         RunTimers();
         Extensions.Tick();
         Extensions.Reload();

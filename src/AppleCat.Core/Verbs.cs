@@ -42,6 +42,7 @@ internal static class Verbs
         ["layout"] = ["save", "load", "remove", "reset", "list"],
         ["log"] = ["on", "off", "where", "file", "list", "open", "close"],
         ["own_sounds"] = ["add", "play", "remove", "rename"],
+        ["notifications"] = ["status", "test"],
         ["plugin"] = [.. Extensions],
         ["rawlog"] = ["open", "close"],
         ["requests"] = ["accept", "refuse", "ignore"],

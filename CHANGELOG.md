@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **`/notifications status`** tells what you are notified of, what holds notifications back and where they go (`IClientActions.DescribeNotifications`). **`/notifications test`** sends one after five seconds (`ChatApp.TryNotification`, `AlertKind.Test`).
 - **More ways to arrange the window:** `tree_side` and `nicklist_side` choose the side of each list, `tree_filter unread` leaves quiet buffers out of the list, `hide_lists_when_narrow` makes room in a narrow window, and `show_menubar off` hides the menu bar on Windows. `topic_lines`, `box_lines`, `box_lines_least` and `message_width` set how high and wide things get (`Conversation.IsInList`, `AppSettings.DialogSizes`).
 - **The nick list by role, name or who spoke last** with `/set nicklist_order`, with the name of each role above its people (`nicklist_headings`, `Person.Heading`) and how many there are (`nicklist_count`, `Conversation.PeopleCount`).
 - **Three or four buffers in two rows:** `/buffer grid`, and `/buffer row_size` for the height of the first row (`Splits.IsGrid`, `Splits.Arrange`).

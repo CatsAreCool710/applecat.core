@@ -435,6 +435,8 @@ See: soundprofile, soundtheme, notifications, dnd, times
 - `/notifications off until 14:30`: no notifications from here until then
 - `/notifications on`: turns them on again
 - `/notifications #cats off 2h`: none from #cats for two hours
+- `/notifications status`: tells what you are notified of, what holds notifications back, and where they go
+- `/notifications test`: sends one after five seconds, so that you can go to another program first. It comes even with do not disturb on
 See: sounds, dnd, times
 
 ## alerts

@@ -37,6 +37,9 @@ public enum AlertKind
 
     /// <summary>A script or plugin wants to tell something.</summary>
     Script,
+
+    /// <summary>The user tries out how one comes. It goes where a private message would, whatever holds those back.</summary>
+    Test,
 }
 
 /// <summary>
@@ -54,6 +57,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
     {
         AlertKind.Mention or AlertKind.Message when Line.IsChat && !Conversation.IsPrivate => $"{Wording.Shorten(Line.Sender)} in {Conversation.Title}",
         AlertKind.Mention or AlertKind.PrivateMessage or AlertKind.Message when Line.Sender.Length > 0 => Wording.Shorten(Line.Sender),
+        AlertKind.Test => "AppleCat",
         _ => Conversation.Title,
     };
 
@@ -121,6 +125,29 @@ public sealed partial class ChatApp
     /// <summary>The same about something that nobody said.</summary>
     internal void Alert(AlertKind kind, Conversation where, string text, bool isProblem = false) =>
         Alert(kind, where, where.Network.NewLine(isProblem ? LineKind.Error : LineKind.Info, Levels.ClientNotice, text, Clock.GetUtcNow()));
+
+    /// <summary>How long a test waits, so that the user can go to another program.</summary>
+    internal static readonly TimeSpan TestAlertAfter = TimeSpan.FromSeconds(5);
+
+    private (long From, ChatNetwork Network)? _testAlert;
+
+    /// <summary>Lets a notification come in a few seconds, to see and hear how it does. False when they are turned off.</summary>
+    public bool TryNotification(ChatNetwork network)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        _testAlert = Preferences.ShowsNotifications ? (Clock.GetTimestamp(), network) : null;
+        return _testAlert is not null;
+    }
+
+    private void TellTest()
+    {
+        if (_testAlert is { } test && Clock.GetElapsedTime(test.From) >= TestAlertAfter)
+        {
+            _testAlert = null;
+            Alerted?.Invoke(new Alert(AlertKind.Test, test.Network.Server,
+                test.Network.NewLine(LineKind.Info, Levels.ClientNotice, "This is a test notification", Clock.GetUtcNow()), IsSeen: false));
+        }
+    }
 
     /// <summary>Sounds again while a mention or private message waits, for who missed it the first time.</summary>
     private void Remind()

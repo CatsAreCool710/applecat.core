@@ -18,6 +18,7 @@
 using AppleCat.Core;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace AppleCat.Core.Tests;
@@ -28,9 +29,9 @@ public sealed class AlertTests
 
     private static MessageEvent Said(string who, string text, string? where = "#a") => ModelTests.Said(who, text, where == "me" ? who : where, id: text);
 
-    private static TestApp InChannel(out Conversation a, List<Alert> alerts)
+    private static TestApp InChannel(out Conversation a, List<Alert> alerts, FakeTimeProvider? clock = null)
     {
-        var t = new TestApp();
+        var t = new TestApp(clock: clock);
         a = t.Network.Open("#a", ConversationKind.Channel);
         a.SetPeople([new(new("ann"), "@"), new(new("bob") { IsServerOperator = true }, "+"), new(new("robo") { IsBot = true }, "")]);
         t.App.Current = t.Network.Server;
@@ -100,6 +101,76 @@ public sealed class AlertTests
         t.App.Preferences.SpeaksInBackground = true;
         t.App.Preferences.SpeaksOwnMessages = false;
         Assert.Empty(Heard("not my own"));
+    });
+
+    [Fact]
+    public void One_can_be_tried_out_whatever_holds_them_back() => OneThread.Run(async () =>
+    {
+        List<Alert> alerts = [];
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = InChannel(out var a, alerts, clock);
+        alerts.Clear();
+        a.IsMuted = true;
+        t.App.Preferences.NotifiesPrivateMessages = false;
+        t.App.Quiet.Set(DoNotDisturb.Always);
+        Assert.True(await Commands.TypedAsync(t.App, a, "/notifications test"));
+        Assert.StartsWith("A test notification comes in 5 seconds", a.Lines[^1].Text, StringComparison.Ordinal);
+        clock.Advance(TimeSpan.FromSeconds(4));
+        t.App.Tick();
+        Assert.Empty(alerts);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        t.App.Tick();
+        t.App.Tick();
+        var alert = Assert.Single(alerts);
+        Assert.Equal((AlertKind.Test, "AppleCat", "This is a test notification", false, false), (alert.Kind, alert.Title, alert.Text, alert.IsSeen, alert.CanReply));
+
+        t.App.Preferences.ShowsNotifications = false;
+        Assert.False(await Commands.TypedAsync(t.App, a, "/notifications test"));
+        Assert.StartsWith("Notifications are off", a.Lines[^1].Text, StringComparison.Ordinal);
+        clock.Advance(TimeSpan.FromSeconds(9));
+        t.App.Tick();
+        Assert.Single(alerts);
+    });
+
+    [Fact]
+    public void The_status_tells_what_is_told_and_what_holds_it_back() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, []);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        async Task<List<string>> Status()
+        {
+            var before = a.Lines.Count;
+            t.Listener.Take();
+            Assert.True(await Commands.TypedAsync(t.App, a, "/notifications status"));
+            var lines = a.Lines.Skip(before).Where(l => !l.IsSeparator).Select(l => l.Text).ToList();
+            Assert.Contains(lines[^1], Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
+            return lines;
+        }
+
+        var usual = await Status();
+        Assert.Equal("Notifications are on", usual[0]);
+        Assert.StartsWith("You are notified of: mentions, private messages", usual[1], StringComparison.Ordinal);
+        Assert.Equal("Do not disturb is off", usual[^1]);
+
+        t.App.Client = new ExtensionWindowTests.Program { Notifications = "They go to the desktop\nNone came yet\n" };
+        b.NotificationsMutedUntil = DoNotDisturb.Always;
+        a.NotifiesAll = true;
+        t.App.Preferences.NotifiesMentions = false;
+        t.App.Preferences.NotifiesInFront = true;
+        t.App.Quiet.Set(DoNotDisturb.Always);
+        var lines = await Status();
+        Assert.StartsWith("You are notified of: private messages", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Not of: mentions", lines[2], StringComparison.Ordinal);
+        Assert.Contains("Of every message in: #a", lines);
+        Assert.Contains("They come while AppleCat is in front too, for buffers that aren't open", lines);
+        Assert.Contains("Do not disturb is on, and holds them back", lines);
+        Assert.Equal(["Turned off for: #b", "They go to the desktop", "None came yet"], lines[^3..]);
+
+        // Someone called status can be meant all the same.
+        var chat = t.Network.Open("status", ConversationKind.Chat);
+        Assert.True(await Commands.TypedAsync(t.App, a, "/notifications status off"));
+        Assert.Equal(DoNotDisturb.Always, chat.NotificationsMutedUntil);
+        Assert.Contains("test", CommandCompletion.After(a, ["notifications"], "") ?? []);
     });
 
     [Fact]
@@ -209,7 +280,7 @@ public sealed class AlertTests
     [Fact]
     public void Waiting_mentions_sound_again_until_read() => OneThread.Run(async () =>
     {
-        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Noon);
+        var clock = new FakeTimeProvider(Noon);
         await using var t = new TestApp(clock: clock);
         var sounds = new List<SoundEvent>();
         t.App.Sounded += sounds.Add;

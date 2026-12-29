@@ -29,8 +29,8 @@ public static partial class Commands
             c => Filter(c, _silencing)),
         new("sounds", "[CHANNEL] [on, off or off TIME]", "Turns the sounds of a buffer off or on. A time is 30 for minutes, 2h, 1d or until 14:30", c =>
             Turn(c, "sounds", "Sounds", w => w.SoundsMutedUntil, (w, v) => w.SoundsMutedUntil = v)),
-        new("notifications", "[CHANNEL] [on, off or off TIME]", "Turns the notifications of a buffer off or on, for a time as with /sounds", c =>
-            Turn(c, "notifications", "Notifications", w => w.NotificationsMutedUntil, (w, v) => w.NotificationsMutedUntil = v)),
+        new("notifications", "[status, test, or [CHANNEL] [on, off or off TIME]]", "Turns the notifications of a buffer off or on, for a time as with /sounds. Status tells what you are notified of and where that goes, and test sends one", c =>
+            c.Rest.Trim().ToUpperInvariant() switch { "STATUS" => NotificationStatus(c), "TEST" => TestNotification(c), _ => null } ?? Turn(c, "notifications", "Notifications", w => w.NotificationsMutedUntil, (w, v) => w.NotificationsMutedUntil = v)),
         new("alerts", "[CHANNEL] [on, off or off TIME]", "Turns everything you would hear of a buffer off or on, mentions too, for a time as with /sounds", c =>
             Turn(c, "alerts", "Alerts", w => w.MutedUntil, (w, v) => w.MutedUntil = v)),
         new("personsound", "[NICK [SOUND, FILE, choose, play, pause, resume or off] [-private, -channels or -in CHANNELS] [-network NETWORK]]", "A sound of their own for the messages of someone, everywhere or only in some places: one of AppleCat's, one of yours or a file. Alone, it lists them", PersonSound),
@@ -124,6 +124,53 @@ public static partial class Commands
         }
 
         return Answer(c, said);
+    }
+
+    private static Task<bool> TestNotification(CommandCall c) => c.App.TryNotification(c.Network)
+        ? Answer(c, $"A test notification comes in {(int)ChatApp.TestAlertAfter.TotalSeconds} seconds. You can go to another program first")
+        : Problem(c, NotificationsOff);
+
+    private const string NotificationsOff = "Notifications are off. /set notifications on turns them on";
+
+    /// <summary>What the user is notified of, what holds that back, and what the program says about where it goes.</summary>
+    private static Task<bool> NotificationStatus(CommandCall c)
+    {
+        var (app, p, now) = (c.App, c.Network.Preferences, c.App.Clock.GetUtcNow());
+        (string Name, bool IsOn)[] kinds =
+        [
+            ("mentions", p.NotifiesMentions), ("private messages", p.NotifiesPrivateMessages), ("reactions", p.NotifiesReactions), ("kicks", p.NotifiesKicks),
+            ("lost connections", p.NotifiesConnection), ("new connections", p.NotifiesReconnects), ("failed logins", p.NotifiesFailedLogins), ("errors", p.NotifiesErrors),
+            ("file transfers", p.NotifiesFiles), ("friends who come online", p.NotifiesFriends), ("friends who go offline", p.NotifiesFriendsGone),
+        ];
+        var all = app.AllConversations.ToList();
+        List<string> off =
+        [
+            .. app.Networks.Where(n => n.Config.MutesNotifications).Select(n => $"everything on {n.Title}"),
+            .. all.Select(w => (Where: w, Until: w.MutedUntil ?? (w.IsMuted ? DoNotDisturb.Always : w.NotificationsMutedUntil))).Where(m => m.Until is not null)
+                .Select(m => m.Where.Title + (m.Until == DoNotDisturb.Always ? "" : $" until {Wording.Until(m.Until!.Value, now)}")),
+        ];
+        var whole = all.Where(w => w.NotifiesAll).Select(w => w.Title).ToList();
+        string Of(bool isOn) => kinds.Where(k => k.IsOn == isOn).Select(k => k.Name).ToList() is { Count: > 0 } names ? string.Join(", ", names) : "nothing";
+        List<string> lines =
+        [
+            app.Preferences.ShowsNotifications ? "Notifications are on" : NotificationsOff,
+            $"You are notified of: {Of(true)}",
+            $"Not of: {Of(false)}",
+            app.Preferences.NotifiesInFront ? "They come while AppleCat is in front too, for buffers that aren't open" : "They come only while AppleCat isn't in front",
+            app.Quiet.Text + (!app.Quiet.IsOn ? "" : app.Preferences.QuietStopsNotifications ? ", and holds them back" : ", but lets them through"),
+        ];
+        if (whole.Count > 0)
+        {
+            lines.Insert(3, $"Of every message in: {string.Join(", ", whole)}");
+        }
+
+        if (off.Count > 0)
+        {
+            lines.Add($"Turned off for: {string.Join(", ", off)}");
+        }
+
+        app.Write(c.Conversation, lines.Concat((app.Client?.DescribeNotifications() ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
+        return Yes;
     }
 
     /// <summary>Turns something of a conversation off or on, or says which it is.</summary>

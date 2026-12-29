@@ -378,6 +378,10 @@ public sealed class ExtensionWindowTests : IDisposable
 
         public bool HasWindows { get; init; } = true;
 
+        public string? Notifications { get; init; }
+
+        public string? DescribeNotifications() => Notifications;
+
         public bool Can(ClientAbility ability) => HasWindows;
 
         public ListContent? Shown { get; private set; }

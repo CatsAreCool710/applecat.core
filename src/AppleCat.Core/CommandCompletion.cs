@@ -328,6 +328,10 @@ internal static partial class CommandCompletion
                 return Commands.Names(app).Select(n => "/" + n);
             case "close" when at == 1:
                 return here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name);
+            case "notifications" or "sounds" or "alerts" when at == 1:
+                return here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name).Concat(["on", "off"]).Concat(Verbs.Of(name));
+            case "notifications" or "sounds" or "alerts" when at == 2 && Word(1) is not ("ON" or "OFF"):
+                return ["on", "off"];
             case "allchan" or "allserv" when at == 1:
                 return Commands.Names(app);
             case "playback" when at == 1:

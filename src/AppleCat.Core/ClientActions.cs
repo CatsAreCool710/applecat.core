@@ -113,6 +113,12 @@ public interface IClientActions
     /// <summary>How long the keyboard and mouse have not been used, or null when that isn't known.</summary>
     TimeSpan? IdleTime => null;
 
+    /// <summary>
+    /// What this program knows of its notifications, one thing on each line: where they go now, what
+    /// may stop them outside AppleCat, and what became of the last one. Null for nothing.
+    /// </summary>
+    string? DescribeNotifications() => null;
+
     /// <summary>What is in the message box now.</summary>
     string Input { get; set; }
 
