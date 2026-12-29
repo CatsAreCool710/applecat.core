@@ -670,18 +670,31 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The fingerprint of the certificate that the last connection failed for, or null.</summary>
     public string? RefusedCertificate { get; private set; }
 
+    /// <summary>The server that it is from.</summary>
+    private (string Host, int Port) _refusedBy;
+
+    /// <summary>
+    /// Trusts a certificate from now on. Where that is for one of several servers, what is trusted
+    /// for the others stays.
+    /// </summary>
+    internal void Trust(string fingerprint)
+    {
+        Config.AcceptedCertificates = Config.OtherServers.Count > 0 ? [.. Config.AcceptedCertificates.Append(fingerprint).Distinct()] : [fingerprint];
+        App.SaveSoon();
+    }
+
     /// <summary>Trusts a certificate from now on, and connects.</summary>
     public async Task AcceptCertificateAsync(string fingerprint)
     {
         // Other networks of the same bouncer have the same certificate. One question is enough.
-        var others = App.Networks.Where(n => n != this && n.Config.Host.Equals(Config.Host, StringComparison.OrdinalIgnoreCase) && n.Config.Port == Config.Port).ToList();
-        List<ChatNetwork> waiting = [this, .. others.Where(n => n.RefusedCertificate == fingerprint)];
-        foreach (var network in waiting.Union(others.Where(n => n.Config.AcceptedCertificates.Count == 0)))
+        var (host, port) = RefusedCertificate == fingerprint && _refusedBy.Host.Length > 0 ? _refusedBy : (Config.Host, Config.Port);
+        List<ChatNetwork> waiting = [this, .. App.Networks.Where(n => n != this && n.RefusedCertificate == fingerprint)];
+        foreach (var network in waiting.Union(App.Networks.Where(n => n.Config is { AcceptedCertificates.Count: 0, OtherServers.Count: 0 }
+            && n.Config.Host.Equals(host, StringComparison.OrdinalIgnoreCase) && n.Config.Port == port)))
         {
-            network.Config.AcceptedCertificates = [fingerprint];
+            network.Trust(fingerprint);
         }
 
-        App.SaveSoon();
         foreach (var network in waiting)
         {
             network.RefusedCertificate = null;
@@ -1961,6 +1974,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         // Without a key, the one that worked before. No server minds one that isn't needed.
         var known = string.IsNullOrEmpty(key) && !channel.Contains(',', StringComparison.Ordinal) ? App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel)) : key;
+        if (string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(known) && _irc?.IsLessPrivate == true)
+        {
+            Trouble($"The key of {channel} wasn't sent, because this server has no encryption. /join {channel} and the key does it anyway");
+            known = null;
+        }
+
         return SendAsync(irc => irc.JoinAsync(channel, string.IsNullOrEmpty(known) ? null : known));
     }
 
@@ -3566,6 +3585,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.LookAtList();
         _wasConnected = false;
         RefusedCertificate = e.Certificate is { Fingerprint.Length: > 0, CanBeAccepted: true } ? e.Certificate.Fingerprint : null;
+        _refusedBy = e.Certificate is { } its ? (its.Host, its.Port) : default;
         if (RefusedCertificate is not null)
         {
             Tell(null, LineKind.Info, Levels.ClientNotice, $"Its SHA-256 fingerprint is {RefusedCertificate}. To trust it from now on, if you know that it is right, type /certificate trust", isSaid: false);
@@ -3787,7 +3807,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         foreach (var command in Commands.SplitCommands(commands))
         {
-            await Commands.TypedAsync(App, where, command.Replace("$0", bot?.Nick ?? "", StringComparison.Ordinal));
+            if (!IsExposed(command))
+            {
+                await Commands.TypedAsync(App, where, command.Replace("$0", bot?.Nick ?? "", StringComparison.Ordinal));
+            }
         }
     }
 
@@ -4987,6 +5010,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private static readonly System.Collections.Frozen.FrozenSet<string> AsTyped = System.Collections.Frozen.FrozenSet.Create(
         StringComparer.OrdinalIgnoreCase, "JOIN", "MODE", "OPER", "NICK", "AWAY", "NS", "CS", "MS", "HS", "BS", "AS", "X3", "RAW", "QUOTE");
 
+    /// <summary>Whether a command that runs by itself has a password that everyone on the way could read here, though the network is encrypted otherwise. That is told.</summary>
+    private bool IsExposed(string command)
+    {
+        if (_irc?.IsLessPrivate != true || !Commands.HasSecret(command, NickServName))
+        {
+            return false;
+        }
+
+        Trouble("A command with a password wasn't sent, because this server has no encryption");
+        return true;
+    }
+
     private async Task RunOwnCommandsAsync()
     {
         var at = _readyAt;
@@ -4999,9 +5034,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 return;
             }
 
-            if (_irc?.IsLessPrivate == true && Commands.HasSecret(command))
+            if (IsExposed(command))
             {
-                Trouble("A command with a password wasn't sent, because this server has no encryption");
                 continue;
             }
 

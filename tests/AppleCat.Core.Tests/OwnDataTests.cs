@@ -34,7 +34,7 @@ public sealed class OwnDataTests : IDisposable
     [Fact]
     public void Everything_of_its_own_goes_and_the_empty_folder_too()
     {
-        Write("settings.json", "settings.json.old", "history.db", "history.db-wal", "secrets.json", "errors.log.old", "scripts/a.js", "plugins/A/A.dll", "themes/b/c.wav");
+        Write("settings.json", "settings.json.old", "history.db", "history.db-wal", "secrets.json", "errors.log.old", "loading.txt", "restore.0123456789abcdef0123456789abcdef.new/settings.json", "scripts/a.js", "plugins/A/A.dll", "themes/b/c.wav");
         Assert.Empty(OwnData.Delete(_folder));
         Assert.False(Directory.Exists(_folder));
     }

@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
@@ -163,9 +164,17 @@ public static partial class Importing
             return;
         }
 
+        // Only asking for a file on another computer would tell that one who we are.
+        var (file, key) = (Uploads.PathOf(its.File), its.Key.Length > 0 ? Uploads.PathOf(its.Key) : "");
+        if (IsElsewhere(file) || IsElsewhere(key))
+        {
+            network.LacksCertificate = true;
+            return;
+        }
+
         try
         {
-            (config.CertificateFile, secrets[Core.Secrets.Certificate(config.Id)]) = OwnCertificate.CopyFor(app, config, Uploads.PathOf(its.File), its.Key.Length > 0 ? Uploads.PathOf(its.Key) : "", its.Password);
+            (config.CertificateFile, secrets[Core.Secrets.Certificate(config.Id)]) = OwnCertificate.CopyFor(app, config, file, key, its.Password);
             config.Login = network.LogsInWithCertificate && config.Login == LoginKind.None ? LoginKind.Certificate : config.Login;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException or NotSupportedException)
@@ -173,6 +182,8 @@ public static partial class Importing
             network.LacksCertificate = true;
         }
     }
+
+    private static bool IsElsewhere(string path) => path is ['/' or '\\', '/' or '\\', ..];
 
     /// <summary>What to tell once some were added.</summary>
     public static string Told(IReadOnlyCollection<ImportedNetwork> added, ImportConnect connects = ImportConnect.None)
@@ -251,14 +262,24 @@ public static partial class Importing
         to.IsOwn = true;
     }
 
-    [GeneratedRegex(@"(?:^|/)[\^-]*(?:exec|script|plugin|load)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex Starts();
+    /// <summary>
+    /// The commands that only tell the network something. Any other could start a program or script, send a
+    /// file, or run another command, also by a variable or an alias, and a file can come from anyone.
+    /// </summary>
+    private static readonly FrozenSet<string> Harmless = FrozenSet.Create(StringComparer.OrdinalIgnoreCase,
+        "msg", "m", "tell", "query", "q", "notice", "privmsg", "squery", "say", "me", "action", "describe", "ctcp", "nctcp",
+        "ns", "cs", "ms", "hs", "bs", "as", "os", "x3", "nickserv", "chanserv", "memoserv", "hostserv", "botserv", "authserv", "operserv", "auth", "identify", "login",
+        "raw", "quote", "wait", "nick", "n", "mode", "umode", "usermode", "oper", "away", "join", "j", "part", "p", "leave", "cycle", "hop", "topic", "t", "invite", "knock",
+        "op", "deop", "voice", "devoice", "halfop", "dehalfop", "ban", "unban", "kick", "names", "who", "whois", "whowas", "motd", "lusers", "time", "version", "ping",
+        "silence", "accept", "watch", "monitor", "setname", "znc", "controlpanel", "cp", "bouncerserv", "soju", "bitlbee");
 
-    /// <summary>Takes over commands with ; between them, but none that starts a program or script.</summary>
+    private static bool IsHarmless(string command) => Harmless.Contains(CommandCall.Split(command.Trim().TrimStart('/', '^', '-')).First) && !command.Any(char.IsControl);
+
+    /// <summary>Takes over commands with ; between them, but only those that can't start a program or script.</summary>
     private static List<string> ReadCommands(ImportedNetwork to, string text)
     {
         var all = NetworkDraft.ReadCommands(string.Join(';', text.Split((char[])['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)));
-        var safe = all.Where(c => !Starts().IsMatch(c) && !c.Any(char.IsControl)).ToList();
+        var safe = all.Where(IsHarmless).ToList();
         to.HasCommands |= safe.Count < all.Count;
         to.Commands += safe.Count;
         to.IsOwn |= all.Count > 0;

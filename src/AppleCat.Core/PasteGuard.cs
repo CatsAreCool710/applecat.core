@@ -107,7 +107,7 @@ public static class PasteGuard
             : $"Send it as {pieces.Length} messages{(wait >= TimeSpan.FromSeconds(5) ? $", which takes about {Wording.Duration(wait)}" : "")}"));
 
         // Last, as others can read it: nobody should end up there by pressing Enter once too often.
-        if (!IsCommand(where, text) && !where.IsEncrypted && where.Network.IsConnected && network.App.PasteSite is { } paste)
+        if (!IsCommand(where, text) && !isSecret && where.Network.IsConnected && network.App.PasteSite is { } paste)
         {
             choices.Add((PasteChoice.Site, $"Put it on {paste.Name}{(paste.Days is { } days ? $" for {Phrases.Count(days, "day")}" : "")}{(paste.Encrypts ? ", encrypted," : ",")} and send the link. Anyone who has the link can read it"));
         }

@@ -122,6 +122,17 @@ public sealed class BackupTests : IDisposable
     });
 
     [Fact]
+    public void A_folder_of_the_user_with_that_name_stays() => OneThread.Run(async () =>
+    {
+        var path = await MakeAsync(hasHistory: false, password: null);
+        Directory.CreateDirectory(In("two", Backup.Replaced));
+        File.WriteAllText(In("two", Backup.Replaced, "my notes.txt"), "mine");
+        await Backup.PrepareAsync(path, In("two"), null, _ => new MemorySecretStore());
+        Backup.Finish(In("two"));
+        Assert.Equal("mine", File.ReadAllText(Assert.Single(Directory.GetFiles(In("two"), "my notes.txt", SearchOption.AllDirectories))));
+    });
+
+    [Fact]
     public void One_that_was_broken_off_goes_on_and_loses_nothing()
     {
         Directory.CreateDirectory(In("restore"));

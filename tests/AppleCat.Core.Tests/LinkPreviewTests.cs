@@ -38,6 +38,7 @@ public sealed class LinkPreviewTests
                 "/inside" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new("http://192.168.1.1/restart") } },
                 "/round" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new("/round", UriKind.Relative) } },
                 "/cat.png" => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } } },
+                "/deep" => Page("<head><title>Deep</title></head><body><div>" + string.Concat(Enumerable.Range(0, 520).Select(i => $"<b a={i}>")) + "</div>" + string.Concat(Enumerable.Repeat("<div>x</div>", 41000))),
                 "/latin" => new HttpResponseMessage { Content = new ByteArrayContent([.. "<title>Caf"u8, 0xE9, .. "</title>"u8]) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=iso-8859-1") } } },
                 "/large" => Page("<title>Long one</title>" + new string('x', 2_000_000)),
                 "/file.zip" => new HttpResponseMessage { Content = new ByteArrayContent([1]) { Headers = { ContentType = new("application/zip") } } },
@@ -62,6 +63,9 @@ public sealed class LinkPreviewTests
         Assert.Equal("title: Café", await Spoken("/latin"));
         Assert.Equal("title: Long one", await Spoken("/large"));
         Assert.Equal("picture", await Spoken("/cat.png"));
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal("title: Deep", await Spoken("/deep"));
+        Assert.InRange(started.Elapsed.TotalSeconds, 0, 3);
         Assert.Null(await Spoken("/file.zip"));
         Assert.Null(await Spoken("/none"));
         Assert.Null(await Spoken("/round"));
@@ -124,6 +128,16 @@ public sealed class LinkPreviewTests
     [InlineData("64:ff9b::7f00:1", false)]
     [InlineData("255.255.255.255", false)]
     public void Only_the_internet_is_asked(string address, bool isPublic) => Assert.Equal(isPublic, LinkPreviews.IsPublic(IPAddress.Parse(address)));
+
+    [Theory]
+    [InlineData("2001:db8:1:2::9", true)]
+    [InlineData("2001:db8:1:3::9", false)]
+    [InlineData("203.0.113.9", true)]
+    [InlineData("::ffff:203.0.113.9", true)]
+    [InlineData("203.0.113.200", false)]
+    [InlineData("8.8.8.8", false)]
+    public void Devices_at_home_with_addresses_of_the_internet_are_not_asked(string address, bool isNear) =>
+        Assert.Equal(isNear, LinkPreviews.IsNear(IPAddress.Parse(address), [(IPAddress.Parse("2001:db8:1:2::5"), 128), (IPAddress.Parse("203.0.113.5"), 25), (IPAddress.Parse("10.0.0.1"), 0)]));
 
     [Fact]
     public void New_messages_get_titles_only_when_that_is_wanted() => OneThread.Run(async () =>

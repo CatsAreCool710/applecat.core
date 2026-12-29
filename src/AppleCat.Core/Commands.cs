@@ -665,8 +665,12 @@ public static partial class Commands
         text.StartsWith("/^", StringComparison.Ordinal) ? "/" + text[2..].TrimStart('/') : text.StartsWith('^') ? text[1..] : text;
 
     /// <summary>The same for a command of the user's own.</summary>
-    public static bool HasSecret(string body) =>
-        SplitCommands(body).Select(Bare).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, ""))));
+    public static bool HasSecret(string body) => HasSecret(body, null);
+
+    /// <param name="body">The command, or several with ; between them.</param>
+    /// <param name="service">What the service for logging in is called on the network, if it has a name of its own.</param>
+    internal static bool HasSecret(string body, string? service) =>
+        SplitCommands(body).Select(Bare).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner, service)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, "")), service));
 
     /// <summary>It is said in an encrypted conversation, or to one, as with /msg.</summary>
     private static bool IsHiddenFromScripts(Conversation conversation, string text) =>
@@ -711,7 +715,7 @@ public static partial class Commands
     }
 
     /// <summary>What is run by a command that runs others, or null.</summary>
-    private static string? Inner(string text)
+    internal static string? Inner(string text)
     {
         var (name, rest) = CommandCall.Split(text.Trim().TrimStart('/'));
         if (name.ToUpperInvariant() is "NETWORK" or "SERVER")

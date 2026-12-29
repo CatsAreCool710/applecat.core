@@ -17,7 +17,9 @@
 
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using AppleCat.Irc;
@@ -102,6 +104,38 @@ public sealed class LinkPreviews(ChatApp app)
         ArgumentNullException.ThrowIfNull(address);
         var plain = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
         return !Array.Exists(Inside, n => n.BaseAddress.AddressFamily == plain.AddressFamily && n.Contains(plain));
+    }
+
+    /// <summary>
+    /// Whether an address is close to this computer by those of its own network cards. At home, devices
+    /// have addresses of the internet too with IPv6. What the router is called outside can't be known here.
+    /// </summary>
+    internal static bool IsNear(IPAddress address, IEnumerable<(IPAddress Address, int Length)> own)
+    {
+        var plain = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return own.Any(o => o.Address.AddressFamily == plain.AddressFamily && o.Length >= (plain.AddressFamily == AddressFamily.InterNetworkV6 ? 32 : 8) && Within(plain, o.Address, o.Length));
+    }
+
+    private static bool Within(IPAddress address, IPAddress own, int length)
+    {
+        var (one, other) = (address.GetAddressBytes(), own.GetAddressBytes());
+
+        // A card that has only its own address there still is in a home of /64.
+        length = Math.Min(length, one.Length == 16 ? 64 : 32);
+        return one.AsSpan(0, length / 8).SequenceEqual(other.AsSpan(0, length / 8)) && (length % 8 == 0 || ((one[length / 8] ^ other[length / 8]) >> (8 - (length % 8))) == 0);
+    }
+
+    private static List<(IPAddress Address, int Length)> OwnAddresses()
+    {
+        try
+        {
+            return [.. NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => (a.Address, a.PrefixLength))];
+        }
+        catch (Exception e) when (e is NetworkInformationException or PlatformNotSupportedException)
+        {
+            return [];
+        }
     }
 
     /// <summary>A new message came. Looks its link up when that is wanted for the network.</summary>
@@ -298,15 +332,36 @@ public sealed class LinkPreviews(ChatApp app)
             return null;
         }
 
-        // The parser finds out about the letters itself when the site doesn't say.
-        using var page = new MemoryStream((await ReadAsync(answer, LongestPage, mayCut: true, stop)).ToArray());
-        var context = AngleSharp.BrowsingContext.New();
-        using var document = await AngleSharp.BrowsingContextExtensions.OpenAsync(
-            context, r => r.Content(page).Address(at.AbsoluteUri).Header("Content-Type", kind.ToString()), stop);
-        string Meta(params string[] names) => Clean(names.Select(n => document.QuerySelector($"meta[property='{n}'], meta[name='{n}']")?.GetAttribute("content")).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c)));
-        var title = Meta("og:title", "twitter:title") is { Length: > 0 } own ? own : Clean(document.Title);
+        var page = (await ReadAsync(answer, LongestPage, mayCut: true, stop)).ToArray();
+
+        // A small page can be made so that all of it takes many seconds and very much memory. What is
+        // wanted is in its head, so nothing after that is read, and nobody waits for it.
+        var head = await Task.Run(() => HeadOf(page, kind.CharSet), stop);
+        string Meta(params string[] names) => Clean(names.Select(n => head?.QuerySelector($"meta[property='{n}'], meta[name='{n}']")?.GetAttribute("content")).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c)));
+        var title = Meta("og:title", "twitter:title") is { Length: > 0 } own ? own : Clean(head?.QuerySelector("title")?.TextContent);
         var picture = Meta("og:image:secure_url", "og:image", "twitter:image") is { Length: > 0 } image && Uri.TryCreate(at, image, out var found) ? PlaceOf(found.AbsoluteUri) : null;
         return new(target, title, Meta("og:site_name"), picture, picture is null ? "" : Meta("og:image:alt", "twitter:image:alt"));
+    }
+
+    /// <param name="page">The page, or its beginning.</param>
+    /// <param name="letters">What the site says that its letters are in. When it doesn't, the page itself tells.</param>
+    private static AngleSharp.Html.Dom.IHtmlHeadElement? HeadOf(byte[] page, string? letters)
+    {
+        var parser = new HtmlParser();
+        try
+        {
+            if (letters is { Length: > 0 })
+            {
+                return parser.ParseHead(Encoding.GetEncoding(letters.Trim('"', '\'')).GetString(page));
+            }
+        }
+        catch (ArgumentException)
+        {
+            // There are no such letters.
+        }
+
+        using var stream = new MemoryStream(page);
+        return parser.ParseHead(stream);
     }
 
     private static async Task<ReadOnlyMemory<byte>> PictureAsync(HttpClient web, Uri place, ProxySettings? proxy, CancellationToken stop)
@@ -400,6 +455,11 @@ public sealed class LinkPreviews(ChatApp app)
         handler.ConnectCallback = async (to, stop) =>
         {
             var addresses = (await Dns.GetHostAddressesAsync(to.DnsEndPoint.Host, stop)).Where(IsPublic).ToArray();
+            if (addresses.Length > 0 && OwnAddresses() is { Count: > 0 } own)
+            {
+                addresses = [.. addresses.Where(a => !IsNear(a, own))];
+            }
+
             if (addresses.Length == 0)
             {
                 throw new HttpRequestException("The address isn't on the internet.");

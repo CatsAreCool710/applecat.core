@@ -1031,7 +1031,9 @@ Reads the settings files of common IRC programs, whatever they are called, and a
 
 A network that you have already isn't added a second time. It keeps what you set and gets what it lacks, such as channels, servers or a password. One that goes through ZNC or soju there does so here, and never around it, so one that you reached directly goes through the bouncer from then on.
 
-From a file with servers = ( and chatnets = {, all about networks, servers and channels comes along: which connect at the start, channels to join and those that are only kept, commands on connecting and joining, modes, sending speed, the IP version and certificates. Commands that start programs or scripts stay behind, and AppleCat says so.
+From a file with servers = ( and chatnets = {, all about networks, servers and channels comes along: which connect at the start, channels to join and those that are only kept, commands on connecting and joining, modes, sending speed, the IP version and certificates. Only commands that tell the network something are taken over, such as /msg and /mode, as others could start programs. AppleCat says so when some stay behind.
+
+A server whose address isn't like those of the network isn't added to it, and passwords for an encrypted server aren't used for one without encryption.
 - `/import C:\Users\ann\config`: adds the networks that you changed something in, such as the nick or channels
 - `/import -all C:\Users\ann\config`: adds the ones that the program came with too
 - `/import -list C:\Users\ann\config`: only lists what is in the file, and which of it you have already
@@ -1074,7 +1076,7 @@ See: certificate, register, ns
 Logs you in without a password, on networks that support it.
 - `/certificate make`: makes one for this network
 - `/certificate add`: has your account take it. Log in first
-- `/certificate trust`: trusts the server's certificate that was just refused, such as an expired one, and connects
+- `/certificate trust`: trusts the server's certificate that was just refused, such as an expired one, and connects. With several servers in a network, those trusted before stay trusted
 - `/certificate trust 54:39:3F…`: trusts the one with this fingerprint, and no other
 - `/certificate trust none`: needs a valid certificate again
 See: login, bouncer

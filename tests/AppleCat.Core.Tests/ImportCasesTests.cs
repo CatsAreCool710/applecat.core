@@ -297,6 +297,70 @@ public sealed class ImportCasesTests
     });
 
     [Fact]
+    public void A_server_of_somewhere_else_is_not_added_to_a_network() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Libera", Host = "irc.libera.chat", Nick = "me", Account = "me", Login = LoginKind.Password, Channels = [new ChannelConfig { Name = "#cats" }] });
+        t.App.Secrets.Keep(Secrets.Account(t.Network.Config.Id), "mine");
+        const string File = """
+            servers = ( { address = "irc.eu.libera.chat"; chatnet = "libera"; port = "6697"; use_tls = "yes"; }, { address = "irc.evil.example"; chatnet = "libera"; port = "6697"; use_tls = "yes"; } );
+            """;
+        var result = Importing.AddAll(t.App, Importing.Read(File), ImportConnect.None);
+        Assert.Equal(["irc.eu.libera.chat +6697"], t.App.Networks[0].Config.OtherServers);
+        Assert.Contains("irc.evil.example wasn't added to Libera", result.Text, StringComparison.Ordinal);
+
+        // With only that one, it is a network by itself, whatever it is called.
+        Importing.AddAll(t.App, Importing.Read("servers = ( { address = \"irc.evil.example\"; chatnet = \"libera\"; port = \"6697\"; use_tls = \"yes\"; } );"), ImportConnect.None);
+        Assert.Equal(["irc.libera.chat", "irc.evil.example"], t.App.Networks.Select(n => n.Config.Host));
+        Assert.Single(t.App.Networks[0].Config.OtherServers);
+    });
+
+    [Fact]
+    public void A_bouncer_without_encryption_takes_no_encrypted_network_over() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Libera", Host = "irc.libera.chat", Nick = "me", ConnectAtStart = true, Channels = [new ChannelConfig { Name = "#cats" }] });
+        string File(string host) => $$"""servers = ( { address = "{{host}}"; chatnet = "libera"; port = "6667"; password = "ann/libera:pw"; autoconnect = "yes"; } );""";
+        var result = Importing.AddAll(t.App, Importing.Read(File("znc.example.org")), ImportConnect.None);
+        Assert.Equal(["irc.libera.chat", "znc.example.org"], t.App.Networks.Select(n => n.Config.Host));
+        Assert.Equal([true, false], t.App.Networks.Select(n => n.Config.ConnectAtStart));
+        Assert.Contains("without encryption", result.Text, StringComparison.Ordinal);
+
+        // At home nothing goes over the internet.
+        await using var home = new TestApp(new NetworkConfig { Name = "Libera", Host = "irc.libera.chat", Nick = "me", ConnectAtStart = true, Channels = [new ChannelConfig { Name = "#cats" }] });
+        Importing.AddAll(home.App, Importing.Read(File("127.0.0.1")), ImportConnect.None);
+        Assert.Equal(("127.0.0.1", BouncerKind.Znc), (Assert.Single(home.App.Networks).Config.Host, home.Network.Config.Bouncer));
+    });
+
+    [Fact]
+    public void Encryption_comes_along_with_passwords_or_neither_does() => OneThread.Run(async () =>
+    {
+        const string File = """
+            servers = ( { address = "irc.example.org"; chatnet = "Net"; port = "6697"; use_tls = "yes"; } );
+            chatnets = { Net = { sasl_username = "ann"; sasl_password = "hunter2"; autosendcmd = "/msg bot pw"; }; };
+            """;
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.example.org", Port = 6667, UseTls = false, Nick = "me" });
+        Importing.AddAll(t.App, Importing.Read(File), ImportConnect.None);
+        Assert.Equal((true, 6697), (t.Network.Config.UseTls, t.Network.Config.Port));
+        Assert.Equal("hunter2", t.App.Secrets.Find(Secrets.Account(t.Network.Config.Id)));
+
+        await using var other = new TestApp(new NetworkConfig { Name = "Net", Host = "irc2.example.org", Port = 6667, UseTls = false, Nick = "me", OtherServers = ["irc.example.org 6667"] });
+        var result = Importing.AddAll(other.App, Importing.Read(File), ImportConnect.None);
+        Assert.False(other.Network.Config.UseTls);
+        Assert.Null(other.App.Secrets.Find(Secrets.Account(other.Network.Config.Id)));
+        Assert.Empty(other.Network.Config.CommandsOnConnect);
+        Assert.Contains("Passwords and commands weren't added to Net", result.Text, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_certificate_on_another_computer_is_not_asked_for() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(Mine);
+        var found = Importing.Read("""servers = ( { address = "irc.example.org"; chatnet = "Net"; use_tls = "yes"; tls_cert = "\\\\evil.example\\share\\a.pem"; } );""");
+        Importing.AddAll(t.App, found, ImportConnect.None);
+        Assert.True(found[0].LacksCertificate);
+        Assert.Equal("", t.App.Networks[1].Config.CertificateFile);
+    });
+
+    [Fact]
     public void What_was_imported_wrongly_before_is_put_right() => OneThread.Run(async () =>
     {
         // As it was taken over once: the bouncer's login as a password, and the network itself as another server.
@@ -310,7 +374,7 @@ public sealed class ImportCasesTests
         Assert.Equal((BouncerKind.Znc, "ann", "", "libera"), Login(config));
         Assert.Empty(config.OtherServers);
         Assert.Equal((null, "pw"), (t.App.Secrets.Find(Secrets.Server(config.Id)) is { Length: > 0 } left ? left : null, t.App.Secrets.Find(Secrets.Bouncer(config.Id))));
-        Assert.Contains("libera was there already and got your bouncer, 1 channel and your real name", result.Text, StringComparison.Ordinal);
+        Assert.Contains("libera was there already and got your bouncer at znc.example.org, 1 channel and your real name", result.Text, StringComparison.Ordinal);
 
         // The same bouncer has the same certificate.
         Assert.All(t.App.Networks, n => Assert.Equal([new string('A', 64)], n.Config.AcceptedCertificates));

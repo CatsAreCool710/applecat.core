@@ -21,7 +21,7 @@ namespace AppleCat.Core;
 public static class OwnData
 {
     // Each with what is beside it while it is written, and older copies, by the ends that those have.
-    private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip", "log-files.txt", "own-logs.txt", "away.json", "running.lock"];
+    private static readonly string[] _files = ["settings.json", "history.db", "secrets.json", "secure-servers.json", "words.lex", "errors.log", "restore.zip", "log-files.txt", "own-logs.txt", "away.json", "running.lock", "loading.txt"];
     private static readonly string[] _ends = [".new", ".old", ".broken", "-wal", "-shm", "-journal"];
     private static readonly string[] _folders = ["scripts", "plugins", Backup.Certificates, Backup.Themes, Backup.OwnSounds, ColorThemes.Folder, "restore", "restore.new", "update", Backup.Replaced];
 
@@ -70,7 +70,7 @@ public static class OwnData
             Try(file, () => File.Delete(file));
         }
 
-        foreach (var inner in _folders.Select(n => new DirectoryInfo(Path.Combine(folder, n))).Where(d => d.Exists))
+        foreach (var inner in _folders.Select(n => new DirectoryInfo(Path.Combine(folder, n))).Where(d => d.Exists).Concat(Backup.Unfinished(folder).Select(d => new DirectoryInfo(d))).ToList())
         {
             // Where a folder is only a link to another, the link goes and what it leads to stays.
             Try(inner.FullName, () => inner.Delete(recursive: inner.LinkTarget is null));

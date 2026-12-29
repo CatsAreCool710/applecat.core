@@ -283,6 +283,12 @@ public sealed partial class ChatNetwork
 
         _answered++;
         _identifiedAt = App.Clock.GetTimestamp();
+        if (_irc?.IsLessPrivate == true)
+        {
+            Trouble("NickServ asks you to log in. Your password would go to this server without encryption, so it wasn't sent. /login does it anyway");
+            return;
+        }
+
         var isKnown = address == Config.NickServAddress;
         if (isKnown)
         {

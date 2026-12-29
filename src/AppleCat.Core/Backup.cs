@@ -277,7 +277,14 @@ public static class Backup
 
                 // What an earlier one replaced goes now, and not when this one is put in place:
                 // that can be broken off, and then what it did already must stay.
-                Clear(Path.Combine(dataFolder, Replaced), waiting);
+                var replaced = Path.Combine(dataFolder, Replaced);
+                if (Directory.Exists(replaced) && !IsWaiting(replaced) && Directory.EnumerateFileSystemEntries(replaced).Any())
+                {
+                    // It may be a folder of the user's own, so it stays, under another name.
+                    Directory.Move(replaced, $"{replaced}-{Guid.NewGuid():N}");
+                }
+
+                Clear(replaced, waiting);
 
                 // All of it is there from this moment on.
                 Directory.Move(ready, waiting);
@@ -288,6 +295,10 @@ public static class Backup
             }
         });
     }
+
+    /// <summary>What was being unpacked as the program ended. Only the program gives such names.</summary>
+    internal static List<string> Unfinished(string dataFolder) =>
+        [.. Directory.EnumerateDirectories(dataFolder, Waiting + ".*.new").Where(d => Guid.TryParseExact(Path.GetFileName(d)[(Waiting.Length + 1)..^4], "N", out _))];
 
     /// <summary>It has what every backup has, and so isn't a folder of the user's own.</summary>
     private static bool IsWaiting(string folder) => File.Exists(Path.Combine(folder, SettingsName));
@@ -390,8 +401,7 @@ public static class Backup
         var (waiting, replaced) = (Path.Combine(dataFolder, Waiting), Path.Combine(dataFolder, Replaced));
         if (Directory.Exists(dataFolder))
         {
-            // What was being unpacked as the program ended. Only the program gives such names.
-            foreach (var left in Directory.EnumerateDirectories(dataFolder, Waiting + ".*.new").Where(d => Guid.TryParseExact(Path.GetFileName(d)[(Waiting.Length + 1)..^4], "N", out _)).ToList())
+            foreach (var left in Unfinished(dataFolder))
             {
                 try
                 {

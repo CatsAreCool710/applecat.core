@@ -32,7 +32,7 @@ public sealed class ImportingTests
           { address = "silc.example"; chatnet = "Silc"; port = "706"; }
         );
         chatnets = {
-          Example = { type = "IRC"; nick = "ann"; alternate_nick = "ann_"; sasl_mechanism = "PLAIN"; sasl_username = "annacc"; sasl_password = "hunter2"; autosendcmd = "/quit"; };
+          Example = { type = "IRC"; nick = "ann"; alternate_nick = "ann_"; sasl_mechanism = "PLAIN"; sasl_username = "annacc"; sasl_password = "hunter2"; autosendcmd = "/umode +x"; };
           Other = { type = "IRC"; max_kicks = "1"; };
           Silc = { type = "SILC"; };
         };
@@ -108,10 +108,33 @@ public sealed class ImportingTests
         Assert.Equal("hunter2", all[0].Secrets[Secrets.Account(config.Id)]);
         Assert.Equal("meow", all[0].Secrets[Secrets.ChannelKey(config.Id, "#cats")]);
         Assert.True(all[0] is { IsOwn: true, HasCommands: false });
-        Assert.Equal(["/quit"], config.CommandsOnConnect);
+        Assert.Equal(["/umode +x"], config.CommandsOnConnect);
         Assert.False(config.ConnectAtStart);
         Assert.False(all[1].IsOwn);
         Assert.Equal(("usual", "Ann"), (all[1].Config.Nick, all[1].Config.RealName));
+    }
+
+    [Theory]
+    [InlineData("/allserv exec calc.exe")]
+    [InlineData("/foreach server exec calc.exe")]
+    [InlineData("/timer 1 1 exec calc.exe")]
+    [InlineData("/eval 1+1")]
+    [InlineData("/alias x exec")]
+    [InlineData("/dcc send mallory C:\\x")]
+    [InlineData("/$N calc.exe")]
+    [InlineData("/^/exec calc.exe")]
+    [InlineData("/set exec_sent 0")]
+    [InlineData("/unknown calc.exe")]
+    public void A_file_brings_no_command_that_could_do_something_here(string command)
+    {
+        var brought = Assert.Single(Importing.Read($$"""
+            servers = ( { address = "irc.example.org"; chatnet = "Net"; } );
+            chatnets = { Net = { autosendcmd = "{{command.Replace("\\", "\\\\", StringComparison.Ordinal)}};/msg bot hi"; }; };
+            channels = ( { name = "#cats"; chatnet = "Net"; autosendcmd = "{{command.Replace("\\", "\\\\", StringComparison.Ordinal)}}"; } );
+            """));
+        Assert.Equal(["/msg bot hi"], brought.Config.CommandsOnConnect);
+        Assert.DoesNotContain(brought.Secrets.Values, s => s.Contains("calc", StringComparison.Ordinal));
+        Assert.True(brought.HasCommands);
     }
 
     private const string Fuller = """

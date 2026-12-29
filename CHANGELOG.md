@@ -4,149 +4,6 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ## [0.1.0] Unreleased
 
-### Changed
-
-- The website has a section for each version of AppleCat: Windows, Mac, the Linux desktop and the terminal. Each has its own guides, and its own lists of commands and settings (`ClientVersion`). `AppleCat.Site docs` takes the folder of each.
-- `Importing.AddAll` adds imported networks together, and puts what they have into those that are there already. `ImportResult` has the text to tell and connects to them. `Importing.Fate` says what would become of one, and `Known` is only for one that would add nothing. `/import` connects by itself, with `-connect` and `-noconnect` to choose.
-- Imported networks that log in to a bouncer in a server password, or with an account such as ann/libera, are set up as that. Several at one address each took the place of the one before, and only the last was left. Servers of the network itself are left out of them, as trying those went around the bouncer.
-- Files with `servers` are read as forgivingly as the program that they are from does: old names, missing signs, comments, single quotes and other encodings than UTF-8. A server on this computer or at home counts as encrypted only when the file says so.
-- `ChatNetwork.AcceptCertificateAsync` also counts for other networks at the same address and port.
-- `typing_names` is how many people who are typing are named (2 at first). With more, `Conversation.TypingText` says "3 people are typing", and `all` names everyone.
-- `Importing` takes over which networks connect at the start, from every kind of file. From one with `servers` and `chatnets` it also has commands on connecting and joining, bots, channels that aren't joined by themselves, modes, sending speed, IP version, own address, trusted certificates and the user's certificate (`OwnCertificate.CopyFor`). Commands that start programs or scripts are left out.
-- An imported server without encryption, in a network whose first server has it, is tried without it. It was tried with encryption, and never answered.
-- `FirstLetters` finds a row by the first letters of its name, typed one after the other, for lists that the system has no such thing for.
-- Ten new sounds: `BufferOpened`, `BufferClosed`, `OwnJoin`, `OwnPart`, `CommandFailed` and `UploadDone`, and off at first `Switched`, `Copied`, `Edge` and `Reminder`. The core plays them, except that a program calls `ChatApp.OwnSound` when it copies something or when a key finds no newer message.
-- `ChatApp.DisposeAsync` plays the sound of disconnecting once for all networks, also with the window hidden. The program lets it play to its end.
-- Closing a buffer of the user's shows the channel in it that they were at. The closed buffer stayed on the screen until they went elsewhere.
-- `/debug memory` counts as Activity Monitor does on a Mac, and on Linux leaves out what all programs share.
-- Closing the open buffer goes back to the one that was used last, through all networks. `buffer_after_close` can be `neighbor` for the next in the list. `ChatApp.Previous` goes further back when the last one is gone.
-- `/find` says how many messages have the words (`Finding.Count`), and `/set accent system` says when the system has no accent color.
-- Settings can have another name and description where the usual ones don't fit: on a Mac `taskbar_count` is `dock_count` and `flash_taskbar` is `dock_bounce`. The usual name works there too, but isn't listed. `Options.Offered` and `Needs.In` give them that way.
-- `speech_windows_voice` is `speech_fallback_voice`. The old name goes on working (`NamedSetting.OldNames`). Its description says which voice that is on each system (`SettingWords`).
-- With `show_away`, which is off at first, who goes away or comes back in the open channel is told. A channel can have its own choice (`ShowsAway`), and `speech_away` and `speech_away_background` say whether it is spoken. It comes with the away message (`show_away`, `show_away_message`, and the smart filter counts too). The sound never comes without it. Going away oneself tells the message as well.
-- `ClientAbility.TitleBar` and `ClientAbility.SeeThrough`: a program that can't have them says so, and `color_title_bar` or `window_opacity` isn't offered there.
-- The help is only about the program and system that show it. In `help.md`, `{desktop: …}`, `{terminal: …}`, `{windows: …}`, `{linux: …}` and `{mac: …}` mark what is only for one, also several at once, as in `{linux mac: …}`. `Help.For` and `Help.Topic` take the `ChatApp` for that. On a Mac the keys and paths are those of a Mac.
-- `/plugin about` and `/script about` say on which systems and in which versions of AppleCat something works. Looking for or installing one that doesn't work here says why. `Catalog.Elsewhere` has those, and `ExtensionInfo.Places` says it in words.
-- What is new in a script or plugin can begin with "Desktop: " or "Terminal: " to be shown only there (`ExtensionChange.For`).
-- `/import` keeps the password of every server of a network, and not only of one.
-- Buffer is the word for conversations in everything that people read. The command is `/buffer`, and `/window`, `/w`, `/win`, `/wc`, `/wn`, `/wl` and `/wg` are aliases that come with AppleCat. Names in settings, scripts and plugins stay as they were.
-- A buffer of the user's can hold channels and private chats: `/buffer new NAME #cats #dogs`, `add`, `remove`, `talk`, `next_channel` and `previous_channel`. `ChatApp.Current` is the one that the user types to, `Conversation.Buffer` what it is shown in, and `Conversation.Parts` what a buffer has. `ChatApp.Hold` and `Release` put one in and take it out, `NeighborPart` finds the next, and `AllConversations` has those in buffers too. Programs show the lines of `Current.Buffer`.
-- `CommonNetworks` has 86 networks. Settings from before get the new ones once. `ChatApp.ListedNetworks` is what to list, and `networks_used_only` leaves out those that were never used.
-- EFnet, QuakeNet and Undernet are reached without TLS, as they have none or no valid certificate. They never connected before.
-- A network of a bouncer that is in the list without it isn't added again. `ChatApp.AddBouncerNetwork` lets that one go through the bouncer, with its history and settings.
-- A bouncer itself is only among `ChatApp.Conversations` while it is open, can't connect or is the only network, and so are chats with its services. `show_bouncers` keeps them there, also for one network. `ChatNetwork.IsListed` and `Conversation.IsListed` say what is.
-- `/soju`, `/znc` and `/bouncer` work on any network, and the answers come where they were typed. `ChatApp.Bouncers` has the bouncers there are.
-- What goes wrong between a bouncer and one of its networks is told on that network, and `ChatNetwork.StateText` says how a network is and why.
-- Networks that were added to a bouncer elsewhere are told of once, or added without asking with `bouncer_add_networks`.
-- Nothing that needs a network is sent to soju itself, which answered with "Cannot interact with channels and users on the bouncer connection".
-- `Conversation.IsDraftTyped` says that a command in a draft was typed by hand, and is kept with the draft.
-- Jump to latest shows once 50 newer messages are below (`scroll_jump_latest`, 0 for never), and Jump to first unread can be turned off (`scroll_jump_unread`).
-- `/disconnect` says so when nothing is connected.
-- `alternate_nick` has the nicks to take when yours is in use, for every network without any of its own (`Preferences.AlternateNicks`).
-- `ScrollRules` says how a list of messages moves, the same in every program: when it follows new ones, how near to the bottom counts as there, and when Jump to latest shows.
-- `graphics_acceleration` says whether windows are drawn with the graphics card (`Preferences.UsesGraphicsCard`). A Mac doesn't have it.
-- Scripts have `hash` and `uuid` (API 8).
-- `/gzline` and `/tempshun`, for server operators on UnrealIRCd.
-- Presets for what is spoken have the word "mention" before or after a message, a short form, only the message and the time last. Those for how the list reads have it after the nick, first or not at all, and the time last. `/format list` tells them all.
-- No comma follows a period, question mark or exclamation mark in what is read, as in "hello., mention". Screen readers say the name of a period that has one after it.
-- Window text can be read on any background color of your own, also on those between light and dark.
-- `ChatApp.Splits` has the buffers that are beside each other in the window, with `/buffer beside`, `below`, `next_split`, `previous_split`, `swap_splits`, `close_split` and `split_size`. Layouts and the settings keep them. A program that shows one at a time answers no to `ClientAbility.Splits`, and the commands say so.
-- `ChatApp.ListOrder` moves buffers and networks in the list by hand, and says where a dragged one would land. `/buffer order` does so by command. `/buffer move` still changes only the number.
-- `ChatApp.TimersChanged` tells when a timer was started, has run or has ended. `StopTimer` and `StopTimers` stop them.
-- On a Mac, Option+Shift with a number does more with recent messages, since Command+Shift+3 to 5 take pictures of the screen. `always_on_top` isn't offered on Linux, where it isn't possible.
-- A search for an emoji with half a character in it finds nothing instead of failing.
-- How long someone is away goes by the server's clock, is never said longer than it is, is kept up to date in every window, and goes on after AppleCat was closed for a short time (`away.json`).
-- Also by the server's clock now: how old a message is for its sound, for the answer while you are away and for closing old chats, and when a ban for a time was set.
-- What a command lists ends with a line that says how many there are. That was only spoken.
-- `/mentions` has the same mentions as their window, also after `/clear`, and names the network when two have the same channel.
-- `/gsearch -server` shows a message that was sent to two channels at once in both.
-- `/wait` takes more than 300 as milliseconds, and a wait in the commands on connecting or joining stays the same when it is saved again. It could become a thousandth.
-- `/set proxy_password` and `/set paste_key` in an alias, a shortcut or `/debug time` are kept with the passwords, and aren't shown or spoken.
-- Scripts and the settings file don't get what is said in an encrypted direct chat while the same person offers another one. The login for a service with a name of its own is hidden from them too.
-- Names in every script, not only in English letters, are the same in either case where the server says so. When a name differs only like that from one with a FiSH key, nothing is sent there unencrypted.
-- A script called `data.js` isn't loaded or removed. Removing it deleted what every script had saved.
-- Certificates whose key has no password of its own are only in backups that have a password (`Backup.CreateAsync` says how many were left out).
-- Restoring a backup leaves the user's own folders alone, whatever their names, and a wrong password doesn't undo a restore that waits.
-- Automatic away leaves a bouncer alone that was found out only after connecting (`auto_away_bouncers`).
-- A ban for a time that someone else sets again right after yours stays.
-- Private chats that were missed are asked for again the next time when the server couldn't tell all of them.
-- History after a time with nothing to show in it is no longer missing.
-- An upload to PrivateBin that failed is no longer taken for a link.
-- The debug report says only that a nick or user name was changed, also when it has only digits.
-- Old text logs are only deleted by `log_days` when AppleCat surely wrote them.
-- Scripts that run for long use less memory. They have `line` of buffers and `keepsHistory` of networks (API 7).
-- A script or plugin can say which files come with it, such as a list of words, where they are from and under which license: `// @file` in a script, and `files` in `package.json` (`ExtensionInfo.Files`). `/script about` and `/script check` tell of them.
-- When a command needs a module that ZNC hasn't loaded, you hear how to load it.
-- `account_max_chase`, `notify_check_time` and `notify_whois_time`: accounts of people who join, and friends who go away, are noticed on servers that don't tell of them. A network can have its own.
-- `channel_sync` and `channel_max_who_sync` count at once when they are changed while connected, and a network's own `wall_format` and `max_wildcard_modes` count.
-- `/network`, `/server` and `/channel` work alike: all take `-network` when they list, say so when nothing would change, and word what is missing in the same way. `/channel add` joins a channel on connecting that was only kept before, and `/server` takes `-password`.
-- Whether a channel is joined on connecting was lost when the settings of its network were changed in a window.
-- Lines that wait to be sent no longer come back after `/clear`. One that can't be sent does.
-- Text can be read on what is selected with any color of your own.
-- Paths in the help's examples look as they do on the system it runs on.
-- When Off-the-Record didn't start because the other person didn't answer, the first message after it is held back. It was probably meant to be encrypted.
-- A chat that waits for Off-the-Record isn't offered for upload either, and the program's own web requests keep no cookies.
-- Pictures that scripts show come through the proxy of the settings or the network. They went around it.
-- What a script does says so when it starts programs with `/exec`, opens a page or shows a picture from the web, also when the command is put together from pieces.
-- A password isn't sent to another server of a network that has no encryption when the first has, by NickServ and the commands on connecting either.
-- A backup with file names that lead to another folder is refused. Exported history can only be read by the user on Linux and Mac.
-- `/network modify` finds a network whose name looks like an address, and says that a network without a server has none to change. `-notls` there is about the first server. It added another one.
-- `/network set` checks what it sets as the network's window does. `trusted_certificates` was thrown away.
-- `/exec -window` only changes where a program is shown. What it sent went there too. `/^exec` shows nothing, and what a program writes after its end is left out.
-- A channel that is unavailable for a while is tried with its key, and no longer for ever when it can't be joined at all.
-- `;` in a command that runs on connecting or for a bot can be written as `;;` (`NetworkDraft.JoinCommands`). It was lost when the channel was changed.
-- A section of settings is put back whole, also when its keys were changed for each other.
-- A message like "go home" to someone is no longer taken for a password.
-- A message of the user's that nobody knew about when the connection broke is marked as sent once the server has it. It was there twice.
-- Strangers who write while AppleCat is away wait like all others (`hold_strangers`).
-- Times are right again soon after the computer's time zone changes, and what is played again isn't logged twice.
-- A page that couldn't be reached is asked for its title again after 5 minutes.
-- The user's own colors behind messages give way when nobody could read the text on them.
-- AppleCat starts faster with a long history.
-- `/portable_copy` is only on Windows. On Linux and Mac, AppleCat comes in packages.
-- A script can be updated or removed while it reads one of its files.
-- Scripts get older messages with `loadOlder` of a buffer, and what a line answers with its `replyTo` (API 6).
-- `/network` and `/server` add, change and remove networks and their servers with options such as `-nick` and `-sasl_username`, and `/channel` does so for channels, with a command to run when a bot is there. A server can be typed in any usual way, such as irc.example.org:+6697 or an ircs: link. A network can be added without a server.
-- Each server of a network can have its own password, kind of address and local address (`NetworkConfig.Servers`, `ServerEntry`, `NetworkEdits.PlaceServers`). `ChatNetwork.ReadServer` is gone.
-- `/exec` sends all that a program writes to others, and no longer stops at 100 lines (`exec_sent`). It is in the list of programs until the last line went out, and `/exec -close` alone ends everything and sends no more. Nothing could stop it. `-limit 10` limits one command.
-- A script's command for a nick asks for one when there is none, takes the other person in a private chat, and Tab offers the nicks. One for a message takes the last that someone wrote, and not what AppleCat said since.
-- What answers a command is a line where it was typed, and not only spoken. That goes for scripts and plugins too, such as `/np -me`. A program sets `ChatApp.HasDialog` while a dialog is open, since what is said there answers no command.
-- `NetworkConfig.AddressKind` and `LocalAddress` are `ip_version` and `local_address` in `Own` now, as `Preferences` has them for all networks. `UseProxy` is `ProxyUse`: that of the settings, one of its own, or none. What was saved is taken over.
-- The time of a new line is spoken before it, unless you turn that off. It was off at first.
-- `PasteGuard` says when to ask about a long text, and what can be done with it. A single long line counts as the messages it makes, a command with many lines is asked about too, and what is encrypted isn't offered for upload.
-- `/as` and `/x3` ask AuthServ and X3, as `/ns` asks NickServ.
-- When you only take messages from people you accept, you hear who else wants to write to you, and how to let them.
-- For server operators on UnrealIRCd, server notices are sorted by what the server says they are about.
-- Whom the server holds messages back for is told again when a bouncer reaches its network again.
-- A connection that breaks every few minutes is retried more slowly each time, a ban on the network behind your bouncer no longer cuts you off from the bouncer, and a server that wants you to wait is given that time.
-- A private chat that was closed opens again only when someone else writes something new there, which wasn't read on another device either. It came back when it was closed before all that was missed had arrived, for what the user sent from another device, for old notices, and each time when this computer's clock was slow.
-- What the user sends from another device is spoken wherever the messages of others are, also in the background. It was only heard with the buffer open and the program in front. It has its sound too.
-- Reactions, deleted messages, what links lead to, and that a channel was joined are spoken in the background as messages are. That the user left a channel no longer depends on the setting for mentions.
-- Messages, the message box and the buffer list have text sizes of their own (`message_size`, `box_size`, `tree_size`), as the nick list has. The setting for the zoom is called `zoom`, not `text_size`.
-- `Preferences.PersonSounds` is the list `SoundsOfPeople` now. What was saved before is taken over. Many messages at once no longer play the file of someone for each.
-- Off-the-Record that is answered by itself always starts, also when the connection is slow. AppleCat could forget the other one halfway.
-- What strangers wrote who still wait (`hold_strangers`) is there again after a restart.
-- `/find` goes on past pages that are hidden as a whole, and takes in only what leads to a match.
-- Private chats that began while the user was away are all found, also on servers that tell only a few at once.
-- A ban for a time stays when someone else set it again since. One that the server didn't lift is tried again.
-- An update of a script replaces it together with its files, or not at all.
-- Bookmarks go along when someone changes their nick. A chat that is closed doesn't bring back a draft that was sent.
-- Scripts get nothing of encrypted direct chats, and no command with a password in it, whether typed or still in the message box. A key typed with `/set` isn't kept for the Up key.
-- The password for a login service with a name of the user's own is hidden in raw lines.
-- Restoring a backup takes out only what is AppleCat's, and says when there isn't enough room. Making one touches no other file beside it.
-- Deleting AppleCat's data, or old logs, leaves files that only have a name like one of AppleCat's, or were there before.
-- On Linux and Mac, only the user can read the settings, passwords, history and logs.
-- Mentions and private messages go quiet only after 8 in 10 seconds, not 3, and come back after 3 quiet seconds. Who chose other numbers keeps them.
-- Scripts don't get messages of people the user ignores, and a channel's key is hidden from them. A variable belongs to the script or plugin that added it first.
-- A channel or network can show what is hidden more widely (`Conversation.AllHidden`, `show_levels` for a network), and `/buffer hidelevel -JOINS` does so. What happens to the user themself is always shown.
-- Speech in one buffer is all, only mentions, or nothing (`Conversation.Speech`). `on` and `off` go on working.
-- Commands for server bans take the time before or after the address, and send it in the order that the server wants. `/unban` lifts every ban that fits.
-- A mention or a flood of invites from elsewhere no longer drowns speech: five a minute are heard.
-- Two uses of the number keys can no longer have the same keys (`NumberKeyUses`).
-- New sounds for kicks, file transfers that fail, and what the user does: each has a tune of its own. A kick sounded nearly like a part, and a failed transfer like a finished one.
-- What a script says with `applecat.speak` is as quiet as the rest when the user wants quiet. While the computer is locked, encrypted messages are only announced, and not read.
-- Names of menu actions have `_` between words, as settings do: `next_network`. Shortcuts that were changed keep working.
-
 ### Added
 
 - 16 more color themes, among them Lilac and Twilight in purple with pink and blue. `/colortheme show NAME` shows a few messages in the colors of one, and `ColorThemeExample` has that and a description in words. `ColorWords` says what a color looks like.
@@ -348,8 +205,161 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `SecretFile`, for keeping passwords protected in the way of each system, and `ErrorLog`.
 - The sounds, and libotr for Windows.
 
+### Changed
+
+- The website has a section for each version of AppleCat: Windows, Mac, the Linux desktop and the terminal. Each has its own guides, and its own lists of commands and settings (`ClientVersion`). `AppleCat.Site docs` takes the folder of each.
+- `Importing.AddAll` adds imported networks together, and puts what they have into those that are there already. `ImportResult` has the text to tell and connects to them. `Importing.Fate` says what would become of one, and `Known` is only for one that would add nothing. `/import` connects by itself, with `-connect` and `-noconnect` to choose.
+- Imported networks that log in to a bouncer in a server password, or with an account such as ann/libera, are set up as that. Several at one address each took the place of the one before, and only the last was left. Servers of the network itself are left out of them, as trying those went around the bouncer.
+- Files with `servers` are read as forgivingly as the program that they are from does: old names, missing signs, comments, single quotes and other encodings than UTF-8. A server on this computer or at home counts as encrypted only when the file says so.
+- `ChatNetwork.AcceptCertificateAsync` also counts for other networks at the same address and port.
+- `typing_names` is how many people who are typing are named (2 at first). With more, `Conversation.TypingText` says "3 people are typing", and `all` names everyone.
+- `Importing` takes over which networks connect at the start, from every kind of file. From one with `servers` and `chatnets` it also has commands on connecting and joining, bots, channels that aren't joined by themselves, modes, sending speed, IP version, own address, trusted certificates and the user's certificate (`OwnCertificate.CopyFor`). Commands that start programs or scripts are left out.
+- An imported server without encryption, in a network whose first server has it, is tried without it. It was tried with encryption, and never answered.
+- `FirstLetters` finds a row by the first letters of its name, typed one after the other, for lists that the system has no such thing for.
+- Ten new sounds: `BufferOpened`, `BufferClosed`, `OwnJoin`, `OwnPart`, `CommandFailed` and `UploadDone`, and off at first `Switched`, `Copied`, `Edge` and `Reminder`. The core plays them, except that a program calls `ChatApp.OwnSound` when it copies something or when a key finds no newer message.
+- `ChatApp.DisposeAsync` plays the sound of disconnecting once for all networks, also with the window hidden. The program lets it play to its end.
+- Closing a buffer of the user's shows the channel in it that they were at. The closed buffer stayed on the screen until they went elsewhere.
+- `/debug memory` counts as Activity Monitor does on a Mac, and on Linux leaves out what all programs share.
+- Closing the open buffer goes back to the one that was used last, through all networks. `buffer_after_close` can be `neighbor` for the next in the list. `ChatApp.Previous` goes further back when the last one is gone.
+- `/find` says how many messages have the words (`Finding.Count`), and `/set accent system` says when the system has no accent color.
+- Settings can have another name and description where the usual ones don't fit: on a Mac `taskbar_count` is `dock_count` and `flash_taskbar` is `dock_bounce`. The usual name works there too, but isn't listed. `Options.Offered` and `Needs.In` give them that way.
+- `speech_windows_voice` is `speech_fallback_voice`. The old name goes on working (`NamedSetting.OldNames`). Its description says which voice that is on each system (`SettingWords`).
+- With `show_away`, which is off at first, who goes away or comes back in the open channel is told. A channel can have its own choice (`ShowsAway`), and `speech_away` and `speech_away_background` say whether it is spoken. It comes with the away message (`show_away`, `show_away_message`, and the smart filter counts too). The sound never comes without it. Going away oneself tells the message as well.
+- `ClientAbility.TitleBar` and `ClientAbility.SeeThrough`: a program that can't have them says so, and `color_title_bar` or `window_opacity` isn't offered there.
+- The help is only about the program and system that show it. In `help.md`, `{desktop: …}`, `{terminal: …}`, `{windows: …}`, `{linux: …}` and `{mac: …}` mark what is only for one, also several at once, as in `{linux mac: …}`. `Help.For` and `Help.Topic` take the `ChatApp` for that. On a Mac the keys and paths are those of a Mac.
+- `/plugin about` and `/script about` say on which systems and in which versions of AppleCat something works. Looking for or installing one that doesn't work here says why. `Catalog.Elsewhere` has those, and `ExtensionInfo.Places` says it in words.
+- What is new in a script or plugin can begin with "Desktop: " or "Terminal: " to be shown only there (`ExtensionChange.For`).
+- `/import` keeps the password of every server of a network, and not only of one.
+- Buffer is the word for conversations in everything that people read. The command is `/buffer`, and `/window`, `/w`, `/win`, `/wc`, `/wn`, `/wl` and `/wg` are aliases that come with AppleCat. Names in settings, scripts and plugins stay as they were.
+- A buffer of the user's can hold channels and private chats: `/buffer new NAME #cats #dogs`, `add`, `remove`, `talk`, `next_channel` and `previous_channel`. `ChatApp.Current` is the one that the user types to, `Conversation.Buffer` what it is shown in, and `Conversation.Parts` what a buffer has. `ChatApp.Hold` and `Release` put one in and take it out, `NeighborPart` finds the next, and `AllConversations` has those in buffers too. Programs show the lines of `Current.Buffer`.
+- `CommonNetworks` has 86 networks. Settings from before get the new ones once. `ChatApp.ListedNetworks` is what to list, and `networks_used_only` leaves out those that were never used.
+- EFnet, QuakeNet and Undernet are reached without TLS, as they have none or no valid certificate. They never connected before.
+- A network of a bouncer that is in the list without it isn't added again. `ChatApp.AddBouncerNetwork` lets that one go through the bouncer, with its history and settings.
+- A bouncer itself is only among `ChatApp.Conversations` while it is open, can't connect or is the only network, and so are chats with its services. `show_bouncers` keeps them there, also for one network. `ChatNetwork.IsListed` and `Conversation.IsListed` say what is.
+- `/soju`, `/znc` and `/bouncer` work on any network, and the answers come where they were typed. `ChatApp.Bouncers` has the bouncers there are.
+- What goes wrong between a bouncer and one of its networks is told on that network, and `ChatNetwork.StateText` says how a network is and why.
+- Networks that were added to a bouncer elsewhere are told of once, or added without asking with `bouncer_add_networks`.
+- Nothing that needs a network is sent to soju itself, which answered with "Cannot interact with channels and users on the bouncer connection".
+- `Conversation.IsDraftTyped` says that a command in a draft was typed by hand, and is kept with the draft.
+- Jump to latest shows once 50 newer messages are below (`scroll_jump_latest`, 0 for never), and Jump to first unread can be turned off (`scroll_jump_unread`).
+- `/disconnect` says so when nothing is connected.
+- `alternate_nick` has the nicks to take when yours is in use, for every network without any of its own (`Preferences.AlternateNicks`).
+- `ScrollRules` says how a list of messages moves, the same in every program: when it follows new ones, how near to the bottom counts as there, and when Jump to latest shows.
+- `graphics_acceleration` says whether windows are drawn with the graphics card (`Preferences.UsesGraphicsCard`). A Mac doesn't have it.
+- Scripts have `hash` and `uuid` (API 8).
+- `/gzline` and `/tempshun`, for server operators on UnrealIRCd.
+- Presets for what is spoken have the word "mention" before or after a message, a short form, only the message and the time last. Those for how the list reads have it after the nick, first or not at all, and the time last. `/format list` tells them all.
+- No comma follows a period, question mark or exclamation mark in what is read, as in "hello., mention". Screen readers say the name of a period that has one after it.
+- Window text can be read on any background color of your own, also on those between light and dark.
+- `ChatApp.Splits` has the buffers that are beside each other in the window, with `/buffer beside`, `below`, `next_split`, `previous_split`, `swap_splits`, `close_split` and `split_size`. Layouts and the settings keep them. A program that shows one at a time answers no to `ClientAbility.Splits`, and the commands say so.
+- `ChatApp.ListOrder` moves buffers and networks in the list by hand, and says where a dragged one would land. `/buffer order` does so by command. `/buffer move` still changes only the number.
+- `ChatApp.TimersChanged` tells when a timer was started, has run or has ended. `StopTimer` and `StopTimers` stop them.
+- On a Mac, Option+Shift with a number does more with recent messages, since Command+Shift+3 to 5 take pictures of the screen. `always_on_top` isn't offered on Linux, where it isn't possible.
+- A search for an emoji with half a character in it finds nothing instead of failing.
+- How long someone is away goes by the server's clock, is never said longer than it is, is kept up to date in every window, and goes on after AppleCat was closed for a short time (`away.json`).
+- Also by the server's clock now: how old a message is for its sound, for the answer while you are away and for closing old chats, and when a ban for a time was set.
+- What a command lists ends with a line that says how many there are. That was only spoken.
+- `/mentions` has the same mentions as their window, also after `/clear`, and names the network when two have the same channel.
+- `/gsearch -server` shows a message that was sent to two channels at once in both.
+- `/wait` takes more than 300 as milliseconds, and a wait in the commands on connecting or joining stays the same when it is saved again. It could become a thousandth.
+- `/set proxy_password` and `/set paste_key` in an alias, a shortcut or `/debug time` are kept with the passwords, and aren't shown or spoken.
+- Scripts and the settings file don't get what is said in an encrypted direct chat while the same person offers another one. The login for a service with a name of its own is hidden from them too.
+- Names in every script, not only in English letters, are the same in either case where the server says so. When a name differs only like that from one with a FiSH key, nothing is sent there unencrypted.
+- A script called `data.js` isn't loaded or removed. Removing it deleted what every script had saved.
+- Certificates whose key has no password of its own are only in backups that have a password (`Backup.CreateAsync` says how many were left out).
+- Restoring a backup leaves the user's own folders alone, whatever their names, and a wrong password doesn't undo a restore that waits.
+- Automatic away leaves a bouncer alone that was found out only after connecting (`auto_away_bouncers`).
+- A ban for a time that someone else sets again right after yours stays.
+- Private chats that were missed are asked for again the next time when the server couldn't tell all of them.
+- History after a time with nothing to show in it is no longer missing.
+- An upload to PrivateBin that failed is no longer taken for a link.
+- The debug report says only that a nick or user name was changed, also when it has only digits.
+- Old text logs are only deleted by `log_days` when AppleCat surely wrote them.
+- Scripts that run for long use less memory. They have `line` of buffers and `keepsHistory` of networks (API 7).
+- A script or plugin can say which files come with it, such as a list of words, where they are from and under which license: `// @file` in a script, and `files` in `package.json` (`ExtensionInfo.Files`). `/script about` and `/script check` tell of them.
+- When a command needs a module that ZNC hasn't loaded, you hear how to load it.
+- `account_max_chase`, `notify_check_time` and `notify_whois_time`: accounts of people who join, and friends who go away, are noticed on servers that don't tell of them. A network can have its own.
+- `channel_sync` and `channel_max_who_sync` count at once when they are changed while connected, and a network's own `wall_format` and `max_wildcard_modes` count.
+- `/network`, `/server` and `/channel` work alike: all take `-network` when they list, say so when nothing would change, and word what is missing in the same way. `/channel add` joins a channel on connecting that was only kept before, and `/server` takes `-password`.
+- Whether a channel is joined on connecting was lost when the settings of its network were changed in a window.
+- Lines that wait to be sent no longer come back after `/clear`. One that can't be sent does.
+- Text can be read on what is selected with any color of your own.
+- Paths in the help's examples look as they do on the system it runs on.
+- When Off-the-Record didn't start because the other person didn't answer, the first message after it is held back. It was probably meant to be encrypted.
+- A chat that waits for Off-the-Record isn't offered for upload either, and the program's own web requests keep no cookies.
+- Pictures that scripts show come through the proxy of the settings or the network. They went around it.
+- What a script does says so when it starts programs with `/exec`, opens a page or shows a picture from the web, also when the command is put together from pieces.
+- A password isn't sent to another server of a network that has no encryption when the first has, by NickServ and the commands on connecting either.
+- A backup with file names that lead to another folder is refused. Exported history can only be read by the user on Linux and Mac.
+- `/network modify` finds a network whose name looks like an address, and says that a network without a server has none to change. `-notls` there is about the first server. It added another one.
+- `/network set` checks what it sets as the network's window does. `trusted_certificates` was thrown away.
+- `/exec -window` only changes where a program is shown. What it sent went there too. `/^exec` shows nothing, and what a program writes after its end is left out.
+- A channel that is unavailable for a while is tried with its key, and no longer for ever when it can't be joined at all.
+- `;` in a command that runs on connecting or for a bot can be written as `;;` (`NetworkDraft.JoinCommands`). It was lost when the channel was changed.
+- A section of settings is put back whole, also when its keys were changed for each other.
+- A message like "go home" to someone is no longer taken for a password.
+- A message of the user's that nobody knew about when the connection broke is marked as sent once the server has it. It was there twice.
+- Strangers who write while AppleCat is away wait like all others (`hold_strangers`).
+- Times are right again soon after the computer's time zone changes, and what is played again isn't logged twice.
+- A page that couldn't be reached is asked for its title again after 5 minutes.
+- The user's own colors behind messages give way when nobody could read the text on them.
+- AppleCat starts faster with a long history.
+- `/portable_copy` is only on Windows. On Linux and Mac, AppleCat comes in packages.
+- A script can be updated or removed while it reads one of its files.
+- Scripts get older messages with `loadOlder` of a buffer, and what a line answers with its `replyTo` (API 6).
+- `/network` and `/server` add, change and remove networks and their servers with options such as `-nick` and `-sasl_username`, and `/channel` does so for channels, with a command to run when a bot is there. A server can be typed in any usual way, such as irc.example.org:+6697 or an ircs: link. A network can be added without a server.
+- Each server of a network can have its own password, kind of address and local address (`NetworkConfig.Servers`, `ServerEntry`, `NetworkEdits.PlaceServers`). `ChatNetwork.ReadServer` is gone.
+- `/exec` sends all that a program writes to others, and no longer stops at 100 lines (`exec_sent`). It is in the list of programs until the last line went out, and `/exec -close` alone ends everything and sends no more. Nothing could stop it. `-limit 10` limits one command.
+- A script's command for a nick asks for one when there is none, takes the other person in a private chat, and Tab offers the nicks. One for a message takes the last that someone wrote, and not what AppleCat said since.
+- What answers a command is a line where it was typed, and not only spoken. That goes for scripts and plugins too, such as `/np -me`. A program sets `ChatApp.HasDialog` while a dialog is open, since what is said there answers no command.
+- `NetworkConfig.AddressKind` and `LocalAddress` are `ip_version` and `local_address` in `Own` now, as `Preferences` has them for all networks. `UseProxy` is `ProxyUse`: that of the settings, one of its own, or none. What was saved is taken over.
+- The time of a new line is spoken before it, unless you turn that off. It was off at first.
+- `PasteGuard` says when to ask about a long text, and what can be done with it. A single long line counts as the messages it makes, a command with many lines is asked about too, and what is encrypted isn't offered for upload.
+- `/as` and `/x3` ask AuthServ and X3, as `/ns` asks NickServ.
+- When you only take messages from people you accept, you hear who else wants to write to you, and how to let them.
+- For server operators on UnrealIRCd, server notices are sorted by what the server says they are about.
+- Whom the server holds messages back for is told again when a bouncer reaches its network again.
+- A connection that breaks every few minutes is retried more slowly each time, a ban on the network behind your bouncer no longer cuts you off from the bouncer, and a server that wants you to wait is given that time.
+- A private chat that was closed opens again only when someone else writes something new there, which wasn't read on another device either. It came back when it was closed before all that was missed had arrived, for what the user sent from another device, for old notices, and each time when this computer's clock was slow.
+- What the user sends from another device is spoken wherever the messages of others are, also in the background. It was only heard with the buffer open and the program in front. It has its sound too.
+- Reactions, deleted messages, what links lead to, and that a channel was joined are spoken in the background as messages are. That the user left a channel no longer depends on the setting for mentions.
+- Messages, the message box and the buffer list have text sizes of their own (`message_size`, `box_size`, `tree_size`), as the nick list has. The setting for the zoom is called `zoom`, not `text_size`.
+- `Preferences.PersonSounds` is the list `SoundsOfPeople` now. What was saved before is taken over. Many messages at once no longer play the file of someone for each.
+- Off-the-Record that is answered by itself always starts, also when the connection is slow. AppleCat could forget the other one halfway.
+- What strangers wrote who still wait (`hold_strangers`) is there again after a restart.
+- `/find` goes on past pages that are hidden as a whole, and takes in only what leads to a match.
+- Private chats that began while the user was away are all found, also on servers that tell only a few at once.
+- A ban for a time stays when someone else set it again since. One that the server didn't lift is tried again.
+- An update of a script replaces it together with its files, or not at all.
+- Bookmarks go along when someone changes their nick. A chat that is closed doesn't bring back a draft that was sent.
+- Scripts get nothing of encrypted direct chats, and no command with a password in it, whether typed or still in the message box. A key typed with `/set` isn't kept for the Up key.
+- The password for a login service with a name of the user's own is hidden in raw lines.
+- Restoring a backup takes out only what is AppleCat's, and says when there isn't enough room. Making one touches no other file beside it.
+- Deleting AppleCat's data, or old logs, leaves files that only have a name like one of AppleCat's, or were there before.
+- On Linux and Mac, only the user can read the settings, passwords, history and logs.
+- Mentions and private messages go quiet only after 8 in 10 seconds, not 3, and come back after 3 quiet seconds. Who chose other numbers keeps them.
+- Scripts don't get messages of people the user ignores, and a channel's key is hidden from them. A variable belongs to the script or plugin that added it first.
+- A channel or network can show what is hidden more widely (`Conversation.AllHidden`, `show_levels` for a network), and `/buffer hidelevel -JOINS` does so. What happens to the user themself is always shown.
+- Speech in one buffer is all, only mentions, or nothing (`Conversation.Speech`). `on` and `off` go on working.
+- Commands for server bans take the time before or after the address, and send it in the order that the server wants. `/unban` lifts every ban that fits.
+- A mention or a flood of invites from elsewhere no longer drowns speech: five a minute are heard.
+- Two uses of the number keys can no longer have the same keys (`NumberKeyUses`).
+- New sounds for kicks, file transfers that fail, and what the user does: each has a tune of its own. A kick sounded nearly like a part, and a failed transfer like a finished one.
+- What a script says with `applecat.speak` is as quiet as the rest when the user wants quiet. While the computer is locked, encrypted messages are only announced, and not read.
+- Names of menu actions have `_` between words, as settings do: `next_network`. Shortcuts that were changed keep working.
+
 ### Fixed
 
+- `/import` only takes over commands that tell the network something. Others could start a program in a roundabout way, such as with `/allserv` or an alias.
+- Imported servers whose address has nothing in common with the network aren't added to it, and an encrypted network never goes to a bouncer without encryption by itself. `/import` says so, and which bouncer a network goes through from then on.
+- Passwords, keys and commands from an imported file aren't used for a server without encryption when they were for one with it. If both have the same address, the network is encrypted from then on.
+- On another server of a network that has no encryption, NickServ doesn't get the password by itself, a channel's key isn't sent by itself, and commands with a password on joining stay behind, as those on connecting did.
+- Trusting the certificate of one server of a network keeps those that are trusted for its other servers.
+- Looking up a link reads only the head of the page, away from the window. A page could be made so that AppleCat stood still for many seconds.
+- Links never lead to devices in the user's own network with addresses of the internet.
+- What a script uses is told also when it starts a program within another command, such as `/timer`, or under another name.
+- No paste site is offered for a chat that waits for its encryption.
+- Restoring a backup leaves a folder `before-restore` of the user's own alone, and deleting everything on removing AppleCat takes what a broken-off restore left.
 - `/script check` knows what came with API 8.
 - `applecat.search()` without words looked for the word "undefined".
 - Plugins load in the app for the Mac. .NET doesn't say there what a plugin needs, so what is beside it is taken.

@@ -39,6 +39,37 @@ public class LoginTests
     }
 
     [Fact]
+    public void Nothing_secret_goes_by_itself_to_another_server_without_encryption() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config("#cats");
+        (config.OtherServers, config.Port, config.UseTls, config.Login, config.Account) = ([$"127.0.0.1 {config.Port} -notls"], 1, true, LoginKind.NickServ, "me");
+        config.CommandsOnConnect = ["/msg NickServ identify first", "/msg bot hello"];
+        config.Channels[0].HasKey = true;
+        await using var t = new TestApp(config) { Server = server };
+        t.App.Secrets.Keep(Secrets.Account(config.Id), "second");
+        t.App.Secrets.Keep(Secrets.ChannelKey(config.Id, "#cats"), "third");
+        t.App.Secrets.Keep(Secrets.ChannelCommand(config.Id, "#cats"), "/msg NickServ identify fourth; /say hi");
+        _ = t.Network.ConnectAsync(1);
+        await server.Accept();
+        await server.Expect("PRIVMSG bot");
+        await server.Send(Asks);
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("so it wasn't sent", StringComparison.Ordinal)), "that it is told");
+
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #cats");
+        await server.Expect("JOIN #cats");
+        await server.Send(":me!u@h JOIN #cats", ":s 353 me = #cats :me", ":s 366 me #cats :End");
+        await server.Expect("PRIVMSG #cats");
+        Assert.DoesNotContain(server.Received, l => l.Contains("first", StringComparison.Ordinal) || l.Contains("second", StringComparison.Ordinal) || l.Contains("third", StringComparison.Ordinal) || l.Contains("fourth", StringComparison.Ordinal));
+
+        // Asked for, it goes.
+        await Commands.TypedAsync(t.App, t.Network.Server, "/login");
+        Assert.Contains("second", await server.Expect("PRIVMSG NickServ"), StringComparison.Ordinal);
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #dogs typed");
+        Assert.Equal("JOIN #dogs typed", await server.Expect("JOIN"));
+    });
+
+    [Fact]
     public void Tells_NickServ_the_password_when_it_asks_but_nobody_else() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

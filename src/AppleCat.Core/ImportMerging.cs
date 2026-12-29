@@ -92,8 +92,9 @@ public static partial class Importing
     /// <param name="Config">The settings afterwards.</param>
     /// <param name="Gains">What the target gets that it lacks.</param>
     /// <param name="Moves">It is reached another way from then on, through a bouncer.</param>
-    /// <param name="Holds">The network that is reached through a bouncer already, so that this one shouldn't connect by itself.</param>
-    private sealed record Plan(ChatNetwork? Target, bool IsFresh, NetworkConfig Config, Dictionary<string, string> Secrets, List<string> Gains, List<string> Joins, bool Moves, ChatNetwork? Holds);
+    /// <param name="Holds">The network that goes there in another way already, so that this one shouldn't connect by itself.</param>
+    /// <param name="Leaves">What wasn't taken, and why, for the user.</param>
+    private sealed record Plan(ChatNetwork? Target, bool IsFresh, NetworkConfig Config, Dictionary<string, string> Secrets, List<string> Gains, List<string> Joins, bool Moves, ChatNetwork? Holds, string Leaves = "");
 
     /// <summary>Who logs in to a bouncer, and for which of its networks.</summary>
     internal sealed record BouncerPlace(string User, string Network);
@@ -115,6 +116,9 @@ public static partial class Importing
             var gains = plan.Gains.Where(g => g != ItsCertificate || !network.LacksCertificate).ToList();
             taken.Add(its);
             result.Add(its, its.Config.ConnectAtStart && network.Config.ConnectAtStart, plan.Moves, plan.Joins);
+
+            // What is told of it is what became of it.
+            network.Config.ConnectAtStart &= its.Config.ConnectAtStart;
             if (plan.Target is null || plan.IsFresh)
             {
                 added.Add(network);
@@ -125,9 +129,15 @@ public static partial class Importing
                     + (gains.Count < plan.Gains.Count ? $". The certificate couldn't be read for {before}" : ""));
             }
 
+            if (plan.Leaves.Length > 0)
+            {
+                told.Add(plan.Leaves);
+            }
+
             if (plan.Holds is { } other)
             {
-                told.Add($"{its.Title} doesn't connect by itself, as {other.Title} goes through your bouncer already");
+                told.Add(other.Config.Bouncer != BouncerKind.None ? $"{its.Title} doesn't connect by itself, as {other.Title} goes through your bouncer already"
+                    : $"{its.Title} goes to your bouncer without encryption. {other.Title} is encrypted, so it stays as it is, and {its.Title} doesn't connect by itself");
             }
         }
 
@@ -200,9 +210,10 @@ public static partial class Importing
         }
 
         // Going there both ways at once would have two with the same nick.
-        var other = config.ConnectAtStart && PlaceOf(network) is null
-            ? app.Networks.FirstOrDefault(n => n != target && taken?.Contains(n) != true && n.Config.Bouncer != BouncerKind.None && n.Config.BouncerNetwork.Length > 0
-                && CommonNetworks.IsNetwork(config, n.Config.BouncerNetwork, null)) : null;
+        var place = PlaceOf(network);
+        var other = config.ConnectAtStart ? app.Networks.FirstOrDefault(n => n != target && taken?.Contains(n) != true && (place is null
+            ? n.Config.Bouncer != BouncerKind.None && n.Config.BouncerNetwork.Length > 0 && CommonNetworks.IsNetwork(config, n.Config.BouncerNetwork, null)
+            : n.Config is { Bouncer: BouncerKind.None, ConnectAtStart: true } && WouldExpose(n.Config, its) && IsThatOf(n.Config, place, its))) : null;
         config.ConnectAtStart &= other is null;
         return new Plan(target, isFresh, config, network.Secrets.ToDictionary(s => s.Key.Replace(its.Id, config.Id, StringComparison.Ordinal), s => s.Value), [],
             [.. config.Channels.Select(c => c.Name).Where(c => NetworkEdits.JoinsOnConnect(config, c))], Moves: false, other);
@@ -229,12 +240,33 @@ public static partial class Importing
         // A bouncer's network that is in the list as reached directly goes through the bouncer instead,
         // as it did there. One that didn't connect by itself there changes nothing that is in use.
         bool IsReached(ChatNetwork n) => PlaceOf(n.Config, name => app.Secrets.Find(name)) is null && (place is null
-            ? IsOneAccount(n) && !IsLocal(its.Host) && CommonNetworks.IsCommon(n.Config) && CommonNetworks.IsNetwork(n.Config, its.Name, its.Host)
-            : (IsFresh(n) || its.ConnectAtStart) && !IsLocal(n.Config.Host) && (CommonNetworks.IsNetwork(n.Config, place.Network, null) || CommonNetworks.IsNetwork(n.Config, its.Name, null)));
+            ? IsOneAccount(n) && !IsLocal(its.Host) && CommonNetworks.IsCommon(n.Config) && IsRelated(n.Config, its.Host)
+            : (IsFresh(n) || (its.ConnectAtStart && !WouldExpose(n.Config, its))) && !IsLocal(n.Config.Host) && IsThatOf(n.Config, place, its));
 
         ChatNetwork? Best(Func<ChatNetwork, bool> fits) => app.Networks.Where(n => fits(n) && (taken?.Contains(n) != true || IsCalledSo(n)))
             .OrderBy(IsFresh).ThenByDescending(IsCalledSo).FirstOrDefault();
         return Best(IsThere) ?? Best(IsReached);
+    }
+
+    private static bool IsThatOf(NetworkConfig config, BouncerPlace place, NetworkConfig its) =>
+        CommonNetworks.IsNetwork(config, place.Network, null) || CommonNetworks.IsNetwork(config, its.Name, null);
+
+    /// <summary>Whether what is said on an encrypted network would go over the internet without encryption that way.</summary>
+    private static bool WouldExpose(NetworkConfig config, NetworkConfig its) => config.UseTls && !its.UseTls && !IsLocal(its.Host);
+
+    /// <summary>
+    /// Whether a server can be one of a network by its address. A name says nothing, as anyone can
+    /// give one, and another server of a network gets its passwords when the first is gone.
+    /// </summary>
+    private static bool IsRelated(NetworkConfig config, string host) => CommonNetworks.IsNetwork(config, "", host)
+        || config.Servers.Any(s => SiteOf(s.Host) is { } site && site.Equals(SiteOf(host), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>What someone owns of an address, such as example.org or example.co.uk, or null for a number.</summary>
+    private static string? SiteOf(string host)
+    {
+        var parts = host.Trim().TrimEnd('.').Split('.');
+        var own = parts is [.., { Length: <= 3 }, { Length: 2 }] ? 3 : 2;
+        return Uri.CheckHostName(host.Trim('[', ']')) is UriHostNameType.IPv4 or UriHostNameType.IPv6 || parts.Length < own ? null : string.Join('.', parts[^own..]);
     }
 
     /// <summary>What is set here stays, and what is missing comes from there.</summary>
@@ -244,11 +276,13 @@ public static partial class Importing
         var (its, config) = (network.Config, target.Config.Copy());
         Dictionary<string, string> secrets = [];
         List<string> gains = [];
+        List<string> leaves = [];
+        var mayTake = true;
         string? Its(string name) => network.Secrets.GetValueOrDefault(name);
         bool Lacks(string name) => string.IsNullOrEmpty(app.Secrets.Find(name));
         void Take(string to, string? secret)
         {
-            if (!string.IsNullOrEmpty(secret))
+            if (mayTake && !string.IsNullOrEmpty(secret))
             {
                 secrets[to] = secret;
             }
@@ -267,14 +301,25 @@ public static partial class Importing
             (config.Bouncer, config.BouncerUser, config.BouncerNetwork, config.Login) = (its.Bouncer, its.BouncerUser, its.BouncerNetwork, LoginKind.None);
             config.Device = its.Device;
             Take(Core.Secrets.Bouncer(config.Id), Its(Core.Secrets.Bouncer(its.Id)));
-            gains.Add("your bouncer");
+            gains.Add($"your bouncer at {its.Host}");
         }
         else
         {
-            var isNew = its.Servers.Where(s => !config.Servers.Any(o => o.Host.Equals(s.Host, StringComparison.OrdinalIgnoreCase))
+            if (!config.UseTls && its.UseTls && config.Host.Equals(its.Host, StringComparison.OrdinalIgnoreCase))
+            {
+                // Otherwise its passwords would go there without it.
+                (config.Port, config.UseTls) = (its.Port, true);
+                gains.Add("encryption");
+            }
 
-                // A network that is encrypted now doesn't get a server that isn't.
-                && (s.IsEncrypted(its.UseTls) || !config.UseTls)).ToList();
+            // A network that is encrypted now doesn't get a server that isn't.
+            var isNew = its.Servers.Where(s => !config.Servers.Any(o => o.Host.Equals(s.Host, StringComparison.OrdinalIgnoreCase)) && (s.IsEncrypted(its.UseTls) || !config.UseTls)).ToList();
+            if (isNew.Where(s => !IsRelated(config, s.Host)).ToList() is { Count: > 0 } foreign)
+            {
+                isNew.RemoveAll(foreign.Contains);
+                leaves.Add($"{Wording.And(foreign.ConvertAll(s => s.Host))} {(foreign.Count == 1 ? "wasn't" : "weren't")} added to {target.Title}, as the address isn't like its own. /server add adds one");
+            }
+
             foreach (var server in isNew)
             {
                 var full = server with { Port = server.PortIn(its.UseTls), UsesTls = server.IsEncrypted(its.UseTls) };
@@ -287,15 +332,21 @@ public static partial class Importing
                 gains.Add(Wording.Count(isNew.Count, "server", "servers"));
             }
 
+            mayTake = config.UseTls || !its.UseTls || IsLocal(config.Host);
+            if (!mayTake && (network.Secrets.Count > 0 || its.CommandsOnConnect.Count > 0))
+            {
+                leaves.Add($"Passwords and commands weren't added to {target.Title}, as they were for a server with encryption, and it has none");
+            }
+
             var (own, from) = config.Bouncer != BouncerKind.None ? (Core.Secrets.Bouncer(config.Id), Core.Secrets.Bouncer(its.Id)) : (Core.Secrets.Server(config.Id), Core.Secrets.Server(its.Id));
-            if (Its(from) is { Length: > 0 } password && Lacks(own) && config.Host.Equals(its.Host, StringComparison.OrdinalIgnoreCase))
+            if (mayTake && Its(from) is { Length: > 0 } password && Lacks(own) && config.Host.Equals(its.Host, StringComparison.OrdinalIgnoreCase))
             {
                 secrets[own] = password;
                 gains.Add(config.Bouncer != BouncerKind.None ? "the bouncer's password" : "the server's password");
             }
         }
 
-        if (config.Bouncer == BouncerKind.None && Its(Core.Secrets.Account(its.Id)) is { Length: > 0 } login
+        if (mayTake && config.Bouncer == BouncerKind.None && Its(Core.Secrets.Account(its.Id)) is { Length: > 0 } login
             && (config.Login == LoginKind.None || (config.Login == LoginKind.Password && Lacks(Core.Secrets.Account(config.Id)))))
         {
             (config.Login, config.Account) = (its.Login, config.Account.Length > 0 ? config.Account : its.Account);
@@ -308,24 +359,30 @@ public static partial class Importing
             gains.Add(ItsCertificate);
         }
 
-        if (its.AcceptedCertificates.Except(config.AcceptedCertificates).ToList() is { Count: > 0 } trusted && (moves || config.Host.Equals(its.Host, StringComparison.OrdinalIgnoreCase)))
+        if (its.AcceptedCertificates.Except(config.AcceptedCertificates).ToList() is { Count: > 0 } trusted
+
+            // Only that one is trusted from then on, so a network that connects without it doesn't get it.
+            && (moves || (config.Host.Equals(its.Host, StringComparison.OrdinalIgnoreCase) && (config.SeenUpTo is null || trusted.Contains(target.RefusedCertificate ?? "")))))
         {
             config.AcceptedCertificates.AddRange(trusted);
             gains.Add("the certificate that it trusts");
         }
 
         List<string> joins = [];
+        var commands = 0;
         foreach (var channel in its.Channels)
         {
             if (config.Channels.Find(c => c.Name.Equals(channel.Name, StringComparison.OrdinalIgnoreCase)) is not { } known)
             {
+                channel.HasKey &= mayTake;
                 config.Channels.Add(channel);
                 NetworkEdits.SetJoinsOnConnect(config, channel.Name, NetworkEdits.JoinsOnConnect(its, channel.Name));
                 Take(Core.Secrets.ChannelKey(config.Id, channel.Name), Its(Core.Secrets.ChannelKey(its.Id, channel.Name)));
                 Take(Core.Secrets.ChannelCommand(config.Id, channel.Name), Its(Core.Secrets.ChannelCommand(its.Id, channel.Name)));
                 joins.Add(channel.Name);
+                commands += mayTake && Its(Core.Secrets.ChannelCommand(its.Id, channel.Name)) is not null ? 1 : 0;
             }
-            else if (!known.HasKey && Its(Core.Secrets.ChannelKey(its.Id, channel.Name)) is { Length: > 0 } key)
+            else if (mayTake && !known.HasKey && Its(Core.Secrets.ChannelKey(its.Id, channel.Name)) is { Length: > 0 } key)
             {
                 known.HasKey = true;
                 secrets[Core.Secrets.ChannelKey(config.Id, known.Name)] = key;
@@ -335,10 +392,10 @@ public static partial class Importing
 
         if (joins.Count > 0)
         {
-            gains.Add(Wording.Count(joins.Count, "channel", "channels"));
+            gains.Add(Wording.Count(joins.Count, "channel", "channels") + (commands > 0 ? " with commands on joining" : ""));
         }
 
-        if (config.CommandsOnConnect.Count == 0 && its.CommandsOnConnect.Count > 0)
+        if (mayTake && config.CommandsOnConnect.Count == 0 && its.CommandsOnConnect.Count > 0)
         {
             config.CommandsOnConnect = [.. its.CommandsOnConnect];
             gains.Add("commands on connecting");
@@ -363,7 +420,7 @@ public static partial class Importing
             gains.Add("connecting when AppleCat starts");
         }
 
-        return new Plan(target, false, config, secrets, gains, [.. joins.Where(c => NetworkEdits.JoinsOnConnect(its, c))], moves, null);
+        return new Plan(target, false, config, secrets, gains, [.. joins.Where(c => NetworkEdits.JoinsOnConnect(its, c))], moves, null, string.Join(". ", leaves));
     }
 
     /// <summary>Nothing about it is the user's yet, so nothing is lost when it becomes another.</summary>

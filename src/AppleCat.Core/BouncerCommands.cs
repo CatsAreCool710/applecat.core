@@ -285,8 +285,7 @@ public static partial class Commands
 
         if (network.State != ConnectionState.Disconnected)
         {
-            network.Config.AcceptedCertificates = [fingerprint];
-            c.App.SaveSoon();
+            network.Trust(fingerprint);
             return await Answer(c, "Trusted from the next connection on");
         }
 

@@ -267,4 +267,18 @@ public sealed class KeepingTests : IDisposable
         Assert.Empty(ScriptFacts.Of("const a = { files: 1 }; a['files']++; a.secrets = 2;").Uses);
         Assert.Contains(ScriptFacts.Hidden, ScriptFacts.Of("(() => {}).constructor('return 1')();").Uses);
     });
+
+    [Theory]
+    [InlineData("const g = this; g.fetch('https://example.org');", ScriptFacts.Hidden)]
+    [InlineData("class A { b() { return this.c; } }", "")]
+    [InlineData("applecat['run']('/exec calc.exe');", ScriptFacts.Programs)]
+    [InlineData("applecat.run('/timer cats 1 1 exec calc.exe');", ScriptFacts.Programs)]
+    [InlineData("applecat.current.run('/foreach server /exec calc.exe');", ScriptFacts.Programs)]
+    [InlineData("applecat.run('/say hi; exec calc.exe');", "")]
+    [InlineData("applecat.run(`/${what} calc.exe`);", ScriptFacts.Hidden)]
+    [InlineData("applecat.run(`/msg ${who} hello`);", "")]
+    [InlineData("const r = applecat.run; r('/exec calc.exe');", ScriptFacts.Hidden)]
+    [InlineData("const { run: r } = applecat; r('/exec calc.exe');", ScriptFacts.Hidden)]
+    public void A_program_is_told_of_however_it_is_started(string script, string uses) =>
+        Assert.Equal(uses, string.Join(' ', ScriptFacts.Of(script).Uses));
 }

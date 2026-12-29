@@ -175,6 +175,18 @@ public sealed class PasteGuardTests
         Assert.Equal("", web.Got);
         Assert.DoesNotContain(PasteGuard.Choices(ann, Lines(5)), c => c.Choice == PasteChoice.Site);
 
+        // A chat that is about to be encrypted offers no site either.
+        t.App.Preferences.PasteSite = "dpaste.org";
+        Assert.Contains(PasteGuard.Choices(ann, Lines(5)), c => c.Choice == PasteChoice.Site);
+        if (await Commands.TypedAsync(t.App, ann, "/otr init"))
+        {
+            Assert.Equal(OtrState.Waiting, t.Network.Otr.StateOf("ann"));
+            Assert.DoesNotContain(PasteGuard.Choices(ann, Lines(5)), c => c.Choice == PasteChoice.Site);
+            await Commands.TypedAsync(t.App, ann, "/otr finish");
+        }
+
+        t.App.Preferences.PasteSite = "pastebin.com";
+
         const string Typed = "/set paste_key made-up-key";
         Assert.True(Commands.HasSecret(t.App, t.Network.Server, Typed));
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, Typed));
