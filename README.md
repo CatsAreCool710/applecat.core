@@ -42,6 +42,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how it is put together, and [CHANGELO
 - [XmpCore](https://github.com/drewnoakes/xmp-core-dotnet) by Adobe and Drew Noakes, which MetadataExtractor needs: BSD 3-Clause.
 - [Jint](https://github.com/sebastienros/jint) by Sebastien Ros, for scripts: BSD 2-Clause.
 - The [sounds](src/AppleCat.Core/Sounds/README.md) by Jeremiah Ticket and Storm Dragon: WTFPL, and some GPL 3 or later.
+- [Atkinson Hyperlegible](src/AppleCat.Core/Fonts/AtkinsonHyperlegible/OFL.txt) by the Braille Institute, and [OpenDyslexic](src/AppleCat.Core/Fonts/OpenDyslexic/OFL.txt) by Abbie Gonzalez, fonts for the programs with windows: SIL Open Font License 1.1.
 - [Unicode's names for emoji](src/AppleCat.Core/Data/README.md): Unicode License.
 
 ## How AppleCat.Core is made

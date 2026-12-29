@@ -13,6 +13,8 @@
 *.exe binary
 *.png binary
 *.ico binary
+*.otf binary
+*.ttf binary
 *.zip binary
 
 # Written by NuGet: collapsed in reviews, merged by restoring again.
@@ -20,3 +22,6 @@ packages.lock.json linguist-generated=true
 
 # Other people's test data, kept exactly as published.
 tests/**/Vectors/* -whitespace
+
+# The licenses of fonts, too.
+src/AppleCat.Core/Fonts/**/OFL.txt -whitespace

@@ -420,10 +420,13 @@ See: colortheme
 
 ## font
 - `/set font Verdana`: messages are in Verdana
+- `/set font OpenDyslexic`: in a font made for people with dyslexia, which comes with AppleCat
+- `/set font Atkinson Hyperlegible`: in one made for people with low vision, which does too
 - `/set -clear font`: the default again
 
 ## window_font
 - `/set window_font Verdana`: everything but messages is in Verdana
+- `/set window_font OpenDyslexic`: in a font made for people with dyslexia, which comes with AppleCat
 
 ## background_picture
 - `/set background_picture C:\Users\ann\Pictures\cats.jpg`: that picture behind the messages
