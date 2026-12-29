@@ -1,0 +1,268 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Globalization;
+using System.Text;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>Reading text logs of many shapes. All of them are made up here.</summary>
+public sealed class LogReaderTests
+{
+    private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+
+    private static List<LogLine> Read(LogReader reader, string log) => [.. log.ReplaceLineEndings("\n").Split('\n').Select(reader.Read).OfType<LogLine>()];
+
+    private static List<LogLine> Read(string log, DateTime? day = null, int? year = null) => Read(new LogReader(Berlin, day, year, ["Example", "Other net"]), log);
+
+    private static string Time(LogLine line, string format = "yyyy-MM-dd HH:mm:ss") => TimeZoneInfo.ConvertTime(line.Line.Time, Berlin).ToString(format, CultureInfo.InvariantCulture);
+
+    [Theory]
+    [InlineData("[2026-12-28 14:05:09] <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("2026-12-28 14:05:09 <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("2026-12-28 14:05 <ann> hi", "2026-12-28 14:05:00", false)]
+    [InlineData("2026/12/28 14:05:09 <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("2026-12-28T14:05:09 <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("2026-12-28T13:05:09Z <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("[2026-12-28T13:05:09.250Z] <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("2026-12-28T08:05:09-05:00 <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("2026-12-28 15:05:09 +0200 <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("Dec 28 14:05:09 <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("[Dec 28 14:05] <ann> hi", "2026-12-28 14:05:00", false)]
+    [InlineData("[14:05] <ann> hi", "2026-12-24 14:05:00", false)]
+    [InlineData("14:05 <ann> hi", "2026-12-24 14:05:00", false)]
+    [InlineData("14:05:09 <ann> hi", "2026-12-24 14:05:09", true)]
+    [InlineData("2:05 PM <ann> hi", "2026-12-24 14:05:00", false)]
+    [InlineData("12:05 am <ann> hi", "2026-12-24 00:05:00", false)]
+    [InlineData("[14:05:09]\t<ann> hi", "2026-12-24 14:05:09", true)]
+    [InlineData("1798463109 <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("[1798463109] <ann> hi", "2026-12-28 14:05:09", true)]
+    [InlineData("\u000314[14:05:09]\u000F <ann> hi", "2026-12-24 14:05:09", true)]
+    [InlineData("2026-12-28 14:05:09\tann\thi", "2026-12-28 14:05:09", true)]
+    public void Times_are_read_in_many_shapes(string text, string wanted, bool hasSeconds)
+    {
+        var line = Assert.Single(Read(text, new DateTime(2026, 12, 24)));
+        Assert.Equal((wanted, hasSeconds), (Time(line), line.HasSeconds));
+        Assert.Equal((LineKind.Message, "ann", "hi"), (line.Line.Kind, line.Line.Sender, line.Line.Text));
+    }
+
+    [Theory]
+    [InlineData("<ann> hi  there ", LineKind.Message, "ann", "hi  there ")]
+    [InlineData("<@ann> hi", LineKind.Message, "ann", "hi")]
+    [InlineData("< ann> hi", LineKind.Message, "ann", "hi")]
+    [InlineData("<+ann> <bob> hi", LineKind.Message, "ann", "<bob> hi")]
+    [InlineData("<ann> 14:06 <bob> hi", LineKind.Message, "ann", "14:06 <bob> hi")]
+    [InlineData("<ann>", LineKind.Message, "ann", "")]
+    [InlineData("<\u000304ann\u0003> \u0002hi\u0002", LineKind.Message, "ann", "hi")]
+    [InlineData("<ann> \u0002hi\u0002", LineKind.Message, "ann", "\u0002hi\u0002")]
+    [InlineData("<[x]^_`{|}-> hi", LineKind.Message, "[x]^_`{|}-", "hi")]
+    [InlineData("* ann waves", LineKind.Action, "ann", "waves")]
+    [InlineData("* @ann waves", LineKind.Action, "ann", "waves")]
+    [InlineData("* ann has joined in the fun", LineKind.Action, "ann", "has joined in the fun")]
+    [InlineData("* ann left the cat outside", LineKind.Action, "ann", "left the cat outside")]
+    [InlineData("-ann- a notice", LineKind.Notice, "ann", "a notice")]
+    [InlineData("-ann(a@example.org)- a notice", LineKind.Notice, "ann", "a notice")]
+    [InlineData("-ann:#cats- a notice", LineKind.Notice, "ann", "a notice")]
+    [InlineData("-irc.example.org- a notice", LineKind.Notice, "irc.example.org", "a notice")]
+    public void What_was_said_is_read(string text, object kind, string sender, string said)
+    {
+        var line = Assert.Single(Read("2026-12-28 14:05:09 " + text)).Line;
+        Assert.Equal(((LineKind)kind, sender, said), (line.Kind, line.Sender, line.Text));
+    }
+
+    [Theory]
+    [InlineData("*** Joins: ann (a@example.org)", Levels.Joins)]
+    [InlineData("* Joins: ann (a@example.org)", Levels.Joins)]
+    [InlineData("* ann (a@example.org) has joined #cats", Levels.Joins)]
+    [InlineData("-!- ann [a@example.org] has joined #cats", Levels.Joins)]
+    [InlineData("-->\tann (a@example.org) has joined #cats", Levels.Joins)]
+    [InlineData("--> ann has joined #cats", Levels.Joins)]
+    [InlineData("-!- ann (a@example.org) joined", Levels.Joins)]
+    [InlineData("*** Parts: ann (a@example.org) (I quit)", Levels.Parts)]
+    [InlineData("* ann has left #cats (joined another)", Levels.Parts)]
+    [InlineData("<-- ann has quit (nick collision)", Levels.Quits)]
+    [InlineData("* Quits: ann (a@example.org) (left)", Levels.Quits)]
+    [InlineData("*** bob was kicked by ann (left the topic)", Levels.Kicks)]
+    [InlineData("-!- bob was kicked from #cats by ann [no]", Levels.Kicks)]
+    [InlineData("* ann is now known as topic", Levels.Nicks)]
+    [InlineData("-!- ann is now bob", Levels.Nicks)]
+    [InlineData("*** ann changes topic to 'who quit?'", Levels.Topics)]
+    [InlineData("-!- Topic for #cats: who joined", Levels.Topics)]
+    [InlineData("*** ann sets mode: +o bob", Levels.Modes)]
+    [InlineData("-!- mode/#cats [+o bob] by ann", Levels.Modes)]
+    [InlineData("-- something else happened", Levels.Crap)]
+    public void Events_are_told_apart(string text, Levels wanted)
+    {
+        var line = Assert.Single(Read("2026-12-28 14:05:09 " + text));
+        Assert.True(line.IsEvent);
+        Assert.Equal((wanted, ""), (line.Line.Level, line.Line.Sender));
+        Assert.DoesNotContain("***", line.Line.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void What_our_own_logs_have_reads_back()
+    {
+        var time = new DateTimeOffset(2026, 12, 28, 13, 5, 9, TimeSpan.Zero);
+        StoredLine[] all =
+        [
+            new(time, LineKind.Message, "ann", "hi <bob> - * x"), new(time, LineKind.Action, "ann", "waves"), new(time, LineKind.Notice, "ann", "hm"),
+            new(time, LineKind.Message, "ann", "for ops", OnlyFor: "@"), new(time, LineKind.Message, "ann k", "from elsewhere", RelayedBy: "bridge"),
+            new(time, LineKind.Traffic, "", "ann (a@example.org) joined"), new(time, LineKind.Channel, "", "ann set the topic to: x"),
+        ];
+        foreach (var line in all)
+        {
+            var text = TextLog.Write(line).Replace(line.Time.ToLocalTime().ToString(LogStyle.UsualTime, CultureInfo.InvariantCulture), "2026-12-28 14:05:09", StringComparison.Ordinal);
+            var read = Assert.Single(Read(text));
+            Assert.Equal((line.Kind, line.Sender, line.Text, line.RelayedBy, time), (read.Line.Kind, read.Line.Sender, read.Line.Text, read.Line.RelayedBy, read.Line.Time));
+            Assert.Equal(ChatApp.LogKey(line), ChatApp.LogKey(read.Line));
+        }
+    }
+
+    [Fact]
+    public void A_log_of_several_buffers_says_where_each_line_is_from()
+    {
+        var lines = Read("""
+            2026-12-28 14:05:09 Example/#cats <ann> one
+            2026-12-28 14:05:10 #dogs * bob waves
+            2026-12-28 14:05:11 Other net/ann <ann> three
+            2026-12-28 14:05:12 a sentence with <ann> in it
+            """);
+        Assert.Equal(["Example/#cats", "#dogs", "Other net/ann"], lines.Select(l => l.Place));
+    }
+
+    [Theory]
+    [InlineData("Session Start: Thu Dec 24 23:58:00 2026")]
+    [InlineData("**** BEGIN LOGGING AT Thu Dec 24 23:58:00 2026")]
+    [InlineData("--- Log opened Thu Dec 24 23:58:00 2026")]
+    [InlineData("--- Day changed Thu Dec 24 2026")]
+    [InlineData("--- 2026-12-24 ---")]
+    [InlineData("[23:58] --- Log opened 24 December 2026")]
+    [InlineData("Logging started on December 24, 2026")]
+    public void Midnight_goes_by_where_lines_have_only_a_time(string opening)
+    {
+        var reader = new LogReader(Berlin);
+        var lines = Read(reader, opening + "\n[23:58] <ann> one\n[23:59] <ann> two\n[23:58] <bob> written late\n");
+        Assert.All(lines, l => Assert.Equal("2026-12-24", Time(l, "yyyy-MM-dd")));
+        Assert.Equal(3, lines.Count);
+        Assert.Equal(0, reader.LeftOut);
+    }
+
+    [Fact]
+    public void A_new_day_is_concluded_only_when_the_log_does_not_say_it()
+    {
+        var open = Read("--- Log opened Thu Dec 31 23:50:00 2026\n23:59 <ann> old\n00:01 <ann> new\n12:00 <ann> noon\n11:00 <ann> next\n");
+        Assert.Equal(["2026-12-31 23:59", "2027-01-01 00:01", "2027-01-01 12:00", "2027-01-02 11:00"], open.Select(l => Time(l, "yyyy-MM-dd HH:mm")));
+        var told = Read("--- Day changed Thu Dec 31 2026\n23:59 <ann> old\n--- Day changed Fri Jan 01 2027\n00:01 <ann> new\n00:00 <ann> late\n");
+        Assert.Equal(["2026-12-31 23:59", "2027-01-01 00:01", "2027-01-01 00:00"], told.Select(l => Time(l, "yyyy-MM-dd HH:mm")));
+        var both = Read("--- Log opened Thu Dec 31 23:50:00 2026\n23:59 <ann> old\n--- Day changed Fri Jan 01 2027\n00:01 <ann> new\n");
+        Assert.Equal(["2026-12-31", "2027-01-01"], both.Select(l => Time(l, "yyyy-MM-dd")));
+
+        // Someone's words can have a date, and don't change the day.
+        var said = Read("--- Log opened Thu Dec 31 23:50:00 2026\n23:59 <ann> the log of Jan 02 2020\n23:59 * ann opened the log of 2020-01-02\n23:59 <ann> x\n");
+        Assert.All(said, l => Assert.Equal("2026-12-31", Time(l, "yyyy-MM-dd")));
+        Assert.Equal(3, said.Count);
+    }
+
+    [Theory]
+    [InlineData("--- #log on Example, exported 2026-12-28 14:00", "2019-05-01 12:00")]
+    [InlineData("--- #log on Example, exported 2026-12-28 14:00, times in UTC", "2019-05-01 14:00")]
+    public void The_beginning_of_an_export_says_nothing_about_its_day(string opening, string wanted)
+    {
+        Assert.Empty(Read(opening + "\n12:00 <ann> a\n"));
+        Assert.Equal([wanted], Read(opening + "\n--- Day changed Wed May 01 2019\n12:00 <ann> a\n").Select(l => Time(l, "yyyy-MM-dd HH:mm")));
+    }
+
+    [Fact]
+    public void A_missing_day_or_year_is_counted()
+    {
+        var reader = new LogReader(Berlin);
+        Assert.Empty(Read(reader, "[12:00] <ann> a\nDec 24 12:00:00 <ann> b\n"));
+        Assert.Equal((1, 1, 0), (reader.WithoutDay, reader.WithoutYear, reader.LeftOut));
+    }
+
+    [Fact]
+    public void A_year_goes_on_after_December()
+    {
+        var lines = Read("Dec 30 12:00:00 <ann> a\nDec 31 23:59:59 <ann> b\nDec 31 23:59:58 <ann> late\nJan 01 00:00:01 <ann> c\nFeb 29 12:00:00 <ann> d\n", year: 2027);
+        Assert.Equal(["2027-12-30", "2027-12-31", "2027-12-31", "2028-01-01", "2028-02-29"], lines.Select(l => Time(l, "yyyy-MM-dd")));
+        var opened = Read("**** BEGIN LOGGING AT Thu Dec 31 12:00:00 2026\nDec 31 12:00:01 <ann> a\nJan 01 12:00:00 <ann> b\n");
+        Assert.Equal(["2026-12-31", "2027-01-01"], opened.Select(l => Time(l, "yyyy-MM-dd")));
+    }
+
+    [Fact]
+    public void Clocks_that_go_back_or_forward_keep_the_order()
+    {
+        // On 2026-10-25, 02:00 to 03:00 comes twice there.
+        var lines = Read("[01:59] <ann> a\n[02:30] <ann> b\n[02:59] <ann> c\n[02:00] <ann> d\n[02:59] <ann> e\n[03:00] <ann> f\n", new DateTime(2026, 10, 25));
+        Assert.All(lines, l => Assert.Equal("2026-10-25", Time(l, "yyyy-MM-dd")));
+        Assert.Equal(lines.OrderBy(l => l.Line.Time), lines);
+        Assert.Equal(TimeSpan.FromHours(2), lines[^1].Line.Time - lines[0].Line.Time - TimeSpan.FromMinutes(1));
+
+        // On 2026-03-29, 02:00 to 03:00 doesn't come at all.
+        var gone = Read("2026-03-29 01:59:00 <ann> a\n2026-03-29 02:30:00 <ann> b\n2026-03-29 03:31:00 <ann> c\n");
+        Assert.Equal(gone.OrderBy(l => l.Line.Time), gone);
+    }
+
+    [Theory]
+    [InlineData("a letter that isn't a log")]
+    [InlineData("<ann> hi without a time")]
+    [InlineData("2026-13-40 12:00:00 <ann> hi")]
+    [InlineData("2026-12-28 12:00:00 only words")]
+    [InlineData("\0\u0001\u0002")]
+    public void What_makes_no_sense_is_left_out(string text)
+    {
+        var reader = new LogReader(Berlin);
+        Assert.Null(reader.Read(text));
+        Assert.Equal(1, reader.LeftOut);
+        Assert.Null(reader.Read("  "));
+        Assert.Equal(1, reader.LeftOut);
+    }
+
+    [Fact]
+    public void Each_line_of_a_file_is_read_in_its_encoding()
+    {
+        var western = Irc.Text.TextEncodings.Western;
+        byte[] mixed = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("grüße\r\n"), .. western.GetBytes("grüße “so”\n"), .. Encoding.UTF8.GetBytes("\nlast 猫")];
+        static List<string> Lines(byte[] bytes, Encoding fallback)
+        {
+            using var file = new MemoryStream(bytes);
+            return [.. ChatApp.LinesOf(file, fallback)];
+        }
+
+        Assert.Equal(["\uFEFFgrüße", "grüße “so”", "", "last 猫"], Lines(mixed, western));
+        foreach (var wide in new[] { Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            Assert.Equal(["grüße", "猫"], Lines([.. wide.GetPreamble(), .. wide.GetBytes("grüße\r\n猫\r\n")], western));
+        }
+
+        Assert.Empty(Lines([], western));
+        Assert.Equal(["a"], Lines([(byte)'a'], western));
+        Assert.Equal(["", "a"], Lines([(byte)'\n', (byte)'a'], western));
+    }
+
+    [Fact]
+    public void A_huge_line_is_passed_over()
+    {
+        foreach (var length in new[] { 1000, 200_000, 256 * 1024 - 1, 256 * 1024, 256 * 1024 + 1, 1_000_000 })
+        {
+            using var file = new MemoryStream(Encoding.UTF8.GetBytes("first\n" + new string('x', length) + "\nlast"));
+            var lines = ChatApp.LinesOf(file, Irc.Text.TextEncodings.Western).ToList();
+            Assert.Equal(3, lines.Count);
+            Assert.Equal(("first", "last"), (lines[0], lines[2]));
+            Assert.Equal(length < 256 * 1024 ? length : 1, lines[1].Length);
+        }
+    }
+}

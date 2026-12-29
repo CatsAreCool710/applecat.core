@@ -249,6 +249,11 @@ public static partial class Commands
             return await Problem(c, "This bouncer can't search");
         }
 
+        if (c.App.Finding.Read(rest).Problem is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
         var all = await c.App.Finding.SearchAsync(rest, network, channel, nick, asksServer, 100);
         foreach (var one in all.Take(100).Reverse())
         {

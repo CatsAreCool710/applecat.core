@@ -182,6 +182,7 @@ $window
 /hush
 /ignore
 /import
+/import_log
 /info
 /input
 /invite

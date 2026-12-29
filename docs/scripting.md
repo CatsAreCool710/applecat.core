@@ -208,7 +208,7 @@ What is new can be for one of them only: a `@change` that begins with `Desktop: 
 - `can(what)` says whether AppleCat can show `"windows"`, `"menus"` or `"pictures"` here, or has `"updates"` of its own. See [Windows and terminals](#windows-and-terminals). Needs API 5.
 - `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
 - `pickFolder({ title })` does the same for a folder.
-- `search(words, { conversation, network, count })`: the history on this computer, as a promise of a list, the newest first, 100 at most unless `count` says otherwise. Each has `network` and `conversation` (their names), `time`, `sender`, `text` and `isOwn`. `search("", { conversation: where })` has the newest messages of a buffer.
+- `search(words, { conversation, network, count })`: the history on this computer, as a promise of a list. The words can have all that `/search` takes, such as `from:ann`. It is the newest first, 100 at most unless `count` says otherwise. Each has `network` and `conversation` (their names), `time`, `sender`, `text` and `isOwn`. `search("", { conversation: where })` has the newest messages of a buffer.
 - `phrases` and `convert` write numbers, times, lists and units as people say them. See [Phrases and units](#phrases-and-units).
 - `letters(text)` is a list of its letters as people see them, with their accents and joined emoji whole. Use it to turn a text around or color it.
 - `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.

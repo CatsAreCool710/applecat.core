@@ -21,11 +21,10 @@ using System.Globalization;
 namespace AppleCat.Core;
 
 /// <summary>What is looked for in a conversation, to mark it in the messages.</summary>
-/// <param name="Sender">Only messages of this one count. Empty for those of everyone.</param>
-/// <param name="Words">What is in the messages. Empty when only the sender counts.</param>
+/// <param name="Search">What was typed.</param>
 /// <param name="Names">What makes two nicks the same on the network.</param>
 /// <param name="Line">A message that was found by its words in another order, or null.</param>
-public sealed record FoundWords(string Sender, string Words, IEqualityComparer<string> Names, ChatLine? Line = null)
+public sealed record FoundWords(SearchWords Search, IEqualityComparer<string> Names, ChatLine? Line = null)
 {
     /// <summary>A message can be long, and a word one letter.</summary>
     private const int Most = 200;
@@ -34,12 +33,11 @@ public sealed record FoundWords(string Sender, string Words, IEqualityComparer<s
     public bool Fits(ChatLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        return line is { IsChat: true, IsDeleted: false } && (Has(line.Sender, line.PlainText) || line == Line);
+        return line is { IsChat: true, IsDeleted: false } && (Has(line.Sender, line.PlainText, line.Time, line.IsMention) || line == Line);
     }
 
     /// <summary>The same for the parts of one, as text without formatting.</summary>
-    internal bool Has(string sender, string text) =>
-        (Sender.Length > 0 || Words.Length > 0) && (Sender.Length == 0 || Names.Equals(sender, Sender)) && text.Contains(Words, StringComparison.CurrentCultureIgnoreCase);
+    internal bool Has(string sender, string text, DateTimeOffset time, bool isMention) => !Search.IsEmpty && Search.Fits(sender, text, time, isMention, Names);
 
     /// <summary>
     /// Where the words are in what is shown of a message, without its formatting. Nothing for one
@@ -48,24 +46,30 @@ public sealed record FoundWords(string Sender, string Words, IEqualityComparer<s
     public ImmutableArray<TextPart> In(ChatLine line, string shown)
     {
         ArgumentNullException.ThrowIfNull(shown);
-        if (Words.Length == 0 || !Fits(line))
+        if ((Search.Text.Length == 0 && Search.Exact.IsEmpty) || !Fits(line))
         {
             return [];
         }
 
-        var found = Places(shown, Words);
-        if (found.Count == 0 && line == Line)
+        // None is in another, so that the parts are apart.
+        var found = new List<TextPart>();
+        void Take(IEnumerable<TextPart> more) => found.AddRange(more.Where(p => !found.Exists(f => f.Start < p.End && p.Start < f.End)).Take(Most - found.Count).ToList());
+        foreach (var exact in Search.Exact)
         {
-            // Each by itself, and none in another, so that the parts are in order and apart.
-            foreach (var word in Words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).OrderByDescending(w => w.Length))
-            {
-                found.AddRange(Places(shown, word).Where(p => !found.Exists(f => f.Start < p.End && p.Start < f.End)).ToList());
-            }
-
-            found.Sort((a, b) => a.Start.CompareTo(b.Start));
+            Take(Places(shown, exact).Where(p => SearchWords.IsApart(shown, p.Start, p.Length)));
         }
 
-        return [.. found];
+        var together = Search.Text.Length == 0 ? [] : Places(shown, Search.Text);
+        Take(together);
+        if (together.Count == 0 && line == Line)
+        {
+            foreach (var word in Search.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).OrderByDescending(w => w.Length))
+            {
+                Take(Places(shown, word));
+            }
+        }
+
+        return [.. found.OrderBy(f => f.Start)];
     }
 
     private static List<TextPart> Places(string text, string words)

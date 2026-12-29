@@ -319,6 +319,9 @@ public static class TypedTime
     private static readonly string[] Days = ["yyyy-M-d", "yyyy/M/d", "yyyy.M.d"];
     private static readonly string[] Hours = ["H:mm", "H:mm:ss", "h:mmtt", "h:mm tt", "htt", "h tt"];
 
+    /// <summary>A time where the user is. Of an hour that comes twice when the clocks go back, the first.</summary>
+    internal static DateTimeOffset First(DateTime at, TimeZoneInfo zone) => new(at, zone.IsAmbiguousTime(at) ? zone.GetAmbiguousTimeOffsets(at).Max() : zone.GetUtcOffset(at));
+
     /// <summary>
     /// 14:05, 2:05 pm, 2026-11-30, 11-30, today, yesterday, a day of the week, or a day and a time.
     /// Those without a year or a day are the last that were, before <paramref name="now"/>.

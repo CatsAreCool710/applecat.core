@@ -28,6 +28,7 @@ internal static partial class CommandCompletion
     {
         ["export"] = ["-days", "-from", "-to", "-only", "-messages", "-nohosts", "-nonicks", "-format", "-files", "-time", "-utc", "-colors", "-header", "-day_lines", "-zip", "-password", "-network", "-buffer", "-all", "-closed"],
         ["deletehistory"] = ["-network", "-yes"],
+        ["import_log"] = ["-network", "-buffer", "-year", "-yes", "-stop"],
         ["gsearch"] = ["-nick", "-network", "-channel", "-server"],
         ["nick_color"] = ["-network"],
         ["copy"] = ["-words", "-time", "-nick", "-last"],
@@ -77,11 +78,11 @@ internal static partial class CommandCompletion
                 return Commands.ExportWords(last[1..].ToLowerInvariant());
             case ("deletehistory" or "history", "-NETWORK"):
                 return networks.Append(Commands.RemovedNetworks);
-            case ("gsearch" or "nick_color", "-NETWORK"):
+            case ("gsearch" or "import_log" or "nick_color", "-NETWORK"):
                 return networks;
-            case ("export", "-BUFFER" or "-CONVERSATION") or ("gsearch", "-CHANNEL"):
+            case ("export", "-BUFFER" or "-CONVERSATION") or ("import_log", "-BUFFER") or ("gsearch", "-CHANNEL"):
                 return here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name);
-            case ("export", "-DAYS" or "-FROM" or "-TO" or "-PASSWORD") or ("copy", "-LAST") or ("backup", "-PASSWORD"):
+            case ("export", "-DAYS" or "-FROM" or "-TO" or "-PASSWORD") or ("import_log", "-YEAR" or "-STOP") or ("copy", "-LAST") or ("backup", "-PASSWORD"):
                 return [];
             case ("soundtheme", "-THEME"):
                 return SoundThemes.List(app.DataFolder).Select(t => CommandOptions.Quoted(t.Name)).Append("default");

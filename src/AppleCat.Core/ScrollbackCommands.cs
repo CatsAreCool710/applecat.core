@@ -27,7 +27,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ScrollbackCommands() =>
     [
-        new("find", "[-older or -newer] [WORDS] or -clear", "Goes to the last message here with these words, and further back each time, or forward with -newer. from:ann finds the messages of ann. Alone, to the last that mentions you. -clear ends the search, and what was found is no longer marked", FindHere),
+        new("find", "[-older or -newer] [WORDS] or -clear", "Goes to the last message here with these words, and further back each time, or forward with -newer. from:ann finds the messages of ann, and /help search has more like it. Alone, to the last that mentions you. -clear ends the search, and what was found is no longer marked", FindHere),
         new("lastlog", "[-before N] [-after N] [-count] [-case] [-regex] [-events] [-server] [-LEVEL] [TEXT] [COUNT]",
             "Lists what was said here with a text, oldest first, from as far back as is kept. With -server, from what a soju bouncer keeps", LastLog),
         new("scrollback", "goto TIME OR DAY, unread, home, end, older or clear", "Goes back to a time, such as 14:05, yesterday or 2026-11-30, or to the first unread, first or last line", Scrollback),
@@ -140,24 +140,29 @@ public static partial class Commands
             }
         }
 
+        // A pattern has colons and quotes of its own.
         var here = c.Conversation;
+        var words = isPattern ? null : c.App.Finding.Read(rest);
+        if ((words?.Problem ?? (words?.Takes?.Invoke(c.Network.Config.Id, c.Network.HistoryKey(here.Name)) == false ? Finding.Elsewhere : null)) is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
         if (isServer)
         {
-            if (isPattern || hasEvents || before > 0 || after > 0 || levels != Levels.None || rest.Length == 0)
+            if (isPattern || hasEvents || before > 0 || after > 0 || levels != Levels.None || words!.AllWords.Length == 0)
             {
                 return await Problem(c, "With -server there can only be a text, a number at the end, -count and -case, as the bouncer does the looking");
             }
 
             var answer = ImmutableArray<Irc.Session.MessageEvent>.Empty;
-            if (!await c.Network.SendAsync(async irc => answer = await irc.SearchAsync(rest, here is { IsTalk: true, Kind: not ConversationKind.Direct } ? here.Name : null, limit: Math.Min(most, 100))))
+            if (!await c.Network.SendAsync(async irc => answer = await irc.SearchAsync(words.AllWords, here is { IsTalk: true, Kind: not ConversationKind.Direct } ? here.Name : null, words.Senders is [var one] ? one : null, Math.Min(most, 100))))
             {
                 return false;
             }
 
-            if (hasCase)
-            {
-                answer = [.. answer.Where(e => Irc.Text.FormattedText.Strip(e.Text).Contains(rest, StringComparison.Ordinal))];
-            }
+            answer = [.. answer.Where(e => c.Network.FitsAnswer(words, e.Sender.Name, e.Text, e.Time, !e.IsOwn && c.Network.HasMention(e.Text))
+                && (!hasCase || Irc.Text.FormattedText.Strip(e.Text).Contains(words.Text, StringComparison.Ordinal)))];
 
             if (isCount)
             {
@@ -182,7 +187,7 @@ public static partial class Commands
 
             var text = Irc.Text.FormattedText.Strip(l.Text);
             var whole = isEvent ? text : $"{l.Sender} {text}";
-            return pattern?.IsMatch(whole) ?? whole.Contains(rest, hasCase ? StringComparison.Ordinal : StringComparison.CurrentCultureIgnoreCase);
+            return pattern?.IsMatch(whole) ?? words!.Fits(l.Sender, whole, l.Time, l.IsMention, c.Network.Names, hasCase ? StringComparison.Ordinal : StringComparison.CurrentCultureIgnoreCase);
         }
 
         // What is here first, and before that what is kept.

@@ -298,6 +298,9 @@ internal static partial class CommandCompletion
             case "import":
                 var typed = Commands.ReadImport(string.Concat(words.Skip(1).Select(w => w + " ")) + "\0");
                 return typed.Problem is null && typed.Path is [.., '\0'] ? Files(typed.Path[..^1], word) : [];
+            case "import_log":
+                var log = Commands.ReadImportLog(string.Concat(words.Skip(1).Select(w => w + " ")) + "\0").Path;
+                return log is [.., '\0'] ? Files(log[..^1], word) : [];
             case "upload":
                 return Files(string.Concat(words.Skip(1).Select(w => w + " ")), word);
             case "timer" when at == 1:

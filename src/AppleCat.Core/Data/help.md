@@ -224,14 +224,23 @@ Each time, it goes to one further back.{desktop: F3 and Shift+F3 go on with it.}
 - `/find dinner`: goes to the last message with dinner in it
 - `/find -newer`: goes to the next newer one with the same words
 - `/find -older`: goes to the next older one
-- `/find from:ann dinner`: goes to the last message of ann with dinner in it
+- `/find from:ann dinner`: goes to the last message of ann with dinner in it. `/help search` has all that can narrow it down like that
 - `/find`: goes to the last one that mentions you
 - `/find -clear`: ends the search, and what was found is no longer marked
 See: search, lastlog
 
 ## search
+Words are found in any order. These narrow it down, here and in find, gsearch and lastlog, with other words or alone. Anything else with a colon is an ordinary word, and so is everything in quotes. Days are those where you are, and before and after leave out the day itself.
 - `/search dinner`: opens the search with everything that was ever said about dinner
 - `/search`: opens the search without words
+- `/search "black cat"`: only these words together, as they stand
+- `/search from:ann dinner`: only what ann wrote
+- `/search in:#cats dinner`: only from this channel or private chat
+- `/search on:Example dinner`: only from this network. One with spaces goes in quotes, as in `on:"My network"`
+- `/search before:2026-12-28 after:2026-11`: only from between the two. A year, a month or a day will do, and so will today and yesterday
+- `/search during:yesterday`: only from that day, month or year
+- `/search has:link from:ann`: only messages with a link
+- `/search mentions:me`: only messages that mention you
 See: find, gsearch, lastlog
 
 ## debugreport
@@ -243,11 +252,13 @@ See: help, set
 - `/gsearch dinner`: lists the messages from every buffer here
 - `/gsearch -nick ann dinner`: only those that ann wrote
 - `/gsearch -network Example -channel #cats dinner`: only from there. -channel alone means a channel of this network
+- `/gsearch from:ann during:2026-12 dinner`: narrows it down with words, as `/help search` has them
 - `/gsearch -server dinner`: also what your bouncer keeps, when it can search
 See: search, lastlog
 
 ## lastlog
 - `/lastlog dinner`: lists the messages here with dinner in them
+- `/lastlog from:ann after:yesterday`: narrows it down with words, as `/help search` has them
 - `/lastlog -before 2 -after 2 dinner`: with two messages before and after each
 - `/lastlog -count dinner`: only says how many there are
 - `/lastlog -JOINS ann`: lists when ann joined
@@ -1328,7 +1339,18 @@ What it looks like:
 - `/export -colors`: keeps colors, bold and the like
 - `/export -header -day_lines`: begins with what it is from, and has a line where a new day starts
 - `/export -zip`: puts everything in one zip file. `-password PASSWORD` encrypts it. The names of the files in it can still be seen, and not every program can open one with a password. 7-Zip can
-See: log, search, history, deletehistory
+See: log, search, history, deletehistory, import_log
+
+## import_log
+Reads the usual kinds of text logs from chat programs, and AppleCat's own logs and text exports. A log needs a time before each line, and the day there or in lines between. What the history has already isn't added again, so the same log can be imported twice. Nothing of it counts as unread.
+- `/import_log C:\Logs\Example\#cats.log`: says what is in the log, from when, and which buffer it is for. Nothing is changed yet
+- `/import_log C:\Logs\Example\#cats.log -yes`: puts it into the history
+- `/import_log -network Example -buffer #cats C:\Logs\old.txt`: says where it belongs, when its name and folder don't
+- `/import_log -year 2019 C:\Logs\old.txt`: says the year of the first line, when the days in the log have none
+- `/import_log -stop`: stops it. What was added stays
+
+A log that several buffers share is imported one buffer at a time, with -buffer. `/set history_days` and `/set event_days` say how long lines are kept, also those from a log.
+See: log, export, history, search
 
 ## deletehistory
 This can't be undone. Text logs stay, and so does what the server or your bouncer keeps.

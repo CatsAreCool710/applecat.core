@@ -328,7 +328,7 @@ public static partial class Commands
         new("raw", "LINE", "Sends a raw IRC line", Raw, "quote"),
 
         new("debugreport", "", "Shows a report about AppleCat to send to whoever looks into a fault. It has no messages, names or passwords", c => Ask(c, WindowRequest.DebugReport)),
-        new("search", "[WORDS]", "Searches the history on this computer", c => Ask(c, WindowRequest.Search)),
+        new("search", "[WORDS]", "Searches the history on this computer. \"exact words\", from:NICK, in:BUFFER, on:NETWORK, before:DAY, after:DAY, during:DAY, has:link and mentions:me narrow it down", c => c.App.Finding.Read(c.Rest).Problem is { } wrong ? Problem(c, wrong) : Ask(c, WindowRequest.Search)),
         new("clear", "[-all]", "Clears what is on screen here, or in every buffer. The history stays", c =>
         {
             var all = IsAll(c.Rest);
@@ -442,6 +442,7 @@ public static partial class Commands
         .. ShortCommands(),
         .. ScrollbackCommands(),
         .. KeptCommands(),
+        .. LogImportCommands(),
         .. ToolCommands(),
         .. PresetCommands(),
         .. ProgramCommands(),

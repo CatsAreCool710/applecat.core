@@ -56,6 +56,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Secrets = secrets;
         Promises = promises;
         History = history;
+        History.Reads = text => Finding.Read(text);
         Clock = clock ?? TimeProvider.System;
         StartedAt = Clock.GetTimestamp();
         _startedOn = Clock.GetUtcNow();
@@ -717,7 +718,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(network);
         var hasSecrets = SecretsOf(network).Any(s => Secrets.Find(s) is { Length: > 0 });
-        return ($"Remove {network.Title}{(hasSecrets ? " and its saved passwords" : "")}?", await History.NewestAsync(network.Config.Id) is not null);
+        return ($"Remove {network.Title}{(hasSecrets ? " and its saved passwords" : "")}?", await History.NewestAsync(network.Config.Id, hasImported: true) is not null);
     }
 
     /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
@@ -2261,6 +2262,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Report(e);
         }
 
+        StopImportingLog();
         Settings.IsRunning = false;
         SaveNow();
         try

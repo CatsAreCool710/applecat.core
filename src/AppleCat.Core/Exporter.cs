@@ -480,7 +480,7 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
     private StoredLine Hide(StoredLine line)
     {
         var isEvent = line.Kind is not (LineKind.Message or LineKind.Action or LineKind.Notice);
-        var text = isEvent ? AnyAddress().Replace(Address().Replace(line.Text, ""), "[address]") : line.Text;
+        var text = isEvent ? WithoutAddresses(line.Text) : line.Text;
         if (!choice.HidesNicks)
         {
             return line with { Text = text };
@@ -495,6 +495,9 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
             RelayedBy = NickFor(line.RelayedBy),
         };
     }
+
+    /// <summary>The text of an event as it is written when addresses are left out.</summary>
+    internal static string WithoutAddresses(string text) => AnyAddress().Replace(Address().Replace(text, ""), "[address]");
 
     /// <summary>Where someone connects from, behind their nick.</summary>
     [GeneratedRegex(@" ?\([^()\s@]+@[^()\s]+\)")]

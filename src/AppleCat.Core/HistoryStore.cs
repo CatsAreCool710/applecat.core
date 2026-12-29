@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 
@@ -119,20 +120,101 @@ public sealed class HistoryStore : IAsyncDisposable
         }
     }
 
+    private const string Adding = """
+        INSERT OR IGNORE INTO lines
+            (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by, secrecy)
+        VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level, $relayed, $secrecy)
+        """;
+
+    private static (string, object?)[] Values(string networkId, string conversation, StoredLine line) =>
+    [
+        ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()),
+        ("$kind", (int)line.Kind), ("$sender", line.Sender), ("$text", line.Text), ("$id", line.MessageId),
+        ("$reply", line.ReplyTo), ("$own", line.IsOwn), ("$mention", line.IsMention), ("$only", line.OnlyFor),
+        ("$deleted", line.IsDeleted), ("$level", (int)line.Level), ("$relayed", line.RelayedBy), ("$secrecy", (int)line.Secrecy),
+    ];
+
     /// <summary>Keeps a message, unless it is there already.</summary>
     public void Add(string networkId, string conversation, StoredLine line) => Do(db =>
     {
-        using var command = Command(db, """
-            INSERT OR IGNORE INTO lines
-                (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by, secrecy)
-            VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level, $relayed, $secrecy)
-            """,
-            ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()),
-            ("$kind", (int)line.Kind), ("$sender", line.Sender), ("$text", line.Text), ("$id", line.MessageId),
-            ("$reply", line.ReplyTo), ("$own", line.IsOwn), ("$mention", line.IsMention), ("$only", line.OnlyFor),
-            ("$deleted", line.IsDeleted), ("$level", (int)line.Level), ("$relayed", line.RelayedBy), ("$secrecy", (int)line.Secrecy));
+        using var command = Command(db, Adding, Values(networkId, conversation, line));
         command.ExecuteNonQuery();
     });
+
+    /// <summary>
+    /// Marks the level of a line that came from a log. It doesn't count as unread, and isn't the newest
+    /// that was seen on the network, or a bouncer would no longer be asked for what came before it.
+    /// </summary>
+    internal const Levels Imported = Levels.NoAct;
+
+    /// <summary>How long a moment is, in milliseconds, as exact as a log has its times.</summary>
+    private static long LengthOf(LogLine line) => line.HasSeconds ? 1000 : 60_000;
+
+    private static long StartOf(LogLine line) => Math.DivRem(line.Line.Time.ToUnixTimeMilliseconds(), LengthOf(line)).Quotient * LengthOf(line);
+
+    internal static bool IsSameMoment(LogLine one, LogLine other) => one.HasSeconds == other.HasSeconds && StartOf(one) == StartOf(other);
+
+    /// <summary>
+    /// Adds the lines of a log, in the order they have there, without those that are kept already: from
+    /// the same second or minute, as exact as the log is, and with the same <paramref name="keyOf"/>. Of
+    /// two that are the same in the log, each needs one of its own. Gives how many are new, or null when
+    /// it couldn't be done.
+    /// </summary>
+    internal Task<int?> ImportAsync(string networkId, string conversation, IReadOnlyList<LogLine> lines, Func<StoredLine, string> keyOf) => Ask<int?>(db =>
+    {
+        using var look = Command(db, $"""
+            SELECT {Columns} FROM lines
+            WHERE network = $network AND conversation = $conversation AND time >= $start AND time < $end
+            ORDER BY time, id
+            """, ("$network", networkId), ("$conversation", conversation), ("$start", 0L), ("$end", 0L));
+        using var add = Command(db, Adding, Values(networkId, conversation, new(default, LineKind.Message, "", "")));
+        var count = 0;
+        for (var i = 0; i < lines.Count;)
+        {
+            var (start, length, first) = (StartOf(lines[i]), LengthOf(lines[i]), lines[i]);
+
+            // In the hour that comes twice when the clocks go back, a log can't say which one it was.
+            var local = TimeZoneInfo.ConvertTime(first.Line.Time, TimeZoneInfo.Local);
+            long[] starts = !TimeZoneInfo.Local.IsAmbiguousTime(local) ? [start]
+                : [start, start + (long)(local.Offset - TimeZoneInfo.Local.GetAmbiguousTimeOffsets(local).First(o => o != local.Offset)).TotalMilliseconds];
+            var known = new Dictionary<string, Queue<long>>();
+            foreach (var from in starts)
+            {
+                (look.Parameters["$start"].Value, look.Parameters["$end"].Value) = (from, from + length);
+                using var reader = look.ExecuteReader();
+                while (reader.Read())
+                {
+                    var line = Read(reader, 0);
+                    var key = line.IsDeleted ? Deleted(line) : keyOf(line);
+                    (known.TryGetValue(key, out var times) ? times : known[key] = new()).Enqueue(line.Time.ToUnixTimeMilliseconds());
+                }
+            }
+
+            // New ones go after the one that is before them in the log, whether that was there or not.
+            for (var last = long.MinValue; i < lines.Count && IsSameMoment(first, lines[i]); i++)
+            {
+                var line = lines[i].Line;
+                if ((known.TryGetValue(keyOf(line), out var times) || known.TryGetValue(Deleted(line), out times)) && times.TryDequeue(out var time))
+                {
+                    last = time >= start && time < start + length ? Math.Max(last, time) : last;
+                    continue;
+                }
+
+                last = Math.Max(line.Time.ToUnixTimeMilliseconds(), Math.Min(last + 1, start + length - 1));
+                foreach (var (name, value) in Values(networkId, conversation, line with { Time = DateTimeOffset.FromUnixTimeMilliseconds(last) }))
+                {
+                    add.Parameters[name].Value = value ?? DBNull.Value;
+                }
+
+                count += add.ExecuteNonQuery();
+            }
+        }
+
+        return count;
+
+        // What was deleted doesn't come back from a log, though nothing is left to know it by but who said it, and when.
+        static string Deleted(StoredLine line) => "\0" + line.Sender;
+    }, null);
 
     /// <summary>Takes away what a deleted message said.</summary>
     public void Delete(string networkId, string conversation, string messageId) => Do(db =>
@@ -180,36 +262,123 @@ public sealed class HistoryStore : IAsyncDisposable
         return lines.ToImmutableArray();
     }, []);
 
-    /// <summary>The time of the newest message from a network that wasn't ours, or null.</summary>
-    public Task<DateTimeOffset?> NewestAsync(string networkId) => Ask<DateTimeOffset?>(db =>
+    /// <summary>The time of the newest message from a network that wasn't ours, or null. What was imported from logs only counts when that is wanted.</summary>
+    public Task<DateTimeOffset?> NewestAsync(string networkId, bool hasImported = false) => Ask<DateTimeOffset?>(db =>
     {
-        using var command = Command(db, "SELECT MAX(time) FROM lines WHERE network = $network AND is_own = 0 AND kind <= 2", ("$network", networkId));
+        using var command = Command(db, "SELECT time FROM lines WHERE network = $network AND is_own = 0 AND kind <= 2 AND ($all OR level & $imported = 0) ORDER BY time DESC LIMIT 1",
+            ("$network", networkId), ("$all", hasImported), ("$imported", (int)Imported));
         return command.ExecuteScalar() is long time ? DateTimeOffset.FromUnixTimeMilliseconds(time) : null;
     }, null);
 
-    /// <summary>Messages with all of these words, newest first. The last word can be the start of one.</summary>
+    /// <summary>How what is typed to search for is read. An app knows the names of networks too, which are only IDs here.</summary>
+    internal Func<string, SearchWords> Reads { get; set; } = text => SearchWords.Read(text, DateTimeOffset.UtcNow);
+
+    /// <summary>
+    /// Messages with all of these words, newest first. The last word can be the start of one. The
+    /// words are those of <see cref="SearchWords"/>. What can't be read finds nothing.
+    /// </summary>
     public Task<ImmutableArray<FoundLine>> SearchAsync(
-        string text, string? networkId = null, string? conversation = null, string? sender = null, int limit = 500) => Ask(db =>
+        string text, string? networkId = null, string? conversation = null, string? sender = null, int limit = 500) => SearchAsync(Reads(text), networkId, conversation, sender, limit);
+
+    internal Task<ImmutableArray<FoundLine>> SearchAsync(SearchWords words, string? networkId, string? conversation, string? sender, int limit) => Ask<ImmutableArray<FoundLine>>(db =>
     {
         // The index only knows the beginnings of what stands between spaces, which some languages don't use.
-        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var unspaced = words.Where(HasUnspaced).ToList();
-        var query = Query(string.Join(' ', words.Where(w => !HasUnspaced(w))));
-        if (query.Length == 0 && unspaced.Count == 0 && (words.Length > 0 || conversation is null))
+        var typed = words.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var unspaced = typed.Where(w => w.Any(SearchWords.IsUnspaced)).ToList();
+        var query = Query(string.Join(' ', typed.Except(unspaced)), words.Exact.Where(e => !e.Any(SearchWords.IsUnspaced)));
+        if (words.Problem is not null || (typed.Length > 0 && query.Length == 0 && unspaced.Count == 0 && words.Exact.IsEmpty)
+            || (words.IsEmpty && conversation is null && sender is null))
         {
             return [];
         }
 
-        var parts = string.Concat(unspaced.Select((_, i) => $" AND l.text LIKE $part{i} ESCAPE '\\'"));
-        return Found(db, query.Length > 0 ? "words JOIN lines l ON l.id = words.rowid" : "lines l", $"""
-            {(query.Length > 0 ? "words MATCH $query" : "1")}{parts}
-                AND ($network IS NULL OR l.network = $network)
-                AND ($conversation IS NULL OR l.conversation = $conversation)
-                AND ($sender IS NULL OR l.sender = $sender COLLATE NOCASE)
-            """, limit, [("$query", query), ("$network", networkId), ("$conversation", conversation), ("$sender", sender),
-                .. unspaced.Select((w, i) => ($"$part{i}", (object?)("%" + w.Replace(@"\", @"\\", StringComparison.Ordinal)
-                    .Replace("%", @"\%", StringComparison.Ordinal).Replace("_", @"\_", StringComparison.Ordinal) + "%")))]);
+        var values = new List<(string, object?)>();
+        string Value(object value)
+        {
+            values.Add(($"$v{values.Count}", value));
+            return values[^1].Item1;
+        }
+
+        List<string> parts = [];
+        if (words.Until is { } until)
+        {
+            parts.Add($"l.time < {Value(until.ToUnixTimeMilliseconds())}");
+        }
+
+        if (sender is not null)
+        {
+            parts.Add($"l.sender = {Value(sender)} COLLATE NOCASE");
+        }
+
+        if (!words.Senders.IsEmpty)
+        {
+            parts.Add($"({string.Join(" OR ", words.Senders.Select(s => $"l.sender = {Value(s)} COLLATE NOCASE"))})");
+        }
+
+        parts.AddRange(unspaced.Select(w => $"l.text LIKE {Value("%" + w.Replace(@"\", @"\\", StringComparison.Ordinal)
+            .Replace("%", @"\%", StringComparison.Ordinal).Replace("_", @"\_", StringComparison.Ordinal) + "%")} ESCAPE '\\'"));
+        parts.AddRange(words.Exact.Select(e => $"has_exact(l.text, {Value(e)})"));
+        parts.AddRange(words.HasLink ? ["(l.text LIKE '%://%' OR l.text LIKE '%www.%')"] : []);
+        parts.AddRange(words.IsMention ? ["l.is_mention = 1 AND l.is_own = 0"] : []);
+        var where = string.Concat(parts.Select(p => " AND " + p));
+        var since = words.Since?.ToUnixTimeMilliseconds() ?? long.MinValue;
+
+        // Only what is asked for by its name needs the list of all that there are.
+        var hasPlaces = networkId is not null || conversation is not null || words.Takes is not null || !words.Buffers.IsEmpty || !words.Networks.IsEmpty;
+
+        // Each conversation has its lines by time in an index. That is quick for a part of the history.
+        // For all of it, going through the file once is quicker than looking up each line.
+        var isByPlace = query.Length == 0 && !words.IsMention && (hasPlaces || words.Since is not null || words.Until is not null);
+        var places = hasPlaces || isByPlace ? Places(db).Where(p => (networkId is null || p.Network == networkId) && (conversation is null || p.Conversation == conversation)
+            && (words.Takes?.Invoke(p.Network, p.Conversation) ?? Has(words, p.Network, p.Conversation))).ToList() : [];
+        if (!isByPlace)
+        {
+            var isPlace = hasPlaces ? $" AND (l.network, l.conversation) IN (SELECT value ->> 0, value ->> 1 FROM json_each({Value(JsonSerializer.Serialize(places.Select(p => new[] { p.Network, p.Conversation })))}))" : "";
+            return hasPlaces && places.Count == 0 ? [] : [.. Found(db, query.Length > 0 ? "words JOIN lines l ON l.id = words.rowid" : words.IsMention ? "lines l INDEXED BY mentions" : "lines l",
+                $"{(query.Length > 0 ? $"words MATCH {Value(query)}" : "1")} AND l.time >= {Value(since)}{where}{isPlace}", limit, [.. values])];
+        }
+
+        // Once there are enough, only what is newer than the oldest of them counts.
+        var found = new List<FoundLine>();
+        foreach (var place in places.OrderByDescending(p => p.Newest).TakeWhile(p => p.Newest >= since))
+        {
+            found.AddRange(Found(db, "lines l", "l.network = $network AND l.conversation = $conversation AND l.time >= $since" + where, limit,
+                [.. values, ("$network", place.Network), ("$conversation", place.Conversation), ("$since", since)]));
+            if (found.Count >= limit)
+            {
+                found = [.. found.OrderByDescending(f => f.Line.Time).ThenByDescending(f => f.Line.Id).Take(limit)];
+                since = Math.Max(since, found[^1].Line.Time.ToUnixTimeMilliseconds());
+            }
+        }
+
+        return [.. found.OrderByDescending(f => f.Line.Time).ThenByDescending(f => f.Line.Id)];
     }, []);
+
+    /// <summary>Whether a conversation is meant, by the names that it has in the file.</summary>
+    private static bool Has(SearchWords words, string network, string conversation) =>
+        (words.Networks.IsEmpty || words.Networks.Contains(network, StringComparer.OrdinalIgnoreCase)) && (words.Buffers.IsEmpty || words.Buffers.Contains(conversation, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Every conversation, and when something was last said in it. Goes from one to the next in the index, without the lines between.</summary>
+    private static List<(string Network, string Conversation, long Newest)> Places(SqliteConnection db)
+    {
+        // Bytes come after every text.
+        using var next = Command(db, """
+            SELECT network, conversation, time FROM lines WHERE (network, conversation) < ($network, $conversation)
+            ORDER BY network DESC, conversation DESC, time DESC LIMIT 1
+            """, ("$network", Array.Empty<byte>()), ("$conversation", Array.Empty<byte>()));
+        var all = new List<(string, string, long)>();
+        while (true)
+        {
+            using var reader = next.ExecuteReader();
+            if (!reader.Read())
+            {
+                return all;
+            }
+
+            all.Add((reader.GetString(0), reader.GetString(1), reader.GetInt64(2)));
+            (next.Parameters["$network"].Value, next.Parameters["$conversation"].Value) = (reader.GetString(0), reader.GetString(1));
+        }
+    }
 
     /// <summary>Keeps a message apart from the history. One that is kept already gets the new note.</summary>
     internal void AddBookmark(Bookmark bookmark) => Do(db =>
@@ -254,13 +423,6 @@ public sealed class HistoryStore : IAsyncDisposable
     /// <summary>The newest messages that mention the user, newest first.</summary>
     public Task<ImmutableArray<FoundLine>> MentionsAsync(int limit = 500) =>
         Ask(db => Found(db, "lines l", "l.is_mention = 1 AND l.is_own = 0", limit, []), []);
-
-    /// <summary>The newest messages that can have a link in them, newest first.</summary>
-    internal Task<ImmutableArray<FoundLine>> WithLinksAsync(string? networkId, string? conversation, int limit) => Ask(db => Found(db, "lines l", """
-        (l.text LIKE '%://%' OR l.text LIKE '%www.%')
-            AND ($network IS NULL OR l.network = $network)
-            AND ($conversation IS NULL OR l.conversation = $conversation)
-        """, limit, [("$network", networkId), ("$conversation", conversation)]), []);
 
     /// <summary>What people said that fits, newest first.</summary>
     private static ImmutableArray<FoundLine> Found(SqliteConnection db, string from, string where, int limit, (string, object?)[] values)
@@ -466,19 +628,15 @@ public sealed class HistoryStore : IAsyncDisposable
         await _worker.ConfigureAwait(false);
     }
 
-    /// <summary>Whether it is in a language that is written without spaces, such as Chinese, Japanese or Thai.</summary>
-    private static bool HasUnspaced(string word) => word.Any(c => c is >= '\u0E00' and <= '\u0EFF' or >= '\u1000' and <= '\u109F'
-        or >= '\u1780' and <= '\u17FF' or >= '\u3005' and <= '\u30FF' or >= '\u3400' and <= '\u9FFF' or >= '\uF900' and <= '\uFAFF');
-
-    /// <summary>What was typed, as FTS5 wants it: every word quoted, so that none is taken for a command.</summary>
-    internal static string Query(string text)
+    /// <summary>What was typed, as FTS5 wants it: every word quoted, so that none is taken for a command, and each part that has to stand together as one.</summary>
+    internal static string Query(string text, IEnumerable<string>? together = null)
     {
+        static string Quoted(string words) => $"\"{words.Replace("\0", "", StringComparison.Ordinal)}\"";
         var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .Select(w => w.Replace("\"", "", StringComparison.Ordinal))
-            .Where(w => w.Any(char.IsLetterOrDigit))
-            .Select(w => $"\"{w}\"")
-            .ToList();
-        return words.Count == 0 ? "" : string.Join(' ', words) + "*";
+            .Where(w => w.Any(char.IsLetterOrDigit)).Select(Quoted).ToList();
+        var parts = (together ?? []).Select(p => p.Replace('"', ' ')).Where(p => p.Any(char.IsLetterOrDigit)).Select(Quoted);
+        return string.Join(' ', parts.Concat(words)) + (words.Count == 0 ? "" : "*");
     }
 
     private void Work(string source)
@@ -561,6 +719,7 @@ public sealed class HistoryStore : IAsyncDisposable
             }
 
             db.Open();
+            db.CreateFunction("has_exact", (string text, string words) => SearchWords.HasExact(Irc.Text.FormattedText.Strip(text), words), isDeterministic: true);
             Prepare(db);
             failure = null;
             return db;

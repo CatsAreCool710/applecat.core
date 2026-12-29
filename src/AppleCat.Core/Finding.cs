@@ -26,6 +26,37 @@ public sealed record FoundLink(FoundLine Message, string Target);
 /// <summary>Mentions and links from every conversation: those that are kept, and those that are only open.</summary>
 public sealed class Finding(ChatApp app)
 {
+    /// <summary>
+    /// Reads what was typed to search for, with the networks that there are. When it has a
+    /// <see cref="SearchWords.Problem"/>, that is to be told, as nothing will be found.
+    /// </summary>
+    public SearchWords Read(string text)
+    {
+        var words = SearchWords.Read(text, app.Clock.GetUtcNow());
+        if (words.Buffers.IsEmpty && words.Networks.IsEmpty)
+        {
+            return words;
+        }
+
+        // The history asks on another thread, so it gets what is so now.
+        bool IsRemoved(string name) => name.Equals(Commands.RemovedNetworks, StringComparison.OrdinalIgnoreCase);
+        var all = app.Networks.Select(n => (n.Config.Id, n.Title, n.Rules.CaseMapping)).ToList();
+        if (words.Networks.FirstOrDefault(name => !IsRemoved(name) && !all.Exists(n => n.Title.Equals(name, StringComparison.OrdinalIgnoreCase))) is { } unknown)
+        {
+            return words with { Problem = words.Problem ?? $"There is no network {unknown}" };
+        }
+
+        return words with
+        {
+            Takes = (id, name) =>
+            {
+                var (_, title, mapping) = all.Find(n => n.Id == id);
+                return (words.Networks.IsEmpty || words.Networks.Any(n => title is null ? IsRemoved(n) : title.Equals(n, StringComparison.OrdinalIgnoreCase)))
+                    && (words.Buffers.IsEmpty || words.Buffers.Any(b => mapping is null ? name.Equals(b, StringComparison.OrdinalIgnoreCase) : name == mapping.Fold(b)));
+            },
+        };
+    }
+
     /// <summary>The newest messages that mention the user, newest first.</summary>
     public async Task<ImmutableArray<FoundLine>> MentionsAsync(int most = 500)
     {
@@ -36,9 +67,9 @@ public sealed class Finding(ChatApp app)
     /// <summary>The newest links, newest first: of one conversation, or of all.</summary>
     public async Task<ImmutableArray<FoundLink>> LinksAsync(Conversation? where = null, int most = 500)
     {
-        var kept = where is { IsTalk: false } ? [] : await app.History.WithLinksAsync(where?.Network.Config.Id, where?.Network.HistoryKey(where.Name), most);
+        var kept = where is { IsTalk: false } ? [] : await app.History.SearchAsync(new SearchWords { HasLink = true }, where?.Network.Config.Id, where?.Network.HistoryKey(where.Name), null, most);
         var links = ImmutableArray.CreateBuilder<FoundLink>();
-        foreach (var message in Together(kept, where, l => l.Text.Contains("://", StringComparison.Ordinal) || l.Text.Contains("www.", StringComparison.OrdinalIgnoreCase), most))
+        foreach (var message in Together(kept, where, l => SearchWords.CanHaveLink(l.Text), most))
         {
             var rules = app.Networks.FirstOrDefault(n => n.Config.Id == message.NetworkId)?.Rules ?? Irc.Protocol.ServerRules.Default;
             links.AddRange(Links.Find(Irc.Text.FormattedText.Strip(message.Line.Text), rules)
@@ -53,25 +84,44 @@ public sealed class Finding(ChatApp app)
 
     /// <summary>
     /// The messages with some words, newest first: of one conversation, of a network, or of all, and
-    /// of one person or everyone. What a bouncer keeps can be asked for too. Each comes once.
+    /// of one person or everyone. What a bouncer keeps can be asked for too. Each comes once. What
+    /// can't be read, such as a wrong date, is told to the user, and nothing is found.
     /// </summary>
     public async Task<ImmutableArray<FoundLine>> SearchAsync(string text, ChatNetwork? network, string? conversation, string? sender, bool asksBouncer, int most = 500)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var here = await app.History.SearchAsync(text, network?.Config.Id, conversation is null ? null : network?.HistoryKey(conversation), sender, most);
-        if (!asksBouncer || text.Trim().Length == 0)
+        var words = Read(text);
+        if (words.Problem is { } problem)
+        {
+            _ = TellAsync(problem);
+            return [];
+        }
+
+        var here = await app.History.SearchAsync(words, network?.Config.Id, conversation is null ? null : network?.HistoryKey(conversation), sender, most);
+        if (!asksBouncer || words.AllWords.Length == 0)
         {
             return here;
         }
 
         var known = here.Select(KeyOf).ToHashSet();
         var all = here.ToList();
-        foreach (var asked in app.Networks.Where(n => n.CanSearch && (network is null || n == network)).ToList())
+        foreach (var asked in app.Networks.Where(n => n.CanSearch && (network is null || n == network)
+            && (words.Networks.IsEmpty || words.Networks.Contains(n.Title, StringComparer.OrdinalIgnoreCase))).ToList())
         {
-            all.AddRange((await asked.SearchBouncerAsync(text.Trim(), conversation, sender) ?? []).Where(f => known.Add(KeyOf(f))));
+            foreach (var where in conversation is not null || words.Buffers.IsEmpty ? [conversation] : words.Buffers.Cast<string?>())
+            {
+                all.AddRange((await asked.SearchBouncerAsync(words, where, sender) ?? []).Where(f => known.Add(KeyOf(f))));
+            }
         }
 
         return [.. all.OrderByDescending(f => f.Line.Time)];
+    }
+
+    /// <summary>A window says how many it found as soon as it knows. This comes after that, or nobody would hear it.</summary>
+    private async Task TellAsync(string problem)
+    {
+        await Task.Yield();
+        app.Announcer.Answer(problem);
     }
 
     /// <summary>What makes it another message: the same can be said in two channels at once.</summary>
@@ -101,9 +151,17 @@ public sealed class Finding(ChatApp app)
             return "Nothing to find. Type /find with some words first";
         }
 
-        var wanted = WordsOf(here, search.Text);
+        var words = Read(search.Text);
+        if ((words.Problem ?? (words.Takes?.Invoke(here.Network.Config.Id, here.Network.HistoryKey(here.Name)) == false ? Elsewhere : null)) is { } problem)
+        {
+            // Going on asks for other words, instead of telling the same each time.
+            Stop(here);
+            return problem;
+        }
+
+        var wanted = new FoundWords(words, here.Network.Names);
         bool Fits(ChatLine l) => search.Text.Length == 0 ? l is { IsChat: true, IsDeleted: false, IsMention: true } : wanted.Fits(l);
-        bool FitsStored(StoredLine l) => l.Kind <= LineKind.Notice && !l.IsDeleted && (search.Text.Length == 0 ? l.IsMention : wanted.Has(l.Sender, FormattedText.Strip(l.Text)));
+        bool FitsStored(StoredLine l) => l.Kind <= LineKind.Notice && !l.IsDeleted && (search.Text.Length == 0 ? l.IsMention : wanted.Has(l.Sender, FormattedText.Strip(l.Text), l.Time, l.IsMention));
         Mark(here);
         var from = search.At is { } at && here.Lines.IndexOf(at) is >= 0 and var i ? i : here.Lines.Count;
         while (true)
@@ -125,7 +183,7 @@ public sealed class Finding(ChatApp app)
 
             // Past the oldest line that is in, the history goes on. Only what leads to a match is taken in.
             var oldest = here.Lines.FirstOrDefault(l => !l.IsSeparator);
-            if (!here.IsTalk || !await here.Network.LoadToStoredAsync(here, FitsStored))
+            if (!here.IsTalk || !await here.Network.LoadToStoredAsync(here, FitsStored, words.Since, words.Until))
             {
                 here.Search = (search.Text, null);
                 return from < here.Lines.Count ? "No older one. The next starts at the newest" : "Not found";
@@ -135,18 +193,14 @@ public sealed class Finding(ChatApp app)
         }
     }
 
-    /// <summary>Whose messages are looked for, as in "from:ann dinner", and the words in them.</summary>
-    private static (string Sender, string Words) FromWhom(string text)
-    {
-        const string From = "from:";
-        return text.StartsWith(From, StringComparison.OrdinalIgnoreCase) && CommandCall.Split(text[From.Length..]) is { First.Length: > 0 } parts ? parts : ("", text);
-    }
+    /// <summary>What to tell when only another conversation is looked for in one.</summary>
+    internal const string Elsewhere = "That is about another buffer. /search looks in all of them";
 
     /// <summary>Goes to the next message of the person who sent this one.</summary>
     public Task<string?> SamePersonAsync(Conversation here, ChatLine line, bool isNewer)
     {
         ArgumentNullException.ThrowIfNull(line);
-        Start(here, "from:" + line.Sender, line);
+        Start(here, "from:" + CommandOptions.Quoted(line.Sender), line);
         return AgainAsync(here, isNewer);
     }
 
@@ -181,7 +235,7 @@ public sealed class Finding(ChatApp app)
         var words = here.Search is { Text.Length: > 0 } search ? WordsOf(here, search.Text) : null;
 
         // The search window finds words in any order. Going on from there takes them as they are.
-        here.Found = words is not null && here.Search?.At is { } at && !words.Fits(at) ? words with { Line = at } : words;
+        here.Found = words?.Search.Problem is not null ? null : words is not null && here.Search?.At is { } at && !words.Fits(at) ? words with { Line = at } : words;
     }
 
     /// <summary>How many of the messages that are open here have what is searched for.</summary>
@@ -190,14 +244,10 @@ public sealed class Finding(ChatApp app)
         ArgumentNullException.ThrowIfNull(here);
         return here.Search is not { } search ? 0
             : search.Text.Length == 0 ? here.Lines.Count(l => l is { IsChat: true, IsDeleted: false, IsMention: true })
-            : WordsOf(here, search.Text) is var words ? here.Lines.Count(words.Fits) : 0;
+            : here.Lines.Count(WordsOf(here, search.Text).Fits);
     }
 
-    private static FoundWords WordsOf(Conversation here, string text)
-    {
-        var (sender, words) = FromWhom(text);
-        return new(sender, words, here.Network.Names);
-    }
+    private static FoundWords WordsOf(Conversation here, string text) => new(here.Network.App.Finding.Read(text), here.Network.Names);
 
     /// <summary>True once something was looked for, so that there is a next one.</summary>
     public static bool HasStarted(Conversation here)

@@ -327,8 +327,28 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         return [.. answer.OrderByDescending(e => e.Time).Select(e => new FoundLine(Config.Id, Key(e.Conversation ?? e.Sender.Name),
             new StoredLine(e.Time, e.Kind switch { MessageKind.Action => LineKind.Action, MessageKind.Notice => LineKind.Notice, _ => LineKind.Message },
-                e.Sender.Name, e.Text, e.MessageId, IsOwn: e.IsOwn)))];
+                e.Sender.Name, e.Text, e.MessageId, IsOwn: e.IsOwn, IsMention: !e.IsOwn && HasMention(e.Text))))];
     }
+
+    /// <summary>Whether a text from somewhere else, which nobody was told of here, has our nick or a word that is a mention.</summary>
+    internal bool HasMention(string text) => MentionsNow()(text);
+
+    /// <summary>The same as it is set now, for a thread that goes through many.</summary>
+    internal Func<string, bool> MentionsNow()
+    {
+        var (nick, mapping, atStart) = (Preferences.HighlightsNick ? Nick : "", Rules.CaseMapping, Preferences.IsNickAtStartOnly);
+        ImmutableArray<string> words = [.. App.Preferences.MentionWords, .. Config.MentionWords];
+        return text => (nick.Length > 0 && Mentions.IsFor(text, nick, mapping, _ => false, atStart)) || Mentions.IsIn(text, "", words, mapping);
+    }
+
+    /// <summary>The same for all that can be typed. The bouncer finds the words, and what it knows nothing of is left out here.</summary>
+    internal async Task<ImmutableArray<FoundLine>?> SearchBouncerAsync(SearchWords words, string? conversation, string? sender) =>
+        await SearchBouncerAsync(words.AllWords, conversation, sender ?? (words.Senders is [var one] ? one : null)) is { } found
+            ? [.. found.Where(f => FitsAnswer(words, f.Line.Sender, f.Line.Text, f.Line.Time, f.Line.IsMention) && words.Takes?.Invoke(f.NetworkId, f.Conversation) != false)] : null;
+
+    /// <summary>The words can be in any order in what a bouncer found, or parts of others, as it has them. The rest has to be so.</summary>
+    internal bool FitsAnswer(SearchWords words, string sender, string text, DateTimeOffset time, bool isMention) =>
+        words.WithoutText.Fits(sender, Irc.Text.FormattedText.Strip(text), time, isMention, Names);
 
     /// <summary>Whose messages the server holds back or lets through.</summary>
     public ServerLists Lists => field ??= new ServerLists(this);
@@ -873,31 +893,32 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             UnwantedCapabilities = [.. c.UnwantedCapabilities],
             WantsCapability = App.Extensions.WantsCapability,
             FreshSecrets = App.Extensions.SecretsFor(this),
-            SendEncoding = c.SendsOldEncoding && c.OldEncoding.Length > 0 ? Encoding(c.OldEncoding) : Irc.Text.TextEncodings.Utf8,
-            FallbackEncoding = Encoding(c.OldEncoding),
+            SendEncoding = c.SendsOldEncoding && c.OldEncoding.Length > 0 ? EncodingOf(c.OldEncoding) : Irc.Text.TextEncodings.Utf8,
+            FallbackEncoding = EncodingOf(c.OldEncoding),
             MayAnswer = who => !IsIgnored(who, Levels.Ctcps),
             CtcpReply = CtcpReply,
         };
 
         System.Net.IPAddress? LocalAddress(ServerEntry? server) =>
             System.Net.IPAddress.TryParse(server?.LocalAddress is { Length: > 0 } own ? own : its.LocalAddress, out var address) ? address : null;
+    }
 
-        static Encoding Encoding(string name)
+    /// <summary>The encoding of that name, or the usual one from before UTF-8 when there is none or this computer doesn't know it.</summary>
+    internal static Encoding EncodingOf(string name)
+    {
+        if (name.Length > 0)
         {
-            if (name.Length > 0)
+            try
             {
-                try
-                {
-                    return Irc.Text.TextEncodings.Get(name);
-                }
-                catch (ArgumentException)
-                {
-                    // Not one this computer knows.
-                }
+                return Irc.Text.TextEncodings.Get(name);
             }
-
-            return Irc.Text.TextEncodings.Western;
+            catch (ArgumentException)
+            {
+                // Not one this computer knows.
+            }
         }
+
+        return Irc.Text.TextEncodings.Western;
     }
 
     // ---- Conversations.
@@ -1159,16 +1180,23 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>
     /// Looks for the next older line in the history file, page by page, and takes in what is up to it.
-    /// Without one, nothing is taken in. False when there is none.
+    /// Without one, nothing is taken in. False when there is none. It is only looked for from
+    /// <paramref name="since"/> to before <paramref name="until"/>, where they are given.
     /// </summary>
-    internal async Task<bool> LoadToStoredAsync(Conversation conversation, Func<StoredLine, bool> fits)
+    internal async Task<bool> LoadToStoredAsync(Conversation conversation, Func<StoredLine, bool> fits, DateTimeOffset? since = null, DateTimeOffset? until = null)
     {
         await conversation.Loading;
         var before = conversation.OldestStored;
+        if (until is { } end && !(before?.Time < end))
+        {
+            // Years can be between, and none of them has to be read for it.
+            before = new StoredLine(end, LineKind.Message, "", "");
+        }
+
         while (!conversation.HasAllStored)
         {
             var page = await App.History.LatestAsync(Config.Id, Key(conversation), 1000, before);
-            if (page.IsEmpty || !Conversations.Contains(conversation))
+            if (page.IsEmpty || page[^1].Time < since || !Conversations.Contains(conversation))
             {
                 return false;
             }
@@ -1213,6 +1241,20 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Has an open conversation look through the history again, after something was put between what it shows.</summary>
+    internal async Task ShowImportedAsync(string name)
+    {
+        if (Find(name) is not { IsTalk: true } conversation)
+        {
+            return;
+        }
+
+        await conversation.Loading;
+        (conversation.OldestStored, conversation.HasAllStored) = (null, false);
+        conversation.Loading = ShowStoredAsync(conversation, 200);
+        await conversation.Loading;
+    }
+
     private async Task<int> ShowStoredAsync(Conversation conversation, int limit, bool countsUnread = false)
     {
         var before = conversation.OldestStored;
@@ -1239,7 +1281,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 Time = line.Time,
                 Kind = line.Kind,
-                Level = line.Level != Levels.None ? line.Level : LevelOf(line.Kind, conversation.IsPrivate, line.IsMention),
+                Level = (line.Level & Levels.All) is not Levels.None and var level ? level : LevelOf(line.Kind, conversation.IsPrivate, line.IsMention),
                 Sender = line.Sender,
                 Text = line.Text,
                 MessageId = line.MessageId,
@@ -1269,7 +1311,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 conversation.Spoke(shown.Sender, shown.Time);
             }
 
-            if (shown is { IsChat: true, IsOwn: false } && shown.Time > readUpTo && conversation.HasActivity(shown.Level))
+            // What was imported from a log was said long ago, or read elsewhere.
+            if (shown is { IsChat: true, IsOwn: false } && shown.Time > readUpTo && (line.Level & HistoryStore.Imported) == Levels.None && conversation.HasActivity(shown.Level))
             {
                 conversation.CountUnread(shown);
             }
@@ -2539,7 +2582,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    private static Levels LevelOf(LineKind kind, bool isPrivate, bool isMention) => (kind switch
+    internal static Levels LevelOf(LineKind kind, bool isPrivate, bool isMention) => (kind switch
     {
         LineKind.Action => Levels.Actions | (isPrivate ? Levels.Msgs : Levels.Public),
         LineKind.Notice => isPrivate ? Levels.Notices : Levels.PubNotices,
