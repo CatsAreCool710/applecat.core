@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **When a buffer is closed and AppleCat asks about its history,** it can also be exported first, and the answer can count from then on.
 - **Exporting in more ways:** `/export` writes text, web pages, tables for a spreadsheet or JSON, with one file for everything or one for each day, month or year, from and to a day, with only some kinds of lines, with another time or in UTC, with a header, with colors, and in a zip file that can have a password. `-nonicks` puts nick1, nick2 and so on in place of the nicks, and `-closed` and `-network all` take more buffers at once (`ChatApp.ExportAsync`, `ExportChoice`, `ExportResult`).
 - `ChatApp.WouldForgetAsync` tells how many lines a shorter keeping time or a smaller history would delete, so that a program can ask first. `/set history_days`, `event_days` and `history_size` do, and `-yes` answers it.
 - `Extension.OnVariablesWanted` lets a plugin look up slow values before a text with its variables is filled in, so that nothing waits.

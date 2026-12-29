@@ -283,6 +283,42 @@ public sealed class AgreedTests : IDisposable
     });
 
     [Fact]
+    public void Closing_a_buffer_can_ask_what_becomes_of_its_history() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.example", Nick = "me" });
+        var client = new ExtensionWindowTests.Program();
+        t.App.Client = client;
+        t.App.Preferences.ClosedHistory = ClosedHistory.Ask;
+        async Task CloseAsync(params string[]? answers)
+        {
+            var before = client.Asked;
+            client.Answers = answers;
+            t.App.History.Add(t.Network.Config.Id, "ann", new StoredLine(t.App.Clock.GetUtcNow(), LineKind.Message, "ann", "hello"));
+            await t.Network.CloseAsync(t.Network.OpenChat("ann"));
+            await t.Until(() => client.Asked != before, "the question");
+        }
+
+        async Task<int> Kept() => (await t.App.KeptAsync()).Sum(s => s.Count);
+
+        await CloseAsync(null);
+        Assert.Equal(1, await Kept());
+        await CloseAsync("keep", "off");
+        Assert.Equal((2, ClosedHistory.Ask), (await Kept(), t.App.Preferences.ClosedHistory));
+
+        // The second export doesn't take the place of the first, which is all that is left of it.
+        await CloseAsync("export", "off");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.StartsWith("3 lines of ann exported to ", StringComparison.Ordinal)), "the export");
+        await CloseAsync("export", "off");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.StartsWith("1 line of ann exported to ", StringComparison.Ordinal)), "the export");
+        Assert.Equal(0, await Kept());
+        Assert.Equal(["Net ann 2.txt", "Net ann.txt"], Directory.GetFiles(t.App.LogFolder, "*.txt").Select(Path.GetFileName).Order(StringComparer.Ordinal));
+
+        await CloseAsync("delete", "on");
+        await t.Until(() => t.App.Preferences.ClosedHistory == ClosedHistory.Delete, "the setting");
+        Assert.Equal(0, await Kept());
+    });
+
+    [Fact]
     public void A_long_history_is_exported_whole_and_in_order() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.example", Nick = "me" });
