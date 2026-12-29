@@ -48,6 +48,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private const int HistoryPage = 100;
 
+    /// <summary>However few a server gives at once, it isn't asked more often than this for one conversation.</summary>
+    private const int MostHistoryPages = 200;
+
     private IrcNetwork? _irc;
     private Task _pump = Task.CompletedTask;
     private ImmutableSortedSet<string> _capabilities = [];
@@ -951,6 +954,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        if (conversation is { Kind: ConversationKind.Channel, IsIn: true } && IsConnected && !await PartAsync(conversation, reason) && IsConnected)
+        {
+            // The server still has us in it, so what is said there goes on being shown.
+            return;
+        }
+
         if (isByUser)
         {
             App.SoundClosed();
@@ -961,12 +970,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             App.DirectChats.Close(direct);
         }
 
-        if (conversation is { Kind: ConversationKind.Channel, IsIn: true } && IsConnected)
-        {
-            _closing.Add(conversation.Name);
-            await SendAsync(irc => irc.PartAsync(conversation.Name, reason.Length > 0 ? OneLine(reason) : Ours(Config.PartMessage, App.Preferences.PartMessage, conversation)));
-        }
-        else if (conversation.Kind == ConversationKind.Channel)
+        if (conversation.Kind == ConversationKind.Channel && !_closing.Contains(conversation.Name))
         {
             _irc?.Forget(conversation.Name);
         }
@@ -1009,6 +1013,31 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         App.SaveSoon();
+    }
+
+    /// <summary>Tells the server that we part a channel that is closed. When a reason can't be sent, such as one that is too long, nothing is.</summary>
+    private async Task<bool> PartAsync(Conversation channel, string reason)
+    {
+        _closing.Add(channel.Name);
+        if (await SendPartAsync(channel, reason))
+        {
+            return true;
+        }
+
+        _closing.Remove(channel.Name);
+        return false;
+    }
+
+    private async Task<bool> SendPartAsync(Conversation channel, string reason)
+    {
+        if (reason.Length > 0)
+        {
+            return await SendAsync(irc => irc.PartAsync(channel.Name, OneLine(reason)));
+        }
+
+        // The usual one keeps nobody in, however long it gets with what it is filled with.
+        var usual = Ours(Config.PartMessage, App.Preferences.PartMessage, channel);
+        return await SendAsync(irc => irc.PartAsync(channel.Name, usual)) || (usual.Length > 0 && IsConnected && await SendAsync(irc => irc.PartAsync(channel.Name)));
     }
 
     private async Task AskToDeleteAsync(IClientActions client, Conversation closed)
@@ -1296,12 +1325,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 return;
             }
 
-            var (atOnce, mostPages) = (Math.Min(HistoryPage, most), (most + HistoryPage - 1) / HistoryPage);
+            // Some servers give only a few at once, so it is the messages that count, not how often it asks.
+            var (atOnce, came) = (Math.Min(HistoryPage, most), 0);
             var known = conversation.Config?.CaughtUpTo;
             var point = known is { } time ? new HistoryPoint(time, null) : conversation.NewestBefore(arrivedAt);
             for (var i = 0; ; i++)
             {
-                if (point is null || i == mostPages)
+                if (point is null || came >= most || i == MostHistoryPages)
                 {
                     // New to us, or away for so long that the newest matter more than everything in between.
                     var newest = await irc.GetHistoryAsync(conversation.Name, limit: atOnce);
@@ -1326,6 +1356,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 ShowPage(conversation, page);
+                came += page.Events.Length;
                 if (page.IsEnd || page.Newest is null)
                 {
                     break;
@@ -2162,16 +2193,23 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.SaveSoon();
     }
 
-    public void SetFriend(string nick, bool isFriend)
+    public void SetFriend(string nick, bool isFriend) => SetFriends([nick], isFriend);
+
+    /// <summary>Several at once, so that the server is asked about them only once.</summary>
+    public void SetFriends(IReadOnlyCollection<string> nicks, bool isFriend)
     {
-        Config.Friends.RemoveAll(f => Names.Equals(f, nick));
-        if (isFriend)
+        ArgumentNullException.ThrowIfNull(nicks);
+        foreach (var nick in nicks)
         {
-            Config.Friends.Add(nick);
-        }
-        else if (OnlineFriends.FirstOrDefault(f => Names.Equals(f, nick)) is { } online)
-        {
-            OnlineFriends.Remove(online);
+            Config.Friends.RemoveAll(f => Names.Equals(f, nick));
+            if (isFriend)
+            {
+                Config.Friends.Add(nick);
+            }
+            else if (OnlineFriends.FirstOrDefault(f => Names.Equals(f, nick)) is { } online)
+            {
+                OnlineFriends.Remove(online);
+            }
         }
 
         _irc?.WatchFor(FriendsToWatch);
@@ -3837,12 +3875,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>Leaves a channel. It stays open when the settings say so, and is closed when we aren't in it any more.</summary>
     /// <param name="staysOpen">Whether it stays open, or null for what the settings say.</param>
-    public async Task LeaveAsync(Conversation channel, string reason = "", bool? staysOpen = null)
+    /// <returns>False when the server couldn't be told, so that we are still in it.</returns>
+    public async Task<bool> LeaveAsync(Conversation channel, string reason = "", bool? staysOpen = null)
     {
         if (channel is not { Kind: ConversationKind.Channel, IsIn: true } || !IsConnected || !(staysOpen ?? App.Preferences.KeepsLeftChannels))
         {
             await CloseAsync(channel, reason);
-            return;
+            return !Conversations.Contains(channel);
         }
 
         // Should the connection break before the server answers, we have left all the same.
@@ -3852,7 +3891,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             known.IsLeft = true;
         }
 
-        await SendAsync(irc => irc.PartAsync(channel.Name, reason.Length > 0 ? OneLine(reason) : Ours(Config.PartMessage, App.Preferences.PartMessage, channel)));
+        if (await SendPartAsync(channel, reason) || !IsConnected)
+        {
+            return true;
+        }
+
+        _staying.Remove(channel.Name);
+        if (Config.Channels.Find(c => Names.Equals(c.Name, channel.Name)) is { } still)
+        {
+            still.IsLeft = false;
+        }
+
+        return false;
     }
 
     /// <summary>Joins a channel whenever the network connects.</summary>
@@ -4931,8 +4981,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         ToldOfBouncer();
 
         // Renamed there: the entries here that stand for it follow.
-        foreach (var entry in App.Networks.Where(n => n.Config.BouncerNetworkId == e.Network.Id
-            && n.Config.Host.Equals(Config.Host, StringComparison.OrdinalIgnoreCase) && n.Config.BouncerUser == Config.BouncerUser))
+        foreach (var entry in App.Networks.Where(n => n.Config.BouncerNetworkId == e.Network.Id && n.IsOnSameBouncer(this)))
         {
             entry.Config.BouncerNetwork = e.Network.Name;
         }
@@ -5122,19 +5171,26 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>When the server was last asked to take back what was for a time.</summary>
     private readonly Dictionary<TimedMode, DateTimeOffset> _liftedAt = [];
+    private readonly HashSet<TimedMode> _toldOver = [];
 
     /// <summary>
     /// Takes back what was for a time. It is kept until the server did it, and tried again. A ban that
     /// someone else set again since, by the channel's list, stays.
     /// </summary>
-    private async Task LiftAsync(TimedMode due, bool isFirst)
+    private async Task LiftAsync(TimedMode due)
     {
         if (Find(due.Channel) is not { } where)
         {
             return;
         }
 
-        var entry = (await FetchListAsync(where, due.Mode))?.FirstOrDefault(e => e.Mask.Equals(due.Mask, StringComparison.OrdinalIgnoreCase));
+        if (await FetchListAsync(where, due.Mode) is not { } entries)
+        {
+            // Without the list, it could be a new one that someone else set. It is tried again soon.
+            return;
+        }
+
+        var entry = entries.FirstOrDefault(e => e.Mask.Equals(due.Mask, StringComparison.OrdinalIgnoreCase));
         if (!Config.TimedModes.Contains(due))
         {
             return;
@@ -5149,7 +5205,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        if (isFirst)
+        if (_toldOver.Add(due))
         {
             App.Announcer.Did($"The time is over for {due.Mask} in {due.Channel}");
         }
@@ -5165,6 +5221,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void Forget(TimedMode done)
     {
         _liftedAt.Remove(done);
+        _toldOver.Remove(done);
         if (Config.TimedModes.Remove(done))
         {
             App.SaveSoon();
@@ -5207,9 +5264,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         foreach (var due in Config.TimedModes.Where(m => m.At <= now && IsConnected && Find(m.Channel) is { IsIn: true, KnowsPeople: true, IsOperator: true }
             && !(_liftedAt.TryGetValue(m, out var tried) && now - tried < TimeSpan.FromMinutes(2))).ToList())
         {
-            var isFirst = !_liftedAt.ContainsKey(due);
             _liftedAt[due] = now;
-            _ = WatchAsync(LiftAsync(due, isFirst));
+            _ = WatchAsync(LiftAsync(due));
         }
 
         if (Config.Ignored.Exists(i => IgnoredLines.Parse(i).Until <= now))

@@ -134,6 +134,10 @@ public sealed class CommandTests
         Assert.False(await Commands.TypedAsync(t.App, here, "/larger"));
         var client = new Client();
         t.App.Client = client;
+
+        // What is in a menu is for what is open, so it isn't done again and again for others.
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/foreach buffer /larger"));
+        Assert.Equal(0, client.Count);
         Assert.True(await Commands.TypedAsync(t.App, here, "/larger"));
         Assert.Equal(1, client.Count);
         Assert.False(await Commands.TypedAsync(t.App, here, "/smaller"));

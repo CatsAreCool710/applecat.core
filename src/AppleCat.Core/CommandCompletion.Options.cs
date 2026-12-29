@@ -71,7 +71,7 @@ internal static partial class CommandCompletion
         // What takes a value, and the value itself.
         switch (name, last)
         {
-            case ("export" or "deletehistory", "-NETWORK"):
+            case ("export" or "deletehistory" or "history", "-NETWORK"):
                 return networks.Append(Commands.RemovedNetworks);
             case ("gsearch" or "nick_color", "-NETWORK"):
                 return networks;
@@ -88,6 +88,8 @@ internal static partial class CommandCompletion
             ("backup", "CREATE") => ["-nohistory", "-password"],
             ("backup", "RESTORE") => ["-password", "-yes"],
             ("soundtheme", "SAVE") => ["-author"],
+            ("history", "LIST") => ["-closed"],
+            ("history", "OPEN") => ["-network"],
             ("soundtheme", "PLAY") => ["-theme"],
             _ => Dashed.GetValueOrDefault(name, []),
         };

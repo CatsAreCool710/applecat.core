@@ -81,6 +81,11 @@ public static partial class Commands
             foreach (var channel in channels)
             {
                 await c.Network.CloseAsync(channel, c.Rest);
+                if (c.Network.Find(channel.Name) is not null)
+                {
+                    // The server wasn't told, and it would be the same with the others.
+                    return false;
+                }
             }
 
             return channels.Count > 0 || await Problem(c, "You are in no channels here");

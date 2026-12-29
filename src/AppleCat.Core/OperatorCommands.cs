@@ -185,12 +185,8 @@ public static partial class Commands
         }
 
         // What has to come before it, now that the addresses are known.
-        if ((first is not null && !await first()) || !await SetModes(c, channel, '+', list, values))
-        {
-            return false;
-        }
-
-        foreach (var value in values)
+        // Those that were sent end when they should, even if a later one can't be.
+        void Sent(string value)
         {
             if (request.Until is { } until)
             {
@@ -200,6 +196,11 @@ public static partial class Commands
             {
                 c.Network.Forget(channel, list, value);
             }
+        }
+
+        if ((first is not null && !await first()) || !await SetModes(c, channel, '+', list, values, Sent))
+        {
+            return false;
         }
 
         return request.Until is not { } end || await Answer(c, $"Ends {When(c, end)}");
@@ -212,7 +213,11 @@ public static partial class Commands
         var where = c.Network.Find(channel);
         var entries = where is null || names.All(n => n.AsSpan().ContainsAny(MaskSigns)) ? null
             : where.Listings.TryGetValue(list, out var listed) ? [.. listed] : await c.Network.FetchListAsync(where, list);
-        string[] known = [.. (entries ?? []).Select(e => e.Mask)];
+
+        // Some servers have the quiets among the bans. Letting someone talk again doesn't lift a ban, nor the other way.
+        var isAmongBans = list == 'b' && c.Network.Rules.QuietFor("") is { Mode: 'b' };
+        var isQuiet = isAmongBans && BanMasks.IsQuiet(form("a!*@*").Value);
+        string[] known = [.. (entries ?? []).Select(e => e.Mask).Where(m => !isQuiet || BanMasks.IsQuiet(m))];
         var values = new List<string>();
         foreach (var name in names)
         {
@@ -220,7 +225,7 @@ public static partial class Commands
             {
                 if (number < 1 || number > known.Length)
                 {
-                    return await Problem(c, $"There is no number {number}. List them first with /{ListCommand(list)}");
+                    return await Problem(c, $"There is no number {number}. List them first with /{(isQuiet ? "quiets" : ListCommand(list))}");
                 }
 
                 values.Add(known[number - 1]);
@@ -232,10 +237,10 @@ public static partial class Commands
             {
                 var user = where?.FindPerson(name)?.Member.User ?? where?.FindGone(name);
                 user = user is { Host.Length: > 0 } ? user : await c.Network.LookUpAsync(name) ?? user ?? new UserInfo(name);
-                var fitting = known.Where(k => BanMasks.Fits(k, user, c.Network.Rules.CaseMapping)).ToList();
+                var fitting = known.Where(k => (!isAmongBans || BanMasks.IsQuiet(k) == isQuiet) && BanMasks.Fits(k, user, c.Network.Rules.CaseMapping)).ToList();
                 if (fitting.Count == 0)
                 {
-                    return await Problem(c, $"No {list switch { 'q' => "quiet", 'e' or 'I' => "exception", _ => "ban" }} in {channel} that can be seen fits {name}");
+                    return await Problem(c, $"No {list switch { _ when isQuiet => "quiet", 'q' => "quiet", 'e' or 'I' => "exception", _ => "ban" }} in {channel} that can be seen fits {name}");
                 }
 
                 values.AddRange(fitting);
@@ -251,12 +256,11 @@ public static partial class Commands
         }
 
         values = [.. values.Distinct()];
-        values.ForEach(v => c.Network.Forget(channel, list, v));
-        return await SetModes(c, channel, '-', list, values);
+        return await SetModes(c, channel, '-', list, values, v => c.Network.Forget(channel, list, v));
     }
 
-    /// <summary>Sets or removes a mode for many, as many at once as the server takes.</summary>
-    private static async Task<bool> SetModes(CommandCall c, string channel, char sign, char mode, List<string> values)
+    /// <summary>Sets or removes a mode for many, as many at once as the server takes, and tells of each that was sent.</summary>
+    private static async Task<bool> SetModes(CommandCall c, string channel, char sign, char mode, List<string> values, Action<string> sent)
     {
         foreach (var some in values.Chunk(Math.Max(1, c.Network.Rules.ModesPerLine)))
         {
@@ -264,6 +268,8 @@ public static partial class Commands
             {
                 return false;
             }
+
+            Array.ForEach(some, sent);
         }
 
         return true;

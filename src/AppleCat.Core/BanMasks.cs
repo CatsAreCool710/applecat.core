@@ -70,6 +70,12 @@ public static partial class BanMasks
         }
     }
 
+    /// <summary>Whether an entry of the list of bans only keeps from talking.</summary>
+    public static bool IsQuiet(string mask) => Quiet().IsMatch(mask);
+
+    [GeneratedRegex(@"^~?(?:(?:t|time):\d+:~?)?(?:q|quiet|m|mute):")]
+    private static partial Regex Quiet();
+
     /// <summary>$a, $~a:ann, ~account:ann and the like, and not a mask such as ~user@host.</summary>
     [GeneratedRegex(@"^(?:\$[~!]?[A-Za-z]+(?::|$)|~!?[A-Za-z]+:)")]
     private static partial Regex Extended();

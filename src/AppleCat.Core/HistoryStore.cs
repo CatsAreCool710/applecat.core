@@ -369,14 +369,45 @@ public sealed class HistoryStore : IAsyncDisposable
     }, []);
 
     /// <summary>Forgets a conversation, or a whole network when that is null.</summary>
-    public void Forget(string networkId, string? conversation) => Do(db =>
+    public void Forget(string networkId, string? conversation) => _ = ForgetAsync(networkId, conversation);
+
+    /// <summary>The same, and gives how many lines are gone from the file, or null when it couldn't be done.</summary>
+    public Task<int?> ForgetAsync(string networkId, string? conversation) => Ask<int?>(db =>
     {
+        // By itself, so that it is known now whether the disk took it.
+        _transaction?.Commit();
+        _transaction?.Dispose();
+        _transaction = null;
         using var command = Command(db,
             "DELETE FROM lines WHERE network = $network AND ($conversation IS NULL OR conversation = $conversation)",
             ("$network", networkId), ("$conversation", conversation));
-        command.ExecuteNonQuery();
+        var count = command.ExecuteNonQuery();
         _isForgetting = true;
-    });
+        return count;
+    }, null);
+
+    /// <summary>
+    /// What is kept from a conversation since a time, oldest first and some at a time, so that a long
+    /// one never has to be in memory whole. Each page begins after the last line of the one before it.
+    /// </summary>
+    internal Task<ImmutableArray<StoredLine>> PageAsync(string networkId, string conversation, DateTimeOffset since, StoredLine? after, int limit) => Ask(db =>
+    {
+        using var command = Command(db, $"""
+            SELECT {Columns} FROM lines
+            WHERE network = $network AND conversation = $conversation AND time >= $time AND (time > $time OR id > $id)
+            ORDER BY time, id LIMIT $limit
+            """,
+            ("$network", networkId), ("$conversation", conversation), ("$limit", limit),
+            ("$time", after?.Time.ToUnixTimeMilliseconds() ?? since.ToUnixTimeMilliseconds()), ("$id", after?.Id ?? 0));
+        using var reader = command.ExecuteReader();
+        var lines = ImmutableArray.CreateBuilder<StoredLine>();
+        while (reader.Read())
+        {
+            lines.Add(Read(reader, 0));
+        }
+
+        return lines.ToImmutable();
+    }, []);
 
     /// <summary>Forgets everything from before a time, or only what nobody said, such as joins.</summary>
     public void ForgetBefore(DateTimeOffset time, bool onlyEvents = false) => Do(db =>
@@ -595,6 +626,16 @@ public sealed class HistoryStore : IAsyncDisposable
             change.ExecuteNonQuery();
         }
 
+        using (var index = Command(db, "SELECT sql FROM sqlite_master WHERE name = 'once_by_text'"))
+        {
+            // It left out what kind of line it is, so a message and an action with one text were one. An older AppleCat can use the new one too.
+            if (index.ExecuteScalar() is string before && !before.Contains("kind", StringComparison.Ordinal))
+            {
+                using var change = Command(db, "DROP INDEX once_by_text");
+                change.ExecuteNonQuery();
+            }
+        }
+
         changes.Commit();
 
         using var command = Command(db, """
@@ -635,7 +676,7 @@ public sealed class HistoryStore : IAsyncDisposable
             CREATE INDEX IF NOT EXISTS newest ON lines (network, time) WHERE is_own = 0 AND kind <= 2;
             CREATE INDEX IF NOT EXISTS mentions ON lines (time) WHERE is_mention = 1;
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
-            CREATE UNIQUE INDEX IF NOT EXISTS once_by_text ON lines (network, conversation, time, sender, text) WHERE message_id IS NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS once_by_text ON lines (network, conversation, time, sender, text, kind) WHERE message_id IS NULL;
             CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (
                 text, content = 'lines', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2');
             CREATE TRIGGER IF NOT EXISTS line_added AFTER INSERT ON lines BEGIN

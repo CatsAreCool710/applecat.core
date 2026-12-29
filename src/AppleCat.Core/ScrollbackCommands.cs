@@ -143,10 +143,25 @@ public static partial class Commands
         var here = c.Conversation;
         if (isServer)
         {
+            if (isPattern || hasEvents || before > 0 || after > 0 || levels != Levels.None || rest.Length == 0)
+            {
+                return await Problem(c, "With -server there can only be a text, a number at the end, -count and -case, as the bouncer does the looking");
+            }
+
             var answer = ImmutableArray<Irc.Session.MessageEvent>.Empty;
             if (!await c.Network.SendAsync(async irc => answer = await irc.SearchAsync(rest, here is { IsTalk: true, Kind: not ConversationKind.Direct } ? here.Name : null, limit: Math.Min(most, 100))))
             {
                 return false;
+            }
+
+            if (hasCase)
+            {
+                answer = [.. answer.Where(e => Irc.Text.FormattedText.Strip(e.Text).Contains(rest, StringComparison.Ordinal))];
+            }
+
+            if (isCount)
+            {
+                return await Answer(c, answer.IsEmpty ? "Nothing found" : (answer.Length >= Math.Min(most, 100) ? "At least " : "") + Wording.Count(answer.Length, "line", "lines"));
             }
 
             foreach (var e in answer.OrderBy(e => e.Time))

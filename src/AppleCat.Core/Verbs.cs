@@ -38,7 +38,7 @@ internal static class Verbs
         ["exceptions"] = ["list", "add", "remove"],
         ["invites"] = ["list", "add", "remove"],
         ["format"] = ["list", .. Commands.FormatNames],
-        ["history"] = ["list"],
+        ["history"] = ["list", "open"],
         ["layout"] = ["save", "load", "remove", "reset", "list"],
         ["log"] = ["on", "off", "where", "file", "list", "open", "close"],
         ["own_sounds"] = ["add", "play", "remove", "rename"],

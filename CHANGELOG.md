@@ -6,6 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **Buffers that you closed:** `/history list -closed` lists channels and chats that something is kept from and that aren't open. `/history open #cats` opens one to read it, without joining (`ChatApp.OpenKept`, `ChatApp.IsOpen`).
+- `ChatApp.DeleteHistoryAsync` tells whether the history is really gone, and `ChatNetwork.LeaveAsync` whether the channel was left. `BackupContents.Folders` tells what else a backup replaces.
 - 16 more color themes, among them Lilac and Twilight in purple with pink and blue. `/colortheme show NAME` shows a few messages in the colors of one, and `ColorThemeExample` has that and a description in words. `ColorWords` says what a color looks like.
 - The accent color can be the system's, or one to choose (`accent`, `Accents`). The program tells the system's in `Accents.System`.
 - One color theme for day and one for night, as the system switches (`colortheme_day`, `colortheme_night`). `ChatApp.IsSystemDark` changes it.
@@ -350,6 +352,15 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- `/part #cats,Bob` never closes a private chat, and a channel stays in the list when the server couldn't be told that you leave it.
+- Two bouncers on one computer with different ports are two, and networks with one name of two bouncer users are kept apart.
+- A message and an action with the same words at the same moment are both kept in the history.
+- Large histories are exported in parts, so they don't fill the memory, and deleting one says so when it didn't work.
+- Text logs of older versions are never deleted.
+- `/unmute` and `/quiets` tell mutes from bans where a server keeps both in one list. A ban for a time ends even if another one that was typed with it couldn't be set, and is tried again when the server doesn't answer.
+- Catching up on a server that gives few messages at a time goes on until everything is there.
+- `/lastlog -server` takes `-count`, `-case`, `-regex` and `-events`. `/friend` with many nicks asks the server once, and `/foreach` refuses what is only for the open buffer.
+- Before a backup is restored, everything that it replaces is told, such as sounds and color themes.
 - `/import` only takes over commands that tell the network something. Others could start a program in a roundabout way, such as with `/allserv` or an alias.
 - Imported servers whose address has nothing in common with the network aren't added to it, and an encrypted network never goes to a bouncer without encryption by itself. `/import` says so, and which bouncer a network goes through from then on.
 - Passwords, keys and commands from an imported file aren't used for a server without encryption when they were for one with it. If both have the same address, the network is encrypted from then on.

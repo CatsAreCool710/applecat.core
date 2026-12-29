@@ -48,18 +48,6 @@ internal sealed class TextLog : IAsyncDisposable
     /// <summary>The list as it was once, which had every file that something was added to.</summary>
     private string? OldListPath => ListPath is { } list ? Path.Combine(Path.GetDirectoryName(list)!, "log-files.txt") : null;
 
-    private static bool BeginsAsLog(string file)
-    {
-        try
-        {
-            return File.Exists(file) && File.ReadLines(file).FirstOrDefault()?.StartsWith("--- Log opened ", StringComparison.Ordinal) == true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
     /// <summary>The files that were written here. Only the writer uses it.</summary>
     private HashSet<string>? _written;
 
@@ -77,9 +65,8 @@ internal sealed class TextLog : IAsyncDisposable
             }
             else if (OldListPath is { } older && File.Exists(older))
             {
-                // It has files too that were there before. Only those that begin as a log does are surely from here.
-                _written.UnionWith(File.ReadAllLines(older).Where(l => l.Length > 0 && BeginsAsLog(l)));
-                File.WriteAllLines(ListPath!, _written);
+                // It has files too that were there before, and nothing tells which. None of them is ever deleted.
+                File.WriteAllLines(ListPath!, []);
                 File.Delete(older);
             }
         }

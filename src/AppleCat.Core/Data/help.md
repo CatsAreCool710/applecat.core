@@ -251,6 +251,7 @@ See: search, lastlog
 - `/lastlog -before 2 -after 2 dinner`: with two messages before and after each
 - `/lastlog -count dinner`: only says how many there are
 - `/lastlog -JOINS ann`: lists when ann joined
+- `/lastlog -server -events ann`: searches what your server or bouncer keeps, joins and the like too
 - `/lastlog -regex colou?r 20`: the newest 20 that a regular expression fits. It looks at the nick and then the message
 See: find, search, log, levels
 
@@ -266,6 +267,9 @@ See: history, clear
 - `/history`: loads older messages, from this computer and from the server
 - `/history list`: lists every buffer that something is kept from, also of networks that you removed
 - `/history list #cats`: only those with a text in them
+- `/history list -closed`: only those that aren't open, such as channels that you left long ago
+- `/history open #cats`: opens a closed one to read it, without joining the channel
+- `/history open -network Example #cats`: the same for one on another network
 See: scrollback, playback, export, deletehistory
 
 ## playback
@@ -835,7 +839,7 @@ See: mute, quiets
 See: ban, unban, exceptions
 
 ## quiets
-- `/quiets`: lists who is muted here
+- `/quiets`: lists who is muted here, also where the server keeps them among the bans
 - `/quiets #cats`: the same for another channel
 See: mute, unmute
 

@@ -25,8 +25,11 @@ namespace AppleCat.Core;
 /// <summary>What is in a backup.</summary>
 public sealed record BackupContents(bool HasHistory, bool HasScripts, bool HasPasswords)
 {
+    /// <summary>The folders in it, as the user knows them. What is in those now is replaced as a whole.</summary>
+    public string Folders { get; init; } = "";
+
     /// <summary>What restoring it does, to say before.</summary>
-    public string Replaces => $"This replaces: settings{(HasScripts ? ", scripts" : "")}{(HasHistory ? ", history" : "")}. "
+    public string Replaces => $"This replaces: settings{(Folders.Length > 0 ? ", " + Folders : "")}{(HasHistory ? ", history" : "")}. "
         + $"What you have now is kept in the folder {Backup.Replaced}, beside your settings, until the next time you restore.";
 }
 
@@ -69,6 +72,11 @@ public static class Backup
     internal const string OwnSounds = "sounds";
 
     private static readonly string[] _folders = [.. _scriptFolders, Certificates, Themes, OwnSounds, ColorThemes.Folder];
+
+    private static readonly (string Folder, string Name)[] _folderNames =
+    [
+        ("scripts", "scripts"), ("plugins", "plugins"), (OwnSounds, "people sounds"), (Themes, "sound themes"), (ColorThemes.Folder, "color themes"), (Certificates, "your certificates"),
+    ];
 
     /// <summary>Where a backup waits to be used by the next start.</summary>
     private const string Waiting = "restore";
@@ -220,7 +228,10 @@ public static class Backup
     {
         using var zip = ZipFile.OpenRead(path);
         return zip.GetEntry(SettingsName) is null ? throw new InvalidDataException("It isn't an AppleCat backup")
-            : new(zip.GetEntry(HistoryName) is not null, zip.Entries.Any(e => IsScript(NameOf(e))), zip.GetEntry(PasswordsName) is not null);
+            : new(zip.GetEntry(HistoryName) is not null, zip.Entries.Any(e => IsScript(NameOf(e))), zip.GetEntry(PasswordsName) is not null)
+            {
+                Folders = string.Join(", ", _folderNames.Where(f => zip.Entries.Any(e => NameOf(e).StartsWith(f.Folder + "/", StringComparison.Ordinal))).Select(f => f.Name)),
+            };
     }
 
     /// <summary>

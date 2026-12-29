@@ -65,13 +65,22 @@ public sealed partial class ChatApp
     public async Task<(int Count, string? Problem)> ExportAsync(string networkId, string key, string path, ExportChoice? choice = null)
     {
         choice ??= new ExportChoice();
-        var all = await History.FindAsync(networkId, key, l => !l.IsDeleted && l.Time >= (choice.Since ?? DateTimeOffset.MinValue)
-            && (!choice.IsOnlyMessages || l.Kind is LineKind.Message or LineKind.Action or LineKind.Notice), null, 0, 0, int.MaxValue);
-        if (all.Count == 0)
+        var since = choice.Since ?? DateTimeOffset.UnixEpoch;
+        bool Fits(StoredLine l) => !l.IsDeleted && (!choice.IsOnlyMessages || l.Kind is LineKind.Message or LineKind.Action or LineKind.Notice);
+        var page = await History.PageAsync(networkId, key, since, null, ExportPage);
+
+        // The file is only made when there is something for it.
+        while (!page.IsEmpty && !page.Any(Fits))
+        {
+            page = await History.PageAsync(networkId, key, since, page[^1], ExportPage);
+        }
+
+        if (page.IsEmpty)
         {
             return (0, NothingKept);
         }
 
+        var count = 0;
         try
         {
             if (Path.GetDirectoryName(Path.GetFullPath(path)) is { } folder)
@@ -88,9 +97,25 @@ public sealed partial class ChatApp
                 // Some USB sticks know nothing about whose file it is. What really fails, fails below.
             }
 
-            await File.WriteAllLinesAsync(path, all.Lines.Select(l => choice.HidesAddresses && l!.Kind is not (LineKind.Message or LineKind.Action or LineKind.Notice)
-                ? Address().Replace(TextLog.Write(l), "") : TextLog.Write(l!)));
-            return (all.Count, null);
+            // What comes in while it is written is for the next time.
+            var end = Clock.GetUtcNow();
+            await using var file = new StreamWriter(path);
+            for (; !page.IsEmpty; page = await History.PageAsync(networkId, key, since, page[^1], ExportPage))
+            {
+                foreach (var line in page.Where(Fits))
+                {
+                    var text = TextLog.Write(line);
+                    await file.WriteLineAsync(choice.HidesAddresses && line.Kind is not (LineKind.Message or LineKind.Action or LineKind.Notice) ? Address().Replace(text, "") : text);
+                    count++;
+                }
+
+                if (page[^1].Time > end)
+                {
+                    break;
+                }
+            }
+
+            return (count, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -137,6 +162,7 @@ public sealed partial class ChatApp
         return (files, trouble ?? (files == 0 ? NothingKept : null));
     }
 
+    private const int ExportPage = 2000;
     private const string NothingKept = "No history for this buffer";
 
     /// <summary>Where someone connects from, behind their nick.</summary>
@@ -144,10 +170,43 @@ public sealed partial class ChatApp
     private static partial System.Text.RegularExpressions.Regex Address();
 
     /// <summary>Deletes everything that is kept from a conversation, and clears it if it is open. Text logs, and what the server keeps, stay.</summary>
-    public void DeleteHistory(string networkId, string key)
+    public void DeleteHistory(string networkId, string key) => _ = DeleteHistoryAsync(networkId, key);
+
+    /// <summary>The same, and gives how many lines were deleted, or null when the disk didn't let it. Then nothing is cleared.</summary>
+    public async Task<int?> DeleteHistoryAsync(string networkId, string key)
     {
-        History.Forget(networkId, key);
-        OpenOf(networkId, key)?.Clear();
+        var count = await History.ForgetAsync(networkId, key);
+        if (count is not null)
+        {
+            OpenOf(networkId, key)?.Clear();
+        }
+
+        return count;
+    }
+
+    /// <summary>Whether a kept conversation is in the list of buffers now.</summary>
+    public bool IsOpen(SavedConversation saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        return OpenOf(saved.NetworkId, saved.Name) is not null;
+    }
+
+    /// <summary>
+    /// Shows a kept conversation again without joining the channel. Until it is closed or joined, it
+    /// is only there to be read. Null for a network that was removed: that can only be exported.
+    /// </summary>
+    public Conversation? OpenKept(SavedConversation saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        if (Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId) is not { } network)
+        {
+            return null;
+        }
+
+        var name = NameOf(saved);
+        var conversation = network.Rules.IsChannel(name) ? network.Open(name, ConversationKind.Channel) : network.OpenChat(name);
+        Current = conversation;
+        return conversation;
     }
 }
 

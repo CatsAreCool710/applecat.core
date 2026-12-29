@@ -49,7 +49,7 @@ public sealed class BackupTests : IDisposable
     public void Everything_comes_back_on_another_computer() => OneThread.Run(async () =>
     {
         var path = await MakeAsync(hasHistory: true, "secret");
-        Assert.Equal(new BackupContents(true, true, true), Backup.Look(path));
+        Assert.Equal(new BackupContents(true, true, true) { Folders = "scripts" }, Backup.Look(path));
         using (var zip = ZipFile.OpenRead(path))
         using (var reader = new StreamReader(zip.GetEntry("passwords.p12")!.Open()))
         {
@@ -84,7 +84,7 @@ public sealed class BackupTests : IDisposable
     [Fact]
     public void Passwords_are_left_out_or_left_alone_without_one() => OneThread.Run(async () =>
     {
-        Assert.Equal(new BackupContents(false, true, false), Backup.Look(await MakeAsync(hasHistory: false, null)));
+        Assert.Equal(new BackupContents(false, true, false) { Folders = "scripts" }, Backup.Look(await MakeAsync(hasHistory: false, null)));
         var path = await MakeAsync(hasHistory: false, "secret");
         Directory.CreateDirectory(In("two"));
         File.WriteAllText(In("two", "secrets.json"), "mine");

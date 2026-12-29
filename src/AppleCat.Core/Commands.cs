@@ -117,7 +117,11 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
 }
 
 /// <summary>Something that can be typed after a slash. <paramref name="Run"/> says whether it could be done.</summary>
-public sealed record Command(string Name, string Usage, string About, Func<CommandCall, Task<bool>> Run, params string[] Aliases);
+public sealed record Command(string Name, string Usage, string About, Func<CommandCall, Task<bool>> Run, params string[] Aliases)
+{
+    /// <summary>It does what is in a menu, for whatever is open there.</summary>
+    internal bool IsForShown { get; init; }
+}
 
 /// <summary>Everything that can be typed after a slash.</summary>
 public static partial class Commands
@@ -221,7 +225,7 @@ public static partial class Commands
         new("kick", "[-yes] [CHANNEL] NICK[,NICK…] [REASON]", "Kicks someone from the channel, or several at once", Kick),
         new("bans", "[CHANNEL] [NICK or TEXT]", "Lists the bans of a channel, or only those that fit someone or have a text in them",
             c => c.TakeChannel().Text.Length > 0 ? FindBans(c) : ListOf(c, 'b', "bans"), "banlist"),
-        new("quiets", "[CHANNEL]", "Lists the mutes of a channel (+q)", c => ListOf(c, 'q', "quiets"), "quietlist"),
+        new("quiets", "[CHANNEL]", "Lists the mutes of a channel (+q)", Quiets, "quietlist"),
         new("exceptions", ExceptionUsage, "Lists the ban exceptions of a channel (+e), or adds or removes some", c => Exceptions(c, 'e', "exceptions"), "exceptlist"),
         new("op", "[-yes] [CHANNEL] NICK…", "Gives op (+o)", c => Status(c, 'o', true)),
         new("deop", "[-yes] [CHANNEL] NICK…", "Removes op (-o)", c => Status(c, 'o', false), "dop"),
@@ -451,7 +455,7 @@ public static partial class Commands
     /// <summary>A command by its name or another name for it. What the interface can do comes last, and of that first what scripts and plugins put there, which can be told what it is for.</summary>
     public static Command? Find(ChatApp app, string name) => app.Extensions.FindCommand(name) ?? (ByName.GetValueOrDefault(name) is { } own && Needs.WhyNot(app, own.Name) is null ? own : null)
         ?? (app.Extensions.Actions.Concat(ActionsOf(app)).FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
-            ? new Command(action.Name, action.RunOn is null ? "" : action.Place switch { ActionPlace.Message => "[NUMBER]", ActionPlace.Nick => "[NICK]", _ => "" }, action.About, c => Act(c, action)) : null);
+            ? new Command(action.Name, action.RunOn is null ? "" : action.Place switch { ActionPlace.Message => "[NUMBER]", ActionPlace.Nick => "[NICK]", _ => "" }, action.About, c => Act(c, action)) { IsForShown = action.RunOn is null } : null);
 
     /// <summary>
     /// Does what is in a menu. What is in that of messages or nicks can be told which one: the last message
@@ -997,6 +1001,33 @@ public static partial class Commands
         }
     }
 
+    /// <summary>Where a quiet is a kind of ban, those are picked out of the bans, with the numbers that /unmute takes.</summary>
+    private static async Task<bool> Quiets(CommandCall c)
+    {
+        if (c.Network.Rules.QuietFor("a!*@*") is not { Mode: 'b' })
+        {
+            return await ListOf(c, 'q', "quiets");
+        }
+
+        if (c.TakeChannel().Channel is not { } name || c.Network.Find(name) is not { Kind: ConversationKind.Channel } channel)
+        {
+            return await Usage(c, "quiets");
+        }
+
+        if (await c.Network.FetchListAsync(channel, 'b') is not { } all)
+        {
+            return await Problem(c, $"The quiets of {name} didn't come");
+        }
+
+        var quiets = all.Where(e => BanMasks.IsQuiet(e.Mask)).ToList();
+        foreach (var (index, entry) in quiets.Index())
+        {
+            Show(c, $"{index + 1}. {entry.Mask}" + (entry.SetBy is { } by ? $", by {IrcSource.Parse(by).Name}" : "") + (entry.SetAt is { } at ? $", {at.ToLocalTime():g}" : ""));
+        }
+
+        return await Answer(c, quiets.Count == 0 ? $"{name}: no quiets" : Listed(c, $"{name}: {Wording.Count(quiets.Count, "quiet", "quiets")}"));
+    }
+
     private static Task<bool> ListOf(CommandCall c, char mode, string command) => c.TakeChannel().Channel is { } channel
         ? c.Network.SendAsync("MODE", channel, "+" + mode) : Usage(c, command);
 
@@ -1305,12 +1336,17 @@ public static partial class Commands
             return await Usage(c, "part");
         }
 
-        foreach (var where in names.Distinct(c.Network.Names).Select(c.Network.Find).OfType<Conversation>().ToList())
+        // Only channels: a list can have a nick in it too, and that would close a private chat for good.
+        var wrong = names.Distinct(c.Network.Names).Where(n => c.Network.Find(n) is not { Kind: ConversationKind.Channel }).ToList();
+        foreach (var where in names.Distinct(c.Network.Names).Select(c.Network.Find).OfType<Conversation>().Where(w => w.Kind == ConversationKind.Channel).ToList())
         {
-            await c.Network.LeaveAsync(where, reason, isKept ? true : null);
+            if (!await c.Network.LeaveAsync(where, reason, isKept ? true : null))
+            {
+                return false;
+            }
         }
 
-        return true;
+        return wrong.Count == 0 || await Problem(c, $"{Wording.Names(wrong)} {(wrong.Count == 1 ? "isn't a channel" : "aren't channels")} that you have here");
     }
 
     private static async Task<bool> Query(CommandCall c)
@@ -1594,10 +1630,7 @@ public static partial class Commands
         var nicks = c.Rest.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
         if (nicks.Length > 0)
         {
-            foreach (var nick in nicks)
-            {
-                c.Network.SetFriend(nick, isFriend);
-            }
+            c.Network.SetFriends(nicks, isFriend);
 
             var who = Wording.Names(nicks);
             return Answer(c, nicks.Length == 1 ? isFriend ? $"{who} is a friend" : $"{who} is no longer a friend"

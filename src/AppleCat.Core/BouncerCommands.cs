@@ -224,7 +224,7 @@ public static partial class Commands
     /// <summary>Modules of ZNC's networks only listen on that network.</summary>
     private static async Task<bool> OnZnc(CommandCall c, string name, Func<ChatNetwork, Task<bool>> work) =>
         c.Network.Config.BouncerNetwork.Equals(name, StringComparison.OrdinalIgnoreCase) ? await work(c.Network)
-        : c.App.Networks.FirstOrDefault(n => n is { IsConnected: true, Config.Bouncer: BouncerKind.Znc } && n.Config.Host == c.Network.Config.Host
+        : c.App.Networks.FirstOrDefault(n => n is { IsConnected: true, Config.Bouncer: BouncerKind.Znc } && n.IsOnSameBouncer(c.Network)
             && n.Config.BouncerNetwork.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } its ? await work(its)
         : await Problem(c, $"ZNC only does that on {name} itself. Type /bouncer import {name} first");
 

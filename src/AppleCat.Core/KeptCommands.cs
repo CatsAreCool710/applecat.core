@@ -29,11 +29,12 @@ public static partial class Commands
 
     private static ImmutableArray<Command> KeptCommands() =>
     [
-        new("history", "[list [TEXT]]", "Loads older messages, or lists all buffers that something is kept from", async c =>
+        new("history", "[list [-closed] [TEXT], or open [-network NAME] BUFFER]", "Loads older messages, lists all buffers that something is kept from, or opens a closed one to read it, without joining the channel", async c =>
         {
             var (word, rest) = CommandCall.Split(c.Rest);
             return word.Length == 0 ? await LoadOlderAsync(c.App, c.Conversation) >= 0
                 : word.Equals("list", StringComparison.OrdinalIgnoreCase) ? await ListKept(c, rest)
+                : word.Equals("open", StringComparison.OrdinalIgnoreCase) ? await OpenKept(c, rest)
                 : await Usage(c, "history");
         }),
         new("export", "[-days NUMBER] [-messages] [-nohosts] [-network NAME] [-buffer NAME or -all] [FILE or FOLDER]", "Writes everything kept from a buffer to a text file", Export),
@@ -42,10 +43,12 @@ public static partial class Commands
 
     private static async Task<bool> ListKept(CommandCall c, string text)
     {
-        var all = (await c.App.KeptAsync()).Select(s => (Saved: s, Text: c.App.Describe(s))).Where(s => s.Text.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var isClosed = CommandCall.Split(text) is var (first, after) && first.Equals("-closed", StringComparison.OrdinalIgnoreCase);
+        text = isClosed ? after : text;
+        var all = (await c.App.KeptAsync()).Where(s => !isClosed || !c.App.IsOpen(s)).Select(s => (Saved: s, Text: c.App.Describe(s))).Where(s => s.Text.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
         if (all.Count == 0)
         {
-            return await Problem(c, text.Length == 0 ? "No history is saved" : $"No history for {text}");
+            return await Problem(c, text.Length == 0 ? isClosed ? "No closed buffer has history" : "No history is saved" : $"No history for {text}");
         }
 
         foreach (var saved in all)
@@ -54,6 +57,26 @@ public static partial class Commands
         }
 
         return await Answer(c, $"{Wording.Count(all.Count, "buffer", "buffers")}, {Wording.Count(all.Sum(s => s.Saved.Count), "line", "lines")}");
+    }
+
+    private static readonly ImmutableDictionary<string, bool> OpenOptions = ImmutableDictionary<string, bool>.Empty.Add("network", true);
+
+    private static async Task<bool> OpenKept(CommandCall c, string text)
+    {
+        var typed = CommandOptions.Read(text, OpenOptions);
+        if (typed.Problem is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
+        if (typed.Words.Count != 1)
+        {
+            return await Usage(c, "history");
+        }
+
+        var (found, problem) = await FindKept(c, typed.Has("network") ? typed["network"] : null, typed.Words[0]);
+        return found is null ? await Problem(c, problem!)
+            : c.App.OpenKept(found) is not null || await Problem(c, $"{c.App.NameOf(found)} is of a network that you removed. To read it, use /export");
     }
 
     /// <summary>The networks that something typed after -network means, by their IDs. One that was removed is known by "removed", or by the start of its ID.</summary>
@@ -195,7 +218,8 @@ public static partial class Commands
             return await Answer(c, $"{where} has {Wording.Count(found.Count, "line", "lines")} in the history. To delete them for good, type /deletehistory {again} -yes. Text logs and bookmarks stay");
         }
 
-        c.App.DeleteHistory(found.NetworkId, found.Name);
-        return await Answer(c, $"{Wording.Count(found.Count, "line", "lines")} deleted from the history of {where}");
+        return await c.App.DeleteHistoryAsync(found.NetworkId, found.Name) is null
+            ? await Problem(c, $"The history of {where} couldn't be deleted{(c.App.History.Problem is { } why ? ": " + why : "")}")
+            : await Answer(c, $"{Wording.Count(found.Count, "line", "lines")} deleted from the history of {where}");
     }
 }

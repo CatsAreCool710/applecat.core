@@ -116,12 +116,12 @@ public sealed partial class ChatNetwork
 
     private IEnumerable<string> FriendsToWatch => IsWholeBouncer ? [] : Config.Friends;
 
-    /// <summary>Whether another entry is for the same user of the same bouncer.</summary>
+    /// <summary>Whether another entry is for the same user of the same bouncer. Two can run on one computer, each at a port of its own.</summary>
     public bool IsOnSameBouncer(ChatNetwork other)
     {
         ArgumentNullException.ThrowIfNull(other);
         return other == this || (Config.Bouncer != BouncerKind.None && Config.Bouncer == other.Config.Bouncer
-            && Config.Host.Equals(other.Config.Host, StringComparison.OrdinalIgnoreCase) && Config.BouncerUser == other.Config.BouncerUser);
+            && Config.Host.Equals(other.Config.Host, StringComparison.OrdinalIgnoreCase) && Config.Port == other.Config.Port && Config.BouncerUser == other.Config.BouncerUser);
     }
 
     /// <summary>How the network is, and why when it isn't connected. That includes the bouncer's own connection to it.</summary>
@@ -226,7 +226,13 @@ public sealed partial class ChatNetwork
         (entry ?? this).Tell(null, isNew ? LineKind.Error : LineKind.Info, isNew ? Levels.ClientError : Levels.Crap, text, about);
     }
 
-    private string KeyOf(string id) => $"{Options.NameOf(Config.Bouncer)}|{Config.Host}|{Config.BouncerUser}|{id}".ToLowerInvariant();
+    private string KeyOf(string id) => $"{Options.NameOf(Config.Bouncer)}|{Config.Host}|{Config.Port}|{Config.BouncerUser}|{id}".ToLowerInvariant();
+
+    /// <summary>Earlier the port wasn't kept with it. What was known then still is, unless there are two bouncers that it could be of.</summary>
+    private bool IsKnownOnBouncer(string id) => App.Settings.BouncerNetworksKnown.Contains(KeyOf(id))
+        || (App.Settings.BouncerNetworksKnown.Contains($"{Options.NameOf(Config.Bouncer)}|{Config.Host}|{Config.BouncerUser}|{id}".ToLowerInvariant())
+            && !App.Networks.Any(n => n.Config.Bouncer == Config.Bouncer && n.Config.BouncerUser == Config.BouncerUser && n.Config.Port != Config.Port
+                && n.Config.Host.Equals(Config.Host, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>This network of the bouncer is here, or was taken away, so nobody needs to be told of it.</summary>
     internal void KnowOnBouncer(string id, string name)
@@ -261,7 +267,7 @@ public sealed partial class ChatNetwork
         var found = new List<BouncerNetwork>();
         foreach (var network in BouncerNetworks.Values.OrderBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase).ToList())
         {
-            var isKnown = App.Settings.BouncerNetworksKnown.Contains(KeyOf(network.Id));
+            var isKnown = IsKnownOnBouncer(network.Id);
             KnowOnBouncer(network.Id, network.Name);
             if (!isKnown && NetworkEdits.FindBouncerNetwork(App, this, network) is null)
             {

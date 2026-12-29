@@ -362,7 +362,7 @@ public sealed class ThirdAuditTests : IDisposable
     });
 
     [Fact]
-    public void A_log_of_older_versions_is_only_ours_when_it_begins_like_one() => OneThread.Run(async () =>
+    public void A_log_of_older_versions_is_never_deleted() => OneThread.Run(async () =>
     {
         File.WriteAllText(In("ours.log"), "--- Log opened Mon Dec 28 10:00:00 2026\nx\n");
         File.WriteAllText(In("notes.txt"), "My notes\n--- Log opened Mon Dec 28 10:00:00 2026\n");
@@ -377,7 +377,7 @@ public sealed class ThirdAuditTests : IDisposable
             log.Forget(DateTimeOffset.UtcNow.AddDays(-30));
         }
 
-        Assert.False(File.Exists(In("ours.log")));
+        Assert.True(File.Exists(In("ours.log")));
         Assert.True(File.Exists(In("notes.txt")));
         Assert.False(File.Exists(In("log-files.txt")));
         Assert.Empty(File.ReadAllLines(In("own-logs.txt")));

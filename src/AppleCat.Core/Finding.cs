@@ -76,7 +76,7 @@ public sealed class Finding(ChatApp app)
 
     /// <summary>What makes it another message: the same can be said in two channels at once.</summary>
     private static object KeyOf(FoundLine f) => f.Line.MessageId is { } id ? (f.NetworkId, f.Conversation, id)
-        : (f.NetworkId, f.Conversation, f.Line.Time.ToUnixTimeMilliseconds(), f.Line.Sender, f.Line.Text);
+        : (f.NetworkId, f.Conversation, f.Line.Time.ToUnixTimeMilliseconds(), f.Line.Kind, f.Line.Sender, f.Line.Text);
 
     /// <summary>What is open isn't all kept: the history can be off, for all or for one.</summary>
     private ImmutableArray<FoundLine> Together(ImmutableArray<FoundLine> kept, Conversation? where, Func<ChatLine, bool> fits, int most)

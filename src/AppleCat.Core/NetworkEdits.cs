@@ -231,7 +231,7 @@ public static partial class NetworkEdits
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(bouncer);
         ArgumentNullException.ThrowIfNull(network);
-        return app.Networks.FirstOrDefault(n => n.Config.Bouncer == bouncer.Config.Bouncer && n.Config.Host == bouncer.Config.Host
+        return app.Networks.FirstOrDefault(n => n.IsOnSameBouncer(bouncer)
             && (n.Config.BouncerNetwork.Equals(network.Name, StringComparison.OrdinalIgnoreCase) || (network.Id.Length > 0 && n.Config.BouncerNetworkId == network.Id)));
     }
 

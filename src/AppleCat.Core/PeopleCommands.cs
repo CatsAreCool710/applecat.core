@@ -333,6 +333,12 @@ public static partial class Commands
         }
 
         var all = places.ToList();
+        if (all.Count > 0 && Find(c.App, CommandCall.Split(c.Rest.TrimStart('/', '^')).First) is { IsForShown: true } menu)
+        {
+            // It would do the same to the open one again and again.
+            return await Problem(c, $"/{menu.Name} is for the buffer that you are in, so it can't be done in others");
+        }
+
         var isDone = true;
         foreach (var place in all)
         {
