@@ -328,7 +328,8 @@ public sealed class LinkPreviews(ChatApp app)
             Remember(target, found is null ? null : found with { Image = default });
             return found is { Spoken.Length: > 0 } ? found : null;
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or SocketException or DomException or InvalidOperationException or UriFormatException)
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or SocketException or DomException
+            or InvalidOperationException or NotSupportedException or ArgumentException or UriFormatException)
         {
             Remember(target, null);
             _failedAt[target] = app.Clock.GetTimestamp();
@@ -412,9 +413,9 @@ public sealed class LinkPreviews(ChatApp app)
                 return parser.ParseHead(Encoding.GetEncoding(letters.Trim('"', '\'')).GetString(page));
             }
         }
-        catch (ArgumentException)
+        catch (Exception e) when (e is ArgumentException or NotSupportedException)
         {
-            // There are no such letters.
+            // There are no such letters, or none that are safe to read, such as UTF-7.
         }
 
         using var stream = new MemoryStream(page);

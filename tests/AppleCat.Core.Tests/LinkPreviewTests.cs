@@ -40,6 +40,7 @@ public sealed class LinkPreviewTests
                 "/cat.png" => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } } },
                 "/deep" => Page("<head><title>Deep</title></head><body><div>" + string.Concat(Enumerable.Range(0, 520).Select(i => $"<b a={i}>")) + "</div>" + string.Concat(Enumerable.Repeat("<div>x</div>", 41000))),
                 "/latin" => new HttpResponseMessage { Content = new ByteArrayContent([.. "<title>Caf"u8, 0xE9, .. "</title>"u8]) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=iso-8859-1") } } },
+                "/seven" or "/seven-only" => new HttpResponseMessage { Content = new ByteArrayContent(request.RequestUri.AbsolutePath == "/seven" ? "<title>Seven</title>"u8.ToArray() : "+ADw-title+AD4-Seven+ADw-/title+AD4-"u8.ToArray()) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=utf-7") } } },
                 "/large" => Page("<title>Long one</title>" + new string('x', 2_000_000)),
                 "/file.zip" => new HttpResponseMessage { Content = new ByteArrayContent([1]) { Headers = { ContentType = new("application/zip") } } },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
@@ -105,6 +106,67 @@ public sealed class LinkPreviewTests
         Assert.Null(await t.App.LinkPreviews.CardAsync(a, line, link));
         Assert.DoesNotContain(site.Asked, s => s != "https://example.org/cats" && s != "https://example.org/cat.png");
         Assert.True(await Commands.TypedAsync(t.App, a, "/title"));
+    });
+
+    [Fact]
+    public void Pages_in_letters_that_are_not_read_any_more_are_read_as_usual() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        Assert.Equal("title: Seven", (await links.LookAsync("https://example.org/seven", null, isWithPicture: false))?.Spoken);
+        Assert.Null(await links.LookAsync("https://example.org/seven-only", null, isWithPicture: false));
+    });
+
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("deflate")]
+    [InlineData("br")]
+    [InlineData("zstd")]
+    public void A_damaged_page_has_no_title_and_is_not_asked_for_again(string packed) => OneThread.Run(async () =>
+    {
+        // The real way to a site on this computer, as the damage is found when it is unpacked.
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var asked = 0;
+        var serving = Task.Run(async () =>
+        {
+            while (true)
+            {
+                using var visitor = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
+                asked++;
+                var stream = visitor.GetStream();
+                await stream.ReadAtLeastAsync(new byte[4096], 16, cancellationToken: TestContext.Current.CancellationToken);
+                byte[] body = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3, .. Enumerable.Repeat((byte)0xFF, 300)];
+                await stream.WriteAsync((byte[])[.. Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: {packed}\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"), .. body], TestContext.Current.CancellationToken);
+            }
+        }, TestContext.Current.CancellationToken);
+        try
+        {
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            using var here = new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                ConnectCallback = async (_, stop) =>
+                {
+                    var client = new System.Net.Sockets.TcpClient();
+                    await client.ConnectAsync(IPAddress.Loopback, port, stop);
+                    return client.GetStream();
+                },
+            };
+            await using var t = new TestApp();
+            t.App.LinkPreviews = new LinkPreviews(t.App) { Handler = here };
+            var a = t.Network.Open("#cats", ConversationKind.Channel);
+            t.Network.Handle(new AppleCat.Irc.Session.MessageEvent { Sender = new("ann", "u", "h"), Conversation = "#cats", Text = "http://example.org/cats", Kind = AppleCat.Irc.Session.MessageKind.Message });
+            Assert.Equal("No title found for http://example.org/cats", await t.App.LinkPreviews.AskAsync(a, a.Lines[^1]));
+            Assert.Equal("No title found for http://example.org/cats", await t.App.LinkPreviews.AskAsync(a, a.Lines[^1]));
+            Assert.Equal(1, asked);
+        }
+        finally
+        {
+            listener.Stop();
+            await Assert.ThrowsAnyAsync<Exception>(() => serving);
+        }
     });
 
     [Fact]
