@@ -57,6 +57,8 @@ applecat.OnVariablesWanted(async names => _heat = names.Contains("heat") ? await
 
 It is for keys, aliases and messages, and isn't called for what your plugin says itself. After ten seconds the text goes out with what there is.
 
+For a menu item, `await applecat.RunOwnAsync(where, "roll", "")` runs the plugin's own command or, if it has none by that name, AppleCat's. It skips aliases and commands of other extensions. Pass the words after the command in the last argument.
+
 Settings of a plugin get a page in the settings window, like AppleCat's own:
 
 ```csharp

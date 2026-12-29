@@ -1242,7 +1242,7 @@ public sealed class ExtensionList(ChatApp app)
     // ---- Commands and time.
 
     /// <summary>A command by its name, unless it is that command asking, which means AppleCat's own.</summary>
-    internal Command? FindCommand(string name)
+    internal Command? FindCommand(string name, Extension? owner = null)
     {
         if (_running.Value?.Contains(name) == true)
         {
@@ -1251,7 +1251,8 @@ public sealed class ExtensionList(ChatApp app)
 
         foreach (var extension in Loaded)
         {
-            if (extension.OwnCommands.Find(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } found)
+            if ((owner is null || owner == extension)
+                && extension.OwnCommands.Find(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } found)
             {
                 return found.Command with { Run = c => Run(extension, found.Command, c) };
             }

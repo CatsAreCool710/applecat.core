@@ -205,6 +205,10 @@ public sealed partial class Extension
         App.AskCapability(name);
     }
 
+    /// <summary>Runs a command of this extension, or one of AppleCat's when it has none by that name.</summary>
+    public Task<bool> RunOwnAsync(Conversation where, string name, string rest) =>
+        Core.Commands.RunOwnAsync(App, where, name, rest, this);
+
     // ---- Adding.
 
     /// <summary>Adds a command, which goes before one of AppleCat's with the same name. Inside it, that name means AppleCat's.</summary>

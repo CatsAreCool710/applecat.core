@@ -301,7 +301,7 @@ A few functions of your own don't need a library. One is worth it when several s
 - `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
-- `run(command)`, `print(text, options)`: in the open buffer.
+- `run(command)`, `print(text, options)`: in the open buffer. For a menu item, `run("/roll", { own: true })` runs the script's own command or, if it has none by that name, AppleCat's. It skips aliases and commands of other extensions. This works on a network or a buffer too.
 - `speak(text)` has a text spoken, when the user lets scripts speak (`speech_scripts`), Do not disturb is off, and AppleCat is in front or may speak in the background. Ten within ten seconds are the most, unless `speech_scripts_limit` says otherwise.
 - `play(sound, about)` plays one of AppleCat's sounds, such as `"mention"`, or a sound file, such as `"dice.wav"`. `about` says what it means and is shown for those who don't hear it. Sounds follow the user's settings: volume, Do not disturb, and whether they play in the background. A script can play five of its own files in ten seconds. The answer is `false` when a file stays silent.
 - `picture(source, { title, text })` shows a picture in a window. `source` is a web address, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise of whether it was shown as a picture. In a terminal it usually isn't: then a line has the title, that text and the web address.

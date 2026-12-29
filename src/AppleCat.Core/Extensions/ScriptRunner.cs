@@ -457,7 +457,18 @@ internal sealed class ScriptRunner : IDisposable
             // One that was stopped for running on and on may not have noticed yet.
             if (!_extension.IsUnloaded)
             {
-                Watch(Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1)));
+                var where = Thing<Conversation>(a[0]);
+                var text = Text(a, 1);
+                if (a[2].AsBoolean())
+                {
+                    text = text.TrimEnd();
+                    var (name, rest) = CommandCall.Split(text.StartsWith('/') ? text[1..] : text);
+                    Watch(_extension.RunOwnAsync(where, name, rest));
+                }
+                else
+                {
+                    Watch(Commands.DoAsync(App, where, text));
+                }
             }
         });
 

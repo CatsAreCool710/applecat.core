@@ -69,7 +69,7 @@
     // To someone alone, without a line for the user, such as the cards of a player.
     whisper(nick, text) { return host.networkWhisper(this.id, String(nick), String(text)); }
     print(text, options) { this.server.print(text, options); }
-    run(text) { this.server.run(text); }
+    run(text, options) { this.server.run(text, options); }
     connect() { host.networkConnect(this.id); }
     disconnect(reason) { host.networkDisconnect(this.id, reason === undefined ? null : String(reason)); }
     same(one, other) { return host.networkSame(this.id, String(one), String(other)); }
@@ -123,7 +123,7 @@
       return Promise.resolve(true);
     }
 
-    run(text) { host.run(this.id, String(text)); }
+    run(text, options) { host.run(this.id, String(text), options?.own === true); }
     open() { host.conversationOpen(this.id); }
     close() { host.conversationClose(this.id); }
     person(nick) { return this.people.find(p => this.network.same(p.nick, nick)) ?? null; }
@@ -681,7 +681,7 @@
 
     network: name => network(host.networkCalled(String(name))),
     conversation: name => conversation(host.conversationCalled(String(name))),
-    run: text => applecat.current.run(text),
+    run: (text, options) => applecat.current.run(text, options),
     print: (text, options) => applecat.current.print(text, options),
     speak: text => host.speak(String(text)),
     pickFolder: ({ title = "Choose a folder" } = {}) => host.pickFolder(String(title)),

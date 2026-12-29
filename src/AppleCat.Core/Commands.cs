@@ -456,7 +456,7 @@ public static partial class Commands
         .ToImmutableDictionary(c => c.Name, c => c.Command, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A command by its name or another name for it. What the interface can do comes last, and of that first what scripts and plugins put there, which can be told what it is for.</summary>
-    public static Command? Find(ChatApp app, string name) => app.Extensions.FindCommand(name) ?? (ByName.GetValueOrDefault(name) is { } own && Needs.WhyNot(app, own.Name) is null ? own : null)
+    public static Command? Find(ChatApp app, string name) => app.Extensions.FindCommand(name) ?? OwnCommand(app, name)
         ?? (app.Extensions.Actions.Concat(ActionsOf(app)).FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } action
             ? new Command(action.Name, action.RunOn is null ? "" : action.Place switch { ActionPlace.Message => "[NUMBER]", ActionPlace.Nick => "[NICK]", _ => "" }, action.About, c => Act(c, action)) { IsForShown = action.RunOn is null } : null);
 
@@ -639,6 +639,21 @@ public static partial class Commands
     public static Task<bool> DoAsync(ChatApp app, Conversation conversation, string text) =>
         RunAsync(app, conversation, text, null, []);
 
+    private static Command? OwnCommand(ChatApp app, string name) =>
+        ByName.GetValueOrDefault(name) is { } own && Needs.WhyNot(app, own.Name) is null ? own : null;
+
+    /// <summary>Runs a command of AppleCat itself, even when the user has another command by that name.</summary>
+    public static Task<bool> RunOwnAsync(ChatApp app, Conversation conversation, string name, string rest) =>
+        RunOwnAsync(app, conversation, name, rest, null);
+
+    internal static Task<bool> RunOwnAsync(ChatApp app, Conversation conversation, string name, string rest, Extension? owner)
+    {
+        var text = $"/{name} {rest}";
+        var own = owner is not null && !HasSecret(app, conversation, text) && !IsHiddenFromScripts(conversation, text)
+            ? app.Extensions.FindCommand(name, owner) : null;
+        return RunCommandAsync(app, conversation, name, rest, own ?? OwnCommand(app, name));
+    }
+
     /// <summary>
     /// Whether what was typed has a password in it: a login, a server or bouncer command, or a
     /// channel's key. Scripts don't see it then, and it isn't remembered for the Up key.
@@ -813,13 +828,19 @@ public static partial class Commands
 
         // A script's command by the name of one of AppleCat's would get to see passwords.
         var isHidden = HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text);
-        if (((isHidden ? ByName.GetValueOrDefault(name) : null) ?? Find(app, name)) is not { } command)
+        var command = (isHidden ? ByName.GetValueOrDefault(name) : null) ?? Find(app, name);
+        if (command is null && app.Preferences.HasNumberCommands && rest.Length == 0 && name.Length is > 0 and < 4 && name.All(char.IsAsciiDigit))
         {
-            if (app.Preferences.HasNumberCommands && rest.Length == 0 && name.Length is > 0 and < 4 && name.All(char.IsAsciiDigit))
-            {
-                return RunAsync(app, conversation, "/buffer " + name, null, within);
-            }
+            return RunAsync(app, conversation, "/buffer " + name, null, within);
+        }
 
+        return RunCommandAsync(app, conversation, name, rest, command);
+    }
+
+    private static Task<bool> RunCommandAsync(ChatApp app, Conversation conversation, string name, string rest, Command? command)
+    {
+        if (command is null)
+        {
             app.Reply(conversation, NotHere(app, name) ?? $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
             return Task.FromResult(false);
         }

@@ -905,6 +905,37 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void A_menu_can_run_its_own_command_despite_an_alias_and_another_extension() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("clear", (_, where) => where.print("script"));
+            applecat.command("mine", (_, where) => where.run("/clear", { own: true }));
+            applecat.command("aliased", (_, where) => where.print("alias"));
+            """);
+        var folder = Path.Combine(t.App.Extensions.PluginFolder, "AppleCat.TestPlugin");
+        Directory.CreateDirectory(folder);
+        var built = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!, "AppleCat.TestPlugin.dll");
+        File.Copy(built, Path.Combine(folder, "AppleCat.TestPlugin.dll"));
+        Assert.True(await Type(t, "/plugin load applecat.testplugin"));
+        var plugin = t.App.Extensions.Find("AppleCat.TestPlugin")!;
+        var count = 0;
+        plugin.AddCommand("clear", "", "Counts", _ =>
+        {
+            count++;
+            return Task.FromResult(true);
+        });
+        t.App.Settings.Aliases["clear"] = "/aliased";
+        Assert.True(await Type(t, "/clear"));
+        Assert.Equal("alias", Texts(t)[^1]);
+        Assert.True(await Type(t, "/mine"));
+        Assert.Equal("script", Texts(t)[^1]);
+        Assert.True(await plugin.RunOwnAsync(t.App.Current!, "clear", ""));
+        Assert.Equal(1, count);
+        Assert.True(await Commands.RunOwnAsync(t.App, t.App.Current!, "clear", ""));
+        Assert.Empty(Texts(t));
+    });
+
+    [Fact]
     public void A_plugin_has_everything_and_can_be_let_go() => OneThread.Run(async () =>
     {
         await using var t = Start();
