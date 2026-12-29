@@ -43,6 +43,15 @@ public sealed class ExtensionConfig
 
     /// <summary>Where its files came from, when AppleCat installed them.</summary>
     public ExtensionOrigin? Origin { get; set; }
+
+    /// <summary>The names under which its actions have keys that the user chose, as of when it was last unloaded.</summary>
+    public List<string>? Shortcuts { get; set; }
+
+    /// <summary>When it was removed, while its data is still here.</summary>
+    public DateTimeOffset? RemovedAt { get; set; }
+
+    /// <summary>What it was, since a name alone doesn't tell.</summary>
+    public bool? WasPlugin { get; set; }
 }
 
 /// <summary>A command of a script or plugin, with what Tab offers for the word after those typed so far.</summary>

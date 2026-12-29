@@ -340,7 +340,8 @@ public sealed partial class ExtensionList(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(info);
         var left = info.Libraries.IsDefaultOrEmpty ? [] : info.Libraries.Where(l => Available(isPlugin: false).Contains(l.Name, StringComparer.OrdinalIgnoreCase) && UsersOf(l.Name).Count == 0).Select(l => l.Name).ToList();
-        return $"{info.Name} removed" + (left.Count == 0 ? "" : $". No other script needs {Wording.And(left)}. To remove {(left.Count == 1 ? "it" : "them")} too, type {string.Join(" and ", left.Select(l => "/script remove " + l))}");
+        var parted = _parted is { } last && last.Name.Equals(info.Name, StringComparison.OrdinalIgnoreCase) && last.Words.Length > 0 ? ". " + last.Words : "";
+        return $"{info.Name} removed{parted}" + (left.Count == 0 ? "" : $". No other script needs {Wording.And(left)}. To remove {(left.Count == 1 ? "it" : "them")} too, type {string.Join(" and ", left.Select(l => "/script remove " + l))}");
     }
 
     /// <summary>Where a script is, or would be.</summary>
@@ -763,7 +764,13 @@ public sealed partial class ExtensionList(ChatApp app)
     }
 
     /// <summary>Unloads it and deletes its files. Its settings and what it kept stay. Returns what is wrong, or null.</summary>
-    public string? Remove(string name, bool isPlugin)
+    public string? Remove(string name, bool isPlugin) => Remove(name, isPlugin, deletesData: false);
+
+    /// <summary>
+    /// Turns it off and deletes its files and its secrets, after <see cref="AskRemoval"/> was asked. Its other data goes too
+    /// if that is wanted. Returns what went wrong, or null. <see cref="Farewell"/> says what was deleted and what is still there.
+    /// </summary>
+    public string? Remove(string name, bool isPlugin, bool deletesData)
     {
         if (ExtensionInfo.IsReserved(name) || Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
         {
@@ -795,12 +802,12 @@ public sealed partial class ExtensionList(ChatApp app)
             }
             else
             {
-                File.Delete(Path.Combine(ScriptFolder, known + ".js"));
+                // The script last, so that it can be removed again when this doesn't work.
                 ExtensionPackage.Delete(Path.Combine(ScriptFolder, known));
+                File.Delete(Path.Combine(ScriptFolder, known + ".js"));
             }
 
-            ForgetOrigin(known);
-            return null;
+            return Part(known, isPlugin, deletesData);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -822,6 +829,7 @@ public sealed partial class ExtensionList(ChatApp app)
             return;
         }
 
+        NoteShortcuts(extension);
         var runner = _loaded[at].Runner;
         _loaded.RemoveAt(at);
         extension.Unload();

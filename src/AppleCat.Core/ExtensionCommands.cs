@@ -24,9 +24,9 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME, edit NAME, test NAME, find [TEXT], install NAME or FILE, refresh, update [NAME [-yes]], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME, edit NAME, test NAME, find [TEXT], install NAME or FILE, refresh, update [NAME [-yes]], news [NAME], page NAME, remove NAME [-data] [-yes], cleanup [NAME or -all] [-yes], check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, writes, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME [-yes]], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME [-yes]], news [NAME], page NAME, remove NAME [-data] [-yes], cleanup [NAME or -all] [-yes], check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
@@ -59,7 +59,8 @@ public static partial class Commands
         var all = c.App.Extensions;
         var kind = isPlugin ? "plugin" : "script";
         var (what, rest) = CommandCall.Split(c.Rest);
-        var isSure = what.ToUpperInvariant() is "INSTALL" or "UPDATE" && TakeYes(ref rest);
+        var isSure = what.ToUpperInvariant() is "INSTALL" or "UPDATE" or "REMOVE" or "CLEANUP" && TakeYes(ref rest);
+        var isAll = what.ToUpperInvariant() is "REMOVE" && TakeWord(ref rest, "-data") || what.ToUpperInvariant() is "CLEANUP" && TakeWord(ref rest, "-all");
         var name = rest;
         name = !isPlugin && name.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ? name[..^3] : name;
         what = what.ToUpperInvariant();
@@ -97,6 +98,11 @@ public static partial class Commands
             return Update(c, name, isPlugin, isSure);
         }
 
+        if (what == "CLEANUP")
+        {
+            return CleanUp(c, name, isPlugin, isAll, isSure);
+        }
+
         if (what == "PAGE" && name.Length > 0)
         {
             return OpenExtensionPage(c, name, isPlugin);
@@ -131,8 +137,7 @@ public static partial class Commands
             case "INSTALL":
                 return ExtensionInfo.IsName(rest) && !File.Exists(Uploads.PathOf(rest)) ? InstallFromCatalog(c, rest, isPlugin, isSure) : Install(c, rest, isPlugin, isSure);
             case "REMOVE":
-                var gone = all.InfoOf(all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name, isPlugin) with { Name = name };
-                return all.Remove(name, isPlugin) is { } kept ? Problem(c, kept) : Answer(c, all.Farewell(gone));
+                return Remove(c, name, isPlugin, isAll, isSure);
             case "PACK":
                 return Pack(c, name, isPlugin);
             case "NEW" when !isPlugin:
@@ -164,6 +169,74 @@ public static partial class Commands
             default:
                 return Usage(c, kind);
         }
+    }
+
+    /// <summary>Deletes one. When it has data, it is said first what becomes of that.</summary>
+    private static Task<bool> Remove(CommandCall c, string name, bool isPlugin, bool deletesData, bool isSure)
+    {
+        var (all, kind) = (c.App.Extensions, isPlugin ? "plugin" : "script");
+        var known = all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (known is not null && !isSure && all.AskRemoval(known, isPlugin) is { Data: { IsEmpty: false } data } question)
+        {
+            var command = $"/{kind} remove {known}";
+            return Answer(c, !data.HasData ? $"{question.Text}. To remove it, type {command} -yes"
+                : deletesData ? $"This removes {known} with {data.Words}, and can't be undone. To do it, type {command} -data -yes"
+                : $"{question.Text}. To remove it and keep its data, type {command} -yes. To delete all of it, type {command} -data -yes");
+        }
+
+        var gone = all.InfoOf(known ?? name, isPlugin) with { Name = known ?? name };
+        return all.Remove(name, isPlugin, deletesData) is { } kept ? Problem(c, kept) : Answer(c, all.Farewell(gone));
+    }
+
+    /// <summary>Lists what removed ones left behind, and deletes it for one or all.</summary>
+    private static Task<bool> CleanUp(CommandCall c, string name, bool isPlugin, bool isAll, bool isSure)
+    {
+        var (all, kind) = (c.App.Extensions, isPlugin ? "plugin" : "script");
+        var (left, problem) = all.LeftBehind();
+        if (problem is not null)
+        {
+            return Problem(c, problem);
+        }
+
+        // What nobody can tell the kind of is with both.
+        var its = left.Where(d => name.Length > 0 ? d.Name.Equals(name, StringComparison.OrdinalIgnoreCase) : d.IsPlugin is null || d.IsPlugin == isPlugin).ToList();
+        if (name.Length > 0 && (isAll || its.Count == 0))
+        {
+            return isAll ? Usage(c, kind)
+                : all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } here
+                    ? Problem(c, $"{here} is still here, and so is its data. To remove both, type /{kind} remove {here} -data")
+                    : Problem(c, $"No {kind} {name} left anything behind");
+        }
+
+        if (its.Count == 0)
+        {
+            return Answer(c, $"No removed {kind} left anything behind");
+        }
+
+        if (isSure && (name.Length > 0 || isAll))
+        {
+            var words = string.Join(". ", its.Select(d => $"{d.Name}: {d.Words}"));
+            return all.DeleteLeft(its) is { } wrong ? Problem(c, wrong) : Answer(c, "Deleted for good. " + words);
+        }
+
+        foreach (var data in its)
+        {
+            var when = data.RemovedAt is { } removed ? $", removed on {Wording.Day(removed)}" : data.ChangedAt is { } changed ? $", last changed on {Wording.Day(changed)}" : "";
+            Show(c, $"{data.Name}, a {data.Kind}{when}: {data.Words}");
+        }
+
+        var each = name.Length > 0 ? its[0].Name : isAll ? "-all" : null;
+        return Answer(c, Listed(c, Wording.Count(its.Count, $"removed {kind} left something behind", $"removed {kind}s left something behind"),
+            each is not null ? $". To delete it for good, type /{kind} cleanup {each} -yes" : $". To delete it for good, type /{kind} cleanup NAME, or /{kind} cleanup -all for all"));
+    }
+
+    /// <summary>Takes an option out of what was typed, wherever it is, and tells whether it was there.</summary>
+    private static bool TakeWord(ref string text, string option)
+    {
+        var words = text.Split(' ');
+        var left = words.Where(w => !w.Equals(option, StringComparison.OrdinalIgnoreCase)).ToList();
+        text = string.Join(' ', left).Trim();
+        return left.Count < words.Length;
     }
 
     /// <summary>Loads a script or plugin again each time that its maker saves it.</summary>

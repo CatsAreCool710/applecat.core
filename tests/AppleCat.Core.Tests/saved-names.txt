@@ -1306,7 +1306,10 @@ ExecShell: Cmd
 ExecShell: PowerShell
 ExtensionConfig.IsOn
 ExtensionConfig.Origin
+ExtensionConfig.RemovedAt
+ExtensionConfig.Shortcuts
 ExtensionConfig.Values
+ExtensionConfig.WasPlugin
 ExtensionOrigin.Compared
 ExtensionOrigin.Files
 ExtensionOrigin.IsFromSite

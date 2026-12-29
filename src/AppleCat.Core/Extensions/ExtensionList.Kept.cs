@@ -138,7 +138,9 @@ public sealed partial class ExtensionList
 
     private void NoteOrigin(ExtensionPackage package)
     {
-        ConfigOf(Known(package.Info.Name, package.Info.IsPlugin) ?? package.Info.Name).Origin = new() { Files = SumOf(package), IsFromSite = package.Sha256OnSite.Length > 0, Compared = package.Sha256OnSite };
+        var config = ConfigOf(Known(package.Info.Name, package.Info.IsPlugin) ?? package.Info.Name);
+        (config.RemovedAt, config.WasPlugin) = (null, null);
+        config.Origin = new() { Files = SumOf(package), IsFromSite = package.Sha256OnSite.Length > 0, Compared = package.Sha256OnSite };
         app.SaveSoon();
     }
 

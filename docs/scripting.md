@@ -465,9 +465,17 @@ A package is one file to pass a script or plugin on in. Its name ends in `.apple
 - A library from a file takes the place of one that didn't come from a file only with `/script install FILE -yes`, since every script that needs it uses the new one from then on.
 - `/script update` and `/plugin update` get what is newer on AppleCat's site. What you made or changed yourself is left alone, and so is one of yours that only has the same name as one there. `/script update NAME -yes` puts the site's in place of yours anyway.
 - Whenever something takes the place of files that you made or changed, those are kept in the folder `before-update`, among the scripts or among the plugins, and AppleCat says where. To have them back, copy what is in there over the new ones.
-- `/script remove NAME` and `/plugin remove NAME` delete it from this computer. Its settings stay, and so do keys and passwords that it keeps.
+- `/script remove NAME` and `/plugin remove NAME` delete it from this computer. When it has data, AppleCat first says what, and asks. `-yes` keeps the data for when it is installed again, and `-data -yes` deletes that too. See [What is deleted when](#what-is-deleted-when).
+- `/script cleanup` and `/plugin cleanup` list what removed ones left behind, and delete it for good with `/script cleanup NAME -yes` or `/script cleanup -all -yes`.
 
 Pictures, sounds and other files of a script go in a folder with its name beside it, such as `dice` beside `dice.js`. They are packed too, and the script finds them by their names, as it does files in its own folder.
+
+### What is deleted when
+
+- An update deletes nothing but the old files of the package. Settings, what you keep in `store` or in `applecat.folder`, `secrets` and shortcuts all stay.
+- When people remove a script or plugin, it is turned off as always, and then its files and its `secrets` are deleted. They choose whether the rest goes too: its settings, also those of single buffers, all that is in its folder, and the shortcuts of its actions.
+- None of your code runs for that, and there is no event for it. Links in your folder are deleted, and what they lead to isn't.
+- AppleCat knows only its own places. If you keep something elsewhere, such as a file that people chose or an entry at a website, name it in the help of your script, so that they can delete it themselves.
 
 ### Files that come with it
 
