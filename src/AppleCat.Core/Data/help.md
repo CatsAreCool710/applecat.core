@@ -1524,8 +1524,7 @@ Some scripts need a library, which is a script with functions for others. It is 
 - `/script edit later`: opens a script to change it
 - `/script page later`: opens its web page
 - `/script refresh`: gets the list of scripts again, and says which of yours have an update
-- `/script update`: updates all of them, except those that you made or changed
-- AppleCat looks for updates by itself, as `/set update_scripts` says. When that hasn't worked for two weeks, it tells you once, with the reason
+- `/script update`: updates all of them, except those that you made or changed. AppleCat looks for updates by itself too, and tells you once when that hasn't worked for two weeks
 - `/script update later -yes`: updates one also when you changed it. Your files are kept in the folder `before-update` beside the scripts, and AppleCat says where
 - `/script remove later`: deletes it from this computer. When it has settings or other data, it first says what, and how to keep or delete that. Its passwords and keys are always deleted
 - `/script remove later -data -yes`: deletes it with its settings, its files and its shortcuts
