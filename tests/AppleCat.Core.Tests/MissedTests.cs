@@ -64,6 +64,142 @@ public sealed class MissedTests
         await server.Send(joinTags + ":me!u@h JOIN #a", ":s 353 me = #a :me ann", ":s 366 me #a :End");
     }
 
+    private static async Task Targets(ScriptedServer server, params (string Nick, int At)[] chats)
+    {
+        await server.Expect("CHATHISTORY TARGETS");
+        await server.Send([":s BATCH +t draft/chathistory-targets",
+            .. chats.Select(c => $"@batch=t :s CHATHISTORY TARGETS {c.Nick} {Stamp(c.At)}"), ":s BATCH -t"]);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(5, false)]
+    public void A_closed_chat_is_checked_beyond_a_page_of_our_own_messages(int pages, bool answered) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.ChatsSeenUpTo = Start;
+        config.Conversations.Add(new() { Name = "ann", ClosedAt = Start });
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(History, "CHATHISTORY=2 MSGREFTYPES=timestamp,msgid ");
+        await Targets(server, ("ann", 11));
+        for (var i = 1; i <= pages; i++)
+        {
+            await server.Expect("CHATHISTORY AFTER ann");
+            await server.Send(":s BATCH +p chathistory ann",
+                $"@batch=p;time={Stamp((2 * i) - 1)};msgid=p{i} :me!u@h PRIVMSG ann :from me",
+                $"@batch=p;time={Stamp(2 * i)};msgid=q{i} :me!u@h PRIVMSG ann :still me", ":s BATCH -p");
+        }
+
+        if (answered)
+        {
+            await server.Expect("CHATHISTORY AFTER ann");
+            await server.Send(":s BATCH +a chathistory ann", $"@batch=a;time={Stamp(11)};msgid=a :ann!u@h PRIVMSG me :back", ":s BATCH -a");
+        }
+
+        await server.Expect("CHATHISTORY LATEST ann");
+        await server.Send(":s BATCH +p chathistory ann", $"@batch=p;time={Stamp(11)};msgid=a :ann!u@h PRIVMSG me :back", ":s BATCH -p");
+        await t.Until(() => config.ChatsSeenUpTo > Start, "all chats checked");
+        Assert.Contains(t.Conversation("ann").Lines, l => l.Text == "back");
+    });
+
+    [Fact]
+    public void An_own_message_played_after_a_chat_closed_is_saved_without_opening_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var config = t.Network.Config;
+        config.ChatsSeenUpTo = Start;
+        config.Conversations.Add(new() { Name = "ann", ClosedAt = Start });
+        t.Network.Handle(Said("from elsewhere", 5) with { IsOwn = true, Sender = new IrcSource("me") });
+        Assert.Null(t.Network.Find("ann"));
+        Assert.Equal("from elsewhere", Assert.Single(await t.App.History.LatestAsync(config.Id, "ann", 10)).Text);
+        Assert.Equal(Start, config.ChatsSeenUpTo);
+    });
+
+    [Fact]
+    public void An_older_name_for_read_markers_keeps_a_read_chat_closed() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.ChatsSeenUpTo = Start;
+        config.Conversations.Add(new() { Name = "ann", ClosedAt = Start });
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(History + " soju.im/read");
+        await Targets(server, ("ann", 10));
+        await server.Expect("READ ann");
+        await server.Send($":s READ ann timestamp={Stamp(12)}");
+        await t.Until(() => config.ChatsSeenUpTo > Start, "read on another device");
+        Assert.Null(t.Network.Find("ann"));
+        t.Network.OpenChat("bob");
+        await server.Expect("READ bob");
+    });
+
+    [Theory]
+    [InlineData("INVALID_TARGET", true)]
+    [InlineData("TEMPORARILY_UNAVAILABLE", false)]
+    public void A_refused_history_does_not_hide_the_next_chat(string code, bool complete) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.ChatsSeenUpTo = Start;
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(History);
+        await Targets(server, ("ann", 10), ("bob", 11));
+        await server.Expect("CHATHISTORY AFTER ann");
+        await server.Send($":s FAIL CHATHISTORY {code} ann :No history");
+        await server.Expect("CHATHISTORY AFTER bob");
+        await server.Send(":s BATCH +b chathistory bob", $"@batch=b;time={Stamp(11)};msgid=b :bob!u@h PRIVMSG me :hello", ":s BATCH -b");
+        await server.Expect("CHATHISTORY LATEST bob");
+        await server.Send(":s BATCH +b chathistory bob", $"@batch=b;time={Stamp(11)};msgid=b :bob!u@h PRIVMSG me :hello", ":s BATCH -b");
+        await t.Until(() => t.Network.Find("bob")?.IsCaughtUp == true, "Bob's history");
+        Assert.Equal(complete, config.ChatsSeenUpTo > Start);
+        Assert.Null(t.Network.Find("ann"));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_server_limit_is_reported_once_only_if_chats_were_left_out(bool sameTime) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.ChatsSeenUpTo = Start;
+        var all = Enumerable.Range(1, 5).Select(i => (Nick: $"person{i}", At: Stamp(sameTime ? 10 : 10 * i))).ToArray();
+        await using var t = new TestApp(config) { Server = server };
+        var open = t.Network.OpenChat("friend");
+        await t.App.StartAsync();
+        await server.Accept(History, "CHATHISTORY=2 ");
+        for (var i = 0; ; i++)
+        {
+            Assert.True(i < 20);
+            var words = (await server.Expect("CHATHISTORY")).Split(' ');
+            if (words[1] == "TARGETS")
+            {
+                var from = words[3]["timestamp=".Length..];
+                var to = words[2]["timestamp=".Length..];
+                var page = all.Where(c => string.CompareOrdinal(c.At, from) >= 0 && string.CompareOrdinal(c.At, to) <= 0).Take(2);
+                await server.Send([":s BATCH +t draft/chathistory-targets",
+                    .. page.Select(c => $"@batch=t :s CHATHISTORY TARGETS {c.Nick} {c.At}"), ":s BATCH -t"]);
+            }
+            else
+            {
+                await server.Send($":s BATCH +a chathistory {words[2]}", ":s BATCH -a");
+                if (words[2] == "friend")
+                {
+                    break;
+                }
+            }
+        }
+
+        await t.Until(() => open.IsCaughtUp, "finished looking for private chats");
+        Assert.Equal(sameTime ? 2 : 5, server.Received.Count(l => l.StartsWith("CHATHISTORY AFTER person", StringComparison.Ordinal)));
+        Assert.Equal(sameTime ? 1 : 0, t.Network.Server.Lines.Count(l => l.Text.Contains("/query NICK", StringComparison.Ordinal)));
+        Assert.Equal(!sameTime, config.ChatsSeenUpTo > Start);
+    });
+
     [Fact]
     public void Catching_up_goes_on_where_the_connection_broke() => OneThread.Run(async () =>
     {
