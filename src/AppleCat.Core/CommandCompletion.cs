@@ -180,7 +180,7 @@ internal static partial class CommandCompletion
             case "bind" when at == 2:
                 return ["none", "default", "Ctrl+", "Alt+", "Shift+"];
             case "buffer" when at == 1:
-                return Verbs.Of(name);
+                return Verbs.Of(name, app);
             case "buffer" when Word(1) is "LEVEL" or "LEVELS" or "HIDELEVEL" or "HIDELEVELS" || (Word(1) == "NEW" && at > 2):
                 return Word(1) == "NEW" ? LevelNames.Concat(here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name)) : LevelNames;
             case "buffer" when Word(1) == "SERVER":

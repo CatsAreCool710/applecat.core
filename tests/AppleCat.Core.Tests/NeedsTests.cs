@@ -140,6 +140,28 @@ public sealed class NeedsTests
     });
 
     [Fact]
+    public void A_terminal_splits_its_screen_in_its_own_way() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        string[] ofWindows = ["swap_splits", "split_size", "grid", "row_size"];
+        IReadOnlyList<string> Words() => [.. CommandCompletion.After(t.Network.Server, ["buffer"], "") ?? []];
+        string Told() => string.Join('\n', Help.Topic("splits", t.App)!.Examples);
+        t.App.Client = new ExtensionWindowTests.Program();
+        Assert.Empty(ofWindows.Except(Words()));
+        Assert.Contains("/buffer grid", Told(), StringComparison.Ordinal);
+        Assert.DoesNotContain("unsplit", Told(), StringComparison.Ordinal);
+
+        t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
+        Assert.Empty(ofWindows.Intersect(Words()));
+        Assert.Contains("beside", Words());
+        Assert.Contains("/buffer unsplit", Told(), StringComparison.Ordinal);
+        Assert.All(ofWindows, w => Assert.DoesNotContain(w, Told(), StringComparison.Ordinal));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/buffer GRID on"));
+        Assert.Equal("/buffer grid is only for an AppleCat with windows", t.Network.Server.Lines[^1].Text);
+        Assert.False(t.App.Splits.IsGrid);
+    });
+
+    [Fact]
     public void Each_version_can_be_written_about_without_running_it()
     {
         var (windows, mac, linux, terminal) = (HelpPage.Commands(ClientVersion.Windows), HelpPage.Commands(ClientVersion.Mac), HelpPage.Commands(ClientVersion.Linux), HelpPage.Commands(ClientVersion.Terminal));

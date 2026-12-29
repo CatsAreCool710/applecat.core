@@ -1708,21 +1708,30 @@ The messages of all of them are in one list, by time, and each says which channe
 See: buffer, levels, splits
 
 ## splits: Buffers beside each other
-Up to four buffers can be in the window at once, each with its messages, topic and message box. They are all beside each other, all below each other, or in two rows. The lists of buffers and nicks are there once, and are about the one you are in.
+{desktop:Up to four buffers can be in the window at once, each with its messages, topic and message box. They are all beside each other, all below each other, or in two rows. The lists of buffers and nicks are there once, and are about the one you are in.}{terminal:Several buffers can be on the screen at once, below or beside each other. Splits are for the layout that takes the whole screen, so `/buffer split` turns that on when you use the plain one.}
 
-- `/buffer beside`: shows this buffer and the one you were in before beside each other
-- `/buffer beside #dogs`: opens #dogs beside this one, and goes there. A number does too, as in `/buffer beside 3`
-- `/buffer below #dogs`: the same, but one above the other. All of them turn that way
-- `/buffer next_split`: goes to the next one. `previous_split` goes back
-- `/buffer swap_splits`: lets this one and the next change places
-- `/buffer split_size 60`: gives this one 60 percent of the room
-- `/buffer grid`: puts three or four in two rows, two beside each other in each, and back again. `on` and `off` work too
-- `/buffer row_size 60`: gives the first of the two rows 60 percent of the height
-- `/buffer close_split`: takes this one out of the window. It stays open in the list
+{desktop:- `/buffer beside`: shows this buffer and the one you were in before beside each other}
+{desktop:- `/buffer beside #dogs`: opens #dogs beside this one, and goes there. A number does too, as in `/buffer beside 3`}
+{desktop:- `/buffer below #dogs`: the same, but one above the other. All of them turn that way}
+{desktop:- `/buffer next_split`: goes to the next one. `previous_split` goes back}
+{desktop:- `/buffer swap_splits`: lets this one and the next change places}
+{desktop:- `/buffer split_size 60`: gives this one 60 percent of the room}
+{desktop:- `/buffer grid`: puts three or four in two rows, two beside each other in each, and back again. `on` and `off` work too}
+{desktop:- `/buffer row_size 60`: gives the first of the two rows 60 percent of the height}
+{desktop:- `/buffer close_split`: takes this one out of the window. It stays open in the list}
+{terminal:- `/buffer split`: shows another buffer below this one. With a number or name, that one, as in `/buffer split #dogs`}
+{terminal:- `/buffer split right 3`: shows the third buffer beside this one}
+{terminal:- `/buffer up`: goes to the one above. `down`, `left` and `right` go the other ways, and F6 goes to the next}
+{terminal:- `/buffer grow 5`: makes this one five lines higher. `shrink` makes it lower}
+{terminal:- `/buffer wider 10`: makes it ten characters wider. `narrower` does the opposite}
+{terminal:- `/buffer balance`: gives all of them the same room}
+{terminal:- `/buffer zoom`: shows only this one, until you type it again}
+{terminal:- `/buffer stick`: keeps this buffer where it is while you open others}
+{terminal:- `/buffer unsplit`: takes this one away. `/buffer unsplit all` takes all the others away}
 
 The one you are in is the open buffer, for everything: speech, sounds, commands and the keys for messages. The others are in view, but count as in the background, and so they are spoken, make sounds and count what is unread as you have set that for buffers that aren't open. `/chanset speech_not_open on` speaks one of them all the same. What is unread in one counts as read when you go there.
 
-Closing a buffer takes it out of the window too. The splits come back after a restart, and `/layout save` keeps them.
+Closing a buffer takes it out of {desktop:the window}{terminal:its split} too. The splits come back after a restart{desktop:, and `/layout save` keeps them}.
 See: buffer, layout, chanset
 
 ## levels: Message levels

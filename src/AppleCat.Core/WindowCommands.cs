@@ -32,6 +32,11 @@ public static partial class Commands
             return GoTo(c, app.Numbered.ElementAtOrDefault(number - 1), $"There is no buffer {number}");
         }
 
+        if (Needs.WhyNot(app, "buffer", what) is { } notHere)
+        {
+            return Problem(c, notHere);
+        }
+
         switch (what.ToUpperInvariant())
         {
             case "" or "LIST":

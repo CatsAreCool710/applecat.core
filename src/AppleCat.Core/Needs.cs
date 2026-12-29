@@ -35,6 +35,9 @@ public static class Needs
     /// <summary>A Mac always draws with its graphics card.</summary>
     private static readonly string[] NotOnMac = ["graphics_acceleration"];
 
+    /// <summary>What /buffer does with splits in a window. In a terminal, the screen is split in a way of its own.</summary>
+    private static readonly string[] SplitsInWindows = ["swap_splits", "split_size", "grid", "row_size"];
+
     /// <summary>Commands and settings share no names, so one table does for both.</summary>
     private static readonly FrozenDictionary<string, ClientAbility> All = new Dictionary<ClientAbility, string>
     {
@@ -86,6 +89,11 @@ public static class Needs
 
     /// <summary>Why a command or setting that comes with AppleCat isn't in this program, or null when it is.</summary>
     internal static string? WhyNot(ChatApp app, string name) => WhyNot(app.Client is { } client ? client.Can : null, name);
+
+    /// <summary>Why a part of a command, such as grid of /buffer, isn't in this program, or null when it is.</summary>
+    internal static string? WhyNot(ChatApp app, string command, string verb) =>
+        command == "buffer" && SplitsInWindows.Contains(verb, StringComparer.OrdinalIgnoreCase) && app.Client is { } client && !client.Can(ClientAbility.Windows)
+            ? $"/{command} {verb.ToLowerInvariant()} is only for an AppleCat with windows" : null;
 
     /// <param name="can">What the program can show, or null when that isn't known yet.</param>
     internal static string? WhyNot(Func<ClientAbility, bool>? can, string name)

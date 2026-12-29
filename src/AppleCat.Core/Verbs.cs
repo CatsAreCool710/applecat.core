@@ -57,4 +57,7 @@ internal static class Verbs
 
     /// <summary>What can come first after a command, or nothing when it has no such words.</summary>
     public static IReadOnlyList<string> Of(string command) => Known.GetValueOrDefault(command, []);
+
+    /// <summary>Those that make sense in this program.</summary>
+    internal static IEnumerable<string> Of(string command, ChatApp app) => Of(command).Where(v => Needs.WhyNot(app, command, v) is null);
 }

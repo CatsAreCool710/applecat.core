@@ -382,6 +382,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- `/buffer grid`, `row_size`, `split_size` and `swap_splits` are only offered where there are windows. In a terminal, `/help splits` tells how to split the screen there.
 - With `/set speech_background_personal on`, connecting, losing the connection and friends who come and go are not spoken in the background any more.
 - **Off-the-Record keys:** about one new key in 200 was saved wrongly, and nobody could ever start an encrypted chat with it. Keys are kept exactly now, and a damaged one is replaced when it is needed.
 - Variables of scripts and plugins, such as `$np.track`, work in aliases too.
