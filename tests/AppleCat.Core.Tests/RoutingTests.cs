@@ -245,6 +245,68 @@ public sealed class RoutingTests
         await t.Network.CloseAsync(t.Network.Find("cy")!);
         t.App.Current = t.Network.Find(from);
         Assert.Equal(["ann", from, "ann", from], Press(4));
+
+        // Gone to by hand, the only one leads back to where the user was.
+        t.App.Current = t.Network.Find("ann");
+        Assert.Equal([from, "ann", from], Press(3));
+    });
+
+    [Fact]
+    public void Going_through_the_queries_survives_what_happens_meanwhile() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _);
+        void Writes(string nick)
+        {
+            _clock.Advance(TimeSpan.FromMinutes(1));
+            t.Network.Handle(Said(nick, "psst", nick));
+        }
+
+        List<string> Press(int times) => [.. Enumerable.Range(0, times).Select(_ => (t.App.Current = t.App.NextQuery())!.Name)];
+        foreach (var nick in new[] { "ann", "bob", "cy", "dan" })
+        {
+            Writes(nick);
+        }
+
+        // One is closed on the way: the others follow, and then the way back.
+        var from = t.App.Current!.Name;
+        Assert.Equal(["dan", "cy"], Press(2));
+        await t.Network.CloseAsync(t.App.Current!);
+        Assert.Equal(["bob", "ann", from], Press(3));
+
+        // The first one is closed, and one that wasn't seen yet.
+        Assert.Equal(["dan"], Press(1));
+        await t.Network.CloseAsync(t.App.Current!);
+        await t.Network.CloseAsync(t.Network.Find("bob")!);
+        Assert.Equal(["ann", from], Press(2));
+
+        // A new one comes next. What one has seen isn't gone to twice.
+        Writes("bob");
+        Writes("cy");
+        Assert.Equal(["cy"], Press(1));
+        Writes("eve");
+        Writes("cy");
+        Assert.Equal(["eve", "bob", "ann", from], Press(4));
+
+        // Going elsewhere by hand begins anew from there.
+        Assert.Equal(["cy", "eve"], Press(2));
+        t.App.Current = t.Network.Server;
+        Assert.Equal(["cy", "eve", "bob", "ann", t.Network.Server.Name], Press(5));
+
+        // The place to go back to is closed meanwhile: there is another.
+        t.App.Current = t.Network.Find(from);
+        Assert.Equal(["cy", "eve", "bob", "ann"], Press(4));
+        await t.Network.CloseAsync(t.Network.Find(from)!);
+        Assert.Equal([t.Network.Server.Name], Press(1));
+
+        // The last of them is closed on the way.
+        foreach (var nick in new[] { "cy", "eve", "bob" })
+        {
+            await t.Network.CloseAsync(t.Network.Find(nick)!);
+        }
+
+        Assert.Equal(["ann"], Press(1));
+        await t.Network.CloseAsync(t.App.Current!);
+        Assert.Null(t.App.NextQuery());
     });
 
     [Fact]

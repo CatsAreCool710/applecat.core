@@ -140,6 +140,23 @@ public sealed class SettingHelpTests
         Assert.Contains(lines, l => l.StartsWith("/help and the name of one of these settings", StringComparison.Ordinal));
     });
 
+    /// <summary>What it lists can be asked for, each of them.</summary>
+    [Fact]
+    public void The_topics_have_the_subjects_with_them() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var lines = await Ask(t, "/help topics");
+        Assert.Equal(3, lines.Count);
+        var names = lines.Take(2).SelectMany(l => l[(l.IndexOf(": ", StringComparison.Ordinal) + 2)..].Split(", ")).ToList();
+        Assert.Contains("levels", names);
+        Assert.Contains("timestamps", names);
+        Assert.Equal(names.Distinct(StringComparer.OrdinalIgnoreCase), names);
+        foreach (var name in names)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.App.Current!, "/help " + name), name);
+        }
+    });
+
     [Fact]
     public void A_command_names_the_settings_of_its_subject() => OneThread.Run(async () =>
     {

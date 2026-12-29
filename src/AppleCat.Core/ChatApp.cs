@@ -47,8 +47,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private const int MostUsed = 100;
     private List<Conversation>? _queries;
 
-    /// <summary>Where the user was when they began to go through them.</summary>
+    /// <summary>Those that were there at the last time, to find new ones.</summary>
+    private HashSet<Conversation> _queriesKnown = [];
+
+    /// <summary>Where the user was when they began to go through them, and where that took them.</summary>
     private Conversation? _queriesFrom;
+    private Conversation? _queriesAt;
 
     public ChatApp(
         Settings settings, SettingsStore? store, ISecretStore secrets, ISecurePromiseStore promises,
@@ -878,24 +882,45 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public Conversation? Previous => LastUsed(_ => true);
 
     /// <summary>
-    /// The private chat with the newest message. Asked again while that one is open, the one
+    /// The private chat with the newest message. Asked again while the user is still there, the one
     /// before it, and so on. After the last one it is where the user was before the first, so
-    /// with one private chat it goes there and back.
+    /// with one private chat it goes there and back. Closing one doesn't end that, and one that
+    /// opens meanwhile comes next. Going elsewhere in between does end it.
     /// </summary>
     public Conversation? NextQuery()
     {
-        _queries?.RemoveAll(q => !AllConversations.Contains(q));
-        if (_queries is { Count: > 0 } round && Current is { } current && round[0] == current && current != _queriesFrom)
+        static DateTimeOffset Newest(Conversation c) => c.Lines.LastOrDefault(l => l.IsChat)?.Time ?? DateTimeOffset.MinValue;
+        var all = AllConversations.ToList();
+        var chats = all.Where(c => c.IsPrivate).OrderByDescending(Newest).ToList();
+        if (chats.Count == 0)
         {
-            round.RemoveAt(0);
-            round.Add(current);
-            return round[0];
+            _queries = null;
+            return null;
         }
 
-        static DateTimeOffset Newest(Conversation c) => c.Lines.LastOrDefault(l => l.IsChat)?.Time ?? DateTimeOffset.MinValue;
-        _queriesFrom = Current;
-        _queries = AllConversations.Any(c => c.IsPrivate) ? [.. AllConversations.Where(c => c.IsPrivate || c == Current).OrderBy(c => c == Current).ThenByDescending(Newest)] : [];
-        return _queries.FirstOrDefault();
+        if (_queries is null || Current is null || Current != _queriesAt)
+        {
+            _queriesFrom = Current;
+            _queries = [.. chats];
+        }
+        else
+        {
+            _queries.InsertRange(0, chats.Where(c => !_queriesKnown.Contains(c)));
+        }
+
+        _queriesKnown = [.. chats];
+        _queries.RemoveAll(c => c == Current || c == _queriesFrom || !chats.Contains(c));
+        if (_queries.Count > 0)
+        {
+            _queriesAt = _queries[0];
+            _queries.RemoveAt(0);
+            return _queriesAt;
+        }
+
+        // All were seen, or there is only this one.
+        _queries = null;
+        return _queriesFrom is { } from && from != Current && all.Contains(from) ? from
+            : LastUsed(c => !c.IsPrivate) ?? Previous ?? Current?.Network?.Server;
     }
 
     // ---- Windows and where lines go.
@@ -1314,6 +1339,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Leaving(conversation);
         _isOpeningOrClosing = false;
         _used.Remove(conversation);
+        if (_queriesAt == conversation)
+        {
+            // Going through the private chats goes on from where closing one leads.
+            _queriesAt = Current;
+        }
     }
 
     private void Leaving(Conversation conversation)

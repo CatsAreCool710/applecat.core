@@ -1492,7 +1492,7 @@ See: alias, ctcpreplies, echo
 - `/help set speech`: about the setting, where a command has the same name. `/help network NAME` and `/help chanset NAME` do that for the settings of a network and a buffer
 - `/help plugin NowPlaying`: tells about a plugin: its commands, settings, texts and variables. `/help script NAME` does that for a script
 - `/help levels`: tells about a topic
-- `/help topics`: lists the topics
+- `/help topics`: lists the topics, and the subjects that settings are about
 
 What nothing is called is looked for in the names and descriptions of everything.
 See: set, bind, plugin

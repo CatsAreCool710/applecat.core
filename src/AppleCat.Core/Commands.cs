@@ -1140,7 +1140,9 @@ public static partial class Commands
 
         if (name.Equals("topics", StringComparison.OrdinalIgnoreCase))
         {
-            return Answer(c, "Topics: " + string.Join(", ", Help.AllTopics.Select(t => $"{t.Name}")) + ". For one of them, type /help and its name");
+            var topics = Help.AllTopics.Select(t => t.Name).ToList();
+            var subjects = SettingSections.In(c.App).Where(s => c.App.Extensions.Find(s) is null).Except(topics, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+            return Tell(c, ["Topics: " + string.Join(", ", topics), "Settings by subject: " + string.Join(", ", subjects), "For one of them, type /help and its name"]);
         }
 
         // What an alias stands for, and then the command, if it is only another name for one.
