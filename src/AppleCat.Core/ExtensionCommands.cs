@@ -128,7 +128,8 @@ public static partial class Commands
             case "INSTALL":
                 return ExtensionInfo.IsName(rest) && !File.Exists(Uploads.PathOf(rest)) ? InstallFromCatalog(c, rest, isPlugin) : Install(c, rest, isPlugin);
             case "REMOVE":
-                return all.Remove(name, isPlugin) is { } kept ? Problem(c, kept) : Answer(c, $"{name} removed");
+                var gone = all.InfoOf(all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name, isPlugin) with { Name = name };
+                return all.Remove(name, isPlugin) is { } kept ? Problem(c, kept) : Answer(c, all.Farewell(gone));
             case "PACK":
                 return Pack(c, name, isPlugin);
             case "NEW" when !isPlugin:
@@ -371,7 +372,7 @@ public static partial class Commands
             : await Answer(c, answer.Length > 0 ? answer : name.Length > 0 ? $"There is no update for {name}" : $"No updates for {(isPlugin ? "plugins" : "scripts")}");
     }
 
-    private static Task<bool> Install(CommandCall c, string file, bool isPlugin)
+    private static async Task<bool> Install(CommandCall c, string file, bool isPlugin)
     {
         try
         {
@@ -379,14 +380,14 @@ public static partial class Commands
             if (package.Info.IsPlugin != isPlugin)
             {
                 // A plugin can do anything, which who asks for a script doesn't expect.
-                return Problem(c, $"That is a {package.Info.Kind}. To install it, type /{package.Info.Kind} install {file}");
+                return await Problem(c, $"That is a {package.Info.Kind}. To install it, type /{package.Info.Kind} install {file}");
             }
 
-            return c.App.Extensions.Install(package, loads: true) is { } problem ? Problem(c, problem) : Answer(c, "Installed. " + c.App.Extensions.Greeting(package.Info.Name));
+            return await c.App.Catalog.InstallAsync(package, loads: true) is { } problem ? await Problem(c, problem) : await Answer(c, "Installed. " + c.App.Extensions.Greeting(package.Info.Name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            return Problem(c, e.Message);
+            return await Problem(c, e.Message);
         }
     }
 

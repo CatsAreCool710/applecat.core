@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace AppleCat.Core;
 
@@ -52,7 +53,7 @@ public enum SizeStyle
 /// Numbers, times and lists as people say them, for scripts and plugins. They are the same for
 /// everyone, whatever the computer's language is, as they often go to others.
 /// </summary>
-public static class Phrases
+public static partial class Phrases
 {
     private static readonly CultureInfo _culture = CultureInfo.InvariantCulture;
 
@@ -121,6 +122,35 @@ public static class Phrases
         var shown = style == DurationStyle.Exact ? parts[first..] : parts[first..Math.Min(first + 2, 4)].Where((p, i) => i == 0 || p.Count > 0);
         return style == DurationStyle.Words ? string.Join(" and ", shown.Select(p => Count(p.Count, p.Word))) : string.Join(' ', shown.Select(p => p.Count.ToString(_culture) + p.Letter));
     }
+
+    /// <summary>
+    /// How long 10m, 1h30m, "2 days and 3 hours" or 90 is, or null when a text says nothing like that. A
+    /// number alone counts in <paramref name="unit"/>: s, m, h, d or w.
+    /// </summary>
+    public static TimeSpan? ReadDuration(string text, string unit = "m")
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(unit);
+        var parts = DurationParts().Match(text);
+        if (!parts.Success)
+        {
+            return null;
+        }
+
+        var seconds = 0.0;
+        foreach (var (number, word) in parts.Groups["number"].Captures.Zip(parts.Groups["unit"].Captures, (n, u) => (n.Value, u.Value.Length > 0 ? u.Value : unit)))
+        {
+            seconds += double.Parse(number, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture)
+                * char.ToLowerInvariant(word[0]) switch { 'w' => 604800, 'd' => 86400, 'h' => 3600, 'm' => 60, _ => 1 };
+        }
+
+        // More than a century is a slip of the finger.
+        return seconds <= 100 * 366 * 86400.0 ? TimeSpan.FromSeconds(seconds) : null;
+    }
+
+    // Only the last number may be without a unit, as in 1h30.
+    [GeneratedRegex(@"^\s*(?:(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>w|weeks?|d|days?|h|hrs?|hours?|m|mins?|minutes?|s|secs?|seconds?)(?![a-z])(?:\s*,)?(?:\s*and\b)?\s*|(?<number>[0-9]+(?:\.[0-9]+)?)(?<unit>)\s*$)+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DurationParts();
 
     /// <summary>just now, 5 minutes ago, 3 hours ago or 2 days ago.</summary>
     public static string Ago(TimeSpan time) => time switch

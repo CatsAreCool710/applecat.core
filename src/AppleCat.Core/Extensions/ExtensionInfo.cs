@@ -69,6 +69,12 @@ public sealed partial record ExtensionInfo
     /// <summary>What it is among on AppleCat's site, such as Games.</summary>
     public string Group { get; init; } = "";
 
+    /// <summary>It does nothing by itself, but has functions for the scripts that name it. "@kind library" in a script.</summary>
+    public bool IsLibrary { get; init; }
+
+    /// <summary>The libraries that a script needs, each from a version on. "@uses game_functions 1.0" in a script.</summary>
+    public ImmutableArray<LibraryNeed> Libraries { get; init; } = [];
+
     /// <summary>What changed, the newest version first.</summary>
     public ImmutableArray<ExtensionChange> Changes { get; init; } = [];
 
@@ -128,7 +134,7 @@ public sealed partial record ExtensionInfo
     internal static ExtensionInfo Read(ReadOnlySpan<byte> json) =>
         Tidy(JsonSerializer.Deserialize<ExtensionInfo>(json is [0xEF, 0xBB, 0xBF, .. var rest] ? rest : json, _json) ?? new());
 
-    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes, Systems = Systems.IsDefaultOrEmpty ? default : Systems, Apps = Apps.IsDefaultOrEmpty ? default : Apps, Files = Files.IsDefaultOrEmpty ? default : Files }, _json);
+    internal byte[] Write() => JsonSerializer.SerializeToUtf8Bytes(this with { Changes = Changes.IsDefaultOrEmpty ? default : Changes, Systems = Systems.IsDefaultOrEmpty ? default : Systems, Apps = Apps.IsDefaultOrEmpty ? default : Apps, Files = Files.IsDefaultOrEmpty ? default : Files, Libraries = Libraries.IsDefaultOrEmpty ? default : Libraries }, _json);
 
     /// <summary>What the comments at the start of a script say.</summary>
     internal static ExtensionInfo OfScript(string name, string source)
@@ -137,6 +143,7 @@ public sealed partial record ExtensionInfo
         var about = "";
         var changes = new List<ExtensionChange>();
         var files = new List<ExtensionFile>();
+        var libraries = new List<LibraryNeed>();
         foreach (var line in Start().Match(source).Value.Split('\n').Select(l => l.Trim().TrimStart('/', '*').TrimEnd('/', '*').Trim()))
         {
             if (Tag().Match(line) is { Success: true } tag)
@@ -161,6 +168,11 @@ public sealed partial record ExtensionInfo
                     files.Add(ExtensionFile.Of(tag.Groups["text"].Value.Trim()));
                 }
 
+                if (tag.Groups["name"].Value == "uses")
+                {
+                    libraries.Add(LibraryNeed.Of(tag.Groups["text"].Value));
+                }
+
                 tags.TryAdd(tag.Groups["name"].Value, tag.Groups["text"].Value.Trim());
             }
             else if (about.Length == 0)
@@ -181,6 +193,8 @@ public sealed partial record ExtensionInfo
             Website = Of("website"),
             Needs = Of("needs"),
             Group = Of("group"),
+            IsLibrary = Of("kind").Equals("library", StringComparison.OrdinalIgnoreCase),
+            Libraries = [.. libraries],
             Systems = [.. Of("systems").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)],
             Apps = [.. Of("apps").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)],
             Changes = [.. changes],
@@ -214,6 +228,12 @@ public sealed partial record ExtensionInfo
             [
                 .. info.Files.Where(f => f is { Name.Length: > 0 }).Take(50)
                     .Select(f => new ExtensionFile(One(f.Name).Replace('\\', '/'), One(f.About), One(f.Source, 500), One(f.License))),
+            ],
+            IsLibrary = info.IsLibrary && info.Kind == "script",
+            Libraries = info.Libraries.IsDefaultOrEmpty ? [] :
+            [
+                .. info.Libraries.Where(l => l is { Name: not null }).Select(l => new LibraryNeed(One(l.Name, 64), One(l.Version, 40)))
+                    .Where(l => IsName(l.Name)).DistinctBy(l => l.Name, StringComparer.OrdinalIgnoreCase).Take(20),
             ],
             Changes = info.Changes.IsDefaultOrEmpty ? [] :
             [

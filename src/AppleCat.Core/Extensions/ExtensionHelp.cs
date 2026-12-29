@@ -39,7 +39,18 @@ public static class ExtensionHelp
 
     internal static HelpSection? OfSetting(Extension of, ExtensionSetting setting) => About(of, setting.Name);
 
-    internal static HelpSection? OfCommand(Extension of, Command command) => About(of, "/" + command.Name);
+    internal static HelpSection? OfCommand(Extension of, Command command)
+    {
+        var written = About(of, "/" + command.Name);
+        var forms = of.Commands.FirstOrDefault(c => c.Command.Name.Equals(command.Name, StringComparison.OrdinalIgnoreCase))?.Forms ?? [];
+        if (forms.IsDefaultOrEmpty)
+        {
+            return written;
+        }
+
+        written ??= Help.Section($"/{command.Name}\n", isTopic: true);
+        return written with { Paragraphs = [.. forms.Select(f => $"- {f.Text}: {f.About}"), .. written.Paragraphs] };
+    }
 
     /// <summary>The script or plugin that a command is from, or null for one of AppleCat's.</summary>
     internal static Extension? OwnerOf(ChatApp app, Command command) =>

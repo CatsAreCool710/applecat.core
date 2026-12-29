@@ -69,8 +69,8 @@ public sealed class Catalog(ChatApp app) : IDisposable
     /// <summary>The list or what is newer in it may have changed.</summary>
     public event Action? Changed;
 
-    /// <summary>Those that are installed here in an older version.</summary>
-    public IReadOnlyList<CatalogItem> Updates => [.. Items.Where(IsUpdate)];
+    /// <summary>Those that are installed here in an older version. Libraries come first, for the scripts that need the newer one.</summary>
+    public IReadOnlyList<CatalogItem> Updates => [.. Items.Where(IsUpdate).OrderByDescending(i => i.Info.IsLibrary)];
 
     /// <summary>The version of it that is installed, empty when it says none, or null when it isn't installed.</summary>
     public string? VersionHere(CatalogItem item)
@@ -112,7 +112,10 @@ public sealed class Catalog(ChatApp app) : IDisposable
         try
         {
             var lists = await Task.WhenAll(ListAsync("script"), ListAsync("plugin"));
-            var all = lists.SelectMany(l => l).ToLookup(i => i.Info.WorksHere && i.Info.WorksIn(app.Kind));
+            var libraries = lists[0].Where(i => i.Info.IsLibrary).ToDictionary(i => i.Info.Name, StringComparer.OrdinalIgnoreCase);
+
+            // What its libraries do, a script does.
+            var all = lists.SelectMany(l => l).Select(i => i with { Uses = [.. i.Uses.Union(i.Info.Libraries.SelectMany(l => libraries.GetValueOrDefault(l.Name)?.Uses ?? [])).Order(StringComparer.Ordinal)] }).ToLookup(i => i.Info.WorksHere && i.Info.WorksIn(app.Kind));
             (Items, Elsewhere) = ([.. all[true]], [.. all[false]]);
             app.Settings.CatalogCheckedAt = app.Clock.GetUtcNow();
             app.SaveSoon();
@@ -154,19 +157,9 @@ public sealed class Catalog(ChatApp app) : IDisposable
             return problem;
         }
 
-        _web ??= Download.Client(app.Web);
         try
         {
-            using var file = new MemoryStream();
-            await Download.ToAsync(_web, new Uri(Site, $"{item.Info.Kind}s/packages/{item.Info.Name}{ExtensionPackage.Ending}"), file, item.Size, item.Sha256, stop: _ending.Token);
-            file.Position = 0;
-            var package = ExtensionPackage.Open(file);
-            if (package.Info.Name != item.Info.Name || package.Info.Kind != item.Info.Kind || package.Info.Version != item.Info.Version)
-            {
-                return $"The site has something else as {item.Info.Name}";
-            }
-
-            return app.Extensions.Install(package, loads);
+            return await InstallAsync(await GetAsync(item), loads);
         }
         catch (Exception e) when (Download.IsTrouble(e))
         {
@@ -176,6 +169,66 @@ public sealed class Catalog(ChatApp app) : IDisposable
         {
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Installs a package, also one from a file, with the libraries that it needs and that aren't here.
+    /// All of them are got before anything changes. Returns what went wrong, or null.
+    /// </summary>
+    public async Task<string?> InstallAsync(ExtensionPackage package, bool loads)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        var (all, name) = (app.Extensions, package.Info.Name);
+        if (all.WhyNot(package) is { } problem)
+        {
+            return problem;
+        }
+
+        var libraries = new List<ExtensionPackage>();
+        foreach (var need in package.Info.Libraries.Where(l => all.WhyNoLibrary(l) is not null))
+        {
+            if (Find(need.Name, isPlugin: false) is null && await RefreshAsync() is { } unreachable)
+            {
+                return $"{name} needs the library {need}. {unreachable}";
+            }
+
+            if ((Find(need.Name, isPlugin: false) ?? FindElsewhere(need.Name, isPlugin: false)) is not { Info.IsLibrary: true } item)
+            {
+                return $"{name} needs the library {need}, which isn't on AppleCat's site";
+            }
+
+            if (need.Version.Length > 0 && ProgramVersion.IsNewer(need.Version, item.Info.Version))
+            {
+                return $"{name} needs the library {need}, and AppleCat's site has only {item.Info.Version}";
+            }
+
+            if (all.WhyNot(item.Info) is { } why)
+            {
+                return $"{name} needs the library {need}. {why}";
+            }
+
+            try
+            {
+                libraries.Add(await GetAsync(item));
+            }
+            catch (Exception e) when (Download.IsTrouble(e))
+            {
+                return $"{name} needs the library {need}, which can't be had: {Download.WordsOf(e)}";
+            }
+        }
+
+        return all.Install(package, loads, libraries);
+    }
+
+    private async Task<ExtensionPackage> GetAsync(CatalogItem item)
+    {
+        _web ??= Download.Client(app.Web);
+        using var file = new MemoryStream();
+        await Download.ToAsync(_web, new Uri(Site, $"{item.Info.Kind}s/packages/{item.Info.Name}{ExtensionPackage.Ending}"), file, item.Size, item.Sha256, stop: _ending.Token);
+        file.Position = 0;
+        var package = ExtensionPackage.Open(file);
+        return package.Info.Name == item.Info.Name && package.Info.Kind == item.Info.Kind && package.Info.Version == item.Info.Version && package.Info.IsLibrary == item.Info.IsLibrary ? package
+            : throw new InvalidDataException($"the site has something else as {item.Info.Name}");
     }
 
     /// <summary>Now and then, asks for newer ones and tells of them once.</summary>

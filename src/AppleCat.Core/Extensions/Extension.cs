@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
 
@@ -42,7 +43,11 @@ public sealed class ExtensionConfig
 }
 
 /// <summary>A command of a script or plugin, with what Tab offers for the word after those typed so far.</summary>
-public sealed record ExtensionCommand(Command Command, Func<Conversation, IReadOnlyList<string>, IEnumerable<string>?>? Complete);
+public sealed record ExtensionCommand(Command Command, Func<Conversation, IReadOnlyList<string>, IEnumerable<string>?>? Complete)
+{
+    /// <summary>What can be typed, each with what it does, for /help.</summary>
+    public ImmutableArray<(string Text, string About)> Forms { get; init; } = [];
+}
 
 /// <summary>
 /// One script or plugin, and everything that it added to AppleCat. All of it runs on the thread of
@@ -204,11 +209,15 @@ public sealed partial class Extension
 
     /// <summary>Adds a command, which goes before one of AppleCat's with the same name. Inside it, that name means AppleCat's.</summary>
     public void AddCommand(
-        string name, string usage, string about, Func<CommandCall, Task<bool>> run, Func<Conversation, IReadOnlyList<string>, IEnumerable<string>?>? complete = null)
+        string name, string usage, string about, Func<CommandCall, Task<bool>> run, Func<Conversation, IReadOnlyList<string>, IEnumerable<string>?>? complete = null) => AddCommand(name, usage, about, run, complete, []);
+
+    /// <summary>The same with each thing that can be typed and what it does, such as "/trivia stop" and "ends the quiz", which /help lists.</summary>
+    public void AddCommand(
+        string name, string usage, string about, Func<CommandCall, Task<bool>> run, Func<Conversation, IReadOnlyList<string>, IEnumerable<string>?>? complete, ImmutableArray<(string Text, string About)> forms)
     {
         CheckName(name);
         OwnCommands.RemoveAll(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        OwnCommands.Add(new(new Command(name, usage, about, WithKey(name, WithSpace(run))), WithKey(name, complete)));
+        OwnCommands.Add(new(new Command(name, usage, about, WithKey(name, WithSpace(run))), WithKey(name, complete)) { Forms = forms });
         _all.Change();
     }
 

@@ -6,6 +6,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **Libraries for scripts:** a script that begins with `// @uses game_functions 1.0.0` gets the functions of another one with `applecat.use("game_functions")`. AppleCat installs, updates and keeps libraries together with the scripts that need them. A library can't need another one, each script has a copy of its own, and one that breaks a script isn't kept, so nothing can get in the way of anything else.
+- **Commands of scripts from forms:** `forms: { "[NUMBER] [time SECONDS]": ..., "add QUESTION = ANSWER": ... }` reads what was typed, answers what doesn't fit, and gives Tab and `/help` their words.
+- For scripts: `applecat.limit` so that nobody makes one answer again and again, `applecat.waitFor` for the next message of someone, `applecat.seconds` for times such as 1h30m (`Phrases.ReadDuration`), `applecat.messages` for long texts, `network.whisper` for a private notice that the user doesn't see, and `isTalk` for what a person says to everyone now. This is API 11.
 - **Help for everything:** `/help timestamp_format` tells what a setting can be, what it is now, how it came, and examples, and `/help timestamps` tells about a subject with all its settings. `/help plugin NowPlaying` tells about a plugin, and `/help script NAME` about a script: its commands, settings, how to change what it says, and its variables. What nothing is called is looked for in names and descriptions. (`SettingHelp`, `ExtensionHelp`, `HelpPage.Settings`, and `HelpPage.Of` for a page about one script or plugin)
 - `applecat.help` in scripts and `Extension.Help` in plugins have the help and examples of commands and settings. `/script check` and `/plugin check` say what has none.
 - `/set -preset` lists the texts that a plugin or script offers for a setting, with what each says now, and takes one by its number or name.

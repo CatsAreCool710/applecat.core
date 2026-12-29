@@ -65,6 +65,9 @@ internal sealed class ScriptRunner : IDisposable
     private JsValue _show = JsValue.Undefined;
     private bool _isUnloaded;
 
+    /// <summary>The library that is being read, which mustn't do anything then.</summary>
+    private string? _library;
+
     public ScriptRunner(Extension extension, string source)
     {
         _extension = extension;
@@ -106,6 +109,46 @@ internal sealed class ScriptRunner : IDisposable
         return Call(_show, _engine.Evaluate(text, "eval")).ToString();
     }
 
+    /// <summary>
+    /// Reads a library for this script alone. What it provides goes to the script and nowhere else, so
+    /// two of them can't get in each other's way, and neither can two scripts with the same one.
+    /// </summary>
+    private void ReadLibrary(string name)
+    {
+        var all = App.Extensions;
+        var needs = ExtensionInfo.OfScript(_extension.Name, _source).Libraries;
+
+        // What the user types with /eval has no first lines.
+        if (_source.Length > 0 && !needs.Any(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException($"Write // @uses {name} and its version at the start of the script, so that it is installed together with it");
+        }
+
+        if (all.WhyNoLibrary(needs.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? new(name, "")) is { } problem)
+        {
+            throw new ArgumentException(problem);
+        }
+
+        _library = name;
+        try
+        {
+            // On the first line of its own, so that the lines of mistakes are right.
+            var read = _engine.Evaluate($"(function () {{ \"use strict\"; {File.ReadAllText(all.ScriptPath(name)).TrimStart('\uFEFF')}\n}})", LibraryMark + name);
+            _engine.Call(read);
+        }
+        finally
+        {
+            _library = null;
+        }
+    }
+
+    private const string LibraryMark = "library ";
+
+    /// <summary>What only works something out, which a library may need while it is read.</summary>
+    private static bool Harmless(string name) => name.StartsWith("phrase", StringComparison.Ordinal) || name is "hash" or "uuid" or "letters" or "convert" or "unit" or "sayUnit" or "plain" or "matches" or "can" or "seconds";
+
+    private static string? LibraryOf(JavaScriptException mistake) => mistake.Location.SourceFile is { } file && file.StartsWith(LibraryMark, StringComparison.Ordinal) ? file[LibraryMark.Length..] : null;
+
     public void Dispose()
     {
         _isUnloaded = true;
@@ -116,6 +159,7 @@ internal sealed class ScriptRunner : IDisposable
     /// <summary>What went wrong in a script, with the line, or null when it was something else.</summary>
     public static string? Words(Exception e) => e switch
     {
+        JavaScriptException script when LibraryOf(script) is { } library => $"{script.Error} in the library {library}, line {script.Location.Start.Line}",
         JavaScriptException script => $"{script.Error}{(script.Location.Start.Line > 0 ? $" in line {script.Location.Start.Line}" : "")}",
         Acornima.ParseErrorException wrong => $"{wrong.Description} in line {wrong.LineNumber}",
         _ when IsRunaway(e) => "It took too long or too much memory, so it was stopped",
@@ -125,7 +169,7 @@ internal sealed class ScriptRunner : IDisposable
     /// <summary>The line of a script where it went wrong, or 0.</summary>
     public static int LineOf(Exception e) => e switch
     {
-        JavaScriptException script => script.Location.Start.Line,
+        JavaScriptException script => LibraryOf(script) is null ? script.Location.Start.Line : 0,
         Acornima.ParseErrorException wrong => wrong.LineNumber,
         _ => 0,
     };
@@ -197,7 +241,8 @@ internal sealed class ScriptRunner : IDisposable
         var host = new JsObject(_engine);
 
         // The engine uses the list of what is given again, and much here is needed later.
-        void Give(string name, Func<JsValue[], JsValue> run) => host.Set(name, new ClrFunction(_engine, name, (_, given) => run([.. given])));
+        void Give(string name, Func<JsValue[], JsValue> run) => host.Set(name, new ClrFunction(_engine, name, (_, given) => _library is { } library && !Harmless(name)
+            ? throw new InvalidOperationException($"{library} is a library, so it does nothing by itself. It can do that in a function that the script calls") : run([.. given])));
         void Do(string name, Action<JsValue[]> run) => Give(name, given =>
         {
             run(given);
@@ -210,7 +255,8 @@ internal sealed class ScriptRunner : IDisposable
 
         Do("on", a => Listen(Text(a, 0), a[1], (int)TypeConverter.ToNumber(a[2])));
         Do("addCommand", a => _extension.AddCommand(Text(a, 0).TrimStart('/'), Text(a, 1), Text(a, 2), call => Command(a[3], call), a[4].IsNull() ? null : (where, words) =>
-            _extension.Guard(() => Call(a[4], List(words.Select(w => (JsValue)w)), Number(where)), JsValue.Null) is JsArray found ? [.. found.Select(f => f.ToString())] : null));
+            _extension.Guard(() => Call(a[4], List(words.Select(w => (JsValue)w)), Number(where)), JsValue.Null) is JsArray found ? [.. found.Select(f => f.ToString())] : null,
+            [.. a[5].AsArray().Select(f => (f.AsArray()[0].ToString(), f.AsArray()[1].ToString()))]));
         Do("addAction", a => _extension.AddAction(new ExtensionAction(Text(a, 0), Text(a, 1), on => CallOn(a[3], on))
         {
             Keys = Text(a, 2),
@@ -267,6 +313,7 @@ internal sealed class ScriptRunner : IDisposable
         Do("copy", a => _extension.Copy(Text(a, 0)));
         Do("browse", a => _extension.Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var page) && page.Scheme is "https" or "http" ? page
             : throw new ArgumentException($"{Text(a, 0)} isn't a web address")));
+        Do("library", a => ReadLibrary(Text(a, 0)));
         Do("openSettings", _ => _extension.OpenSettings());
         Give("transfers", _ => List(App.Files.All.Select(Transfer)));
         Do("transferDo", a =>
@@ -342,6 +389,11 @@ internal sealed class ScriptRunner : IDisposable
             ? Thing<ChatNetwork>(a[0]).SendAsync(message) : throw new ArgumentException("That isn't a line of IRC")));
         Do("networkSend", a => Watch(Thing<ChatNetwork>(a[0]).SendAsync(Text(a, 1), [.. a[2].AsArray().Select(p => p.ToString())])));
         Give("networkSay", a => Say(Thing<ChatNetwork>(a[0]), Text(a, 1), Text(a, 2), Text(a, 3), a[4].IsNull() ? null : Text(a, 4)));
+        Give("networkWhisper", a =>
+        {
+            var network = Thing<ChatNetwork>(a[0]);
+            return Later(App.HushAsync(() => network.SayToAsync(Text(a, 1), Text(a, 2), MessageKind.Notice, null)), isSent => isSent);
+        });
         Do("networkConnect", a => Watch(Thing<ChatNetwork>(a[0]).ConnectAsync()));
         Do("networkDisconnect", a => Watch(Thing<ChatNetwork>(a[0]).DisconnectAsync(a[1].IsNull() ? null : Text(a, 1))));
         Give("networkSame", a => Thing<ChatNetwork>(a[0]).Names.Equals(Text(a, 1), Text(a, 2)));
@@ -422,6 +474,7 @@ internal sealed class ScriptRunner : IDisposable
         double Value(JsValue[] a, int at) => TypeConverter.ToNumber(a[at]);
         Give("hash", a => HashOf(Text(a, 0), Text(a, 1)));
         Give("uuid", _ => Guid.NewGuid().ToString());
+        Give("seconds", a => Phrases.ReadDuration(Text(a, 0), Text(a, 1)) is { } time ? time.TotalSeconds : JsValue.Null);
         Give("phraseCount", a => Phrases.Count((long)Value(a, 0), Text(a, 1), a[2].IsUndefined() ? null : Text(a, 2)));
         Give("phraseNumber", a => Phrases.Number(Value(a, 0), (int)Value(a, 1)));
         Give("phraseBrief", a => Phrases.Brief(Value(a, 0)));

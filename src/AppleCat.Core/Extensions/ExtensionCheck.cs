@@ -46,13 +46,47 @@ internal static partial class ExtensionCheck
         var package = ExtensionPackage.OfScript(file);
         var info = package.Info;
         Common(package, "// @", found);
-        var used = Tenth().IsMatch(source) ? 10 : Eighth().IsMatch(source) ? 8 : Seventh().IsMatch(source) ? 7 : Sixth().IsMatch(source) ? 6 : Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
+        var used = Eleventh().IsMatch(source) || info.IsLibrary || !info.Libraries.IsEmpty ? 11 : Tenth().IsMatch(source) ? 10 : Eighth().IsMatch(source) ? 8 : Seventh().IsMatch(source) ? 7 : Sixth().IsMatch(source) ? 6 : Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
         if (used > NeededBy(info))
         {
             found.Add($"It uses what came with API {used}. Write // @needs 0.1.0, API {used}, so that people with an older AppleCat are told to update");
         }
 
+        Libraries(info, source, package.FilesBeside.Any(), found);
         return found;
+    }
+
+    private static void Libraries(ExtensionInfo info, string source, bool hasFiles, List<string> found)
+    {
+        var read = Reading().Matches(source).Select(m => m.Groups["name"].Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (info.IsLibrary)
+        {
+            if (read.Count > 0 || !info.Libraries.IsEmpty)
+            {
+                found.Add("It is a library that uses another one, which can't be");
+            }
+
+            if (!Providing().IsMatch(source))
+            {
+                found.Add("It is a library, but it provides nothing. End it with applecat.provide({ ... })");
+            }
+
+            if (hasFiles)
+            {
+                found.Add("It is a library with files of its own, which the scripts that use it couldn't read");
+            }
+
+            if (!Whole().IsMatch(info.Version))
+            {
+                found.Add("A library needs a version of numbers, such as 1.0.0, since scripts name the first one that will do");
+            }
+
+            return;
+        }
+
+        found.AddRange(read.Where(r => !info.Libraries.Any(l => l.Name.Equals(r, StringComparison.OrdinalIgnoreCase))).Select(r => $"It uses the library {r} without saying so. Write // @uses {r} 1.0.0 at the start"));
+        found.AddRange(info.Libraries.Where(l => !read.Contains(l.Name, StringComparer.OrdinalIgnoreCase)).Select(l => $"It says that it uses the library {l.Name}, but doesn't"));
+        found.AddRange(info.Libraries.Where(l => !Whole().IsMatch(l.Version)).Select(l => $"Say from which version of {l.Name} on it works, such as // @uses {l.Name} 1.0.0"));
     }
 
     public static List<string> Plugin(string folder)
@@ -154,6 +188,18 @@ internal static partial class ExtensionCheck
 
     [GeneratedRegex(@"\bapplecat\.can\b")]
     private static partial Regex Fifth();
+
+    [GeneratedRegex(@"\bapplecat\.use\(\s*[""'](?<name>[\w-]+)[""']")]
+    private static partial Regex Reading();
+
+    [GeneratedRegex(@"\bapplecat\.provide\(")]
+    private static partial Regex Providing();
+
+    [GeneratedRegex(@"^\d+(\.\d+){1,2}$")]
+    private static partial Regex Whole();
+
+    [GeneratedRegex(@"\bapplecat\.(?:use|provide|limit|waitFor|seconds|messages)\b|\.whisper\(|\bisTalk\b|^\s+forms: \{", RegexOptions.Multiline)]
+    private static partial Regex Eleventh();
 
     [GeneratedRegex(@"\.loadOlder\b")]
     private static partial Regex Sixth();

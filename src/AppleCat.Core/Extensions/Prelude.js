@@ -66,6 +66,8 @@
     send(command, ...parameters) { host.networkSend(this.id, String(command), parameters.map(String)); }
     say(target, text) { return host.networkSay(this.id, String(target), String(text), "message", null); }
     notice(target, text) { return host.networkSay(this.id, String(target), String(text), "notice", null); }
+    // To someone alone, without a line for the user, such as the cards of a player.
+    whisper(nick, text) { return host.networkWhisper(this.id, String(nick), String(text)); }
     print(text, options) { this.server.print(text, options); }
     run(text) { this.server.run(text); }
     connect() { host.networkConnect(this.id); }
@@ -198,6 +200,156 @@
     };
   };
 
+  // What libraries gave, and the one that is being read. Each script reads them for itself.
+  const libraries = new Map();
+  let reading = null;
+
+  // ---- What can be typed after a command, such as "[NUMBER] [time SECONDS]" or "add QUESTION = ANSWER".
+
+  // Small letters are typed as they are, capitals stand for something, and what is in brackets can be left out.
+  const tokensOf = form => {
+    const words = String(form).match(/[[\]]|[^\s[\]]+/g) ?? [];
+    const read = isGroup => {
+      const tokens = [];
+      while (words.length > 0) {
+        const word = words.shift();
+        if (word === "]") {
+          if (!isGroup) throw new TypeError(`A ] has no [ in the form ${form}`);
+          return tokens.length > 0 && tokens.every(t => t.word) ? [{ ...tokens[0], flag: tokens[0].word.replace(/^-+/, "") }, ...tokens.slice(1)] : tokens;
+        }
+
+        tokens.push(word === "[" ? { group: read(true) } : /^[A-Z][A-Z0-9_]*$/.test(word) ? { place: word } : { word: word.toLowerCase() });
+      }
+
+      if (isGroup) throw new TypeError(`A [ has no ] in the form ${form}`);
+      return tokens;
+    };
+    return read(false);
+  };
+  const isNumber = kind => [kind.least, kind.most, kind.usual].some(v => typeof v === "number") || kind.number === true;
+  const usualOf = kind => (typeof kind.usual === "function" ? kind.usual() : kind.usual) ?? null;
+
+  // Goes through what was typed along a form. Gives what stands for its capitals, or null when it is something else.
+  const along = (tokens, at, typed, kinds, given, offer) => {
+    const groups = [];
+    while (tokens[groups.length]?.group) groups.push(tokens[groups.length]);
+    for (const one of groups) {
+      const found = along([...one.group, ...groups.filter(g => g !== one), ...tokens.slice(groups.length)], at, typed, kinds, given, offer);
+      if (found) return found;
+    }
+
+    const [token, ...rest] = tokens.slice(groups.length);
+    if (!token) return at === typed.words.length ? given : null;
+    const kind = kinds[token.place] ?? {};
+    if (at === typed.words.length) {
+      offer?.(token.word ? [token.word] : kind.choices ?? []);
+      return null;
+    }
+
+    const { word, from } = typed.words[at];
+    if (token.word) {
+      return word.toLowerCase() !== token.word ? null : along(rest, at + 1, typed, kinds, token.flag ? { ...given, [token.flag]: true } : given, offer);
+    }
+
+    const go = (value, next, tell = offer) => along(rest, next, typed, kinds, { ...given, [token.place.toLowerCase()]: value }, tell);
+    if (kind.choices) {
+      const choice = kind.choices.find(c => c.toLowerCase() === word.toLowerCase());
+      return choice === undefined ? null : go(choice, at + 1);
+    }
+
+    if (kind.time) {
+      const seconds = host.seconds(word, kind.time === true ? "s" : kind.time);
+      return seconds === null ? null : go(seconds, at + 1);
+    }
+
+    if (isNumber(kind)) return /^-?\d+(\.\d+)?$/.test(word) ? go(Number(word), at + 1) : null;
+    if (kind.one) return go(word, at + 1);
+
+    // A text goes on until the rest of the form fits.
+    for (let next = at + 1; next <= typed.words.length; next++) {
+      const found = go(typed.text.slice(from, typed.words[next - 1].to), next, null);
+      if (found) return found;
+    }
+
+    return null;
+  };
+  const typedOf = text => ({ text, words: [...text.matchAll(/\S+/g)].map(m => ({ word: m[0], from: m.index, to: m.index + m[0].length })) });
+  const placesOf = tokens => tokens.flatMap(t => t.group ? placesOf(t.group) : t.place ?? []);
+  const problemOf = (place, kind, value) => {
+    const name = kind.name ?? place.toLowerCase().replace(/_/g, " ");
+    const say = kind.time ? v => host.phraseDuration(v, "words") : String;
+    if (typeof value !== "number") return null;
+    if (!kind.decimals && !Number.isInteger(value)) return `The ${name} can only be a whole number`;
+    const [least, most] = [kind.least, kind.most];
+    return value >= (least ?? value) && value <= (most ?? value) ? null
+      : least !== undefined && most !== undefined ? `The ${name} can be from ${say(least)} to ${say(most)}` : least !== undefined ? `The ${name} can be ${say(least)} or more` : `The ${name} can be ${say(most)} at most`;
+  };
+
+  // A command from its forms: what it answers to something else, what Tab offers, and what /help lists.
+  const withForms = (name, options) => {
+    const kinds = options.words ?? {};
+    const all = Object.entries(options.forms).map(([form, how]) => {
+      const its = typeof how === "function" ? { run: how } : how;
+      const tokens = tokensOf(form);
+      const places = placesOf(tokens);
+      if (new Set(places).size < places.length) throw new TypeError(`Two of the capitals are the same in the form ${form}`);
+      return { form, tokens, places, run: functionFor(`The form ${form}`, its?.run), about: String(its.about ?? ""), place: its.place ?? options.place };
+    });
+    // A word that is typed as it is goes before something that could be any word.
+    const inOrder = [...all].sort((one, other) => Number(Boolean(other.tokens[0]?.word)) - Number(Boolean(one.tokens[0]?.word)));
+    const forms = all.map(f => f.form).filter(f => f);
+    const listed = forms.length < 2 ? forms.join("") : `${forms.slice(0, -1).join(", ")} or ${forms.at(-1)}`;
+    const usage = options.usage ?? (forms.length < all.length && forms.length > 0 ? `[${listed}]` : listed);
+    return {
+      ...options, usage, lines: all.filter(f => f.about).map(f => [`/${name} ${f.form}`.trimEnd(), f.about]),
+      run(text, where) {
+        const typed = typedOf(text);
+        const first = typed.words[0]?.word.toLowerCase();
+        for (const form of inOrder) {
+          const given = along(form.tokens, 0, typed, kinds, {}, null);
+          if (given) {
+            for (const place of form.places) {
+              const [key, kind] = [place.toLowerCase(), kinds[place] ?? {}];
+              const problem = key in given ? problemOf(place, kind, given[key]) : null;
+              if (problem) return problem;
+              given[key] ??= usualOf(kind);
+            }
+
+            return form.place === "channel" && where.kind !== "channel" ? `/${name} is for channels` : form.run(given, where);
+          }
+        }
+
+        const near = all.filter(f => f.tokens[0]?.word && f.tokens[0].word === first).map(f => f.form);
+        return `Usage: /${[name, near.length > 0 ? near.join(" or ") : usage].filter(w => w).join(" ")}. /help ${name} tells more`;
+      },
+      complete(words, where) {
+        const offers = new Set();
+        const typed = typedOf(words.slice(0, -1).join(" "));
+        all.forEach(f => along(f.tokens, 0, typed, kinds, {}, found => found.forEach(w => offers.add(w))));
+        const own = typeof options.complete === "function" ? options.complete(words, where) : options.complete;
+        return offers.size === 0 ? own ?? null : [...offers, ...own ?? []];
+      },
+    };
+  };
+
+  // Those that wait for someone to say something.
+  const waiting = new Set();
+  const listen = () => {
+    applecat.on("message", given => {
+      for (const one of [...waiting]) {
+        if (!given.isHistory && given.where === one.where && (one.from === null || (!given.isOwn && given.network.same(given.sender.name, one.from))) && (!one.test || one.test(given))) {
+          one.done(given);
+        }
+      }
+    }, -1000);
+    applecat.on("nickChanged", ({ network, oldNick, newNick }) => {
+      for (const one of waiting) {
+        if (one.from !== null && one.where.network === network && network.same(one.from, oldNick)) one.from = newNick;
+      }
+    });
+  };
+  let isListening = false;
+
   const applecat = {
     version: host.version,
     name: host.name,
@@ -223,6 +375,8 @@
         // What everyone in the channel could read, unlike a private reply that is shown in it.
         if (event === "message") {
           given.isPublic = given.where?.kind === "channel" && !given.isPrivateInChannel && !given.onlyFor && !given.isEncrypted;
+          // What a person says there now, so no old message, action, notice or bot. Those behind a bridge are people too.
+          given.isTalk = given.isPublic && !given.isHistory && given.kind === "message" && (!given.isFromBot || Boolean(given.relayedBy));
         }
 
         if (event === "file") {
@@ -231,6 +385,42 @@
 
         return handler(given) !== false;
       }, Number(priority) || 0);
+    },
+
+    // The functions of a library that the script names in its first lines.
+    use(name) {
+      const key = String(name).toLowerCase();
+      if (!libraries.has(key)) {
+        if (reading) {
+          throw new Error("A library can't use another one");
+        }
+
+        const own = reading = { given: null };
+        try {
+          host.library(String(name));
+        } finally {
+          reading = null;
+        }
+
+        if (!own.given) {
+          throw new Error(`The library ${name} provides nothing. It ends with applecat.provide({ ... })`);
+        }
+
+        libraries.set(key, Object.freeze(own.given));
+      }
+
+      return libraries.get(key);
+    },
+    provide(given) {
+      if (!reading) {
+        throw new Error("Only a library provides something, while a script reads it");
+      }
+
+      if (given === null || typeof given !== "object") {
+        throw new TypeError("applecat.provide needs an object with functions");
+      }
+
+      reading.given = given;
     },
 
     // A password for each connection to a network, for servers whose passwords don't last.
@@ -251,6 +441,10 @@
     wantCapability: name => host.wantCapability(String(name)),
 
     command(name, options) {
+      if (options?.forms) {
+        options = withForms(String(name).replace(/^\//, ""), options);
+      }
+
       const run = functionFor("A command", typeof options === "function" ? options : options?.run);
       const complete = options.complete;
       host.addCommand(String(name), options.usage ?? "", options.about ?? "From a script",
@@ -258,8 +452,103 @@
         complete ? (words, where) => {
           const found = typeof complete === "function" ? complete(words, conversation(where)) : complete;
           return found === null || found === undefined ? null : Array.from(found, String);
-        } : null);
+        } : null, options.lines ?? []);
     },
+
+    // So that nobody can make a script answer again and again: the first times in so many seconds, for each key.
+    limit(times, seconds) {
+      const before = new Map();
+      const recent = key => (before.get(key) ?? []).filter(at => Date.now() - at < seconds * 1000);
+      return Object.freeze({
+        allows(key = "") {
+          if (before.size > 1000) {
+            for (const other of before.keys()) {
+              if (recent(other).length === 0) before.delete(other);
+            }
+          }
+
+          const its = recent(key);
+          const isFine = its.length < times;
+          before.set(key, isFine ? [...its, Date.now()] : its);
+          return isFine;
+        },
+        // How many seconds until it is allowed again.
+        left(key = "") {
+          const its = recent(key);
+          return its.length < times ? 0 : Math.max(0, (its[0] + seconds * 1000 - Date.now()) / 1000);
+        },
+      });
+    },
+
+    // The next message there, from one person or anyone, or null when nobody says one in time.
+    waitFor(where, { from = null, seconds = 60, test = null } = {}) {
+      if (!where) {
+        throw new TypeError("waitFor needs a buffer");
+      }
+
+      if (!isListening) {
+        isListening = true;
+        listen();
+      }
+
+      return new Promise(resolve => {
+        const one = { where, from: from === null ? null : String(from), test: test && functionFor("waitFor's test", test) };
+        const timer = applecat.after(seconds, () => one.done(null));
+        one.done = given => {
+          waiting.delete(one);
+          applecat.stop(timer);
+          resolve(given);
+        };
+        waiting.add(one);
+      });
+    },
+
+    // Sentences in as few messages as they fit in, since servers cut off what is too long. One that is longer goes on in the next.
+    messages(sentences, room = 370) {
+      const size = text => [...text].reduce((sum, c) => sum + (c < "\u0080" ? 1 : c < "\u0800" ? 2 : c.length > 1 ? 4 : 3), 0);
+      const made = [];
+      let last = "";
+      const add = part => {
+        const both = last ? `${last} ${part}` : part;
+        if (size(both) <= room) {
+          last = both;
+          return;
+        }
+
+        if (last) made.push(last);
+        last = "";
+        if (size(part) <= room) {
+          last = part;
+        } else {
+          for (const letter of host.letters(part)) {
+            if (last && size(last + letter) > room) {
+              made.push(last);
+              last = "";
+            }
+
+            last += letter;
+          }
+        }
+      };
+      for (const sentence of (Array.isArray(sentences) ? sentences : [sentences]).filter(s => s).map(String)) {
+        if (size(last ? `${last} ${sentence}` : sentence) <= room) {
+          add(sentence);
+        } else {
+          // A sentence stays whole where it can.
+          if (size(sentence) <= room && last) {
+            made.push(last);
+            last = "";
+          }
+
+          sentence.split(" ").forEach(add);
+        }
+      }
+
+      return last ? [...made, last] : made;
+    },
+
+    // 90 for 1m30s, "2 minutes" or, with the unit m, 1.5. Null for what isn't a time.
+    seconds: (text, unit = "m") => host.seconds(String(text), String(unit)),
 
     help(text) {
       host.help(String(text));

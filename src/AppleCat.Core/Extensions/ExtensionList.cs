@@ -187,6 +187,17 @@ public sealed class ExtensionList(ChatApp app)
             return NotFor(known);
         }
 
+        var info = InfoOf(known, isPlugin);
+        if (info.IsLibrary)
+        {
+            return ReloadUsersOf(known);
+        }
+
+        if (info.Libraries.Select(WhyNoLibrary).FirstOrDefault(p => p is not null) is { } missing)
+        {
+            return missing;
+        }
+
         if (Find(known) is { } old)
         {
             if (old.IsPlugin != isPlugin)
@@ -232,6 +243,100 @@ public sealed class ExtensionList(ChatApp app)
         app.SaveSoon();
         Change();
         return null;
+    }
+
+    // ---- Libraries.
+
+    /// <summary>The scripts here that need a library, loaded or not.</summary>
+    public IReadOnlyList<string> UsersOf(string library) =>
+        [.. Available(isPlugin: false).Where(n => InfoOf(n, isPlugin: false).Libraries.Any(l => l.Name.Equals(library, StringComparison.OrdinalIgnoreCase)))];
+
+    /// <summary>Why a library that a script needs can't be used, with what to do, or null when all is well.</summary>
+    internal string? WhyNoLibrary(LibraryNeed need)
+    {
+        if (Available(isPlugin: false).FirstOrDefault(n => n.Equals(need.Name, StringComparison.OrdinalIgnoreCase)) is not { } known)
+        {
+            return $"It needs the library {need}, which isn't here. To get it, type /script install {need.Name}";
+        }
+
+        var info = InfoOf(known, isPlugin: false);
+        return !info.IsLibrary ? $"It needs the library {need}, but you have another script that is called {known}. Give that one another name"
+            : need.Version.Length > 0 && ProgramVersion.IsNewer(need.Version, info.Version) ? $"It needs the library {need}, and {(info.Version.Length > 0 ? info.Version : "one without a version")} is here. To update it, type /script update {need.Name}"
+            : null;
+    }
+
+    /// <summary>Loads those again that have a library in use, since each of them has a copy of its own. Returns what is wrong with the first that fails, or null.</summary>
+    private string? ReloadUsersOf(string library)
+    {
+        string? problem = null;
+        foreach (var user in UsersOf(library).Where(u => Find(u) is { IsPlugin: false }).ToList())
+        {
+            if (Load(user, isPlugin: false) is { } mistake)
+            {
+                problem ??= $"{user} couldn't be loaded with {library}: {mistake}";
+            }
+        }
+
+        return problem;
+    }
+
+    /// <summary>
+    /// Puts a library in place of an older one. When a script that worked with the old one doesn't work
+    /// with this one, the old one comes back. Returns what is wrong, or how to undo it.
+    /// </summary>
+    private (string? Problem, Action Undo) InstallLibrary(ExtensionPackage package)
+    {
+        var (name, path) = (package.Info.Name, ScriptPath(package.Info.Name));
+        var users = UsersOf(name).Where(u => Find(u) is { IsPlugin: false }).ToList();
+        string? before = null;
+        void Undo()
+        {
+            TryFile(() =>
+            {
+                if (before is null)
+                {
+                    File.Delete(path);
+                }
+                else
+                {
+                    File.WriteAllText(path, before);
+                }
+            });
+            foreach (var user in users)
+            {
+                Load(user, isPlugin: false);
+            }
+
+            Change();
+        }
+
+        try
+        {
+            before = File.Exists(path) ? File.ReadAllText(path) : null;
+            package.PutIn(ScriptFolder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            app.Report(e);
+            return ($"{name} couldn't be installed: {e.Message}", () => { });
+        }
+
+        if (ReloadUsersOf(name) is { } mistake)
+        {
+            Undo();
+            return ($"{mistake}. So the {name} from before is still there", () => { });
+        }
+
+        Change();
+        return (null, Undo);
+    }
+
+    /// <summary>What to say when a script was removed: also which libraries nobody needs any more.</summary>
+    public string Farewell(ExtensionInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var left = info.Libraries.IsDefaultOrEmpty ? [] : info.Libraries.Where(l => Available(isPlugin: false).Contains(l.Name, StringComparer.OrdinalIgnoreCase) && UsersOf(l.Name).Count == 0).Select(l => l.Name).ToList();
+        return $"{info.Name} removed" + (left.Count == 0 ? "" : $". No other script needs {Wording.And(left)}. To remove {(left.Count == 1 ? "it" : "them")} too, type {string.Join(" and ", left.Select(l => "/script remove " + l))}");
     }
 
     /// <summary>Where a script is, or would be.</summary>
@@ -422,8 +527,8 @@ public sealed class ExtensionList(ChatApp app)
     public string Describe(string name, bool isPlugin)
     {
         var loaded = Find(name) is { } found && found.IsPlugin == isPlugin ? found : null;
-        var parts = new List<string> { loaded is null ? "Not loaded" : "Loaded" };
         var info = InfoOf(name, isPlugin);
+        var parts = new List<string> { info.IsLibrary ? UsersOf(name) is { Count: > 0 } users ? $"A library for {Wording.And(users)}" : "A library, which no script here needs" : loaded is null ? "Not loaded" : "Loaded" };
         if (info.Version.Length + info.Author.Length + info.License.Length > 0)
         {
             var version = info.Version.Length > 0 ? "Version " + info.Version : "Made";
@@ -452,6 +557,10 @@ public sealed class ExtensionList(ChatApp app)
         }
 
         parts.AddRange(info.Files.Select(f => $"Comes with {f}"));
+        if (!info.Libraries.IsDefaultOrEmpty)
+        {
+            parts.Add($"Needs the {(info.Libraries.Length == 1 ? "library" : "libraries")} {Wording.And(info.Libraries.Select(l => l.ToString()))}");
+        }
 
         if (loaded is not null)
         {
@@ -487,14 +596,19 @@ public sealed class ExtensionList(ChatApp app)
     }
 
     /// <summary>What to say once it is loaded.</summary>
-    public string Greeting(string name) => Find(name) is not { } loaded ? name
+    public string Greeting(string name) => InfoOf(name, isPlugin: false) is { IsLibrary: true } ? $"{name} is a library. The scripts that need it load it by themselves"
+        : Find(name) is not { } loaded ? name
         : loaded.IsPlugin || loaded.Uses.Count == 0 ? $"{loaded.Name} loaded" : $"{loaded.Name} loaded. It uses {Wording.And(loaded.Uses)}";
 
     private ScriptFacts FactsOf(string name)
     {
         try
         {
-            return ScriptFacts.Of(File.ReadAllText(Path.Combine(ScriptFolder, name + ".js")));
+            var source = File.ReadAllText(ScriptPath(name));
+            var own = ScriptFacts.Of(source);
+
+            // What its libraries do, it does.
+            return own with { Uses = own.Uses.Union(ExtensionInfo.OfScript(name, source) is { IsLibrary: false } info ? info.Libraries.SelectMany(l => FactsOf(l.Name).Uses) : []) };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -537,6 +651,9 @@ public sealed class ExtensionList(ChatApp app)
         return !info.WorksHere ? $"{info.Name} works only on {info.SystemNames}"
             : !info.WorksIn(app.Kind) ? NotFor(info.Name)
             : info.Needs.Length > 0 && !ProgramVersion.Meets(info.Needs, ChatApp.Version) ? $"{info.Name} needs a newer AppleCat than this one. Update AppleCat first"
+            : info.IsLibrary && !info.Libraries.IsDefaultOrEmpty ? $"{info.Name} is a library that needs another one, which can't be"
+            : !info.IsPlugin && info.IsLibrary != InfoOf(info.Name, isPlugin: false).IsLibrary && Available(isPlugin: false).Contains(info.Name, StringComparer.OrdinalIgnoreCase)
+                ? $"You have {(info.IsLibrary ? "a script that is" : "a library")} called {info.Name} already. Give it another name first"
             : Available(!info.IsPlugin).Contains(info.Name, StringComparer.OrdinalIgnoreCase) ? $"There is a {(info.IsPlugin ? "script" : "plugin")} called {info.Name} already"
             : null;
     }
@@ -547,11 +664,46 @@ public sealed class ExtensionList(ChatApp app)
     /// Installs a package in place of an older one, whose settings stay, and loads it if that is
     /// wanted or it was loaded before. Returns what is wrong, or null.
     /// </summary>
-    public string? Install(ExtensionPackage package, bool loads)
+    public string? Install(ExtensionPackage package, bool loads) => Install(package, loads, []);
+
+    /// <summary>The same together with the libraries that it needs. Either all of them are there afterwards, or everything is as it was.</summary>
+    internal string? Install(ExtensionPackage package, bool loads, IReadOnlyList<ExtensionPackage> libraries)
     {
-        if (WhyNot(package) is { } problem)
+        if (libraries.Append(package).Select(WhyNot).FirstOrDefault(p => p is not null) is { } problem)
         {
             return problem;
+        }
+
+        if (package.Info.IsLibrary)
+        {
+            return InstallLibrary(package).Problem;
+        }
+
+        var undo = new Stack<Action>();
+        string? Undone(string why)
+        {
+            while (undo.TryPop(out var back))
+            {
+                back();
+            }
+
+            return why;
+        }
+
+        foreach (var library in libraries)
+        {
+            var (wrong, back) = InstallLibrary(library);
+            if (wrong is not null)
+            {
+                return Undone(wrong);
+            }
+
+            undo.Push(back);
+        }
+
+        if (package.Info.Libraries.Select(WhyNoLibrary).FirstOrDefault(p => p is not null) is { } missing)
+        {
+            return Undone($"{package.Info.Name} can't be installed. {missing}");
         }
 
         var info = package.Info;
@@ -573,7 +725,7 @@ public sealed class ExtensionList(ChatApp app)
                 Load(info.Name, info.IsPlugin);
             }
 
-            return $"{info.Name} couldn't be installed: {e.Message}";
+            return Undone($"{info.Name} couldn't be installed: {e.Message}");
         }
 
         if (!loads && old is null)
@@ -591,6 +743,11 @@ public sealed class ExtensionList(ChatApp app)
         if (ExtensionInfo.IsReserved(name) || Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } known)
         {
             return $"There is no {(isPlugin ? "plugin" : "script")} {name}";
+        }
+
+        if (!isPlugin && InfoOf(known, isPlugin).IsLibrary && UsersOf(known) is { Count: > 0 } users)
+        {
+            return $"{known} can't be removed, because {Wording.And(users)} {(users.Count == 1 ? "needs" : "need")} it";
         }
 
         if (Find(known) is { } loaded && loaded.IsPlugin == isPlugin)
