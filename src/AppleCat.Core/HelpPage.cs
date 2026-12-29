@@ -54,19 +54,7 @@ public static class HelpPage
             foreach (var extension in added)
             {
                 Heading(page, 3, extension.Name);
-                foreach (var line in Extensions.ExtensionHelp.Of(extension, null))
-                {
-                    Paragraph(page, line);
-                }
-
-                foreach (var (command, _) in extension.Commands)
-                {
-                    var section = Extensions.ExtensionHelp.OfCommand(extension, command);
-                    Heading(page, 4, $"/{command.Name} {command.Usage}".TrimEnd());
-                    Paragraph(page, command.About);
-                    section?.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
-                    List(page, (section?.Examples ?? []).Select(e => (e.Text, e.About)));
-                }
+                Write(page, extension, 4);
             }
         }
 
@@ -75,6 +63,43 @@ public static class HelpPage
         List(page, app.Settings.Aliases.OrderBy(a => a.Key, StringComparer.OrdinalIgnoreCase)
             .Select(a => ("/" + a.Key, Core.Commands.HasSecret(a.Value) ? "has a password in it" : a.Value)));
         return page.ToString();
+    }
+
+    /// <summary>How one script or plugin that is loaded is used: all that it adds, with its commands and settings one by one.</summary>
+    /// <param name="where">Where the user is, for what the settings are now.</param>
+    public static string Of(Extensions.Extension extension, Conversation? where)
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        var page = new StringBuilder();
+        Write(page, extension, 2);
+        foreach (var setting in where is null ? [] : extension.OwnSettings)
+        {
+            var name = $"{extension.Name}.{setting.Name}";
+            Heading(page, 2, name);
+            foreach (var line in SettingHelp.For(extension.App, name, where!) ?? [])
+            {
+                Paragraph(page, line);
+            }
+        }
+
+        return page.ToString();
+    }
+
+    private static void Write(StringBuilder page, Extensions.Extension extension, int level)
+    {
+        foreach (var line in Extensions.ExtensionHelp.Of(extension, null))
+        {
+            Paragraph(page, line);
+        }
+
+        foreach (var (command, _) in extension.Commands)
+        {
+            var section = Extensions.ExtensionHelp.OfCommand(extension, command);
+            Heading(page, level, $"/{command.Name} {command.Usage}".TrimEnd());
+            Paragraph(page, command.About);
+            section?.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
+            List(page, (section?.Examples ?? []).Select(e => (e.Text, e.About)));
+        }
     }
 
     private static StringBuilder ByCategory(ImmutableArray<HelpCategory> categories)

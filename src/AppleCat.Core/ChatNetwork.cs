@@ -80,6 +80,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Channels being left, whose last messages aren't wanted any more.</summary>
     private readonly HashSet<string> _closing;
 
+    /// <summary>Whom /msg just wrote to, and when, until their chat opens.</summary>
+    private (string Name, long At)? _wanted;
+
     /// <summary>Channels that we leave only to join them again, and since when.</summary>
     private readonly Dictionary<string, long> _cycling;
 
@@ -1973,6 +1976,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Says something to a channel or a person by name, whether there is a conversation or not. False when it didn't go out.</summary>
     public Task<bool> SayAsync(string target, string text, MessageKind kind = MessageKind.Message) => SayToAsync(target, text, kind, null);
 
+    /// <summary>
+    /// Whom the user wrote to with /msg just now without a chat being there yet. It opens with what the
+    /// server says came of the message, which can be after the command is done.
+    /// </summary>
+    internal void Wants(string? name) => _wanted = name is null ? null : (name, App.Clock.GetTimestamp());
+
+    /// <summary>Whether it is that chat which opens now. Only once, and not when it took so long that the user is elsewhere by now.</summary>
+    private bool TakesWanted(string name)
+    {
+        if (_wanted is not var (wanted, at) || !Names.Equals(wanted, name))
+        {
+            return false;
+        }
+
+        _wanted = null;
+        return App.Clock.GetElapsedTime(at) < TimeSpan.FromSeconds(30);
+    }
+
     /// <summary>Says something to a channel or a person, whether there is a conversation or not.</summary>
     internal async Task<bool> SayToAsync(string target, string text, MessageKind kind, string? replyTo, Conversation? where = null)
     {
@@ -3228,7 +3249,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             else if (isDirect || (!LineRedactor.IsKnownService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None)))
             {
                 own = OpenChat(name);
-                isNewChat = !e.IsOwn && !e.IsHistory && !isDirect;
+                isNewChat = !e.IsHistory && !isDirect && (!e.IsOwn || TakesWanted(name));
             }
         }
 

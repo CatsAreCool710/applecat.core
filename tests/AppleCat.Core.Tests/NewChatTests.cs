@@ -105,6 +105,30 @@ public sealed class NewChatTests
         Assert.True(isTyped ? await Commands.TypedAsync(t.App, t.Network.Server, "/msg ann hi") : await Commands.DoAsync(t.App, t.Network.Server, "/msg ann hi"));
         await server.Expect("PRIVMSG ann hi");
         await t.Until(() => t.Network.Find("ann") is not null, "the chat");
+        await t.Until(() => where.Length == 0 || t.App.Current?.Name == where, "to be there");
         Assert.Equal(where, t.App.Current is { Kind: ConversationKind.Chat } chat ? chat.Name : "");
+    });
+
+    /// <summary>The chat opens with what the library says of the message, which can be after the command is done.</summary>
+    [Fact]
+    public void A_chat_that_opens_after_msg_is_done_is_gone_to_as_well() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.GoesToNewChats = true;
+        await t.App.StartAsync();
+        await server.Accept("echo-message");
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.Current = t.Network.Server;
+        t.Network.Wants("ann");
+        await server.Send($":{t.Network.Nick}!u@h PRIVMSG ann :hi");
+        await t.Until(() => t.App.Current?.Name == "ann", "the chat");
+
+        // What another program of the user's sends through a bouncer takes nobody anywhere.
+        await server.Send($":{t.Network.Nick}!u@h PRIVMSG bob :hello");
+        await t.Until(() => t.Network.Find("bob") is not null, "the other chat");
+        await server.Send($":{t.Network.Nick}!u@h PRIVMSG bob :again");
+        await t.Until(() => t.Network.Find("bob")!.Lines.Any(l => l.Text.Contains("again", StringComparison.Ordinal)), "the second message");
+        Assert.Equal("ann", t.App.Current?.Name);
     });
 }

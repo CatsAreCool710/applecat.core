@@ -1559,9 +1559,11 @@ public static partial class Commands
 
         // What a script sends doesn't take the user anywhere.
         var isNew = c.App.IsUserActing && c.Network.Find(name) is null;
+        c.Network.Wants(isNew ? name : null);
         var isDone = await c.Network.SayToAsync(name, text, kind, null);
         if (isNew && c.Network.Find(name) is { Kind: ConversationKind.Chat } chat)
         {
+            c.Network.Wants(null);
             c.App.ChatOpened(chat);
         }
 

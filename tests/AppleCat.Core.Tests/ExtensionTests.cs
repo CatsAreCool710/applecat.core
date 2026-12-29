@@ -288,6 +288,10 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal("See also /help alias", all[^1]);
         Assert.Equal(all, await Ask("/help script own"));
 
+        var page = HelpPage.Of(t.App.Extensions.Find("own")!, t.App.Current);
+        Assert.Contains("<h2>/mood [WORD]</h2>", page, StringComparison.Ordinal);
+        Assert.Contains("<h2>own.says</h2>", page, StringComparison.Ordinal);
+
         var command = await Ask("/help mood");
         Assert.Equal(["/mood [WORD]. Tells how you are", "Nobody hears it from you by itself.", "For example, /mood great: tells that you are great"], command.Take(3));
         Assert.StartsWith("It is from the script own", command[3], StringComparison.Ordinal);
