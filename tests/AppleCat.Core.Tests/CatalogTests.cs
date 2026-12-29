@@ -352,5 +352,7 @@ public sealed class CatalogTests : IDisposable
         var found = ExtensionCheck.Script(its.ScriptPath("odd"));
         Assert.Contains("There is no kind of AppleCat called web. @apps can have gui and cli", found);
         Assert.Contains(found, f => f.Contains("API 5", StringComparison.Ordinal));
+        Assert.Null(its.Save("ids", "// Has ids\napplecat.uuid();"));
+        Assert.Contains(ExtensionCheck.Script(its.ScriptPath("ids")), f => f.Contains("API 8", StringComparison.Ordinal));
     });
 }

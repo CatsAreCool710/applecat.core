@@ -53,7 +53,7 @@ public static partial class Commands
             Show(c, saved.Text);
         }
 
-        return await Answer(c, $"{Wording.Count(all.Count, "conversation", "conversations")}, {Wording.Count(all.Sum(s => s.Saved.Count), "line", "lines")}");
+        return await Answer(c, $"{Wording.Count(all.Count, "buffer", "buffers")}, {Wording.Count(all.Sum(s => s.Saved.Count), "line", "lines")}");
     }
 
     /// <summary>The networks that something typed after -network means, by their IDs. One that was removed is known by "removed", or by the start of its ID.</summary>

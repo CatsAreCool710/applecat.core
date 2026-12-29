@@ -423,7 +423,7 @@
     },
     plain: text => host.plain(String(text)),
     matches: (mask, text) => host.matches(String(mask), String(text)),
-    search: (words, options = {}) => host.search(String(words), options.conversation?.id ?? null, options.network?.id ?? null, options.count ?? 100),
+    search: (words, options = {}) => host.search(String(words ?? ""), options.conversation?.id ?? null, options.network?.id ?? null, options.count ?? 100),
   };
 
   const transfer = given => Object.assign(given, {

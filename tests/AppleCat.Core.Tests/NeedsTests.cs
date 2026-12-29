@@ -138,4 +138,26 @@ public sealed class NeedsTests
         t.App.Settings.Aliases["view"] = "/set theme";
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/view"));
     });
+
+    [Fact]
+    public void Each_version_can_be_written_about_without_running_it()
+    {
+        var (windows, mac, linux, terminal) = (HelpPage.Commands(ClientVersion.Windows), HelpPage.Commands(ClientVersion.Mac), HelpPage.Commands(ClientVersion.Linux), HelpPage.Commands(ClientVersion.Terminal));
+        Assert.Contains("id=\"portable_copy\"", windows, StringComparison.Ordinal);
+        Assert.All([mac, linux, terminal], p => Assert.DoesNotContain("portable_copy", p, StringComparison.Ordinal));
+        Assert.All([windows, mac], p => Assert.Contains("id=\"update\"", p, StringComparison.Ordinal));
+        Assert.All([linux, terminal], p => Assert.DoesNotContain("id=\"update\"", p, StringComparison.Ordinal));
+        Assert.All([windows, mac, linux], p => Assert.Contains("id=\"view\"", p, StringComparison.Ordinal));
+        Assert.DoesNotContain("id=\"view\"", terminal, StringComparison.Ordinal);
+        Assert.All([windows, mac, linux, terminal], p => Assert.Contains("<b>/wc</b>", p, StringComparison.Ordinal));
+
+        Assert.Contains(ClientVersion.Mac.Settings, s => s.Name == "dock_count");
+        Assert.Contains(ClientVersion.Windows.Settings, s => s.Name == "taskbar_count");
+        Assert.DoesNotContain(ClientVersion.Terminal.Settings, s => s.Name is "taskbar_count" or "zoom");
+        Assert.NotEmpty(ClientVersion.Terminal.NetworkSettings);
+        Assert.NotEmpty(ClientVersion.Terminal.BufferSettings);
+
+        // It leaves nothing behind for those who ask next.
+        Assert.Equal(OperatingSystem.IsWindows(), Needs.IsWindows());
+    }
 }

@@ -125,7 +125,7 @@ Works for links to pictures and to pages that have one. The site sees that someo
 See: title, view
 
 ## reply
-On servers and in programs that show replies, yours is shown with the message it answers.{desktop: The General page of Settings can quote the message too, for older programs.}
+On servers and in programs that show replies, yours is shown with the message it answers.{desktop: The Writing page of Settings can quote the message too, for older programs.}
 - `/reply Yes, I am`: answers the last message that mentions you
 - `/reply -3 That works`: answers the third newest message{desktop:, the one that Ctrl+3 reads}
 See: react, redact
@@ -1210,7 +1210,7 @@ See: raw, set
 See: cap
 
 # Bouncers
-A bouncer stays connected for you and keeps what you miss.{desktop: Bouncer networks in the AppleCat menu has the same in a window.}
+A bouncer stays connected for you and keeps what you miss.{desktop: Bouncer in the AppleCat menu has the same in a window.}
 
 ## bouncer
 For the networks, channels and users of soju or ZNC. It works on any network, and the answers come where you typed it. With more than one bouncer, type it on a network of the one that you mean. The bouncer itself is only in the list while it is open or can't connect, unless `/set show_bouncers on` keeps it there. The options for add and modify are -name, -nick, -user, -realname, -password for the server's password, -port, -tls and -notls, with modify also -address, and on ZNC -alternate_nick. ZNC can't rename a network, and -address adds another server there.
@@ -1302,7 +1302,7 @@ See: export, lastlog, levels
 - `/export -days 7 -messages`: only what people said in the last week
 - `/export -nohosts`: leaves out where people connect from
 - `/export -all C:\Logs\Cats`: each buffer of this network, in a folder
-- `/export -network Example -conversation #cats`: another buffer, which needn't be open. For a network that you removed, type `-network removed`
+- `/export -network Example -buffer #cats`: another buffer, which needn't be open. For a network that you removed, type `-network removed`
 See: log, search
 
 ## deletehistory

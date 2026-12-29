@@ -28,19 +28,19 @@ namespace AppleCat.Site;
 /// <param name="Body">What is under the heading of the page, given how a link to another page is written.</param>
 internal sealed record Guide(string Name, string Title, bool IsReference, Func<Func<string, string>, string> Body)
 {
-    private const string Web = ".web.md";
     private const string Repository = "https://github.com/CatsAreCool710/";
     private static readonly MarkdownPipeline _pipeline = new MarkdownPipelineBuilder().UseAutoIdentifiers().UsePipeTables().DisableHtml().Build();
 
     /// <summary>
-    /// The guides that are written by hand, in the order of their file names, and those that the program
-    /// knows itself. One in a file that ends in .web.md is about other systems, so it is only for the web.
+    /// The guides of a version that are written by hand, in the order of their file names, and those
+    /// that the program knows itself.
     /// </summary>
-    public static List<Guide> ReadAll(string folder, string scripting, bool isForWeb)
+    public static List<Guide> ReadAll(string folder, string scripting, ClientVersion version)
     {
-        var all = Directory.GetFiles(folder, "*.md").Where(f => isForWeb || !f.EndsWith(Web, StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(f => Of(Path.GetFileName(f).Replace(Web, ".md", StringComparison.Ordinal)[..^3].TrimStart("0123456789-".ToCharArray()), f)).ToList();
-        all.Add(new Guide("commands", "Commands", true, _ => HelpPage.Commands(null)));
-        all.Add(new Guide("settings", "Settings", true, _ => Settings()));
+        var all = Directory.GetFiles(folder, "*.md").Order(StringComparer.Ordinal).Select(f => Of(Path.GetFileNameWithoutExtension(f).TrimStart("0123456789-".ToCharArray()), f)).ToList();
+        var own = OwnSettings(Path.Combine(folder, "settings.tsv"));
+        all.Add(new Guide("commands", "Commands", true, _ => HelpPage.Commands(version)));
+        all.Add(new Guide("settings", "Settings", true, _ => Settings(version, own)));
         all.Add(new Guide("variables", "Variables", true, _ => VariablesPage()));
         all.Add(Of("scripting", scripting) with { IsReference = true });
 
@@ -52,6 +52,9 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
 
         return all;
     }
+
+    /// <summary>A page that is written by hand and isn't in the guides of any version.</summary>
+    public static Guide ReadOne(string file) => Of(Path.GetFileNameWithoutExtension(file), file);
 
     private static Guide Of(string name, string file)
     {
@@ -76,16 +79,26 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
         });
     }
 
-    private static string Settings()
+    /// <summary>
+    /// The settings that only one version has, which its own tests write into a file: the section, the
+    /// name, what it is and the choices, with tabs between them.
+    /// </summary>
+    private static List<(string Section, string Name, string About)> OwnSettings(string file) => !File.Exists(file) ? [] :
+        [.. File.ReadLines(file).Where(l => l.Length > 0).Select(l => l.Split('\t') is [var section, var name, var about, var choices]
+            ? (section, name, About(about, choices.Split(", ", StringSplitOptions.RemoveEmptyEntries))) : throw new InvalidDataException($"{file} has a line without four parts: {l}"))];
+
+    private static string About(string about, IReadOnlyCollection<string> choices) =>
+        about + (choices.Count == 0 ? "" : choices.Count == 2 && choices.Contains("on") && choices.Contains("off") ? " (on or off)" : $" ({string.Join(", ", choices)})");
+
+    private static string Settings(ClientVersion version, List<(string Section, string Name, string About)> own)
     {
-        static IEnumerable<(string, IEnumerable<(string, string)>)> Sections<T>(string? title, IEnumerable<NamedSetting<T>> settings) => settings
-            .GroupBy(s => s.Section).Select(g => (title ?? (g.Key.Length > 0 ? g.Key : "General"),
-                g.Select(s => (s.Name, s.About + (s.IsSwitch ? " (on or off)" : s.Choices.Length > 0 ? $" ({string.Join(", ", s.Choices)})" : "")))));
+        static IEnumerable<(string, IEnumerable<(string, string)>)> One<T>(string title, IEnumerable<NamedSetting<T>> settings) =>
+            [(title, settings.Select(s => (s.Name, About(s.About, s.Choices))))];
+        var all = version.Settings.Select(s => (s.Section, s.Name, About: About(s.About, s.Choices))).Concat(own)
+            .GroupBy(s => s.Section).Select(g => (g.Key.Length > 0 ? g.Key : "General", g.Select(s => (s.Name, s.About))));
         return HelpPage.Lists(
-            "Everything in the Settings window has a name here. /set NAME shows one, /set NAME VALUE changes it, and /set -default NAME puts it back as it was at first.",
-            Sections(null, Options.Program)
-                .Concat(Sections("For a network, with /network set", Options.Network.Select(s => s with { Section = "" })))
-                .Concat(Sections("For a conversation, with /chanset", Options.Here.Select(s => s with { Section = "" }))));
+            (version.IsTerminal ? "" : "Everything in the Settings window has a name here. ") + "/set NAME shows one, /set NAME VALUE changes it, and /set -default NAME puts it back as it was at first.",
+            all.Concat(One("For a network, with /network set", version.NetworkSettings)).Concat(One("For a buffer, with /chanset", version.BufferSettings)));
     }
 
     private static string VariablesPage() => HelpPage.Lists(

@@ -60,11 +60,15 @@ public static partial class Help
     private static ImmutableArray<HelpCategory> For(ChatApp? app) => For(app is { Kind: ClientKind.Cli } || (app?.Client is { } client && !client.Can(ClientAbility.Windows)));
 
     /// <summary>The help without what makes no sense in this program.</summary>
-    public static ImmutableArray<HelpCategory> Offered(ChatApp app) =>
-        [.. For(app).Select(c => c with
+    public static ImmutableArray<HelpCategory> Offered(ChatApp app) => Offered(For(app), app.Client is { } client ? client.Can : null);
+
+    internal static ImmutableArray<HelpCategory> Offered(bool isTerminal, Func<ClientAbility, bool> can) => Offered(For(isTerminal), can);
+
+    private static ImmutableArray<HelpCategory> Offered(ImmutableArray<HelpCategory> all, Func<ClientAbility, bool>? can) =>
+        [.. all.Select(c => c with
         {
-            Sections = [.. c.Sections.Where(s => s.Command is null || Needs.WhyNot(app, s.Name) is null)
-                .Select(s => s with { SeeAlso = [.. s.SeeAlso.Where(o => Needs.WhyNot(app, o) is null)] })],
+            Sections = [.. c.Sections.Where(s => s.Command is null || Needs.WhyNot(can, s.Name) is null)
+                .Select(s => s with { SeeAlso = [.. s.SeeAlso.Where(o => Needs.WhyNot(can, o) is null)] })],
         })];
 
     /// <summary>The topics that aren't about a single command.</summary>

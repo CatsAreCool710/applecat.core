@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -30,27 +31,22 @@ namespace AppleCat.Core;
 /// </summary>
 public static class HelpPage
 {
-    /// <summary>Every command by category, and what the user's own copy has besides them.</summary>
-    /// <param name="app">Whose aliases and scripts to add, or null for only what comes with AppleCat.</param>
-    public static string Commands(ChatApp? app)
+    /// <summary>Every command of a version by category, and the short names that come with it.</summary>
+    public static string Commands(ClientVersion version)
     {
-        var page = new StringBuilder();
-        page.Append("<p>What is in square brackets can be left out. /help and a name, such as /help join, tells about one command.</p>");
-        foreach (var category in app is null ? Help.Categories : Help.Offered(app))
-        {
-            Heading(page, 2, category.Name);
-            category.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
-            foreach (var section in category.Sections)
-            {
-                Write(page, section);
-            }
-        }
+        ArgumentNullException.ThrowIfNull(version);
+        var page = ByCategory(version.Help);
+        Heading(page, 2, "Aliases");
+        Paragraph(page, "Short names that come with AppleCat. $* is all that you type after one. /alias changes and removes them, and adds your own.");
+        List(page, DefaultAliases.All.Select(a => ("/" + a.Key, a.Value)));
+        return page.ToString();
+    }
 
-        if (app is null)
-        {
-            return page.ToString();
-        }
-
+    /// <summary>Every command by category, and what the user's own copy has besides them.</summary>
+    public static string Commands(ChatApp app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var page = ByCategory(Help.Offered(app));
         var added = app.Extensions.Commands.OrderBy(c => c.Command.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (added.Count > 0)
         {
@@ -67,6 +63,23 @@ public static class HelpPage
         List(page, app.Settings.Aliases.OrderBy(a => a.Key, StringComparer.OrdinalIgnoreCase)
             .Select(a => ("/" + a.Key, Core.Commands.HasSecret(a.Value) ? "has a password in it" : a.Value)));
         return page.ToString();
+    }
+
+    private static StringBuilder ByCategory(ImmutableArray<HelpCategory> categories)
+    {
+        var page = new StringBuilder();
+        page.Append("<p>What is in square brackets can be left out. /help and a name, such as /help join, tells about one command.</p>");
+        foreach (var category in categories)
+        {
+            Heading(page, 2, category.Name);
+            category.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
+            foreach (var section in category.Sections)
+            {
+                Write(page, section);
+            }
+        }
+
+        return page;
     }
 
     /// <summary>Keyboard shortcuts or anything else that is a name and what it does, by category.</summary>

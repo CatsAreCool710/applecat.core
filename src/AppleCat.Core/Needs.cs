@@ -83,7 +83,10 @@ public static class Needs
     internal static IEnumerable<string> Names => All.Keys.Concat(OnlyWindows).Concat(NotOnLinux).Concat(NotOnMac);
 
     /// <summary>Why a command or setting that comes with AppleCat isn't in this program, or null when it is.</summary>
-    internal static string? WhyNot(ChatApp app, string name)
+    internal static string? WhyNot(ChatApp app, string name) => WhyNot(app.Client is { } client ? client.Can : null, name);
+
+    /// <param name="can">What the program can show, or null when that isn't known yet.</param>
+    internal static string? WhyNot(Func<ClientAbility, bool>? can, string name)
     {
         if (OnlyWindows.Contains(name))
         {
@@ -91,12 +94,12 @@ public static class Needs
         }
 
         // Before there is an interface, nothing is known to be missing.
-        if (app.Client is not { } client)
+        if (can is null)
         {
             return null;
         }
 
-        if (!All.TryGetValue(name, out var ability) || client.Can(ability))
+        if (!All.TryGetValue(name, out var ability) || can(ability))
         {
             return NotOnLinux.Contains(name) && IsLinux() ? $"{name} isn't possible on Linux, where only the desktop can keep a window on top"
                 : NotOnMac.Contains(name) && IsMac() ? $"{name} isn't needed on a Mac, which always does that" : null;
@@ -106,11 +109,13 @@ public static class Needs
         {
             ClientAbility.Pictures => $"{name} is only for an AppleCat that shows pictures",
             ClientAbility.Updates => $"{name} isn't needed here. AppleCat is updated with the other programs of this computer",
-            ClientAbility.TitleBar or ClientAbility.SeeThrough when client.Can(ClientAbility.Windows) => $"{name} isn't possible on this desktop",
+            ClientAbility.TitleBar or ClientAbility.SeeThrough when can(ClientAbility.Windows) => $"{name} isn't possible on this desktop",
             _ => $"{name} is only for an AppleCat with windows",
         };
     }
 
     /// <summary>The settings that this program has, by the names they have on this system.</summary>
-    internal static ImmutableArray<NamedSetting<T>> In<T>(ChatApp app, ImmutableArray<NamedSetting<T>> settings) => [.. settings.Where(s => WhyNot(app, s.Name) is null).Select(SettingWords.Here)];
+    internal static ImmutableArray<NamedSetting<T>> In<T>(ChatApp app, ImmutableArray<NamedSetting<T>> settings) => In(app.Client is { } client ? client.Can : null, settings);
+
+    internal static ImmutableArray<NamedSetting<T>> In<T>(Func<ClientAbility, bool>? can, ImmutableArray<NamedSetting<T>> settings) => [.. settings.Where(s => WhyNot(can, s.Name) is null).Select(SettingWords.Here)];
 }

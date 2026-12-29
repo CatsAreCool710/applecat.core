@@ -15,12 +15,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Core;
 using AppleCat.Site;
 
 const string Usage = """
     Usage:
-      AppleCat.Site docs GUIDES-FOLDER SCRIPTING-FILE OUTPUT-FOLDER [dev]
-          The front page and the guides, or with dev only the guides, for development builds.
+      AppleCat.Site docs SCRIPTING-FILE DIFFERENCES-FILE OUTPUT-FOLDER VERSION=GUIDES-FOLDER...
+          The front page, and a section for each version of AppleCat: windows, mac, linux and terminal.
+          VERSION-dev has the guides for its development builds, which are the only ones until it has a release.
       AppleCat.Site help GUIDES-FOLDER SCRIPTING-FILE OUTPUT-FOLDER VERSION
           The project of the Windows help file.
       AppleCat.Site catalog scripts|plugins PACKAGES-FOLDER OUTPUT-FOLDER
@@ -33,11 +35,11 @@ try
 {
     switch (args)
     {
-        case ["docs", var guides, var scripting, var output, .. var rest]:
-            Pages.WriteSite(Guide.ReadAll(guides, scripting, isForWeb: true), output, isDevelopment: rest is ["dev"]);
+        case ["docs", var scripting, var differences, var output, .. { Length: > 0 } folders]:
+            GuidePages.Write(scripting, differences, output, folders.Select(f => f.Split('=', 2)).ToDictionary(f => f[0], f => f.ElementAtOrDefault(1) ?? "", StringComparer.Ordinal));
             return 0;
         case ["help", var guides, var scripting, var output, var version]:
-            HelpProject.Write(Guide.ReadAll(guides, scripting, isForWeb: false), output, version);
+            HelpProject.Write(Guide.ReadAll(guides, scripting, ClientVersion.Windows), output, version);
             return 0;
         case ["catalog", "scripts" or "plugins", var packages, var output]:
             CatalogPages.Write(args[1], packages, output);

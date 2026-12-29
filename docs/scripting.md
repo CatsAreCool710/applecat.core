@@ -18,7 +18,7 @@ Put a script in AppleCat's `scripts` folder and type `/script load NAME`. It is 
 - `/eval 1 + 2` runs a piece of script and shows the result.
 - `/plugin` has the same for plugins. A plugin called `Example` is the file `plugins/Example/Example.dll`.
 
-Everything is also in the Tools menu.
+On the desktop, most of it is also under Scripts and plugins in the Tools menu.
 
 A script can use the web, files and other programs, as any program on your computer can. AppleCat tells you when it does: in the list, and when you load it. It works that out from the text of the script and from what the script does. That is information, not protection, so only load scripts that you trust.
 
@@ -54,11 +54,13 @@ applecat.command("shout", {
 });
 ```
 
-The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@systems` for a script that works only on some, such as `windows linux`, `@apps` for one that is only for some kinds of AppleCat (see [Windows and terminals](#windows-and-terminals)), and `@needs` for the oldest version of AppleCat that it works with, such as `0.1.0, API 2`. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
+The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@group` for the heading that it is listed under, such as `Games`, `@systems` for a script that works only on some, such as `windows linux`, `@apps` for one that is only for some kinds of AppleCat (see [Windows and terminals](#windows-and-terminals)), and `@needs` for the oldest version of AppleCat that it works with, such as `0.1.0, API 2`. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
 
 ## Events
 
-`applecat.on(EVENT, HANDLER, PRIORITY)` calls the handler with an object `e`. To change what happens, change `e`: its texts, numbers, choices and lists of texts. A time can only be set to `null`. To stop it, return `false`. Handlers with a higher priority go first, and 0 is the default.
+`applecat.on(EVENT, HANDLER, PRIORITY)` calls the handler with an object `e`. To change what happens, change `e`: its texts, numbers, choices and lists of texts. A time can only be set to `null`. To stop it, return `false`. Handlers with a higher priority go first, and 0 is the default. A handler that is `async` can't stop or change anything, as AppleCat doesn't wait for it.
+
+Times are a `Date`, and how long something takes, such as `lag`, `retryIn` and `idle`, is in milliseconds.
 
 ### AppleCat's own
 
@@ -66,7 +68,7 @@ The first comment is what the list says about the script. More about it can foll
 - `sending`: a message is about to be sent, however it came about. `e.text`, `e.where`.
 - `complete`: Tab was pressed. `e.choices` is the list to change, `e.word` is the word and `e.before` is the text before it.
 - `showing`: a message from someone else is about to be shown. `e.line`, `e.where`. Set `e.dontSpeak`, `e.dontSound` or `e.dontCount` to `true` to show it without speech, without a sound and notification, or without making the buffer unread. `e.hide = true`, or returning `false`, leaves it out of the list. It is still in the history.
-- `line`: a line was added to a buffer. `e.line`, `e.where`. It can't be changed any more.
+- `line`: a line was added to a buffer, but not one from the history. `e.line`, `e.where`. It can't be changed any more.
 - `spoken`: something is about to be spoken. `e.text`.
 - `sound`: a sound is about to play. `e.sound`.
 - `file`: a file was offered to you, or one that is being sent or received got to another state. `e.transfer`, as in `transfers`.
@@ -77,6 +79,8 @@ The first comment is what the list says about the script. More about it can foll
 ### From networks
 
 Each has `e.network`, `e.where` (the buffer it belongs to, or `null` when that isn't open), `e.time` and `e.isHistory`. Stopping a message is as if it never came. Of anything else, only the telling is stopped: someone who quits is still gone from the list of people. Messages of people you ignore don't come, and the key of a channel is `[hidden]`.
+
+`sender` has `name`, `user` and `host`, and so has `by`, but for `topic` and `topicSetBy`, where it is a text. `user`, `before` and `after` are a person, as in the `people` of a [buffer](#a-buffer). Each of `members` has a `user` and a `status`.
 
 These are the names, each with what it has besides. `any` stands for all of them, and `e.type` is the name.
 
@@ -152,7 +156,7 @@ AppleCat can have windows, or run in a terminal. A script or plugin says what it
 - `ask`, `confirm`, `pickFile` and `pickFolder` are dialogs, or questions in the terminal.
 - A `page` is a window with headings, or text.
 - What is in a menu is also a command. One for messages takes the number of a message, such as `/read_thread 3` for the third last, and is about the last one that someone wrote without. One for nicks takes a nick, such as `/edit_note bob`.
-- A `picture` is shown, or told by its text. Terminals show no pictures unless the user wants them.
+- A `picture` is shown, or told by its text. Terminals show no pictures.
 
 So most need nothing more to work in both. These help:
 
@@ -174,7 +178,7 @@ What is new can be for one of them only: a `@change` that begins with `Desktop: 
   - `isOn({ conversation, nick, message })` is for something that is on or off. The menu shows a check mark when it returns `true`.
   - `isFor({ conversation, nick, message })` says whether it is in the menu for this.
   - `removeAction(name)` takes it out again.
-- `list(title, { about, empty, filter, several, buttons, rows, closed })` makes a window with a list. `show(rows)` opens it, `rows` can be set at any time while the user stays where they are, and there are `isOpen` and `close()`. A row is a text, or an object with a `text`, and a `key` if the text can change. `filter: true` adds a box to search the rows, and `several: true` lets the user choose more than one. `buttons` is an object such as `{ "Get": row => …, "Clear": { needsRow: false, run() {…} } }`. The first button is for Enter too, and all of them are in the row's menu. A button can also have `closes: true` and `isFor(row)`. With `several`, `run` gets a list of rows.
+- `list(title, { about, empty, filter, several, buttons, rows, closed })` makes a window with a list. `show(rows)` opens it, `rows` can be set at any time while the user stays where they are, and there are `isOpen` and `close()`. A row is a text, or an object with a `text`, and a `key` if the text can change. `filter: true` adds a box to search the rows, and `several: true` lets the user choose more than one. `buttons` is an object such as `{ "Get": row => …, "Clear": { needsRow: false, run() {…} } }`. The first button that needs a row is for Enter too, and all that need one are in the row's menu. A button can also have `closes: true` and `isFor(row)`. With `several`, `run` gets a list of rows.
 - `screen(title, { parts, closed })` makes a window with texts and buttons, for a game or a small tool. `show(parts)` opens it, and `parts` can be set at any time, while the user stays on the button they are at.
   - A part is a text, or `{ key, heading, text, live, buttons }`. Parts with the same `key` are the same one, changed. With `live: true` its text is spoken when it changes.
   - `buttons` is `{ "_Roll": () => {…} }`, or `{ run, enabled: false }` for one that can't be used just now. Set the parts again to change them.
@@ -183,11 +187,11 @@ What is new can be for one of them only: a `@change` that begins with `Desktop: 
 - `page(title, markdown)` shows a text in Markdown in a window, with its headings.
 - `status(text, name)` puts a short text in the status bar, which Say status reads. `null` takes it away.
 - `copy(text)` puts a text on the clipboard. `browse(address)` opens a web page. `openSettings()` opens the script's page in the settings.
-- `transfers` are the files that were offered, sent and received: each with `nick`, `network`, `name`, `size`, `moved`, `percent`, `state` (`offered`, `waiting`, `running`, `done` or `failed`), `isSending`, `path`, `problem`, `accept()`, `decline()` and `stop()`.
+- `transfers` are the files that were offered, sent and received: each with `nick`, `network` (its name), `name`, `size`, `moved`, `percent`, `state` (`offered`, `waiting`, `running`, `done` or `failed`), `isSending`, `path`, `problem`, `accept()`, `decline()` and `stop()`.
 - `setting(name, { about, default, choices, least, most, lines, secret, tab, variables, presets })` returns an object whose `value` is the setting now. Each script with settings has a page in the settings window, and `/set` has them too. `about` is what the setting is called there. With `variables: true` it is a text for `fill` with variables such as `$N` in it, so the settings list those of the script, or all when it adds none, and show an example. `presets` has texts to choose from, as `{ "Short": "$artist" }`.
   - `default: true` or `false` makes it a check box.
   - `choices` is a list, or an object with what each value is called, such as `{ short: "Short", long: "With seconds" }`.
-  - `least` and `most` are for a number, and `lines: true` for a text of several lines.
+  - `least` and `most` are for a number, and `default` has to be a number too. `lines: true` is for a text of several lines.
   - `secret: true` is for a password or key. It is kept as `secrets` are, and `/set` doesn't show it.
     For a key of a site, use `key` instead.
   - `tab` puts it on a tab with others that have the same one.
@@ -198,13 +202,13 @@ What is new can be for one of them only: a `@change` that begins with `Desktop: 
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
 - `run(command)`, `print(text, options)`: in the open buffer.
-- `speak(text)`
+- `speak(text)` has a text spoken, when the user lets scripts speak (`speech_scripts`), Do not disturb is off, and AppleCat is in front or may speak in the background. Ten within ten seconds are the most, unless `speech_scripts_limit` says otherwise.
 - `play(sound, about)` plays one of AppleCat's sounds, such as `"mention"`, or a sound file, such as `"dice.wav"`. `about` says what it means and is shown for those who don't hear it. Sounds follow the user's settings: volume, Do not disturb, and whether they play in the background. A script can play five of its own files in ten seconds. The answer is `false` when a file stays silent.
 - `picture(source, { title, text })` shows a picture in a window. `source` is a web address, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise of whether it was shown as a picture. In a terminal it usually isn't: then a line has the title, that text and the web address.
 - `can(what)` says whether AppleCat can show `"windows"`, `"menus"` or `"pictures"` here, or has `"updates"` of its own. See [Windows and terminals](#windows-and-terminals). Needs API 5.
 - `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
 - `pickFolder({ title })` does the same for a folder.
-- `search(words, { conversation, network, count })`: the history on this computer, as a promise. Without words it has the newest messages of the buffer.
+- `search(words, { conversation, network, count })`: the history on this computer, as a promise of a list, the newest first, 100 at most unless `count` says otherwise. Each has `network` and `conversation` (their names), `time`, `sender`, `text` and `isOwn`. `search("", { conversation: where })` has the newest messages of a buffer.
 - `phrases` and `convert` write numbers, times, lists and units as people say them. See [Phrases and units](#phrases-and-units).
 - `letters(text)` is a list of its letters as people see them, with their accents and joined emoji whole. Use it to turn a text around or color it.
 - `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
@@ -213,7 +217,7 @@ What is new can be for one of them only: a `@change` that begins with `Desktop: 
 ### A network
 
 - `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `applecat.network(key)` finds it again, and `rekey(kept)` changes the keys of an object that began with the name. Do that at the start and on `ready`, as only then it is known how the server compares nicks. `id` is only for as long as the script runs.
-- `name`, `nick`, `account`, `state`, `isConnected`, `isAway`, `capabilities`, `server`, `conversations`
+- `name`, `host` (needs API 4), `nick`, `account`, `isConnected`, `isAway`, `capabilities`, `server`, `conversations`, and `state`, which is `disconnected`, `connecting`, `loggingIn`, `connected`, `waitingToReconnect` or `disconnecting`
 - `traffic`: how much IRC used of the connection since AppleCat was started, as `linesReceived`, `bytesReceived`, `linesSent` and `bytesSent`. Needs API 3.
 - `keepsHistory(name)` says whether the user's messages in a channel or private chat are saved on this computer, also when it isn't open. Don't keep what is said where they aren't. Needs API 7.
 - `find(name)`, `has(capability)`, `isChannel(name)`, `same(nick, nick)`, and `fold(name)`, the one form that all spellings of a name share there. Use that in keys, and not small letters.
@@ -224,13 +228,14 @@ What is new can be for one of them only: a `@change` that begins with `Desktop: 
 
 - `name`, `title`, `kind` (`server`, `channel`, `chat`, `direct` for a direct chat over DCC, or `window`), `network`, `key` (always the same for it, for what you keep about a place), `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
 - `draft` is what is in the message box, and can be set.
-- `lines(count)`: the newest, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `replyTo` (the `id` of the message that it answers, or `null`), `isOwn`, `isMention` and `isHistory`.
+- `lines(count)`: the newest, 100 without a count, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `replyTo` (the `id` of the message that it answers, or `null`), `isOwn`, `isMention`, `isHistory`, `isEncrypted`, `isPrivateInChannel` and `onlyFor`.
 - `line(id)`: the one with this `id`, however far back in the list, or `null`. Needs API 7.
 - `loadOlder()` gets older messages into the list, from the history on this computer and then from the server, up to a few hundred. It is a promise of how many came, 0 when there are no more. Needs API 6.
 - `say(text, { kind, replyTo })`, `action(text)`, `notice(text)`: promises of whether it went out.
 - `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
 - `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the buffer is open, unless `speak` says otherwise. `notify: true` shows a notification too. `picture` and `pictureText` put a picture under it, such as `print("Your card", { picture: "queen.png", pictureText: "Queen of hearts" })`.
-- `run(command)`, `open()`, `close()`, `person(nick)`
+- `run(command)`, `open()`, `close()`
+- Each of `people` has `nick`, `user`, `host`, `account`, `realName`, `isAway`, `isBot`, `isServerOperator` and `status`, such as `@+`. What the server didn't tell is `null`. `person(nick)` is one of them, or `null`.
 
 ### Servers with more to them
 
@@ -265,8 +270,8 @@ In a plugin these are `WantCapability`, `Tags`, `ServerReplyEvent`, `SenderRoles
 
 All of these return promises.
 
-- `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
-- `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder.
+- `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `headers` is a `Map` with names in small letters, as in `answer.headers.get("content-type")`. An answer can have ten megabytes and has to come within thirty seconds. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
+- `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder, which `list` without a folder lists too. Names of folders end in `/` there.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
 
 ### Phrases and units
@@ -291,7 +296,7 @@ A script can't load another one. What several need belongs here: ask for it in a
 
 What scripts and plugins add begins with whose it is, and a dot: `$np.track`, `$sysinfo.cpu`, `$roomtemp.temps`. So two of them never want the same name, AppleCat can add variables without taking one away, and typing `$np.` and Tab lists all of one plugin.
 
-- Before the dot is the name of the script or plugin in small letters. When its command is shorter or better known, take that: `applecat.variableSpace = "np"`, or `applecat.VariableSpace = "np"` in a plugin, before the first variable is added.
+- Before the dot is the name of the script or plugin in small letters, without `-` and `_`, and with an x in front when it begins with a digit. When its command is shorter or better known, take that: `applecat.variableSpace = "np"`, or `applecat.VariableSpace = "np"` in a plugin, before the first variable is added.
 - After the dot is a short word of letters and digits. Don't say again whose it is: `$roomtemp.temps`, not `$roomtemp.roomtemps`.
 - In its own settings, and in what it says with `fill` or `TellAsync`, the short names are enough: `/me has $temps`. AppleCat's own variables, such as `$network`, work there too, unless it has one of the same name.
 - The README lists the full names.
@@ -388,7 +393,7 @@ list.Set(rolls.Select(r => new ListEntry(r.Id, r.Text) { Tag = r }));
 applecat.Show(list);
 ```
 
-`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `ShowPictureAsync` and `PrintPictureAsync` show pictures, `Play` plays a sound file, `SetStatus` puts a text in the status bar, which Say status reads, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a program without windows, lists and pages are written into the open buffer, and questions are answered with `null`.
+`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `ShowPictureAsync` and `PrintPictureAsync` show pictures, `Play` plays a sound file, `SetStatus` puts a text in the status bar, which Say status reads, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a terminal, lists and pages are text, questions are asked one after another, and `null` means that the user canceled. See [Windows and terminals](#windows-and-terminals).
 
 `Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
 
@@ -399,7 +404,7 @@ applecat.OfferStatus("What is playing", "$track[ on $player]", TimeSpan.FromSeco
     async fill => (_now = await AskAsync()) is null ? null : fill());
 ```
 
-It is off at first. The user turns it on in the Extras menu, under **Status bar**, or on its tab in the settings, where the format is too. Only offer what someone wants to see all the time, and keep it short: Say status reads it with the rest.
+It is off at first. The user turns it on in the Extras menu, under **Status bar**, or on its tab in the settings, where the format is too. In a terminal, a command does it, such as `/example_statusbar` for a plugin called Example. Only offer what someone wants to see all the time, and keep it short: Say status reads it with the rest.
 
 What answers a command is a line in the message list as well as spoken, so that everyone gets it. That goes for `applecat.App.Announcer.Answer` and for the text that a script's command returns, while the command is done. After lines from `Show`, an answer is only spoken, as with "3 listed".
 
@@ -410,18 +415,21 @@ The [script template](https://github.com/CatsAreCool710/applecat-script-template
 ## Finding mistakes
 
 - `/script watch NAME` loads a script again each time that you save it, and says when something is wrong with it. `/plugin watch NAME` does it for a plugin that you build.
-- `/script check NAME` and `/plugin check NAME` say what to mend before others get it: an event that there isn't, a missing version or license, or an API number that is too low for what it uses.
+- `/script check NAME` and `/plugin check NAME` say what to mend before others get it, such as a missing version or license, or a file that nothing is said about. For a script, that is also an event that there isn't, or an API number that is too low for what it uses.
+- `console.log(…)` shows something in the open buffer, with the script's name before it. `console.error(…)` shows it as an error.
 - `/debug events` shows each event as a script gets it, with all that is in it. `/debug events message` shows one kind, and `/debug events list` has the names.
-- `/recv LINE` acts as if the server had sent a line, such as `/recv :ann!ann@example.org PRIVMSG #cats :hello`. What your script answers really goes out, so try it where nobody minds.
+- `/recv LINE` acts as if the server had sent a line, such as `/recv :ann!ann@example.org PRIVMSG #cats :hello`. What your script answers really goes out, so try it where nobody minds. The network has to be connected.
 - `/debug hooks NAME` lists what it added and listens to, how often it ran and how long that took. Everything runs on the thread of the interface, so AppleCat stands still for that long.
 - `/debug errors` lists the mistakes since AppleCat started.
 - `/eval` runs a piece of JavaScript, and `/debug time COMMAND` measures a command.
+
+`/script new NAME` begins a script, with a command that works, and opens it in the editor. `/script edit NAME` opens one that you have. In a terminal they say where the file is.
 
 `/plugin new NAME` begins the project of a plugin, in your own folder or the one that you give after the name. It is built against the AppleCat that you have, and `dotnet build` puts it straight among your plugins. That needs the .NET SDK.
 
 ## Packages
 
-A package is one file to pass a script or plugin on in. Its name ends in `.applecat`, and in File Explorer Enter opens it in AppleCat, which shows what it says about itself and asks before installing it.
+A package is one file to pass a script or plugin on in. Its name ends in `.applecat`, and opening it in File Explorer, the Finder or the like hands it to AppleCat, which shows what it says about itself and asks before installing it.
 
 - `/script pack NAME` and `/plugin pack NAME` make one, in the folder `packages` beside the script or plugin.
 - `/script install FILE` installs a script and loads it, and `/plugin install FILE` a plugin. A newer version takes the place of the older one and keeps its settings.

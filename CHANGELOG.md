@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- The website has a section for each version of AppleCat: Windows, Mac, the Linux desktop and the terminal. Each has its own guides, and its own lists of commands and settings (`ClientVersion`). `AppleCat.Site docs` takes the folder of each.
 - `Importing.AddAll` adds imported networks together, and puts what they have into those that are there already. `ImportResult` has the text to tell and connects to them. `Importing.Fate` says what would become of one, and `Known` is only for one that would add nothing. `/import` connects by itself, with `-connect` and `-noconnect` to choose.
 - Imported networks that log in to a bouncer in a server password, or with an account such as ann/libera, are set up as that. Several at one address each took the place of the one before, and only the last was left. Servers of the network itself are left out of them, as trying those went around the bouncer.
 - Files with `servers` are read as forgivingly as the program that they are from does: old names, missing signs, comments, single quotes and other encodings than UTF-8. A server on this computer or at home counts as encrypted only when the file says so.
@@ -349,6 +350,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- `/script check` knows what came with API 8.
+- `applecat.search()` without words looked for the word "undefined".
 - Plugins load in the app for the Mac. .NET doesn't say there what a plugin needs, so what is beside it is taken.
 - A password for a channel's bot, as in `/msg bot op PASSWORD`, is treated as one: the Up key doesn't bring it back, scripts don't see it, and `/channel list` doesn't show it.
 - `/exec -o` waits between lines also when a program writes them slowly, so `/exec -close` stops those too.
