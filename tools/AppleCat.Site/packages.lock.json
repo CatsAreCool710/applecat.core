@@ -62,6 +62,11 @@
           "SQLitePCLRaw.core": "3.0.5"
         }
       },
+      "XmpCore": {
+        "type": "Transitive",
+        "resolved": "6.1.10.1",
+        "contentHash": "/Tp2/e39e7z8hLtS4TXt0FNNZHbf5yNFfHS0/59soXlgOzZlyRZivvzWpvujyaWkTWWgecp/1nHxkuc5vntn7A=="
+      },
       "applecat.core": {
         "type": "Project",
         "dependencies": {
@@ -69,8 +74,10 @@
           "AppleCat.Irc": "[0.1.0, )",
           "BouncyCastle.Cryptography": "[2.7.0, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
+          "ExifLibNet": "[2.1.4, )",
           "Jint": "[4.19.0, )",
           "Markdig": "[1.8.0, )",
+          "MetadataExtractor": "[2.10.0, )",
           "Meziantou.Framework.Unicode": "[2.0.21, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )",
           "MimeMapping": "[4.0.0, )",
@@ -93,6 +100,12 @@
         "resolved": "8.4.2",
         "contentHash": "WadCzGEc2U+3e20avRLng4qNtt4zoOGWrdUISqJWrHe3/FSnrYjuM5Sb4yQb09LhkBXrrI4Zt3dLKgRMbItsrg=="
       },
+      "ExifLibNet": {
+        "type": "CentralTransitive",
+        "requested": "[2.1.4, )",
+        "resolved": "2.1.4",
+        "contentHash": "K5sHqbFPtlIKFnsRTRUicjIovQe9LfnS8vcoT/lRy1VvMIRg9/LnVsW5Q5HETkHQwQX3k2GoLqR3SDR94lIvxg=="
+      },
       "Jint": {
         "type": "CentralTransitive",
         "requested": "[4.19.0, )",
@@ -100,6 +113,15 @@
         "contentHash": "jwtysM8MtjuvJdLadwSe8kvviRaY+BHBw1HrIvf3L2yE/YwHs+pVgC4aJDM60ggCsstEQnSIuvaoTlMSe1VaQQ==",
         "dependencies": {
           "Acornima": "1.9.3"
+        }
+      },
+      "MetadataExtractor": {
+        "type": "CentralTransitive",
+        "requested": "[2.10.0, )",
+        "resolved": "2.10.0",
+        "contentHash": "e+w9vboDR1c+ITfr6gWa9UYAEyglVipASjf+Y8N0oBb2pQG0gbX5G3J3lmw8WFX7sua9oIo/pDQdIWFKTYHkSQ==",
+        "dependencies": {
+          "XmpCore": "6.1.10.1"
         }
       },
       "Meziantou.Framework.Unicode": {
