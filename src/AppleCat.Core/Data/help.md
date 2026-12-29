@@ -1101,7 +1101,7 @@ Better set it under Login in the network's settings, and then it happens by itse
 See: certificate, register, ns
 
 ## certificate
-Logs you in without a password, on networks that support it.
+Logs you in without a password, on networks that support it. It also says which certificates of servers to trust. AppleCat doesn't ask whether one was taken back before it runs out, since the question would tell others which servers you use.
 - `/certificate make`: makes one for this network
 - `/certificate add`: has your account take it. Log in first
 - `/certificate trust`: trusts the server's certificate that was just refused, such as an expired one, and connects. With several servers in a network, those trusted before stay trusted

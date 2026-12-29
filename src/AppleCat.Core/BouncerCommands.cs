@@ -286,6 +286,12 @@ public static partial class Commands
         if (network.State != ConnectionState.Disconnected)
         {
             network.Trust(fingerprint);
+            if (fingerprint == network.RefusedForFiles)
+            {
+                network.RefreshSettings();
+                return await Answer(c, "Trusted as well. Send the file again");
+            }
+
             return await Answer(c, "Trusted from the next connection on");
         }
 

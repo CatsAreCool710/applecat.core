@@ -253,6 +253,13 @@ public sealed class Uploads(ChatApp app)
             app.Announcer.Problem($"{name} wasn't sent: not connected");
             return false;
         }
+        catch (RequestFailedException e) when (e.Certificate is { } certificate)
+        {
+            network.FileRefused(certificate);
+            app.Announcer.Problem($"{name} wasn't sent. {certificate.Host} has another certificate for files than the one that you trust. The buffer of {network.Title} says how to trust it as well");
+            app.Sound(SoundEvent.SendFailed, null);
+            return false;
+        }
         catch (RequestFailedException e)
         {
             app.Announcer.Problem($"{name} wasn't sent. {e.Message}"

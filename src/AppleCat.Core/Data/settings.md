@@ -775,7 +775,7 @@ See: server
 6697 is usual with encryption, and 6667 without.
 
 ## trusted_certificates
-AppleCat shows the fingerprint when it refuses a certificate. Trust it only when whoever runs the server has told you the same one.
+AppleCat shows the fingerprint when it refuses a certificate. Trust it only when whoever runs the server has told you the same one. Files that you send to the server's own address go to these certificates only as well.
 - `/network set -clear trusted_certificates`: needs a valid one again
 See: server
 
@@ -812,7 +812,7 @@ See: login, register
 - `/network set certificate_file C:\Users\ann\irc.pem`: logs in with that certificate
 
 ## sasl_method
-- automatic: the safest that the server has
+- automatic: the safest that the server has. Once the server has taken the password without seeing it, AppleCat doesn't send the password itself any more
 - scram_sha512 and scram_sha256: the server never sees the password itself
 - plain: sends the password, over the encrypted connection
 

@@ -210,6 +210,38 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The networks a soju looks after, when we are connected to soju itself.</summary>
     public Dictionary<string, BouncerNetwork> BouncerNetworks { get; } = [];
 
+    /// <summary>The most channels of a list that are kept, and the most characters in all of their topics.</summary>
+    private const int MostListed = 100_000;
+    private const int MostListedText = 16_000_000;
+    private int _listedText;
+    private bool _isListCut;
+
+    /// <summary>Buffers for channels that we aren't in and that nobody asked for. Past these, what is said there goes to the server's.</summary>
+    internal const int MostStrayChannels = 50;
+
+    /// <summary>New chats that others may open within <see cref="ChatsWithin"/>. What comes from more of them goes to the server's buffer.</summary>
+    internal const int MostNewChats = 50;
+    private static readonly TimeSpan ChatsWithin = TimeSpan.FromMinutes(5);
+    private readonly Queue<long> _newChats = [];
+
+    private bool MayOpenStray() => Conversations.Count(c => c is { Kind: ConversationKind.Channel, IsIn: false } && !Config.Channels.Exists(k => Names.Equals(k.Name, c.Name))) < MostStrayChannels;
+
+    private bool MayOpenChat()
+    {
+        while (_newChats.TryPeek(out var first) && App.Clock.GetElapsedTime(first) >= ChatsWithin)
+        {
+            _newChats.Dequeue();
+        }
+
+        if (_newChats.Count >= MostNewChats)
+        {
+            return false;
+        }
+
+        _newChats.Enqueue(App.Clock.GetTimestamp());
+        return true;
+    }
+
     /// <summary>The network's channels, from the last time they were listed.</summary>
     public List<ListedChannelEvent> Channels { get; } = [];
 
@@ -436,18 +468,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>A text for someone without a password in it. The service that the user logs in to is one, whatever its name.</summary>
     internal string WithoutPassword(string to, string text) =>
-        LineRedactor.RedactMessage(Names.Equals(to.Split('@')[0], NickServName.Split('@')[0]) ? NickServ : to, text);
+        LineRedactor.RedactMessage(string.Join(',', to.Split(',').Select(t => Names.Equals(t.Split('@')[0], NickServName.Split('@')[0]) ? NickServ : t)), text, IsBitlBee);
+
+    /// <summary>Passwords are told to root there. Before the first connection nobody knows, and then it may be.</summary>
+    internal bool IsBitlBee => _irc?.IsBitlBee != false;
 
     /// <summary>The same for a line as it is sent.</summary>
     private RawLineEvent WithoutPassword(RawLineEvent raw)
     {
-        if (!IrcMessage.TryParse(raw.Line, out var line) || line is not { Command: "PRIVMSG" or "NOTICE", Parameters: [var to, _, ..] })
-        {
-            return raw;
-        }
-
-        var safe = WithoutPassword(to, line.Last);
-        return safe == line.Last ? raw : raw with { Line = raw.Line[..raw.Line.LastIndexOf(line.Last, StringComparison.Ordinal)] + safe };
+        var safe = LineRedactor.Redact(raw.Line, NickServName, IsBitlBee);
+        return safe == raw.Line ? raw : raw with { Line = safe };
     }
 
     internal Task<Uri> UploadAsync(Stream content, string name, string type, CancellationToken cancellation) =>
@@ -715,13 +745,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The server that it is from.</summary>
     private (string Host, int Port) _refusedBy;
 
+    /// <summary>The fingerprint of the certificate that a file wasn't sent to, as another one is trusted for the server.</summary>
+    internal string? RefusedForFiles { get; private set; }
+
+    /// <summary>A file wasn't sent, because of this certificate. Says how to trust it as well.</summary>
+    internal void FileRefused(CertificateRefusedException certificate)
+    {
+        RefusedForFiles = certificate.Fingerprint;
+        Tell(null, LineKind.Info, Levels.ClientNotice, $"The place for files at {certificate.Host} has a certificate with the SHA-256 fingerprint {certificate.Fingerprint}. "
+            + $"To trust it as well, if you know that it is right, type /certificate trust {certificate.Fingerprint}", isSaid: false);
+    }
+
     /// <summary>
-    /// Trusts a certificate from now on. Where that is for one of several servers, what is trusted
-    /// for the others stays.
+    /// Trusts a certificate from now on. Where that is for one of several servers, or for files, what
+    /// is trusted for the others stays.
     /// </summary>
     internal void Trust(string fingerprint)
     {
-        Config.AcceptedCertificates = Config.OtherServers.Count > 0 ? [.. Config.AcceptedCertificates.Append(fingerprint).Distinct()] : [fingerprint];
+        Config.AcceptedCertificates = Config.OtherServers.Count > 0 || fingerprint == RefusedForFiles ? [.. Config.AcceptedCertificates.Append(fingerprint).Distinct()] : [fingerprint];
         App.SaveSoon();
     }
 
@@ -836,7 +877,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ServerPassword = Secret(Core.Secrets.Server(c.Id)),
             Login = c.Login is LoginKind.None or LoginKind.NickServ ? null : new LoginDetails
             {
-                Account = Text(c.Account) ?? c.Nick.Trim(),
+                Account = c.LoginAccount,
                 Password = c.Login == LoginKind.Password ? Secret(Core.Secrets.Account(c.Id)) : null,
                 UseClientCertificate = c.Login == LoginKind.Certificate,
                 Sign = key is null ? null : challenge => key.SignHash(challenge, DSASignatureFormat.Rfc3279DerSequence),
@@ -850,6 +891,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 IsOptional = c.ConnectsWithoutLogin,
                 Device = Text(c.Device),
             },
+            KnownLoginMethod = c.KnownLoginMethod,
             Bouncer = c.Bouncer == BouncerKind.None ? null : new BouncerLogin
             {
                 Kind = c.Bouncer,
@@ -2258,6 +2300,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         _listedAt = App.Clock.GetTimestamp();
         Channels.Clear();
+        (_listedText, _isListCut) = (0, false);
         if (await SendAsync("LIST"))
         {
             return true;
@@ -2800,6 +2843,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case PlaybackEndedEvent e:
                 Played(e.Time);
                 break;
+            case LoginSucceededEvent e:
+                LearnLogin(e);
+                break;
             case OwnAccountChangedEvent e:
                 if (e.Account != Account)
                 {
@@ -3050,11 +3096,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 break;
+            case ListedChannelEvent when Channels.Count >= MostListed || _listedText >= MostListedText:
+                _isListCut = true;
+                break;
             case ListedChannelEvent e:
                 Channels.Add(e);
+                _listedText += e.Channel.Length + e.Topic.Length;
                 break;
             case ListEndedEvent:
                 _listedAt = null;
+                if (_isListCut)
+                {
+                    _isListCut = false;
+                    Trouble($"The list of channels was too long. The first {Wording.Count(Channels.Count, "channel", "channels")} are there");
+                }
+
                 App.TellListed(this);
                 break;
             case ServerSupportEvent e when Preferences.ShowsServerSupport:
@@ -3318,7 +3374,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
             if (!isPrivate)
             {
-                own = Open(name, ConversationKind.Channel);
+                own = MayOpenStray() ? Open(name, ConversationKind.Channel) : null;
+            }
+            else if (!isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None && !LineRedactor.IsKnownService(name) && !MayOpenChat())
+            {
+                // It goes to the server's buffer.
             }
             else if (isDirect || (!LineRedactor.IsKnownService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None)))
             {
@@ -5149,6 +5209,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             'q' => ("quiet", "quiets"),
             _ => ($"entry for mode {e.Mode}", $"entries for mode {e.Mode}"),
         };
+        if (!e.IsWhole)
+        {
+            Tell(Find(e.Channel), LineKind.Error, Levels.ClientError, $"The list of {many} is too long. Only the first {e.Entries.Length} are there", e);
+        }
+
         if (Find(e.Channel)?.TakeList(e.Mode, e.Entries) == true)
         {
             return;

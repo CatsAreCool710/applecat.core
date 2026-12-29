@@ -510,6 +510,20 @@ public sealed class NetworkConfig
     /// <summary>Which of the ways to log in with a password to use.</summary>
     public SaslMethod SaslMethod { get; set; }
 
+    /// <summary>
+    /// The method that never showed the server the password and worked, and the host and account it
+    /// was for, with spaces between. From then on the password itself isn't sent there by itself.
+    /// </summary>
+    public string KnownLogin { get; set; } = "";
+
+    /// <summary>The account to log in to, which is the nick when none is set.</summary>
+    internal string LoginAccount => Account.Trim() is { Length: > 0 } account ? account : Nick.Trim();
+
+    /// <summary>The method of <see cref="KnownLogin"/>, or null when that was for another server or account, or the user chose to send the password itself.</summary>
+    internal string? KnownLoginMethod =>
+        Login == LoginKind.Password && Bouncer == BouncerKind.None && SaslMethod != SaslMethod.Plain && KnownLogin.Split(' ', 3) is [var method, var host, var account]
+            && host.Equals(Host.Trim(), StringComparison.OrdinalIgnoreCase) && account.Equals(LoginAccount, StringComparison.OrdinalIgnoreCase) ? method : null;
+
     /// <summary>Stays connected when logging in fails, though others may then see the user's address.</summary>
     public bool ConnectsWithoutLogin { get; set; }
 
@@ -644,6 +658,7 @@ public sealed class NetworkConfig
     internal void KeepStateOf(NetworkConfig other)
     {
         (Conversations, OtrKeys, OtrFingerprint, OtrInstance, OtrChats) = (other.Conversations, other.OtrKeys, other.OtrFingerprint, other.OtrInstance, other.OtrChats);
+        KnownLogin = other.KnownLogin;
         (CaseMapping, ChatsSeenUpTo, SeenUpTo, TimedModes, Requests) = (other.CaseMapping, other.ChatsSeenUpTo, other.SeenUpTo, other.TimedModes, other.Requests);
     }
 

@@ -1433,6 +1433,7 @@ NetworkConfig.JoinDelay
 NetworkConfig.KeepsHistory
 NetworkConfig.KickMessage
 NetworkConfig.Known
+NetworkConfig.KnownLogin
 NetworkConfig.LocalAddress
 NetworkConfig.LogName
 NetworkConfig.Login

@@ -98,7 +98,8 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `serverRulesChanged`: What the server says about itself changed. `rules`.
 - `serverSupport`: One line of what the server supports, as it sent it. `tokens`, `text`.
 - `ownAccountChanged`: Logged in to an account, or out of it when the account is null. `account`.
-- `loginFailed`: Logging in failed. `failure`, `detail`.
+- `loginSucceeded`: Logging in worked. `account`, `method`, such as SCRAM-SHA-256.
+- `loginFailed`: Logging in failed. `failure`, `detail`, and `knownMethod` when a safer way worked before.
 - `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
 - `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`.
 - `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `senderRoles`, `note`, `relayedBy`, `isFromBot`, `isEncrypted`, `isPrivateInChannel`, `isPublic`. Leave alone what is `isFromBot`, or two programs can answer each other for ever. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. `isTalk` (API 11) is whether a person says it now to everyone: a public message that isn't old, an action, a notice or from a bot. That is what a game or count for a channel takes, and it never repeats another. [Writing a game](games.md) tells more.

@@ -154,7 +154,7 @@ public sealed partial class ChatNetwork
     /// <summary>Logs in to an account whenever the network connects.</summary>
     public void KeepLogin(string account, string password)
     {
-        (Config.Account, Config.Login) = (account, Can("sasl") ? LoginKind.Password : LoginKind.NickServ);
+        (Config.Account, Config.Login, Config.KnownLogin) = (account, Can("sasl") ? LoginKind.Password : LoginKind.NickServ, "");
         App.Secrets.Keep(Core.Secrets.Account(Config.Id), password);
         App.SaveSoon();
     }
