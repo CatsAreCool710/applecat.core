@@ -105,6 +105,7 @@ public static partial class Commands
         new("allserv", "COMMAND", "Runs a command on every network you are connected to", c =>
             RunIn(c, "allserv", c.App.Networks.Where(n => n.IsConnected).Select(n => n.Server))),
         new("timer", "[NAME TIMES SECONDS COMMAND, NAME off, or off]", "Runs a command every so often, that many times, or with 0 until stopped. Alone, it lists them", Timer),
+        new("schedule", "[TIME MESSAGE, or list, edit, move, remove or send, with a NUMBER]", "Sends a message to this channel or chat at a time. Alone, it lists those that wait", Schedule),
         new("echo", "TEXT", "Shows a line here that only you see", c =>
         {
             if (c.Rest.Length == 0)
@@ -187,7 +188,7 @@ public static partial class Commands
                 ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, hasNumber ? $"Message {number} can't be deleted" : "There is nothing of yours here that can be deleted");
         }),
 
-        new("upload", "[FILE, or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
+        new("upload", "[FILE, -keep FILE, or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
         {
             var running = c.App.Uploads.Running;
             if (c.Rest.Length == 0)
@@ -201,7 +202,9 @@ public static partial class Commands
                 return running.Count > 0 || await Answer(c, "No uploads");
             }
 
-            return await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
+            var (first, rest) = CommandCall.Split(c.Rest);
+            return first.Equals("-keep", StringComparison.OrdinalIgnoreCase) && rest.Length > 0
+                ? await c.App.Uploads.SendFileAsync(c.Conversation, rest.Trim('"'), keepsHidden: true) : await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
         new("paste", "FILE, or -text TEXT", "Puts a text on the paste site in the settings, and gives you the link", async c =>
         {
@@ -575,6 +578,66 @@ public static partial class Commands
                 return Usage(c, "layout");
         }
     }
+
+    private static async Task<bool> Schedule(CommandCall c)
+    {
+        var later = c.App.Later;
+        var all = later.All;
+        var (what, rest) = CommandCall.Split(c.Rest);
+        var verb = what.ToUpperInvariant();
+        if (verb is "" or "LIST")
+        {
+            foreach (var (index, message) in all.Index())
+            {
+                Show(c, $"{index + 1}. {later.Describe(message)}");
+            }
+
+            return await Answer(c, all.Count == 0 ? "No messages wait. /schedule 18:30 hello sends one then" : Listed(c, Wording.Count(all.Count, "message", "messages")));
+        }
+
+        var now = c.App.Clock.GetUtcNow();
+        if (verb is "EDIT" or "MOVE" or "REMOVE" or "SEND")
+        {
+            var (which, after) = CommandCall.Split(rest);
+            if (!int.TryParse(which, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || (after.Length == 0) != (verb is "REMOVE" or "SEND"))
+            {
+                return await Usage(c, "schedule");
+            }
+
+            if (number < 1 || number > all.Count)
+            {
+                return await Problem(c, $"There is no message {number}");
+            }
+
+            var message = all[number - 1];
+            switch (verb)
+            {
+                case "EDIT":
+                    return later.Edit(message, after) is { } wrong ? await Problem(c, wrong) : await Answer(c, later.Describe(message));
+                case "MOVE" when LaterMessages.ReadTime(after, now) is { } time:
+                    later.Move(message, time);
+                    return await Answer(c, later.Describe(message));
+                case "MOVE":
+                    return await Problem(c, WhichTime);
+                case "REMOVE":
+                    later.Remove(message);
+                    return await Answer(c, $"Removed: {message.Text}");
+                default:
+                    return await later.SendAsync(message) is not { } problem || await Problem(c, problem);
+            }
+        }
+
+        if (LaterMessages.Read(c.Rest, now) is not var (at, text))
+        {
+            return await Problem(c, WhichTime);
+        }
+
+        return text.Length == 0 ? await Usage(c, "schedule")
+            : later.Add(c.Conversation, text, at) is { } reason ? await Problem(c, reason)
+            : await Answer(c, $"Goes to {c.Conversation.Title} {Wording.Coming(at, now)}: {text}");
+    }
+
+    private const string WhichTime = "That is no time to come. Begin with one such as 10m, 18:30, tomorrow 9:00 or friday 18:00";
 
     private static async Task<bool> SavedMessages(CommandCall c)
     {

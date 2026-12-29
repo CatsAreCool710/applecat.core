@@ -1,0 +1,138 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Net;
+using System.Text;
+using ExifLibrary;
+
+namespace AppleCat.Core.Tests;
+
+public sealed class HiddenDataTests
+{
+    private static readonly byte[] Jpeg = Convert.FromBase64String("/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDlP2X9A/49Pl9KKKK04p4IyT+0p/uv6+4+Z40xNT+1qmp//9k=");
+    private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAACFSURBVChTFcoxEQBBCMDAU4ISlKCEMipQghIM5ee33sd7Ek/yST3pJ/Nkn9zz8UIiJEMqpEMmZEMu/pASKZlSKZ0yKZty+YeSKMmSKumSKdmSqz+0REu2VEu3TMu2XP9hJEZypEZ6ZEZ25OYPK7GSK7XSK7OyK7d/OImTPKmTPpmTPbnzA5WilEGrlfr3AAAAAElFTkSuQmCC");
+
+    /// <summary>A photo as phones make them.</summary>
+    private static byte[] Photo()
+    {
+        var photo = (JPEGFile)ImageFile.FromStream(new MemoryStream(Jpeg));
+        photo.Properties.Set(ExifTag.GPSLatitude, 61f, 13f, 5f);
+        photo.Properties.Set(ExifTag.GPSLatitudeRef, GPSLatitudeRef.North);
+        photo.Properties.Set(ExifTag.Orientation, Orientation.RotatedRight);
+        photo.Properties.Set(ExifTag.Make, "Cat phone");
+        photo.Properties.Set(ExifTag.DateTimeOriginal, new DateTime(2026, 12, 29, 8, 5, 0));
+        var file = new MemoryStream();
+        photo.Save(file);
+        return file.ToArray();
+    }
+
+    private static bool Has(byte[] file, string text) => file.AsSpan().IndexOf(Encoding.ASCII.GetBytes(text)) >= 0;
+
+    /// <summary>The picture itself, which comes last in a JPEG.</summary>
+    private static byte[] Drawn(byte[] jpeg) => jpeg[jpeg.AsSpan().IndexOf<byte>([0xFF, 0xDA])..];
+
+    [Fact]
+    public void A_photo_loses_all_but_which_way_is_up()
+    {
+        var photo = Photo();
+        Assert.True(HiddenData.TellsPlace(new MemoryStream(photo)) && Has(photo, "Cat phone") && Has(photo, "2026:12:29"));
+        var file = new MemoryStream(photo);
+        var clean = HiddenData.Check(file).Clean;
+        Assert.NotNull(clean);
+        Assert.Equal(0, file.Position);
+        Assert.False(HiddenData.TellsPlace(new MemoryStream(clean)) || Has(clean, "Cat phone") || Has(clean, "2026:12:29"));
+        Assert.Equal(Orientation.RotatedRight, ImageFile.FromStream(new MemoryStream(clean)).Properties.Get<ExifEnumProperty<Orientation>>(ExifTag.Orientation).Value);
+        Assert.Equal(Drawn(Jpeg), Drawn(clean));
+
+        // Some phones put a short film behind the picture.
+        clean = HiddenData.Check(new MemoryStream([.. photo, .. "a film from 61.2, -149.9"u8])).Clean;
+        Assert.False(Has(clean!, "a film"));
+    }
+
+    [Fact]
+    public void Text_in_a_png_goes_too()
+    {
+        // A tEXt chunk after the head, with its length and sum.
+        byte[] text = [.. "tEXtComment\0Ann's kitchen"u8];
+        var sum = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(sum, Crc(text));
+        byte[] png = [.. Png[..33], 0, 0, 0, (byte)(text.Length - 4), .. text, .. sum, .. Png[33..]];
+        var clean = HiddenData.Check(new MemoryStream(png)).Clean;
+        Assert.NotNull(clean);
+        Assert.False(Has(clean, "kitchen"));
+        Assert.True(Has(clean, "IDAT") && Has(clean, "IEND"));
+
+        static uint Crc(byte[] bytes) => ~bytes.Aggregate(~0u, (c, b) => Enumerable.Range(0, 8).Aggregate(c ^ b, (d, _) => (d >> 1) ^ ((d & 1) * 0xEDB88320u)));
+    }
+
+    [Fact]
+    public void Other_files_go_as_they_are_and_damaged_pictures_not_at_all()
+    {
+        Assert.Equal(new CheckedFile(null, null), HiddenData.Check(new MemoryStream("just a text"u8.ToArray())));
+        Assert.Equal(new CheckedFile(null, null), HiddenData.Check(new MemoryStream()));
+        Assert.Contains("-keep", HiddenData.Check(new MemoryStream(Photo()[..200])).Trouble, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("-keep ", true)]
+    [InlineData("off", true)]
+    public void Uploading_cleans_a_photo_unless_told_not_to(string how, bool isKept) => OneThread.Run(async () =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cat photo {Guid.NewGuid():N}.jpg");
+        await File.WriteAllBytesAsync(path, Photo());
+        try
+        {
+            using var server = new ScriptedServer();
+            var site = new Site();
+            await using var t = new TestApp(server.Config("#a"), web: site) { Server = server };
+            _ = t.Network.ConnectAsync();
+            await server.Accept();
+            await server.Send(":me!u@h JOIN #a");
+            await t.Until(() => t.Network.Find("#a")?.IsIn == true, "in #a");
+            t.App.Preferences.UploadSite = "https://paste.example/";
+            if (how == "off")
+            {
+                Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/set upload_clean_pictures off"));
+            }
+
+            t.Listener.Take();
+            Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), $"/upload {(how == "off" ? "" : how)}{path}"));
+            Assert.Equal("PRIVMSG #a https://paste.example/x1.jpg", await server.Expect("PRIVMSG"));
+            Assert.Equal(isKept, Has(site.Got, "Cat phone"));
+            Assert.Equal(!isKept, t.Listener.Said.Exists(s => s.Contains("without its hidden data", StringComparison.Ordinal)));
+
+            // The user's own file stays as it was.
+            Assert.Equal(Photo(), await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    });
+
+    private sealed class Site : HttpMessageHandler
+    {
+        public byte[] Got { get; private set; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Got = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("https://paste.example/x1.jpg") };
+        }
+    }
+}

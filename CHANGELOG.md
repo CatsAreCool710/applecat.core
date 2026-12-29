@@ -6,6 +6,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **Hidden data in pictures:** where and when a photo was taken, and with what, is removed from JPEG and PNG pictures before they are uploaded. Your own file stays as it is. `/upload -keep FILE` sends one as it is, and `/set upload_clean_pictures off` all of them. Other files that say where they were taken aren't sent without -keep.
+- **Send later:** `/schedule 18:30 hello` sends a message at that time, `/schedule 10m hello` in 10 minutes, and `/schedule tomorrow 9:00 hello` tomorrow. `/schedule` lists those that wait, and moves, edits, removes or sends one. One that couldn't go out at its time isn't sent late: you are told, and it stays in the list.
+- `Stepping` finds the next message of the same person, with a link or with a mention, and `Announcer.Earlier` goes back through what was spoken, for the keys of the programs.
 - `ChatApp.RecentBuffers` has the buffers used last, for the menu of the program's icon.
 - **Changes of modes are shown with their letters,** such as Modes: +nt by irc.example.org. `/set show_modes_in_words on` tells them in words (`Wording.Modes`). After you join, a channel's modes are told once, and lines aren't shown again when this computer's clock and the server's differ.
 - **`/notifications status`** tells what you are notified of, what holds notifications back and where they go (`IClientActions.DescribeNotifications`). **`/notifications test`** sends one after five seconds (`ChatApp.TryNotification`, `AlertKind.Test`).

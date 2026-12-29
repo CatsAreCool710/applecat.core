@@ -5,6 +5,8 @@
   <ItemGroup>
     <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageVersion Include="ExifLibNet" Version="2.1.4" />
+    <PackageVersion Include="MetadataExtractor" Version="2.10.0" />
     <PackageVersion Include="Jint" Version="4.19.0" />
     <PackageVersion Include="AngleSharp" Version="1.11.4" />
     <PackageVersion Include="Markdig" Version="1.8.0" />

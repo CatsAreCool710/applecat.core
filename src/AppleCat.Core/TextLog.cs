@@ -322,6 +322,51 @@ public static class TypedTime
     /// <summary>A time where the user is. Of an hour that comes twice when the clocks go back, the first.</summary>
     internal static DateTimeOffset First(DateTime at, TimeZoneInfo zone) => new(at, zone.IsAmbiguousTime(at) ? zone.GetAmbiguousTimeOffsets(at).Max() : zone.GetUtcOffset(at));
 
+    private static TimeSpan? TimeOf(string text) => DateTime.TryParseExact(text.Trim(), Hours, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.TimeOfDay : null;
+
+    /// <summary>
+    /// 18:30, 9pm, tomorrow 9:00, friday 18:00, 12-31 18:00 or 2026-12-31 18:00: the next one after
+    /// <paramref name="now"/>. Null for what is over or is no time, and for a day without an hour.
+    /// </summary>
+    internal static DateTimeOffset? Coming(string text, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        zone ??= TimeZoneInfo.Local;
+        text = text.Trim();
+        var here = TimeZoneInfo.ConvertTime(now, zone).DateTime;
+        if (TimeOf(text) is { } only)
+        {
+            return Next([here.Date, here.Date.AddDays(1)], only);
+        }
+
+        var space = text.IndexOf(' ', StringComparison.Ordinal);
+        return space > 0 && TimeOf(text[(space + 1)..]) is { } time ? Next(DaysOf(text[..space]), time) : null;
+
+        DateTimeOffset? Next(IEnumerable<DateTime> days, TimeSpan at) =>
+            days.Select(d => First(DateTime.SpecifyKind(d + at, DateTimeKind.Unspecified), zone)).Where(t => t > now).Select(t => (DateTimeOffset?)t).FirstOrDefault();
+
+        IEnumerable<DateTime> DaysOf(string t)
+        {
+            if (t.Equals("today", StringComparison.OrdinalIgnoreCase))
+            {
+                return [here.Date];
+            }
+
+            if (t.Equals("tomorrow", StringComparison.OrdinalIgnoreCase))
+            {
+                return [here.Date.AddDays(1)];
+            }
+
+            if (DateTime.TryParseExact(t, Days, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            {
+                return [day];
+            }
+
+            var years = Enumerable.Range(here.Year, 2).Select(y => DateTime.TryParseExact(y + "-" + t.Replace('/', '-'), "yyyy-M-d", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateTime?)null);
+            return [.. years.OfType<DateTime>(), .. Enumerable.Range(0, 8).Select(d => here.Date.AddDays(d)).Where(d => t.Length >= 3
+                && (d.DayOfWeek.ToString().Equals(t, StringComparison.OrdinalIgnoreCase) || d.DayOfWeek.ToString()[..3].Equals(t, StringComparison.OrdinalIgnoreCase)))];
+        }
+    }
+
     /// <summary>
     /// 14:05, 2:05 pm, 2026-11-30, 11-30, today, yesterday, a day of the week, or a day and a time.
     /// Those without a year or a day are the last that were, before <paramref name="now"/>.
@@ -354,8 +399,6 @@ public static class TypedTime
 
         // An hour that the clocks skipped in spring is taken as if they hadn't.
         DateTimeOffset Make(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Unspecified), zone.GetUtcOffset(at));
-
-        TimeSpan? TimeOf(string t) => DateTime.TryParseExact(t.Trim(), Hours, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.TimeOfDay : null;
 
         DateTime? DayOf(string t)
         {

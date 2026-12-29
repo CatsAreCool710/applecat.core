@@ -45,7 +45,7 @@ public static class Needs
             """
             view
             format_preview format_bar conversation_tabs nick_cards avatars network_icons show_topicbar show_statusbar show_conversations show_nicklist
-            tree_width nicklist_width compact_window density always_on_top keep_running flash_window flash_taskbar taskbar_count thick_focus large_targets icons
+            tree_width nicklist_width compact_window density always_on_top keep_running flash_window icon_menu_buffers flash_taskbar taskbar_count thick_focus large_targets icons
             zoom font line_height message_spacing message_size box_size tree_size nicklist_size fit_art message_dividers message_shading full_contrast
             tree_side nicklist_side hide_lists_when_narrow tree_filter nicklist_headings nicklist_count box_lines box_lines_least topic_lines message_width
             nick_button link_cards keep_dialog_sizes

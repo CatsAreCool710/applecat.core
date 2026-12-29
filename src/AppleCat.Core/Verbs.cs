@@ -47,6 +47,7 @@ internal static class Verbs
         ["rawlog"] = ["open", "close"],
         ["requests"] = ["accept", "refuse", "ignore"],
         ["script"] = ["edit", .. Extensions],
+        ["schedule"] = ["list", "edit", "move", "remove", "send"],
         ["scrollback"] = ["goto", "unread", "home", "end", "older", "clear"],
         ["soundprofile"] = ["save", "rename", "remove"],
         ["soundtheme"] = ["add", "remove", "new", "check", "pack", "save", "play"],

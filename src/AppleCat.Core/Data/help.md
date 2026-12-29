@@ -1280,8 +1280,9 @@ See: znc
 # Files
 
 ## upload
-Needs a server or bouncer that takes files.
+Needs a server or bouncer that takes files. Where and when a photo was taken, and with what, is removed from JPEG and PNG pictures before they go. Your own file stays as it is. Other kinds of files that say where they were taken aren't sent until you use -keep.
 - `/upload C:\Files\cat.jpg`: uploads a file and gives you its link
+- `/upload -keep C:\Files\cat.jpg`: uploads a picture with all that is hidden in it
 - `/upload`: says how far a file is
 - `/upload stop`: stops it
 See: paste, dcc
@@ -1574,7 +1575,19 @@ See: allchan, connect
 - `/timer tea 1 240 /speak Tea is ready`: runs a command once, in 4 minutes
 - `/timer tea off`: stops it
 - `/timer`: lists them
-See: wait, alias, times
+See: schedule, wait, alias, times
+
+## schedule
+Sends a message to the open channel or chat later. AppleCat has to be running and connected then. When it wasn't, and more than 10 minutes have passed, the message isn't sent: you are told, and it stays in the list.
+- `/schedule 10m Dinner is ready`: in 10 minutes. 1h30m and 2 days work as well
+- `/schedule 18:30 I'm home now`: at that time, tomorrow when it is over for today. 6:30pm works as well
+- `/schedule tomorrow 9:00 Good morning`: or a day, such as friday 18:00 or 2026-12-31 18:00
+- `/schedule`: lists them with their numbers
+- `/schedule move 1 20:00`: changes the time of the first
+- `/schedule edit 1 Good evening`: changes its text
+- `/schedule send 1`: sends it now
+- `/schedule remove 1`: removes it
+See: timer, msg
 
 ## wait
 - `/wait 5`: waits 5 seconds before the next command of an alias, or on connecting. More than 300 is taken as milliseconds

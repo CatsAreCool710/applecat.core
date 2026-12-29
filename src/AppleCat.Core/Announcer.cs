@@ -149,7 +149,30 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     public void Silence() => speaker.Silence();
 
     /// <summary>Says again what was spoken last.</summary>
-    public void Repeat() => speaker.Say(Last.Length > 0 ? Last : "Nothing yet", interrupts: true);
+    public void Repeat()
+    {
+        _back = 0;
+        speaker.Say(Last.Length > 0 ? Last : "Nothing yet", interrupts: true);
+    }
+
+    /// <summary>How far back the user went, or 0. What is spoken meanwhile moves it on, so that nothing is said twice or left out.</summary>
+    private int _back;
+    private long _wentBackAt;
+
+    /// <summary>
+    /// Says what was spoken before the last, and then the one before that, as long as the user goes
+    /// on within half a minute. After that, or after <see cref="Repeat"/>, it begins again.
+    /// </summary>
+    public void Earlier()
+    {
+        _back = _back == 0 || app.Clock.GetElapsedTime(_wentBackAt) > TimeSpan.FromSeconds(30) ? 2 : _back + 1;
+        _wentBackAt = app.Clock.GetTimestamp();
+        if (_said.Count == 0 || !Again(_back))
+        {
+            _back = Math.Max(1, _said.Count);
+            speaker.Say(_said.Count > 0 ? "Nothing earlier" : "Nothing yet", interrupts: true);
+        }
+    }
 
     /// <summary>Somebody hears what is said.</summary>
     internal bool IsHeard => speaker.IsHeard;
@@ -406,6 +429,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         text = app.AutoAway.IsLocked && about is { IsSecret: true, IsChat: true } ? $"Encrypted message from {about.Sender}" : changed;
         Last = text;
         _said.Add(text);
+        _back += _back > 0 ? 1 : 0;
         if (_said.Count > MostSaid)
         {
             _said.RemoveAt(0);

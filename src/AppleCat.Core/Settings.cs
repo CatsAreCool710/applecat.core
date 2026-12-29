@@ -1721,6 +1721,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>A frame shows around the window for a moment when someone mentions or writes to the user.</summary>
     public bool FlashesWindow { get; set; }
 
+    /// <summary>How many of the buffers used last the menu of the program's icon has. The system can keep their names, so 0 is for those who don't want that.</summary>
+    public int IconMenuBuffers { get; set; } = 10;
+
     /// <summary>The taskbar button shows how many mentions and private messages wait.</summary>
     public bool ShowsWaitingOnTaskbar { get; set; } = true;
 
@@ -2089,6 +2092,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Scrolling back brings what people said, and not who came and went.</summary>
     public bool LoadsOnlyMessages { get; set; }
 
+    /// <summary>Takes out of pictures where and when they were taken, before they are uploaded.</summary>
+    public bool CleansPictures { get; set; } = true;
+
     /// <summary>Where files go on networks that take none, or empty. It gets them as a form, and answers with the link.</summary>
     public string UploadSite { get; set; } = "";
 
@@ -2153,6 +2159,9 @@ public sealed class Settings
 
     /// <summary>Files from people that didn't arrive whole.</summary>
     public List<PartialFile> PartialFiles { get; set; } = [];
+
+    /// <summary>Messages that go out at a time.</summary>
+    public List<LaterMessage> Later { get; set; } = [];
 
     /// <summary>Commands that the user made, by name, with what each stands for.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];

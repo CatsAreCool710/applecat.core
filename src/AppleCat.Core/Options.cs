@@ -550,6 +550,7 @@ public static class Options
             Switch<Preferences>("always_on_top", "Keeps the windows in front of other programs", p => p.StaysOnTop, (p, v) => p.StaysOnTop = v),
             Switch<Preferences>("caps_lock_check", "Asks about Caps Lock after a message that was all in capitals", p => p.ChecksCapsLock, (p, v) => p.ChecksCapsLock = v),
             Switch<Preferences>("thick_focus", "Doubles the outline around what has the keyboard", p => p.HasThickFocus, (p, v) => p.HasThickFocus = v),
+            Number<Preferences>("icon_menu_buffers", "How many recent buffers the menu of the program's icon has, or 0 for none. The system can remember their names", p => p.IconMenuBuffers, (p, v) => p.IconMenuBuffers = v, 0, 20),
             Switch<Preferences>("flash_taskbar", "Flashes the program's button on the taskbar", p => p.FlashesTaskbar, (p, v) => p.FlashesTaskbar = v),
         ]),
 
@@ -645,6 +646,7 @@ public static class Options
             Number<Preferences>("history_size", "How many megabytes the history can take, or 0 for any number. The oldest goes first", p => p.HistoryMegabytes, (p, v) => p.HistoryMegabytes = v, 0, 1000000),
             Choice<Preferences, ClosedHistory>("history_closed", "What becomes of a buffer's history on this computer when you close it: keep, delete, or ask each time", p => p.ClosedHistory, (p, v) => p.ClosedHistory = v),
             Switch<Preferences>("history_messages_only", "Brings only what people said when you go back in a buffer, and not joins, parts and the like", p => p.LoadsOnlyMessages, (p, v) => p.LoadsOnlyMessages = v),
+            Switch<Preferences>("upload_clean_pictures", "Removes what is hidden in a picture before it is uploaded: where and when it was taken, with what, and the like", p => p.CleansPictures, (p, v) => p.CleansPictures = v),
             Text<Preferences>("upload_site", "A web address that takes files on networks that don't, and answers with the link. It gets the files and sees your address, or that of your proxy", p => p.UploadSite, (p, v) => p.UploadSite = v),
             Text<Preferences>("upload_field", "What that site calls the file in its form", p => p.UploadField, (p, v) => p.UploadField = v),
             Number<Preferences>("history_fetch", "How many messages of each buffer to ask the server for after you were away, or 0 for none", p => p.HistoryFetch, (p, v) => p.HistoryFetch = v, 0, 10000),

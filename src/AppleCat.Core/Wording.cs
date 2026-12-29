@@ -753,6 +753,13 @@ public sealed class Wording(Func<Preferences> preferences)
         return ($"{kind} from {(line.IsOwn ? "you" : line.Sender)}", string.Join("\n\n", parts));
     }
 
+    /// <summary>"at 18:30" for today, "tomorrow at 09:00", or the whole day and time.</summary>
+    public static string Coming(DateTimeOffset time, DateTimeOffset now)
+    {
+        var days = (time.ToLocalTime().Date - now.ToLocalTime().Date).Days;
+        return days is 0 or 1 ? $"{(days == 0 ? "" : "tomorrow ")}at {time.ToLocalTime().ToString("t", Culture)}" : Moment(time);
+    }
+
     public static string Moment(DateTimeOffset time) => time.ToLocalTime().ToString("f", Culture);
 
     /// <summary>What the server knows about someone, a line for each thing.</summary>

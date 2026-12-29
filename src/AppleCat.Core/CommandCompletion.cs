@@ -315,7 +315,9 @@ internal static partial class CommandCompletion
                 var log = Commands.ReadImportLog(string.Concat(words.Skip(1).Select(w => w + " ")) + "\0").Path;
                 return log is [.., '\0'] ? Files(log[..^1], word) : [];
             case "upload":
-                return Files(string.Concat(words.Skip(1).Select(w => w + " ")), word);
+                return [.. Files(string.Concat(words.Skip(words.Count > 1 && words[1] == "-keep" ? 2 : 1).Select(w => w + " ")), word), .. at == 1 ? (string[])["-keep", "stop"] : []];
+            case "schedule" when at == 1:
+                return Verbs.Of(name);
             case "timer" when at == 1:
                 return app.Timers.Select(t => t.Name).Append("off");
             case "cat":

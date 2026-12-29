@@ -68,7 +68,10 @@ public sealed class Uploads(ChatApp app)
     /// </summary>
     public event Action<Conversation, string>? Finished;
 
-    public Task<bool> SendFileAsync(Conversation where, string path)
+    /// <param name="where">Where the link goes.</param>
+    /// <param name="path">The file.</param>
+    /// <param name="keepsHidden">A picture goes with all that is hidden in it, whatever the setting says.</param>
+    public async Task<bool> SendFileAsync(Conversation where, string path, bool keepsHidden = false)
     {
         Stream content;
         try
@@ -79,10 +82,40 @@ public sealed class Uploads(ChatApp app)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             app.Announcer.Answer(e.Message);
-            return Task.FromResult(false);
+            return false;
         }
 
-        return SendAsync(where, content, Path.GetFileName(path));
+        var name = Path.GetFileName(path);
+        if (keepsHidden || !app.Preferences.CleansPictures)
+        {
+            return await SendAsync(where, content, name);
+        }
+
+        CheckedFile file;
+        try
+        {
+            file = await Task.Run(() => HiddenData.Check(content));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await content.DisposeAsync();
+            app.Announcer.Answer(e.Message);
+            return false;
+        }
+
+        if (file is { Clean: null, Trouble: null })
+        {
+            return await SendAsync(where, content, name);
+        }
+
+        await content.DisposeAsync();
+        if (file.Clean is { } clean)
+        {
+            return await SendAsync(where, new MemoryStream(clean), name, isCleaned: true);
+        }
+
+        app.Announcer.Problem($"{name} wasn't sent: {file.Trouble}");
+        return false;
     }
 
     /// <summary>Sends a long text as a file, for one link in place of many messages.</summary>
@@ -168,7 +201,9 @@ public sealed class Uploads(ChatApp app)
     }
 
     /// <summary>Sends what is in a stream, and closes it.</summary>
-    public async Task<bool> SendAsync(Conversation where, Stream content, string name)
+    public Task<bool> SendAsync(Conversation where, Stream content, string name) => SendAsync(where, content, name, isCleaned: false);
+
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, bool isCleaned)
     {
         await using var _ = content;
         var network = where.Network;
@@ -181,16 +216,16 @@ public sealed class Uploads(ChatApp app)
         }
 
         return await SendAsync(where, content, name, stop => site is null
-            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop));
+            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), isCleaned);
     }
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, bool isCleaned = false)
     {
         var network = where.Network;
         using var stop = new CancellationTokenSource();
         var upload = new Upload(where, name, content.Length, content, stop) { SaidAt = app.Clock.GetTimestamp() };
         _running.Add(upload);
-        app.Announcer.Answer($"Sending {name}, {Size(content.Length)}");
+        app.Announcer.Answer($"Sending {name}{(isCleaned ? " without its hidden data" : "")}, {Size(content.Length)}");
         Uri link;
         try
         {

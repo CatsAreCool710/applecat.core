@@ -672,6 +672,15 @@ A smaller number deletes older messages for good. AppleCat says how many first, 
 - delete: it is deleted for good
 - ask: asks each time
 
+## icon_menu_buffers
+That menu comes with the context menu key or a right click on the icon{windows: on the taskbar}{mac: in the Dock}{linux: in the dock or panel}.
+- `/set icon_menu_buffers 5`: five of them
+- `/set icon_menu_buffers 0`: none, so that the names of your channels and chats aren't there
+
+## upload_clean_pictures
+- `/set upload_clean_pictures off`: pictures go as they are, with where they were taken if they say it
+See: upload
+
 ## upload_site
 - `/set upload_site https://files.example.org/`: sends files there
 See: upload

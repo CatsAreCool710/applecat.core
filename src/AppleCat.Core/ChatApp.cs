@@ -341,6 +341,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public Bookmarks Bookmarks => field ??= new Bookmarks(this);
 
+    /// <summary>What goes out at a time.</summary>
+    public LaterMessages Later => field ??= new LaterMessages(this);
+
     public Layouts Layouts => field ??= new Layouts(this);
 
     /// <summary>The conversations that are beside each other in the window.</summary>
@@ -757,6 +760,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         _used.RemoveAll(c => c.Network == network && c.Kind != ConversationKind.Window);
         Networks.Remove(network);
         Settings.Networks.Remove(network.Config);
+        Later.Forget(network);
         network.KnowOnBouncer(network.Config.BouncerNetworkId, network.Config.BouncerNetwork);
         LookAtList();
         foreach (var window in Settings.Windows.Where(w => w.Network == network.Config.Id))
@@ -2004,6 +2008,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Remind();
         TellTest();
         RunTimers();
+        Later.Tick();
         Extensions.Tick();
         Extensions.Reload();
         Catalog.Tick();
