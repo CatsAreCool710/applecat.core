@@ -253,6 +253,76 @@ public sealed class CatalogTests : IDisposable
         Assert.DoesNotContain(t.Listener.Said, s => s.Contains("update", StringComparison.Ordinal));
     });
 
+    [Fact]
+    public void When_looking_for_updates_fails_for_weeks_it_is_told_once() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero));
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), folder: Path.Combine(_folder, "data"), clock: clock, web: _site, checksForUpdates: true) { Server = server };
+        Offer(("purr", "1.0.0", "purr"));
+        await t.App.Catalog.RefreshAsync();
+        Assert.Null(await t.App.Catalog.InstallAsync(t.App.Catalog.Items.Single(), loads: true));
+        var list = _site.Files["scripts/index.json"];
+        string[] Told() => [.. t.Listener.Said.Where(s => s.StartsWith("Looking for updates", StringComparison.Ordinal))];
+
+        async Task PassAsync(int days)
+        {
+            for (var day = 0; day < days; day++)
+            {
+                clock.Advance(TimeSpan.FromHours(25));
+                var asked = _site.Asked;
+                t.App.Tick();
+                await t.Until(() => _site.Asked == asked + 2, "the site is asked");
+                await Task.Delay(20);
+            }
+        }
+
+        // Without a connection it is no wonder.
+        _site.Files.Remove("scripts/index.json");
+        await PassAsync(20);
+        Assert.Empty(Told());
+        var accepting = server.Accept();
+        await t.Network.ConnectAsync();
+        await accepting;
+        await t.Until(() => t.Network.IsConnected, "it is connected");
+        var first = Wording.Day(clock.GetUtcNow().AddHours(25));
+        await PassAsync(13);
+        Assert.Empty(Told());
+        await PassAsync(3);
+        Assert.Equal([$"Looking for updates of scripts and plugins hasn't worked since {first}: the site answered 404. /script update tries it again"], Told());
+        await PassAsync(40);
+        Assert.Single(Told());
+
+        // It has to work before it is told again.
+        _site.Files["scripts/index.json"] = list;
+        await PassAsync(1);
+        Assert.Null(t.App.Settings.CatalogTrouble.Since);
+        _site.Files.Remove("scripts/index.json");
+        await PassAsync(12);
+        Assert.Single(Told());
+        await PassAsync(5);
+        Assert.Equal(2, Told().Length);
+    });
+
+    [Fact]
+    public void A_break_or_a_changed_clock_does_not_count_as_weeks()
+    {
+        var trouble = new UpdateTrouble();
+        var now = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        Assert.Null(trouble.Failed(now));
+        Assert.Null(trouble.Failed(now.AddDays(20)));
+        Assert.Null(trouble.Failed(now.AddDays(20).AddHours(1)));
+        Assert.Null(trouble.Failed(now.AddDays(80)));
+        Assert.Equal(1, trouble.Days);
+        Assert.Null(trouble.Failed(now));
+        Assert.Equal(now, trouble.Since);
+        Assert.Null(trouble.Failed(now.AddDays(7)));
+        Assert.Equal(now, trouble.Failed(now.AddDays(14)));
+        Assert.Null(trouble.Failed(now.AddDays(100)));
+        Assert.Null(trouble.Failed(now.AddDays(107)));
+        Assert.Null(trouble.Failed(now.AddDays(115)));
+    }
+
     [Theory]
     [InlineData("1.10.0", "1.9.0", true)]
     [InlineData("1.0.0", "1.0.0", false)]

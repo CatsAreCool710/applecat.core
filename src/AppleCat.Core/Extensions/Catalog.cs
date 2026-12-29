@@ -141,6 +141,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
             var all = lists.SelectMany(l => l).Select(i => i with { Uses = [.. i.Uses.Union(i.Info.Libraries.SelectMany(l => libraries.GetValueOrDefault(l.Name)?.Uses ?? [])).Order(StringComparer.Ordinal)] }).ToLookup(i => i.Info.WorksHere && i.Info.WorksIn(app.Kind));
             (Items, Elsewhere) = ([.. all[true]], [.. all[false]]);
             app.Settings.CatalogCheckedAt = app.Clock.GetUtcNow();
+            app.Settings.CatalogTrouble.Worked();
             app.SaveSoon();
             Changed?.Invoke();
             _ = CompareAsync();
@@ -337,10 +338,15 @@ public sealed class Catalog(ChatApp app) : IDisposable
     {
         try
         {
-            if (await RefreshAsync() is not null)
+            if (await RefreshAsync() is { } problem)
             {
-                // Nobody asked, so it isn't worth a word. An hour from now is soon enough.
+                // Nobody asked, so once isn't worth a word. An hour from now is soon enough.
                 _retryAt = app.Clock.GetUtcNow() + TimeSpan.FromHours(1);
+                if (!_ending.IsCancellationRequested)
+                {
+                    app.UpdateCheckFailed(app.Settings.CatalogTrouble, "scripts and plugins", problem[(problem.IndexOf(": ", StringComparison.Ordinal) + 2)..], "/script update");
+                }
+
                 return;
             }
 

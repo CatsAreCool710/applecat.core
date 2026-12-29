@@ -2181,11 +2181,17 @@ public sealed class Settings
     /// <summary>When the site was last asked for scripts and plugins.</summary>
     public DateTimeOffset CatalogCheckedAt { get; set; }
 
+    /// <summary>How long that hasn't worked.</summary>
+    public UpdateTrouble CatalogTrouble { get; set; } = new();
+
     /// <summary>The version of AppleCat that ran last, or empty the first time.</summary>
     public string LastVersion { get; set; } = "";
 
     /// <summary>When a program that updates itself last asked for a newer version.</summary>
     public DateTimeOffset ProgramCheckedAt { get; set; }
+
+    /// <summary>How long that hasn't worked.</summary>
+    public UpdateTrouble ProgramTrouble { get; set; } = new();
 
     /// <summary>A version that the user doesn't want to hear of again.</summary>
     public string SkippedVersion { get; set; } = "";
@@ -2529,6 +2535,8 @@ public sealed partial class SettingsStore(string folder)
         settings.Windows ??= [];
         settings.Aliases ??= [];
         settings.ScriptCommands ??= [];
+        settings.CatalogTrouble ??= new();
+        settings.ProgramTrouble ??= new();
         settings.Extensions = (settings.Extensions ?? []).Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value);
         foreach (var extension in settings.Extensions.Values)
         {

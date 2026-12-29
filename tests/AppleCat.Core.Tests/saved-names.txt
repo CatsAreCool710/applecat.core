@@ -2027,6 +2027,7 @@ Settings.Aliases
 Settings.AliasesOffered
 Settings.BouncerNetworksKnown
 Settings.CatalogCheckedAt
+Settings.CatalogTrouble
 Settings.DialogSizes
 Settings.Extensions
 Settings.IsRunning
@@ -2039,6 +2040,7 @@ Settings.OwnWindows
 Settings.PartialFiles
 Settings.Preferences
 Settings.ProgramCheckedAt
+Settings.ProgramTrouble
 Settings.ScriptCommands
 Settings.SkippedVersion
 Settings.Splits
@@ -2195,6 +2197,10 @@ UpdateCheck: AtStart
 UpdateCheck: Daily
 UpdateCheck: Never
 UpdateCheck: Weekly
+UpdateTrouble.Days
+UpdateTrouble.IsTold
+UpdateTrouble.Last
+UpdateTrouble.Since
 WindowConfig.Hidden
 WindowConfig.IsMuted
 WindowConfig.Levels
