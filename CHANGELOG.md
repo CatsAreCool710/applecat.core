@@ -6,6 +6,11 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **More ways to arrange the window:** `tree_side` and `nicklist_side` choose the side of each list, `tree_filter unread` leaves quiet buffers out of the list, `hide_lists_when_narrow` makes room in a narrow window, and `show_menubar off` hides the menu bar on Windows. `topic_lines`, `box_lines`, `box_lines_least` and `message_width` set how high and wide things get (`Conversation.IsInList`, `AppSettings.DialogSizes`).
+- **The nick list by role, name or who spoke last** with `/set nicklist_order`, with the name of each role above its people (`nicklist_headings`, `Person.Heading`) and how many there are (`nicklist_count`, `Conversation.PeopleCount`).
+- **Three or four buffers in two rows:** `/buffer grid`, and `/buffer row_size` for the height of the first row (`Splits.IsGrid`, `Splits.Arrange`).
+- `/set link_cards on` shows the title and picture of a page while the mouse points at its link (`LinkPreviews.CardAsync`). It is off, as the site sees who asks.
+- `/set nick_button` shows or hides the button with your nick beside the message box, and `/set keep_dialog_sizes` whether dialogs keep the size that you gave them.
 - **Away nick:** with `/set away_nick $N|away` you have another nick while you are away, and your usual one again when you are back. Each network can have its own, and your usual nick is still a mention.
 - **`/script test NAME`** tries out a script in a pretend channel: the examples of its help, people who talk, a bot, a new nick, a lost connection, leaving and unloading. It says what went wrong (`ScriptTrial`). It has an AppleCat of its own, with no real network, no websites and no programs.
 - **Categories for scripts and plugins:** `/script find -category` lists them, and `/script find -category games` what is in one (`Categories`). Libraries are only listed when they are asked for.

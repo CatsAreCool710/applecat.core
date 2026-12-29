@@ -548,6 +548,17 @@ public sealed class Wording(Func<Preferences> preferences)
         _ => symbol.ToString(),
     };
 
+    /// <summary>What those of a status are called together, above them in the nick list.</summary>
+    internal static string RoleHeading(string status) => status.Length == 0 ? "Others" : status[0] switch
+    {
+        '~' => "Owners",
+        '&' => "Admins",
+        '@' => "Ops",
+        '%' => "Halfops",
+        '+' => "Voiced",
+        var other => other.ToString(),
+    };
+
     /// <summary>What someone is in a channel and on the network, as words.</summary>
     public static string Role(string status, bool isBot, bool isServerOperator) =>
         string.Join(", ", RoleMark.Of(status, isServerOperator, isBot).Select(r => r.Name));

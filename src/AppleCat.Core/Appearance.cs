@@ -43,6 +43,32 @@ public enum TabPlace
     Bottom,
 }
 
+/// <summary>Where a list is, beside the messages.</summary>
+public enum Side
+{
+    Left,
+    Right,
+}
+
+/// <summary>What the nick list goes by.</summary>
+public enum PeopleOrder
+{
+    Role,
+    Name,
+
+    /// <summary>Who said something last is first, and those who didn't come after them by name.</summary>
+    Spoke,
+}
+
+/// <summary>What the list of buffers has.</summary>
+public enum TreeFilter
+{
+    All,
+
+    /// <summary>What has something new, what is open and what is pinned.</summary>
+    Unread,
+}
+
 public enum MessageSpacing
 {
     Tight,

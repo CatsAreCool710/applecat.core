@@ -67,6 +67,18 @@ public sealed class Person(ChannelMember member, Conversation where) : Observabl
         }
     }
 
+    /// <summary>What is above them in the nick list, such as "Ops, 3", or empty for all but the first of a role.</summary>
+    public string Heading { get; private set; } = "";
+
+    internal void Head(string heading)
+    {
+        if (Heading != heading)
+        {
+            Heading = heading;
+            OnPropertyChanged("");
+        }
+    }
+
     public override string ToString() => Spoken;
 }
 
@@ -98,6 +110,8 @@ public sealed partial class Conversation : ObservableObject
         _held = new(network.Names);
         _isGrouping = network.Preferences.GroupsTraffic;
         Lines.CollectionChanged += (_, e) => Link(e);
+        _order = network.App.Preferences.PeopleOrder;
+        People.CollectionChanged += (_, _) => HeadPeople();
     }
 
     /// <summary>The network it is on. For a window of the user's, the one that commands there go to.</summary>
@@ -162,6 +176,14 @@ public sealed partial class Conversation : ObservableObject
             Network.App.SaveSoon();
         }
     }
+
+    /// <summary>Whether the list of buffers has it, by what the user wants to see there.</summary>
+    public bool IsInList => Network.App.Preferences.TreeFilter == TreeFilter.All || Kind is ConversationKind.Server or ConversationKind.Window || Unread > 0 || IsPinned
+        || Network.App.IsAt(this) || Network.App.Splits.Of(this) is not null;
+
+    /// <summary>How many people there are, such as "52 people, 3 ops".</summary>
+    public string PeopleCount => Wording.Count(People.Count, "person", "people")
+        + (People.Count(p => p.Status.Length > 0 && p.Status[0] != '+') is > 0 and var ops ? $", {Wording.Count(ops, "op", "ops")}" : "");
 
     /// <summary>The pictures of links are shown here.</summary>
     public bool ShowsPictures
@@ -1143,9 +1165,15 @@ public sealed partial class Conversation : ObservableObject
             {
                 _spoke.Remove(gone);
             }
+
+            if (_order == PeopleOrder.Spoke)
+            {
+                Sort();
+            }
         }
 
         _spoke[nick] = _spoke.TryGetValue(nick, out var last) && last > time ? last : time;
+        MoveUp(nick);
     }
 
     /// <summary>Joins of people who hadn't said anything, with their changes of nick since. They show when they do.</summary>
@@ -1434,6 +1462,20 @@ public sealed partial class Conversation : ObservableObject
             }
         }
 
+        _isFilling = true;
+        try
+        {
+            Fill(now);
+        }
+        finally
+        {
+            _isFilling = false;
+            HeadPeople();
+        }
+    }
+
+    private void Fill(Dictionary<string, ChannelMember> now)
+    {
         if (People.Count == 0)
         {
             foreach (var member in now.Values.Order(Comparer<ChannelMember>.Create(Compare)))
@@ -1563,6 +1605,12 @@ public sealed partial class Conversation : ObservableObject
         if (FindPerson(from) is { } person)
         {
             People.Remove(person);
+            if (_spoke.TryGetValue(from, out var spoke))
+            {
+                // Their place goes by it.
+                _spoke[to] = spoke;
+            }
+
             person.Update(person.Member with { User = person.Member.User with { Nick = to } });
             PutIn(person);
         }
@@ -1589,12 +1637,97 @@ public sealed partial class Conversation : ObservableObject
         People.Insert(low, person);
     }
 
+    private PeopleOrder _order;
+    private bool _isFilling;
+
+    private int RankOf(ChannelMember member) =>
+        member.Status.Length > 0 && Network.Rules.StatusSymbols.IndexOf(member.Status[0], StringComparison.Ordinal) is >= 0 and var i ? i : Network.Rules.StatusSymbols.Length;
+
     private int Compare(ChannelMember a, ChannelMember b)
     {
-        var symbols = Network.Rules.StatusSymbols;
-        int Rank(ChannelMember m) => m.Status.Length > 0 && symbols.IndexOf(m.Status[0], StringComparison.Ordinal) is >= 0 and var i ? i : symbols.Length;
-        return Rank(a) != Rank(b) ? Rank(a).CompareTo(Rank(b)) : string.Compare(a.User.Nick, b.User.Nick, StringComparison.OrdinalIgnoreCase);
+        var first = _order switch
+        {
+            PeopleOrder.Role => RankOf(a).CompareTo(RankOf(b)),
+            PeopleOrder.Spoke => _spoke.GetValueOrDefault(b.User.Nick).CompareTo(_spoke.GetValueOrDefault(a.User.Nick)),
+            _ => 0,
+        };
+        return first != 0 ? first : string.Compare(a.User.Nick, b.User.Nick, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>The settings may want another order, or other headings.</summary>
+    internal void OrderPeople()
+    {
+        var order = Network.App.Preferences.PeopleOrder;
+        if (_order != order)
+        {
+            _order = order;
+            Sort();
+        }
+
+        HeadPeople();
+    }
+
+    private void Sort()
+    {
+        List<Person> wanted = [.. People.OrderBy(p => p.Member, Comparer<ChannelMember>.Create(Compare))];
+        if (wanted.SequenceEqual(People))
+        {
+            return;
+        }
+
+        _isFilling = true;
+        People.Clear();
+        wanted.ForEach(People.Add);
+        _isFilling = false;
+    }
+
+    /// <summary>Someone said something, so they are first when the list goes by that.</summary>
+    private void MoveUp(string nick)
+    {
+        if (_order != PeopleOrder.Spoke || FindPerson(nick) is not { } person)
+        {
+            return;
+        }
+
+        var from = People.IndexOf(person);
+        var to = 0;
+        while (to < from && Compare(People[to].Member, person.Member) < 0)
+        {
+            to++;
+        }
+
+        if (to != from)
+        {
+            People.Move(from, to);
+        }
+    }
+
+    /// <summary>Puts the name of each role above the first who has it.</summary>
+    private void HeadPeople()
+    {
+        if (_isFilling)
+        {
+            return;
+        }
+
+        var has = _order == PeopleOrder.Role && Network.App.Preferences.HasRoleHeadings;
+        if (!has && !_hasHeadings)
+        {
+            return;
+        }
+
+        _hasHeadings = has;
+        var counts = has ? People.CountBy(p => RankOf(p.Member)).ToDictionary() : [];
+        var last = -1;
+        foreach (var person in People)
+        {
+            var rank = has ? RankOf(person.Member) : -1;
+            person.Head(rank == last ? "" : $"{Wording.RoleHeading(person.Status)}, {counts[rank]}");
+            last = rank;
+        }
+    }
+
+    private bool _hasHeadings;
 
     // ---- Typing.
 

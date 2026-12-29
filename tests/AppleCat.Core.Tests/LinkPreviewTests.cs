@@ -115,6 +115,31 @@ public sealed class LinkPreviewTests
         Assert.Null(await t.App.LinkPreviews.PictureOfAsync(a, Said("no link")));
     });
 
+    [Fact]
+    public void Pointing_at_a_link_shows_its_page_only_when_that_is_wanted_and_safe() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        var cats = t.Network.Open("#cats", ConversationKind.Channel);
+        t.Network.Handle(new AppleCat.Irc.Session.MessageEvent { Sender = new("ann", "u", "h"), Conversation = "#cats", Text = "hi", Kind = AppleCat.Irc.Session.MessageKind.Message });
+        var line = cats.Lines[^1];
+        const string Link = "https://example.org/cats";
+        Assert.Null(await links.CardAsync(cats, line, Link));
+        Assert.Empty(site.Asked);
+        t.App.Preferences.ShowsLinkCards = true;
+        var card = await links.CardAsync(cats, line, Link);
+        Assert.Equal(("Feeding & keeping cats", 3), (card!.Title, card.Image.Length));
+        var asked = site.Asked.Count;
+        Assert.Same(card, await links.CardAsync(cats, line, Link));
+        Assert.Equal(asked, site.Asked.Count);
+
+        t.App.Preferences.GuardsLinks = true;
+        t.App.Preferences.UnwantedSites = ["example.org"];
+        Assert.Null(await links.CardAsync(cats, line, Link));
+        Assert.Null(line.Preview);
+    });
+
     [Theory]
     [InlineData("93.184.216.34", true)]
     [InlineData("2606:2800:220:1::1", true)]

@@ -95,6 +95,41 @@ public class SplitTests
     });
 
     [Fact]
+    public void Three_or_four_go_in_two_rows() => OneThread.Run(async () =>
+    {
+        await using var t = App("#a", "#b", "#c", "#d");
+        Assert.False(await Type(t, "/buffer row_size 60"));
+        Assert.True(await Type(t, "/buffer grid on"));
+        Assert.True(await Type(t, "/buffer beside #a"));
+        Assert.False(t.App.Splits.IsGrid);
+        Assert.True(await Type(t, "/buffer beside #b"));
+        Assert.True(t.App.Splits.IsGrid);
+        Assert.Equal(100, t.App.Splits.PercentOf(t.App.Splits.Here));
+        Assert.True(await Type(t, "/buffer beside #c"));
+        var all = t.App.Splits.All;
+        Assert.Equal("#d|#a|#b|*#c", Shown(t));
+        Assert.Equal("#d beside #a, above #b beside #c", t.App.Splits.DescribeAll());
+
+        // Those above each other are as wide as each other.
+        Assert.True(await Type(t, "/buffer split_size 70"));
+        Assert.Equal([30, 70, 30, 70], all.Select(t.App.Splits.PercentOf));
+        Assert.True(await Type(t, "/buffer row_size 60"));
+        Assert.False(await Type(t, "/buffer row_size 95"));
+        Assert.False(await Type(t, "/buffer grid maybe"));
+        Assert.True(await Type(t, "/buffer swap_splits"));
+        Assert.Equal([30, 70, 30, 70], all.Select(t.App.Splits.PercentOf));
+
+        var saved = SavedSplits.Checked(t.App.Splits.Save());
+        Assert.Equal((true, 60d, 4), (saved.IsGrid, saved.FirstRow, saved.Places.Count));
+        Assert.Equal(50, SavedSplits.Checked(new() { FirstRow = 0 }).FirstRow);
+        Assert.True(await Type(t, "/buffer grid"));
+        Assert.False(t.App.Splits.IsGrid);
+        t.App.Splits.Use(saved);
+        Assert.True(t.App.Splits.IsGrid);
+        Assert.Equal(60, t.App.Splits.FirstRow);
+    });
+
+    [Fact]
     public void The_open_conversation_is_the_split_that_the_user_is_at() => OneThread.Run(async () =>
     {
         await using var t = App("#a", "#b", "#c", "#d", "#e");

@@ -112,6 +112,10 @@ public static partial class Commands
                 return !app.Splits.IsSplit ? Problem(c, OneOnly)
                     : !app.Splits.Close(here) ? Problem(c, $"{here.Title} isn't beside another buffer")
                     : isOpen ? Yes : Answer(c, $"{here.Title} is only in the list now");
+            case "GRID":
+                return Grid(c, rest.Trim());
+            case "ROW_SIZE":
+                return SizeRows(c, rest.Trim().TrimEnd('%'));
             case "SPLIT_SIZE":
                 return SizeSplit(c, rest.Trim().TrimEnd('%'));
             case "GOTO":
@@ -179,6 +183,41 @@ public static partial class Commands
         where = where.Buffer;
         var isThere = app.IsAt(where);
         return app.Splits.Open(where, isBelow) is { } problem ? Problem(c, problem) : isThere ? Answer(c, app.Splits.DescribeAll()) : Yes;
+    }
+
+    /// <summary>"/buffer grid [on or off]".</summary>
+    private static Task<bool> Grid(CommandCall c, string wish)
+    {
+        var splits = c.App.Splits;
+        bool? isWanted = wish.ToUpperInvariant() switch { "" => !splits.WantsGrid, "ON" => true, "OFF" => false, _ => null };
+        if (isWanted is not { } isGrid)
+        {
+            return Problem(c, "/buffer grid is on or off");
+        }
+
+        splits.Arrange(isGrid);
+        return Answer(c, !isGrid ? splits.IsSplit ? splits.DescribeAll() : "No grid" : splits.IsGrid ? splits.DescribeAll() : "Three or four buffers will be in two rows");
+    }
+
+    private static Task<bool> SizeRows(CommandCall c, string size)
+    {
+        var splits = c.App.Splits;
+        if (!splits.IsGrid)
+        {
+            return Problem(c, "The buffers aren't in two rows. /buffer grid puts three or four that way");
+        }
+
+        if (size.Length > 0)
+        {
+            if (!int.TryParse(size, NumberStyles.None, CultureInfo.InvariantCulture, out var percent) || percent is < 10 or > 90)
+            {
+                return Problem(c, "/buffer row_size needs a number from 10 to 90, for percent of the height");
+            }
+
+            splits.ResizeRows(percent);
+        }
+
+        return Answer(c, $"The first row has {Math.Round(splits.FirstRow)}% of the height");
     }
 
     private static Task<bool> SizeSplit(CommandCall c, string size)

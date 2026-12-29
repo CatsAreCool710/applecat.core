@@ -2260,6 +2260,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
 
             conversation.RefreshGroups();
+            conversation.OrderPeople();
             conversation.TellTyping();
             foreach (var line in conversation.Lines)
             {

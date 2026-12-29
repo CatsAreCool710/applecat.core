@@ -1708,7 +1708,7 @@ The messages of all of them are in one list, by time, and each says which channe
 See: buffer, levels, splits
 
 ## splits: Buffers beside each other
-Up to four buffers can be in the window at once, each with its messages, topic and message box. They are all beside each other or all below each other. The lists of buffers and nicks are there once, and are about the one you are in.
+Up to four buffers can be in the window at once, each with its messages, topic and message box. They are all beside each other, all below each other, or in two rows. The lists of buffers and nicks are there once, and are about the one you are in.
 
 - `/buffer beside`: shows this buffer and the one you were in before beside each other
 - `/buffer beside #dogs`: opens #dogs beside this one, and goes there. A number does too, as in `/buffer beside 3`
@@ -1716,6 +1716,8 @@ Up to four buffers can be in the window at once, each with its messages, topic a
 - `/buffer next_split`: goes to the next one. `previous_split` goes back
 - `/buffer swap_splits`: lets this one and the next change places
 - `/buffer split_size 60`: gives this one 60 percent of the room
+- `/buffer grid`: puts three or four in two rows, two beside each other in each, and back again. `on` and `off` work too
+- `/buffer row_size 60`: gives the first of the two rows 60 percent of the height
 - `/buffer close_split`: takes this one out of the window. It stays open in the list
 
 The one you are in is the open buffer, for everything: speech, sounds, commands and the keys for messages. The others are in view, but count as in the background, and so they are spoken, make sounds and count what is unread as you have set that for buffers that aren't open. `/chanset speech_not_open on` speaks one of them all the same. What is unread in one counts as read when you go there.

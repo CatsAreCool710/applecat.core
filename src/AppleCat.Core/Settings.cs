@@ -1622,6 +1622,44 @@ public sealed class Preferences : ISoundChoice
 
     public int NickListWidth { get; set; } = 180;
 
+    public Side TreeSide { get; set; } = Side.Left;
+
+    public Side NickListSide { get; set; } = Side.Right;
+
+    /// <summary>In a window that is too narrow, the nick list goes away first, and then the list of buffers.</summary>
+    public bool HidesListsWhenNarrow { get; set; } = true;
+
+    public TreeFilter TreeFilter { get; set; }
+
+    public PeopleOrder PeopleOrder { get; set; }
+
+    /// <summary>The first of each role in the nick list has its name above it.</summary>
+    public bool HasRoleHeadings { get; set; }
+
+    /// <summary>How many people there are is above the nick list.</summary>
+    public bool CountsPeople { get; set; } = true;
+
+    /// <summary>The message box grows to this many lines.</summary>
+    public int BoxLines { get; set; } = 6;
+
+    /// <summary>It is never lower than this many.</summary>
+    public int BoxLinesAtLeast { get; set; } = 1;
+
+    public int TopicLines { get; set; } = 3;
+
+    /// <summary>The widest that lines of messages get, in characters, or 0 for the whole list.</summary>
+    public int MessageWidth { get; set; }
+
+    public bool ShowsMenuBar { get; set; } = true;
+
+    /// <summary>The own nick is a button beside the message box.</summary>
+    public bool ShowsNickButton { get; set; } = true;
+
+    /// <summary>What is behind a link is shown while the mouse points at it.</summary>
+    public bool ShowsLinkCards { get; set; }
+
+    public bool KeepsDialogSizes { get; set; } = true;
+
     /// <summary>Notifications pop up also for what a screen reader has just read.</summary>
     public bool PopsUpSpoken { get; set; }
 
@@ -2147,6 +2185,9 @@ public sealed class Settings
     /// <summary>The conversations that are beside each other in the window. None while there is only one.</summary>
     public SavedSplits Splits { get; set; } = new();
 
+    /// <summary>The sizes that the user gave to dialogs, by the name of each, for text of the usual size.</summary>
+    public Dictionary<string, DialogSize> DialogSizes { get; set; } = [];
+
     /// <summary>Orders of the conversations to change between, by name.</summary>
     public Dictionary<string, SavedLayout> Layouts { get; set; } = [];
 
@@ -2438,6 +2479,7 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.QuietHours = DoNotDisturb.WhyNotHours(settings.Preferences.QuietHours ?? "") is null ? settings.Preferences.QuietHours! : "";
         settings.Layouts = (settings.Layouts ?? []).Where(l => l.Value is { Places: not null, OwnWindows: not null }).ToDictionary(l => l.Key, l => l.Value);
         settings.Splits = SavedSplits.Checked(settings.Splits);
+        settings.DialogSizes = (settings.DialogSizes ?? []).Where(d => d.Value is { Width: >= 100 and < 20_000, Height: >= 100 and < 20_000 }).Take(200).ToDictionary();
         foreach (var layout in settings.Layouts.Values)
         {
             layout.Splits = SavedSplits.Checked(layout.Splits);
@@ -2706,3 +2748,6 @@ public enum SpokenNetwork
     /// <summary>Only while more than one is connected.</summary>
     Several,
 }
+
+/// <summary>How large a dialog is.</summary>
+public sealed record DialogSize(double Width, double Height);

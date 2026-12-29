@@ -176,6 +176,41 @@ public sealed class LinkPreviews(ChatApp app)
         return Wording.Capital(found.Spoken);
     }
 
+    private readonly Dictionary<string, LinkPreview> _cards = [];
+
+    /// <summary>
+    /// What is behind a link that the user points at, with its picture. Nothing for encrypted messages and
+    /// links that may be fake, where a title would only make them look right, or when it isn't wanted.
+    /// </summary>
+    public async Task<LinkPreview?> CardAsync(Conversation where, ChatLine line, string target)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(target);
+        if (!app.Preferences.ShowsLinkCards || line.IsSecret || line.IsDeleted || app.WarningAbout(target) is not null)
+        {
+            return null;
+        }
+
+        if (_cards.TryGetValue(target, out var known))
+        {
+            return known;
+        }
+
+        if (await LookAsync(target, where.Network.Proxy, isWithPicture: true) is not { } found)
+        {
+            return null;
+        }
+
+        // Pictures are large, so only a few stay.
+        if (_cards.Count >= 10)
+        {
+            _cards.Clear();
+        }
+
+        return _cards[target] = found;
+    }
+
     /// <summary>The picture that belongs to a message: its own, or that of its link. Null when there is none.</summary>
     public async Task<ShownPicture?> PictureOfAsync(Conversation where, ChatLine line)
     {

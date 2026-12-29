@@ -43,10 +43,18 @@ public sealed class SavedSplits
 
     public bool IsBelow { get; set; }
 
+    /// <summary>Three or four are in two rows.</summary>
+    public bool IsGrid { get; set; }
+
+    /// <summary>How much of the height the first row has then, in percent.</summary>
+    public double FirstRow { get; set; } = 50;
+
     internal static SavedSplits Checked(SavedSplits? saved) => new()
     {
         Places = [.. (saved?.Places ?? []).Where(p => p is { Network: not null, Name: not null, Share: > 0 and < 1e6 }).Take(Splits.Most)],
         IsBelow = saved?.IsBelow ?? false,
+        IsGrid = saved?.IsGrid ?? false,
+        FirstRow = saved?.FirstRow is >= 10 and <= 90 ? saved.FirstRow : 50,
     };
 }
 
@@ -114,6 +122,44 @@ public sealed class Splits
     /// <summary>They are below each other, and not beside each other.</summary>
     public bool IsBelow { get; private set; }
 
+    /// <summary>The user wants two rows as soon as there are enough of them.</summary>
+    public bool WantsGrid { get; private set; }
+
+    /// <summary>Three or four are in two rows, two beside each other in each. The last of three has a row for itself.</summary>
+    public bool IsGrid => WantsGrid && _all.Count > 2;
+
+    /// <summary>How much of the height the first of two rows has, in percent.</summary>
+    public double FirstRow { get; private set; } = 50;
+
+    /// <summary>Puts them in two rows, or beside or below each other again.</summary>
+    public void Arrange(bool isGrid)
+    {
+        WantsGrid = isGrid;
+        Even();
+        Settle();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Gives the first of two rows so many percent of the height, from 10 to 90.</summary>
+    public void ResizeRows(double percent, bool isTold = true)
+    {
+        FirstRow = Math.Clamp(percent, 10, 90);
+        Keep();
+        if (isTold)
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>In two rows, those above each other are as wide as each other.</summary>
+    private void Even()
+    {
+        for (var i = 2; i < _all.Count && IsGrid; i++)
+        {
+            _all[i].Share = _all[i - 2].Share;
+        }
+    }
+
     /// <summary>The split that a conversation is in, or null.</summary>
     public Split? Of(Conversation? conversation) => conversation is null ? null : _all.Find(s => s.Shown == conversation.Buffer);
 
@@ -121,6 +167,13 @@ public sealed class Splits
     public int PercentOf(Split split)
     {
         ArgumentNullException.ThrowIfNull(split);
+        if (IsGrid)
+        {
+            // Of the width of its row.
+            var at = _all.IndexOf(split);
+            return (at ^ 1) < _all.Count ? (int)Math.Round(100 * split.Share / (split.Share + _all[at ^ 1].Share)) : 100;
+        }
+
         return (int)Math.Round(100 * split.Share / _all.Sum(s => s.Share));
     }
 
@@ -132,7 +185,8 @@ public sealed class Splits
     }
 
     /// <summary>What to say about all of them: "#cats beside #dogs", or below when they are below each other.</summary>
-    public string DescribeAll() => string.Join(IsBelow ? " above " : " beside ", _all.Select(s => s.Shown?.Title));
+    public string DescribeAll() => IsGrid ? string.Join(", above ", _all.Select(s => s.Shown?.Title).Chunk(2).Select(row => string.Join(" beside ", row)))
+        : string.Join(IsBelow ? " above " : " beside ", _all.Select(s => s.Shown?.Title));
 
     /// <summary>
     /// Opens a conversation beside or below the one that is open, and goes to it. The open one itself
@@ -164,6 +218,7 @@ public sealed class Splits
         }
 
         IsBelow = isBelow;
+        Even();
         _app.TakeOwnWindow(conversation);
         Settle();
         _app.Current = conversation;
@@ -180,6 +235,7 @@ public sealed class Splits
         }
 
         Remove(split);
+        Even();
         Settle();
         if (_app.Current?.Buffer == conversation)
         {
@@ -204,6 +260,7 @@ public sealed class Splits
         var to = At + 1 < _all.Count ? At + 1 : At - 1;
         (_all[At], _all[to]) = (_all[to], _all[At]);
         At = to;
+        Even();
         Settle();
         Changed?.Invoke();
         return true;
@@ -213,7 +270,19 @@ public sealed class Splits
     public int Resize(Split split, int percent)
     {
         ArgumentNullException.ThrowIfNull(split);
-        if (IsSplit && _all.Contains(split))
+        if (IsGrid && _all.Contains(split))
+        {
+            percent = Math.Clamp(percent, 10, 90);
+            var column = _all.IndexOf(split) % 2;
+            foreach (var (at, each) in _all.Index())
+            {
+                each.Share = at % 2 == column ? percent : 100 - percent;
+            }
+
+            Keep();
+            Changed?.Invoke();
+        }
+        else if (IsSplit && _all.Contains(split))
         {
             percent = Math.Clamp(percent, 10, 100 - (10 * (_all.Count - 1)));
             var others = _all.Where(s => s != split).ToList();
@@ -278,14 +347,17 @@ public sealed class Splits
         if (IsSplit && Of(conversation) is { } split)
         {
             Remove(split);
+            Even();
             Settle();
             Changed?.Invoke();
         }
     }
 
-    internal SavedSplits Save() => !IsSplit && _waiting.Count == 0 ? new() : new()
+    internal SavedSplits Save() => !IsSplit && _waiting.Count == 0 ? new() { IsGrid = WantsGrid } : new()
     {
         IsBelow = IsBelow,
+        IsGrid = WantsGrid,
+        FirstRow = FirstRow,
         Places = [.. _all.Where(s => s.Shown is not null).Select(s =>
         {
             var (network, name) = ChatApp.NamesOf(s.Shown!);
@@ -321,7 +393,7 @@ public sealed class Splits
     private void Await(SavedSplits saved)
     {
         _waiting.Clear();
-        IsBelow = saved.IsBelow;
+        (IsBelow, WantsGrid, FirstRow) = (saved.IsBelow, saved.IsGrid, saved.FirstRow);
         var open = Math.Max(0, saved.Places.FindIndex(p => p.IsOpen));
         Here.Order = open;
         foreach (var (index, place) in saved.Places.Index())
@@ -402,6 +474,7 @@ public sealed class Splits
 
         if (isChanged)
         {
+            Even();
             Keep();
             Changed?.Invoke();
         }

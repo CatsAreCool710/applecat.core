@@ -156,7 +156,7 @@ public static partial class Commands
             return Yes;
         }),
         new("buffer", "[NUMBER or COMMAND]", "Goes to a buffer by number, or: new NAME [LEVELS, CHANNELS or NICKS], close [REASON], add CHANNELS or NICKS, remove [CHANNEL or NICK], talk CHANNEL or NICK, next_channel, previous_channel, name NAME, level [LEVELS], "
-            + "hidelevel [LEVELS], server [NETWORK or all], number N, move [up, down, first, last or N], order [up, down, first, last, N or name], beside [NAME], below [NAME], next_split, previous_split, swap_splits, close_split, split_size [PERCENT], goto NAME, last, next, prev, active, list", Window),
+            + "hidelevel [LEVELS], server [NETWORK or all], number N, move [up, down, first, last or N], order [up, down, first, last, N or name], beside [NAME], below [NAME], next_split, previous_split, swap_splits, close_split, split_size [PERCENT], grid [on or off], row_size [PERCENT], goto NAME, last, next, prev, active, list", Window),
         .. SettingCommands(),
         .. NetworkCommands(),
         .. EncryptionCommands(),

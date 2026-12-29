@@ -507,6 +507,8 @@ $window
 /set ban_type
 /set bold_text
 /set bouncer_add_networks
+/set box_lines
+/set box_lines_least
 /set box_size
 /set buffer_after_close
 /set caps_lock_check
@@ -623,6 +625,7 @@ $window
 /set graphics_acceleration
 /set group_traffic
 /set hide_levels
+/set hide_lists_when_narrow
 /set high_contrast
 /set highlight_nick
 /set highlight_words
@@ -641,6 +644,7 @@ $window
 /set join_auto_chans_on_invite
 /set join_on_invite
 /set keep_awake
+/set keep_dialog_sizes
 /set keep_encrypted
 /set keep_events
 /set keep_history
@@ -662,6 +666,7 @@ $window
 /set large_emoji
 /set large_targets
 /set line_height
+/set link_cards
 /set link_guard
 /set link_mail
 /set link_picture_width
@@ -696,6 +701,7 @@ $window
 /set message_shading
 /set message_size
 /set message_spacing
+/set message_width
 /set missed_links
 /set missed_mentions
 /set missed_minutes
@@ -715,14 +721,19 @@ $window
 /set networks_used_only
 /set nick_at_start_only
 /set nick_brackets
+/set nick_button
 /set nick_cards
 /set nick_click
 /set nick_colors
 /set nick_column
 /set nick_shapes
 /set nick_suffix
+/set nicklist_count
+/set nicklist_headings
+/set nicklist_order
 /set nicklist_roles
 /set nicklist_roles_first
+/set nicklist_side
 /set nicklist_size
 /set nicklist_width
 /set notice_channel_context
@@ -823,6 +834,7 @@ $window
 /set show_formatting
 /set show_greeting
 /set show_hosts
+/set show_menubar
 /set show_motd
 /set show_nicklist
 /set show_nickmode_empty
@@ -1088,6 +1100,9 @@ $window
 /set timestamp_speech
 /set timestamp_speech_when
 /set timestamps
+/set topic_lines
+/set tree_filter
+/set tree_side
 /set tree_size
 /set tree_width
 /set typing_names
@@ -1277,6 +1292,8 @@ ConversationConfig.Unspoken
 ConversationConfig.WasRenamed
 ConversationConfig.WasSharedMuted
 ConversationConfig.WasSharedPinned
+DialogSize.Height
+DialogSize.Width
 ExecEnding: Always
 ExecEnding: Failed
 ExecEnding: Never
@@ -1494,6 +1511,9 @@ PartialFile.Network
 PartialFile.Nick
 PartialFile.Path
 PartialFile.Size
+PeopleOrder: Name
+PeopleOrder: Role
+PeopleOrder: Spoke
 PersonPlace: Anywhere
 PersonPlace: Channels
 PersonPlace: Private
@@ -1540,6 +1560,8 @@ Preferences.BackgroundPicture
 Preferences.BackgroundStrength
 Preferences.BanParts
 Preferences.BanType
+Preferences.BoxLines
+Preferences.BoxLinesAtLeast
 Preferences.BoxSize
 Preferences.BusyCount
 Preferences.BusySeconds
@@ -1567,6 +1589,7 @@ Preferences.ConnectsAtStart
 Preferences.ConversationKeys
 Preferences.ConversationTabs
 Preferences.CopyFormat
+Preferences.CountsPeople
 Preferences.CtcpReplies
 Preferences.DayColorTheme
 Preferences.DefaultLevels
@@ -1617,10 +1640,12 @@ Preferences.HasHighContrast
 Preferences.HasLargeTargets
 Preferences.HasMessageButtons
 Preferences.HasNumberCommands
+Preferences.HasRoleHeadings
 Preferences.HasThickFocus
 Preferences.HiddenLevels
 Preferences.HidesChannelIds
 Preferences.HidesIdleTraffic
+Preferences.HidesListsWhenNarrow
 Preferences.HidesSpam
 Preferences.HighlightsNick
 Preferences.HistoryDays
@@ -1641,6 +1666,7 @@ Preferences.JoinsOnInvite
 Preferences.JumpsToLatestAfter
 Preferences.JumpsToUnread
 Preferences.KeepsAwake
+Preferences.KeepsDialogSizes
 Preferences.KeepsEncrypted
 Preferences.KeepsEvents
 Preferences.KeepsHistory
@@ -1686,6 +1712,7 @@ Preferences.MessageRoles
 Preferences.MessageSize
 Preferences.MessageThrice
 Preferences.MessageTwice
+Preferences.MessageWidth
 Preferences.MiddleClick
 Preferences.MissedLinks
 Preferences.MissedMentions
@@ -1706,6 +1733,7 @@ Preferences.NamesWidth
 Preferences.NickClick
 Preferences.NickColumnWidth
 Preferences.NickListRoles
+Preferences.NickListSide
 Preferences.NickListSize
 Preferences.NickListWidth
 Preferences.NickMarks
@@ -1744,6 +1772,7 @@ Preferences.PasteAsksFrom
 Preferences.PasteDays
 Preferences.PasteField
 Preferences.PasteSite
+Preferences.PeopleOrder
 Preferences.PersonSounds
 Preferences.PersonSoundsEverywhere
 Preferences.PersonSoundsOnMention
@@ -1815,10 +1844,13 @@ Preferences.ShowsFormatting
 Preferences.ShowsGreeting
 Preferences.ShowsHosts
 Preferences.ShowsIcons
+Preferences.ShowsLinkCards
 Preferences.ShowsLinkPictures
 Preferences.ShowsLinkTitles
+Preferences.ShowsMenuBar
 Preferences.ShowsMessageOfTheDay
 Preferences.ShowsNetworkIcons
+Preferences.ShowsNickButton
 Preferences.ShowsNickCards
 Preferences.ShowsNickShapes
 Preferences.ShowsNotifications
@@ -1905,6 +1937,9 @@ Preferences.TimeFormat
 Preferences.TimeHasSeconds
 Preferences.TimeLevels
 Preferences.TimePattern
+Preferences.TopicLines
+Preferences.TreeFilter
+Preferences.TreeSide
 Preferences.TreeSize
 Preferences.TreeWidth
 Preferences.TrustedSites
@@ -1954,7 +1989,9 @@ SaslMethod: ScramSha512
 SavedLayout.OwnWindows
 SavedLayout.Places
 SavedLayout.Splits
+SavedSplits.FirstRow
 SavedSplits.IsBelow
+SavedSplits.IsGrid
 SavedSplits.Places
 ServerNoticeKind: Bans
 ServerNoticeKind: Channels
@@ -1970,6 +2007,7 @@ Settings.Aliases
 Settings.AliasesOffered
 Settings.BouncerNetworksKnown
 Settings.CatalogCheckedAt
+Settings.DialogSizes
 Settings.Extensions
 Settings.IsRunning
 Settings.IsSetUp
@@ -1985,6 +2023,8 @@ Settings.Splits
 Settings.Version
 Settings.Window
 Settings.Windows
+Side: Left
+Side: Right
 SkinTone: Dark
 SkinTone: Light
 SkinTone: Medium
@@ -2120,6 +2160,8 @@ TimedMode.Channel
 TimedMode.Made
 TimedMode.Mask
 TimedMode.Mode
+TreeFilter: All
+TreeFilter: Unread
 TypingNews: Both
 TypingNews: Nothing
 TypingNews: Sound

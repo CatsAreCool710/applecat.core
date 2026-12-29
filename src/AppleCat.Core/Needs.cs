@@ -26,8 +26,8 @@ namespace AppleCat.Core;
 /// </summary>
 public static class Needs
 {
-    /// <summary>Only on Windows. Elsewhere a package takes care of where a program is.</summary>
-    private static readonly string[] OnlyWindows = ["exec_shell", "portable_copy"];
+    /// <summary>Only on Windows. Elsewhere a package takes care of where a program is, and the menus are where the system has them.</summary>
+    private static readonly string[] OnlyWindows = ["exec_shell", "portable_copy", "show_menubar"];
 
     /// <summary>On Linux the desktop decides these, and a program can't.</summary>
     private static readonly string[] NotOnLinux = ["always_on_top"];
@@ -44,6 +44,8 @@ public static class Needs
             format_preview format_bar conversation_tabs nick_cards avatars network_icons show_topicbar show_statusbar show_conversations show_nicklist
             tree_width nicklist_width compact_window density always_on_top keep_running flash_window flash_taskbar taskbar_count thick_focus large_targets icons
             zoom font line_height message_spacing message_size box_size tree_size nicklist_size fit_art message_dividers message_shading full_contrast
+            tree_side nicklist_side hide_lists_when_narrow tree_filter nicklist_headings nicklist_count box_lines box_lines_least topic_lines message_width
+            nick_button link_cards keep_dialog_sizes
             window_font message_buttons background_picture background_strength graphics_acceleration
             mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box scroll_jump_latest scroll_jump_unread list_newest open_at_unread close_joined close_key
             color_emoji large_emoji scroll_marks

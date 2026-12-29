@@ -496,6 +496,43 @@ See: message_layout
 - top: a row above the messages
 - bottom: a row below them
 
+## tree_side
+- left: the buffer list is left of the messages
+- right: it is right of them
+- `/set tree_side right`: moves the buffer list to the right
+
+## nicklist_side
+- left: the nick list is left of the messages
+- right: it is right of them
+- `/set nicklist_side left`: moves the nick list to the left
+
+## tree_filter
+- all: every buffer
+- unread: networks, and buffers that have something new, are open or are pinned
+- `/set tree_filter unread`: quiet buffers leave the list until something is said there. Their numbers and /goto still open them
+
+## nicklist_order
+- role: ops first, then those with voice, then the others, each by name
+- name: everyone by name
+- spoke: who said something last is first
+- `/set nicklist_order spoke`: those who are talking are at the top
+
+## topic_lines
+- `/set topic_lines 1`: one line of the topic, and all of it while you are in it
+
+## box_lines
+- `/set box_lines 12`: the message box grows to twelve lines before it scrolls
+
+## box_lines_least
+- `/set box_lines_least 3`: the message box is three lines high also while it is empty
+
+## message_width
+- `/set message_width 90`: no line of a message is longer than about 90 characters, which is easier to read in a wide window
+- `/set message_width 0`: messages are as wide as the list
+
+## link_cards
+- `/set link_cards on`: pointing at a link shows the title and picture of its page. Links in encrypted messages and links that look fake are left alone
+
 ## sound_conversations
 Mentions and private messages are heard from everywhere either way.
 - current: only from the buffer that is open
