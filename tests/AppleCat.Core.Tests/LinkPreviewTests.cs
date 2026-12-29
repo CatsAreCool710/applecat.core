@@ -85,6 +85,28 @@ public sealed class LinkPreviewTests
         Assert.Equal("title: Feeding & keeping cats, Cat Weekly, picture: A gray cat", found.Spoken);
     });
 
+    /// <summary>With a joiner, a non-joiner, or an accent that has no letter before it.</summary>
+    public static TheoryData<string> OddNames => ["https://a\u200Db.example.org/cats", "https://a\u200Cb.example.org/cats", "https://\u0301a.example.org/cats", "https://a.\u0301.example.org/"];
+
+    [Theory]
+    [MemberData(nameof(OddNames))]
+    public void Names_that_no_site_can_have_lead_nowhere(string link) => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        t.App.LinkPreviews = new LinkPreviews(t.App) { Handler = site };
+        (t.App.Preferences.ShowsLinkTitles, t.App.Preferences.ShowsLinkPictures, t.App.Preferences.ShowsLinkCards) = (true, true, true);
+        var a = t.Network.Open("#cats", ConversationKind.Channel);
+        t.Network.Handle(new AppleCat.Irc.Session.MessageEvent { Sender = new("ann", "u", "h"), Conversation = "#cats", Text = $"me: {link} https://example.org/cats", Kind = AppleCat.Irc.Session.MessageKind.Message });
+        var line = a.Lines[^1];
+        Assert.Equal("https://example.org/cats", LinkPreviews.LinkIn(line));
+        Assert.Contains(SoundEvent.Mention, t.Sounds);
+        Assert.Null(await t.App.LinkPreviews.LookAsync(link, null, isWithPicture: true));
+        Assert.Null(await t.App.LinkPreviews.CardAsync(a, line, link));
+        Assert.DoesNotContain(site.Asked, s => s != "https://example.org/cats" && s != "https://example.org/cat.png");
+        Assert.True(await Commands.TypedAsync(t.App, a, "/title"));
+    });
+
     [Fact]
     public void Pictures_can_be_had_without_titles() => OneThread.Run(async () =>
     {

@@ -146,13 +146,22 @@ public sealed class LinkPreviews(ChatApp app)
             return;
         }
 
-        var (hasTitles, hasPictures) = (where.Network.Preferences.ShowsLinkTitles, where.ShowsPictures);
-
-        // The title of a fake site would only make it look right.
-        var links = hasTitles || hasPictures ? LinksIn(line).Take(hasPictures ? MostInOne : 1).Where(l => app.WarningAbout(l) is null).ToList() : [];
-        if (links.Count > 0)
+        try
         {
-            _ = ShowAsync(where, line, links, hasTitles, hasPictures);
+            var (hasTitles, hasPictures) = (where.Network.Preferences.ShowsLinkTitles, where.ShowsPictures);
+
+            // The title of a fake site would only make it look right.
+            var links = hasTitles || hasPictures ? LinksIn(line).Take(hasPictures ? MostInOne : 1).Where(l => app.WarningAbout(l) is null).ToList() : [];
+            if (links.Count > 0)
+            {
+                _ = ShowAsync(where, line, links, hasTitles, hasPictures);
+            }
+        }
+#pragma warning disable CA1031 // The message itself counts, sounds and is read whatever its link is.
+        catch (Exception e) when (e is not OutOfMemoryException)
+#pragma warning restore CA1031
+        {
+            ErrorLog.Write(e);
         }
     }
 
@@ -345,8 +354,21 @@ public sealed class LinkPreviews(ChatApp app)
 
     private static Uri? PlaceOf(string target) =>
         Uri.TryCreate(target, UriKind.Absolute, out var place) && (place.Scheme == Uri.UriSchemeHttps || place.Scheme == Uri.UriSchemeHttp) && place.UserInfo.Length == 0
-        && (place.HostNameType == UriHostNameType.IPv6 || (place.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 && place.IdnHost.Contains('.', StringComparison.Ordinal)))
+        && (place.HostNameType == UriHostNameType.IPv6 || (place.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 && NameOf(place) is { } name && name.Contains('.', StringComparison.Ordinal)))
             ? place : null;
+
+    /// <summary>The name of a site as it is looked up, or null when no site can have it.</summary>
+    private static string? NameOf(Uri place)
+    {
+        try
+        {
+            return place.IdnHost;
+        }
+        catch (Exception e) when (e is UriFormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     private static async Task<LinkPreview?> PageAsync(HttpClient web, string target, Uri place, ProxySettings? proxy, CancellationToken stop)
     {
