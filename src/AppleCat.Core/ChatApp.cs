@@ -2151,6 +2151,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
 
             conversation.RefreshGroups();
+            conversation.TellTyping();
             foreach (var line in conversation.Lines)
             {
                 line.Changed();

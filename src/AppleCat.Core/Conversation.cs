@@ -1670,10 +1670,12 @@ public sealed partial class Conversation : ObservableObject
         line.IsRead = true;
     }
 
-    private void TellTyping()
+    internal void TellTyping()
     {
         var nicks = _typing.Keys.Order(StringComparer.OrdinalIgnoreCase).ToList();
-        TypingText = nicks.Count == 0 || !Network.App.Preferences.ShowsTyping ? "" : $"{Wording.Names(nicks)} {(nicks.Count == 1 ? "is" : "are")} typing";
+        TypingText = nicks.Count == 0 || !Network.App.Preferences.ShowsTyping ? ""
+            : Network.App.Preferences.MostTypingNames is > 0 and var most && nicks.Count > most ? $"{Wording.Count(nicks.Count, "person is", "people are")} typing"
+            : $"{Wording.And(nicks)} {(nicks.Count == 1 ? "is" : "are")} typing";
     }
 
     // ---- Details.

@@ -1855,6 +1855,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Who is typing is shown.</summary>
     public bool ShowsTyping { get; set; } = true;
 
+    /// <summary>With more people than this, only how many are typing is shown. 0 names everyone.</summary>
+    public int MostTypingNames { get; set; } = 2;
+
     public bool ShowsConversations { get; set; } = true;
 
     /// <summary>Enter sends. Off, it starts a new line and Ctrl+Enter sends.</summary>

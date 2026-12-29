@@ -1076,6 +1076,7 @@ $window
 /set timestamps
 /set tree_size
 /set tree_width
+/set typing_names
 /set update_channel
 /set update_check
 /set update_scripts
@@ -1676,6 +1677,7 @@ Preferences.MostNetjoinNicks
 Preferences.MostNicksOnJoin
 Preferences.MostSplitNicks
 Preferences.MostToAskAbout
+Preferences.MostTypingNames
 Preferences.NamesColumns
 Preferences.NamesInReplies
 Preferences.NamesWidth

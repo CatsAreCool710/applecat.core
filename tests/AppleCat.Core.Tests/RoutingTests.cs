@@ -507,6 +507,33 @@ public sealed class RoutingTests
     });
 
     [Fact]
+    public void With_many_people_typing_only_their_number_is_shown() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a);
+        string Typing(params string[] nicks)
+        {
+            foreach (var nick in nicks)
+            {
+                t.Network.Handle(new TypingEvent(new IrcSource(nick, "u", "h"), "#a", Irc.Session.TypingState.Active));
+            }
+
+            return a.TypingText;
+        }
+
+        Assert.Equal("ann is typing", Typing("ann"));
+        Assert.Equal("ann and bob are typing", Typing("bob"));
+        Assert.Equal("5 people are typing", Typing("cat", "dan", "eve"));
+
+        // A change is seen at once, and everyone really is everyone.
+        Assert.True(await Type(t, "/set typing_names all"));
+        Assert.Equal("ann, bob, cat, dan and eve are typing", a.TypingText);
+        Assert.True(await Type(t, "/set typing_names 4"));
+        Assert.Equal("5 people are typing", a.TypingText);
+        Assert.False(await Type(t, "/set typing_names some"));
+        Assert.Equal(4, t.App.Preferences.MostTypingNames);
+    });
+
+    [Fact]
     public void Ignoring_some_lines_leaves_the_rest_alone() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);

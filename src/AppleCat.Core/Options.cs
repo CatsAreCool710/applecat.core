@@ -344,6 +344,7 @@ public static class Options
             Switch<Preferences>("focus_joined", "Goes to a channel that you join", p => p.GoesToJoined, (p, v) => p.GoesToJoined = v),
             Switch<Preferences>("file_offers", "Lets others offer you files. Off, offers are refused", p => p.TakesFileOffers, (p, v) => p.TakesFileOffers = v),
             Switch<Preferences>("show_typing", "Shows who is typing", p => p.ShowsTyping, (p, v) => p.ShowsTyping = v),
+            WithAll(Number<Preferences>("typing_names", "How many people who are typing are shown by name. When there are more, only their number is. all, or 0, names everyone", p => p.MostTypingNames, (p, v) => p.MostTypingNames = v, 0, 1000)),
             Switch<Preferences>("show_conversations", "Shows the buffer list", p => p.ShowsConversations, (p, v) => p.ShowsConversations = v),
             Switch<Preferences>("send_on_enter", "Enter sends. Off, it starts a new line and Ctrl+Enter sends", p => p.SendsOnEnter, (p, v) => p.SendsOnEnter = v),
             Choice<Preferences, AfterClosing>("buffer_after_close", "Where closing the open buffer goes: last for the one you used last, or neighbor for the next one in the list", p => p.AfterClosing, (p, v) => p.AfterClosing = v),
@@ -991,6 +992,10 @@ public static class Options
         {
             IsNumber = true,
         };
+
+    /// <summary>A number where 0 is for all takes that word too.</summary>
+    private static NamedSetting<T> WithAll<T>(NamedSetting<T> number) =>
+        number with { Write = (t, text) => number.Write(t, text.Equals("all", StringComparison.OrdinalIgnoreCase) ? "0" : text) };
 
     /// <summary>Numbers that were typed into the file and can't be, such as 0 lines to keep, are the usual ones.</summary>
     internal static void CheckNumbers(Preferences preferences)
