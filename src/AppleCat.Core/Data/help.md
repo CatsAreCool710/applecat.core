@@ -1393,10 +1393,11 @@ See: set, version
 # Encryption
 
 ## otr
-Only in private chats, and the other person's program needs it too. Compare a secret that only you both know, to be sure who it is.
+Only in private chats, and the other person's program needs it too. Compare a secret that only you both know, to be sure who it is. When it ended, also because AppleCat was closed, nothing you type there is sent until you start it again or finish it.
 - `/otr init`: starts an encrypted chat, or agrees to one
 - `/otr authq Where did we meet? Paris`: asks a question, and the answer has to be the same
-- `/otr finish`: ends it
+- `/otr finish`: ends it, or goes on without it after it ended
+- `/otr newkey`: makes another key for you, when the old one is gone. Others have to verify you again
 See: setkey, query
 
 ## setkey
