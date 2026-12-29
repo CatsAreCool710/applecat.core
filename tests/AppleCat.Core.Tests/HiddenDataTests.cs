@@ -61,22 +61,48 @@ public sealed class HiddenDataTests
         // Some phones put a short film behind the picture.
         clean = HiddenData.Check(new MemoryStream([.. photo, .. "a film from 61.2, -149.9"u8])).Clean;
         Assert.False(Has(clean!, "a film"));
+
+        // Or a second picture, which has its own.
+        Assert.Equal(Jpeg, HiddenData.Check(new MemoryStream([.. Jpeg, .. photo])).Clean);
+        Assert.Equal(new CheckedFile(null, null), HiddenData.Check(new MemoryStream(Jpeg)));
+    }
+
+    /// <summary>A part of a PNG, with its length and sum.</summary>
+    private static byte[] Chunk(string type, ReadOnlySpan<byte> data)
+    {
+        byte[] all = [0, 0, 0, 0, .. Encoding.ASCII.GetBytes(type), .. data, 0, 0, 0, 0];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(all, data.Length);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(all.AsSpan(^4..), ~all[4..^4].Aggregate(~0u, (c, b) => Enumerable.Range(0, 8).Aggregate(c ^ b, (d, _) => (d >> 1) ^ ((d & 1) * 0xEDB88320u))));
+        return all;
+    }
+
+    /// <summary>With parts after its head.</summary>
+    private static byte[] PngWith(params byte[][] parts) => [.. Png[..33], .. parts.SelectMany(p => p), .. Png[33..]];
+
+    [Fact]
+    public void What_stands_after_a_png_goes()
+    {
+        foreach (var after in new byte[][] { [10], [13, 10], new byte[500], [.. "more"u8], Png, PngWith(Chunk("tEXt", "Comment\0Ann's kitchen"u8)), Chunk("tEXt", "a\0b"u8), Chunk("IEND", []) })
+        {
+            Assert.Equal(Png, HiddenData.Check(new MemoryStream([.. Png, .. after])).Clean);
+        }
+
+        // Another picture inside, with an end of its own, isn't the end of this one.
+        var inside = PngWith(Chunk("tEXt", [.. "a\0"u8, .. Png]));
+        Assert.Equal(Png, HiddenData.Check(new MemoryStream(inside)).Clean);
+        Assert.Equal(new CheckedFile(null, null), HiddenData.Check(new MemoryStream(Png)));
+        Assert.Contains("-keep", HiddenData.Check(new MemoryStream(Png[..^12])).Trouble, StringComparison.Ordinal);
+        Assert.Contains("-keep", HiddenData.Check(new MemoryStream([.. Png[..33], 0xFF, 0xFF, 0xFF, 0xFF, .. Png[37..]])).Trouble, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Text_in_a_png_goes_too()
     {
-        // A tEXt chunk after the head, with its length and sum.
-        byte[] text = [.. "tEXtComment\0Ann's kitchen"u8];
-        var sum = new byte[4];
-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(sum, Crc(text));
-        byte[] png = [.. Png[..33], 0, 0, 0, (byte)(text.Length - 4), .. text, .. sum, .. Png[33..]];
+        var png = PngWith(Chunk("tEXt", "Comment\0Ann's kitchen"u8));
         var clean = HiddenData.Check(new MemoryStream(png)).Clean;
         Assert.NotNull(clean);
         Assert.False(Has(clean, "kitchen"));
         Assert.True(Has(clean, "IDAT") && Has(clean, "IEND"));
-
-        static uint Crc(byte[] bytes) => ~bytes.Aggregate(~0u, (c, b) => Enumerable.Range(0, 8).Aggregate(c ^ b, (d, _) => (d >> 1) ^ ((d & 1) * 0xEDB88320u)));
     }
 
     [Fact]

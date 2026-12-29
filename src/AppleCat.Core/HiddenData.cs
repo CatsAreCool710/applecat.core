@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Buffers.Binary;
 using System.Text;
 using ExifLibrary;
 using MetadataExtractor;
@@ -73,7 +74,11 @@ internal static class HiddenData
             using var before = new MemoryStream((int)file.Length);
             file.CopyTo(before);
             before.Position = 0;
-            var picture = ImageFile.FromStream(before);
+
+            // The library takes what stands after the end of a PNG for more of it, and fails.
+            var end = type == FileType.Png ? EndOf(before.GetBuffer().AsSpan(0, (int)before.Length)) : before.Length;
+            using var whole = new MemoryStream(before.GetBuffer(), 0, (int)end, writable: false);
+            var picture = ImageFile.FromStream(whole);
             var hadAny = picture switch
             {
                 JPEGFile jpeg when jpeg.Sections.Exists(s => s.Marker == JPEGMarker.SOS) => Strip(jpeg),
@@ -81,14 +86,15 @@ internal static class HiddenData
                 _ => throw new InvalidDataException("It ends before the picture"),
             };
 
-            // Files can have something after the picture, such as a short film with the place in it.
-            if (!hadAny && !HasMore(before, type))
+            using var after = new MemoryStream((int)before.Length);
+            picture.Save(after);
+
+            // Files can have something after the picture, such as a short film with the place in it, or another picture.
+            if (!hadAny ? after.Length >= before.Length : after.GetBuffer().AsSpan(0, (int)after.Length).SequenceEqual(before.GetBuffer().AsSpan(0, (int)before.Length)))
             {
                 return new CheckedFile(null, null);
             }
 
-            using var after = new MemoryStream((int)before.Length);
-            picture.Save(after);
             after.Position = 0;
             return TellsPlace(after) ? throw new InvalidDataException() : new CheckedFile(after.ToArray(), null);
         }
@@ -132,12 +138,19 @@ internal static class HiddenData
         return picture.Chunks.RemoveAll(c => c.Type is "eXIf" or "tEXt" or "zTXt" or "iTXt" or "tIME") > 0 || had;
     }
 
-    /// <summary>Whether there is more in the file than the picture.</summary>
-    private static bool HasMore(MemoryStream file, FileType type)
+    /// <summary>How many bytes of a PNG are the picture. Each part of it says how long it is, and the last has a name of its own.</summary>
+    private static int EndOf(ReadOnlySpan<byte> png)
     {
-        var bytes = file.GetBuffer().AsSpan(0, (int)file.Length);
-        ReadOnlySpan<byte> end = type == FileType.Jpeg ? [0xFF, 0xD9] : [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
-        return !bytes.EndsWith(end);
+        const int Around = 12;
+        for (long at = 8; at + Around <= png.Length; at += Around + BinaryPrimitives.ReadUInt32BigEndian(png[(int)at..]))
+        {
+            if (png.Slice((int)at + 4, 4).SequenceEqual("IEND"u8))
+            {
+                return (int)Math.Min(png.Length, at + Around + BinaryPrimitives.ReadUInt32BigEndian(png[(int)at..]));
+            }
+        }
+
+        return png.Length;
     }
 
     /// <summary>Whether a picture or film says where it was made.</summary>
