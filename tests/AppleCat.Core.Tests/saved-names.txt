@@ -441,6 +441,7 @@ $window
 /redact
 /register
 /rehash
+/reopen
 /reply
 /requests
 /resend
@@ -507,6 +508,8 @@ $window
 /set channel_max_who_sync
 /set channel_sync
 /set channels_rejoin_unavailable
+/set close_joined
+/set close_key
 /set cmdchars
 /set color.accent
 /set color.action
@@ -1284,6 +1287,9 @@ HeldText.Id
 HeldText.IsAction
 HeldText.Text
 HeldText.Time
+JoinedClosing: Ask
+JoinedClosing: KeepOpen
+JoinedClosing: Leave
 LayoutPlace.IsPinned
 LayoutPlace.ListPlace
 LayoutPlace.Name
@@ -1531,6 +1537,7 @@ Preferences.ChatsCloseAfter
 Preferences.ChecksCapsLock
 Preferences.ChecksLevelFirst
 Preferences.ChecksSpelling
+Preferences.CloseKey
 Preferences.ClosedHistory
 Preferences.ColorTheme
 Preferences.Colors
@@ -1614,6 +1621,7 @@ Preferences.IsAwayWhenLocked
 Preferences.IsCompact
 Preferences.IsNickAtStartOnly
 Preferences.IsQuietAway
+Preferences.JoinedClosing
 Preferences.JoinsKnownOnInvite
 Preferences.JoinsOnInvite
 Preferences.JumpsToLatestAfter

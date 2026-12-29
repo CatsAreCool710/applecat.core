@@ -913,6 +913,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (window.Window is { } config)
         {
             // What it held gets its own place again.
+            Closed(new(window.Network, window.Name, window.Kind) { Window = config, Places = [.. config.Places] });
             config.Places.Clear();
             SoundClosed();
             LookAtList();

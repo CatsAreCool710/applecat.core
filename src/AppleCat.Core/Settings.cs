@@ -2002,6 +2002,33 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Which buffer to go to when the open one is closed.</summary>
     public AfterClosing AfterClosing { get; set; }
 
+    public JoinedClosing JoinedClosing { get; set; }
+
+    /// <summary>What Ctrl+W closes. It is only another way to change the keys of the two, so that menus and the list of shortcuts have the same.</summary>
+    [JsonIgnore]
+    public CloseKey CloseKey
+    {
+        get => Keys.GetValueOrDefault("close_window") == UsualCloseKey ? CloseKey.Window : CloseKey.Buffer;
+        set
+        {
+            if (value == CloseKey)
+            {
+                return;
+            }
+
+            if (value == CloseKey.Window)
+            {
+                (Keys["close_window"], Keys["close"]) = (UsualCloseKey, "");
+                return;
+            }
+
+            Keys.Remove("close_window");
+            Keys.Remove("close");
+        }
+    }
+
+    private const string UsualCloseKey = "Ctrl+W";
+
     /// <summary>What earlier versions had for that.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DeletesClosedHistory { get; set; }

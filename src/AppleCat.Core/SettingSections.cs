@@ -66,7 +66,7 @@ public static class SettingSections
         new("queries", "When private chats open and close", ["autocreate_own_query", "autoclose_query", "query_track_nick_changes"]),
         new("mentions", "What counts as a mention of you", ["nick_at_start_only", "highlight_*"]),
         new("number_keys", "What the number keys do", ["keys_*"]),
-        new("scrolling", "Moving in the messages and between buffers, and the mouse", ["open_at_unread", "buffer_after_close", "scroll_*", "mouse_*", "nick_click", "list_newest"]),
+        new("scrolling", "Moving in the messages and between buffers, and the mouse", ["open_at_unread", "buffer_after_close", "close_joined", "close_key", "scroll_*", "mouse_*", "nick_click", "list_newest"]),
         new("colors", "Colors", ["color.*", "nick_colors", "activity_colors", "role_colors", "event_colors", "theme", "accent", "colortheme_*"]),
         new("text_sizes", "Text sizes and spacing", ["zoom", "font", "window_font", "message_size", "box_size", "tree_size", "nicklist_size", "line_height", "message_spacing"]),
         new("nick_list", "The nick list, and the columns of /names", ["nicklist_*", "show_nicklist", "names_*", "dim_away", "nick_cards", "nick_shapes"]),

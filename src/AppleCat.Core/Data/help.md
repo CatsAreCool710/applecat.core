@@ -358,8 +358,13 @@ See: buffer, pin
 ## close
 - `/close`: closes this buffer, and leaves the channel
 - `/close ann`: closes another one
-Closing the open one goes back to the one you used last, and closing that to the one before. `/set buffer_after_close neighbor` goes to the next in the list instead.
-See: buffer, part
+Closing the open one goes back to the one you used last, and closing that to the one before. `/set buffer_after_close neighbor` goes to the next in the list instead. `/reopen` brings it back.
+See: buffer, part, reopen
+
+## reopen
+A channel that you were in is joined again. Each time, it is the one that you closed before. A buffer that you made yourself comes back with what was in it. After AppleCat was closed, `/history open` has those with history.
+- `/reopen`: opens the last buffer you closed
+See: close, history
 
 ## pin
 - `/pin`: keeps this buffer above the others

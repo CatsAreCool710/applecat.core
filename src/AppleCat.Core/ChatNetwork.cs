@@ -957,6 +957,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // Once it is left, nothing of it is known any more.
+        var closed = ToReopen(conversation);
         if (conversation is { Kind: ConversationKind.Channel, IsIn: true } && IsConnected && !await PartAsync(conversation, reason) && IsConnected)
         {
             // The server still has us in it, so what is said there goes on being shown.
@@ -965,6 +967,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (isByUser)
         {
+            if (conversation.Kind != ConversationKind.Direct)
+            {
+                App.Closed(closed);
+            }
+
             App.SoundClosed();
         }
 

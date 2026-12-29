@@ -45,7 +45,7 @@ public static class Needs
             tree_width nicklist_width compact_window density always_on_top keep_running flash_window flash_taskbar taskbar_count thick_focus large_targets icons
             zoom font line_height message_spacing message_size box_size tree_size nicklist_size fit_art message_dividers message_shading full_contrast
             window_font message_buttons background_picture background_strength graphics_acceleration
-            mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box scroll_jump_latest scroll_jump_unread list_newest open_at_unread
+            mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box scroll_jump_latest scroll_jump_unread list_newest open_at_unread close_joined close_key
             color_emoji large_emoji scroll_marks
             keys_messages_once keys_messages_twice keys_messages_three_times keys_messages_other_once keys_messages_other_twice keys_messages_other_three_times
             suggestions speech_suggestions suggestion_keys suggestion_enter spelling spelling_language spelling_words caps_lock_check

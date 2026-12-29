@@ -142,6 +142,7 @@ public static partial class Commands
             await c.Network.CloseAsync(closed);
             return true;
         }),
+        new("reopen", "", "Opens the last buffer you closed again, and joins the channel", async c => await c.App.ReopenBufferAsync() || await Problem(c, "There is no closed buffer to open again. /history list -closed has those with history")),
         new("query", "NICK [MESSAGE]", "Opens a private chat", Query),
         new("goto", "NAME", "Goes to a buffer", c =>
         {
