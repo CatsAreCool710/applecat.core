@@ -304,6 +304,11 @@ public sealed class Uploads(ChatApp app)
             app.Sound(SoundEvent.SendFailed, null);
             return false;
         }
+        catch (HttpRequestException e) when (e.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            app.Announcer.Problem($"{name} was sent, but the answer of the site is too long to look for the link");
+            return false;
+        }
         catch (Exception e) when (e is IOException or HttpRequestException)
         {
             app.Announcer.Problem($"{name} wasn't sent. {e.Message}");
@@ -339,6 +344,7 @@ public sealed class Uploads(ChatApp app)
         file.Headers.ContentType = new(MimeUtility.GetMimeMapping(name));
         using var form = new MultipartFormDataContent { { file, app.Preferences.UploadField.Trim() is { Length: > 0 } field ? field : "file", name } };
         using var answer = await web.PostAsync(site, form, stop);
+        CheckStays(answer, site.Host);
         var text = await answer.Content.ReadAsStringAsync(stop);
         if (!answer.IsSuccessStatusCode)
         {
@@ -348,20 +354,33 @@ public sealed class Uploads(ChatApp app)
         return LinkIn(text) ?? throw new IOException($"{site.Host} gave no link");
     }
 
+    /// <summary>Throws when a site wants a file or a text to be sent to another address, and names that.</summary>
+    internal static void CheckStays(HttpResponseMessage answer, string site)
+    {
+        if ((int)answer.StatusCode is >= 300 and < 400)
+        {
+            throw new IOException(answer.Headers.Location is { } place
+                ? $"{site} sends AppleCat on to {Wording.Shorten(place.ToString(), 200)}, which isn't followed" : $"{site} sends AppleCat on to another address, which isn't followed");
+        }
+    }
+
     /// <summary>The first link in what a site answers: a page, data, or only the link.</summary>
     internal static Uri? LinkIn(string text) =>
         Links.Find(text[..Math.Min(text.Length, 20000)].Replace("\\/", "/", StringComparison.Ordinal).Replace('"', ' '), Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel)
             .Select(l => new Uri(l.Target)).FirstOrDefault(l => l.Scheme is "http" or "https");
 
-    private HttpClient Web(ChatNetwork network, HttpClientHandler own)
+    internal HttpClient Web(ChatNetwork network, HttpClientHandler own)
     {
         if (network.Proxy is { } proxy)
         {
             own.Proxy = LinkPreviews.Through(proxy);
         }
 
+        // The file, or the text with its key, is meant for this site and no other.
+        own.AllowAutoRedirect = false;
         var web = Download.Client(app.WebHandler ?? own);
         web.Timeout = SiteWithin;
+        web.MaxResponseContentBufferSize = 1_000_000;
         return web;
     }
 

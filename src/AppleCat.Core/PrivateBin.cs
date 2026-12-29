@@ -55,6 +55,7 @@ internal static class PrivateBin
         // Without this it answers with a page for people.
         request.Headers.Add("X-Requested-With", "JSONHttpRequest");
         using var answer = await web.SendAsync(request, stop);
+        Uploads.CheckStays(answer, site.Host);
         JsonNode? said = null;
         try
         {

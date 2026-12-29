@@ -130,6 +130,7 @@ public sealed class PasteSite
         using var request = new HttpRequestMessage(HttpMethod.Post, _address) { Content = content };
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("AppleCat", null));
         using var answer = await web.SendAsync(request, stop);
+        Uploads.CheckStays(answer, Name);
         if (!answer.IsSuccessStatusCode)
         {
             throw new IOException($"{Name} says {(int)answer.StatusCode} {answer.ReasonPhrase}");
