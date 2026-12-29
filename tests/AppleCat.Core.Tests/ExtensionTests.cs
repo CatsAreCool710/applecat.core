@@ -219,6 +219,28 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void A_script_comes_before_its_command_of_the_same_name() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.help(`
+            It is only a test.
+
+            ## /own
+            - \`/own up\`: tells the truth
+            `);
+            applecat.command("own", { usage: "[up]", about: "Tells something", run() {} });
+            applecat.command("other", { about: "Tells something else", run() {} });
+            """);
+        t.App.Current!.Clear();
+        Assert.True(await Type(t, "/help own"));
+        var told = Texts(t).ToList();
+        Assert.StartsWith("own", told[0], StringComparison.Ordinal);
+        Assert.Contains("It is only a test.", told);
+        Assert.Single(told, l => l.StartsWith("/own [up]", StringComparison.Ordinal));
+        Assert.Equal("For example, /own up: tells the truth", told[told.IndexOf("More about /own") + 1]);
+    });
+
+    [Fact]
     public void Its_help_has_its_commands_settings_texts_and_variables() => OneThread.Run(async () =>
     {
         await using var t = Start("""

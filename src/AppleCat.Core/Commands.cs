@@ -1155,7 +1155,13 @@ public static partial class Commands
             return Tell(c, ExtensionHelp.Of(extension, c.Conversation));
         }
 
+        // A plugin with several commands comes first when one of them has its name.
         var owner = command is null ? null : ExtensionHelp.OwnerOf(c.App, command);
+        if (owner is { Commands.Count: > 1 } && owner == extension && topic is null)
+        {
+            return Tell(c, [.. stands.Length > 0 ? (string[])[stands.TrimEnd()] : [], .. ExtensionHelp.Of(owner, c.Conversation, asked: command)]);
+        }
+
         var subject = SettingHelp.SubjectOf(c.App, name) is { } about ? SettingHelp.Subject(c.App, about) : null;
         var setting = SettingHelp.For(c.App, name, c.Conversation);
         if (command is null && topic is null)
@@ -1178,7 +1184,7 @@ public static partial class Commands
             .. setting is null ? (string[])[] : [$"There is a setting {name} too. /help set {name} tells about it"],
             .. others.Count == 0 ? (string[])[] : [$"See also /help {string.Join(", ", others)}"],
             .. owner is null ? extension is null ? (string[])[] : [$"There is a {KindOf(extension)} {extension.Name} too. /help {KindOf(extension)} {extension.Name} tells about it"]
-                : owner == extension ? ExtensionHelp.Of(owner, c.Conversation, hasTold: owner.Commands.Count == 1)
+                : owner == extension ? ExtensionHelp.Of(owner, c.Conversation, hasTold: true)
                 : [$"It is from the {KindOf(owner)} {owner.Name}. /help {owner.Name} tells about its settings and all else"],
         ];
         return Tell(c, [first, .. more]);
