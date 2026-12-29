@@ -58,6 +58,9 @@ public sealed class Upload(Conversation where, string name, long size, Stream co
 /// <summary>Sends files to where a server keeps them, and hands out the links.</summary>
 public sealed class Uploads(ChatApp app)
 {
+    /// <summary>How long a site may take for a whole file.</summary>
+    private static readonly TimeSpan SiteWithin = TimeSpan.FromMinutes(30);
+
     private readonly List<Upload> _running = [];
 
     public IReadOnlyList<Upload> Running => _running;
@@ -279,9 +282,14 @@ public sealed class Uploads(ChatApp app)
         {
             link = await send(stop.Token);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             app.Announcer.Answer($"{name} wasn't sent");
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            app.Announcer.Problem($"{name} wasn't sent. It took longer than {SiteWithin.TotalMinutes:0} minutes");
             return false;
         }
         catch (NotConnectedException)
@@ -353,7 +361,7 @@ public sealed class Uploads(ChatApp app)
         }
 
         var web = Download.Client(app.WebHandler ?? own);
-        web.Timeout = TimeSpan.FromMinutes(30);
+        web.Timeout = SiteWithin;
         return web;
     }
 
