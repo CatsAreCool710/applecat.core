@@ -72,6 +72,9 @@ public sealed class ExtensionPackage
     private static readonly string[] _terms = ["license", "copying", "notice"];
 
     /// <summary>What a script uses outside AppleCat. A plugin can use anything.</summary>
+    /// <summary>What a script uses, as a sentence goes on after "Uses": what can be seen of it before it runs.</summary>
+    public static string UsesInWords(IReadOnlyCollection<string> uses) => uses.Count == 0 ? "nothing that AppleCat can see" : Wording.And(uses);
+
     public IReadOnlyCollection<string> Uses => Info.IsPlugin ? [] : ScriptFacts.Of(Source).Uses;
 
     private string Source => Encoding.UTF8.GetString(_files[Main]).TrimStart('\uFEFF');

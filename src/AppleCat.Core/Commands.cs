@@ -836,7 +836,7 @@ public static partial class Commands
             return Task.FromResult(false);
         }
 
-        if (app.IsTrial && ScriptTrial.Refuses(command.Name) && !app.Extensions.Commands.Any(c => c.Command == command))
+        if (app.IsTrial && !IsForTrial(command.Name) && !app.Extensions.Commands.Any(c => c.Command == command))
         {
             app.Reply(conversation, $"/{command.Name} isn't there in a trial");
             return Task.FromResult(false);

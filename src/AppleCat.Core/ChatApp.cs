@@ -493,7 +493,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The scripts and plugins.</summary>
     public ExtensionList Extensions => field ??= new ExtensionList(this);
 
-    public string LogFolder => Preferences.LogFolder.Length > 0 ? Preferences.LogFolder : UsualLogFolder;
+    public string LogFolder => Preferences.LogFolder.Length > 0 && !IsTrial ? Preferences.LogFolder : UsualLogFolder;
 
     /// <summary>A mistake in AppleCat that was got over, to log.</summary>
     public event Action<Exception>? Failed;

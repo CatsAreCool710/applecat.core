@@ -119,7 +119,7 @@ public sealed class PackageTests : IDisposable
         Assert.Null(all.Install(package, loads: false));
         Assert.Null(all.Find("hello"));
         Assert.True(all.Has(package));
-        Assert.Equal("Says hello, in capitals. Version 1.2.0 by Ann Example, license GPL-3.0-or-later. Not loaded. Uses nothing outside AppleCat.", all.Describe("hello", isPlugin: false));
+        Assert.Equal("Says hello, in capitals. Version 1.2.0 by Ann Example, license GPL-3.0-or-later. Not loaded. Uses nothing that AppleCat can see.", all.Describe("hello", isPlugin: false));
 
         // A newer one takes its place, and is loaded when the old one was.
         Assert.True(await Type("/script load hello"));

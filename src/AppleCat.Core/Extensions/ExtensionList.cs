@@ -559,7 +559,7 @@ public sealed partial class ExtensionList(ChatApp app)
         {
             var facts = FactsOf(name);
             var uses = facts.Uses.Union(loaded?.Uses ?? []);
-            parts.Add(facts.Problem is { } problem ? "It has a mistake: " + problem : uses.Count == 0 ? "Uses nothing outside AppleCat" : "Uses " + Wording.And(uses));
+            parts.Add(facts.Problem is { } problem ? "It has a mistake: " + problem : "Uses " + ExtensionPackage.UsesInWords(uses));
         }
 
         if (info.Places.Length > 0)

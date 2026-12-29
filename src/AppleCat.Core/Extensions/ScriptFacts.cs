@@ -30,6 +30,7 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
     public const string Web = "the web";
     public const string Files = "files";
     public const string Programs = "other programs";
+    public const string Servers = "other servers";
     public const string Secrets = "secrets of its own";
 
     /// <summary>It makes code or names while it runs, so what it uses can't be seen before.</summary>
@@ -48,32 +49,36 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
         ["Function"] = Hidden,
         ["constructor"] = Hidden,
         ["globalThis"] = Hidden,
+        [Servers] = Servers,
     };
 
     /// <summary>Stands for a part of a text that only shows while the script runs.</summary>
     private const char Unknown = '\u0001';
 
-    /// <summary>Whether a command line starts a program, also without showing it.</summary>
-    public static bool RunsProgram(string? line) => UseOf(line) == Programs;
+    private static readonly (CommandReach Reach, string Use)[] Reached =
+        [(CommandReach.Files, Files), (CommandReach.Web, Web), (CommandReach.Programs, Programs), (CommandReach.Servers, Servers), (CommandReach.Unknown, Hidden)];
 
-    /// <summary>What a command line uses, also within a command that runs others, such as /timer. Null for nothing of these.</summary>
-    private static string? UseOf(string? line, int depth = 0)
+    /// <summary>What a command line uses, also within a command that runs others, such as /timer.</summary>
+    public static IEnumerable<string> UsesOf(string? line) => ReachOf(line) is var reach && reach == 0 ? [] : Reached.Where(r => reach.HasFlag(r.Reach)).Select(r => r.Use);
+
+    private static CommandReach ReachOf(string? line, int depth = 0)
     {
         if (line is null || line.TrimStart() is not { Length: > 0 } text || (text[0] != '/' && text[0] != Unknown && depth == 0))
         {
             // What has no slash is only said.
-            return null;
+            return CommandReach.Nothing;
         }
 
         var command = text.TrimStart('/', '^');
         var name = command.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries) is [var first, ..] ? first : "";
         if (name.Contains(Unknown, StringComparison.Ordinal))
         {
-            return Hidden;
+            return CommandReach.Unknown;
         }
 
-        return name.Equals("exec", StringComparison.OrdinalIgnoreCase) ? Programs
-            : depth < 5 && Commands.Inner(command) is { } inner ? Commands.SplitCommands(inner).Select(i => UseOf(i, depth + 1)).OfType<string>().OrderBy(u => u == Hidden).FirstOrDefault() : null;
+        var own = Commands.ReachOf(name) ?? CommandReach.Nothing;
+        return Commands.Inner(command) is not { } inner ? own
+            : depth < 5 ? Commands.SplitCommands(inner).Aggregate(own, (reach, one) => reach | ReachOf(one, depth + 1)) : CommandReach.Unknown;
     }
 
     public static ScriptFacts Of(string source)
@@ -165,27 +170,57 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
 
         protected override object? VisitCallExpression(CallExpression node)
         {
+            if (node.Callee is MemberExpression { Computed: true } unnamed && TextOf(unnamed.Property) is null && unnamed.Property is not NumericLiteral)
+            {
+                // What it calls has no name before it runs.
+                Names.Add("eval");
+            }
+
             if (node.Callee is MemberExpression callee && (callee.Computed ? TextOf(callee.Property) : (callee.Property as Identifier)?.Name) is { } called)
             {
                 _called = callee;
                 var first = node.Arguments.Count > 0 ? node.Arguments[0] : null;
-                if (called == "run" && first is not null and not (FunctionExpression or ArrowFunctionExpression) && UseOf(Known(first)) is { } use)
+                if (called == "run" && first is not null and not (FunctionExpression or ArrowFunctionExpression))
                 {
-                    Names.Add(use == Programs ? "programs" : "eval");
+                    Names.UnionWith(UsesOf(Known(first)).Select(u => Outside.First(o => o.Value == u).Key));
+                }
+
+                // A sound of AppleCat's own has no ending, as a file has.
+                if (called == "play" && first is not null && node.Callee is MemberExpression { Object: Identifier { Name: "applecat" } } && (TextOf(first) is not { } sound || Path.HasExtension(sound)))
+                {
+                    Names.Add("files");
                 }
 
                 // A picture can come from the web or from a file.
                 if (called == "picture" && node.Callee is MemberExpression { Object: Identifier { Name: "applecat" } })
                 {
-                    NotePicture(TextOf(first) ?? (first as TemplateLiteral)?.Quasis[0].Value.Cooked);
+                    NotePicture(first);
                 }
             }
 
             return base.VisitCallExpression(node);
         }
 
-        private void NotePicture(string? source)
+        /// <summary>What is taken out of an object by its name, as in "const { run } = applecat.current".</summary>
+        protected override object? VisitAssignmentProperty(AssignmentProperty node)
         {
+            if (node.Computed || node.Key is Identifier { Name: "run" or "openLink" or "browse" } or StringLiteral { Value: "run" or "openLink" or "browse" })
+            {
+                Names.Add("eval");
+            }
+
+            if (node.Computed)
+            {
+                Visit(node.Key);
+            }
+
+            Visit(node.Value);
+            return node;
+        }
+
+        private void NotePicture(Node? from)
+        {
+            var source = TextOf(from) ?? (from as TemplateLiteral)?.Quasis[0].Value.Cooked;
             if (source?.StartsWith("data:", StringComparison.OrdinalIgnoreCase) != true)
             {
                 Names.Add(source is null || source.Contains("://", StringComparison.Ordinal) ? "fetch" : "files");
@@ -194,6 +229,12 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
 
         protected override object? VisitObjectProperty(ObjectProperty node)
         {
+            // The picture of a line that is printed.
+            if (!node.Computed && node.Key is Identifier { Name: "picture" } or StringLiteral { Value: "picture" })
+            {
+                NotePicture(node.Value as Node);
+            }
+
             // What something is called within an object isn't the thing itself.
             if (node.Computed)
             {
@@ -222,7 +263,7 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
                 Names.Add("eval");
             }
 
-            if (node.Object is Identifier { Name: "applecat" } && name is "key" or "browse")
+            if (node.Object is Identifier { Name: "applecat" } && name is "key" or "browse" or "openLink")
             {
                 Names.Add(name == "key" ? "secrets" : "fetch");
             }

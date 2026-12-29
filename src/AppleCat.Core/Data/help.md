@@ -1518,7 +1518,7 @@ Some scripts need a library, which is a script with functions for others. It is 
 - `/script find weather`: lists those that have to do with something
 - `/script find -category games`: lists those of a category. `/script find -category` lists the categories
 - `/script install later`: gets one and installs it
-- `/script about later`: says what it does, and what it uses, such as the web
+- `/script about later`: says what it does, and what AppleCat can see that it uses, such as the web, files or other programs
 - `/script news`: says what is new in those with an update
 - `/script new hello`: begins a script of your own and opens it
 - `/script edit later`: opens a script to change it

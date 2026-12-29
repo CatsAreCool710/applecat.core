@@ -321,11 +321,11 @@ internal sealed class ScriptRunner : IDisposable
         });
         Do("status", a => _extension.SetStatus(Text(a, 0), a[1].IsNull() ? null : Text(a, 1)));
         Do("copy", a => _extension.Copy(Text(a, 0)));
-        Do("browse", a => _extension.Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var page) && page.Scheme is "https" or "http" ? page
+        Do("browse", a => Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var page) && page.Scheme is "https" or "http" ? page
             : throw new ArgumentException($"{Text(a, 0)} isn't a web address")));
         Do("library", a => ReadLibrary(Text(a, 0)));
         Do("openSettings", _ => _extension.OpenSettings());
-        Do("openLink", a => _extension.Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
+        Do("openLink", a => Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
             ? address : throw new ArgumentException($"{Text(a, 0)} isn't the address of a website")));
         Give("transfers", _ => List(App.Files.All.Select(Transfer)));
         Do("transferDo", a =>
@@ -446,10 +446,7 @@ internal sealed class ScriptRunner : IDisposable
         });
         Do("run", a =>
         {
-            if (ScriptFacts.RunsProgram(Text(a, 1)))
-            {
-                _extension.Uses.Add(ScriptFacts.Programs);
-            }
+            _extension.Uses.UnionWith(ScriptFacts.UsesOf(Text(a, 1)));
 
             // One that was stopped for running on and on may not have noticed yet.
             if (!_extension.IsUnloaded)
@@ -1136,6 +1133,12 @@ internal sealed class ScriptRunner : IDisposable
         path.StartsWith(Path.GetFullPath(folder) + Path.DirectorySeparatorChar, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     private string PathOf(string path) => Path.GetFullPath(path, Path.GetFullPath(_extension.DataFolder));
+
+    private void Browse(Uri page)
+    {
+        _extension.Uses.Add(ScriptFacts.Web);
+        _extension.Browse(page);
+    }
 
     /// <summary>Notes what a script needs for a picture: the web, a file or neither.</summary>
     private string Picture(string source)
