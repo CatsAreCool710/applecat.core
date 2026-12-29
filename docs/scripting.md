@@ -284,7 +284,7 @@ A few functions of your own don't need a library. One is worth it when several s
 - `ask(title, fields, { text, yes })` asks the user to fill in a few things. `fields` is an object with the same options as for `setting`, such as `{ nick: { about: "Nick" }, isLoud: { about: "In capitals", default: false } }`. It is a promise of an object with the values, or `null` when it was canceled.
 - `confirm(title, text, yes)` is a promise of `true` or `false`. `yes` is what the button says.
 - `openLink(address)` opens a page of a website in the browser. Do that only when the user asked for it. Needs API 11.
-- `page(title, markdown)` shows a text in Markdown in a window, with its headings.
+- `page(title, markdown)` shows a text in Markdown in a window, with its headings. Pictures in it are shown as the words for them, and only links to websites can be opened.
 - `status(text, name)` puts a short text in the status bar, which Say status reads. `null` takes it away.
 - `copy(text)` puts a text on the clipboard. `browse(address)` opens a web page. `openSettings()` opens the script's page in the settings.
 - `transfers` are the files that were offered, sent and received: each with `nick`, `network` (its name), `name`, `size`, `moved`, `percent`, `state` (`offered`, `waiting`, `running`, `done` or `failed`), `isSending`, `path`, `problem`, `accept()`, `decline()` and `stop()`.
