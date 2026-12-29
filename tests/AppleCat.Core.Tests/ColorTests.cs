@@ -195,7 +195,7 @@ public sealed class ColorTests : IDisposable
         t.App.Preferences.ShowsAvatars = true;
         Assert.True(t.App.Avatars.Of(t.Network, "ann").IsEmpty);
         await t.Until(() => came == 1, "the picture");
-        Assert.Equal([1, 2, 3], t.App.Avatars.Of(t.Network, "ANN").ToArray());
+        Assert.Equal([0xFF, 0xD8, 0xFF], t.App.Avatars.Of(t.Network, "ANN").ToArray());
         Assert.True(t.App.Avatars.Of(t.Network, "bob").IsEmpty);
         Assert.True(t.App.Avatars.Of(t.Network, "cat").IsEmpty);
         await Task.Delay(50, TestContext.Current.CancellationToken);
@@ -229,7 +229,7 @@ public sealed class ColorTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Asked.Add(request.RequestUri!.AbsoluteUri);
-            var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]), RequestMessage = request };
+            var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([0xFF, 0xD8, 0xFF]), RequestMessage = request };
             answer.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
             return Task.FromResult(answer);
         }

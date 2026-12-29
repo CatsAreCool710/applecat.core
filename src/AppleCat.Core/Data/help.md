@@ -120,7 +120,7 @@ The site of the link sees that someone at your address, or that of your proxy, a
 See: urls, view, picture
 
 ## picture
-Works for links to pictures and to pages that have one. The site sees that someone at your address, or that of your proxy, asks for it.{desktop: The setting link_pictures shows the pictures of new links by themselves. Pictures that move are still until you choose otherwise with `/set animations hover` or `always`.}
+Works for links to pictures and to pages that have one, when it is a PNG, JPEG, GIF or WebP. The site sees that someone at your address, or that of your proxy, asks for it.{desktop: The setting link_pictures shows the pictures of new links by themselves. Pictures that move are still until you choose otherwise with `/set animations hover` or `always`.}
 - `/picture`: shows the picture of the last link here
 - `/picture 3`: the link in the third newest message{desktop:, the one that Ctrl+3 reads}
 - `/picture -hide`: takes the newest picture out of the messages

@@ -30,11 +30,11 @@ namespace AppleCat.Core;
 /// <summary>What is behind a link.</summary>
 /// <param name="Title">What the page calls itself, or empty.</param>
 /// <param name="Site">Its site, or empty.</param>
-/// <param name="Picture">Where its picture is, which is the link itself when that goes to a picture.</param>
+/// <param name="Picture">Where its picture is, which is the link itself when that goes to a picture. It can be of a kind that isn't shown.</param>
 /// <param name="PictureText">What the page says is in the picture, or empty.</param>
 public sealed record LinkPreview(string Target, string Title, string Site = "", Uri? Picture = null, string PictureText = "")
 {
-    /// <summary>The picture as a file, if it was wanted and isn't let go of yet.</summary>
+    /// <summary>The picture as a file, if it was wanted, is one of <see cref="LinkPreviews.IsUsualPicture"/> and isn't let go of yet.</summary>
     public ReadOnlyMemory<byte> Image { get; init; }
 
     /// <summary>"Title: How to feed cats", with the site when the title doesn't have it.</summary>
@@ -102,6 +102,16 @@ public sealed class LinkPreviews(ChatApp app)
         return !line.IsChat || line.IsDeleted ? []
             : Links.Find(line.PlainText, Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel).Select(l => l.Target).Where(t => PlaceOf(t) is not null).Distinct();
     }
+
+    /// <summary>
+    /// Whether a file is one of the usual pictures on the web: PNG, JPEG, GIF or WebP. The system may read many
+    /// more, down to ones that nobody uses any longer, and a file from a stranger shouldn't get that far. All that
+    /// comes from here is one. Programs ask this for files of others that came another way.
+    /// </summary>
+    public static bool IsUsualPicture(ReadOnlySpan<byte> file) =>
+        file.StartsWith((ReadOnlySpan<byte>)[0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A]) || file.StartsWith("GIF87a"u8) || file.StartsWith("GIF89a"u8)
+        || file.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])
+        || (file.Length >= 12 && file.StartsWith("RIFF"u8) && file[8..12].SequenceEqual("WEBP"u8));
 
     public static bool IsPublic(IPAddress address)
     {
@@ -399,7 +409,7 @@ public sealed class LinkPreviews(ChatApp app)
         var at = answer.RequestMessage?.RequestUri ?? place;
         if (type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
         {
-            return new(target, "", Picture: at) { Image = await ReadAsync(answer, BiggestPicture, mayCut: false, stop) };
+            return new(target, "", Picture: at) { Image = await ReadPictureAsync(answer, stop) };
         }
 
         if (!type.Equals("text/html", StringComparison.OrdinalIgnoreCase) && !type.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
@@ -443,8 +453,12 @@ public sealed class LinkPreviews(ChatApp app)
     {
         using var answer = await GetAsync(web, place, proxy, "image/*", stop);
         return answer is { IsSuccessStatusCode: true, Content.Headers.ContentType.MediaType: { } type } && type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-            ? await ReadAsync(answer, BiggestPicture, mayCut: false, stop) : default;
+            ? await ReadPictureAsync(answer, stop) : default;
     }
+
+    /// <summary>What a site says it is counts for nothing, and only the file does.</summary>
+    private static async Task<ReadOnlyMemory<byte>> ReadPictureAsync(HttpResponseMessage answer, CancellationToken stop) =>
+        await ReadAsync(answer, BiggestPicture, mayCut: false, stop) is var picture && IsUsualPicture(picture.Span) ? picture : default;
 
     /// <summary>Goes where a site sends it, looking each time whether that is still on the internet.</summary>
     private static async Task<HttpResponseMessage?> GetAsync(HttpClient web, Uri place, ProxySettings? proxy, string takes, CancellationToken stop)

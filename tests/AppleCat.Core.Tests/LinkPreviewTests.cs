@@ -37,10 +37,12 @@ public sealed class LinkPreviewTests
                 "/old" => new HttpResponseMessage(HttpStatusCode.Moved) { Headers = { Location = new("/cats", UriKind.Relative) } },
                 "/inside" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new("http://192.168.1.1/restart") } },
                 "/round" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new("/round", UriKind.Relative) } },
-                "/cat.png" => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } } },
+                "/cat.png" => new HttpResponseMessage { Content = new ByteArrayContent([0xFF, 0xD8, 0xFF]) { Headers = { ContentType = new("image/png") } } },
                 "/deep" => Page("<head><title>Deep</title></head><body><div>" + string.Concat(Enumerable.Range(0, 520).Select(i => $"<b a={i}>")) + "</div>" + string.Concat(Enumerable.Repeat("<div>x</div>", 41000))),
                 "/latin" => new HttpResponseMessage { Content = new ByteArrayContent([.. "<title>Caf"u8, 0xE9, .. "</title>"u8]) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=iso-8859-1") } } },
                 "/seven" or "/seven-only" => new HttpResponseMessage { Content = new ByteArrayContent(request.RequestUri.AbsolutePath == "/seven" ? "<title>Seven</title>"u8.ToArray() : "+ADw-title+AD4-Seven+ADw-/title+AD4-"u8.ToArray()) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=utf-7") } } },
+                "/odd" => Page("<title>Odd</title><meta property='og:image' content='/cat.tiff'>"),
+                "/cat.tiff" => new HttpResponseMessage { Content = new ByteArrayContent([.. "II*\0 and more"u8]) { Headers = { ContentType = new("image/png") } } },
                 "/large" => Page("<title>Long one</title>" + new string('x', 2_000_000)),
                 "/file.zip" => new HttpResponseMessage { Content = new ByteArrayContent([1]) { Headers = { ContentType = new("application/zip") } } },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
@@ -167,6 +169,41 @@ public sealed class LinkPreviewTests
             listener.Stop();
             await Assert.ThrowsAnyAsync<Exception>(() => serving);
         }
+    });
+
+    public static TheoryData<string, byte[], bool> Files => new()
+    {
+        { "PNG", [0x89, .. "PNG\r\n\u001a\n"u8], true },
+        { "JPEG", [0xFF, 0xD8, 0xFF, 0xE1], true },
+        { "GIF", [.. "GIF89a"u8], true },
+        { "older GIF", [.. "GIF87a"u8], true },
+        { "WebP", [.. "RIFF\u0004\0\0\0WEBP"u8], true },
+        { "TIFF", [.. "II*\0"u8], false },
+        { "ICO", [0, 0, 1, 0, 1, 0], false },
+        { "DDS", [.. "DDS |\0\0\0"u8], false },
+        { "BMP", [.. "BM\0\0\0\0"u8], false },
+        { "sound", [.. "RIFF\u0004\0\0\0WAVE"u8], false },
+        { "cut WebP", [.. "RIFF\u0004\0\0\0WEB"u8], false },
+        { "PNG with something before it", [0, 0x89, .. "PNG\r\n\u001a\n"u8], false },
+        { "SVG", [.. "<svg>"u8], false },
+        { "nothing", [], false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Files))]
+    public void Only_the_usual_kinds_of_pictures_count(string kind, byte[] file, bool isUsual) => Assert.True(LinkPreviews.IsUsualPicture(file) == isUsual, kind);
+
+    [Fact]
+    public void A_picture_of_another_kind_never_reaches_the_program() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        Assert.True((await links.LookAsync("https://example.org/cat.tiff", null, isWithPicture: true))!.Image.IsEmpty);
+        var page = await links.LookAsync("https://example.org/odd", null, isWithPicture: true);
+        Assert.Equal(("Odd", true), (page!.Title, page.Image.IsEmpty));
+        Assert.True((await links.GetAsync(new("https://example.org/cat.tiff"), null)).IsEmpty);
+        Assert.Equal(3, (await links.GetAsync(new("https://example.org/cat.png"), null)).Length);
     });
 
     [Fact]
