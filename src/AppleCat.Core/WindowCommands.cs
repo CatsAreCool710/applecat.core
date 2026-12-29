@@ -415,7 +415,7 @@ public static partial class Commands
             return;
         }
 
-        var line = c.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, c.App.Clock.GetUtcNow());
+        var line = c.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, c.Network.Present);
         line.IsCopyOfSecret = isSecret;
         c.Conversation.Add(line);
         c.Listed.Add(c.App.Wording.Answered(line));

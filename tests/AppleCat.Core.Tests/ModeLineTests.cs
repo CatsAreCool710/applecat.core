@@ -69,6 +69,24 @@ public sealed class ModeLineTests
         Assert.Equal(expected, Shown(t));
     });
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(-90)]
+    public void Own_lines_are_by_the_servers_clock(int clock) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        await server.Send($"{At(clock)} PING :x");
+        await server.Expect("PONG");
+        await Join(t, server, clock);
+        var channel = t.Conversation("#new");
+        t.App.Write(channel, ["Something of AppleCat's own"]);
+        Assert.True(await Commands.TypedAsync(t.App, channel, "hello"));
+        await t.Until(() => channel.Lines[^1].Text == "hello", "the message");
+        var there = DateTimeOffset.UtcNow.AddSeconds(clock);
+        Assert.All(channel.Lines.Where(l => l.Kind != LineKind.Day), l => Assert.InRange((l.Time - there).Duration(), TimeSpan.Zero, TimeSpan.FromSeconds(4)));
+    });
+
     [Fact]
     public void The_modes_come_when_the_user_asks() => OneThread.Run(async () =>
     {

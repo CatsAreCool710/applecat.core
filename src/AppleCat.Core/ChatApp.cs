@@ -1270,7 +1270,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         // After what went wrong, which is still being said.
         const string Told = "Your long text is kept. The Up key brings it back";
-        conversation.Add(conversation.Network.NewLine(LineKind.Info, Levels.ClientCrap, Told, Clock.GetUtcNow()));
+        conversation.Add(conversation.Network.NewLine(LineKind.Info, Levels.ClientCrap, Told, conversation.Network.Present));
         Trim(conversation);
         Announcer.Say(Told);
     }
@@ -1906,7 +1906,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         List<string> said = [];
         foreach (var text in texts)
         {
-            var line = here.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, Clock.GetUtcNow());
+            var line = here.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, here.Network.Present);
             here.Add(line);
             said.Add(Wording.Answered(line));
         }
@@ -1927,7 +1927,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, Clock.GetUtcNow());
+        var line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, where.Network.Present);
         where.Add(line);
         Trim(where);
         Announcer.Did(Wording.Answered(line));
@@ -1948,7 +1948,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var line = where.Lines.TakeLast(3).FirstOrDefault(l => l.Text == text && Clock.GetUtcNow() - (l.ArrivedAt ?? l.Time) < TimeSpan.FromSeconds(2));
         if (line is null)
         {
-            line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, Clock.GetUtcNow());
+            line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, where.Network.Present);
             line.IsCopyOfSecret = where.HasSecrets;
             where.Add(line);
             Trim(where);

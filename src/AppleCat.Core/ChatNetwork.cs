@@ -644,6 +644,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>What time it is for the server, whose times messages have.</summary>
     internal DateTimeOffset ServerTime => _irc?.ServerTime ?? App.Clock.GetUtcNow();
 
+    /// <summary>The time for lines of the program's own, by the same clock as those of the server.</summary>
+    internal DateTimeOffset Present => _irc?.Now ?? App.Clock.GetUtcNow();
+
     /// <summary>Who is away here, for the next time that AppleCat is opened.</summary>
     internal Task<AwayMemory?> WhoIsAwayAsync() => _irc?.WhoIsAwayAsync() ?? Task.FromResult<AwayMemory?>(null);
 
@@ -1123,7 +1126,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Tells what became of something that has no buffer any more.</summary>
     private void Tell(string text)
     {
-        Server.Add(NewLine(LineKind.Info, Levels.ClientCrap, text, App.Clock.GetUtcNow()));
+        Server.Add(NewLine(LineKind.Info, Levels.ClientCrap, text, Present));
         App.Announcer.Say(text);
     }
 
@@ -1754,7 +1757,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var own = Find(channel);
         void Show(string text, string? laid = null) =>
             Tell(own, LineKind.Info, Levels.Crap, text, about, isSaid: false, isAsked ? RoutePlace.ServerAndCurrent : RoutePlace.Server, laid);
-        string Read(string text) => App.Wording.Answered(NewLine(LineKind.Info, Levels.Crap, text, about?.Time ?? App.Clock.GetUtcNow()));
+        string Read(string text) => App.Wording.Answered(NewLine(LineKind.Info, Levels.Crap, text, about?.Time ?? Present));
         if (all.IsEmpty)
         {
             Show($"Nobody in {channel}");
@@ -2060,7 +2063,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public ChatLine Print(Conversation where, LineKind kind, Levels level, string text, LinkPreview? picture)
     {
         ArgumentNullException.ThrowIfNull(where);
-        var line = NewLine(kind, level, text, App.Clock.GetUtcNow());
+        var line = NewLine(kind, level, text, Present);
         if (picture is not null)
         {
             App.LinkPreviews.Keep(line, picture);
@@ -2526,7 +2529,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else if (own is not { IsTalk: true } && about?.IsHistory != true)
         {
-            var stored = StoredLine.Of(NewLine(kind, level, text, about?.Time ?? App.Clock.GetUtcNow(), false));
+            var stored = StoredLine.Of(NewLine(kind, level, text, about?.Time ?? Present, false));
             App.LogExtra(this, "server", level, stored);
             if (App.Preferences.LogsNetworks && IsLogging(null, level))
             {
@@ -2586,7 +2589,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var line = NewLine(kind, level, text, about?.Time ?? App.Clock.GetUtcNow(), about?.IsHistory ?? false, laid);
+        var line = NewLine(kind, level, text, about?.Time ?? Present, about?.IsHistory ?? false, laid);
         line.From = From(where, own);
         where.Add(line);
         if (!line.IsHistory)
@@ -3648,7 +3651,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var where = Find(nick) ?? OpenChat(nick);
         var line = new ChatLine(App.Wording)
         {
-            Time = App.Clock.GetUtcNow(),
+            Time = Present,
             Kind = kind == MessageKind.Action ? LineKind.Action : LineKind.Message,
             Level = LevelOf(kind == MessageKind.Action ? LineKind.Action : LineKind.Message, isPrivate: true, isMention: false),
             Sender = Nick,

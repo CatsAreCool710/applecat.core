@@ -402,9 +402,9 @@ public sealed class DirectChats(ChatApp app)
         }
     }
 
-    private void Hear(DirectChat chat, string text, MessageKind kind, bool isOwn) => chat.Network.HearDirect(new MessageEvent
+    private static void Hear(DirectChat chat, string text, MessageKind kind, bool isOwn) => chat.Network.HearDirect(new MessageEvent
     {
-        Time = app.Clock.GetUtcNow(),
+        Time = chat.Network.Present,
         Sender = isOwn ? new IrcSource(chat.Network.Nick) : chat.Source,
         Conversation = chat.Name,
         Text = text,
