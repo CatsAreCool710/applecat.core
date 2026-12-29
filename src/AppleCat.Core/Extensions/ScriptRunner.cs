@@ -1184,8 +1184,9 @@ internal sealed class ScriptRunner : IDisposable
         }
 
         // This computer itself is out of a proxy's reach.
-        var proxy = uri.IsLoopback ? null : _extension.Proxy;
-        using var own = proxy is null ? null : Extension.ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), AllowAutoRedirect = isFollowed, UseCookies = false });
+        using var own = App.WebHandler is { } pretended ? Extension.ClientOf(pretended, isOurs: false)
+            : !uri.IsLoopback && _extension.Proxy is { } proxy
+                ? Extension.ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), AllowAutoRedirect = isFollowed, UseCookies = false }) : null;
         using var answer = await (own ?? (isFollowed ? Web : Straight).Value).SendAsync(request, _ending.Token);
         return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await answer.Content.ReadAsStringAsync(_ending.Token),
             [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);

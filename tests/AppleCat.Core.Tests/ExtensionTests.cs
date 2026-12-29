@@ -935,6 +935,31 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Scripts_use_the_apps_web_handler_for_both_kinds_of_fetch() => OneThread.Run(async () =>
+    {
+        using var site = new ScriptSite();
+        await using var t = new TestApp(folder: _folder, web: site);
+        t.Network.OpenChat("ann");
+        t.App.Current = t.Network.Find("ann");
+        Assert.Null(Load(t, "own", """
+            async function read() {
+              const first = await fetch("http://127.0.0.1:0/first");
+              const second = await fetch("http://127.0.0.1:0/second", { redirect: "manual" });
+              applecat.print("Read " + await first.text() + " and " + await second.text());
+            }
+            read().catch(() => applecat.print("Read failed"));
+            """));
+        await t.Until(() => Texts(t).Any(line => line.StartsWith("Read ", StringComparison.Ordinal)), "the two answers");
+        Assert.Contains("Read /first and /second", Texts(t));
+    });
+
+    private sealed class ScriptSite : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage { Content = new StringContent(request.RequestUri!.AbsolutePath) });
+    }
+
+    [Fact]
     public void A_script_sends_a_form_with_a_file() => OneThread.Run(async () =>
     {
         using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
