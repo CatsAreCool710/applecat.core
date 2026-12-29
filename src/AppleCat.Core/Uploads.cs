@@ -150,7 +150,7 @@ public sealed class Uploads(ChatApp app)
         await content.DisposeAsync();
         if (file.Clean is { } clean)
         {
-            return await SendAsync(where, new MemoryStream(clean), name, isCleaned: true);
+            return await SendAsync(where, new MemoryStream(clean), PictureNames.WithoutDate(name), cleanedFrom: name);
         }
 
         _heldBack = (name, open);
@@ -249,9 +249,9 @@ public sealed class Uploads(ChatApp app)
     }
 
     /// <summary>Sends what is in a stream, and closes it.</summary>
-    public Task<bool> SendAsync(Conversation where, Stream content, string name) => SendAsync(where, content, name, isCleaned: false);
+    public Task<bool> SendAsync(Conversation where, Stream content, string name) => SendAsync(where, content, name, cleanedFrom: null);
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, bool isCleaned)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, string? cleanedFrom)
     {
         await using var _ = content;
         var network = where.Network;
@@ -264,16 +264,16 @@ public sealed class Uploads(ChatApp app)
         }
 
         return await SendAsync(where, content, name, stop => site is null
-            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), isCleaned);
+            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), cleanedFrom);
     }
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, bool isCleaned = false)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, string? cleanedFrom = null)
     {
         var network = where.Network;
         using var stop = new CancellationTokenSource();
         var upload = new Upload(where, name, content.Length, content, stop) { SaidAt = app.Clock.GetTimestamp() };
         _running.Add(upload);
-        app.Announcer.Answer($"Sending {name}{(isCleaned ? " without its hidden data" : "")}, {Size(content.Length)}");
+        app.Announcer.Answer($"Sending {(cleanedFrom is null || cleanedFrom == name ? name : $"{cleanedFrom} as {name}")}{(cleanedFrom is null ? "" : " without its hidden data")}, {Size(content.Length)}");
         Uri link;
         try
         {

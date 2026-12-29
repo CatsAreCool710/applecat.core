@@ -222,6 +222,53 @@ public sealed class HiddenDataTests
         }
     });
 
+    [Theory]
+    [InlineData("IMG_20260102_030405.jpg", "picture.jpg")]
+    [InlineData("PXL_20260102_030405123.MP.jpg", "picture.jpg")]
+    [InlineData("20260102030405.JPG", "picture.JPG")]
+    [InlineData("IMG-20260102-WA0001.jpeg", "picture.jpeg")]
+    [InlineData("Screenshot 2026-01-02 at 3.04.05 PM.png", "picture.png")]
+    [InlineData("Screenshot_2026_01_02.png", "picture.png")]
+    [InlineData("Foto 02.01.2026.jpg", "picture.jpg")]
+    [InlineData("cat 12-29-2026.gif", "picture.gif")]
+    [InlineData("cat.2026-01-02", "picture")]
+    [InlineData("cats.jpg", "cats.jpg")]
+    [InlineData("DSC01234.jpg", "DSC01234.jpg")]
+    [InlineData("cat 1920x1080.png", "cat 1920x1080.png")]
+    [InlineData("20261301.jpg", "20261301.jpg")]
+    [InlineData("99999999999.jpg", "99999999999.jpg")]
+    [InlineData("cats 2026.jpg", "cats 2026.jpg")]
+    [InlineData("", "")]
+    public void A_name_with_a_date_is_left_out(string name, string expected) => Assert.Equal(expected, PictureNames.WithoutDate(name));
+
+    [Fact]
+    public void A_cleaned_picture_goes_without_the_date_in_its_name() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var site = new Site();
+        await using var t = new TestApp(server.Config(), web: site) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "in #a");
+        t.App.Preferences.UploadSite = "https://paste.example/";
+        var folder = System.IO.Directory.CreateTempSubdirectory("applecat-names-").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "IMG_20260102_030405.jpg");
+            await File.WriteAllBytesAsync(path, Photo());
+            Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), $"/upload {path}"));
+            Assert.True(Has(site.Got, "picture.jpg") && !Has(site.Got, "20260102"));
+            Assert.Contains(t.Listener.Said, s => s.Contains("Sending IMG_20260102_030405.jpg as picture.jpg without its hidden data, ", StringComparison.Ordinal));
+            Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), $"/upload -keep {path}"));
+            Assert.True(Has(site.Got, "IMG_20260102_030405.jpg"));
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, recursive: true);
+        }
+    });
+
     private sealed class Site : HttpMessageHandler
     {
         public byte[] Got { get; private set; } = [];
