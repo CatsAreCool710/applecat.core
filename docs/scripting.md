@@ -374,7 +374,7 @@ All of these return promises.
 - `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `headers` is a `Map` with names in small letters, as in `answer.headers.get("content-type")`. An answer can have ten megabytes and has to come within thirty seconds. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
 - `new URL(address, base)`: the parts of an address, as in a browser: `href`, `protocol`, `hostname`, `port`, `pathname`, `search`, `hash`, and `searchParams.get(name)`. They can be read, but not changed. It throws when the text is no address, and `URL.canParse(address)` says so before. Needs API 11.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder, which `list` without a folder lists too. Names of folders end in `/` there.
-- `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
+- `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended. `program` is the name of one that is installed, a whole path, or one in the script's own folder with `./` before it. On Windows a batch file needs its `.cmd` or `.bat`.
 
 ### Phrases and units
 

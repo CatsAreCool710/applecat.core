@@ -1228,7 +1228,9 @@ internal sealed class ScriptRunner : IDisposable
             throw new InvalidOperationException("There are no programs in a trial");
         }
 
-        using var running = Process.Start(new ProcessStartInfo(program, parameters)
+        // One with a folder is counted from the script's own, as its files are.
+        var found = Programs.Find(program, Path.GetFullPath(_extension.DataFolder)) ?? throw new InvalidOperationException($"{program} isn't installed");
+        using var running = Process.Start(new ProcessStartInfo(found, parameters)
         {
             UseShellExecute = false,
             CreateNoWindow = true,

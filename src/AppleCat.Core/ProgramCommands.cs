@@ -107,7 +107,7 @@ public static partial class Commands
         }
         else
         {
-            running.Signal(request.Signal);
+            return running.Signal(request.Signal) is not { } failed || await Problem(c, failed);
         }
 
         return true;

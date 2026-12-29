@@ -1604,7 +1604,7 @@ Options go before the command and can be shortened, as -o for -out. In an alias,
 - `/exec - COMMAND`: doesn't say that it ended
 - `/exec -name build COMMAND`: gives it a name, to use in place of its number
 - `/exec -quiet COMMAND`: shows nothing of what it writes
-- `/exec -nosh COMMAND`: starts the program itself, without the shell
+- `/exec -nosh COMMAND`: starts the program itself, without the shell. It is one that is installed, a whole path, or one in the folder of /set exec_folder with ./ before it
 - `/exec`: lists what is running, with numbers
 - `/exec -close`: ends everything that is running, and sends no more of it. `/exec -close %0` ends only number 0
 - `/exec -in %0 yes`: writes yes to it, as if you typed it there

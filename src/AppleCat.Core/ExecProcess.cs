@@ -265,11 +265,17 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
         }
     }
 
-    /// <summary>Sends it a signal, which only Linux and the Mac have.</summary>
-    public void Signal(string name)
+    /// <summary>Sends it a signal, which only Linux and the Mac have. Gives what went wrong, or null.</summary>
+    public string? Signal(string name)
     {
-        using var sender = Process.Start(new ProcessStartInfo("kill", [$"-{name.ToUpperInvariant()}", process.Id.ToString(CultureInfo.InvariantCulture)]) { UseShellExecute = false });
+        if (Programs.Find("kill") is not { } kill)
+        {
+            return "It couldn't be sent, because kill isn't installed";
+        }
+
+        using var sender = Process.Start(new ProcessStartInfo(kill, [$"-{name.ToUpperInvariant()}", process.Id.ToString(CultureInfo.InvariantCulture)]) { UseShellExecute = false });
         sender?.WaitForExit(1000);
+        return null;
     }
 }
 

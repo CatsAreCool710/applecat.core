@@ -68,7 +68,13 @@ internal sealed class ExecPrograms(ChatApp app)
         Process? started;
         try
         {
-            started = Process.Start(Described(request));
+            var (how, wrong) = Described(request);
+            if (wrong is not null)
+            {
+                return wrong;
+            }
+
+            started = Process.Start(how);
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException or PlatformNotSupportedException)
         {
@@ -109,9 +115,11 @@ internal sealed class ExecPrograms(ChatApp app)
         }
     }
 
-    private ProcessStartInfo Described(ExecRequest request)
+    /// <summary>What to start, or why that can't be.</summary>
+    internal (ProcessStartInfo How, string? Wrong) Described(ExecRequest request)
     {
-        var folder = app.Preferences.ExecFolder;
+        // One that isn't a whole path would be counted from wherever AppleCat was started.
+        var folder = app.Preferences.ExecFolder is var set && Path.IsPathFullyQualified(set) && Directory.Exists(set) ? set : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var how = new ProcessStartInfo
         {
             UseShellExecute = false,
@@ -120,12 +128,17 @@ internal sealed class ExecPrograms(ChatApp app)
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false),
-            WorkingDirectory = Directory.Exists(folder) ? folder : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            WorkingDirectory = folder,
         };
         if (request.IsDirect)
         {
             var words = ExecRequest.Words(request.Command);
-            how.FileName = words[0];
+            if (Programs.Find(words[0], folder) is not { } program)
+            {
+                return (how, "It couldn't be started. " + NotFound(words[0], folder));
+            }
+
+            how.FileName = program;
             words.Skip(1).ToList().ForEach(how.ArgumentList.Add);
         }
         else if (!OperatingSystem.IsWindows())
@@ -147,11 +160,17 @@ internal sealed class ExecPrograms(ChatApp app)
             // The Command Prompt writes UTF-8 only when that was set before it started, so one starts another.
             // The command goes in a variable, which is filled in after the first has read its own line, so
             // that quotes and signs in it are only for the second. With /s only the outer quotes go.
+            // Both by their whole paths, since a name alone would be looked for in the open folder first.
             how.FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-            how.Arguments = $"/d /v:on /s /c \"chcp 65001 >nul & \"%ComSpec%\" /d /v:off /s /c \"!{CommandVariable}!\"\"";
+            how.Arguments = $"/d /v:on /s /c \"\"{Path.Combine(Environment.SystemDirectory, "chcp.com")}\" 65001 >nul & \"{how.FileName}\" /d /v:off /s /c \"!{CommandVariable}!\"\"";
             how.Environment[CommandVariable] = request.Command;
         }
 
-        return how;
+        return (how, null);
     }
+
+    private static string NotFound(string name, string folder) =>
+        Programs.HasFolder(name) ? $"There is no program {name}{(Path.IsPathFullyQualified(name) ? "" : $" in {folder}")}"
+        : Programs.Find("./" + name, folder) is null ? $"{name} isn't installed"
+        : $"{name} isn't installed. To start the one in {folder}, type ./{name}";
 }
