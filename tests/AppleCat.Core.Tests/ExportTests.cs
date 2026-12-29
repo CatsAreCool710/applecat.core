@@ -195,6 +195,29 @@ public sealed class ExportTests : IDisposable
         Assert.Equal(new ExportChoice { IsUtc = true }, t.App.LastExport);
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Another_file_beside_an_export_stays_whole(bool zip, bool fails) => OneThread.Run(async () =>
+    {
+        await using var t = With(Said("ann", "a"));
+        var path = In(zip ? "chat.zip" : "chat.txt");
+        if (fails)
+        {
+            Directory.CreateDirectory(path);
+        }
+
+        var other = path + ".part";
+        await File.WriteAllTextAsync(other, "keep me", TestContext.Current.CancellationToken);
+        var result = await t.App.ExportAsync([await Only(t)], path, new ExportChoice { IsZip = zip });
+        Assert.Equal(fails, result.Problem is not null);
+        Assert.True(File.Exists(other));
+        Assert.Equal("keep me", await File.ReadAllTextAsync(other, TestContext.Current.CancellationToken));
+        Assert.Equal(fails ? 1 : 2, Directory.GetFiles(_folder).Length);
+    });
+
     [Fact]
     public void What_is_stopped_or_fails_leaves_no_half_file() => OneThread.Run(async () =>
     {

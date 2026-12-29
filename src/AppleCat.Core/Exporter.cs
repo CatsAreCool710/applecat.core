@@ -50,14 +50,13 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
     public async Task<ExportResult> RunAsync(IReadOnlyList<Source> sources, string path, bool isFolder)
     {
         var buffers = 0;
-        var part = path + ".part";
+        string? part = null;
         try
         {
             path = Path.GetFullPath(path);
-            part = path + ".part";
             if (choice.MakesZip)
             {
-                _zip = new ZipArchive(Create(part), ZipArchiveMode.Create);
+                _zip = new ZipArchive(Create(path, out part), ZipArchiveMode.Create);
             }
 
             foreach (var source in sources.Where(_ => choice.HidesNicks))
@@ -79,7 +78,8 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
                 _zip = null;
                 if (_files > 0)
                 {
-                    File.Move(part, path, overwrite: true);
+                    File.Move(part!, path, overwrite: true);
+                    part = null;
                 }
             }
         }
@@ -111,7 +111,7 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
                 }
             }
 
-            if (choice.MakesZip)
+            if (part is not null)
             {
                 Delete(part);
             }
@@ -266,21 +266,27 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
             return (null, new StreamWriter(entry.Open(), encoding));
         }
 
-        return (whole + ".part", new StreamWriter(Create(whole + ".part"), encoding));
+        var stream = Create(whole, out var part);
+        return (part, new StreamWriter(stream, encoding));
     }
 
-    private static FileStream Create(string path)
+    private static FileStream Create(string path, out string part)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var name = $"{path}.{Guid.NewGuid():N}.new";
+        FileStream file;
         try
         {
-            return PrivateFile.Create(path);
+            file = PrivateFile.Create(name, replaces: false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException && !OperatingSystem.IsWindows())
         {
             // Some USB sticks know nothing about whose file it is. What really fails, fails again.
-            return new FileStream(path, FileMode.Create, FileAccess.Write);
+            file = new FileStream(name, FileMode.CreateNew, FileAccess.Write);
         }
+
+        part = name;
+        return file;
     }
 
     private static void Delete(string path)
