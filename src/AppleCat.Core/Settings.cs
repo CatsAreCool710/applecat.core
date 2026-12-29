@@ -791,6 +791,12 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Goes to a channel that the user joins.</summary>
     public bool GoesToJoined { get; set; } = true;
 
+    /// <summary>
+    /// Goes to a private chat that opens by itself, as when someone writes. Off, since what is
+    /// typed next could go to the wrong person.
+    /// </summary>
+    public bool GoesToNewChats { get; set; }
+
     /// <summary>Joins channels that others invite the user to.</summary>
     public bool JoinsOnInvite { get; set; }
 

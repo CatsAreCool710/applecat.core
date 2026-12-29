@@ -1163,6 +1163,21 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>A private chat has opened without the user asking for it. Goes there, if they want that and aren't writing.</summary>
+    internal void ChatOpened(Conversation chat)
+    {
+        if (!chat.Network.Preferences.GoesToNewChats || Current == chat || !MayOpen())
+        {
+            return;
+        }
+
+        // The message has a sound of its own.
+        _isOpeningOrClosing = true;
+        Current = chat;
+        _isOpeningOrClosing = false;
+        Announcer.Entered(chat, $"Private chat with {chat.SpokenTitle}", isResult: true);
+    }
+
     /// <summary>The channel that the user just joined, until it is known who is there.</summary>
     private Conversation? _entered;
 

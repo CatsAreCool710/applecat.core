@@ -63,7 +63,7 @@ public static class SettingSections
         new("routing", "Which window something goes to", ["activity_levels", "autocreate_query_level", "window_*", "route_*", "hide_levels"]),
         new("traffic", "Joins, parts, quits and other changes in channels", ["fold_netsplits", "group_traffic", "smart_filter*", "show_away", "show_away_message", "speech_away*", "show_hosts", "list_channel_modes", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "netsplit_max_nicks", "netjoin_max_nicks", "notice_channel_context"]),
         new("joining", "Joining and leaving channels", ["join_on_invite", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "invite_ask", "show_topic_on_join", "names_on_join*", "channel_sync", "channel_max_who_sync", "account_max_chase", "focus_joined", "rejoin_after_kick", "keep_left_channels"]),
-        new("queries", "When private chats open and close", ["autocreate_own_query", "autoclose_query", "query_track_nick_changes"]),
+        new("queries", "When private chats open and close", ["autocreate_own_query", "autofocus_query", "autoclose_query", "query_track_nick_changes"]),
         new("mentions", "What counts as a mention of you", ["nick_at_start_only", "highlight_*"]),
         new("number_keys", "What the number keys do", ["keys_*"]),
         new("scrolling", "Moving in the messages and between buffers, and the mouse", ["open_at_unread", "buffer_after_close", "close_joined", "close_key", "scroll_*", "mouse_*", "nick_click", "list_newest"]),

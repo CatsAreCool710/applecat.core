@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/set autofocus_query on` goes to a private chat that opens by itself, for all networks or one (`Preferences.GoesToNewChats`). It is off, and never happens while something is in the message box.
 - **Narrowing a search down:** `"exact words"`, `from:ann`, `in:#cats`, `on:Example`, `before:`, `after:` and `during:` with a year, month or day, `has:link` and `mentions:me` work in the search window, `/search`, `/gsearch`, `/find`, `/lastlog`, scripts, and what a bouncer keeps, alone or with other words. A date that can't be read is told (`SearchWords`, `Finding.Read`).
 - **Importing old text logs:** `/import_log` puts text logs from other chat programs, and AppleCat's own logs and text exports, into the history. It first says what is in a log, and `-yes` imports it. What is there already isn't added again, and nothing of it counts as unread (`ChatApp.LookAtLogAsync`, `ImportLogAsync`, `StopImportingLog`, and `LogList` for a window with several logs).
 - **`/reopen`** opens the last buffer that was closed again and joins its channel, and then the one before (`ChatApp.ReopenBufferAsync`, `CanReopen`).

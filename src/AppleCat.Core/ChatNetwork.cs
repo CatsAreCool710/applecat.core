@@ -3207,6 +3207,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         var own = name is null ? null : Find(name);
+        var isNewChat = false;
         if (own is null && name is not null)
         {
             if (_closing.Contains(name))
@@ -3227,6 +3228,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             else if (isDirect || (!LineRedactor.IsKnownService(name) && (e.IsOwn && !e.IsHistory ? Preferences.OpensOwnChats : (level & Preferences.ChatLevels) != Levels.None)))
             {
                 own = OpenChat(name);
+                isNewChat = !e.IsOwn && !e.IsHistory && !isDirect;
             }
         }
 
@@ -3342,6 +3344,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (isShown && own is not null && !e.IsOwn)
         {
             ShowHeld(own, e.Sender.Name, e);
+        }
+
+        if (isShown && isNewChat && !isSpam && where == own)
+        {
+            App.ChatOpened(where);
         }
 
         if (isShown && !where.Add(line))

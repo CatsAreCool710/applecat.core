@@ -80,6 +80,8 @@ See: query, notice, say
 ## query
 - `/query ann`: opens a private chat with ann
 - `/query ann hello`: opens it and sends hello
+
+When someone writes to you, their chat opens by itself, and you stay where you are. `/set autofocus_query on` goes there, unless something is in the message box.
 See: msg, close, otr
 
 ## me

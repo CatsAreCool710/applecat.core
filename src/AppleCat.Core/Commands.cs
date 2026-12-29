@@ -1455,12 +1455,28 @@ public static partial class Commands
         }
     }
 
-    private static Task<bool> Send(CommandCall c, MessageKind kind)
+    private static async Task<bool> Send(CommandCall c, MessageKind kind)
     {
         var (name, text) = CommandCall.Split(c.Rest);
-        return text.Length == 0 ? Usage(c, kind == MessageKind.Notice ? "notice" : "msg")
-            : name.Contains(',', StringComparison.Ordinal) ? SendToAll(c, name.Split(',', StringSplitOptions.RemoveEmptyEntries), text, kind)
-            : c.Network.SayToAsync(name, text, kind, null);
+        if (text.Length == 0)
+        {
+            return await Usage(c, kind == MessageKind.Notice ? "notice" : "msg");
+        }
+
+        if (name.Contains(',', StringComparison.Ordinal))
+        {
+            return await SendToAll(c, name.Split(',', StringSplitOptions.RemoveEmptyEntries), text, kind);
+        }
+
+        // What a script sends doesn't take the user anywhere.
+        var isNew = c.App.IsUserActing && c.Network.Find(name) is null;
+        var isDone = await c.Network.SayToAsync(name, text, kind, null);
+        if (isNew && c.Network.Find(name) is { Kind: ConversationKind.Chat } chat)
+        {
+            c.App.ChatOpened(chat);
+        }
+
+        return isDone;
     }
 
     private static async Task<bool> SendToAll(CommandCall c, string[] names, string text, MessageKind kind)

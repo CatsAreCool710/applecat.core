@@ -237,6 +237,7 @@ $window
 /network set auto_whowas
 /network set autocreate_own_query
 /network set autocreate_query_level
+/network set autofocus_query
 /network set away_answer
 /network set away_answer_again
 /network set away_answer_text
@@ -480,6 +481,7 @@ $window
 /set autoclose_query
 /set autocreate_own_query
 /set autocreate_query_level
+/set autofocus_query
 /set autoignore_level
 /set autoignore_lines
 /set autoignore_seconds
@@ -1592,6 +1594,7 @@ Preferences.Font
 Preferences.FriendCheckMinutes
 Preferences.FriendWhoisMinutes
 Preferences.GoesToJoined
+Preferences.GoesToNewChats
 Preferences.GroupsTraffic
 Preferences.GuardsLinks
 Preferences.GuardsSpam

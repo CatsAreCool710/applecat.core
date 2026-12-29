@@ -1,0 +1,110 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
+namespace AppleCat.Core.Tests;
+
+public sealed class NewChatTests
+{
+    private static MessageEvent From(string nick, string text, bool isHistory = false) => new()
+    {
+        Sender = new IrcSource(nick, "u", "example.org"),
+        Conversation = nick,
+        Text = text,
+        Kind = MessageKind.Message,
+        IsHistory = isHistory,
+    };
+
+    [Fact]
+    public void A_new_private_chat_opens_without_going_there() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        t.Network.Handle(From("ann", "hello"));
+        Assert.NotNull(t.Network.Find("ann"));
+        Assert.Equal(t.Network.Server, t.App.Current);
+    });
+
+    [Fact]
+    public void It_can_go_to_a_private_chat_that_opens() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set autofocus_query on"));
+        t.Listener.Take();
+        t.Network.Handle(From("ann", "hello"));
+        Assert.Equal("ann", t.App.Current?.Name);
+        Assert.Equal(["Private chat with ann", "ann: hello"], t.Listener.Take().Select(s => s.TrimStart('!', ' ')));
+
+        // The next one there is nothing new, so whoever went on stays where they are.
+        t.App.Current = t.Network.Server;
+        t.Network.Handle(From("ann", "are you there"));
+        Assert.Equal(t.Network.Server, t.App.Current);
+    });
+
+    [Fact]
+    public void Nobody_is_taken_away_from_what_they_write_nor_by_old_messages() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        t.App.Preferences.GoesToNewChats = true;
+        t.Network.Handle(From("old", "said yesterday", isHistory: true));
+        Assert.Equal(t.Network.Server, t.App.Current);
+
+        t.App.MayOpen = () => false;
+        t.Network.Handle(From("ann", "hello"));
+        Assert.NotNull(t.Network.Find("ann"));
+        Assert.Equal(t.Network.Server, t.App.Current);
+
+        t.App.MayOpen = () => true;
+        t.App.Preferences.HoldsStrangers = true;
+        t.Network.Handle(From("bob", "buy this"));
+        Assert.Equal(t.Network.Server, t.App.Current);
+    });
+
+    [Fact]
+    public void A_network_can_have_its_own() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/network set autofocus_query on"));
+        Assert.False(t.App.Preferences.GoesToNewChats);
+        t.Network.Handle(From("ann", "hello"));
+        Assert.Equal("ann", t.App.Current?.Name);
+    });
+
+    [Theory]
+    [InlineData(true, true, "ann")]
+    [InlineData(true, false, "")]
+    [InlineData(false, true, "")]
+    public void Writing_with_msg_goes_there_too_but_not_for_a_script(bool isOn, bool isTyped, string where) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.GoesToNewChats = isOn;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.Current = t.Network.Server;
+        Assert.True(isTyped ? await Commands.TypedAsync(t.App, t.Network.Server, "/msg ann hi") : await Commands.DoAsync(t.App, t.Network.Server, "/msg ann hi"));
+        await server.Expect("PRIVMSG ann hi");
+        await t.Until(() => t.Network.Find("ann") is not null, "the chat");
+        Assert.Equal(where, t.App.Current is { Kind: ConversationKind.Chat } chat ? chat.Name : "");
+    });
+}
