@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `ChatApp.RecentBuffers` has the buffers used last, for the menu of the program's icon.
 - **Changes of modes are shown with their letters,** such as Modes: +nt by irc.example.org. `/set show_modes_in_words on` tells them in words (`Wording.Modes`). After you join, a channel's modes are told once, and lines aren't shown again when this computer's clock and the server's differ.
 - **`/notifications status`** tells what you are notified of, what holds notifications back and where they go (`IClientActions.DescribeNotifications`). **`/notifications test`** sends one after five seconds (`ChatApp.TryNotification`, `AlertKind.Test`).
 - **More ways to arrange the window:** `tree_side` and `nicklist_side` choose the side of each list, `tree_filter unread` leaves quiet buffers out of the list, `hide_lists_when_narrow` makes room in a narrow window, and `show_menubar off` hides the menu bar on Windows. `topic_lines`, `box_lines`, `box_lines_least` and `message_width` set how high and wide things get (`Conversation.IsInList`, `AppSettings.DialogSizes`).

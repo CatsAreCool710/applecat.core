@@ -1335,6 +1335,19 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         return network.ConnectAsync();
     }
 
+    /// <summary>
+    /// The buffers to go back to, for the menu of the program's icon: those used last, the newest
+    /// first, and then those with something unread and the others as they are in the list. Without
+    /// the open one and without servers.
+    /// </summary>
+    public IReadOnlyList<Conversation> RecentBuffers(int most)
+    {
+        var there = Conversations.Where(c => c.Kind != ConversationKind.Server).ToList();
+        var known = there.Select(c => c.Buffer).ToHashSet();
+        return [.. _used.Where(c => c.Kind != ConversationKind.Server && known.Contains(c.Buffer)).Concat(there.OrderByDescending(c => c.Unread > 0))
+            .Where(c => c.Buffer != Current?.Buffer).DistinctBy(c => c.Buffer).Take(most)];
+    }
+
     /// <summary>The one that was open last of those that are still there and fit, apart from the open one.</summary>
     private Conversation? LastUsed(Func<Conversation, bool> fits)
     {
