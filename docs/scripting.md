@@ -264,7 +264,7 @@ A few functions of your own don't need a library. One is worth it when several s
 ### applecat
 
 - `on(event, handler, priority)`
-- `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` can be `async`. When it couldn't be done it returns `false`, or a text that tells the user why. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
+- `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` can be `async`. When it couldn't be done it returns `false`, or a text that tells the user why. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's. For Tab, `words` starts with the command name and leaves out the word being typed. For `/comp a b` it is `["comp", "a"]`. For fixed choices, give `complete` a list of words in place of a function.
   - With `forms` in place of `run`, AppleCat reads what was typed. See [What a command reads](#what-a-command-reads).
 - `use(name)` and `provide(functions)`: see [Libraries](#libraries). Needs API 11.
 - `waitFor(where, { from, seconds, test })` is a promise of the next message there, or `null` when none comes in time, which is 60 seconds without `seconds`. `from` is the nick of the one who has to say it, also when they change it, and `test(message)` says whether it counts. Needs API 11.

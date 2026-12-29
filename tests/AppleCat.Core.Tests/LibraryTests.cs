@@ -321,11 +321,15 @@ public sealed class LibraryTests : IDisposable
     {
         await using var t = App();
         Assert.Null(Load(t, "quiz", Quiz));
-        string[] Offered(params string[] words) => [.. t.App.Extensions.Commands.First(c => c.Command.Name == "quiz").Complete!(t.Network.Server, words) ?? []];
-        Assert.Equal(["time", "about", "stop", "add", "level", "in"], Offered(""));
-        Assert.Equal(["Easy", "Hard"], Offered("level", ""));
-        Assert.Equal(["-quiet"], Offered("level", "easy", ""));
-        Assert.Equal(["about"], Offered("5", "time", "20", ""));
+        string[] Offered(string text) => [.. Completion.Start(t.Network.Server, text, text.Length)?.Choices ?? []];
+        Assert.Equal(["time", "about", "stop", "add", "level", "in"], Offered("/quiz "));
+        Assert.Equal(["Easy", "Hard"], Offered("/quiz level "));
+        Assert.Equal(["-quiet"], Offered("/quiz level easy "));
+        Assert.Equal(["about"], Offered("/quiz 5 time 20 "));
+        string[] Suggested(string text) => [.. Completion.Suggest(t.Network.Server, text, text.Length)?.Choices ?? []];
+        Assert.Equal(["level"], Suggested("/quiz le"));
+        Assert.Equal(["Hard"], Suggested("/quiz level h"));
+        Assert.Equal(["-quiet"], Suggested("/quiz level hard -q"));
         Assert.True(await Type(t, "/help quiz"));
         Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("/quiz stop: ends it", StringComparison.Ordinal));
         Assert.Contains("Two of the capitals", Load(t, "bad", "applecat.command('a', { forms: { 'A [A]': () => {} } });"), StringComparison.Ordinal);

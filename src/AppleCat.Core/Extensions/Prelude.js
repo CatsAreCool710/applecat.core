@@ -324,7 +324,7 @@
       },
       complete(words, where) {
         const offers = new Set();
-        const typed = typedOf(words.slice(0, -1).join(" "));
+        const typed = typedOf(words.slice(1).join(" "));
         all.forEach(f => along(f.tokens, 0, typed, kinds, {}, found => found.forEach(w => offers.add(w))));
         const own = typeof options.complete === "function" ? options.complete(words, where) : options.complete;
         return offers.size === 0 ? own ?? null : [...offers, ...own ?? []];
