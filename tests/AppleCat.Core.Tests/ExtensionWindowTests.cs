@@ -59,6 +59,24 @@ public sealed class ExtensionWindowTests : IDisposable
     private static string Last(TestApp t) => t.Conversation("ann").Lines[^1].PlainText;
 
     [Fact]
+    public void An_open_list_tells_the_window_when_its_description_changes() => OneThread.Run(async () =>
+    {
+        var program = new Program();
+        await using var t = Start("""
+            const files = applecat.list("Files", {});
+            applecat.command("files", () => { files.show([{ key: 1, text: "one" }]); });
+            """, program);
+        Assert.True(await Type(t, "/files"));
+        var list = program.Shown!;
+        Assert.True(list.IsOpen);
+        List<string> changes = [];
+        list.Changed += () => changes.Add(list.About);
+        list.About = "One of two files";
+        Assert.Equal(["One of two files"], changes);
+        Assert.Equal("one", Assert.Single(list.Rows).Text);
+    });
+
+    [Fact]
     public void A_script_shows_a_list_and_works_on_its_rows() => OneThread.Run(async () =>
     {
         var program = new Program();
