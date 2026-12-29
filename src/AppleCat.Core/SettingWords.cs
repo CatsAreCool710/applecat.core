@@ -43,6 +43,9 @@ internal static class SettingWords
         new("voice", Mac, null, "Which of the Mac's voices the fallback voice is, or nothing for the usual one"),
     ];
 
+    /// <summary>The settings that have another name on a system, with that name.</summary>
+    internal static IEnumerable<(string Name, string Here)> Renamed(string system) => All.Where(o => o.System == system && o.Name is not null).Select(o => (o.Setting, o.Name!));
+
     /// <summary>Every name that a setting has only on some systems.</summary>
     internal static IEnumerable<string> Names => All.Select(o => o.Name).OfType<string>();
 

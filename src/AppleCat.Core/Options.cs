@@ -41,6 +41,15 @@ public sealed record NamedSetting<T>(
     /// <summary>It is a number, between two others.</summary>
     internal bool IsNumber { get; init; }
 
+    /// <summary>The least and the most that a number can be.</summary>
+    internal (int Least, int Most)? Range { get; init; }
+
+    /// <summary>It takes nothing but its choices, which otherwise are only some that are likely.</summary>
+    internal bool IsFixed { get; init; }
+
+    /// <summary>The script or plugin that has it, and what it is there.</summary>
+    internal (Extensions.Extension Extension, Extensions.ExtensionSetting Setting)? Owner { get; init; }
+
     internal bool TakesLevels { get; init; }
 
     /// <summary>What it is until someone changes it, where that is known without looking at other settings.</summary>
@@ -146,6 +155,7 @@ public static class Options
         {
             Section = section,
             IsSwitch = isSwitch,
+            IsFixed = !choices.IsEmpty,
         };
     }
 
@@ -826,7 +836,10 @@ public static class Options
                 "ON" => Done(() => c.Speech = SpokenHere.All),
                 "OFF" => Done(() => c.Speech = SpokenHere.Mentions),
                 _ => Enum.TryParse<SpokenHere>(v, ignoreCase: true, out var part) && !char.IsAsciiDigit(v[0]) ? Done(() => c.Speech = part) : "speech is all, mentions, nothing or default",
-            }),
+            })
+        {
+            IsFixed = true,
+        },
         Switch<Conversation>("speech_own", "Speaks your own messages there", c => c.SpeaksOwn, (c, v) => c.SpeaksOwn = v),
         Switch<Conversation>("speech_summary", "Counts messages there instead of reading them when many come at once", c => c.SumsUp, (c, v) => c.SumsUp = v),
         Switch<Conversation>("speech_background", "Speech while AppleCat is in the background, if it is on in the settings", c => c.SpeaksInBackground, (c, v) => c.SpeaksInBackground = v),
@@ -994,6 +1007,7 @@ public static class Options
                 ? Done(() => write(t, value)) : $"{name} is a number from {least} to {most}")
         {
             IsNumber = true,
+            Range = (least, most),
         };
 
     /// <summary>A number where 0 is for all takes that word too.</summary>
@@ -1017,7 +1031,10 @@ public static class Options
         {
             var at = names.FindIndex(n => n.Equals(text, StringComparison.OrdinalIgnoreCase));
             return at >= 0 ? Done(() => write(t, Enum.GetValues<TValue>()[at])) : $"{name} is one of {string.Join(", ", names)}";
-        });
+        })
+        {
+            IsFixed = true,
+        };
     }
 
     /// <summary>What is held with the numbers. The other uses keep theirs.</summary>

@@ -219,6 +219,79 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Its_help_has_its_commands_settings_texts_and_variables() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.help(`
+            It tells others how you are.
+            - \`/mood\`: tells this channel
+            - \`/alias m /say I'm $own.word\`: uses its variable in an alias
+            See: alias
+
+            ## /mood
+            {windows linux mac:Nobody hears it from you by itself.}
+            - \`/mood great\`: tells that you are great
+
+            ## says
+            - \`/set own.says /me feels $word\`: as an action
+            `);
+            applecat.setting("says", { about: "What /mood says", default: "I am $word", variables: true, presets: { "Short": "$word", "Long": "I am $word", "Longest": "I am so $word" } });
+            applecat.setting("shape", { about: "Which face", choices: ["smile", "frown"], default: "smile" });
+            applecat.setting("words", { about: "Words, such as fine", lines: true });
+            applecat.conversationSetting("here", { about: "Words here, such as fine", lines: true });
+            applecat.setting("times", { about: "How often", default: 2, least: 1, most: 9 });
+            applecat.variable("word", "fine", "how you are");
+            applecat.command("mood", { usage: "[WORD]", about: "Tells how you are", run() {} });
+            """);
+        async Task<List<string>> Ask(string text)
+        {
+            t.App.Current!.Clear();
+            Assert.True(await Type(t, text), text);
+            return [.. Texts(t)];
+        }
+
+        var all = await Ask("/help own");
+        Assert.Equal(["own, a script", "It tells others how you are.", "For example, /mood: tells this channel"], all.Take(3));
+        Assert.Contains("/mood [WORD]: Tells how you are", all);
+        Assert.Contains("own.says: What /mood says", all);
+        Assert.Contains(all, l => l.StartsWith("Its variables are $word. ", StringComparison.Ordinal));
+        Assert.Equal("See also /help alias", all[^1]);
+        Assert.Equal(all, await Ask("/help script own"));
+
+        var command = await Ask("/help mood");
+        Assert.Equal(["/mood [WORD]. Tells how you are", "Nobody hears it from you by itself.", "For example, /mood great: tells that you are great"], command.Take(3));
+        Assert.StartsWith("It is from the script own", command[3], StringComparison.Ordinal);
+
+        var setting = await Ask("/help own.says");
+        Assert.Contains("For example, /set own.says /me feels $word: as an action", setting);
+        Assert.Contains("See also /help own", setting);
+        Assert.Contains("One of smile or frown", await Ask("/help own.shape"));
+        Assert.Contains("A number from 1 to 9", await Ask("/help own.times"));
+
+        Assert.Equal(["own.says: What /mood says", "1 setting"], await Ask("/set -preset"));
+        Assert.Equal(["1. Short: fine", "2. Long, in use: I am fine", "3. Longest: I am so fine", "3 texts"], await Ask("/set -preset own.says"));
+        Assert.Equal(["own.says is Short now: $word"], await Ask("/set -preset own.says 1"));
+        Assert.Equal(["own.says is Long now: I am $word"], await Ask("/set -preset own.says long"));
+        Assert.False(await Type(t, "/set -preset own.says lo"));
+        Assert.False(await Type(t, "/set -preset own.says 4"));
+        Assert.False(await Type(t, "/set -preset own.times 1"));
+        Assert.Equal(["Short", "Long", "Longest"], CommandCompletion.After(t.App.Current!, ["set", "-preset", "own.says"], "")!);
+
+        // Lines, one by one or all at once.
+        Assert.True(await Type(t, "/set own.words one; two\\; three"));
+        Assert.Equal("one\ntwo; three", t.App.Extensions.Find("own")!.Config.Values["words"]);
+        Assert.Equal(["own.words: one; two\\; three"], (await Ask("/set own.words")).TakeLast(1));
+        Assert.True(await Type(t, "/set -add own.words four"));
+        Assert.True(await Type(t, "/set -remove own.words one"));
+        Assert.Equal("two; three\nfour", t.App.Extensions.Find("own")!.Config.Values["words"]);
+        Assert.True(await Type(t, "/chanset -add own.here five"));
+        Assert.Equal("five", t.App.Current!.Config!.Added["own.here"]);
+
+        // Those two faces have no words for what they are.
+        Assert.Equal(2, ExtensionHelp.Missing(t.App.Extensions.Find("own")!).Count);
+    });
+
+    [Fact]
     public void Commands_settings_and_actions_come_and_go_with_the_script() => OneThread.Run(async () =>
     {
         await using var t = Start("""

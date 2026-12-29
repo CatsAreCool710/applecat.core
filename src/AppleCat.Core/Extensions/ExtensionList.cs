@@ -784,7 +784,10 @@ public sealed class ExtensionList(ChatApp app)
     {
         try
         {
-            return isPlugin ? ExtensionCheck.Plugin(Path.Combine(PluginFolder, name)) : ExtensionCheck.Script(ScriptPath(name));
+            List<string> found = isPlugin ? ExtensionCheck.Plugin(Path.Combine(PluginFolder, name)) : ExtensionCheck.Script(ScriptPath(name));
+
+            // What it adds is only known once it is loaded.
+            return Find(name) is { } loaded && loaded.IsPlugin == isPlugin ? [.. found, .. ExtensionHelp.Missing(loaded)] : found;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {

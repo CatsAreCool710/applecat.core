@@ -325,6 +325,11 @@ public static partial class Commands
             return ChangeEntries(c.With(value), options, on, name.Equals("-add", StringComparison.OrdinalIgnoreCase), changed);
         }
 
+        if (name.Equals("-preset", StringComparison.OrdinalIgnoreCase))
+        {
+            return UsePreset(c.With(value), Needs.In(c.App, options), on, changed);
+        }
+
         var isDefault = name.Equals("-default", StringComparison.OrdinalIgnoreCase);
         var isClearing = name.Equals("-clear", StringComparison.OrdinalIgnoreCase);
         if (isDefault || isClearing)
@@ -411,6 +416,48 @@ public static partial class Commands
         }
     }
 
+    /// <summary>Lists the texts that a script or plugin offers for a setting, or takes one of them, by its number or name.</summary>
+    private static async Task<bool> UsePreset<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, T on, Func<(string? Wrong, string Note)> changed) where T : class
+    {
+        var (name, which) = CommandCall.Split(c.Rest);
+        var with = options.Where(o => o.Owner is { Setting.Presets.IsEmpty: false }).ToImmutableArray();
+        if (name.Length == 0)
+        {
+            with.ToList().ForEach(o => Show(c, $"{o.Name}: {o.About}"));
+            return await (with.IsEmpty ? Problem(c, "No setting has texts to choose from here. Those of plugins and scripts can") : Answer(c, Listed(c, Wording.Count(with.Length, "setting", "settings"))));
+        }
+
+        if (Options.Find(with, name) is not [{ Owner: { } owner } option])
+        {
+            return await (Options.Find(options, name).Length > 0 ? Problem(c, $"{name} has no texts to choose from") : Problem(c, $"There is no setting {name} with texts to choose from. -preset alone lists those there are"));
+        }
+
+        var presets = owner.Setting.Presets;
+        if (which.Length == 0)
+        {
+            var now = option.Read(on);
+            foreach (var (index, preset) in presets.Index())
+            {
+                await c.App.Extensions.PrepareAsync(preset.Value, owner.Extension.VariableSpace);
+                var says = owner.Setting.HasVariables ? owner.Extension.Fill(preset.Value, c.Conversation).Trim() : "";
+                Show(c, $"{index + 1}. {preset.Name}{(preset.Value == now ? ", in use" : "")}: {(says.Length > 0 ? says : preset.Value)}");
+            }
+
+            return await Answer(c, Listed(c, Wording.Count(presets.Length, "text", "texts")));
+        }
+
+        var found = NumberIn(which) is { } number ? [.. presets.Skip(number - 1).Take(1)]
+            : presets.Where(p => p.Name.Equals(which, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } same ? same
+            : presets.Where(p => p.Name.StartsWith(which, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (found.Count != 1)
+        {
+            return await Problem(c, found.Count == 0 ? $"{option.Name} has no {which}. It has 1 to {presets.Length}" : $"That could be {Wording.And([.. found.Select(f => f.Name)])}");
+        }
+
+        var (wrong, note) = option.Write(on, found[0].Value) is { } refused ? (refused, "") : changed();
+        return await (wrong is not null ? Problem(c, wrong) : Answer(c, $"{option.Name} is {found[0].Name} now{note}: {found[0].Value}"));
+    }
+
     private static string NoSection(string name) => $"There is no section {name}. /set -section lists them";
 
     /// <summary>The section in "-default -section NAME", in either order, or null.</summary>
@@ -448,7 +495,7 @@ public static partial class Commands
     private static string? NotHere<T>(CommandCall c, ImmutableArray<NamedSetting<T>> options, string name) =>
         options.FirstOrDefault(o => o.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } setting ? Needs.WhyNot(c.App, setting.Name) : null;
 
-    private static string Shown<T>(NamedSetting<T> option, T on) => option.Read(on) is not { Length: > 0 } value ? "nothing"
+    internal static string Shown<T>(NamedSetting<T> option, T on) => option.Read(on) is not { Length: > 0 } value ? "nothing"
         : option.Name == "commands" ? ShownCommand(value) : value;
 
     private static Task<bool> Which<T>(CommandCall c, ImmutableArray<NamedSetting<T>> found) => Problem(c, found.IsEmpty

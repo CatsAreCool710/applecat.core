@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **Help for everything:** `/help timestamp_format` tells what a setting can be, what it is now, how it came, and examples, and `/help timestamps` tells about a subject with all its settings. `/help NowPlaying` tells about a plugin or script: its commands, settings, how to change what it says, and its variables. What nothing is called is looked for in names and descriptions. (`SettingHelp`, `ExtensionHelp`, `HelpPage.Settings`)
+- `applecat.help` in scripts and `Extension.Help` in plugins have the help and examples of commands and settings. `/script check` and `/plugin check` say what has none.
+- `/set -preset` lists the texts that a plugin or script offers for a setting, with what each says now, and takes one by its number or name.
+- Settings of scripts and plugins that have several lines, such as words that aren't wanted, can be changed by command: `/set -add` and `-remove` for one of them, or all at once with ; between them.
 - `/set autofocus_query on` goes to a private chat that opens by itself, for all networks or one (`Preferences.GoesToNewChats`). It is off, and never happens while something is in the message box.
 - **Narrowing a search down:** `"exact words"`, `from:ann`, `in:#cats`, `on:Example`, `before:`, `after:` and `during:` with a year, month or day, `has:link` and `mentions:me` work in the search window, `/search`, `/gsearch`, `/find`, `/lastlog`, scripts, and what a bouncer keeps, alone or with other words. A date that can't be read is told (`SearchWords`, `Finding.Read`).
 - **Importing old text logs:** `/import_log` puts text logs from other chat programs, and AppleCat's own logs and text exports, into the history. It first says what is in a log, and `-yes` imports it. What is there already isn't added again, and nothing of it counts as unread (`ChatApp.LookAtLogAsync`, `ImportLogAsync`, `StopImportingLog`, and `LogList` for a window with several logs).

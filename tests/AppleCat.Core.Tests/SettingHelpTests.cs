@@ -1,0 +1,170 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Text.RegularExpressions;
+
+namespace AppleCat.Core.Tests;
+
+public sealed class SettingHelpTests
+{
+    private static readonly (string, string)[] _programs = [("desktop", "windows"), ("desktop", "linux"), ("terminal", "linux"), ("desktop", "mac")];
+
+    private static async Task<List<string>> Ask(TestApp t, string text)
+    {
+        var before = t.Network.Server.Lines.Count;
+        await Commands.TypedAsync(t.App, t.Network.Server, text);
+        return [.. t.Network.Server.Lines.Skip(before).Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
+    }
+
+    [Fact]
+    public void Every_setting_tells_what_it_can_be_and_how_it_is() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var names = Options.Offered(t.App).Select(o => o.Name).Concat(Options.Network.Select(o => o.Name)).Concat(Options.Here.Select(o => o.Name)).Distinct().ToList();
+        var wrong = names.Where(n => SettingHelp.For(t.App, n, t.Network.Server) is not { Count: >= 2 } lines || lines.Any(l => l.Contains("  ", StringComparison.Ordinal)));
+        Assert.Empty(wrong);
+    });
+
+    /// <summary>One sentence is enough for something that is on or off, or a number. Not for a word to choose, or a text to type.</summary>
+    [Fact]
+    public void Every_choice_is_explained_and_every_text_has_an_example()
+    {
+        List<string> missing = [];
+        foreach (var of in _programs)
+        {
+            void Check<T>(IEnumerable<NamedSetting<T>> settings, string command)
+            {
+                foreach (var setting in settings.Where(s => s.Choices is not (["on", "off"] or ["on", "off", "default"]) && !s.IsSwitch && s.Range is null && !s.IsSecret))
+                {
+                    var (paragraphs, examples) = SettingHelp.WrittenFor(setting, command, of);
+                    var text = string.Join('\n', [setting.About, .. paragraphs, .. examples.Select(e => e.Text)]);
+                    missing.AddRange(setting.IsFixed ? setting.Choices.Where(c => c != "default" && !Regex.IsMatch(text, $@"(?<!\w){Regex.Escape(c)}(?!\w)", RegexOptions.IgnoreCase)).Select(c => $"{command} {setting.Name} {c}")
+                        : examples.Count == 0 && !setting.About.Contains("such as", StringComparison.Ordinal) ? [$"{command} {setting.Name}"] : []);
+                }
+            }
+
+            Check(Options.Program, "/set");
+            Check(Options.Network.Where(o => Options.Overridable.All(p => p.Name != o.Name)), "/network set");
+            Check(Options.Here, "/chanset");
+        }
+
+        Assert.Equal("", string.Join("\n", missing.Distinct()));
+    }
+
+    [Fact]
+    public void Nothing_is_written_about_settings_that_there_are_not()
+    {
+        var all = Options.Program.Select(o => o.Name).Concat(Options.Network.Select(o => o.Name)).Concat(Options.Here.Select(o => o.Name)).Append("paste_key").Append("proxy_password").ToHashSet();
+        foreach (var (program, system) in _programs)
+        {
+            var (subjects, settings) = SettingHelp.WrittenNames(program, system);
+            Assert.Empty(subjects.Except(SettingSections.All.Select(s => s.Name)));
+            Assert.All(settings.Select(n => n.Replace("/network set ", "", StringComparison.Ordinal).Replace("/chanset ", "", StringComparison.Ordinal)), n => Assert.True(n[^1] == '*' ? all.Any(a => a.StartsWith(n[..^1], StringComparison.Ordinal)) : all.Contains(n) || SettingWords.Names.Contains(n), n));
+        }
+
+        Assert.Empty(SettingHelp.OtherWords.Except(SettingSections.All.Select(s => s.Name)));
+    }
+
+    /// <summary>Those with a file that has to be there only have to be read.</summary>
+    [Fact]
+    public void Every_example_works() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var ann = t.Network.OpenChat("ann");
+        List<string> wrong = [];
+        foreach (var example in SettingHelp.AllExamples(t.App).Where(e => !Regex.IsMatch(e.Text, "sound_file|background_picture|soundprofile|paste_key|exec_folder|log_folder|file_folder")))
+        {
+            t.Listener.Take();
+            if (!await Commands.TypedAsync(t.App, ann, example.Text))
+            {
+                wrong.Add($"{example.Text}: {string.Join(" / ", t.Listener.Take())}");
+            }
+        }
+
+        Assert.Equal("", string.Join("\n", wrong));
+    });
+
+    [Fact]
+    public void What_to_see_also_is_there() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.All(SettingHelp.AllSeeAlso(t.App).Distinct(), n => Assert.True(Commands.Find(t.App, n) is not null || Help.Topic(n, t.App) is not null
+            || SettingHelp.SubjectOf(t.App, n) is not null || SettingHelp.For(t.App, n, t.Network.Server) is not null, n));
+    });
+
+    [Fact]
+    public void A_setting_is_told_about_with_its_values() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.Equal(["speech_links: Links in messages: whole, only the site, or only the word link", "One of whole, site or word",
+            "whole: the whole address", "site: only the site, such as example.org", "word: only the word link", "It is whole, as it came", "For example, /set speech_links site"],
+            (await Ask(t, "/help speech_links")).Take(7));
+        t.App.Preferences.ChatsCloseAfter = 5;
+        var lines = await Ask(t, "/help set autoclose_query");
+        Assert.Contains("A number from 0 to 525600", lines);
+        Assert.Contains("It is 5, and came as 0", lines);
+        Assert.Contains("See also /help queries", lines);
+        lines = await Ask(t, "/help autofocus_query");
+        Assert.Contains("On or off", lines);
+        Assert.Contains("/set autofocus_query on turns it on", lines);
+        Assert.Contains("A network can have its own, with /network set autofocus_query", lines);
+        Assert.StartsWith("commands: What to do after connecting", (await Ask(t, "/help network commands"))[0], StringComparison.Ordinal);
+        Assert.Contains("sound: a sound", await Ask(t, "/help chanset typing"));
+    });
+
+    [Theory]
+    [InlineData("timestamps", "timestamps: Times of messages")]
+    [InlineData("clock", "timestamps: Times of messages")]
+    [InlineData("do not disturb", "do_not_disturb: Do not disturb")]
+    [InlineData("notification", "notifications: Notifications, and what is told of other places")]
+    public void A_subject_lists_its_settings(string word, string first) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var lines = await Ask(t, "/help " + word);
+        Assert.Equal(first, lines[0]);
+        Assert.True(lines.Count > 4);
+        Assert.Contains(lines, l => l.StartsWith("/help and the name of one of these settings", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_command_names_the_settings_of_its_subject() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var lines = await Ask(t, "/help speech");
+        Assert.StartsWith("/speech", lines[0], StringComparison.Ordinal);
+        Assert.Contains(lines, l => l.StartsWith("Settings for this: speech, ", StringComparison.Ordinal));
+        Assert.Contains("There is a setting speech too. /help set speech tells about it", lines);
+    });
+
+    [Fact]
+    public void What_has_no_help_leads_to_what_has_it_in_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        await Commands.TypedAsync(t.App, t.Network.Server, "/help netsplit_");
+        Assert.Contains("netsplit_max_nicks", t.Listener.Take()[^1], StringComparison.Ordinal);
+        await Commands.TypedAsync(t.App, t.Network.Server, "/help qwertyuiop");
+        Assert.EndsWith("There is no command, setting or subject qwertyuiop", t.Listener.Take()[^1], StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Each_system_and_program_reads_what_is_for_it()
+    {
+        Assert.All(_programs, of => Assert.All(SettingHelp.AllText(of), l => Assert.DoesNotMatch(@"\{(desktop|terminal|windows|linux|mac)", l)));
+        Assert.Contains(SettingHelp.AllText(("desktop", "mac")), l => l.Contains("Command+1", StringComparison.Ordinal));
+        Assert.DoesNotContain(SettingHelp.AllText(("terminal", "linux")), l => l.Contains(@"C:\", StringComparison.Ordinal) || l.Contains("arrow keys choose", StringComparison.Ordinal));
+    }
+}

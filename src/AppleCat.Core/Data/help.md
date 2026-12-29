@@ -1422,6 +1422,9 @@ See: setkey, delkey
 - `/set -section`: lists the sections, such as sound_flood, voice or link_guard, with what they are about
 - `/set -section sound_flood`: lists the settings in one
 - `/set -default -section sound_flood`: puts all of those back as they came, and nothing else. Passwords stay
+- `/set -preset`: lists the settings of plugins and scripts that have texts to choose from
+- `/set -preset NowPlaying.format`: lists those texts, with what each says now
+- `/set -preset NowPlaying.format 2`: takes the second. A name works too
 - `/set -add spelling_words purr`: adds one word to a list, and leaves the others as they are
 - `/set -remove spelling_words purr`: takes it out. Tab goes through what is in the list
 See: toggle, network, chanset
@@ -1484,9 +1487,15 @@ See: alias, ctcpreplies, echo
 ## help
 - `/help`: opens the commands, by category
 - `/help join`: tells about one, with examples
+- `/help timestamps`: tells about a subject, and lists its settings
+- `/help timestamp_format`: tells about one setting: what it can be, what it is, and examples
+- `/help set speech`: about the setting, where a command has the same name. `/help network NAME` and `/help chanset NAME` do that for the settings of a network and a buffer
+- `/help NowPlaying`: tells about a plugin or script: its commands, settings, texts and variables
 - `/help levels`: tells about a topic
 - `/help topics`: lists the topics
-See: set, bind
+
+What nothing is called is looked for in the names and descriptions of everything.
+See: set, bind, plugin
 
 ## ctcpreplies
 What your program answers when someone asks it for its version or the time.{desktop: Default messages in Settings has them too.}
@@ -1525,6 +1534,8 @@ See: eval, plugin, debug, timer
 - `/plugin new Hello`: begins the project of a plugin of your own, in your own folder
 - `/plugin check Hello`: says what to mend before others get it
 - `/plugin watch Hello`: loads it again after each time that you build it
+
+/help and the name of a plugin or script that is loaded tells how to use it: its commands and settings, how to change what it says, and its variables.
 
 A plugin or script that needs a key for a site takes it with a command of its own, such as `/roomtemp signin`. `/roomtemp signout` forgets it.
 See: script

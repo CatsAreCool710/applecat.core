@@ -219,6 +219,7 @@ internal sealed class ScriptRunner : IDisposable
             IsOn = a[6].IsNull() ? null : on => CallOn(a[6], on).AsBoolean(),
             IsFor = a[7].IsNull() ? null : on => CallOn(a[7], on).AsBoolean(),
         }));
+        Do("help", a => _extension.Help = Text(a, 0));
         Do("wantCapability", a => _extension.WantCapability(Text(a, 0)));
         Do("onConnecting", a => _extension.OnConnecting((network, _) =>
         {

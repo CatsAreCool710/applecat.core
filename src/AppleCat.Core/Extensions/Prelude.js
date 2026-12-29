@@ -261,6 +261,10 @@
         } : null);
     },
 
+    help(text) {
+      host.help(String(text));
+    },
+
     action(name, options) {
       const run = functionFor("An action", options?.run);
       const on = (where, nick, message) => ({ conversation: conversation(where), nick, message });

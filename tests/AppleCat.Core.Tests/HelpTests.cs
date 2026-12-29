@@ -108,7 +108,7 @@ public class HelpTests
 
         // Settings that an example names are there.
         foreach (var name in Help.Categories.SelectMany(c => c.Sections).SelectMany(s => s.Examples).Select(e => e.Text.Split(' '))
-            .Where(w => w[0] is "/set" or "/toggle" && w.Length > 1).Select(w => w.FirstOrDefault(x => x[0] is not ('/' or '-'))).Where(n => n is not (null or "speech")))
+            .Where(w => w[0] is "/set" or "/toggle" && w.Length > 1).Select(w => w.FirstOrDefault(x => x[0] is not ('/' or '-'))).Where(n => n is not (null or "speech") && !n.StartsWith("NowPlaying.", StringComparison.Ordinal)))
         {
             Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set " + name), name);
         }

@@ -381,6 +381,16 @@ public sealed partial class Extension
         }
     }
 
+    /// <summary>
+    /// What /help tells about it, besides its commands, settings and variables, which it knows. A line
+    /// such as "- `/np auto`: announces each track" is an example, "See: alias" names other help, and
+    /// "## /np" or "## format" begins what is only about that command or setting.
+    /// </summary>
+    public string Help { get; set; } = "";
+
+    /// <summary>The settings that buffers have from it, in that order.</summary>
+    internal IEnumerable<ExtensionSetting> ConversationSettings => _conversationSettings.Select(s => s.Setting);
+
     /// <summary>The settings it added, in that order.</summary>
     public IReadOnlyList<ExtensionSetting> OwnSettings => _settings;
 
@@ -403,12 +413,18 @@ public sealed partial class Extension
         Settings.Add(new(full, setting.Label, isSwitch ? ["on", "off"] : setting.Choices,
 
             // The usual ones are asked for with a fresh set of preferences.
-            p => !ReferenceEquals(p, App.Preferences) ? setting.Usual
+            p => !ReferenceEquals(p, App.Preferences) ? setting.Kind == ExtensionSettingKind.Lines ? ExtensionSetting.OnOneLine(setting.Usual) : setting.Usual
+                : setting.Kind == ExtensionSettingKind.Lines ? ExtensionSetting.OnOneLine(Read(setting))
                 : setting.Kind != ExtensionSettingKind.Secret ? Read(setting) : Read(setting).Length > 0 ? "(hidden)" : "",
-            (_, value) => Change(setting, isSwitch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting) == "on" ? "off" : "on" : value))
+            (_, value) => Change(setting, isSwitch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting) == "on" ? "off" : "on" : setting.Typed(value)))
         {
+            Entries = setting.Kind == ExtensionSettingKind.Lines ? _ => ExtensionSetting.LinesOf(Read(setting)) : null,
+            Keep = setting.Kind == ExtensionSettingKind.Lines ? (_, all) => Change(setting, string.Join('\n', all)) : null,
             IsSwitch = isSwitch,
             IsSecret = setting.Kind == ExtensionSettingKind.Secret,
+            IsFixed = true,
+            Range = setting.Range,
+            Owner = (this, setting),
         });
         return () => Read(setting);
     }
@@ -502,11 +518,16 @@ public sealed partial class Extension
         Settings.RemoveAll(s => s.Name == full);
         var isSwitch = setting.Kind == ExtensionSettingKind.Switch;
         Settings.Add(new(full, setting.Label + " (in the open buffer)", isSwitch ? ["on", "off"] : setting.Choices,
-            p => ReferenceEquals(p, App.Preferences) && App.Current is { } here ? Read(setting, here) : setting.Usual,
+            p => (ReferenceEquals(p, App.Preferences) && App.Current is { } here ? Read(setting, here) : setting.Usual) is var now && setting.Kind == ExtensionSettingKind.Lines ? ExtensionSetting.OnOneLine(now) : now,
             (_, value) => App.Current is not { } here || !IsFor(setting, here) ? "a channel or private chat has to be open"
                 : ChangeTyped(setting, here, value))
         {
+            Entries = setting.Kind == ExtensionSettingKind.Lines ? _ => App.Current is { } here ? ExtensionSetting.LinesOf(Read(setting, here)) : [] : null,
+            Keep = setting.Kind == ExtensionSettingKind.Lines ? (_, all) => App.Current is { } here && IsFor(setting, here) ? Change(setting, here, string.Join('\n', all)) : "a channel or private chat has to be open" : null,
             IsSwitch = isSwitch,
+            IsFixed = true,
+            Range = setting.Range,
+            Owner = (this, setting),
         });
         return where => Read(setting, where);
     }
@@ -516,14 +537,19 @@ public sealed partial class Extension
 
     /// <summary>The same by name, for /chanset.</summary>
     internal IEnumerable<NamedSetting<Conversation>> NamedSettingsOf(Conversation where) => SettingsOf(where).Select(s => new NamedSetting<Conversation>(
-        Full(s), s.Label, s.Kind == ExtensionSettingKind.Switch ? ["on", "off"] : s.Choices, c => Read(s, c), (c, value) => ChangeTyped(s, c, value))
+        Full(s), s.Label, s.Kind == ExtensionSettingKind.Switch ? ["on", "off"] : s.Choices, c => s.Kind == ExtensionSettingKind.Lines ? ExtensionSetting.OnOneLine(Read(s, c)) : Read(s, c), (c, value) => ChangeTyped(s, c, value))
     {
+        Entries = s.Kind == ExtensionSettingKind.Lines ? c => ExtensionSetting.LinesOf(Read(s, c)) : null,
+        Keep = s.Kind == ExtensionSettingKind.Lines ? (c, all) => Change(s, c, string.Join('\n', all)) : null,
         IsSwitch = s.Kind == ExtensionSettingKind.Switch,
+        IsFixed = true,
+        Range = s.Range,
+        Owner = (this, s),
         Usual = s.Usual,
     });
 
     private string? ChangeTyped(ExtensionSetting setting, Conversation where, string value) =>
-        Change(setting, where, setting.Kind == ExtensionSettingKind.Switch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting, where) == "on" ? "off" : "on" : value);
+        Change(setting, where, setting.Kind == ExtensionSettingKind.Switch && value.Equals("toggle", StringComparison.OrdinalIgnoreCase) ? Read(setting, where) == "on" ? "off" : "on" : setting.Typed(value));
 
     private bool IsFor(ExtensionSetting setting, Conversation where) =>
         where.IsTalk && _conversationSettings.Find(s => s.Setting == setting).IsFor is var isFor && (isFor is null || Guard(() => isFor(where), false));

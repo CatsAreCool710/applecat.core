@@ -54,13 +54,22 @@ public static partial class Help
     private static readonly ConcurrentDictionary<(string Program, string System), ImmutableArray<HelpCategory>> _read = [];
 
     private static ImmutableArray<HelpCategory> For(bool isTerminal) =>
-        _read.GetOrAdd((isTerminal ? "terminal" : "desktop", Needs.IsWindows() ? "windows" : Needs.IsMac() ? "mac" : "linux"), static of => Read(of.Program, of.System));
+        _read.GetOrAdd(Here(isTerminal), static of => Read("help.md", of.Program, of.System));
+
+    private static string ThisSystem => Needs.IsWindows() ? "windows" : Needs.IsMac() ? "mac" : "linux";
+
+    private static bool IsTerminal(ChatApp? app) => app is { Kind: ClientKind.Cli } || (app?.Client is { } client && !client.Can(ClientAbility.Windows));
+
+    /// <summary>Which program and system texts are for.</summary>
+    internal static (string Program, string System) Here(ChatApp? app) => Here(IsTerminal(app));
+
+    internal static (string Program, string System) Here(bool isTerminal) => (isTerminal ? "terminal" : "desktop", ThisSystem);
 
     /// <summary>Before there is an interface, nothing is known to be missing.</summary>
-    private static ImmutableArray<HelpCategory> For(ChatApp? app) => For(app is { Kind: ClientKind.Cli } || (app?.Client is { } client && !client.Can(ClientAbility.Windows)));
+    private static ImmutableArray<HelpCategory> For(ChatApp? app) => For(IsTerminal(app));
 
     /// <summary>The help without what makes no sense in this program.</summary>
-    public static ImmutableArray<HelpCategory> Offered(ChatApp app) => Offered(For(app), app.Client is { } client ? client.Can : null);
+    public static ImmutableArray<HelpCategory> Offered(ChatApp app) => [.. Offered(For(app), app.Client is { } client ? client.Can : null), SettingHelp.Category(app)];
 
     internal static ImmutableArray<HelpCategory> Offered(bool isTerminal, Func<ClientAbility, bool> can) => Offered(For(isTerminal), can);
 
@@ -108,11 +117,18 @@ public static partial class Help
     /// <summary>A text with the names that keys have on a system.</summary>
     internal static string KeysOf(string text, string system) => system == "mac" ? Alt().Replace(Ctrl().Replace(text, "Command"), "Option") : text;
 
-    private static ImmutableArray<HelpCategory> Read(string program, string system)
+    /// <param name="names">Names that are others on this system, with what they are here.</param>
+    internal static ImmutableArray<HelpCategory> Read(string file, string program, string system, IEnumerable<(string Name, string Here)>? names = null)
     {
-        using var file = new StreamReader(typeof(Help).Assembly.GetManifestResourceStream("help.md")!);
+        using var reader = new StreamReader(typeof(Help).Assembly.GetManifestResourceStream(file)!);
+        var text = Fitting(reader.ReadToEnd().ReplaceLineEndings("\n"), program, system);
+        foreach (var (name, here) in names ?? [])
+        {
+            text = Regex.Replace(text, $@"\b{Regex.Escape(name)}\b", here);
+        }
+
         var categories = ImmutableArray.CreateBuilder<HelpCategory>();
-        foreach (var part in ("\n" + Fitting(file.ReadToEnd().ReplaceLineEndings("\n"), program, system)).Split("\n# ", StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in ("\n" + text).Split("\n# ", StringSplitOptions.RemoveEmptyEntries))
         {
             var sections = part.Split("\n## ");
             var (name, intro, _, _) = Take(sections[0]);
@@ -122,7 +138,7 @@ public static partial class Help
         return categories.DrainToImmutable();
     }
 
-    private static HelpSection Section(string text, bool isTopic)
+    internal static HelpSection Section(string text, bool isTopic)
     {
         var (head, paragraphs, examples, others) = Take(text);
         var colon = head.IndexOf(": ", StringComparison.Ordinal);

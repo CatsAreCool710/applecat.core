@@ -47,14 +47,26 @@ public static class HelpPage
     {
         ArgumentNullException.ThrowIfNull(app);
         var page = ByCategory(Help.Offered(app));
-        var added = app.Extensions.Commands.OrderBy(c => c.Command.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var added = app.Extensions.Loaded.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (added.Count > 0)
         {
             Heading(page, 2, "From scripts and plugins");
-            foreach (var (command, _) in added)
+            foreach (var extension in added)
             {
-                Heading(page, 3, $"/{command.Name} {command.Usage}".TrimEnd());
-                Paragraph(page, command.About);
+                Heading(page, 3, extension.Name);
+                foreach (var line in Extensions.ExtensionHelp.Of(extension, null))
+                {
+                    Paragraph(page, line);
+                }
+
+                foreach (var (command, _) in extension.Commands)
+                {
+                    var section = Extensions.ExtensionHelp.OfCommand(extension, command);
+                    Heading(page, 4, $"/{command.Name} {command.Usage}".TrimEnd());
+                    Paragraph(page, command.About);
+                    section?.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
+                    List(page, (section?.Examples ?? []).Select(e => (e.Text, e.About)));
+                }
             }
         }
 
@@ -102,6 +114,48 @@ public static class HelpPage
             }
         }
 
+        return page.ToString();
+    }
+
+    /// <summary>Every setting of a version by section, with what /help says about it.</summary>
+    /// <param name="own">Settings that only this version has: the section, the name and what it is.</param>
+    public static string Settings(ClientVersion version, IEnumerable<(string Section, string Name, string About)> own)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(own);
+        var page = new StringBuilder();
+        Paragraph(page, (version.IsTerminal ? "" : "Everything in the Settings window has a name here. ")
+            + "/set NAME shows one, /set NAME VALUE changes it, and /set -default NAME puts it back as it was at first. /help NAME tells what is here.");
+        var details = version.SettingDetails;
+        void Add(string title, IEnumerable<string> about, string command, IEnumerable<(string Name, string About)> settings)
+        {
+            Heading(page, 2, title);
+            about.ToList().ForEach(a => Paragraph(page, a));
+            page.Append("<ul>\n");
+            foreach (var (name, what) in settings)
+            {
+                page.Append("<li><b>").Append(Encode(name)).Append("</b>: ").Append(Encode(what));
+                if (details.TryGetValue((command, name), out var more) && more.Count > 0)
+                {
+                    page.Append("\n<ul>\n");
+                    more.ToList().ForEach(m => page.Append("<li>").Append(Encode(m)).Append("</li>\n"));
+                    page.Append("</ul>\n");
+                }
+
+                page.Append("</li>\n");
+            }
+
+            page.Append("</ul>\n");
+        }
+
+        foreach (var section in version.Settings.Select(s => (s.Section, s.Name, s.About)).Concat(own).GroupBy(s => s.Section))
+        {
+            var about = SettingSections.AboutOf(section.Key);
+            Add(section.Key.Length == 0 ? "General" : about.Length > 0 ? $"{section.Key}: {about}" : section.Key, version.AboutSubject(section.Key), "/set", section.Select(s => (s.Name, s.About)));
+        }
+
+        Add("For a network, with /network set", [], "/network set", version.NetworkSettings.Select(s => (s.Name, s.About)));
+        Add("For a buffer, with /chanset", [], "/chanset", version.BufferSettings.Select(s => (s.Name, s.About)));
         return page.ToString();
     }
 

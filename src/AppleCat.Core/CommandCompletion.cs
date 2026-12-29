@@ -63,13 +63,24 @@ internal static partial class CommandCompletion
         switch (name)
         {
             case "help" when at == 1:
-                return Commands.Names(app).Concat(Help.AllTopics.Select(t => t.Name)).Append("topics").Distinct();
+                return Commands.Names(app).Concat(Help.AllTopics.Select(t => t.Name)).Append("topics").Concat(SettingHelp.Names(app)).Concat(app.Extensions.Loaded.Select(e => e.Name)).Distinct();
+            case "help" when at == 2 && Word(1) is "PLUGIN" or "SCRIPT":
+                return app.Extensions.Loaded.Where(e => e.IsPlugin == (Word(1) == "PLUGIN")).Select(e => e.Name);
+            case "help" when at == 2 && Word(1) == "SET":
+                return Options.Offered(app).Select(o => o.Name);
+            case "help" when at == 2 && Word(1) == "NETWORK":
+                return Needs.In(app, Options.Network).Select(o => o.Name);
+            case "help" when at == 2 && Word(1) == "CHANSET":
+                return Needs.In(app, Options.For(here)).Select(o => o.Name);
             case "exec":
                 return Commands.AfterExec(app, words);
             case "unalias" or "alias" when at == 1:
                 return app.Settings.Aliases.Keys;
             case "set" when at == 1:
-                return Options.Offered(app).Select(o => o.Name).Concat(["-add", "-remove", "-default", "-clear", "-section"]);
+                return Options.Offered(app).Select(o => o.Name).Concat(["-add", "-remove", "-default", "-clear", "-section", "-preset"]);
+            case "set" when Word(1) == "-PRESET":
+                var offers = Options.Offered(app).Where(o => o.Owner is { Setting.Presets.IsEmpty: false });
+                return at == 2 ? offers.Select(o => o.Name) : Rest(offers.Where(o => o.Name.Equals(words[2], StringComparison.OrdinalIgnoreCase)).SelectMany(o => o.Owner!.Value.Setting.Presets.Select(p => p.Name)), words, 3);
             case "set" when Word(1) == "-DEFAULT" && at == 2:
                 return Options.Offered(app).Select(o => o.Name).Prepend("-section");
             case "set" when Word(1) == "-SECTION" || (Word(1) == "-DEFAULT" && Word(2) == "-SECTION"):

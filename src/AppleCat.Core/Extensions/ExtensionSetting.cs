@@ -73,6 +73,19 @@ public sealed record ExtensionSetting(string Name, string Label, string Usual = 
     /// <summary>What is wrong with a value, or null.</summary>
     public Func<string, string?>? WhyNot { get; init; }
 
+    /// <summary>The lines of a setting that has several, without those that are empty.</summary>
+    internal static List<string> LinesOf(string value) => [.. value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+    /// <summary>The same as it is typed after a command, with ; between them.</summary>
+    internal static string OnOneLine(string value) => string.Join("; ", LinesOf(value).Select(l => l.Replace(";", "\\;", StringComparison.Ordinal)));
+
+    /// <summary>What was typed after a command, as it is kept.</summary>
+    internal string Typed(string value) => Kind != ExtensionSettingKind.Lines ? value
+        : string.Join('\n', LinesOf(value.Replace("\\;", "\u0001", StringComparison.Ordinal).Replace(';', '\n').Replace('\u0001', ';')));
+
+    /// <summary>The least and most of a number.</summary>
+    internal (int Least, int Most)? Range => Kind == ExtensionSettingKind.Number ? (Least, Most) : null;
+
     /// <summary>The value as it is kept, or what is wrong with it.</summary>
     internal (string Value, string? Problem) Take(string value)
     {

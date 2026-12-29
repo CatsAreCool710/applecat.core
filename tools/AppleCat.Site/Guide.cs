@@ -40,7 +40,7 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
         var all = Directory.GetFiles(folder, "*.md").Order(StringComparer.Ordinal).Select(f => Of(Path.GetFileNameWithoutExtension(f).TrimStart("0123456789-".ToCharArray()), f)).ToList();
         var own = OwnSettings(Path.Combine(folder, "settings.tsv"));
         all.Add(new Guide("commands", "Commands", true, _ => HelpPage.Commands(version)));
-        all.Add(new Guide("settings", "Settings", true, _ => Settings(version, own)));
+        all.Add(new Guide("settings", "Settings", true, _ => HelpPage.Settings(version, own)));
         all.Add(new Guide("variables", "Variables", true, _ => VariablesPage()));
         all.Add(Of("scripting", scripting) with { IsReference = true });
 
@@ -87,19 +87,8 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
         [.. File.ReadLines(file).Where(l => l.Length > 0).Select(l => l.Split('\t') is [var section, var name, var about, var choices]
             ? (section, name, About(about, choices.Split(", ", StringSplitOptions.RemoveEmptyEntries))) : throw new InvalidDataException($"{file} has a line without four parts: {l}"))];
 
-    private static string About(string about, IReadOnlyCollection<string> choices) =>
-        about + (choices.Count == 0 ? "" : choices.Count == 2 && choices.Contains("on") && choices.Contains("off") ? " (on or off)" : $" ({string.Join(", ", choices)})");
-
-    private static string Settings(ClientVersion version, List<(string Section, string Name, string About)> own)
-    {
-        static IEnumerable<(string, IEnumerable<(string, string)>)> One<T>(string title, IEnumerable<NamedSetting<T>> settings) =>
-            [(title, settings.Select(s => (s.Name, About(s.About, s.Choices))))];
-        var all = version.Settings.Select(s => (s.Section, s.Name, About: About(s.About, s.Choices))).Concat(own)
-            .GroupBy(s => s.Section).Select(g => (g.Key.Length > 0 ? g.Key : "General", g.Select(s => (s.Name, s.About))));
-        return HelpPage.Lists(
-            (version.IsTerminal ? "" : "Everything in the Settings window has a name here. ") + "/set NAME shows one, /set NAME VALUE changes it, and /set -default NAME puts it back as it was at first.",
-            all.Concat(One("For a network, with /network set", version.NetworkSettings)).Concat(One("For a buffer, with /chanset", version.BufferSettings)));
-    }
+    private static string About(string about, string[] choices) =>
+        about + (choices.Length == 0 ? "" : choices.Length == 2 && choices.Contains("on") && choices.Contains("off") ? " (on or off)" : $" ({string.Join(", ", choices)})");
 
     private static string VariablesPage() => HelpPage.Lists(
         "These are filled in where they are in an alias, a keyboard shortcut's command, a default message, a CTCP reply, a command on connecting, or a script. "

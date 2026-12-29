@@ -25,6 +25,7 @@
     <EmbeddedResource Include="Extensions/Prelude.js" LogicalName="Prelude.js" />
     <EmbeddedResource Include="Data/emoji.tsv" LogicalName="emoji.tsv" />
     <EmbeddedResource Include="Data/help.md" LogicalName="help.md" />
+    <EmbeddedResource Include="Data/settings.md" LogicalName="settings.md" />
     <None Include="Sounds/*.wav" CopyToOutputDirectory="PreserveNewest" LinkBase="Sounds" />
   </ItemGroup>
 </Project>

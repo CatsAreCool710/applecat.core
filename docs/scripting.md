@@ -147,6 +147,36 @@ These are the names, each with what it has besides. `any` stands for all of them
 
 `rawLine` is every line from and to the server, with passwords hidden. It only reports them: to change what happens, use the other events, and to send a line, use `network.raw`.
 
+## Help
+
+`/help` and the name of your script or plugin tells people how to use it, in windows and in a terminal. It knows your commands, settings, presets and variables by itself. Write what they can't tell, above all examples:
+
+```js
+applecat.help(`
+Rolls dice for games.
+- \`/alias d20 /roll 1d20\`: a short name for the die you use most
+See: alias
+
+## /roll
+- \`/roll\`: rolls one die with six sides
+- \`/roll 3d8\`: rolls three with eight sides
+
+## format
+$roll is what came up.
+- \`/set dice.format /me rolls $roll\`: as an action
+- \`/set dice.format I got $roll\`: as a message
+`);
+```
+
+- What comes first is about the whole script. `## /roll` begins the part about a command, and `## format` the one about a setting, by its name without yours in front. `/help roll` and `/help dice.format` tell those.
+- A line that begins with `- `, then something to type between backticks, a colon and what it does, is an example.
+- `See: alias, bind` names other commands, subjects, scripts or plugins that help.
+- `{windows:…}`, `{linux mac:…}`, `{desktop:…}` and `{terminal:…}` are only told there. Ctrl and Alt become the names of keys that a Mac has.
+- What each value of a choice does is told from `choices` when it is an object, so it isn't needed here.
+- In a plugin, set `Help` of the extension to the same text.
+
+`/script check` and `/plugin check` say which command, text or choice has no help yet, when it is loaded. Every one in AppleCat's own collection has to have it.
+
 ## Windows and terminals
 
 AppleCat can have windows, or run in a terminal. A script or plugin says what it wants to show, and each kind shows it in its own way:
@@ -497,6 +527,7 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 - API 7: `line` of buffers, and `keepsHistory` of networks.
 - API 8: `hash` and `uuid`.
 - API 9: `OnVariablesWanted` in plugins.
+- API 10: `help`, and `Help` in plugins.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 

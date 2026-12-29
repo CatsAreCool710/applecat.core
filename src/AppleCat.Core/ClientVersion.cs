@@ -51,6 +51,32 @@ public sealed class ClientVersion
     /// <summary>The help with every command that this version has.</summary>
     internal ImmutableArray<HelpCategory> Help => Of(() => Core.Help.Offered(IsTerminal, Can));
 
+    /// <summary>What /help says about each setting besides what it is, by the command that changes it and its name.</summary>
+    internal IReadOnlyDictionary<(string Command, string Name), IReadOnlyList<string>> SettingDetails => Of(() =>
+    {
+        var of = (IsTerminal ? "terminal" : "desktop", _system);
+        var all = new Dictionary<(string, string), IReadOnlyList<string>>();
+        void Add<T>(string command, IEnumerable<NamedSetting<T>> settings, T? usual) where T : class
+        {
+            foreach (var setting in settings)
+            {
+                all[(command, setting.Name)] = SettingHelp.WithExamples(setting, command, of);
+                if (usual is not null && !setting.IsSecret && setting.Read(usual) is { Length: > 0 } came)
+                {
+                    all[(command, setting.Name)] = [.. all[(command, setting.Name)], $"It comes as {came}"];
+                }
+            }
+        }
+
+        Add("/set", Needs.In(Can, Options.Program), new Preferences());
+        Add("/network set", Needs.In(Can, Options.Network), new NetworkConfig());
+        Add("/chanset", Needs.In(Can, Options.Here), null);
+        return all;
+    });
+
+    /// <summary>What is written about a section of the settings.</summary>
+    internal ImmutableArray<string> AboutSubject(string subject) => Of(() => SettingHelp.AboutSubject(subject, (IsTerminal ? "terminal" : "desktop", _system)));
+
     private bool Can(ClientAbility ability) => !_lacks.Contains(ability);
 
     /// <summary>Has something read as if this were the system it is for.</summary>

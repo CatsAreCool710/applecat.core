@@ -19,6 +19,7 @@ using System.Buffers;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using AppleCat.Core.Extensions;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
@@ -128,7 +129,7 @@ public static partial class Commands
 {
     public static ImmutableArray<Command> All { get; } =
     [
-        new("help", "[COMMAND or TOPIC, or topics]", "Lists the commands by category, or tells how to use one, with examples", HelpWith, "commands"),
+        new("help", "[COMMAND, SETTING or SUBJECT, or topics]", "Lists the commands by category, or tells about a command, a setting or a subject such as timestamps", HelpWith, "commands"),
 
         new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join),
         new("part", "[-keep] [CHANNEL] [REASON]", "Parts a channel and closes it, or with -keep leaves its messages open", Part),
@@ -1114,10 +1115,27 @@ public static partial class Commands
 
     private static Task<bool> HelpWith(CommandCall c)
     {
-        var name = CommandCall.Split(c.Rest).First.TrimStart('/');
+        var (word, second) = CommandCall.Split(c.Rest);
+        var name = word.TrimStart('/');
         if (name.Length == 0)
         {
             return Ask(c, WindowRequest.Help);
+        }
+
+        if (second.Length > 0 && name.ToUpperInvariant() is "PLUGIN" or "SCRIPT" && c.App.Extensions.Find(second) is { } meant)
+        {
+            return Tell(c, ExtensionHelp.Of(meant, c.Conversation));
+        }
+
+        if (second.Length > 0 && name.ToUpperInvariant() is "SET" or "TOGGLE" or "NETWORK" or "CHANSET" && SettingHelp.For(c.App, second, c.Conversation, name) is { } asked)
+        {
+            return Tell(c, asked);
+        }
+
+        // Such as /help do not disturb.
+        if (second.Length > 0 && SettingHelp.SubjectOf(c.App, c.Rest) is { } spaced)
+        {
+            name = spaced;
         }
 
         if (name.Equals("topics", StringComparison.OrdinalIgnoreCase))
@@ -1131,24 +1149,82 @@ public static partial class Commands
         name = DefaultAliases.NamedBy(c.App.Settings, name) ?? name;
         var command = Find(c.App, name);
         var topic = Help.Topic(name, c.App);
+        var extension = c.App.Extensions.Find(name);
+        if (extension is not null && command is null && topic is null)
+        {
+            return Tell(c, ExtensionHelp.Of(extension, c.Conversation));
+        }
+
+        var owner = command is null ? null : ExtensionHelp.OwnerOf(c.App, command);
+        var subject = SettingHelp.SubjectOf(c.App, name) is { } about ? SettingHelp.Subject(c.App, about) : null;
+        var setting = SettingHelp.For(c.App, name, c.Conversation);
         if (command is null && topic is null)
         {
-            return stands.Length > 0 ? Answer(c, stands.TrimEnd()) : Problem(c, NotHere(c.App, name) ?? $"There is no command or topic {Wording.Shorten(name, 30)}");
+            // In full, a name is the setting's, and "time" is only another word for timestamps.
+            return subject is not null && (setting is null || subject.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ? TellSubject(c, subject, setting is not null)
+                : setting is not null ? Tell(c, setting)
+                : stands.Length > 0 ? Answer(c, stands.TrimEnd())
+                : Problem(c, NotHere(c.App, name) ?? NoHelp(c.App, name));
         }
 
         var first = command is null ? topic!.Title
             : $"{stands}/{command.Name} {command.Usage}".TrimEnd() + $". {command.About}" + (command.Aliases.Length > 0 ? $". Also /{string.Join(", /", command.Aliases)}" : "");
-        var sections = new[] { command is null ? null : Help.For(command, c.App), topic }.OfType<HelpSection>().ToList();
+        var sections = new[] { command is null ? null : owner is null ? Help.For(command, c.App) : ExtensionHelp.OfCommand(owner, command), topic }.OfType<HelpSection>().ToList();
         var others = sections.SelectMany(s => s.SeeAlso).Distinct().Where(o => o != name && o != command?.Name && Needs.WhyNot(c.App, o) is null).ToList();
         List<string> more =
         [
             .. sections.SelectMany(s => s.Paragraphs.Concat(s.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About}"))),
+            .. subject is null ? (string[])[] : [$"In the settings, {subject.Title}", .. subject.Paragraphs, $"Settings for this: {string.Join(", ", subject.Examples.Select(e => e.Text))}. /help and the name of one tells about it"],
+            .. setting is null ? (string[])[] : [$"There is a setting {name} too. /help set {name} tells about it"],
             .. others.Count == 0 ? (string[])[] : [$"See also /help {string.Join(", ", others)}"],
+            .. owner is null ? extension is null ? (string[])[] : [$"There is a {KindOf(extension)} {extension.Name} too. /help {KindOf(extension)} {extension.Name} tells about it"]
+                : owner == extension ? ExtensionHelp.Of(owner, c.Conversation, hasTold: owner.Commands.Count == 1)
+                : [$"It is from the {KindOf(owner)} {owner.Name}. /help {owner.Name} tells about its settings and all else"],
         ];
-        Show(c, first);
-        more.ForEach(m => Show(c, m));
+        return Tell(c, [first, .. more]);
+
+        static string KindOf(Extension e) => e.IsPlugin ? "plugin" : "script";
+    }
+
+    /// <summary>Help is always read in full.</summary>
+    private static Task<bool> Tell(CommandCall c, IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            Show(c, line);
+        }
+
         c.App.Announcer.Speak(Wording.Sentences(c.Listed));
         return Yes;
+    }
+
+    private static Task<bool> TellSubject(CommandCall c, HelpSection subject, bool isSetting) => Tell(c,
+    [
+        subject.Title,
+        .. subject.Paragraphs,
+        "/help and the name of one of these settings tells more, and /set NAME VALUE changes it",
+        .. subject.Examples.Select(e => $"{e.Text}: {e.About}"),
+        .. isSetting ? (string[])[$"/help set {subject.Name} is only about the setting {subject.Name}"] : [],
+        .. subject.SeeAlso.IsEmpty ? (string[])[] : [$"See also /help {string.Join(", ", subject.SeeAlso)}"],
+    ]);
+
+    /// <summary>What to say when nothing has that name: what has it somewhere in it.</summary>
+    private static string NoHelp(ChatApp app, string word)
+    {
+        const int Most = 10;
+        foreach (var isPlugin in (bool[])[true, false])
+        {
+            if (app.Extensions.Available(isPlugin).FirstOrDefault(n => n.Equals(word, StringComparison.OrdinalIgnoreCase)) is { } off)
+            {
+                var kind = isPlugin ? "plugin" : "script";
+                var does = app.Extensions.InfoOf(off, isPlugin).About.TrimEnd('.');
+                return $"The {kind} {off} isn't loaded. /{kind} load {off} loads it, and then it has help{(does.Length > 0 ? $". {does}" : "")}";
+            }
+        }
+
+        var found = word.Length < 3 ? [] : SettingHelp.Find(app, word);
+        return $"There is no command, setting or subject {Wording.Shorten(word, 30)}"
+            + (found.Count == 0 ? "" : $". It is in these: {string.Join(", ", found.Take(Most))}{(found.Count > Most ? $", and {found.Count - Most} more" : "")}. Type /help and one of them");
     }
 
     /// <summary>
