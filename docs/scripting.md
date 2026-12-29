@@ -311,7 +311,7 @@ A few functions of your own don't need a library. One is worth it when several s
 - `search(words, { conversation, network, count })`: the history on this computer, as a promise of a list. The words can have all that `/search` takes, such as `from:ann`. It is the newest first, 100 at most unless `count` says otherwise. Each has `network` and `conversation` (their names), `time`, `sender`, `text` and `isOwn`. `search("", { conversation: where })` has the newest messages of a buffer.
 - `phrases` and `convert` write numbers, times, lists and units as people say them. See [Phrases and units](#phrases-and-units).
 - `letters(text)` is a list of its letters as people see them, with their accents and joined emoji whole. Use it to turn a text around or color it.
-- `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
+- `plain(text)` takes out colors, formatting and all other signs that nobody sees, and puts everything on one line. Use it for what comes from elsewhere, such as the title of a page, before it goes into a message or a variable. `matches(mask, text)` compares with a mask such as `*!*@host`.
 - `name`, `folder` (the script's own), `version` (AppleCat's)
 
 ### A network

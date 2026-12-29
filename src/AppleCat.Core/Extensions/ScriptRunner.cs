@@ -524,7 +524,7 @@ internal sealed class ScriptRunner : IDisposable
             var text = Text(a, 0);
             return List(StringInfo.ParseCombiningCharacters(text) is var starts ? starts.Select((s, i) => (JsValue)text[s..(i + 1 < starts.Length ? starts[i + 1] : text.Length)]) : []);
         });
-        Give("plain", a => FormattedText.Strip(Text(a, 0)));
+        Give("plain", a => Phrases.Plain(Text(a, 0)));
         Give("matches", a => IrcMask.IsMatch(Text(a, 0), Text(a, 1), App.Current?.Network.Rules.CaseMapping ?? CaseMapping.Rfc1459));
         Give("getOption", a => Option(Text(a, 0)).Read(App.Preferences));
         Do("setOption", a =>

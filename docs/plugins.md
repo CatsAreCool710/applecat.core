@@ -161,6 +161,7 @@ A command that tells something has a format in its settings instead of a fixed s
 - `[brackets]` go round everything that can be missing, together with its comma or word.
 - One with everything makes sense where people want to show off all of it, as with what a computer is made of. For most it doesn't.
 - Counts, sizes and times come from `Phrases` and `Units`.
+- What comes from elsewhere, such as the title of a page or a song, goes through `Phrases.Plain` before it gets into a message or a variable. Otherwise its colors and other signs would change what the user writes after it.
 
 ## Windows and terminals
 
