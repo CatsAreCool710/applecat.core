@@ -185,6 +185,9 @@ public static class CommonNetworks
     /// <summary>Whether it is one of the well-known networks, at its usual server.</summary>
     internal static bool IsCommon(NetworkConfig entry) => Hosts.Contains(entry.Host);
 
+    /// <summary>Whether it is what people call a well-known network.</summary>
+    internal static bool IsCommonName(string name) => All.Any(c => IsNetwork(new NetworkConfig { Name = c.Name, Host = c.Host.TrimStart('*') }, name, null));
+
     /// <summary>Whether a server is one of a well-known network.</summary>
     internal static bool IsCommonHost(string host) => Hosts.Any(h => IsNetwork(new NetworkConfig { Host = h }, "", host));
 

@@ -21,9 +21,10 @@ namespace AppleCat.Core;
 public static partial class Commands
 {
     /// <summary>What was typed after /import. The options come first, and the rest is the file, whose path can have spaces.</summary>
-    internal static (bool IsAll, bool IsList, ImportConnect Connects, List<string> Names, string Path, string? Problem) ReadImport(string text)
+    internal static (bool IsAll, bool IsList, ImportConnect Connects, List<string> Names, Dictionary<string, ImportAnswer> Answers, string Path, string? Problem) ReadImport(string text)
     {
         var (isAll, isList, connects, names, rest) = (false, false, ImportConnect.Starting, new List<string>(), text.Trim());
+        var answers = new Dictionary<string, ImportAnswer>(StringComparer.OrdinalIgnoreCase);
         while (rest.StartsWith('-'))
         {
             var (option, after) = CommandCall.Split(rest);
@@ -45,19 +46,36 @@ public static partial class Commands
                     names.Add(name);
                     after = after[(name.Length + (isQuoted ? 2 : 0))..].TrimStart();
                     break;
+                case "-BOUNCER" or "-SERVER" or "-APART" or "-WITHOUT" when CommandCall.Split(after) is ({ Length: > 0 } host, var left) && Uri.CheckHostName(host.Trim('[', ']')) != UriHostNameType.Unknown:
+                    answers[host.Trim('[', ']')] = Enum.Parse<ImportAnswer>(option[1..], ignoreCase: true);
+                    after = left;
+                    break;
                 default:
-                    return (isAll, isList, connects, names, "", option.Equals("-network", StringComparison.OrdinalIgnoreCase) ? "-network needs the name of a network after it, in quotes when it has spaces" : $"There is no option {option}");
+                    return (isAll, isList, connects, names, answers, "", option.ToUpperInvariant() switch
+                    {
+                        "-NETWORK" => "-network needs the name of a network after it, in quotes when it has spaces",
+                        "-BOUNCER" or "-SERVER" or "-APART" or "-WITHOUT" => $"{option} needs the address of a server in the file after it",
+                        _ => $"There is no option {option}",
+                    });
             }
 
             rest = after;
         }
 
-        return (isAll, isList, connects, names, rest.Trim().Trim('"'), null);
+        return (isAll, isList, connects, names, answers, rest.Trim().Trim('"'), null);
     }
+
+    private static string OptionOf(ImportAnswer answer, string host) => answer switch
+    {
+        ImportAnswer.Bouncer => $"-bouncer {host} if it's your bouncer",
+        ImportAnswer.Server => $"-server {host} if it's one of its servers",
+        ImportAnswer.Apart => $"-apart {host} to keep it apart",
+        _ => $"-without {host} to leave it out",
+    };
 
     private static async Task<bool> Import(CommandCall c)
     {
-        var (isAll, isList, connects, names, path, problem) = ReadImport(c.Rest);
+        var (isAll, isList, connects, names, answers, path, problem) = ReadImport(c.Rest);
         if (problem is not null)
         {
             return await Problem(c, problem);
@@ -83,6 +101,19 @@ public static partial class Commands
             return await Problem(c, "There are no networks in that file that AppleCat can read");
         }
 
+        if (answers.Keys.FirstOrDefault(h => !found.Any(f => f.Config.Servers.Any(s => s.Host.Equals(h, StringComparison.OrdinalIgnoreCase)))) is { } nowhere)
+        {
+            return await Problem(c, $"There is no server {nowhere} in that file");
+        }
+
+        foreach (var network in found)
+        {
+            foreach (var (host, answer) in answers.Where(a => network.Config.Servers.Any(s => s.Host.Equals(a.Key, StringComparison.OrdinalIgnoreCase))))
+            {
+                network.Answers[host] = answer;
+            }
+        }
+
         bool IsCalled(ImportedNetwork network, string name) => name.Equals(network.Config.ToString(), StringComparison.OrdinalIgnoreCase);
         if (names.Find(n => !found.Any(f => IsCalled(f, n))) is { } unknown)
         {
@@ -101,13 +132,23 @@ public static partial class Commands
         }
 
         var wanted = meant.Where(n => (isAll || names.Count > 0 || n.IsOwn) && Importing.Known(c.App, n) is null).ToList();
+        // What only the user can know is asked, and that network waits.
+        var doubts = wanted.Select(n => Importing.Doubt(c.App, n)).OfType<ImportDoubt>().ToList();
+        wanted.RemoveAll(n => doubts.Exists(d => d.Network == n));
+        var asked = string.Join(". ", doubts.GroupBy(d => d.Host, StringComparer.OrdinalIgnoreCase).Select(g => (First: g.First(), Names: g.Select(d => d.Network.Config.ToString()).Distinct().ToList()))
+            .Select(d => $"{Wording.And(d.Names)} {(d.Names.Count == 1 ? "isn't" : "aren't")} imported yet. {d.First.Question} Type /import {Wording.Or(d.First.Answers.Select(a => OptionOf(a, d.First.Host)))}, and the file"));
         if (wanted.Count > 0)
         {
             wanted.ForEach(n => Show(c, n.ToString()));
             var result = Importing.AddAll(c.App, wanted, connects);
-            await Answer(c, result.Text);
+            await Answer(c, asked.Length > 0 ? $"{result.Text}. {asked}" : result.Text);
             await result.ConnectAsync(connects);
             return true;
+        }
+
+        if (asked.Length > 0)
+        {
+            return await Answer(c, asked);
         }
 
         return await Answer(c,

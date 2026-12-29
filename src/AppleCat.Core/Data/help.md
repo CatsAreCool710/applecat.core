@@ -1033,15 +1033,16 @@ See: server, channel, connect, bouncer, set, login, register, chanset
 ## import
 Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Networks that connect at the start there do it here too, and connect right after importing.
 
-A network that you have already isn't added a second time. It keeps what you set and gets what it lacks, such as channels, servers or a password. One that goes through ZNC or soju there does so here, and never around it, so one that you reached directly goes through the bouncer from then on.
+A network that you have already isn't added a second time. It keeps what you set and gets what it lacks, such as channels, servers or a password. One that goes through ZNC or soju there does so here, and never around it, so one that you reached directly goes through the bouncer from then on. That also works when the bouncer is listed as a server of the network itself. AppleCat knows it by its login, such as ann/libera:password, or because several networks in the file go to one server that isn't theirs.
 
 From a file with servers = ( and chatnets = {, all about networks, servers and channels comes along: which connect at the start, channels to join and those that are only kept, commands on connecting and joining, modes, sending speed, the IP version and certificates. Only commands that tell the network something are taken over, such as /msg and /mode, as others could start programs. AppleCat says so when some stay behind.
 
-A server whose address isn't like those of the network isn't added to it, and passwords for an encrypted server aren't used for one without encryption.
+When AppleCat can't tell what a server is, because its address isn't like those of the network and nothing looks like a bouncer, it asks, and so it does before an encrypted network goes through a bouncer without encryption. Type the command again with your answer. Passwords for an encrypted server aren't used for one without encryption.
 - `/import C:\Users\ann\config`: adds the networks that you changed something in, such as the nick or channels
 - `/import -all C:\Users\ann\config`: adds the ones that the program came with too
 - `/import -list C:\Users\ann\config`: only lists what is in the file, and which of it you have already
 - `/import -network Example C:\Users\ann\config`: adds only that one. For several, type -network again before each
+- `/import -bouncer znc.example.org C:\Users\ann\config`: says that this server is your bouncer. -server says that it is one of the network's own, -apart keeps it as a network of its own, and -without leaves it out
 - `/import -noconnect C:\Users\ann\config`: adds them and connects to none. With -connect, it connects to all of them, also those that didn't connect by themselves there
 See: network, server, bouncer
 

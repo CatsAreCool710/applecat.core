@@ -411,6 +411,13 @@ public sealed class Wording(Func<Preferences> preferences)
         return all.Count < 2 ? string.Concat(all) : $"{string.Join(", ", all[..^1])} and {all[^1]}";
     }
 
+    /// <summary>Things to choose from, with an or before the last.</summary>
+    internal static string Or(IEnumerable<string> things)
+    {
+        var all = things.ToList();
+        return all.Count < 2 ? string.Concat(all) : $"{string.Join(", ", all[..^1])} or {all[^1]}";
+    }
+
     /// <summary>Lines as one text to hear, with a stop after each that has none.</summary>
     internal static string Sentences(IEnumerable<string> lines) =>
         string.Join(' ', lines.Where(l => l.Length > 0).Select(l => l[^1] is '.' or '!' or '?' or ':' ? l : l + "."));

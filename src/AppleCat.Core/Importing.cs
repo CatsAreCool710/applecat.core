@@ -54,6 +54,46 @@ public sealed class ImportedNetwork
     /// <summary>There was a certificate that isn't here or can't be read.</summary>
     public bool LacksCertificate { get; internal set; }
 
+    /// <summary>
+    /// What the user said about servers that don't look like the network's own, by their address. <see cref="Importing.Doubt"/>
+    /// asks. All networks of one file share it, so nobody is asked twice about one server.
+    /// </summary>
+    public Dictionary<string, ImportAnswer> Answers { get; internal set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Servers that several networks of the file go to, though they aren't their own, so most likely a bouncer.</summary>
+    internal HashSet<string> SharedHosts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Servers that are the network's own, as the user says.</summary>
+    internal HashSet<string> OwnHosts { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The user said that the network should go through it, also without encryption.</summary>
+    internal bool IsMeantAsBouncer { get; set; }
+
+    /// <summary>One like it, to change without changing this one.</summary>
+    internal ImportedNetwork Copy()
+    {
+        var copy = new ImportedNetwork
+        {
+            Config = Config.Copy(),
+            IsOwn = IsOwn,
+            LacksPassword = LacksPassword,
+            HasCommands = HasCommands,
+            Certificate = Certificate,
+            LogsInWithCertificate = LogsInWithCertificate,
+            LacksCertificate = LacksCertificate,
+            HasPassword = HasPassword,
+            Commands = Commands,
+            SharedHosts = SharedHosts,
+        };
+        copy.Config.Id = Config.Id;
+        foreach (var (name, secret) in Secrets)
+        {
+            copy.Secrets[name] = secret;
+        }
+
+        return copy;
+    }
+
     /// <summary>One of the secrets is a password. Commands are kept with those too.</summary>
     internal bool HasPassword { get; set; }
 
@@ -134,7 +174,7 @@ public static partial class Importing
             : Dotted().IsMatch(text) ? FromDotted(text)
             : ServerLine().IsMatch(text) ? FromSections(text)
             : Letters().IsMatch(text) ? FromLetters(text) : [];
-        return [.. found.Where(n => Uri.CheckHostName(n.Config.Host) != UriHostNameType.Unknown).Take(MostNetworks).Select(Tidy)];
+        return Together([.. found.Where(n => Uri.CheckHostName(n.Config.Host) != UriHostNameType.Unknown).Take(MostNetworks).Select(Tidy)]);
     }
 
     /// <summary>One of the user's networks that has everything of this one already, or null.</summary>
@@ -142,7 +182,7 @@ public static partial class Importing
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(network);
-        return PlanFor(app, network) is { Target: { } target, IsFresh: false, Gains.Count: 0 } ? target : null;
+        return PlanFor(app, Settle(app, network)) is { Target: { } target, IsFresh: false, Gains.Count: 0 } && Doubt(app, network) is null ? target : null;
     }
 
     /// <summary>Whether it is there but was never used, so that it can still be taken over.</summary>
@@ -153,6 +193,7 @@ public static partial class Importing
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(network);
+        network = Settle(app, network);
         return Carry(app, network, PlanFor(app, network));
     }
 

@@ -108,7 +108,7 @@ public static partial class Importing
         HashSet<ChatNetwork> taken = [];
         List<ImportedNetwork> added = [];
         List<string> told = [];
-        foreach (var network in networks)
+        foreach (var network in networks.Select(n => Settle(app, n)).ToList())
         {
             var plan = PlanFor(app, network, taken);
             var before = plan.Target?.Title;
@@ -155,7 +155,8 @@ public static partial class Importing
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(network);
-        return PlanFor(app, network) is not { Target: { } target, IsFresh: false } plan ? ""
+        return Doubt(app, network) is { } doubt ? $"asks what {doubt.Host} is"
+            : PlanFor(app, Settle(app, network)) is not { Target: { } target, IsFresh: false } plan ? ""
             : plan.Gains.Count == 0 ? "in your networks already" : $"adds {Wording.And(plan.Gains)} to {target.Title}";
     }
 
@@ -213,7 +214,7 @@ public static partial class Importing
         var place = PlaceOf(network);
         var other = config.ConnectAtStart ? app.Networks.FirstOrDefault(n => n != target && taken?.Contains(n) != true && (place is null
             ? n.Config.Bouncer != BouncerKind.None && n.Config.BouncerNetwork.Length > 0 && CommonNetworks.IsNetwork(config, n.Config.BouncerNetwork, null)
-            : n.Config is { Bouncer: BouncerKind.None, ConnectAtStart: true } && WouldExpose(n.Config, its) && IsThatOf(n.Config, place, its))) : null;
+            : n.Config is { Bouncer: BouncerKind.None, ConnectAtStart: true } && !network.IsMeantAsBouncer && WouldExpose(n.Config, its) && IsThatOf(n.Config, place, its))) : null;
         config.ConnectAtStart &= other is null;
         return new Plan(target, isFresh, config, network.Secrets.ToDictionary(s => s.Key.Replace(its.Id, config.Id, StringComparison.Ordinal), s => s.Value), [],
             [.. config.Channels.Select(c => c.Name).Where(c => NetworkEdits.JoinsOnConnect(config, c))], Moves: false, other);
@@ -240,8 +241,8 @@ public static partial class Importing
         // A bouncer's network that is in the list as reached directly goes through the bouncer instead,
         // as it did there. One that didn't connect by itself there changes nothing that is in use.
         bool IsReached(ChatNetwork n) => PlaceOf(n.Config, name => app.Secrets.Find(name)) is null && (place is null
-            ? IsOneAccount(n) && !IsLocal(its.Host) && CommonNetworks.IsCommon(n.Config) && IsRelated(n.Config, its.Host)
-            : (IsFresh(n) || (its.ConnectAtStart && !WouldExpose(n.Config, its))) && !IsLocal(n.Config.Host) && IsThatOf(n.Config, place, its));
+            ? (IsOneAccount(n) && !IsLocal(its.Host) && CommonNetworks.IsCommon(n.Config) && IsRelated(n.Config, its.Host)) || (network.OwnHosts.Contains(its.Host) && CommonNetworks.IsNetwork(n.Config, its.Name, null))
+            : (IsFresh(n) || network.IsMeantAsBouncer || (its.ConnectAtStart && !WouldExpose(n.Config, its))) && !IsLocal(n.Config.Host) && IsThatOf(n.Config, place, its));
 
         ChatNetwork? Best(Func<ChatNetwork, bool> fits) => app.Networks.Where(n => fits(n) && (taken?.Contains(n) != true || IsCalledSo(n)))
             .OrderBy(IsFresh).ThenByDescending(IsCalledSo).FirstOrDefault();
@@ -314,7 +315,7 @@ public static partial class Importing
 
             // A network that is encrypted now doesn't get a server that isn't.
             var isNew = its.Servers.Where(s => !config.Servers.Any(o => o.Host.Equals(s.Host, StringComparison.OrdinalIgnoreCase)) && (s.IsEncrypted(its.UseTls) || !config.UseTls)).ToList();
-            if (isNew.Where(s => !IsRelated(config, s.Host)).ToList() is { Count: > 0 } foreign)
+            if (isNew.Where(s => !network.OwnHosts.Contains(s.Host) && !IsRelated(config, s.Host)).ToList() is { Count: > 0 } foreign)
             {
                 isNew.RemoveAll(foreign.Contains);
                 leaves.Add($"{Wording.And(foreign.ConvertAll(s => s.Host))} {(foreign.Count == 1 ? "wasn't" : "weren't")} added to {target.Title}, as the address isn't like its own. /server add adds one");
@@ -518,7 +519,10 @@ public static partial class Importing
                 && (b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] is >= 64 and < 128)));
         }
 
-        return !host.Contains('.', StringComparison.Ordinal) || host[host.LastIndexOf('.')..] is ".localhost" or ".local" or ".lan" or ".home" or ".internal" or ".arpa" or ".onion";
+        return !host.Contains('.', StringComparison.Ordinal) || host[host.LastIndexOf('.')..] is ".localhost" or ".local" or ".lan" or ".home" or ".internal" or ".arpa" or ".onion"
+
+            // Tailscale's names lead through its own encrypted tunnels.
+            || host.EndsWith(".ts.net", StringComparison.Ordinal);
     }
 
     [GeneratedRegex(@"^(?<user>[^:/@\s]+(?:@[^:/@\s]*\.[^:/@\s]*)?)(?:@(?<device>[^:/@\s]+))?(?:/(?<network>[^:/\s]+))?:(?<password>.+)$")]

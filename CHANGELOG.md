@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `Importing.Doubt` tells what to ask before a network is imported, when a server can't be placed or a bouncer has no encryption. `ImportDoubt.Answer` takes the answer, and `/import` has `-bouncer`, `-server`, `-apart` and `-without` for it.
 - **Buffers that you closed:** `/history list -closed` lists channels and chats that something is kept from and that aren't open. `/history open #cats` opens one to read it, without joining (`ChatApp.OpenKept`, `ChatApp.IsOpen`).
 - `ChatApp.DeleteHistoryAsync` tells whether the history is really gone, and `ChatNetwork.LeaveAsync` whether the channel was left. `BackupContents.Folders` tells what else a backup replaces.
 - 16 more color themes, among them Lilac and Twilight in purple with pink and blue. `/colortheme show NAME` shows a few messages in the colors of one, and `ColorThemeExample` has that and a description in words. `ColorWords` says what a color looks like.
@@ -352,6 +353,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- A bouncer that a file lists as a server of the network itself is imported as a bouncer, known by its login or because several networks go there. It was left out, or added beside the network. Addresses that end in .ts.net count as close by.
 - `/part #cats,Bob` never closes a private chat, and a channel stays in the list when the server couldn't be told that you leave it.
 - Two bouncers on one computer with different ports are two, and networks with one name of two bouncer users are kept apart.
 - A message and an action with the same words at the same moment are both kept in the history.
