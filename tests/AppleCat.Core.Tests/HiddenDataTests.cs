@@ -131,6 +131,36 @@ public sealed class HiddenDataTests
         Assert.Equal((byte[])[.. PngWith(moving)[..^12], .. next, .. Png[^12..]], HiddenData.Check(new MemoryStream([.. PngWith(moving, Chunk("caBX", "Ann"u8))[..^12], .. next, .. Png[^12..]])).Clean);
     }
 
+    /// <summary>What a camera writes, with one short number and one text in it.</summary>
+    private static byte[] Exif(byte turn, bool isBig, bool hasMore)
+    {
+        byte Swap(byte[] pair, int at) => pair[isBig ? 1 - at : at];
+        byte[] Short(byte value) => [Swap([value, 0], 0), Swap([value, 0], 1)];
+        byte[] Int(byte value) => isBig ? [0, 0, 0, value] : [value, 0, 0, 0];
+        byte[] start = [.. isBig ? "MM\0*"u8 : "II*\0"u8, .. Int(8), .. Short((byte)(hasMore ? 2 : 1))];
+        byte[] make = hasMore ? [.. isBig ? (byte[])[1, 15] : [15, 1], .. Short(2), .. Int(10), .. Int(38)] : [];
+        return [.. start, .. make, .. isBig ? (byte[])[1, 18] : [18, 1], .. Short(3), .. Int(1), .. Short(turn), 0, 0, .. Int(0), .. hasMore ? "Cat phone\0"u8 : []];
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_png_stays_turned_as_it_was(bool isBig)
+    {
+        for (byte turn = 2; turn <= 8; turn++)
+        {
+            var only = PngWith(Chunk("eXIf", Exif(turn, isBig, hasMore: false)));
+            Assert.Equal(new CheckedFile(null, null), HiddenData.Check(new MemoryStream(only)));
+            Assert.Equal(only, HiddenData.Check(new MemoryStream(PngWith(Chunk("eXIf", Exif(turn, isBig, hasMore: true))))).Clean);
+            Assert.Equal(only, HiddenData.Check(new MemoryStream(PngWith(Chunk("eXIf", Exif(turn, isBig, hasMore: false)), Chunk("tEXt", "Comment\0Ann"u8)))).Clean);
+        }
+
+        // Upright, or nonsense, says nothing about the picture.
+        Assert.Equal(Png, HiddenData.Check(new MemoryStream(PngWith(Chunk("eXIf", Exif(1, isBig, hasMore: true))))).Clean);
+        Assert.Equal(Png, HiddenData.Check(new MemoryStream(PngWith(Chunk("eXIf", Exif(9, isBig, hasMore: true))))).Clean);
+        Assert.Equal(Png, HiddenData.Check(new MemoryStream(PngWith(Chunk("eXIf", "nonsense"u8)))).Clean);
+    }
+
     [Fact]
     public void Text_in_a_png_goes_too()
     {

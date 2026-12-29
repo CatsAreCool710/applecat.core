@@ -19,6 +19,7 @@ using System.Buffers.Binary;
 using System.Text;
 using ExifLibrary;
 using MetadataExtractor;
+using MetadataExtractor.Formats.Exif;
 using MetadataExtractor.Util;
 
 namespace AppleCat.Core;
@@ -82,7 +83,7 @@ internal static class HiddenData
             var hadAny = picture switch
             {
                 JPEGFile jpeg when jpeg.Sections.Exists(s => s.Marker == JPEGMarker.SOS) => Strip(jpeg),
-                PNGFile png when png.Chunks.Exists(c => c.Type == "IEND") => Strip(png),
+                PNGFile png when png.Chunks.Exists(c => c.Type == "IEND") => Strip(png, TurnOf(before)),
                 _ => throw new InvalidDataException("It ends before the picture"),
             };
 
@@ -135,11 +136,31 @@ internal static class HiddenData
     private static readonly string[] Drawn =
         ["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "mDCV", "cLLI", "sBIT", "bKGD", "pHYs", "acTL", "fcTL", "fdAT"];
 
-    private static bool Strip(PNGFile picture)
+    /// <param name="picture">The picture.</param>
+    /// <param name="turn">Which way is up in it, or 1 when it is as it should be. Without this, it could lie on its side.</param>
+    private static bool Strip(PNGFile picture, int turn)
     {
         var had = picture.Properties.Count > 0;
         picture.Properties.Clear();
+        if (turn is > 1 and <= 8 && picture.Chunks.Find(c => c.Type == "eXIf") is { } exif)
+        {
+            // In the order of bytes that it was in, so that one with nothing else in it stays as it is.
+            byte[] little = [(byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, (byte)turn, 0, 0, 0, 0, 0, 0, 0];
+            byte[] big = [(byte)'M', (byte)'M', 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, (byte)turn, 0, 0, 0, 0, 0, 0];
+            var only = exif.Data is [(byte)'M', ..] ? big : little;
+            had |= !exif.Data.AsSpan().SequenceEqual(only);
+            exif.Data = only;
+            exif.UpdateCRC();
+            return picture.Chunks.RemoveAll(c => c != exif && !Drawn.Contains(c.Type)) > 0 || had;
+        }
+
         return picture.Chunks.RemoveAll(c => !Drawn.Contains(c.Type)) > 0 || had;
+    }
+
+    private static int TurnOf(Stream png)
+    {
+        png.Position = 0;
+        return ImageMetadataReader.ReadMetadata(png).OfType<ExifIfd0Directory>().Select(d => d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var turn) ? turn : 1).FirstOrDefault(1);
     }
 
     /// <summary>How many bytes of a PNG are the picture. Each part of it says how long it is, and the last has a name of its own.</summary>
