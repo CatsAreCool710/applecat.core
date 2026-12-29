@@ -33,7 +33,7 @@ public sealed class OtrLostTests
     private static readonly Lazy<string> BobKey = new(OtrEngine.MakeKey);
 
     /// <summary>One of two people whose AppleCats talk with each other. Each is "me" to their own.</summary>
-    private sealed class Side(string nick, string key, NetworkConfig? before = null) : IAsyncDisposable
+    private sealed class Side(string nick, string key, NetworkConfig? before = null, TimeProvider? clock = null) : IAsyncDisposable
     {
         private readonly ScriptedServer _server = new();
         private Task _passing = Task.CompletedTask;
@@ -52,7 +52,7 @@ public sealed class OtrLostTests
             var config = before ?? new NetworkConfig();
             var fresh = _server.Config();
             (config.Name, config.Host, config.Port, config.UseTls, config.Nick) = (fresh.Name, fresh.Host, fresh.Port, false, "me");
-            App = new TestApp(config) { Server = _server };
+            App = new TestApp(config, clock: clock) { Server = _server };
             App.App.Preferences.OtrAnswer = OtrAnswer.Everyone;
             App.App.Secrets.Keep(Secrets.OtrKey(config.Id), key);
             await App.App.StartAsync();
@@ -114,9 +114,9 @@ public sealed class OtrLostTests
         }
     }
 
-    private static async Task<(Side Ann, Side Bob)> Talk()
+    private static async Task<(Side Ann, Side Bob)> Talk(TimeProvider? clock = null)
     {
-        Side ann = new("ann", AnnKey.Value), bob = new("bob", BobKey.Value);
+        Side ann = new("ann", AnnKey.Value, clock: clock), bob = new("bob", BobKey.Value);
         await ann.Start();
         await bob.Start();
         (ann.Other, bob.Other) = (bob, ann);
@@ -244,6 +244,49 @@ public sealed class OtrLostTests
         Assert.False(await bob.Type("ann", "for ann alone"));
         await ann.Has("bob", "bob ended Off-the-Record");
         Assert.DoesNotContain("for ann alone", bob.Sent);
+    });
+
+    [Theory(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Asking_again_holds_back_what_is_typed(bool isAnswered) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (ann, bob) = await Talk(clock);
+        await using var one = ann;
+        await using var two = bob;
+        await ann.App.Until(() => bob.Sent.Count > 0, "sent");
+        ann.Other = null;
+        var sent = ann.Sent.Count;
+        Assert.True(await ann.Type("bob", "/otr init"));
+        Assert.False(await ann.Type("bob", "too early"));
+        Assert.Contains(ann.App.Listener.Said, s => s.Contains("hasn't started again yet", StringComparison.Ordinal));
+        await ann.App.Until(() => ann.Sent.Count > sent, "asked");
+        Assert.Equal("?OTRv23?", Assert.Single(ann.Sent.Skip(sent)));
+
+        // What they still say with the old keys can be read.
+        Assert.True(await bob.Type("ann", "still here"));
+        await ann.Has("bob", "still here");
+        if (isAnswered)
+        {
+            ann.Other = bob;
+            await bob.Hear("ann", "?OTRv23?");
+            await ann.App.Until(() => Count(ann.Lines("bob"), "is on") == 2, "on again");
+            Assert.True(await ann.Type("bob", "now"));
+            await bob.Has("ann", "now");
+            return;
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(50));
+        ann.Network.Otr.Tick();
+        await ann.Has("bob", "bob didn't answer, so Off-the-Record goes on as before");
+        Assert.Equal(OtrState.On, ann.Network.Otr.StateOf("bob"));
+        ann.Other = bob;
+        Assert.False(await ann.Type("bob", "with the old keys"));
+        Assert.Contains(ann.App.Listener.Said, s => s.Contains("Send it again to send it with the old keys", StringComparison.Ordinal));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.True(await ann.Type("bob", "with the old keys"));
+        await bob.Has("ann", "with the old keys");
     });
 
     [Theory(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]

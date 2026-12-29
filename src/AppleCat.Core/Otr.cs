@@ -215,7 +215,7 @@ public sealed class Otr : IDisposable
             return false;
         }
 
-        Tell(person, $"Asked {nick} for Off-the-Record. Nothing you type is sent until it starts");
+        Tell(person, $"Asked {nick} for Off-the-Record. Nothing you type is sent until it starts{(StateOf(nick) == OtrState.On ? " again" : "")}");
         return true;
     }
 
@@ -334,6 +334,9 @@ public sealed class Otr : IDisposable
         {
             OtrState.Waiting => $"Not sent, because Off-the-Record with {nick} hasn't started yet. To send it without, type /otr finish first",
             OtrState.Ended => $"Not sent, because {WhyEnded(nick)}. Type /otr finish to go on without it, or /otr init to start again",
+
+            // The keys that there are may be of no use to them any more, or the user wouldn't have asked.
+            OtrState.On when Find(nick) is { AskedAt: not null } => $"Not sent, because Off-the-Record with {nick} hasn't started again yet",
             _ when kind == MessageKind.Notice => "Not sent, because Off-the-Record has no notices",
 
             // libotr would take it for a wish to start, and send that in its place.
@@ -342,6 +345,11 @@ public sealed class Otr : IDisposable
             _ => null,
         };
         text = text.Replace("\0", "", StringComparison.Ordinal).Replace("\x01", "", StringComparison.Ordinal);
+        if (trouble is null && Holds(nick))
+        {
+            return false;
+        }
+
         if (trouble is null)
         {
             var lines = _engine!.Encrypt(PersonOf(nick).Id, kind == MessageKind.Action ? Action + text : text);
@@ -368,7 +376,10 @@ public sealed class Otr : IDisposable
     internal bool WouldHold(string nick) => Find(nick) is { HoldsNext: true } person
         && (person.HeldAt is not { } at || _network.App.Clock.GetElapsedTime(at) < TimeSpan.FromSeconds(1));
 
-    /// <summary>Stops the first thing said after it didn't start: it was probably written for a chat that is encrypted.</summary>
+    /// <summary>
+    /// Stops the first thing said after it didn't start: it was probably written for a chat that is
+    /// encrypted, or that both can read.
+    /// </summary>
     internal bool Holds(string nick)
     {
         if (Find(nick) is not { HoldsNext: true } person)
@@ -385,7 +396,9 @@ public sealed class Otr : IDisposable
         if (person.HeldAt is null)
         {
             person.HeldAt = _network.App.Clock.GetTimestamp();
-            _network.App.Announcer.Answer($"Not sent, because Off-the-Record with {person.Nick} didn't start. Send it again to send it without encryption");
+            _network.App.Announcer.Answer(StateOf(nick) == OtrState.On
+                ? $"Not sent, because Off-the-Record with {person.Nick} didn't start again, and {person.Nick} may not be able to read it. Send it again to send it with the old keys"
+                : $"Not sent, because Off-the-Record with {person.Nick} didn't start. Send it again to send it without encryption");
         }
 
         return true;
@@ -581,13 +594,17 @@ public sealed class Otr : IDisposable
         {
             // One that was lost stays so, or what is typed next would go out for all to read.
             person.AskedAt = null;
-            if (StateOf(person.Nick) != OtrState.On)
+            var state = StateOf(person.Nick);
+            (person.HoldsNext, person.HeldAt) = (state != OtrState.Ended, null);
+            if (state == OtrState.On)
             {
-                (person.HoldsNext, person.HeldAt) = (StateOf(person.Nick) == OtrState.Off, null);
-                Tell(person, StateOf(person.Nick) == OtrState.Ended
-                    ? $"{person.Nick} didn't answer. Off-the-Record is still ended"
-                    : $"{person.Nick} didn't answer, so Off-the-Record isn't on. What you say isn't encrypted", SoundEvent.Unencrypted);
+                Tell(person, $"{person.Nick} didn't answer, so Off-the-Record goes on as before. What you say is encrypted with the old keys, which {person.Nick} may not have any more");
+                continue;
             }
+
+            Tell(person, state == OtrState.Ended
+                ? $"{person.Nick} didn't answer. Off-the-Record is still ended"
+                : $"{person.Nick} didn't answer, so Off-the-Record isn't on. What you say isn't encrypted", SoundEvent.Unencrypted);
         }
     }
 
