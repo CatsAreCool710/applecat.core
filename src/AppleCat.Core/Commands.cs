@@ -605,7 +605,12 @@ public static partial class Commands
 
     private static Task<bool> ReadAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo) =>
         (Asks(conversation, text) || HasSecret(app, conversation, text) || IsHiddenFromScripts(conversation, text) ? text : app.Extensions.OnTyped(conversation, text)) is not { } changed ? Yes
-        : app.Preferences.ChecksCapsLock && conversation.IsTalk && IsShouted(text) ? ShoutAsync(app, conversation, changed, replyTo)
+        // What a script made of it is the script's, unless the user typed that setting themselves.
+        : changed != text && !Options.Program.Any(o => o.IsForUser && text.Contains(o.Name, StringComparison.OrdinalIgnoreCase)) ? app.AsScriptAsync(() => DoTypedAsync(app, conversation, text, changed, replyTo))
+        : DoTypedAsync(app, conversation, text, changed, replyTo);
+
+    private static Task<bool> DoTypedAsync(ChatApp app, Conversation conversation, string text, string changed, ChatLine? replyTo) =>
+        app.Preferences.ChecksCapsLock && conversation.IsTalk && IsShouted(text) ? ShoutAsync(app, conversation, changed, replyTo)
         : RunAsync(app, conversation, changed, replyTo, []);
 
     private static async Task<bool> ShoutAsync(ChatApp app, Conversation conversation, string text, ChatLine? replyTo)
@@ -652,7 +657,14 @@ public static partial class Commands
     internal static string FillTyped(string text, Conversation where) => HasSecret(text) ? text : Variables.Fill(text, where.Network, where);
 
     /// <summary>Does what keys were set to do.</summary>
-    public static async Task<bool> KeyedAsync(ChatApp app, Conversation where, string command)
+    public static Task<bool> KeyedAsync(ChatApp app, Conversation where, string command)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(command);
+        return app.DoKeptAsync(command, () => DoKeyedAsync(app, where, command));
+    }
+
+    private static async Task<bool> DoKeyedAsync(ChatApp app, Conversation where, string command)
     {
         // Several go one after the other. A ; that no command follows belongs to the text.
         var isDone = true;
@@ -808,7 +820,7 @@ public static partial class Commands
             // A script's command goes before a short name that only came with AppleCat.
             && !(DefaultAliases.Has(alias.Key, alias.Value) && app.Extensions.Commands.Any(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase))))
         {
-            return RunAliasAsync(app, conversation, alias.Value ?? "", rest, within.Add(name.ToUpperInvariant()));
+            return app.DoKeptAsync(alias.Value ?? "", () => RunAliasAsync(app, conversation, alias.Value ?? "", rest, within.Add(name.ToUpperInvariant())));
         }
 
         // A script's command by the name of one of AppleCat's would get to see passwords.
@@ -830,7 +842,15 @@ public static partial class Commands
             return Task.FromResult(false);
         }
 
-        return app.DoAsync(new CommandCall(app, conversation, rest), command.Run);
+        if (app.IsScriptActing && command.Name == "backup" && CommandCall.Split(rest).First.Equals("restore", StringComparison.OrdinalIgnoreCase))
+        {
+            // It has all settings in it, also those that no script may change.
+            app.Reply(conversation, "Only the user can bring a backup back: /backup restore, with the name of the file");
+            return Task.FromResult(false);
+        }
+
+        Task<bool> Do() => app.DoAsync(new CommandCall(app, conversation, rest), command.Run);
+        return ChatApp.KeepsCommands(command.Name) ? app.KeepingAsync(rest, Do) : Do();
     }
 
     /// <summary>What to say about one of AppleCat's commands that this program doesn't have.</summary>

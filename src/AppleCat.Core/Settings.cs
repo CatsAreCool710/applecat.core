@@ -2172,6 +2172,9 @@ public sealed class Settings
     /// <summary>Networks of bouncers that the user was told of once, or that are or were here.</summary>
     public List<string> BouncerNetworksKnown { get; set; } = [];
 
+    /// <summary>Which of the aliases, keys and other commands that are kept a script set, by a sum of each.</summary>
+    public List<string> ScriptCommands { get; set; } = [];
+
     /// <summary>What the user chose for scripts and plugins, by name.</summary>
     public Dictionary<string, Extensions.ExtensionConfig> Extensions { get; set; } = [];
 
@@ -2525,6 +2528,7 @@ public sealed partial class SettingsStore(string folder)
         settings.Window ??= new WindowPlace();
         settings.Windows ??= [];
         settings.Aliases ??= [];
+        settings.ScriptCommands ??= [];
         settings.Extensions = (settings.Extensions ?? []).Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value);
         foreach (var extension in settings.Extensions.Values)
         {

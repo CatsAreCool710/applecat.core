@@ -2039,6 +2039,7 @@ Settings.OwnWindows
 Settings.PartialFiles
 Settings.Preferences
 Settings.ProgramCheckedAt
+Settings.ScriptCommands
 Settings.SkippedVersion
 Settings.Splits
 Settings.Version

@@ -29,7 +29,7 @@ AppleCat stops and unloads a script that runs for more than 2 seconds at once, o
 
 Scripts don't see your passwords. Logins, channel keys and server passwords that you type go past them, and what they hear about has `[hidden]` in it. Another program that you run, or one that a script starts, can still read what your account on this computer can.
 
-What is said in encrypted buffers stays out of scripts and plugins too, unless you turn that on with `/set scripts_read_encrypted on`.
+What is said in encrypted buffers stays out of scripts and plugins too, unless you turn that on with `/set scripts_read_encrypted on`. No script can turn it on: `scripts_read_encrypted`, `keep_encrypted`, `notify_encrypted`, `otr_answer` and `fish_ecb` are only the user's to change, also through `run`, an alias, keys or a timer that a script made.
 
 ## A first script
 

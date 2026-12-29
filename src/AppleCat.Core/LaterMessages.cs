@@ -198,7 +198,7 @@ public sealed class LaterMessages(ChatApp app)
         Save();
         var network = NetworkOf(message)!;
         var where = network.Find(message.Name) ?? network.Open(message.Name, ConversationKind.Chat);
-        if (await Commands.DoAsync(app, where, message.Text))
+        if (await app.DoKeptAsync(message.Text, () => Commands.DoAsync(app, where, message.Text)))
         {
             return null;
         }

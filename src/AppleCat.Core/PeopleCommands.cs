@@ -37,6 +37,9 @@ public sealed class CommandTimer
 
     internal long At { get; set; }
 
+    /// <summary>A script started it.</summary>
+    internal bool IsOfScript { get; init; }
+
     /// <summary>What it does, without a password that is in it.</summary>
     public string Shown => Commands.HasSecret(Text) ? "a command with a password" : Text;
 

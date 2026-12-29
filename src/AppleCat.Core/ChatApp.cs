@@ -2046,7 +2046,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public void StartTimer(string name, string text, TimeSpan every, int times, Conversation where)
     {
         Timers.RemoveAll(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        Timers.Add(new CommandTimer { Name = name, Text = text, Every = every, Left = times, Where = where, At = Clock.GetTimestamp() });
+        Timers.Add(new CommandTimer { Name = name, Text = text, Every = every, Left = times, Where = where, At = Clock.GetTimestamp(), IsOfScript = IsScriptActing });
         TimersChanged?.Invoke();
     }
 
@@ -2129,7 +2129,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
 
             TimersChanged?.Invoke();
-            _ = Commands.DoAsync(this, timer.Where, timer.Text);
+            _ = timer.IsOfScript ? AsScriptAsync(() => Commands.DoAsync(this, timer.Where, timer.Text)) : Commands.DoAsync(this, timer.Where, timer.Text);
         }
     }
 

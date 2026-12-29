@@ -454,7 +454,7 @@ internal sealed class ScriptRunner : IDisposable
             // One that was stopped for running on and on may not have noticed yet.
             if (!_extension.IsUnloaded)
             {
-                Watch(Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1)));
+                Watch(App.AsScriptAsync(() => Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1))));
             }
         });
 
@@ -530,7 +530,8 @@ internal sealed class ScriptRunner : IDisposable
         Give("getOption", a => Option(Text(a, 0)).Read(App.Preferences));
         Do("setOption", a =>
         {
-            if (Option(Text(a, 0)).Write(App.Preferences, Text(a, 1)) is { } problem)
+            var option = Option(Text(a, 0));
+            if ((Commands.OnlyUser(option, "/set", Text(a, 1) is "false" ? "off" : Text(a, 1)) ?? option.Write(App.Preferences, Text(a, 1))) is { } problem)
             {
                 throw new ArgumentException(problem);
             }
