@@ -436,18 +436,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>A text for someone without a password in it. The service that the user logs in to is one, whatever its name.</summary>
     internal string WithoutPassword(string to, string text) =>
-        LineRedactor.RedactMessage(Names.Equals(to.Split('@')[0], NickServName.Split('@')[0]) ? NickServ : to, text);
+        LineRedactor.RedactMessage(string.Join(',', to.Split(',').Select(t => Names.Equals(t.Split('@')[0], NickServName.Split('@')[0]) ? NickServ : t)), text, IsBitlBee);
+
+    /// <summary>Passwords are told to root there. Before the first connection nobody knows, and then it may be.</summary>
+    internal bool IsBitlBee => _irc?.IsBitlBee != false;
 
     /// <summary>The same for a line as it is sent.</summary>
     private RawLineEvent WithoutPassword(RawLineEvent raw)
     {
-        if (!IrcMessage.TryParse(raw.Line, out var line) || line is not { Command: "PRIVMSG" or "NOTICE", Parameters: [var to, _, ..] })
-        {
-            return raw;
-        }
-
-        var safe = WithoutPassword(to, line.Last);
-        return safe == line.Last ? raw : raw with { Line = raw.Line[..raw.Line.LastIndexOf(line.Last, StringComparison.Ordinal)] + safe };
+        var safe = LineRedactor.Redact(raw.Line, NickServName, IsBitlBee);
+        return safe == raw.Line ? raw : raw with { Line = safe };
     }
 
     internal Task<Uri> UploadAsync(Stream content, string name, string type, CancellationToken cancellation) =>

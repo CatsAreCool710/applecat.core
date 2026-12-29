@@ -672,13 +672,13 @@ public static partial class Commands
     internal static string Bare(string text) =>
         text.StartsWith("/^", StringComparison.Ordinal) ? "/" + text[2..].TrimStart('/') : text.StartsWith('^') ? text[1..] : text;
 
-    /// <summary>The same for a command of the user's own.</summary>
+    /// <summary>The same for a command of the user's own, for whatever network. It may be BitlBee, where passwords are told to root.</summary>
     public static bool HasSecret(string body) => HasSecret(body, null);
 
     /// <param name="body">The command, or several with ; between them.</param>
     /// <param name="service">What the service for logging in is called on the network, if it has a name of its own.</param>
     internal static bool HasSecret(string body, string? service) =>
-        SplitCommands(body).Select(Bare).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner, service)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, "")), service));
+        SplitCommands(body).Select(Bare).Any(p => IsKeyCommand(p) || (Inner(p) is { } inner && HasSecret(inner, service)) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(Places().Replace(p, "")), service, isBitlBee: true));
 
     /// <summary>It is said in an encrypted conversation, or to one, as with /msg.</summary>
     private static bool IsHiddenFromScripts(Conversation conversation, string text) =>
@@ -690,7 +690,7 @@ public static partial class Commands
         text = text.StartsWith("/^", StringComparison.Ordinal) ? Bare(text) : text;
         if (text.Length == 0 || text[0] != '/' || text.StartsWith("//", StringComparison.Ordinal))
         {
-            return conversation.IsTalk && LineRedactor.RedactMessage(conversation.Name, text) != text;
+            return conversation.IsTalk && conversation.Network.WithoutPassword(conversation.Name, text) != text;
         }
 
         var (name, rest) = CommandCall.Split(text[1..]);
@@ -699,7 +699,7 @@ public static partial class Commands
             return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + Fill(p, rest, conversation).Trim().TrimStart('/'), depth + 1));
         }
 
-        return IsKeyCommand(text) || IsSecretSetting(app, name, rest) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(text))
+        return IsKeyCommand(text) || IsSecretSetting(app, name, rest) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(text), conversation.Network.NickServTarget, conversation.Network.IsBitlBee)
             || (Inner(text) is { } inner && (HasSecret(inner) || (depth < 5 && HasSecret(app, conversation, "/" + inner.TrimStart('/'), depth + 1))));
     }
 
