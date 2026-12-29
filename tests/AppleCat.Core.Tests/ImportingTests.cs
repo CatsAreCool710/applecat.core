@@ -99,18 +99,110 @@ public sealed class ImportingTests
         Assert.Equal(["Example", "Other"], all.Select(n => n.Config.Name));
         var config = all[0].Config;
         Assert.Equal(("irc.example.org", 6697, true, "ann", "annacc", LoginKind.Password), (config.Host, config.Port, config.UseTls, config.Nick, config.Account, config.Login));
-        Assert.Equal(["irc2.example.org 6667"], config.OtherServers);
+        Assert.Equal(["irc2.example.org 6667 -notls"], config.OtherServers);
         Assert.Equal(["ann_"], config.OtherNicks);
-        Assert.Equal(["#cats"], config.Channels.Select(c => c.Name));
+        Assert.Equal(["#cats", "#dogs"], config.Channels.Select(c => c.Name));
+        Assert.Equal([true, false], config.Channels.Select(c => NetworkEdits.JoinsOnConnect(config, c.Name)));
         Assert.Equal("serv\"er", all[0].Secrets[Secrets.Server(config.Id)]);
         Assert.Equal("second", all[0].Secrets[Secrets.OtherServer(config.Id, "irc2.example.org", 6667)]);
         Assert.Equal("hunter2", all[0].Secrets[Secrets.Account(config.Id)]);
         Assert.Equal("meow", all[0].Secrets[Secrets.ChannelKey(config.Id, "#cats")]);
-        Assert.True(all[0] is { IsOwn: true, HasCommands: true });
+        Assert.True(all[0] is { IsOwn: true, HasCommands: false });
+        Assert.Equal(["/quit"], config.CommandsOnConnect);
+        Assert.False(config.ConnectAtStart);
         Assert.False(all[1].IsOwn);
         Assert.Equal(("usual", "Ann"), (all[1].Config.Nick, all[1].Config.RealName));
-        Assert.All(all, n => Assert.False(n.Config.ConnectAtStart || n.Config.CommandsOnConnect.Count > 0));
     }
+
+    private const string Fuller = """
+        servers = (
+          { address = "spare.example.org"; chatnet = "Net"; port = "6667"; family = "inet"; },
+          { address = "irc.example.org"; chatnet = "Net"; port = "6697"; use_tls = "yes"; autoconnect = "yes"; family = "inet6"; own_host = "2001:db8::5"; no_proxy = "yes"; password = "first"; tls_pinned_cert = "PINNED"; tls_cert = "CERT"; tls_pkey = "KEY"; },
+          { address = "irc.lone.example"; port = "6697"; use_tls = "yes"; autoconnect = "yes"; },
+          { address = "irc.unused.example"; chatnet = "Unused"; port = "6667"; }
+        );
+        chatnets = {
+          Net = { type = "IRC"; host = "192.0.2.7"; usermode = "+ix"; cmdspeed = "2500"; cmdmax = "3"; sasl_mechanism = "EXTERNAL";
+            autosendcmd = "/^msg nickserv identify ann pw1;wait 2000;mode $N +R;/exec rm -rf x;/eval /script load y"; };
+          Unused = { type = "IRC"; };
+        };
+        channels = (
+          { name = "#cats"; chatnet = "net"; autojoin = "yes"; botmasks = "@bot!*@* helper"; autosendcmd = "/msg bot op me\\; now;/say hi"; },
+          { name = "#later"; chatnet = "Net"; password = "meow"; },
+          { name = "#everywhere"; autojoin = "yes"; }
+        );
+        settings = { core = { nick = "ann"; hostname = "198.51.100.9"; }; "irc/core" = { usermode = "+iw"; }; };
+        """;
+
+    [Fact]
+    public void Everything_about_networks_servers_and_channels_comes_along()
+    {
+        var pin = string.Join(':', Enumerable.Repeat("AB", 32));
+        var all = Importing.Read(Fuller.Replace("PINNED", pin, StringComparison.Ordinal));
+
+        Assert.Equal(["Net", "irc.lone.example", "Unused"], all.Select(n => n.Config.ToString()));
+        Assert.Equal([true, true, false], all.Select(n => n.Config.ConnectAtStart));
+        Assert.Equal([true, true, false], all.Select(n => n.IsOwn));
+
+        // The one that is connected to at the start is the first.
+        var config = all[0].Config;
+        Assert.Equal(("irc.example.org", 6697, true, "-6 -host 2001:db8::5"), (config.Host, config.Port, config.UseTls, config.ServerOptions));
+        Assert.Equal(new ServerEntry("spare.example.org", 6667) { UsesTls = false, AddressKind = AppleCat.Irc.Net.AddressKind.IPv4, LocalAddress = "192.0.2.7" }, config.Servers[1]);
+        Assert.Equal("first", all[0].Secrets[Secrets.Server(config.Id)]);
+        Assert.Equal([new string([.. pin.Where(c => c != ':')])], config.AcceptedCertificates);
+        Assert.Equal((ProxyUse.Off, "+ix"), (config.ProxyUse, config.UserModes));
+        Assert.Equal("+iw", all[1].Config.UserModes);
+        Assert.Equal(["2500", "3"], new[] { "send_delay", "send_at_once" }.Select(n => config.Own[n]));
+
+        // A file from elsewhere starts no programs or scripts.
+        Assert.Equal(["/^msg nickserv identify ann pw1", "/wait 2", "/mode $N +R"], config.CommandsOnConnect);
+        Assert.True(all[0].HasCommands);
+        Assert.False(all[1].HasCommands);
+
+        Assert.Equal(["#cats", "#later", "#everywhere"], config.Channels.Select(c => c.Name));
+        Assert.Equal([true, false, true], config.Channels.Select(c => NetworkEdits.JoinsOnConnect(config, c.Name)));
+        Assert.Equal("@bot!*@* helper", config.Channels[0].Bots);
+        Assert.Equal(["/msg bot op me; now", "/say hi"], NetworkDraft.ReadCommands(all[0].Secrets[Secrets.ChannelCommand(config.Id, "#cats")]));
+        Assert.Equal("meow", all[0].Secrets[Secrets.ChannelKey(config.Id, "#later")]);
+        Assert.Equal(["#everywhere"], all[1].Config.Channels.Select(c => c.Name));
+        Assert.Empty(all[2].Config.Channels);
+        Assert.DoesNotContain("pw1", all[0].ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_certificate_is_copied_with_the_key_from_its_own_file() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Mine", Host = "irc.mine.example", Nick = "me", ConnectAtStart = false });
+        var folder = Directory.CreateTempSubdirectory("applecat-import-").FullName;
+        try
+        {
+            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            using var made = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=ann", key, System.Security.Cryptography.HashAlgorithmName.SHA256)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(9));
+            var (its, its2) = (Path.Combine(folder, "ann.crt"), Path.Combine(folder, "ann.key"));
+            await File.WriteAllTextAsync(its, made.ExportCertificatePem(), TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(its2, key.ExportPkcs8PrivateKeyPem(), TestContext.Current.CancellationToken);
+            string Text(string file) => Fuller.Replace("CERT", its.Replace("\\", "\\\\", StringComparison.Ordinal), StringComparison.Ordinal).Replace("KEY", file.Replace("\\", "\\\\", StringComparison.Ordinal), StringComparison.Ordinal);
+
+            var found = Importing.Read(Text(its2))[0];
+            var config = Importing.Add(t.App, found).Config;
+            Assert.Equal(LoginKind.Certificate, config.Login);
+            Assert.False(found.LacksCertificate);
+            using var copy = OwnCertificate.Load(Path.Combine(t.App.DataFolder, config.CertificateFile), t.App.Secrets.Find(Secrets.Certificate(config.Id)));
+            Assert.Equal(made.Thumbprint, copy.Thumbprint);
+            Assert.True(copy.HasPrivateKey);
+            Assert.Equal("1 network imported. It connects when AppleCat starts. Commands on connecting came along for Net. Some commands to run on connecting weren't imported for Net", Importing.Told([found]));
+
+            // Without its key it is of no use, and that is told.
+            var lacking = Importing.Read(Text(Path.Combine(folder, "gone.key")))[0];
+            Assert.Equal(LoginKind.None, Importing.Add(t.App, lacking).Config.Login);
+            Assert.Contains("The certificate couldn't be read for Net", Importing.Told([lacking]), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    });
 
     [Fact]
     public void Letters_are_read_with_the_chosen_server_first()
@@ -119,6 +211,7 @@ public sealed class ImportingTests
 
         Assert.Equal(2, all.Count);
         var config = all[0].Config;
+        Assert.Equal([true, false], all.Select(n => n.Config.ConnectAtStart));
         Assert.Equal(("irc.example.org", 6697, true, "ann", "ann", LoginKind.Password), (config.Host, config.Port, config.UseTls, config.Nick, config.Account, config.Login));
         Assert.Equal(["irc2.example.org +6697"], config.OtherServers);
         Assert.Equal(["#cats", "#dogs"], config.Channels.Select(c => c.Name));
@@ -146,7 +239,7 @@ public sealed class ImportingTests
         var its = Assert.Single(Importing.Read(Sections));
 
         Assert.Equal(("Example", "irc.example.org", 6697, true, "ann"), (its.Config.Name, its.Config.Host, its.Config.Port, its.Config.UseTls, its.Config.Nick));
-        Assert.Equal(["irc2.example.org 6660"], its.Config.OtherServers);
+        Assert.Equal(["irc2.example.org 6660 -notls"], its.Config.OtherServers);
         Assert.False(its.IsOwn);
     }
 

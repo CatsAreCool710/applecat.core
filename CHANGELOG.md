@@ -6,6 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `Importing` takes over which networks connect at the start, from every kind of file. From one with `servers` and `chatnets` it also has commands on connecting and joining, bots, channels that aren't joined by themselves, modes, sending speed, IP version, own address, trusted certificates and the user's certificate (`OwnCertificate.CopyFor`). Commands that start programs or scripts are left out.
+- An imported server without encryption, in a network whose first server has it, is tried without it. It was tried with encryption, and never answered.
 - `FirstLetters` finds a row by the first letters of its name, typed one after the other, for lists that the system has no such thing for.
 - Ten new sounds: `BufferOpened`, `BufferClosed`, `OwnJoin`, `OwnPart`, `CommandFailed` and `UploadDone`, and off at first `Switched`, `Copied`, `Edge` and `Reminder`. The core plays them, except that a program calls `ChatApp.OwnSound` when it copies something or when a key finds no newer message.
 - `ChatApp.DisposeAsync` plays the sound of disconnecting once for all networks, also with the window hidden. The program lets it play to its end.

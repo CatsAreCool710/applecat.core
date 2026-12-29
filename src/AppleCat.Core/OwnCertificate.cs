@@ -55,6 +55,34 @@ public static class OwnCertificate
         return (file, password);
     }
 
+    /// <summary>
+    /// Copies a certificate from elsewhere into the program's own folder, with a password of its own.
+    /// Its key can be in a file of its own. Throws when they can't be read or don't belong together.
+    /// </summary>
+    public static (string File, string Password) CopyFor(ChatApp app, NetworkConfig config, string from, string key, string password)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(key);
+        var isPem = !Path.GetExtension(from).ToUpperInvariant().Equals(".PFX", StringComparison.Ordinal) && !Path.GetExtension(from).ToUpperInvariant().Equals(".P12", StringComparison.Ordinal);
+        using var its = !isPem ? X509CertificateLoader.LoadPkcs12FromFile(from, password, X509KeyStorageFlags.Exportable)
+            : string.IsNullOrEmpty(password) ? X509Certificate2.CreateFromPemFile(from, key.Length > 0 ? key : null)
+            : X509Certificate2.CreateFromEncryptedPemFile(from, password, key.Length > 0 ? key : null);
+        if (!its.HasPrivateKey)
+        {
+            throw new CryptographicException("The certificate has no key");
+        }
+
+        var file = Path.Combine(Backup.Certificates, $"{config.Id}-{app.Clock.GetUtcNow().ToUnixTimeSeconds()}.pfx");
+        var made = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        var full = Path.Combine(app.DataFolder, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        using var stream = PrivateFile.Create(full, replaces: false);
+        stream.Write(its.Export(X509ContentType.Pkcs12, made));
+        return (file, made);
+    }
+
     /// <summary>Opens a PFX or PEM file.</summary>
     public static X509Certificate2 Load(string file, string? password)
     {

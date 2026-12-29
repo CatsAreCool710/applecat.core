@@ -1027,7 +1027,9 @@ A network has a name, one or more servers, and everything that is the same on al
 See: server, channel, connect, bouncer, set, login, register, chanset
 
 ## import
-Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Nothing connects by itself.
+Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Networks that connect at the start there do it here too, from the next time that AppleCat starts.
+
+From a file with servers = ( and chatnets = {, all about networks, servers and channels comes along: which connect at the start, channels to join and those that are only kept, commands on connecting and joining, modes, sending speed, the IP version and certificates. Commands that start programs or scripts stay behind, and AppleCat says so.
 - `/import C:\Users\ann\config`: adds the networks that you changed something in, such as the nick or channels
 - `/import -all C:\Users\ann\config`: adds the ones that the program came with too
 - `/import -list C:\Users\ann\config`: only lists what is in the file, and which of it you have already
@@ -1382,7 +1384,7 @@ See: set
 - `/bind -list zoom`: or those with a word in them
 - `/bind Ctrl+F2 /away Lunch`: Ctrl+F2 runs a command, whatever it did before
 - `/bind Ctrl+F2 /away Lunch; /disconnect Lunch`: one shortcut can run several
-- `/bind Ctrl+D,A /join #cats`: a shortcut of two keys, Ctrl+D and then A
+- `/bind F8,A /join #cats`: a shortcut of two keys, F8 and then A
 {desktop:- `/bind F9 search`: F9 does what is in a menu, besides the keys that it has}
 - `/bind Ctrl+F2`: tells what a shortcut does
 - `/bind -delete Ctrl+F2`: takes it away

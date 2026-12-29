@@ -16,6 +16,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -39,8 +41,23 @@ public sealed class ImportedNetwork
     /// <summary>There was a password that can't be read here.</summary>
     public bool LacksPassword { get; internal set; }
 
-    /// <summary>There were commands for when it connects. A file from elsewhere mustn't make the program do things, so they stay there.</summary>
+    /// <summary>There were commands for when it connects or joins that stay there. A file from elsewhere mustn't start programs, and not every program's commands are like ours.</summary>
     public bool HasCommands { get; internal set; }
+
+    /// <summary>It has a certificate of the user's in files of the other program.</summary>
+    internal (string File, string Key, string Password)? Certificate { get; set; }
+
+    /// <summary>The certificate is what logs in, instead of a password.</summary>
+    internal bool LogsInWithCertificate { get; set; }
+
+    /// <summary>There was a certificate that isn't here or can't be read.</summary>
+    public bool LacksCertificate { get; internal set; }
+
+    /// <summary>One of the secrets is a password. Commands are kept with those too.</summary>
+    internal bool HasPassword { get; set; }
+
+    /// <summary>How many commands run on connecting or joining.</summary>
+    internal int Commands { get; set; }
 
     public override string ToString()
     {
@@ -60,7 +77,8 @@ public sealed class ImportedNetwork
             text.Append(", ").Append(Wording.Count(Config.Channels.Count, "channel", "channels"));
         }
 
-        return text.Append(Secrets.Count > 0 ? ", with password" : LacksPassword ? ", password not included" : "").ToString();
+        text.Append(HasPassword ? ", with password" : LacksPassword ? ", password not included" : "").Append(Certificate is null ? "" : ", with certificate");
+        return text.Append(Config.ConnectAtStart ? ", connects when AppleCat starts" : "").Append(Commands > 0 ? $", {Wording.Count(Commands, "command", "commands")} on connecting" : "").ToString();
     }
 }
 
@@ -121,13 +139,14 @@ public static partial class Importing
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(network);
         var config = network.Config.Copy();
-        var secrets = network.Secrets;
+        var secrets = network.Secrets.ToDictionary();
         if (app.Networks.FirstOrDefault(n => IsUntouched(n) && IsSame(n.Config, config)) is { } unused)
         {
             secrets = secrets.ToDictionary(s => s.Key.Replace(config.Id, unused.Config.Id, StringComparison.Ordinal), s => s.Value);
             config.Id = unused.Config.Id;
             config.Nick = config.Nick.Length > 0 ? config.Nick : unused.Config.Nick;
-            NetworkEdits.Change(unused, config, secrets);
+            TakeCertificate(app, network, config, secrets);
+            NetworkEdits.Change(unused, config, secrets, config.AcceptedCertificates.Count > 0 ? config.AcceptedCertificates : null);
             return unused;
         }
 
@@ -138,22 +157,56 @@ public static partial class Importing
             config.Name = $"{name} ({i})";
         }
 
+        TakeCertificate(app, network, config, secrets);
         return NetworkEdits.Add(app, config, secrets);
+    }
+
+    /// <summary>Keeps a copy of the certificate, so that it is still there when the other program is gone.</summary>
+    private static void TakeCertificate(ChatApp app, ImportedNetwork network, NetworkConfig config, Dictionary<string, string> secrets)
+    {
+        if (network.Certificate is not { } its)
+        {
+            return;
+        }
+
+        try
+        {
+            (config.CertificateFile, secrets[Core.Secrets.Certificate(config.Id)]) = OwnCertificate.CopyFor(app, config, Uploads.PathOf(its.File), its.Key.Length > 0 ? Uploads.PathOf(its.Key) : "", its.Password);
+            config.Login = network.LogsInWithCertificate ? LoginKind.Certificate : config.Login;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException or NotSupportedException)
+        {
+            network.LacksCertificate = true;
+        }
     }
 
     /// <summary>What to tell once some were added.</summary>
     public static string Told(IReadOnlyCollection<ImportedNetwork> added)
     {
         ArgumentNullException.ThrowIfNull(added);
-        var text = $"{Wording.Count(added.Count, "network", "networks")} imported. None connects by itself until you turn that on";
-        var lacking = added.Where(n => n.LacksPassword && n.Secrets.Count == 0).Select(n => n.Config.ToString()).ToList();
+        static string Names(IEnumerable<ImportedNetwork> of) => string.Join(", ", of.Select(n => n.Config.ToString()));
+        var starting = added.Where(n => n.Config.ConnectAtStart).ToList();
+        var text = $"{Wording.Count(added.Count, "network", "networks")} imported. " + (starting.Count == 0 ? "None connects by itself until you turn that on"
+            : $"{(starting.Count == added.Count ? added.Count == 1 ? "It connects" : "They connect" : starting.Count == 1 ? Names(starting) + " connects" : "These connect")} when AppleCat starts"
+                + (starting.Count > 1 && starting.Count < added.Count ? ": " + Names(starting) : ""));
+        var lacking = added.Where(n => n.LacksPassword && !n.HasPassword).Select(n => n.Config.ToString()).ToList();
         if (lacking.Count > 0)
         {
             text += $". Type the password again for {string.Join(", ", lacking)}";
         }
 
-        var commands = added.Where(n => n.HasCommands).Select(n => n.Config.ToString()).ToList();
-        return commands.Count > 0 ? text + $". Commands to run on connecting weren't imported for {string.Join(", ", commands)}" : text;
+        if (added.Where(n => n.LacksCertificate).ToList() is { Count: > 0 } without)
+        {
+            text += $". The certificate couldn't be read for {Names(without)}";
+        }
+
+        if (added.Where(n => n.Commands > 0).ToList() is { Count: > 0 } running)
+        {
+            text += $". Commands on connecting came along for {Names(running)}";
+        }
+
+        return added.Where(n => n.HasCommands).ToList() is { Count: > 0 } commands
+            ? text + $". {(commands.Exists(n => n.Commands > 0) ? "Some commands" : "Commands")} to run on connecting weren't imported for {Names(commands)}" : text;
     }
 
     private static bool IsSame(NetworkConfig a, NetworkConfig b) => a.Host.Equals(b.Host, StringComparison.OrdinalIgnoreCase)
@@ -166,7 +219,6 @@ public static partial class Importing
         var config = network.Config;
         static string Line(string text, int most) => new string([.. text.Where(c => !char.IsControl(c))]).Trim() is var clean && clean.Length > most ? clean[..most] : clean;
         static string Word(string text) => text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) ? "" : text;
-        config.ConnectAtStart = false;
         config.Name = Line(config.Name, 100);
         config.RealName = Line(config.RealName, 200);
         config.UserName = Word(config.UserName);
@@ -175,12 +227,14 @@ public static partial class Importing
         config.OtherNicks = [.. config.OtherNicks.Select(Word).Where(n => n.Length > 0 && n != config.Nick).Distinct().Take(10)];
         config.OtherServers = [.. config.OtherServers.Where(s => ServerEntry.Read(s) is not null).Distinct().Take(20)];
         config.Channels = [.. config.Channels.DistinctBy(c => c.Name.ToUpperInvariant())];
+        config.UserModes = Word(config.UserModes);
+        network.IsOwn |= config.ConnectAtStart;
         return network;
     }
 
     private static ImportedNetwork Make(string name, string host, int port, bool usesTls) => new()
     {
-        Config = new NetworkConfig { Name = name, Host = host.Trim().Trim('[', ']'), Port = port is > 0 and < 65536 ? port : usesTls ? 6697 : 6667, UseTls = usesTls },
+        Config = new NetworkConfig { Name = name, Host = host.Trim().Trim('[', ']'), Port = port is > 0 and < 65536 ? port : usesTls ? 6697 : 6667, UseTls = usesTls, ConnectAtStart = false },
     };
 
     private static void AddChannel(ImportedNetwork to, string name, string key)
@@ -197,9 +251,24 @@ public static partial class Importing
         if (key.Length > 0)
         {
             to.Secrets[Core.Secrets.ChannelKey(to.Config.Id, name)] = key;
+            to.HasPassword = true;
         }
 
         to.IsOwn = true;
+    }
+
+    [GeneratedRegex(@"(?:^|/)[\^-]*(?:exec|script|plugin|load)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Starts();
+
+    /// <summary>Takes over commands with ; between them, but none that starts a program or script.</summary>
+    private static List<string> ReadCommands(ImportedNetwork to, string text)
+    {
+        var all = NetworkDraft.ReadCommands(string.Join(';', text.Split((char[])['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)));
+        var safe = all.Where(c => !Starts().IsMatch(c) && !c.Any(char.IsControl)).ToList();
+        to.HasCommands |= safe.Count < all.Count;
+        to.Commands += safe.Count;
+        to.IsOwn |= all.Count > 0;
+        return safe;
     }
 
     /// <summary>What refers to something kept elsewhere can't be read from here.</summary>
@@ -213,6 +282,7 @@ public static partial class Importing
         {
             to.Config.Login = kind;
             to.Secrets[Core.Secrets.Account(to.Config.Id)] = known;
+            to.HasPassword = true;
         }
         else if (account.Length > 0)
         {
@@ -232,6 +302,7 @@ public static partial class Importing
         if (Readable(password) is { Length: > 0 } known)
         {
             to.Secrets[server is null ? Core.Secrets.Server(to.Config.Id) : NetworkEdits.PasswordName(to.Config, server)] = known;
+            to.HasPassword = true;
         }
         else
         {
@@ -244,7 +315,7 @@ public static partial class Importing
     private static bool IsYes(string text) => text.Trim().ToUpperInvariant() is "YES" or "ON" or "TRUE" or "1";
 
     private static string Server(string host, int port, bool usesTls) =>
-        string.Create(CultureInfo.InvariantCulture, $"{host} {(usesTls ? "+" : "")}{(port > 0 ? port : usesTls ? 6697 : 6667)}");
+        new ServerEntry(host, port is > 0 and < 65536 ? port : usesTls ? 6697 : 6667) { UsesTls = usesTls }.ToString();
 
     // ---- A phone's backup.
 
@@ -290,7 +361,8 @@ public static partial class Importing
                 }
 
                 made.HasCommands = Text("autoCommandsText").Trim().Length > 0 || Text("serviceAuthCommand").Trim().Length > 0;
-                made.IsOwn |= Is("hasConnected") || Is("isFavourite") || Is("autoConnect") || config.Bouncer != BouncerKind.None || made.HasCommands;
+                config.ConnectAtStart = Is("autoConnect");
+                made.IsOwn |= Is("hasConnected") || Is("isFavourite") || config.Bouncer != BouncerKind.None || made.HasCommands;
                 all.Add(made);
             }
         }
@@ -311,50 +383,71 @@ public static partial class Importing
             return [];
         }
 
-        var core = root.Of("settings")?.Of("core");
+        var (core, usual) = (root.Of("settings")?.Of("core"), root.Of("settings")?.Of("irc/core"));
         var nets = root.Of("chatnets") ?? root.Of("ircnets");
+        static string Net(Node of) => of.Text("chatnet") is { Length: > 0 } net ? net : of.Text("ircnet");
         List<ImportedNetwork> all = [];
-        foreach (var server in root.Of("servers")?.Items ?? [])
+        var groups = (root.Of("servers")?.Items ?? []).Where(s => s.Text("address").Length > 0).Index()
+            .GroupBy(s => Net(s.Item) is { Length: > 0 } net ? net : $"\0{s.Index}", s => s.Item, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in groups)
         {
-            var (host, name) = (server.Text("address"), server.Text("chatnet") is { Length: > 0 } net ? net : server.Text("ircnet"));
-            var port = Port(server.Text("port"));
-            var tls = server.Text("use_tls") is { Length: > 0 } given ? given : server.Text("use_ssl");
-            var usesTls = tls.Length > 0 ? IsYes(tls) : port == 6697;
+            // The one that is connected to at the start is the first to try.
+            var servers = group.OrderByDescending(s => IsYes(s.Text("autoconnect"))).ToList();
+            var name = Net(servers[0]);
             var its = name.Length > 0 ? nets?.Of(name) : null;
             if (its?.Text("type") is { Length: > 0 } type && !type.Equals("IRC", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            if (name.Length > 0 && all.Find(n => n.Config.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known)
+            string Of(string own, string everywhere) => its?.Text(own) is { Length: > 0 } text ? text : core?.Text(everywhere) ?? "";
+            string First(params string[] options) => servers.SelectMany(s => options.Select(s.Text)).FirstOrDefault(t => t.Length > 0) ?? "";
+            var from = its?.Text("host") is { Length: > 0 } host ? host : Of("own_host", "hostname");
+            var entries = servers.ConvertAll(s => ServerOf(s, from));
+            var made = Make(name, entries[0].Host, entries[0].Port ?? 0, entries[0].UsesTls == true);
+            var config = made.Config;
+            config.ServerOptions = entries[0].Options;
+            foreach (var (server, entry) in servers.Zip(entries).DistinctBy(p => (p.Second.Host.ToUpperInvariant(), p.Second.Port)))
             {
-                known.Config.OtherServers.Add(Server(host, port, usesTls));
-                AddServerPassword(known, server.Text("password"), ServerEntry.Read(known.Config.OtherServers[^1]));
-                known.IsOwn |= IsYes(server.Text("autoconnect"));
-                continue;
+                if (entry != entries[0])
+                {
+                    config.OtherServers.Add(entry.ToString());
+                }
+
+                AddServerPassword(made, server.Text("password"), entry);
             }
 
-            var made = Make(name, host, port, usesTls);
-            var config = made.Config;
-            made.IsOwn = IsYes(server.Text("autoconnect")) || its?.Text("nick").Length > 0;
-            config.Nick = its?.Text("nick") is { Length: > 0 } nick ? nick : core?.Text("nick") ?? "";
-            config.OtherNicks = [its?.Text("alternate_nick") is { Length: > 0 } other ? other : core?.Text("alternate_nick") ?? ""];
-            config.UserName = its?.Text("username") is { Length: > 0 } user ? user : core?.Text("user_name") ?? "";
-            config.RealName = its?.Text("realname") is { Length: > 0 } real ? real : core?.Text("real_name") ?? "";
-            AddServerPassword(made, server.Text("password"));
-            if (its?.Text("sasl_mechanism").Equals("EXTERNAL", StringComparison.OrdinalIgnoreCase) == false)
+            config.ConnectAtStart = IsYes(servers[0].Text("autoconnect"));
+            made.IsOwn |= its?.Text("nick").Length > 0;
+            (config.Nick, config.OtherNicks) = (Of("nick", "nick"), [Of("alternate_nick", "alternate_nick")]);
+            (config.UserName, config.RealName) = (Of("username", "user_name"), Of("realname", "real_name"));
+            config.UserModes = its?.Text("usermode") is { Length: > 0 } modes ? modes : usual?.Text("usermode") ?? "";
+            config.ProxyUse = servers.Exists(s => IsYes(s.Text("no_proxy"))) ? ProxyUse.Off : ProxyUse.Default;
+            config.AcceptedCertificates = [.. servers.SelectMany(s => new[] { s.Text("tls_pinned_cert"), s.Text("ssl_pinned_cert") }).Select(OwnCertificate.ReadFingerprint).OfType<string>().Distinct()];
+            Pace(config, "send_delay", its?.Text("cmdspeed") is { Length: > 0 } speed ? speed : First("cmd_queue_speed"));
+            Pace(config, "send_at_once", its?.Text("cmdmax") is { Length: > 0 } most ? most : First("cmds_max_at_once"));
+            if (First("tls_cert", "ssl_cert") is { Length: > 0 } certificate)
+            {
+                (made.Certificate, made.IsOwn) = ((certificate, First("tls_pkey", "ssl_pkey"), First("tls_pass", "ssl_pass")), true);
+            }
+
+            if (its?.Text("sasl_mechanism").Equals("EXTERNAL", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                (made.LogsInWithCertificate, config.Account) = (true, its.Text("sasl_username"));
+                (made.LacksCertificate, made.IsOwn) = (made.Certificate is null, true);
+            }
+            else if (its is not null)
             {
                 AddLogin(made, its.Text("sasl_username"), its.Text("sasl_password"));
             }
 
-            made.HasCommands = its?.Text("autosendcmd").Length > 0;
-            made.IsOwn |= made.HasCommands;
+            config.CommandsOnConnect = ReadCommands(made, its?.Text("autosendcmd") ?? "");
             foreach (var channel in root.Of("channels")?.Items ?? [])
             {
-                var on = channel.Text("chatnet") is { Length: > 0 } where ? where : channel.Text("ircnet");
-                if (name.Length > 0 && on.Equals(name, StringComparison.OrdinalIgnoreCase) && IsYes(channel.Text("autojoin")))
+                // Without a network, it is for all of them. Those that only came with the program don't get it.
+                if (Net(channel) is var on && (on.Length == 0 ? made.IsOwn || config.ConnectAtStart : on.Equals(name, StringComparison.OrdinalIgnoreCase)))
                 {
-                    AddChannel(made, channel.Text("name"), channel.Text("password"));
+                    AddChannel(made, channel);
                 }
             }
 
@@ -362,6 +455,51 @@ public static partial class Importing
         }
 
         return all;
+    }
+
+    /// <summary>A channel with what goes with it, also one that isn't joined on connecting.</summary>
+    private static void AddChannel(ImportedNetwork to, Node channel)
+    {
+        var before = to.Config.Channels.Count;
+        AddChannel(to, channel.Text("name"), channel.Text("password"));
+        if (to.Config.Channels.Count == before)
+        {
+            return;
+        }
+
+        var made = to.Config.Channels[^1];
+        NetworkEdits.SetJoinsOnConnect(to.Config, made.Name, IsYes(channel.Text("autojoin")));
+        made.Bots = new string([.. channel.Text("botmasks").Where(c => !char.IsControl(c))]).Trim();
+        if (ReadCommands(to, channel.Text("autosendcmd")) is { Count: > 0 } commands)
+        {
+            to.Secrets[Core.Secrets.ChannelCommand(to.Config.Id, made.Name)] = NetworkDraft.JoinCommands(commands);
+        }
+    }
+
+    /// <param name="from">The address to connect from that its network has.</param>
+    private static ServerEntry ServerOf(Node server, string from)
+    {
+        var port = Port(server.Text("port"));
+        var tls = server.Text("use_tls") is { Length: > 0 } given ? given : server.Text("use_ssl");
+        var usesTls = tls.Length > 0 ? IsYes(tls) : port == 6697;
+        from = server.Text("own_host") is { Length: > 0 } own ? own : from;
+        return new ServerEntry(server.Text("address").Trim().Trim('[', ']'), port is > 0 and < 65536 ? port : usesTls ? 6697 : 6667)
+        {
+            UsesTls = usesTls,
+            AddressKind = server.Text("family").ToUpperInvariant() switch { "INET" => AddressKind.IPv4, "INET6" => AddressKind.IPv6, _ => null },
+
+            // A name for it can't be used, only the address itself.
+            LocalAddress = IPAddress.TryParse(from, out var address) ? address.ToString() : "",
+        };
+    }
+
+    /// <summary>How fast to send, when it is something else than usual. What is out of range stays as usual.</summary>
+    private static void Pace(NetworkConfig config, string option, string text)
+    {
+        if (Port(text) is > 0 and var number)
+        {
+            Options.Network.First(o => o.Name == option).Write(config, number.ToString(CultureInfo.InvariantCulture));
+        }
     }
 
     /// <summary>A value, or a group or list of others.</summary>
@@ -571,6 +709,8 @@ public static partial class Importing
         (config.Nick, config.OtherNicks) = (nicks.FirstOrDefault() ?? "", [.. nicks.Skip(1)]);
         (config.UserName, config.RealName) = (Plain("username"), Plain("realname"));
 
+        config.ConnectAtStart = IsYes(Of("autoconnect"));
+
         // Every network that is in this file was added by the user.
         made.IsOwn = true;
         AddServerPassword(made, Own("password"));
@@ -622,7 +762,8 @@ public static partial class Importing
     private static List<ImportedNetwork> FromLetters(string text)
     {
         const int UsesTls = 4;
-        const int IsWanted = 8 + 64;
+        const int IsStarted = 8;
+        const int IsWanted = 64;
         List<ImportedNetwork> all = [];
         foreach (var part in text.Split("\nN=").Skip(text.StartsWith("N=", StringComparison.Ordinal) ? 0 : 1))
         {
@@ -644,6 +785,7 @@ public static partial class Importing
             var config = made.Config;
             config.OtherServers = [.. servers.Skip(1).Select(s => Server(s.Host, Port(s.Port), Tls(s.Port)))];
             (config.Nick, config.OtherNicks, config.UserName, config.RealName) = (Of('I'), [Of('i')], Of('U'), Of('R'));
+            config.ConnectAtStart = (flags & IsStarted) != 0;
             made.IsOwn = (flags & IsWanted) != 0 || config.Nick.Length > 0;
             var account = config.UserName.Length > 0 ? config.UserName : config.Nick;
             switch (Port(Of('L')))
