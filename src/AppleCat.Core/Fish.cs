@@ -76,12 +76,17 @@ internal static class FishText
         }
         catch (DecoderFallbackException)
         {
-            // An old client, or the wrong key.
-            found = Encoding.Latin1.GetString(said);
+            // An old client, or the wrong key. Curly quotes and the like are only believed among plain letters.
+            if (said.Any(b => b is >= 0x80 and < 0xA0) && said.Count(b => b is >= 0x20 and < 0x7F) <= said.Length / 2)
+            {
+                return null;
+            }
+
+            found = TextEncodings.Western.GetString(said);
         }
 
         // A wrong key gives noise, which has characters in it that nobody types.
-        return found.Length == 0 || FormattedText.Strip(found).Any(char.IsControl) ? null : found;
+        return found.Length == 0 || FormattedText.Strip(found).Any(c => char.IsControl(c) && c != '\t') ? null : found;
     }
 
     private static byte[]? Read(string text, out bool isEcb)
