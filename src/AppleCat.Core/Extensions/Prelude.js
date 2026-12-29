@@ -342,7 +342,8 @@
         }
       }
     }, -1000);
-    applecat.on("nickChanged", ({ network, oldNick, newNick }) => {
+    applecat.on("nickChanged", ({ network, oldNick, newNick, isHistory }) => {
+      if (isHistory) return;
       for (const one of waiting) {
         if (one.from !== null && one.where.network === network && network.same(one.from, oldNick)) one.from = newNick;
       }

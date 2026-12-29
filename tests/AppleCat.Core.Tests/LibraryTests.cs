@@ -379,6 +379,25 @@ public sealed class LibraryTests : IDisposable
     };
 
     [Fact]
+    public void A_script_waiting_for_an_answer_ignores_old_nick_changes() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        t.Network.Handle(new JoinedEvent("#cats", new UserInfo("me"), IsSelf: true));
+        Assert.Null(Load(t, "asks", """
+            applecat.command("ask", async (nick, where) => {
+              const answer = await applecat.waitFor(applecat.networks[0].find("#cats"), { from: nick });
+              where.print(answer.text);
+            });
+            """));
+        var asked = Type(t, "/ask ann");
+        t.Network.Handle(new NickChangedEvent("ann", "anna", ["#cats"], false) { IsHistory = true });
+        t.Network.Handle(In("#cats", "anna", "from another person"));
+        t.Network.Handle(In("#cats", "ann", "from ann"));
+        Assert.True(await asked.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Equal("from ann", Last(t));
+    });
+
+    [Fact]
     public void Scripts_limit_themselves_and_wait_for_answers() => OneThread.Run(async () =>
     {
         await using var t = App();
