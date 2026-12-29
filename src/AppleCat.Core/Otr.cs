@@ -60,7 +60,6 @@ public sealed class OtrKnownKey
 /// </summary>
 public sealed class Otr : IDisposable
 {
-    private const string Mark = "?OTR";
     private const string ErrorMark = "?OTR Error:";
     private const string Action = "/me ";
 
@@ -71,6 +70,9 @@ public sealed class Otr : IDisposable
     private static readonly TimeSpan AgreedFor = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan TellEvery = TimeSpan.FromMinutes(1);
 
+    /// <summary>How many of our own lines are remembered, which is more than the longest message has.</summary>
+    private const int MostSent = 100;
+
     private readonly ChatNetwork _network;
     private readonly List<Person> _people = [];
     private readonly List<MessageEvent> _held = [];
@@ -80,7 +82,7 @@ public sealed class Otr : IDisposable
     private long _polledAt;
     private bool _isDisposed;
 
-    internal Otr(ChatNetwork network) => _network = network;
+    internal Otr(ChatNetwork network) => (_network, _elsewhere) = (network, new(network.Names));
 
     /// <summary>Someone we talk with, or did since the program started.</summary>
     private sealed class Person(string id, string nick)
@@ -161,7 +163,7 @@ public sealed class Otr : IDisposable
         person.HoldsNext = false;
         person.AskedAt = person.WantedAt = _network.App.Clock.GetTimestamp();
         person.ToldAt = null;
-        if (!await _network.SendAsync("PRIVMSG", nick, "?OTRv23?"))
+        if (!await SendAsync(nick, ["?OTRv23?"]))
         {
             person.AskedAt = null;
             return false;
@@ -340,8 +342,8 @@ public sealed class Otr : IDisposable
             return e;
         }
 
-        // Only at the start: people also write about it.
-        if (!e.Text.StartsWith(Mark, StringComparison.Ordinal))
+        // Only at the start, and only what programs write: people also write about it.
+        if (OtrLine.Read(e.Text) is not { } line)
         {
             var tag = e.Text.IndexOf(Tag, StringComparison.Ordinal);
             return tag < 0 ? e : e with { Text = e.Text[..tag] + WithoutTag(e.Text[(tag + Tag.Length)..]) };
@@ -350,7 +352,18 @@ public sealed class Otr : IDisposable
         // Our own come back from the server, and from other programs of ours that have their own keys.
         if (e.IsOwn)
         {
-            return e.SendId is null ? null : e;
+            if (e.SendId is not null)
+            {
+                return e;
+            }
+
+            Saw(nick, e, line);
+            return null;
+        }
+
+        if (IsForAnother(nick, line))
+        {
+            return null;
         }
 
         // The keys for old ones are gone, which is what OTR is for.
@@ -362,7 +375,7 @@ public sealed class Otr : IDisposable
         var person = PersonOf(nick);
         if (!person.IsWanted && !MayAnswer(person))
         {
-            Refuse(person, e.Text);
+            Refuse(person, e.Text, line);
             return null;
         }
 
@@ -498,6 +511,11 @@ public sealed class Otr : IDisposable
     private void ForgetOld()
     {
         var clock = _network.App.Clock;
+        foreach (var (nick, _) in _elsewhere.Where(o => clock.GetElapsedTime(o.Value.At) > AgreedFor).ToList())
+        {
+            _elsewhere.Remove(nick);
+        }
+
         foreach (var person in _people.Where(p => p.AskedAt is null && !p.IsLost && !p.HoldsNext).ToList())
         {
             if (person.WantedAt is { } at && clock.GetElapsedTime(at) > AgreedFor && StateOf(person.Nick) == OtrState.Off)
@@ -563,9 +581,56 @@ public sealed class Otr : IDisposable
         _ => false,
     };
 
-    /// <summary>Someone wants to talk, or thinks we do already. They don't get an answer, as that would show our key.</summary>
-    private void Refuse(Person person, string line)
+    // ---- Other programs of the same user, behind the same bouncer or with the same account.
+
+    /// <summary>What another program of ours sent to someone, by their nick: its number, or 0 without one, and when.</summary>
+    private readonly Dictionary<string, (uint Program, long At)> _elsewhere;
+
+    /// <summary>The newest that we sent ourselves, as the server can say them back to us.</summary>
+    private readonly Queue<string> _sent = [];
+
+    /// <summary>
+    /// A line that went out under our nick. When it isn't from here, another program of ours is
+    /// talking with them, and what comes back is for that one.
+    /// </summary>
+    private void Saw(string nick, MessageEvent e, OtrLine line)
     {
+        if (!e.IsHistory && line.Kind != OtrLineKind.Error && !_sent.Contains(e.Text))
+        {
+            _elsewhere[nick] = (line.From, _network.App.Clock.GetTimestamp());
+        }
+    }
+
+    /// <summary>
+    /// Whether a line is for another program of ours. Since version 3 they say which one they mean.
+    /// The first answer to someone who asked doesn't, and neither does version 2.
+    /// </summary>
+    private bool IsForAnother(string nick, OtrLine line)
+    {
+        if (line.To != 0 && line.To != _network.Config.OtrInstance)
+        {
+            return true;
+        }
+
+        var person = Find(nick);
+        return _elsewhere.TryGetValue(nick, out var other) && _network.App.Clock.GetElapsedTime(other.At) <= AgreedFor && StateOf(nick) != OtrState.On && line.Kind switch
+        {
+            OtrLineKind.Answer => person is not { IsWanted: true },
+            OtrLineKind.Data or OtrLineKind.Piece => other.Program == line.To && person?.AskedAt is null
+                && !(person?.AnsweredAt is { } at && _network.App.Clock.GetElapsedTime(at) <= WaitFor),
+            _ => false,
+        };
+    }
+
+    /// <summary>Someone wants to talk, or thinks we do already. They don't get an answer, as that would show our key.</summary>
+    private void Refuse(Person person, string line, OtrLine about)
+    {
+        // Nobody said anything with these, and they are for whoever began.
+        if (about.Kind is OtrLineKind.KeyExchange or OtrLineKind.Piece || about.IsUnimportant)
+        {
+            return;
+        }
+
         var clock = _network.App.Clock;
         if (_network.App.Preferences.OtrAnswer == OtrAnswer.NoOne || (person.ToldAt is { } at && clock.GetElapsedTime(at) < TellEvery))
         {
@@ -573,15 +638,13 @@ public sealed class Otr : IDisposable
         }
 
         person.ToldAt = clock.GetTimestamp();
-        if (line.StartsWith(ErrorMark, StringComparison.Ordinal))
+        if (about.Kind == OtrLineKind.Error)
         {
             Tell(person, $"The program of {person.Nick} says: {line[ErrorMark.Length..].Trim()}");
             return;
         }
 
-        var type = IsAvailable ? LibOtr.TypeOf(line) : LibOtr.MessageType.Query;
-        var isRequest = type is LibOtr.MessageType.Query or LibOtr.MessageType.DhCommit or LibOtr.MessageType.Unknown;
-        Tell(person, !isRequest ? $"{person.Nick} said something in an Off-the-Record chat that isn't there any more. To start a new one, type /otr init"
+        Tell(person, about.Kind == OtrLineKind.Data ? $"{person.Nick} said something in an Off-the-Record chat that isn't there any more. To start a new one, type /otr init"
             : !IsAvailable ? $"{person.Nick} wants to start OTR, which needs libotr"
             : $"{person.Nick} wants to start OTR. Accept with /otr init", SoundEvent.Private);
     }
@@ -660,6 +723,12 @@ public sealed class Otr : IDisposable
     {
         foreach (var line in lines)
         {
+            _sent.Enqueue(line);
+            if (_sent.Count > MostSent)
+            {
+                _sent.Dequeue();
+            }
+
             if (!await _network.SendAsync("PRIVMSG", nick, line))
             {
                 return false;

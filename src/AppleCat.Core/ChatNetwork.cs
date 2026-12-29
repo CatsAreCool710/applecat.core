@@ -2132,7 +2132,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private bool IsForEncrypted(IrcMessage message) =>
         message.Parameters.Length > 1 && message.Command.ToUpperInvariant() is "PRIVMSG" or "NOTICE"
-        && message.Parameters[^1] is var text && !text.StartsWith("?OTR", StringComparison.Ordinal)
+        && message.Parameters[^1] is var text && OtrLine.Read(text) is null
         && (text is not ['\x01', ..] || text.StartsWith("\u0001ACTION ", StringComparison.Ordinal))
         && message.Parameters[0].Split(',').Any(t => t.TrimStart([.. Rules.StatusMessageSymbols]) is var place && (Fish.Has(place) || Otr.StateOf(place) != OtrState.Off));
 
