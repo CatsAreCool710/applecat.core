@@ -104,6 +104,80 @@ public sealed class CarefulTests : IDisposable
         Assert.True(Commands.HasSecret(t.App, t.Network.Server, "/msg NickServ,root identify hunter2"));
     });
 
+    // ---- Logging in without showing the password.
+
+    [Fact]
+    public void A_server_that_took_the_better_way_does_not_get_the_password_itself() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.SecureConfig();
+        (config.Login, config.Account) = (LoginKind.Password, "ann");
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.Account(config.Id), "hunter2");
+        t.Network.Handle(new LoginSucceededEvent("ann", "SCRAM-SHA-256"));
+        Assert.Equal("SCRAM-SHA-256", config.KnownLoginMethod);
+
+        await t.App.StartAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => server.Accept("sasl message-tags"));
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("used to take your password without seeing it", StringComparison.Ordinal)), "why");
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("AUTHENTICATE", StringComparison.Ordinal));
+
+        // The user can allow it.
+        Assert.True(await Type(t, "/network set sasl_method plain"));
+        _ = t.Network.ConnectAsync();
+        await server.Accept("sasl message-tags");
+        Assert.EndsWith("ann hunter2", server.Login, StringComparison.Ordinal);
+        await t.Until(() => t.Network.Config.KnownLogin.Length == 0, "forgotten");
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Without_that_login_NickServ_does_not_get_the_password_either(bool isKnown) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.SecureConfig();
+        (config.Login, config.Account, config.ConnectsWithoutLogin) = (LoginKind.Password, "ann", true);
+        config.KnownLogin = isKnown ? $"SCRAM-SHA-512 {config.Host} ann" : "";
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.Account(config.Id), "hunter2");
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.Equal(!isKnown, await Type(t, "/login"));
+        await Type(t, "/quote END");
+        await server.Expect("END");
+        Assert.Equal(!isKnown, server.Received.Exists(l => l.Contains("hunter2", StringComparison.Ordinal)));
+    });
+
+    [Fact]
+    public void How_a_login_worked_counts_for_that_server_account_and_password() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", Login = LoginKind.Password, Account = "ann" });
+        var name = Secrets.Account(t.Network.Config.Id);
+        t.Secrets.Keep(name, "hunter2");
+
+        // Another account, as with /login, and one that only took the password itself.
+        t.Network.Handle(new LoginSucceededEvent("bob", "SCRAM-SHA-512"));
+        t.Network.Handle(new LoginSucceededEvent("ann", "PLAIN"));
+        Assert.Null(t.Network.Config.KnownLoginMethod);
+        t.Network.Handle(new LoginSucceededEvent("Ann", "SCRAM-SHA-512"));
+        string? After(Action<NetworkConfig> change, string password = "hunter2")
+        {
+            var config = t.Network.Config.Copy();
+            change(config);
+            NetworkEdits.Change(t.Network, config, new Dictionary<string, string> { [name] = password });
+            return t.Network.Config.KnownLoginMethod;
+        }
+
+        Assert.Equal("SCRAM-SHA-512", After(c => c.Name = "Other"));
+        Assert.Null(After(c => c.Account = "bob"));
+        Assert.Null(After(c => (c.Account, c.Host) = ("ann", "irc2.test")));
+        Assert.Null(After(c => (c.Host, c.SaslMethod) = ("irc.test", SaslMethod.Plain)));
+        Assert.Equal("SCRAM-SHA-512", After(c => c.SaslMethod = SaslMethod.Automatic));
+        Assert.Null(After(_ => { }, "new"));
+    });
+
     // ---- Files, and the certificate that is trusted.
 
     [Fact]

@@ -120,6 +120,12 @@ public static partial class NetworkEdits
             SetJoinsOnConnect(old, channel.Name, JoinsOnConnect(config, channel.Name));
         }
 
+        if (hasNewPassword)
+        {
+            // How the old one was taken says nothing about it.
+            old.KnownLogin = "";
+        }
+
         app.ChangeNetwork(network, config);
         if (trusted is not null)
         {

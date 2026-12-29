@@ -812,7 +812,7 @@ See: login, register
 - `/network set certificate_file C:\Users\ann\irc.pem`: logs in with that certificate
 
 ## sasl_method
-- automatic: the safest that the server has
+- automatic: the safest that the server has. Once the server has taken the password without seeing it, AppleCat doesn't send the password itself any more
 - scram_sha512 and scram_sha256: the server never sees the password itself
 - plain: sends the password, over the encrypted connection
 

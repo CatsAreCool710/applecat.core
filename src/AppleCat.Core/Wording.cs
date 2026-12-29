@@ -682,7 +682,11 @@ public sealed class Wording(Func<Preferences> preferences)
         return e.RetryIn is { } wait ? $"{what.TrimEnd('.')}. Trying again in {Duration(wait)}{(e.LeavesIPv6 ? ", over IPv4 if possible" : "")}" : what;
     }
 
-    public static string LoginFailed(LoginFailedEvent e) => e.Failure switch
+    /// <summary>The server took the password without seeing it before, and wants to see it now.</summary>
+    internal const string WantsPassword = "Not logged in: this server used to take your password without seeing it, and now wants the password itself. "
+        + "Either the password is wrong, or something changed on the server, or it isn't the real one. If you trust it, type /network set sasl_method plain";
+
+    public static string LoginFailed(LoginFailedEvent e) => e.KnownMethod is not null ? WantsPassword : e.Failure switch
     {
         LoginFailure.NotOffered => "SASL login isn't available",
         LoginFailure.NoUsableMethod => "The server has no login of the kind that was chosen. If it has NickServ, choose that in the network's settings",

@@ -90,7 +90,11 @@ public sealed partial class ChatNetwork
             }
             catch (RequestFailedException e) when (e.Code == "UNSUPPORTED" && details.Password is not null)
             {
-                // Then NickServ has to do.
+                // Then NickServ has to do, which would see the password itself.
+                if (Config.KnownLoginMethod is not null && details.Account.Equals(Config.LoginAccount, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Failed(Wording.WantsPassword);
+                }
             }
             catch (RequestFailedException e) when (e.Code == "LOGIN_FAILED")
             {
@@ -116,6 +120,23 @@ public sealed partial class ChatNetwork
             App.Announcer.Answer(text);
             Tell(null, LineKind.Error, Levels.ClientError, text, isSaid: false, place: Preferences.ErrorsGo);
             return false;
+        }
+    }
+
+    /// <summary>The login from the settings worked, so the next one doesn't have to be less safe.</summary>
+    private void LearnLogin(LoginSucceededEvent e)
+    {
+        if (Config is not { Login: LoginKind.Password, Bouncer: BouncerKind.None } || !e.Account.Equals(Config.LoginAccount, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var known = e.Method.StartsWith("SCRAM", StringComparison.OrdinalIgnoreCase) ? $"{e.Method} {Config.Host.Trim()} {Config.LoginAccount}" : "";
+        if (known != Config.KnownLogin)
+        {
+            Config.KnownLogin = known;
+            App.SaveSoon();
+            RefreshSettings();
         }
     }
 
@@ -169,7 +190,7 @@ public sealed partial class ChatNetwork
         {
             // The better way where the server has it, and nobody can listen.
             Config.Login = _capabilities.Contains("sasl") && Config.UseTls ? LoginKind.Password : LoginKind.NickServ;
-            Config.Account = Nick;
+            (Config.Account, Config.KnownLogin) = (Nick, "");
             App.Secrets.Keep(Core.Secrets.Account(Config.Id), password);
             App.SaveSoon();
         }

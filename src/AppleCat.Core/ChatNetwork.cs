@@ -845,7 +845,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ServerPassword = Secret(Core.Secrets.Server(c.Id)),
             Login = c.Login is LoginKind.None or LoginKind.NickServ ? null : new LoginDetails
             {
-                Account = Text(c.Account) ?? c.Nick.Trim(),
+                Account = c.LoginAccount,
                 Password = c.Login == LoginKind.Password ? Secret(Core.Secrets.Account(c.Id)) : null,
                 UseClientCertificate = c.Login == LoginKind.Certificate,
                 Sign = key is null ? null : challenge => key.SignHash(challenge, DSASignatureFormat.Rfc3279DerSequence),
@@ -859,6 +859,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 IsOptional = c.ConnectsWithoutLogin,
                 Device = Text(c.Device),
             },
+            KnownLoginMethod = c.KnownLoginMethod,
             Bouncer = c.Bouncer == BouncerKind.None ? null : new BouncerLogin
             {
                 Kind = c.Bouncer,
@@ -2771,6 +2772,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case PlaybackEndedEvent e:
                 Played(e.Time);
+                break;
+            case LoginSucceededEvent e:
+                LearnLogin(e);
                 break;
             case OwnAccountChangedEvent e:
                 if (e.Account != Account)
