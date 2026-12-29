@@ -94,6 +94,29 @@ public sealed class ConnectedTests
     });
 
     [Fact]
+    public void History_and_search_stop_when_the_server_takes_back_batches() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("batch message-tags server-time draft/chathistory soju.im/search");
+        await server.Expect("CHATHISTORY TARGETS");
+        await server.Send(":s BATCH +t draft/chathistory-targets", ":s BATCH -t");
+        await t.Until(() => t.Network.CanSearch, "the server offers search");
+        await server.Send(":s CAP me DEL :batch");
+        await t.Until(() => !t.Network.Can("batch"), "batches taken back");
+        Assert.True(t.Network.Can("draft/chathistory"));
+        Assert.False(t.Network.CanSearch);
+
+        await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End", ":ann!u@h PRIVMSG #a :hello");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "hello"), "the server's own playback");
+        Assert.True(t.Conversation("#a").IsCaughtUp);
+        await server.Send("PING :end");
+        await server.Expect("PONG");
+        Assert.Single(server.Received, l => l.StartsWith("CHATHISTORY", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void Connects_joins_talks_and_leaves() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

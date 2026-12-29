@@ -48,9 +48,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private const int HistoryPage = 100;
 
-    /// <summary>However few a server gives at once, it isn't asked more often than this for one conversation.</summary>
-    private const int MostHistoryPages = 200;
-
     private IrcNetwork? _irc;
     private Task _pump = Task.CompletedTask;
     private ImmutableSortedSet<string> _capabilities = [];
@@ -315,7 +312,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public bool CanDelete => Can("draft/message-redaction");
 
     /// <summary>The bouncer can search what it keeps.</summary>
-    public bool CanSearch => Can("soju.im/search");
+    public bool CanSearch => Can("batch") && Can("soju.im/search");
 
     /// <summary>
     /// Searches what the bouncer keeps, in one conversation or in all of this network, newest first.
@@ -536,7 +533,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return true;
     }
 
-    private bool HasServerHistory => Can("draft/chathistory");
+    private bool HasServerHistory => Can("batch") && Can("draft/chathistory");
 
     // ---- Connecting.
 
@@ -1047,6 +1044,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             KeepDraft(conversation);
         }
 
+        _withoutHistory.Remove(conversation);
         Conversations.Remove(conversation);
         App.LookAtList();
         _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, conversation.Name)) ?? "");
@@ -1430,11 +1428,55 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    // What was missing when we connected, before newer messages move the time on.
+    private readonly Dictionary<Conversation, (DateTimeOffset? Known, DateTimeOffset At)> _withoutHistory = [];
+    private DateTimeOffset? _chatsBeforeHistory;
+    private bool _toldOfMissingChats;
+
+    private void RememberBeforeHistory(Conversation conversation, DateTimeOffset at) =>
+        _withoutHistory.TryAdd(conversation, (conversation.Config?.CaughtUpTo, at));
+
+    private async Task HistoryStartedAsync(DateTimeOffset at)
+    {
+        var ready = _readyAt;
+        _hasAllChats = false;
+        var channels = Conversations.Where(c => c.Kind == ConversationKind.Channel && c.IsIn).ToList();
+        foreach (var conversation in channels.Concat(Conversations.Where(c => c.Kind == ConversationKind.Chat)))
+        {
+            conversation.IsCaughtUp = false;
+            if (_withoutHistory.TryGetValue(conversation, out var earlier) && conversation.Config is { } config)
+            {
+                // Leave the gap for the next connection if this one breaks before the answer.
+                config.CaughtUpTo = earlier.Known ?? conversation.NewestBefore(earlier.At)?.Time;
+                App.SaveSometime();
+            }
+        }
+
+        foreach (var channel in channels)
+        {
+            if (!HasServerHistory || ready != _readyAt)
+            {
+                return;
+            }
+
+            if (channel.IsIn && Conversations.Contains(channel))
+            {
+                await CatchUpAsync(channel, at);
+            }
+        }
+
+        if (HasServerHistory && ready == _readyAt)
+        {
+            await FindMissedChatsAsync(at);
+        }
+    }
+
     /// <summary>Gets what was said while we were away, from where we left off.</summary>
     private async Task CatchUpAsync(Conversation conversation, DateTimeOffset arrivedAt)
     {
         if (!HasServerHistory || _irc is not { } irc)
         {
+            RememberBeforeHistory(conversation, arrivedAt);
             // ZNC's playback says when it is over. Without any of that, there is nothing to wait for.
             conversation.IsCaughtUp = !Can("znc.in/playback");
             return;
@@ -1452,11 +1494,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
             // Some servers give only a few at once, so it is the messages that count, not how often it asks.
             var (atOnce, came) = (Math.Min(HistoryPage, most), 0);
-            var known = conversation.Config?.CaughtUpTo;
-            var point = known is { } time ? new HistoryPoint(time, null) : conversation.NewestBefore(arrivedAt);
-            for (var i = 0; ; i++)
+            var (known, at) = _withoutHistory.Remove(conversation, out var earlier) ? earlier : (conversation.Config?.CaughtUpTo, arrivedAt);
+            var point = known is { } time ? new HistoryPoint(time, null) : conversation.NewestBefore(at);
+            while (true)
             {
-                if (point is null || came >= most || i == MostHistoryPages)
+                if (point is null || came >= most)
                 {
                     // New to us, or away for so long that the newest matter more than everything in between.
                     var newest = await irc.GetHistoryAsync(conversation.Name, limit: atOnce);
@@ -1482,7 +1524,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 ShowPage(conversation, page);
                 came += page.Events.Length;
-                if (page.IsEnd || page.Newest is null)
+                if (page.IsEnd || page.Newest is null || page.Newest.Time < point.Time
+                    || (page.Newest.Time == point.Time && (page.Newest.MessageId is null || page.Newest.MessageId == point.MessageId)))
                 {
                     break;
                 }
@@ -1518,6 +1561,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _hasAllChats = true;
         foreach (var conversation in Conversations.Where(c => c.IsTalk))
         {
+            if (!HasServerHistory)
+            {
+                RememberBeforeHistory(conversation, time);
+            }
+
             conversation.ForgetReplayed();
             HasAll(conversation, time);
             if (App.IsReading(conversation))
@@ -1582,6 +1630,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (!HasServerHistory || _irc is not { } irc)
         {
+            _chatsBeforeHistory = Config.ChatsSeenUpTo ?? SeenBefore ?? arrivedAt.AddDays(-7);
             if (!Can("znc.in/playback"))
             {
                 Played(arrivedAt);
@@ -1595,11 +1644,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         DateTimeOffset? until = null;
         try
         {
-            var since = Config.ChatsSeenUpTo ?? await App.History.NewestAsync(Config.Id) ?? arrivedAt.AddDays(-7);
+            var since = Config.ChatsSeenUpTo ?? _chatsBeforeHistory ?? await App.History.NewestAsync(Config.Id) ?? arrivedAt.AddDays(-7);
+            _chatsBeforeHistory = null;
             SeenBefore = since;
             (var all, until) = await FindConversationsAsync(irc, since, arrivedAt.AddMinutes(1));
-            if (until is not null)
+            if (until is not null && !_toldOfMissingChats)
             {
+                _toldOfMissingChats = true;
                 Tell(null, LineKind.Info, Levels.ClientNotice, "Not every private chat from while you were away could be asked for. /query NICK opens one and gets its history");
             }
 
@@ -2818,8 +2869,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     }
                 }
 
+                var hadHistory = HasServerHistory;
                 _capabilities = e.Enabled;
                 (KeepsProfiles, OfferedCapabilities, RefusedCapabilities, WithdrawnCapabilities) = (e.KeepsProfiles, e.Offered, e.Refused, e.Withdrawn);
+                if (!hadHistory && HasServerHistory && _readyAt is not null)
+                {
+                    _ = WatchAsync(HistoryStartedAsync(e.Time));
+                }
+
                 break;
             case ServerRulesChangedEvent e:
                 UseRules(e.Rules);
@@ -3880,6 +3937,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         (OfferedCapabilities, RefusedCapabilities, WithdrawnCapabilities) = (ImmutableSortedDictionary<string, string>.Empty, [], []);
         Profiles.Reset();
         _hasAllChats = false;
+        _withoutHistory.Clear();
+        _toldOfMissingChats = false;
+        _chatsBeforeHistory = null;
         if (_listedAt is not null)
         {
             // The rest won't come, so a window needn't wait for it.

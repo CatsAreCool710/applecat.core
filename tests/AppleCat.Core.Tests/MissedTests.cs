@@ -200,6 +200,86 @@ public sealed class MissedTests
         Assert.Equal(!sameTime, config.ChatsSeenUpTo > Start);
     });
 
+    [Theory]
+    [InlineData(300, false)]
+    [InlineData(1, true)]
+    public void Small_pages_do_not_limit_the_number_of_missed_messages(int count, bool repeats) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config("#a");
+        config.Conversations.Add(new() { Name = "#a", CaughtUpTo = Start });
+        await using var t = new TestApp(config) { Server = server };
+        t.App.Preferences.HistoryFetch = 1000;
+        await t.App.StartAsync();
+        await server.Accept(History, "CHATHISTORY=1 MSGREFTYPES=timestamp,msgid ");
+        await Targets(server);
+        await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
+        for (var i = 1; i <= count; i++)
+        {
+            var request = await server.Expect("CHATHISTORY");
+            Assert.StartsWith("CHATHISTORY AFTER #a ", request, StringComparison.Ordinal);
+            await server.Send(Page("m", "#a", [(i, $"line {i}")]));
+        }
+
+        await server.Expect("CHATHISTORY AFTER #a");
+        await server.Send(Page("m", "#a", repeats ? [(1, "line 1")] : []));
+        if (!repeats)
+        {
+            // An empty answer by message id is checked by time as well.
+            await server.Expect("CHATHISTORY AFTER #a timestamp=");
+            await server.Send(Page("n", "#a", []));
+        }
+
+        await t.Until(() => t.Conversation("#a").IsCaughtUp, "the last page", seconds: 5);
+        var lines = t.Conversation("#a").Lines;
+        Assert.Equal(Enumerable.Range(1, count).Select(i => $"line {i}"), lines.Where(l => l.IsChat).Select(l => l.Text));
+        Assert.DoesNotContain(lines, l => l.Text.Contains("Some messages are missing", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Turning_on_history_asks_from_before_the_connection(bool refused) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config("#a");
+        config.Conversations.Add(new() { Name = "#a", CaughtUpTo = Start });
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("batch message-tags server-time");
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End", ":ann!u@h PRIVMSG #a :here now");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "here now"), "live message");
+        await server.Send(":s CAP me NEW :draft/chathistory");
+        await server.Expect("CAP REQ draft/chathistory");
+        await server.Send(":s CAP me ACK :draft/chathistory");
+        var request = await server.Expect("CHATHISTORY AFTER #a");
+        var from = Start.AddSeconds(-1).UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        Assert.Contains(from, request, StringComparison.Ordinal);
+        if (refused)
+        {
+            await server.Send(":s FAIL CHATHISTORY TEMPORARILY_UNAVAILABLE #a :Try again");
+            await Targets(server);
+            server.Hang();
+            await t.Until(() => t.Network.State == ConnectionState.WaitingToReconnect, "notices the loss");
+            t.Network.CheckNow();
+            await server.Accept(History);
+            await Targets(server);
+            await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
+            Assert.Contains(from, await server.Expect("CHATHISTORY AFTER #a"), StringComparison.Ordinal);
+        }
+
+        await server.Send("@draft/chathistory-end :s BATCH +p chathistory #a", $"@batch=p;time={Stamp(5)} :ann!u@h PRIVMSG #a :missed", ":s BATCH -p");
+        if (!refused)
+        {
+            await Targets(server);
+        }
+
+        await t.Until(() => t.Conversation("#a").IsCaughtUp, "the gap is filled");
+        await t.Until(() => t.Network.Config.ChatsSeenUpTo is not null, "private chats checked too");
+        Assert.Contains(t.Conversation("#a").Lines, l => l.Text == "missed");
+    });
+
     [Fact]
     public void Catching_up_goes_on_where_the_connection_broke() => OneThread.Run(async () =>
     {
