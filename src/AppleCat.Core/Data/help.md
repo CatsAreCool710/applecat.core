@@ -1307,7 +1307,7 @@ A message too long for one line goes out in parts. `/set split_line_end ...` put
 See: upload, exec, set
 
 ## dcc
-Goes straight to the other person, without the server. You see each other's address. With `-secure` it is encrypted, if their client can do that. Both of you are then shown a fingerprint: when it is the same, nobody is in between.
+Goes straight to the other person, without the server. You see each other's address. With `-secure` it is encrypted, if their client can do that. Both of you are then shown a fingerprint: when it is the same, nobody is in between. When they connect to you, only the address that the server shows for them is let in. If it shows none, you are told from where they came.
 - `/dcc`: lists the transfers and direct chats
 - `/dcc chat ann`: asks ann for a direct chat, or accepts the one that ann asks for
 - `/dcc chat -secure ann`: asks for an encrypted one

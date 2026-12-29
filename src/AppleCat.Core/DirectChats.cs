@@ -63,6 +63,9 @@ public sealed class DirectChat
 
     internal string? Token { get; set; }
 
+    /// <summary>From where they came, when that doesn't show that it is them.</summary>
+    internal string From { get; set; } = "";
+
     internal bool IsDeclined { get; set; }
 
     internal DccChat? Line { get; set; }
@@ -358,7 +361,7 @@ public sealed class DirectChats(ChatApp app)
             app.Current = where;
         }
 
-        chat.Network.TellIn(where, where, LineKind.Info, Levels.Dcc, $"The {(chat.IsSecure ? "encrypted " : "")}direct chat with {chat.Nick} is open", null, isSaid: true);
+        chat.Network.TellIn(where, where, LineKind.Info, Levels.Dcc, $"The {(chat.IsSecure ? "encrypted " : "")}direct chat with {chat.Nick} is open{(chat.From.Length > 0 ? $", with someone at {chat.From}" : "")}", null, isSaid: true);
         if (chat.IsSecure)
         {
             chat.Network.TellIn(where, where, LineKind.Info, Levels.Dcc,
@@ -421,7 +424,7 @@ public sealed class DirectChats(ChatApp app)
     private async Task<NetworkStream> ListenAsync(DirectChat chat, DccMessage offer, TimeSpan patience)
     {
         var (lowest, highest) = FileTransfers.Ports(app.Preferences.FilePorts) ?? (0, 0);
-        using var listener = DccListener.Open(lowest, highest);
+        using var listener = DccDoor.Open(lowest, highest);
         var address = app.Files.OwnAddress(chat.Network) ?? throw new IOException("This computer's address isn't known.");
         if (!await SendAsync(chat, offer with { Address = address, Port = listener.Port }))
         {
@@ -432,8 +435,8 @@ public sealed class DirectChats(ChatApp app)
         limit.CancelAfter(patience);
         try
         {
-            // An address inside someone's own network isn't the one that they come from.
-            return await listener.AcceptAsync(FileTransfers.IsPublic(offer.Address) ? offer.Address : null, limit.Token);
+            (var connection, chat.From) = await app.Files.Arrivals.WaitAsync(chat.Network, chat.Nick, offer.Address, address, "for the direct chat", $"/dcc close chat {chat.Nick} and then /dcc chat {chat.Nick}", listener, limit.Token);
+            return connection;
         }
         catch (OperationCanceledException) when (!chat.Stop.IsCancellationRequested)
         {
