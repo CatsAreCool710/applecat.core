@@ -17,6 +17,18 @@
 
 namespace AppleCat.Core;
 
+/// <summary>The files of a font, in the folder Fonts. For programs that need each by itself, such as for a web page.</summary>
+/// <param name="Folder">The folder in Fonts, which has the license too, as OFL.txt.</param>
+/// <param name="Regular">The file for ordinary text.</param>
+/// <param name="Bold">The file for bold text.</param>
+/// <param name="Italic">The file for italic text.</param>
+/// <param name="BoldItalic">The file for text that is both.</param>
+public sealed record OwnFontFiles(string Folder, string Regular, string Bold, string Italic, string BoldItalic)
+{
+    /// <summary>All four, by name only.</summary>
+    public IReadOnlyList<string> All => [Regular, Bold, Italic, BoldItalic];
+}
+
 /// <summary>
 /// The fonts that come with AppleCat, so that they can be chosen without installing anything. Their
 /// files are in the folder Fonts, each with its license. Each program with windows copies them itself.
@@ -34,4 +46,12 @@ public static class OwnFonts
 
     /// <summary>One of them as it is written, however it was typed, or null for any other font.</summary>
     public static string? Find(string? name) => All.FirstOrDefault(f => f.Equals(name?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The files of one of them, or null for any other font.</summary>
+    public static OwnFontFiles? FilesOf(string? name) => Find(name) switch
+    {
+        LowVision => new("AtkinsonHyperlegible", "atkinson_hyperlegible_regular.ttf", "atkinson_hyperlegible_bold.ttf", "atkinson_hyperlegible_italic.ttf", "atkinson_hyperlegible_bold_italic.ttf"),
+        Dyslexia => new("OpenDyslexic", "OpenDyslexic-Regular.otf", "OpenDyslexic-Bold.otf", "OpenDyslexic-Italic.otf", "OpenDyslexic-Bold-Italic.otf"),
+        _ => null,
+    };
 }

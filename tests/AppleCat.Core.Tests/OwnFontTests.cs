@@ -32,4 +32,15 @@ public sealed class OwnFontTests
         Assert.True(await Commands.TypedAsync(t.App, t.App.Current!, "/set font Verdana"));
         Assert.Equal("Verdana", t.App.Preferences.Font);
     });
+
+    [Fact]
+    public void Each_has_its_files_and_its_license() => Assert.All(OwnFonts.All, name =>
+    {
+        var files = OwnFonts.FilesOf(name)!;
+        var folder = Path.Combine(Path.GetDirectoryName(Here())!, "../../src/AppleCat.Core/Fonts", files.Folder);
+        Assert.Equal(files.All.Append("OFL.txt").Order(StringComparer.Ordinal), Directory.GetFiles(folder).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal));
+        Assert.Null(OwnFonts.FilesOf("Verdana"));
+    });
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
 }
