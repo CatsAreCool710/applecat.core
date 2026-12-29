@@ -638,8 +638,14 @@
 
     setting(name, options = {}) {
       const { parts, as } = settingOf(name, options);
-      const read = host.addSetting(...parts);
-      return Object.freeze({ get value() { return as(read()); } });
+      const [read, change] = host.addSetting(...parts);
+      return Object.freeze({
+        get value() { return as(read()); },
+        set value(value) {
+          const problem = change(typeof value === "boolean" ? (value ? "on" : "off") : String(value));
+          if (problem) throw new Error(problem);
+        },
+      });
     },
 
     // One that every channel and private chat has for itself.

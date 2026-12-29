@@ -361,6 +361,33 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void A_script_can_change_its_settings_and_gets_a_reason_when_it_cannot() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            const loud = applecat.setting("loud", { default: false });
+            const size = applecat.setting("size", { about: "How big", default: 2, least: 1, most: 5 });
+            const shape = applecat.setting("shape", { default: "round", choices: ["round", "square"] });
+            applecat.command("change", (_, where) => {
+              loud.value = true;
+              size.value = 4;
+              shape.value = "square";
+              try { size.value = 6; } catch (error) { where.print(error.message); }
+              where.print([loud.value, size.value, shape.value].join(" "));
+            });
+            """);
+        Assert.True(await Type(t, "/change"));
+        Assert.Equal("true 4 square", Texts(t)[^1]);
+        Assert.Contains(Texts(t), line => line.Contains("How big", StringComparison.Ordinal) && line.Contains('5'));
+
+        var settings = new SettingsStore(_folder);
+        settings.Save(t.App.Settings);
+        var kept = settings.Load().Extensions["own"].Values;
+        Assert.Equal("on", kept["loud"]);
+        Assert.Equal("4", kept["size"]);
+        Assert.Equal("square", kept["shape"]);
+    });
+
+    [Fact]
     public void Commands_settings_and_actions_come_and_go_with_the_script() => OneThread.Run(async () =>
     {
         await using var t = Start("""

@@ -346,8 +346,12 @@ internal sealed class ScriptRunner : IDisposable
         });
         Give("addSetting", a =>
         {
-            var read = _extension.AddSetting(SettingOf(a));
-            return new ClrFunction(_engine, "read", (_, _) => read());
+            var setting = SettingOf(a);
+            var read = _extension.AddSetting(setting);
+            return List([
+                new ClrFunction(_engine, "read", (_, _) => read()),
+                new ClrFunction(_engine, "change", (_, of) => _extension.Change(setting, of[0].ToString()) is { } problem ? problem : JsValue.Null),
+            ]);
         });
         Give("addKey", a =>
         {
