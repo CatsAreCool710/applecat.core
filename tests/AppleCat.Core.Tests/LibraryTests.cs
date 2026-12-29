@@ -486,6 +486,7 @@ public sealed class LibraryTests : IDisposable
         await using var t = new TestApp(server.Config("#cats"), folder: Path.Combine(_folder, "data"));
         _ = t.Network.ConnectAsync();
         await server.Accept(capabilities);
+        await t.Until(() => t.Network.IsConnected, "connected");
         Assert.Null(Load(t, "cards", "applecat.command('deal', (text, where) => where.network.whisper('ann', text));"));
         var typed = Commands.TypedAsync(t.App, t.Network.Server, "/deal king of hearts");
         Assert.Contains("NOTICE ann :king of hearts", await server.Expect("NOTICE"), StringComparison.Ordinal);
