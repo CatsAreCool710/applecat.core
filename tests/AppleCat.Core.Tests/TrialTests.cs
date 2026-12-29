@@ -1,0 +1,129 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AppleCat.Core.Extensions;
+
+namespace AppleCat.Core.Tests;
+
+/// <summary>/script test, which finds what goes wrong in most scripts before others have it.</summary>
+public sealed class TrialTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "applecat-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private async Task<TrialResult> Try(string source, bool isCommand = false)
+    {
+        await using var t = new TestApp(folder: _folder);
+        Directory.CreateDirectory(t.App.Extensions.ScriptFolder);
+        await File.WriteAllTextAsync(t.App.Extensions.ScriptPath("guess"), "// Guess a number\n// @version 1.0.0\n// @author A\n// @license MIT\n// @needs 0.1.0, API 11\n" + source);
+        var before = t.App.Conversations.Count();
+        var result = isCommand && await Commands.TypedAsync(t.App, t.Network.Server, "/script test guess")
+            ? new TrialResult(0, [], [.. t.Network.Server.Lines.Select(l => l.Text)], []) : await ScriptTrial.RunAsync(t.App, "guess");
+
+        // The user's own AppleCat has nothing of it.
+        Assert.Equal(before, t.App.Conversations.Count());
+        Assert.Null(t.App.Extensions.Find("guess"));
+        Assert.Empty(t.Failures);
+        return result;
+    }
+
+    private const string Good = """
+        applecat.help(`
+        ## /guess
+        - \`/guess\`: starts a game
+        - \`/guess stop\`: ends it
+        `);
+        const games = new Map();
+        const end = key => { applecat.stop(games.get(key)?.timer ?? 0); games.delete(key); };
+        applecat.on("message", ({ where, isTalk, text }) => {
+          const game = isTalk && games.get(where.key);
+          if (game && text === "7") { end(where.key); where.say("Yes!"); }
+        });
+        applecat.on("parted", ({ network, channel, isSelf }) => { if (isSelf) for (const key of games.keys()) if (games.get(key).channel === channel) end(key); });
+        applecat.command("guess", { about: "Starts a game here", async run(text, where) {
+          if (where.kind !== "channel") return "This is for channels";
+          if (text === "stop") { if (!games.has(where.key)) return "There is no game here"; end(where.key); return where.say("Stopped"); }
+          if (games.has(where.key)) return "There is a game already";
+          games.set(where.key, { channel: where.name, timer: applecat.after(60, () => { end(where.key); if (where.network.isConnected) where.say("Nobody found it"); }) });
+          return where.say("Which number is it?");
+        } });
+        """;
+
+    [Fact]
+    public void A_good_one_has_nothing_to_mend() => OneThread.Run(async () =>
+    {
+        var result = await Try(Good);
+        Assert.Empty(result.Problems);
+        Assert.Empty(result.Notes);
+        Assert.Equal(2, result.Examples);
+        Assert.True(result.Said.Count > 3);
+    });
+
+    [Fact]
+    public void The_command_tells_what_was_found() => OneThread.Run(async () =>
+    {
+        var result = await Try(Good.Replace("return \"This is for channels\"", "return false", StringComparison.Ordinal), isCommand: true);
+        Assert.Contains("guess: 2 things to mend", result.Problems);
+        Assert.Contains(result.Problems, l => l.StartsWith("/guess does nothing in ann, and doesn't say why", StringComparison.Ordinal) || l.StartsWith("/guess stop does nothing in ann", StringComparison.Ordinal));
+        Assert.Contains(result.Problems, l => l.StartsWith("It was tried with 2 examples", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("isTalk && games", "games", "It answers a bot after /guess")]
+    [InlineData("if (isSelf) for", "if (false) for", "It goes on in a channel that you left after /guess")]
+    [InlineData("text === \"7\"", "text.split(\" \")[1].length > 40", "While others answer /guess")]
+    [InlineData("if (game && text === \"7\") { end(where.key); where.say(\"Yes!\"); }", "where.say(text)", "It sends ")]
+    [InlineData("applecat.help(", "applecat.on(\"joined\", () => { nothing.at.all(); });\napplecat.help(", "nothing is not defined")]
+    [InlineData("applecat.help(", "fetch(\"https://example.org\");\napplecat.help(", "There are no websites in a trial")]
+    [InlineData("applecat.help(", "programs.run(\"calc\");\napplecat.help(", "There are no programs in a trial")]
+    [InlineData("applecat.help(", "files.write(\"../../../outside.txt\", \"x\");\napplecat.help(", "A trial has only the script's own files")]
+    [InlineData("applecat.help(", "if (;\napplecat.help(", "Unexpected token")]
+    public void What_goes_wrong_is_found(string good, string bad, string expected) => OneThread.Run(async () =>
+    {
+        // A bot that gets an answer to each thing it says.
+        var source = Good.Replace(good, bad, StringComparison.Ordinal);
+        source = bad == "games" ? source.Replace("text === \"7\") { end(where.key); where.say(\"Yes!\"); }", "text) { where.say(`Not ${text}`); }", StringComparison.Ordinal) : source;
+        Assert.NotEqual(Good, source);
+        var result = await Try(source);
+        Assert.True(result.Problems.Any(p => p.Contains(expected, StringComparison.Ordinal)), string.Join('\n', result.Problems));
+    });
+
+    [Fact]
+    public void What_it_says_by_itself_is_a_note() => OneThread.Run(async () =>
+    {
+        var result = await Try(Good + "\napplecat.after(5, () => applecat.conversation(\"#test\")?.say(\"I am here\"));");
+        Assert.Contains(result.Notes, n => n.Contains("such as \"I am here\"", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Only_the_pretend_network_can_be_reached() => OneThread.Run(async () =>
+    {
+        var result = await Try("""
+            applecat.help(`
+            ## /guess
+            - \`/guess\`: tries to get out
+            `);
+            applecat.command("guess", { about: "Tries", async run(_, where) {
+              for (const command of ["/exec echo hi", "/connect irc.example.org", "/server irc.example.org"]) where.run(command);
+              return where.say("still here");
+            } });
+            """);
+        Assert.Empty(result.Problems);
+        Assert.True(result.Said.Count > 0);
+    });
+}

@@ -115,6 +115,8 @@ internal static partial class CommandCompletion
                 return at == 2 ? ["all", "stop", .. Sounds.All.Select(s => s.Group).Distinct(), .. Sounds.All.Select(s => s.File)] : null;
             case "script" or "plugin" when at == 1:
                 return Verbs.Of(name);
+            case "script" or "plugin" when Word(1) == "FIND":
+                return at == 2 ? ["-category"] : at == 3 && Word(2) == "-CATEGORY" ? Extensions.Categories.All.Select(Extensions.Categories.TypedAs) : null;
             case "script" or "plugin" when at == 2:
                 return Word(1) is "FOLDER" or "LIST" or "NEW" ? [] : Word(1) == "INSTALL" ? app.Catalog.Items.Where(i => i.Info.IsPlugin == (name == "plugin")).Select(i => i.Info.Name) : Word(1) == "UNLOAD" ? app.Extensions.Loaded.Where(e => e.IsPlugin == (name == "plugin")).Select(e => e.Name) : app.Extensions.Available(name == "plugin");
             case "network" when at == 1:

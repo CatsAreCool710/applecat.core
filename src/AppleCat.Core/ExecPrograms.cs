@@ -60,6 +60,11 @@ internal sealed class ExecPrograms(ChatApp app)
     /// <summary>Starts one, and gives what went wrong, or null.</summary>
     public string? Start(ExecRequest request, Conversation where)
     {
+        if (app.IsTrial)
+        {
+            return "There are no programs in a trial";
+        }
+
         Process? started;
         try
         {

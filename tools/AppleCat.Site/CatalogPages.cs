@@ -27,8 +27,6 @@ namespace AppleCat.Site;
 /// <summary>The list of scripts or plugins, for people and for AppleCat itself.</summary>
 internal static class CatalogPages
 {
-    private static readonly string[] _groups = ["Useful", "For channels", "Games", "Words and faces", "For fun"];
-
     public static void Write(string kind, string packages, string output)
     {
         var isPlugins = kind == "plugins";
@@ -58,8 +56,8 @@ internal static class CatalogPages
         var list = new StringBuilder(isPlugins
             ? "<p>Plugins are programs that can do anything that AppleCat can. Install one only when you trust who made it.</p>\n"
             : "<p>Scripts add commands and more to AppleCat. Each page says what a script uses besides AppleCat, such as the web.</p>\n");
-        list.Append(CultureInfo.InvariantCulture, $"<p>In AppleCat, type /{one} find to see this list, and /{one} install and a name to get one.</p>\n");
-        foreach (var group in items.GroupBy(i => i.Info.Group).OrderBy(g => Array.IndexOf(_groups, g.Key) is >= 0 and var at ? at : _groups.Length))
+        list.Append(CultureInfo.InvariantCulture, $"<p>In AppleCat, type /{one} find to see this list, and /{one} install and a name to get one. /{one} find -category games lists those of one category.</p>\n");
+        foreach (var group in items.GroupBy(i => i.Info.Group).OrderBy(g => Categories.RankOf(g.Key)).ToList())
         {
             if (group.Key.Length > 0)
             {

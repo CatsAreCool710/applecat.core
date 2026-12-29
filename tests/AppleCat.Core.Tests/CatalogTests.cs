@@ -91,6 +91,7 @@ public sealed class CatalogTests : IDisposable
         Assert.True(await Type("/script find pur"));
         Assert.Contains(t.Network.Server.Lines, l => l.Text == "purr 1.0.0: Says purr.");
         Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.StartsWith("meow", StringComparison.Ordinal));
+        // The site of the test has both in the old category Games, which can be looked for too.
         Assert.True(await Type("/script find games"));
         Assert.StartsWith("! 2 scripts. ", t.Listener.Said[^1], StringComparison.Ordinal);
 

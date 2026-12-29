@@ -37,6 +37,8 @@ public sealed class ExtensionList(ChatApp app)
     /// <summary>Commands, actions or settings came or went.</summary>
     public event Action? Changed;
 
+    private bool _isTrying;
+
     public string ScriptFolder => Path.Combine(app.DataFolder, "scripts");
 
     public string PluginFolder => Path.Combine(app.DataFolder, "plugins");
@@ -252,7 +254,7 @@ public sealed class ExtensionList(ChatApp app)
         [.. Available(isPlugin: false).Where(n => InfoOf(n, isPlugin: false).Libraries.Any(l => l.Name.Equals(library, StringComparison.OrdinalIgnoreCase)))];
 
     /// <summary>Why a library that a script needs can't be used, with what to do, or null when all is well.</summary>
-    internal string? WhyNoLibrary(LibraryNeed need)
+    public string? WhyNoLibrary(LibraryNeed need)
     {
         if (Available(isPlugin: false).FirstOrDefault(n => n.Equals(need.Name, StringComparison.OrdinalIgnoreCase)) is not { } known)
         {
@@ -935,6 +937,44 @@ public sealed class ExtensionList(ChatApp app)
 
     public bool Unwatch(string name, bool isPlugin) =>
         _watched.Keys.FirstOrDefault(k => k.IsPlugin == isPlugin && k.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Name: not null } known && _watched.Remove(known);
+
+    /// <summary>Why a script can't be tried out now, or null when it can.</summary>
+    public string? WhyNoTrial(string name) =>
+        !Available(isPlugin: false).Contains(name, StringComparer.OrdinalIgnoreCase) ? $"There is no script {name}"
+        : InfoOf(name, isPlugin: false).IsLibrary ? $"{name} is a library, which does nothing by itself. Test a script that uses it"
+        : _isTrying ? "Another test still runs" : null;
+
+    /// <summary>
+    /// Tries out a script in a pretend channel, with an AppleCat of its own that reaches nothing of the user's, and tells what went
+    /// wrong, one thing in a line. That takes a few seconds, or about a minute at most, on another thread.
+    /// </summary>
+    /// <exception cref="IOException">It couldn't be tried out.</exception>
+    public async Task<IReadOnlyList<string>> TryOutAsync(string name)
+    {
+        if (WhyNoTrial(name) is { } why)
+        {
+            throw new IOException(why);
+        }
+
+        _isTrying = true;
+        try
+        {
+            var one = Available(isPlugin: false).First(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+            var result = await ScriptTrial.RunAsync(app, one);
+            return
+            [
+                result.Problems.Count == 0 ? $"{one}: nothing went wrong" : $"{one}: {Wording.Count(result.Problems.Count, "thing", "things")} to mend",
+                .. result.Problems,
+                .. result.Notes,
+                $"It was tried with {Wording.Count(result.Examples, "example", "examples")} from its help, people who talk, a bot, a new nick, a lost connection, leaving, and unloading, and sent {Wording.Count(result.Said.Count, "message", "messages")}. "
+                    + "Websites and programs weren't there, and whether it is fun or right only people can tell",
+            ];
+        }
+        finally
+        {
+            _isTrying = false;
+        }
+    }
 
     /// <summary>What its maker would want to mend in one of them, or nothing.</summary>
     public IReadOnlyList<string> Check(string name, bool isPlugin)

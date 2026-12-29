@@ -188,6 +188,26 @@ public sealed class ExtensionPackage
     }
 
     /// <summary>
+    /// Moves a folder. On Windows none can be moved while anything reads a file in it, such as a script that has
+    /// just begun with its word list, or a virus scanner. That is over in a moment.
+    /// </summary>
+    private static void Move(string from, string to)
+    {
+        for (var left = 20; ; left--)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (Exception e) when (left > 0 && Directory.Exists(from) && (e is IOException or UnauthorizedAccessException))
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    /// <summary>
     /// Puts files in a folder in place of all that is there. A full disk leaves the old ones as they
     /// were, and so does <paramref name="finish"/> when it fails.
     /// </summary>
@@ -217,14 +237,14 @@ public sealed class ExtensionPackage
 
             if (Directory.Exists(place))
             {
-                Directory.Move(place, old);
+                Move(place, old);
             }
 
             try
             {
                 if (Directory.Exists(fresh))
                 {
-                    Directory.Move(fresh, place);
+                    Move(fresh, place);
                     hasFresh = true;
                 }
 

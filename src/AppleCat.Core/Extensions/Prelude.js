@@ -633,6 +633,8 @@
     copy: text => host.copy(String(text)),
     browse: address => host.browse(String(address)),
     openSettings: () => host.openSettings(),
+    // Opens the page of a website in the browser. Only for what the user asked for.
+    openLink: address => host.openLink(String(address)),
 
     setting(name, options = {}) {
       const { parts, as } = settingOf(name, options);
@@ -792,11 +794,49 @@
       json: async () => JSON.parse(answer.text),
     }));
 
+  // The parts of an address, as browsers have them. They can be read, but not changed.
+  class URL {
+    constructor(address, base) {
+      const parts = host.address(String(address), base === undefined ? null : String(base));
+      if (!parts) {
+        throw new TypeError(`Invalid URL: ${address}`);
+      }
+
+      const [href, protocol, username, password, hostname, port, pathname, search, hash] = parts;
+      const values = [...search.slice(1).split("&")].filter(p => p).map(p => {
+        const [name, ...value] = p.replace(/\+/g, " ").split("=");
+        const read = text => { try { return decodeURIComponent(text); } catch { return text; } };
+        return [read(name), read(value.join("="))];
+      });
+      Object.assign(this, { href, protocol, username, password, hostname, port, pathname, search, hash, host: port ? `${hostname}:${port}` : hostname });
+      this.origin = `${protocol}//${this.host}`;
+      this.searchParams = Object.freeze({
+        get: name => values.find(([n]) => n === name)?.[1] ?? null,
+        getAll: name => values.filter(([n]) => n === name).map(([, v]) => v),
+        has: name => values.some(([n]) => n === name),
+        [Symbol.iterator]: () => values[Symbol.iterator](),
+      });
+      Object.freeze(this);
+    }
+
+    static canParse(address, base) {
+      return Boolean(host.address(String(address), base === undefined ? null : String(base)));
+    }
+
+    toString() {
+      return this.href;
+    }
+
+    toJSON() {
+      return this.href;
+    }
+  }
+
   const words = values => values.map(v => typeof v === "string" ? v : v instanceof Error ? String(v) : typeof v === "object" ? JSON.stringify(v) : String(v)).join(" ");
   const log = isError => (...values) => host.log(words(values), isError);
 
   return {
-    applecat, store, secrets, files, fetch,
+    applecat, store, secrets, files, fetch, URL,
     console: { log: log(false), info: log(false), debug: log(false), warn: log(true), error: log(true) },
     programs: { run: (program, ...parameters) => host.runProgram(String(program), parameters.map(String)) },
     setTimeout: (run, time, ...args) => timer(run, time, false, args),

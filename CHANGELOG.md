@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- **`/script test NAME`** tries out a script in a pretend channel: the examples of its help, people who talk, a bot, a new nick, a lost connection, leaving and unloading. It says what went wrong (`ScriptTrial`). It has an AppleCat of its own, with no real network, no websites and no programs.
+- **Categories for scripts and plugins:** `/script find -category` lists them, and `/script find -category games` what is in one (`Categories`). Libraries are only listed when they are asked for.
+- `applecat.openLink` and `URL` for scripts.
+- **Guides for writing games and plugins,** in `docs/games.md` and `docs/plugins.md`. The website has them too.
 - **Libraries for scripts:** a script that begins with `// @uses game_functions 1.0.0` gets the functions of another one with `applecat.use("game_functions")`. AppleCat installs, updates and keeps libraries together with the scripts that need them. A library can't need another one, each script has a copy of its own, and one that breaks a script isn't kept, so nothing can get in the way of anything else.
 - **Commands of scripts from forms:** `forms: { "[NUMBER] [time SECONDS]": ..., "add QUESTION = ANSWER": ... }` reads what was typed, answers what doesn't fit, and gives Tab and `/help` their words.
 - For scripts: `applecat.limit` so that nobody makes one answer again and again, `applecat.waitFor` for the next message of someone, `applecat.seconds` for times such as 1h30m (`Phrases.ReadDuration`), `applecat.messages` for long texts, `network.whisper` for a private notice that the user doesn't see, and `isTalk` for what a person says to everyone now. This is API 11.

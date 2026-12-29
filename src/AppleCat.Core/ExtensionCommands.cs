@@ -24,7 +24,7 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME, edit NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME, edit NAME, test NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, writes, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
         new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
@@ -123,6 +123,8 @@ public static partial class Commands
 
         switch (what)
         {
+            case "TEST" when !isPlugin:
+                return TryOut(c, name);
             case "NEW" when isPlugin:
                 return BeginPlugin(c, rest);
             case "INSTALL":
@@ -205,6 +207,27 @@ public static partial class Commands
         return Yes;
     }
 
+    /// <summary>Tries out a script in a pretend channel, and tells what went wrong there.</summary>
+    private static async Task<bool> TryOut(CommandCall c, string name)
+    {
+        var all = c.App.Extensions;
+        if (all.WhyNoTrial(name) is { } why)
+        {
+            return await Problem(c, why);
+        }
+
+        await Answer(c, $"Trying out {name} in a pretend channel. This can take a minute, and you can go on meanwhile");
+        try
+        {
+            c.App.Write(c.Conversation, await all.TryOutAsync(name));
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return await Problem(c, $"{name} couldn't be tried out: {e.Message}");
+        }
+    }
+
     private static Task<bool> BeginPlugin(CommandCall c, string text)
     {
         var (name, folder) = CommandCall.Split(text);
@@ -235,8 +258,33 @@ public static partial class Commands
             return await Problem(c, problem);
         }
 
+        var (one, many) = isPlugin ? ("plugin", "plugins") : ("script", "scripts");
+        IReadOnlyList<string?> categories = [null];
+        if (CommandCall.Split(text) is var (option, wanted) && option.Equals("-category", StringComparison.OrdinalIgnoreCase))
+        {
+            var has = catalog.Items.Where(i => i.Info.IsPlugin == isPlugin).CountBy(i => i.Info.Group).ToDictionary();
+            if (wanted.Trim().Length == 0)
+            {
+                foreach (var category in Categories.All.Where(has.ContainsKey))
+                {
+                    Show(c, $"{category}: {Wording.Count(has[category], one, many)}, /{one} find -category {Categories.TypedAs(category)}");
+                }
+
+                return await Answer(c, Listed(c, Wording.Count(Categories.All.Count(has.ContainsKey), "category", "categories")));
+            }
+
+            categories = [.. Categories.Find(wanted).Where(has.ContainsKey)];
+            if (categories.Count == 0)
+            {
+                return await Problem(c, $"There is no category {wanted.Trim()} with {many}. /{one} find -category lists them");
+            }
+
+            text = "";
+        }
+
         bool Has(string where) => where.Contains(text, StringComparison.CurrentCultureIgnoreCase);
-        var found = catalog.Items.Where(i => i.Info.IsPlugin == isPlugin && (Has(i.Info.Name) || Has(i.Info.About) || Has(i.Info.Group))).ToList();
+        var found = catalog.Items.Where(i => i.Info.IsPlugin == isPlugin && categories.Any(g => Categories.IsListed(i.Info, g, text, catalog.IsUpdate(i))))
+            .OrderBy(i => categories is [null] ? 0 : Categories.RankOf(i.Info.Group)).ToList();
         foreach (var item in found)
         {
             var state = catalog.IsUpdate(item) ? ", update available" : catalog.VersionHere(item) is not null ? ", installed" : "";
@@ -249,7 +297,6 @@ public static partial class Commands
             Show(c, c.App.Extensions.WhyNot(item.Info) ?? item.Info.Name);
         }
 
-        var (one, many) = isPlugin ? ("plugin", "plugins") : ("script", "scripts");
         return await Answer(c, found.Count == 0 ? $"No {many} found" : Listed(c, Wording.Count(found.Count, one, many)));
     }
 

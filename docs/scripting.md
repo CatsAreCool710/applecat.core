@@ -5,6 +5,8 @@ AppleCat can be extended in two ways:
 - **Scripts** are JavaScript files, each in one file. They can be loaded and changed while AppleCat runs.
 - **Plugins** are .NET libraries, written in C# for example. They have everything that AppleCat has, and any .NET library.
 
+Most things are easier as a script. [Writing a plugin](plugins.md#a-script-or-a-plugin) says when a plugin is better, and [Writing a game](games.md) is for games, votes and quizzes in a channel.
+
 Both see everything that happens before AppleCat acts on it. They can change it or stop it, and add commands, settings, menu items, keys, timers and choices for Tab.
 
 ## Using them
@@ -13,7 +15,8 @@ Put a script in AppleCat's `scripts` folder and type `/script load NAME`. It is 
 
 - `/script` lists the scripts, with what each does and uses.
 - `/script load NAME`, `/script unload NAME` and `/script reload NAME` do what they say.
-- `/script about NAME` tells you about one of them.
+- `/script about NAME` tells you about one of them, and `/help script NAME` how to use it.
+- `/script find dice` looks for one to install, and `/script find -category games` lists a whole category.
 - `/script folder` makes the folder and says where it is.
 - `/eval 1 + 2` runs a piece of script and shows the result.
 - `/plugin` has the same for plugins. A plugin called `Example` is the file `plugins/Example/Example.dll`.
@@ -54,7 +57,7 @@ applecat.command("shout", {
 });
 ```
 
-The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@group` for the heading that it is listed under, such as `Games`, `@systems` for a script that works only on some, such as `windows linux`, `@apps` for one that is only for some kinds of AppleCat (see [Windows and terminals](#windows-and-terminals)), and `@needs` for the oldest version of AppleCat that it works with, such as `0.1.0, API 2`. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
+The first comment is what the list says about the script. More about it can follow, each on a line of its own: `// @version 1.0.0`, `@author`, `@license`, `@website`, `@group` for the category that it is listed under, such as `Channel games`, `@systems` for a script that works only on some, such as `windows linux`, `@apps` for one that is only for some kinds of AppleCat (see [Windows and terminals](#windows-and-terminals)), and `@needs` for the oldest version of AppleCat that it works with, such as `0.1.0, API 2`. `// @change 1.1.0 Rolls up to 20 dice` says what is new in a version, once for each thing and the newest version first. People see it before they update. Settings are named after the script: `/set hello.greeting Good day` when the file is `hello.js`.
 
 ## Events
 
@@ -98,7 +101,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `loginFailed`: Logging in failed. `failure`, `detail`.
 - `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
 - `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`.
-- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `senderRoles`, `note`, `relayedBy`, `isFromBot`, `isEncrypted`, `isPrivateInChannel`, `isPublic`. Leave alone what is `isFromBot`, or two programs can answer each other for ever. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. A game or count for a channel takes only public ones, and never repeats another.
+- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `senderRoles`, `note`, `relayedBy`, `isFromBot`, `isEncrypted`, `isPrivateInChannel`, `isPublic`. Leave alone what is `isFromBot`, or two programs can answer each other for ever. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. `isTalk` (API 11) is whether a person says it now to everyone: a public message that isn't old, an action, a notice or from a bot. That is what a game or count for a channel takes, and it never repeats another. [Writing a game](games.md) tells more.
 - `sendFailed`: A message of ours didn't get through. `sendId`, `target`, `text`, `detail`, `mayHaveArrived`.
 - `ctcpRequest`: Someone's program asked ours something, such as its version. `sender`, `target`, `command`, `argument`, `wasAnswered`.
 - `ctcpReply`: An answer to a question we asked someone's program. `sender`, `command`, `argument`.
@@ -196,12 +199,78 @@ So most need nothing more to work in both. These help:
 
 What is new can be for one of them only: a `@change` that begins with `Desktop: ` or `Terminal: ` is shown there, without that word.
 
+## What a command reads
+
+Instead of taking a text apart yourself, say what can be typed after the command. AppleCat then reads it, answers what doesn't fit, and gives Tab and `/help` the words. Needs API 11.
+
+```js
+applecat.command("quiz", {
+  about: "Asks the channel questions",
+  words: {
+    NUMBER: { least: 1, most: 50, usual: 10 },
+    SECONDS: { time: "s", least: 10, most: 300, usual: 30, name: "time" },
+  },
+  forms: {
+    "[NUMBER] [time SECONDS]": { place: "channel", about: "starts a quiz", run: ({ number, seconds }, where) => start(where, number, seconds) },
+    "add QUESTION = ANSWER": { about: "adds a question of yours", run: ({ question, answer }) => add(question, answer) },
+    "stop": (_, where) => stop(where),
+  },
+});
+```
+
+- A form has small letters for what is typed as it is, and capitals for what stands for something. What is in `[brackets]` can be left out, and several of those can come in any order.
+- `run` gets an object with a name for each of the capitals, in small letters. A bracket that begins with a word, such as `[-all]`, is `true` when it was typed: `all`.
+- `words` says what the capitals can be. A number has `least`, `most`, `usual`, `decimals` or `number: true`. `time` reads `90`, `90s` or `1m30s` into seconds, with the unit that a number alone has. `choices` is a list of words, `one: true` is a single word, and everything else is a text. `name` is what a mistake calls it.
+- `place: "channel"` answers that the command is for channels when it is typed elsewhere.
+- What fits no form is answered with how it is used.
+
+## Libraries
+
+A library is a script with functions for other scripts. It has no commands, and does nothing by itself. Needs API 11.
+
+- [`common_functions`](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/scripts/common_functions/README.md) compares answers, finds what someone meant, reads times such as "tomorrow 9am", and keeps lists of the user's.
+- [`game_functions`](https://github.com/CatsAreCool710/applecat-scripts/blob/dev/scripts/game_functions/README.md) has games in channels, points and cards.
+
+Name it at the top of your script, with the oldest version that has what you use:
+
+```js
+// @needs 0.1.0, API 11
+// @uses common_functions 1.0.0
+
+const { closest } = applecat.use("common_functions");
+```
+
+Whoever installs your script gets the library too, and is told so. While you write, `/script install common_functions` gets it for you.
+
+These rules keep scripts from getting in each other's way:
+
+- There is one version of a library, the newest, for all scripts. So nothing is ever taken out of one, or changed in what it means. What is better gets a new name.
+- A library can't use another library.
+- Each script has a library for itself. What one script does with it changes nothing for another.
+- A library adds no commands, settings, variables or events of its own when it is read. Its functions can, for the script that calls them.
+- When a new version doesn't work with one of the user's scripts, AppleCat goes back to the one before.
+- A library stays as long as a script needs it. `/script remove` says so, and says when nobody needs one any more.
+
+To write one, put `// @kind library` at the top and end with what it gives:
+
+```js
+applecat.provide({ twice: text => `${text} ${text}` });
+```
+
+A few functions of your own don't need a library. One is worth it when several scripts by different people need the same, and would each get it wrong.
+
 ## Everything a script has
 
 ### applecat
 
 - `on(event, handler, priority)`
 - `command(name, { usage, about, run(text, where), complete(words, where) })`. `run` can be `async`. When it couldn't be done it returns `false`, or a text that tells the user why. A command goes before AppleCat's own with the same name, and inside it that name means AppleCat's.
+  - With `forms` in place of `run`, AppleCat reads what was typed. See [What a command reads](#what-a-command-reads).
+- `use(name)` and `provide(functions)`: see [Libraries](#libraries). Needs API 11.
+- `waitFor(where, { from, seconds, test })` is a promise of the next message there, or `null` when none comes in time, which is 60 seconds without `seconds`. `from` is the nick of the one who has to say it, also when they change it, and `test(message)` says whether it counts. Needs API 11.
+- `limit(times, seconds)` keeps people from making your script answer again and again. `allows(key)` is whether it may happen now, counted for each key, and `left(key)` is how many seconds until it may. Needs API 11.
+- `seconds(text, unit)` reads a time such as `90s`, `1h30m` or `2 minutes`, or gives `null`. A number alone is in minutes, or in `unit`. Needs API 11.
+- `messages(sentences, room)` puts sentences together into as few messages as they fit in, since servers cut off what is too long. Needs API 11.
 - `action(name, { title, keys, menu, group, isOn, isFor, run({ conversation, nick, message }) })` adds an item to a menu, with keys such as `"Ctrl+Shift+F9"`. It is a command and can have a shortcut from `/bind` too. For a name of several words, put `_` between them, as in `edit_note`.
   - `menu` is `"tools"`, or `"applecat"`, `"edit"`, `"view"`, `"go"`, `"speech"` or `"help"` for the others in the menu bar. `"extras"` is a menu that is only there when a script or plugin has something in it. With `"message"`, `"nick"` or `"conversation"` it is in the menu of those, and `run` gets what that menu was opened on. In the menu of a message, `nick` is who sent it.
   - `group` puts it in a menu within that menu, with all that have the same one.
@@ -214,6 +283,7 @@ What is new can be for one of them only: a `@change` that begins with `Desktop: 
   - `buttons` is `{ "_Roll": () => {…} }`, or `{ run, enabled: false }` for one that can't be used just now. Set the parts again to change them.
 - `ask(title, fields, { text, yes })` asks the user to fill in a few things. `fields` is an object with the same options as for `setting`, such as `{ nick: { about: "Nick" }, isLoud: { about: "In capitals", default: false } }`. It is a promise of an object with the values, or `null` when it was canceled.
 - `confirm(title, text, yes)` is a promise of `true` or `false`. `yes` is what the button says.
+- `openLink(address)` opens a page of a website in the browser. Do that only when the user asked for it. Needs API 11.
 - `page(title, markdown)` shows a text in Markdown in a window, with its headings.
 - `status(text, name)` puts a short text in the status bar, which Say status reads. `null` takes it away.
 - `copy(text)` puts a text on the clipboard. `browse(address)` opens a web page. `openSettings()` opens the script's page in the settings.
@@ -252,6 +322,7 @@ What is new can be for one of them only: a `@change` that begins with `Desktop: 
 - `keepsHistory(name)` says whether the user's messages in a channel or private chat are saved on this computer, also when it isn't open. Don't keep what is said where they aren't. Needs API 7.
 - `find(name)`, `has(capability)`, `isChannel(name)`, `same(nick, nick)`, and `fold(name)`, the one form that all spellings of a name share there. Use that in keys, and not small letters.
 - `say(target, text)` and `notice(target, text)` are promises of whether it went out. `send(command, ...parameters)`, `raw(line)`
+- `whisper(nick, text)` sends a notice to one person, without a line for the user, such as the cards of a player. Needs API 11.
 - `print(text, options)`, `run(command)`, `connect()`, `disconnect(reason)`
 
 ### A buffer
@@ -301,6 +372,7 @@ In a plugin these are `WantCapability`, `Tags`, `ServerReplyEvent`, `SenderRoles
 All of these return promises.
 
 - `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `headers` is a `Map` with names in small letters, as in `answer.headers.get("content-type")`. An answer can have ten megabytes and has to come within thirty seconds. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
+- `new URL(address, base)`: the parts of an address, as in a browser: `href`, `protocol`, `hostname`, `port`, `pathname`, `search`, `hash`, and `searchParams.get(name)`. They can be read, but not changed. It throws when the text is no address, and `URL.canParse(address)` says so before. Needs API 11.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder, which `list` without a folder lists too. Names of folders end in `/` there.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
 
@@ -362,87 +434,7 @@ What every one of them keeps to:
 
 ## Plugins
 
-A plugin is a public class that is an `IPlugin`, in a library that refers to `AppleCat.Core`:
-
-```csharp
-public sealed class Example : IPlugin
-{
-    public void Start(Extension applecat)
-    {
-        applecat.OnEvent<MessageEvent>((network, message) => message with { Text = message.Text.Trim() });
-        applecat.AddCommand("example", "", "Says hello", call =>
-        {
-            call.App.Announcer.Answer("Hello");
-            return Task.FromResult(true);
-        });
-    }
-}
-```
-
-Variables of a plugin are worked out each time that something asks for them. Scripts read them with `fill`, and they work in aliases, messages and CTCP replies too:
-
-```csharp
-applecat.AddVariable("cores", "how many threads the processor runs at once", () => Environment.ProcessorCount.ToString());
-```
-
-In a plugin called Example that is `$example.cores`, by the [same rules](#names-of-variables) as in scripts.
-
-Any thread may ask for one, so `read` has to be quick and stand that. For something that takes time, `OnVariablesWanted` gets the names that a text of the user's is about to need. Look them up there, and let `read` give what you found:
-
-```csharp
-applecat.OnVariablesWanted(async names => _heat = names.Contains("heat") ? await MeasureAsync() : _heat);
-```
-
-It is for keys, aliases and messages, and isn't called for what your plugin says itself. After ten seconds the text goes out with what there is.
-
-Settings of a plugin get a page in the settings window, like AppleCat's own:
-
-```csharp
-applecat.Title = "Dice";
-var sides = applecat.AddSetting(new ExtensionSetting("sides", "Sides", "6") { Kind = ExtensionSettingKind.Number, Least = 2, Most = 100 });
-var format = applecat.AddSetting(new ExtensionSetting("format", "What /roll says", "/me rolls $roll[ for $why]"));
-var isOn = applecat.AddConversationSetting(new ExtensionSetting("rolls", "Roll the dice here", "off") { Kind = ExtensionSettingKind.Switch });
-applecat.AddCommand("roll", "", "Rolls a die", c => c.TellAsync(format()));
-```
-
-A key for a site, with the [same rules](#keys-for-sites) as in scripts. `SendAsync` asks a site through the user's proxy, if there is one, and follows nothing to another site:
-
-```csharp
-var key = applecat.AddKey(new ExtensionKey("Example Weather")
-{
-    Page = new("https://weather.example.org/keys"),
-    Command = "weather",
-    Check = async typed => new KeyCheck(await WorksAsync(typed)),
-});
-using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.weather.example.org/now");
-request.Headers.Add("X-Api-Key", key.Value);
-using var answer = await applecat.SendAsync(request);
-```
-
-`TellAsync` fills in the variables and says the text, as an action when it starts with `/me`. What is in `[brackets]` is left out when a variable in it is empty. With `-me` after the command only the user gets it, as a line that is spoken too.
-
-A window with a list, which the program shows in its own way:
-
-```csharp
-var list = new ListContent("Rolls") { HasFilter = true, Buttons = [new ListCommand("_Copy", rows => applecat.Copy(rows[0].Text))] };
-list.Set(rolls.Select(r => new ListEntry(r.Id, r.Text) { Tag = r }));
-applecat.Show(list);
-```
-
-`AskAsync` and `ConfirmAsync` ask the user, `ShowPage` shows a text with headings, `ShowPictureAsync` and `PrintPictureAsync` show pictures, `Play` plays a sound file, `SetStatus` puts a text in the status bar, which Say status reads, and `AddAction(new ExtensionAction(…))` has a `Group`, `IsOn` and `IsFor` for menus. In a terminal, lists and pages are text, questions are asked one after another, and `null` means that the user canceled. See [Windows and terminals](#windows-and-terminals).
-
-`Extension` has the same as scripts have, and `applecat.App` is AppleCat itself. Everything runs on the thread of the window, so leave long work to other threads. What a plugin adds is gone when it is unloaded. For anything else, use `OnUnload` or `IDisposable`. The plugin in `tests/AppleCat.TestPlugin` is a whole one.
-
-Something for the status bar that the user can turn on, such as what is playing:
-
-```csharp
-applecat.OfferStatus("What is playing", "$track[ on $player]", TimeSpan.FromSeconds(5),
-    async fill => (_now = await AskAsync()) is null ? null : fill());
-```
-
-It is off at first. The user turns it on in the Extras menu, under **Status bar**, or on its tab in the settings, where the format is too. In a terminal, a command does it, such as `/example_statusbar` for a plugin called Example. Only offer what someone wants to see all the time, and keep it short: Say status reads it with the rest.
-
-What answers a command is a line in the message list as well as spoken, so that everyone gets it. That goes for `applecat.App.Announcer.Answer` and for the text that a script's command returns, while the command is done. After lines from `Show`, an answer is only spoken, as with "3 listed".
+A plugin is a library for .NET, for what a script can't do. [Writing a plugin](plugins.md) says when you need one, how to begin, and what to look out for.
 
 ## Beginning one
 
@@ -451,6 +443,7 @@ The [script template](https://github.com/CatsAreCool710/applecat-script-template
 ## Finding mistakes
 
 - `/script watch NAME` loads a script again each time that you save it, and says when something is wrong with it. `/plugin watch NAME` does it for a plugin that you build.
+- `/script test NAME` tries it out in a pretend channel, in a few seconds. It types the examples of its help, and has people talk, a bot answer, someone change their nick, the connection break, you leave, and the script unloaded. Then it says what went wrong. Nothing goes to a real network, and websites and other programs aren't there.
 - `/script check NAME` and `/plugin check NAME` say what to mend before others get it, such as a missing version or license, or a file that nothing is said about. For a script, that is also an event that there isn't, or an API number that is too low for what it uses.
 - `console.log(…)` shows something in the open buffer, with the script's name before it. `console.error(…)` shows it as an error.
 - `/debug events` shows each event as a script gets it, with all that is in it. `/debug events message` shows one kind, and `/debug events list` has the names.
@@ -528,6 +521,7 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 - API 8: `hash` and `uuid`.
 - API 9: `OnVariablesWanted` in plugins.
 - API 10: `help`, and `Help` in plugins.
+- API 11: `use` and `provide` for libraries, `forms` and `words` of commands, `waitFor`, `limit`, `seconds`, `messages`, `openLink`, `whisper` of networks, `isTalk` of messages, and `URL`.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 

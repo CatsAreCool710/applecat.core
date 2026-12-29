@@ -416,6 +416,66 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal("true false", Last(t));
     });
 
+    [Fact]
+    public void Scripts_are_found_by_category_and_libraries_only_when_asked_for() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"), web: _site);
+        string Of(string group, string more = "") => $"// Does something\n// @version 1.0.0\n// @group {group}\n{more}";
+        Offer(("quiz", Of("Channel games")), ("dice", Of("Games for yourself")), ("hug", Of("Fun")), ("old", Of("Useful")), ("game_tools", Of("For script writers", "// @kind library\napplecat.provide({});")));
+        async Task<string[]> Find(string typed, bool works = true)
+        {
+            t.Network.Server.Clear();
+            Assert.Equal(works, await Type(t, "/script find " + typed));
+            return [.. t.Network.Server.Lines.Select(l => l.Text.Split([' ', ':'])[0]).Where(w => w.Length > 0 && char.IsLower(w[0]))];
+        }
+
+        Assert.Equal(["dice", "hug", "old", "quiz"], (await Find("")).Order());
+        Assert.Equal(["quiz", "dice"], await Find("-category games"));
+        Assert.Equal(["quiz"], await Find("-category channel_games"));
+        Assert.Equal(["dice"], await Find("-category Games for yourself"));
+        Assert.Equal(["game_tools"], await Find("-category for_script_writers"));
+        Assert.Equal(["game_tools"], await Find("game_tools"));
+        await Find("-category");
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "Channel games: 1 script, /script find -category channel_games");
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.StartsWith("People", StringComparison.Ordinal));
+        await Find("-category cooking", works: false);
+        Assert.Equal("There is no category cooking with scripts. /script find -category lists them", Last(t));
+    });
+
+    [Fact]
+    public void Addresses_come_apart_as_in_a_browser_and_can_be_opened() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var opened = new List<string>();
+        t.App.WindowAsked += (what, _, address) => opened.Add($"{what} {address}");
+        Assert.Null(Load(t, "links", """
+            applecat.command("parts", (text, where) => {
+              const u = new URL(text);
+              where.print([u.href, u.protocol, u.hostname, u.port, u.host, u.pathname, u.search, u.hash, u.username, u.searchParams.get("q"), u.origin, `${u}`].join(" "));
+            });
+            applecat.command("can", (text, where) => where.print([URL.canParse(text), new URL("../b?c", "https://x.org/a/d/e").href, URL.canParse("b", "nothing")].join(" ")));
+            applecat.command("go", text => { applecat.openLink(text); });
+            """));
+        Assert.True(await Type(t, "/parts https://ann@Example.org:8080/a%20b?q=two+words%21&x=1#end"));
+        Assert.Equal("https://ann@example.org:8080/a%20b?q=two+words%21&x=1#end https: example.org 8080 example.org:8080 /a%20b ?q=two+words%21&x=1 #end ann two words! https://example.org:8080 https://ann@example.org:8080/a%20b?q=two+words%21&x=1#end", Last(t));
+        Assert.True(await Type(t, "/can hello"));
+        Assert.Equal("false https://x.org/a/b?c false", Last(t));
+        Assert.True(await Type(t, "/can javascript:alert(1)"));
+        Assert.StartsWith("true", Last(t), StringComparison.Ordinal);
+        Assert.True(await Type(t, "/go https://example.org/x"));
+        Assert.Equal(["Browse https://example.org/x"], opened);
+        Assert.Empty(t.Failures);
+
+        // Nothing but a page: no file, and no program.
+        foreach (var other in new[] { "file:///C:/Windows/notepad.exe", @"\\server\share", "calculator:", "hello" })
+        {
+            await Type(t, "/go " + other);
+        }
+
+        Assert.Single(opened);
+        t.Failures.Clear();
+    });
+
     /// <summary>The cards of a player are for them alone, so the user doesn't see them, also where the server sends them back.</summary>
     [Theory]
     [InlineData("")]

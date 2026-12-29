@@ -140,7 +140,7 @@ internal static partial class GuidePages
         <ul>
         <li><a href="scripts/">Scripts</a> add commands, games and more, and work in every version unless they say otherwise.</li>
         <li><a href="plugins/">Plugins</a> are programs, and some are only for some systems.</li>
-        <li><a href="windows/scripting/">Writing scripts</a> has all that a script can do.</li>
+        <li><a href="windows/scripting/">Writing scripts</a> has all that a script can do, and there are pages about <a href="windows/games/">games</a> and <a href="windows/plugins/">plugins</a>.</li>
         </ul>
 
         """;

@@ -550,6 +550,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        if (App.TrialPort is { } port && Config.Servers.Any(s => s.Host != "127.0.0.1" || s.Port != port))
+        {
+            Trouble("A trial has only its own network");
+            return;
+        }
+
         if (server is { } other && State != ConnectionState.Disconnected && _irc is not null)
         {
             // From one server of the network to another, or to the same with other settings.

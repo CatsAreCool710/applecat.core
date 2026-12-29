@@ -1508,7 +1508,10 @@ See: ctcp, variables
 Scripts are small and written in JavaScript. Plugins are programs that can do anything that AppleCat can.
 
 ## script
+Some scripts need a library, which is a script with functions for others. It is installed and updated along with them, and stays as long as one needs it.
 - `/script find`: lists the scripts that you can get
+- `/script find weather`: lists those that have to do with something
+- `/script find -category games`: lists those of a category. `/script find -category` lists the categories
 - `/script install later`: gets one and installs it
 - `/script about later`: says what it does, and what it uses, such as the web
 - `/script news`: says what is new in those with an update
@@ -1519,12 +1522,14 @@ Scripts are small and written in JavaScript. Plugins are programs that can do an
 - `/script update`: updates all of them
 - `/script folder`: makes the folder for scripts of your own, and says where it is
 - `/script check hello`: says what to mend before others get it, such as a missing version or an event that there isn't
+- `/script test hello`: tries it out in a pretend channel, with its examples, people who talk, a bot, a lost connection and more, and tells what went wrong. Nothing goes to a real network
 - `/script watch hello`: loads it again each time that you save it, and tells you when that went wrong
 - `/script pack hello`: makes the file to give to others
 See: eval, plugin, debug, timer
 
 ## plugin
 - `/plugin find`: lists the plugins that you can get
+- `/plugin find -category people`: lists those of a category
 - `/plugin install NowPlaying`: gets one and installs it
 - `/plugin list`: lists yours
 - `/plugin news NowPlaying`: says what is new in it

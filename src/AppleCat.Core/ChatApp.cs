@@ -452,6 +452,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>What reaches AppleCat's site, in place of the usual way.</summary>
     internal HttpMessageHandler? WebHandler { get; init; }
 
+    /// <summary>
+    /// Set when this is only for trying out a script: the port of the pretend server on this computer, which is all that can be
+    /// connected to. There are no websites and no programs then, and only the script's own files.
+    /// </summary>
+    internal int? TrialPort { get; init; }
+
+    internal bool IsTrial => TrialPort is not null;
+
     /// <summary>What AppleCat gets for itself from the web goes through this, and so through the proxy of the settings if there is one.</summary>
     public HttpMessageHandler Web => WebHandler ?? (field ??= new SocketsHttpHandler { Proxy = new WebThroughSettings(this) });
 

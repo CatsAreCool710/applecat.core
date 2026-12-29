@@ -28,6 +28,8 @@ namespace AppleCat.Site;
 /// <param name="Body">What is under the heading of the page, given how a link to another page is written.</param>
 internal sealed record Guide(string Name, string Title, bool IsReference, Func<Func<string, string>, string> Body)
 {
+    private static readonly string[] _besides = ["games", "plugins"];
+
     private const string Repository = "https://github.com/CatsAreCool710/";
     private static readonly MarkdownPipeline _pipeline = new MarkdownPipelineBuilder().UseAutoIdentifiers().UsePipeTables().DisableHtml().Build();
 
@@ -43,6 +45,12 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
         all.Add(new Guide("settings", "Settings", true, _ => HelpPage.Settings(version, own)));
         all.Add(new Guide("variables", "Variables", true, _ => VariablesPage()));
         all.Add(Of("scripting", scripting) with { IsReference = true });
+        foreach (var name in _besides.Where(n => File.Exists(Beside(n))))
+        {
+            all.Add(Of(name, Beside(name)) with { IsReference = true });
+        }
+
+        string Beside(string name) => Path.Combine(Path.GetDirectoryName(scripting) ?? "", name + ".md");
 
         // A link to nothing is found here and not by whoever follows it.
         foreach (var guide in all)
@@ -72,7 +80,9 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
             foreach (var one in page.Descendants<LinkInline>().Where(l => l.Url is { Length: > 0 } url && !url.StartsWith('#') && !url.Contains(':', StringComparison.Ordinal)))
             {
                 // Between repositories, or to a file that isn't a guide.
-                one.Url = one.Url!.StartsWith("../", StringComparison.Ordinal) ? Repository + one.Url.TrimStart('.', '/') : link(one.Url);
+                // One to a part of a page has that after it, and those that work on GitHub too have an ending.
+                one.Url = one.Url!.StartsWith("../", StringComparison.Ordinal) ? Repository + one.Url.TrimStart('.', '/')
+                    : one.Url.Split('#', 2) is [var other, var part] ? link(Path.GetFileNameWithoutExtension(other)) + "#" + part : link(Path.GetFileNameWithoutExtension(one.Url));
             }
 
             return page.ToHtml(_pipeline);

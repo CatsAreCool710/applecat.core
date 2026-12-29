@@ -83,6 +83,10 @@ internal sealed class ScriptRunner : IDisposable
 
             // The other limit counts each function apart, and several that call each other could use up the stack.
             options.Constraints.StackOverflowGuard = true;
+            if (extension.App.Clock != TimeProvider.System)
+            {
+                options.TimeSystem = new ScriptTime(extension.App.Clock);
+            }
         });
         _engine.Advanced.PromiseRejectionTracker += OnRejected;
     }
@@ -93,7 +97,7 @@ internal sealed class ScriptRunner : IDisposable
     {
         using var run = _limit.Begin();
         var api = _engine.Call(_engine.Evaluate(Prelude.Value), Host()).AsObject();
-        foreach (var name in new[] { "applecat", "store", "files", "secrets", "fetch", "console", "programs", "setTimeout", "setInterval", "clearTimeout", "clearInterval" })
+        foreach (var name in new[] { "applecat", "store", "files", "secrets", "fetch", "URL", "console", "programs", "setTimeout", "setInterval", "clearTimeout", "clearInterval" })
         {
             _engine.SetValue(name, api.Get(name));
         }
@@ -315,6 +319,8 @@ internal sealed class ScriptRunner : IDisposable
             : throw new ArgumentException($"{Text(a, 0)} isn't a web address")));
         Do("library", a => ReadLibrary(Text(a, 0)));
         Do("openSettings", _ => _extension.OpenSettings());
+        Do("openLink", a => _extension.Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
+            ? address : throw new ArgumentException($"{Text(a, 0)} isn't the address of a website")));
         Give("transfers", _ => List(App.Files.All.Select(Transfer)));
         Do("transferDo", a =>
         {
@@ -485,6 +491,23 @@ internal sealed class ScriptRunner : IDisposable
         Give("convert", a => Units.Convert(Value(a, 0), Text(a, 1), Text(a, 2)) is { } value ? value : JsValue.Null);
         Give("unit", a => Units.Find(Text(a, 0)) is { } unit ? JsValue.FromObject(_engine, new[] { unit.Name, unit.One, unit.Kind, unit.Usual }) : JsValue.Null);
         Give("sayUnit", a => Units.Say(Value(a, 0), Units.Find(Text(a, 1))!));
+        Give("address", a =>
+        {
+            Uri? whole = null;
+            var isOne = a[1].IsNull() ? Uri.TryCreate(Text(a, 0).Trim(), UriKind.Absolute, out whole)
+                : Uri.TryCreate(Text(a, 1).Trim(), UriKind.Absolute, out var from) && Uri.TryCreate(from, Text(a, 0).Trim(), out whole);
+            if (!isOne || whole is not { IsAbsoluteUri: true } || whole.IsUnc)
+            {
+                return JsValue.Null;
+            }
+
+            var who = whole.UserInfo.Split(':', 2);
+            return JsValue.FromObject(_engine, new[]
+            {
+                whole.AbsoluteUri, whole.Scheme + ":", who[0], who.Length > 1 ? who[1] : "", whole.HostNameType == UriHostNameType.IPv6 ? whole.Host : whole.IdnHost,
+                whole.IsDefaultPort || whole.Port < 0 ? "" : whole.Port.ToString(CultureInfo.InvariantCulture), whole.AbsolutePath, whole.Query, whole.Fragment,
+            });
+        });
         Give("letters", a =>
         {
             var text = Text(a, 0);
@@ -973,12 +996,18 @@ internal sealed class ScriptRunner : IDisposable
 
     // ---- What takes time.
 
-    /// <summary>Reads a file that can be removed meanwhile, as when the script is updated or taken out.</summary>
+    /// <summary>
+    /// Reads a file that can be removed meanwhile, as when the script is updated or taken out. It is closed again without
+    /// AppleCat's thread, which may be waiting for just that.
+    /// </summary>
     internal static async Task<string> ReadAsync(string path, CancellationToken stop)
     {
-        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
-        using var reader = new StreamReader(file);
-        return await reader.ReadToEndAsync(stop);
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, useAsync: true);
+        await using (file.ConfigureAwait(false))
+        {
+            using var reader = new StreamReader(file);
+            return await reader.ReadToEndAsync(stop).ConfigureAwait(false);
+        }
     }
 
     /// <summary>A promise for the script. Everything after waiting is on AppleCat's thread again.</summary>
@@ -1060,6 +1089,9 @@ internal sealed class ScriptRunner : IDisposable
     }
 
     /// <summary>A path of a script's. Without a folder, it is in the script's own.</summary>
+    private static bool IsWithin(string path, string folder) =>
+        path.StartsWith(Path.GetFullPath(folder) + Path.DirectorySeparatorChar, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
     private string PathOf(string path) => Path.GetFullPath(path, Path.GetFullPath(_extension.DataFolder));
 
     /// <summary>Notes what a script needs for a picture: the web, a file or neither.</summary>
@@ -1076,7 +1108,8 @@ internal sealed class ScriptRunner : IDisposable
     private JsValue WithFile<T>(string path, Func<string, Task<T>> run, Func<T, JsValue> with)
     {
         _extension.Uses.Add(ScriptFacts.Files);
-        return Later(run(PathOf(path)), with);
+        return Later(!App.IsTrial || IsWithin(PathOf(path), App.Extensions.ScriptFolder) ? run(PathOf(path))
+            : Task.FromException<T>(new IOException("A trial has only the script's own files")), with);
     }
 
     private async Task<(int Status, string Address, string Text, List<(string Name, string Value)> Headers)> FetchAsync(
@@ -1088,6 +1121,11 @@ internal sealed class ScriptRunner : IDisposable
         }
 
         _extension.Uses.Add(ScriptFacts.Web);
+        if (App.IsTrial)
+        {
+            throw new HttpRequestException("There are no websites in a trial");
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Parse(method), uri);
         request.Content = form is not null ? FormOf(form) : body is null ? null : new StringContent(body);
         foreach (var (name, value) in headers)
@@ -1144,6 +1182,11 @@ internal sealed class ScriptRunner : IDisposable
     private async Task<(int Code, string Output, string Errors)> RunProgramAsync(string program, string[] parameters)
     {
         _extension.Uses.Add(ScriptFacts.Programs);
+        if (App.IsTrial)
+        {
+            throw new InvalidOperationException("There are no programs in a trial");
+        }
+
         using var running = Process.Start(new ProcessStartInfo(program, parameters)
         {
             UseShellExecute = false,
