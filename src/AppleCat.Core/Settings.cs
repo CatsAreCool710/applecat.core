@@ -2603,6 +2603,15 @@ public interface ISecretStore
 
     /// <summary>What to tell the user when secrets couldn't be read or kept, or null.</summary>
     string? Problem => null;
+
+    /// <summary>
+    /// Whether there may be a secret that <see cref="Find"/> doesn't give now, as while a keyring is
+    /// locked. Nothing is made in its place then. False only when there surely is none.
+    /// </summary>
+    bool MayHave(string name) => Problem is not null || Names.Contains(name);
+
+    /// <summary>Whether a secret is still there after closing the program.</summary>
+    bool IsKept(string name) => Problem is null && Names.Contains(name);
 }
 
 /// <summary>The names secrets are kept under.</summary>

@@ -88,7 +88,9 @@ public sealed class Otr : IDisposable
 
     private readonly ChatNetwork _network;
     private readonly List<Person> _people = [];
-    private readonly List<MessageEvent> _held = [];
+
+    /// <summary>What came while the first key was made.</summary>
+    private readonly List<(MessageEvent Event, OtrLine Line)> _held = [];
     private OtrEngine? _engine;
     private Task? _making;
     private int _lastId;
@@ -199,8 +201,16 @@ public sealed class Otr : IDisposable
     /// <summary>Asks someone for an Off-the-Record conversation, or agrees to theirs.</summary>
     public async Task<bool> StartAsync(string nick)
     {
-        if (!Can(nick) || !await PrepareAsync())
+        if (!Can(nick))
         {
+            return false;
+        }
+
+        if (!await PrepareAsync())
+        {
+            // What is typed next was probably meant to be encrypted.
+            var unready = PersonOf(nick);
+            (unready.HoldsNext, unready.HeldAt) = (true, null);
             return false;
         }
 
@@ -306,10 +316,18 @@ public sealed class Otr : IDisposable
             Tell(person, $"Off-the-Record with {nick} ended, because you have a new key. Nothing you type is sent until you type /otr init to start again, or /otr finish to go on without it", SoundEvent.Unencrypted);
         }
 
-        _network.App.Secrets.Keep(Secrets.OtrKey(_network.Config.Id), null);
-        _network.Config.OtrFingerprint = "";
-        if (!await PrepareAsync())
+        // The old one stays until there is another.
+        NoteChats();
+        var old = _network.App.Secrets.Find(Secrets.OtrKey(_network.Config.Id));
+        await (_making ??= MakeAsync(isAsked: true));
+        if (_engine is null)
         {
+            return false;
+        }
+
+        if (old is not null && _network.App.Secrets.Find(Secrets.OtrKey(_network.Config.Id)) == old)
+        {
+            _network.App.Announcer.Answer("The new key couldn't be saved, so you still have the old one: " + Fingerprint);
             return false;
         }
 
@@ -473,7 +491,13 @@ public sealed class Otr : IDisposable
 
         if (_engine is null && !Load())
         {
-            _held.Add(e);
+            if (IsKeyHidden || _held.Count >= MostBegun)
+            {
+                Refuse(person, e.Text, line);
+                return null;
+            }
+
+            _held.Add((e, line));
             _ = PrepareAsync();
             return null;
         }
@@ -1040,22 +1064,47 @@ public sealed class Otr : IDisposable
             return true;
         }
 
-        await (_making ??= MakeAsync());
+        if (_making is null && IsKeyHidden)
+        {
+            _network.App.Announcer.Answer("Your Off-the-Record key can't be read now, so Off-the-Record can't start. If this computer's keyring is locked, unlock it and start AppleCat again. "
+                + "If the key is gone for good, /otr newkey makes another, and others have to verify you again");
+            return false;
+        }
+
+        await (_making ??= MakeAsync(isAsked: false));
         return _engine is not null;
     }
 
-    private async Task MakeAsync()
+    /// <summary>
+    /// There was a key, or may be one, and it can't be read. With another one in its place, others would
+    /// learn to take changed keys for something usual.
+    /// </summary>
+    private bool IsKeyHidden => Secrets.OtrKey(_network.Config.Id) is var name && _network.App.Secrets is var all && all.Find(name) is null
+        && all.MayHave(name) && (_network.Config.OtrFingerprint.Length > 0 || all.Names.Contains(name));
+
+    /// <summary>Makes a key. When the user asked for another one (<paramref name="isAsked"/>), nothing was lost.</summary>
+    private async Task MakeAsync(bool isAsked)
     {
         try
         {
+            // So that this isn't over before it is known that it runs.
+            await Task.Yield();
             var key = await Task.Run(OtrEngine.MakeKey);
             if (_isDisposed)
             {
                 return;
             }
 
-            _network.App.Secrets.Keep(Secrets.OtrKey(_network.Config.Id), key);
-            Load();
+            var name = Secrets.OtrKey(_network.Config.Id);
+            _network.App.Secrets.Keep(name, key);
+            if (!Load(isMade: true, isAsked))
+            {
+                _network.App.Announcer.Answer("The new Off-the-Record key couldn't be saved, so Off-the-Record can't start");
+            }
+            else if (!_network.App.Secrets.IsKept(name))
+            {
+                _network.Tell(null, LineKind.Error, Levels.ClientError, "Your new Off-the-Record key can't be saved, so it is forgotten when AppleCat closes. Others would have to verify you again then");
+            }
         }
         catch (InvalidOperationException e)
         {
@@ -1066,17 +1115,26 @@ public sealed class Otr : IDisposable
             _making = null;
             var held = _held.ToList();
             _held.Clear();
-            foreach (var line in held.Where(_ => _engine is not null))
+            foreach (var (happened, line) in _isDisposed ? [] : held)
             {
-                _network.Handle(line);
+                if (_engine is not null)
+                {
+                    _network.Handle(happened);
+                }
+                else
+                {
+                    Refuse(PersonOf(happened.Conversation!), happened.Text, line);
+                }
             }
         }
     }
 
-    private bool Load()
+    private bool Load(bool isMade = false, bool isAsked = false)
     {
         var config = _network.Config;
-        if (!IsAvailable || _isDisposed || _network.App.Secrets.Find(Secrets.OtrKey(config.Id)) is not { } key)
+
+        // While another one is made, the old one isn't to be used any more.
+        if (!IsAvailable || _isDisposed || (_making is not null && !isMade) || _network.App.Secrets.Find(Secrets.OtrKey(config.Id)) is not { } key)
         {
             return false;
         }
@@ -1102,12 +1160,17 @@ public sealed class Otr : IDisposable
         }
 
         var fingerprint = _engine.Fingerprint ?? "";
-        if (config.OtrFingerprint.Length > 0 && config.OtrFingerprint != fingerprint)
+        if (!isAsked && config.OtrFingerprint.Length > 0 && config.OtrFingerprint != fingerprint)
         {
             _network.Tell(null, LineKind.Error, Levels.ClientError, "Your Off-the-Record key was lost or damaged, so you have a new one. Others have to verify you again");
         }
 
-        config.OtrFingerprint = fingerprint;
+        // One that is forgotten soon isn't what the next one is compared with.
+        if (_network.App.Secrets.IsKept(Secrets.OtrKey(config.Id)))
+        {
+            config.OtrFingerprint = fingerprint;
+        }
+
         _network.App.SaveSoon();
         return true;
     }

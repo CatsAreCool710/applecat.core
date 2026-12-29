@@ -30,6 +30,8 @@ public abstract class SecretFile : ISecretStore
     private readonly string _path;
     private readonly Dictionary<string, string> _secrets;
     private readonly bool _canWrite = true;
+    private readonly bool _isWhole = true;
+    private bool _isWritten = true;
 
     /// <summary>Connections read them too, on threads of their own.</summary>
     private readonly Lock _lock = new();
@@ -48,6 +50,7 @@ public abstract class SecretFile : ISecretStore
             Problem = "Your saved passwords couldn't be read: " + e.Message;
             _canWrite = e is JsonException && MoveAway();
             _secrets = [];
+            _isWhole = false;
         }
     }
 
@@ -107,6 +110,22 @@ public abstract class SecretFile : ISecretStore
         }
     }
 
+    public bool MayHave(string name)
+    {
+        lock (_lock)
+        {
+            return !_isWhole || _secrets.ContainsKey(name);
+        }
+    }
+
+    public bool IsKept(string name)
+    {
+        lock (_lock)
+        {
+            return _canWrite && _isWritten && _secrets.ContainsKey(name);
+        }
+    }
+
     public void Keep(string name, string? value)
     {
         lock (_lock)
@@ -145,11 +164,13 @@ public abstract class SecretFile : ISecretStore
             }
 
             File.Move(newer, _path, overwrite: true);
+            _isWritten = true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         {
             ErrorLog.Write(e);
             Problem = "A password couldn't be saved: " + e.Message;
+            _isWritten = false;
         }
     }
 }
