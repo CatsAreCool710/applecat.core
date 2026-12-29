@@ -1508,7 +1508,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private static void HasAll(Conversation conversation, DateTimeOffset until)
     {
         conversation.IsCaughtUp = true;
-        var newest = conversation.Lines.LastOrDefault(l => l is { IsChat: true, SendState: SendState.Done });
+        var newest = conversation.Lines.LastOrDefault(l => l is { IsChat: true, SendState: SendState.Done } && (!l.IsOwn || l.MessageId is not null));
         conversation.CaughtUpTo(newest?.Time > until ? newest.Time : until);
     }
 
@@ -3247,7 +3247,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
             if (name is not null)
             {
-                Reached(name, e.Time);
+                Reached(name, e);
             }
 
             App.Announcer.Own(sent.Where, sent.Line);
@@ -3364,9 +3364,20 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (e is { IsHistory: true, IsOwn: true } && own?.FindUnconfirmed(line) is { } unsure)
         {
-            // The connection was lost before we heard that it arrived. It did.
-            if (own.Confirm(unsure, e.Time, e.MessageId))
+            var before = unsure.SendState == SendState.Done ? StoredLine.Of(unsure) : null;
+            if (!own.Confirm(unsure, e.Time, e.MessageId))
             {
+                return;
+            }
+
+            if (before is not null)
+            {
+                // It was kept when it was sent, by our clock.
+                App.History.Confirm(Config.Id, Key(own.Name), before, e.Time, e.MessageId!);
+            }
+            else
+            {
+                // The connection was lost before we heard that it arrived. It did.
                 Keep(own.Name, unsure);
             }
 
@@ -3411,7 +3422,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Keep(name, line);
             if (!e.IsHistory)
             {
-                Reached(name, e.Time);
+                Reached(name, e);
             }
         }
 
@@ -3487,11 +3498,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>A new message came, so nothing before it is missing if nothing was.</summary>
-    private void Reached(string conversation, DateTimeOffset time)
+    private void Reached(string conversation, MessageEvent e)
     {
-        if (Find(conversation) is { IsCaughtUp: true } where)
+        // Our own that no echo confirmed are by our clock. With one that is fast, what others said
+        // just after them would count as seen, and nobody would ask for it.
+        if (Find(conversation) is { IsCaughtUp: true } where && (!e.IsOwn || e.MessageId is not null || Can("echo-message")))
         {
-            where.CaughtUpTo(time);
+            where.CaughtUpTo(e.Time < ServerTime ? e.Time : ServerTime);
         }
     }
 

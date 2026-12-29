@@ -141,6 +141,25 @@ public sealed class HistoryStore : IAsyncDisposable
         command.ExecuteNonQuery();
     });
 
+    /// <summary>Gives a message of ours the time and the identifier that the server has for it.</summary>
+    internal void Confirm(string networkId, string conversation, StoredLine line, DateTimeOffset time, string messageId) => Do(db =>
+    {
+        const string Same = "network = $network AND conversation = $conversation AND time = $time AND kind = $kind AND sender = $sender AND text = $text AND message_id IS NULL";
+        (string, object?)[] values =
+        [
+            ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()), ("$kind", (int)line.Kind),
+            ("$sender", line.Sender), ("$text", line.Text),
+        ];
+        using var change = Command(db, $"UPDATE OR IGNORE lines SET time = $new, message_id = $id WHERE {Same}", [.. values, ("$new", time.ToUnixTimeMilliseconds()), ("$id", messageId)]);
+        if (change.ExecuteNonQuery() == 0)
+        {
+            // The server's is there already.
+            using var remove = Command(db, $"DELETE FROM lines WHERE {Same} AND EXISTS (SELECT 1 FROM lines WHERE network = $network AND conversation = $conversation AND message_id = $id)",
+                [.. values, ("$id", messageId)]);
+            remove.ExecuteNonQuery();
+        }
+    });
+
     /// <summary>
     /// Marks the level of a line that came from a log. It doesn't count as unread, and isn't the newest
     /// that was seen on the network, or a bouncer would no longer be asked for what came before it.

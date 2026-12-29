@@ -86,7 +86,12 @@ public sealed class Uploads(ChatApp app)
         }
 
         var name = Path.GetFileName(path);
-        if (keepsHidden || !app.Preferences.CleansPictures)
+        return keepsHidden ? await SendAsync(where, content, name) : await SendCheckedAsync(where, content, name);
+    }
+
+    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name)
+    {
+        if (!app.Preferences.CleansPictures)
         {
             return await SendAsync(where, content, name);
         }
@@ -198,6 +203,13 @@ public sealed class Uploads(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(network);
         return SiteFor(network)?.Host ?? network.Title;
+    }
+
+    /// <summary>Sends a picture that was pasted, without what is hidden in it when the user wants that.</summary>
+    public async Task<bool> SendPictureAsync(Conversation where, byte[] picture, string name)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        return await SendCheckedAsync(where, new MemoryStream(picture, writable: false), name);
     }
 
     /// <summary>Sends what is in a stream, and closes it.</summary>

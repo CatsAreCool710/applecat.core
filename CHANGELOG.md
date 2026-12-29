@@ -388,6 +388,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- **No message is skipped when this computer's clock is fast:** on servers that keep a history but don't confirm your own messages, answers from just after one of yours could be left out when AppleCat connected again. Your own messages aren't shown twice there any more either.
 - **One clock for all lines:** when this computer's clock is off, your own messages and what AppleCat tells you get the server's time, as the messages of others have. They no longer stand at a wrong place or show a wrong time.
 - A script that holds a channel after it was closed can always ask it for its `name`, `key`, `title`, `kind` and `network`. That sometimes failed with "It is closed", depending on when memory was cleaned up.
 - `/buffer grid`, `row_size`, `split_size` and `swap_splits` are only offered where there are windows. In a terminal, `/help splits` tells how to split the screen there.

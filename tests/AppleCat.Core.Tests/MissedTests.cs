@@ -22,6 +22,7 @@ using AppleCat.Core;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
+using Microsoft.Extensions.Time.Testing;
 
 namespace AppleCat.Core.Tests;
 
@@ -55,12 +56,12 @@ public sealed class MissedTests
         }
     }
 
-    private static async Task Enter(ScriptedServer server)
+    private static async Task Enter(ScriptedServer server, string joinTags = "")
     {
         await server.Accept(History);
         await server.Send(":s 005 me CHATHISTORY=100 MSGREFTYPES=timestamp,msgid :ok");
         await server.Expect("JOIN #a");
-        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me ann", ":s 366 me #a :End");
+        await server.Send(joinTags + ":me!u@h JOIN #a", ":s 353 me = #a :me ann", ":s 366 me #a :End");
     }
 
     [Fact]
@@ -98,6 +99,52 @@ public sealed class MissedTests
             t.Conversation("#a").Lines.Where(l => l.IsChat).Select(l => l.Text));
         Assert.True(config.Conversations[0].CaughtUpTo > Start.AddSeconds(5000));
         Assert.Equal(102, t.Conversation("#a").Unread);
+    });
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(6)]
+    [InlineData(-90)]
+    public void A_wrong_clock_skips_no_message_and_shows_none_twice(int ahead) => OneThread.Run(async () =>
+    {
+        // This computer's clock is wrong, and this server has history but sends no echo.
+        using var server = new ScriptedServer();
+        var config = server.Config("#a");
+        var here = new FakeTimeProvider(DateTimeOffset.UtcNow.AddSeconds(ahead)) { AutoAdvanceAmount = TimeSpan.Zero };
+        static string At(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        await using var t = new TestApp(config, clock: here) { Server = server };
+        await t.App.StartAsync();
+        await Enter(server, $"@time={At(DateTimeOffset.UtcNow)} ");
+        await AskedAbout(server, "LATEST #a");
+        await server.Send(Page("1", "#a", []));
+        await server.Send($"@time={At(DateTimeOffset.UtcNow)};msgid=x1 :ann!u@h PRIVMSG #a :hello");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "hello"), "hello");
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "hi ann"));
+        Assert.Equal("PRIVMSG #a :hi ann", await server.Expect("PRIVMSG"));
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l is { Text: "hi ann", SendState: SendState.Done }), "sent");
+        var now = DateTimeOffset.UtcNow;
+        Assert.InRange(config.Conversations[0].CaughtUpTo!.Value, now.AddMinutes(-1), now.AddSeconds(1));
+
+        await server.Send($"@time={At(now)};msgid=x0 :bob!u@h PRIVMSG #a :morning");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "morning"), "morning");
+
+        // The answer came a second later, when we were gone.
+        server.Hang();
+        await t.Until(() => t.Network.State == ConnectionState.WaitingToReconnect, "notices the loss");
+
+        // Later it counts as sent, though nothing ever confirms it.
+        t.Conversation("#a").Lines.First(l => l.Text == "hi ann").SetSendState(SendState.Done);
+        t.Network.CheckNow();
+        await Enter(server, $"@time={At(DateTimeOffset.UtcNow)} ");
+        await AskedAbout(server, "AFTER #a");
+        await server.Send(":s BATCH +2 chathistory #a", $"@batch=2;time={At(now)};msgid=x2 :me!u@h PRIVMSG #a :hi ann", $"@batch=2;time={At(now.AddSeconds(1))};msgid=x3 :ann!u@h PRIVMSG #a :how are you", ":s BATCH -2");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "how are you"), "the answer");
+        Assert.Equal(["hello", "hi ann", "morning", "how are you"], t.Conversation("#a").Lines.Where(l => l.IsChat).Select(l => l.Text));
+
+        // The history has it once too, with the server's time, which is what is shown after a restart.
+        var kept = await t.App.History.LatestAsync(config.Id, "#a", 100);
+        Assert.Equal(["x2"], kept.Where(l => l.Text == "hi ann").Select(l => l.MessageId));
+        Assert.InRange(kept.Single(l => l.Text == "hi ann").Time, now.AddSeconds(-1), now.AddSeconds(1));
     });
 
     private static MessageEvent Said(string text, int second, bool isHistory = true) => new()

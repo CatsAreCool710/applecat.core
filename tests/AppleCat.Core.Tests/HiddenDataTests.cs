@@ -116,6 +116,11 @@ public sealed class HiddenDataTests
             Assert.Equal(isKept, Has(site.Got, "Cat phone"));
             Assert.Equal(!isKept, t.Listener.Said.Exists(s => s.Contains("without its hidden data", StringComparison.Ordinal)));
 
+            // One that was pasted goes the same way.
+            Assert.True(await t.App.Uploads.SendPictureAsync(t.Conversation("#a"), Photo(), "picture.jpg"));
+            Assert.Equal("PRIVMSG #a https://paste.example/x1.jpg", await server.Expect("PRIVMSG"));
+            Assert.Equal(how == "off", Has(site.Got, "Cat phone"));
+
             // The user's own file stays as it was.
             Assert.Equal(Photo(), await File.ReadAllBytesAsync(path));
         }

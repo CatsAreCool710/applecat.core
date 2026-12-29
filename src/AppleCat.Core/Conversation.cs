@@ -1820,8 +1820,12 @@ public sealed partial class Conversation : ObservableObject
 
     // ---- Details.
 
-    /// <summary>A message of ours that nobody could say of whether it arrived, and that the server has.</summary>
-    internal ChatLine? FindUnconfirmed(ChatLine line) => Lines.FirstOrDefault(l => l is { IsOwn: true, SendState: SendState.Unknown } && l.Kind == line.Kind && l.Text == line.Text
+    /// <summary>
+    /// A message of ours that the server has, and that has no identifier here yet: nobody could say
+    /// whether it arrived, or this server doesn't confirm any.
+    /// </summary>
+    internal ChatLine? FindUnconfirmed(ChatLine line) => Find(line.MessageId) is not null ? null : Lines.FirstOrDefault(l => l is { IsOwn: true, MessageId: null }
+        && (l.SendState == SendState.Unknown || (l.SendState == SendState.Done && line.MessageId is not null)) && l.Kind == line.Kind && l.Text == line.Text
         && (l.Time - line.Time).Duration() < TimeSpan.FromMinutes(10));
 
     /// <summary>Whether something that is played again is here from when it happened.</summary>
@@ -1840,7 +1844,9 @@ public sealed partial class Conversation : ObservableObject
                 return grouped;
             }
 
-            if ((other.Time - line.Time).Duration() <= TimeSpan.FromSeconds(5) && other.Kind == line.Kind
+            // The time of our own that no echo confirmed is a guess when this computer's clock is wrong.
+            var most = TimeSpan.FromSeconds(other is { IsOwn: true, MessageId: null } && !Network.Can("echo-message") ? 600 : 5);
+            if ((other.Time - line.Time).Duration() <= most && other.Kind == line.Kind
                 && other.Text == line.Text && Network.Names.Equals(other.Sender, line.Sender) && !_replayed.Contains(other))
             {
                 return other;
