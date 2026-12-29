@@ -57,19 +57,22 @@ internal static partial class GuidePages
             throw new InvalidDataException($"There is no version called {unknown}.");
         }
 
+        // Each version is in a repository of its own, so one can be without guides for a while. That holds up none of the others.
         var all = _sections.Select(s => (Section: s, Stable: Read(s, ""), Dev: Read(s, "-dev"))).ToList();
-        if (all.Find(s => (s.Stable ?? s.Dev) is null) is { Section: { } without })
+        var isWhole = all.TrueForAll(s => (s.Stable ?? s.Dev) is not null);
+        foreach (var (without, _, _) in all.Where(s => (s.Stable ?? s.Dev) is null))
         {
-            throw new InvalidDataException($"There are no guides for {without.Of}.");
+            Console.Error.WriteLine($"There are no guides for {without.Of} yet, so its page is without them.");
         }
 
-        List<Guide>? Read(Section section, string ending) => folders.TryGetValue(section.Name + ending, out var folder) ? Guide.ReadAll(folder, scripting, section.Version) : null;
+        List<Guide>? Read(Section section, string ending) => folders.TryGetValue(section.Name + ending, out var folder) && Directory.Exists(folder)
+            ? Guide.ReadAll(folder, scripting, section.Version) : null;
 
         // Each heading there is the title of a guide, so that the guide can lead to it.
         var different = Guide.ReadOne(differences);
         var text = different.Body(name => $"../windows/{name}/");
         var places = Headings().Matches(text).ToDictionary(m => WebUtility.HtmlDecode(m.Groups["text"].Value), m => m.Groups["id"].Value, StringComparer.Ordinal);
-        if (places.Keys.FirstOrDefault(p => !all.Any(s => (s.Stable ?? s.Dev)!.Any(g => g.Title == p))) is { } wrong)
+        if (isWhole && places.Keys.FirstOrDefault(p => !all.Any(s => (s.Stable ?? s.Dev)!.Any(g => g.Title == p))) is { } wrong)
         {
             throw new InvalidDataException($"{differences} has the heading {wrong}, which isn't the title of a guide.");
         }
@@ -79,7 +82,7 @@ internal static partial class GuidePages
         foreach (var (section, stable, dev) in all)
         {
             // Until there is a release, those for development builds are the only ones.
-            Write(section, stable ?? dev!, section.Name, stable is null, stable is not null && dev is not null);
+            Write(section, stable ?? dev ?? [], section.Name, stable is null, stable is not null && dev is not null);
             if (stable is not null && dev is not null)
             {
                 Write(section, dev, section.Name + "/dev", isDevelopment: true, hasOther: false);
@@ -90,11 +93,12 @@ internal static partial class GuidePages
         {
             var depth = folder.Count(c => c == '/') + 1;
             var up = string.Concat(Enumerable.Repeat("../", depth));
-            var page = new StringBuilder($"<p>{Encode(section.About)}</p>\n<h2>Download</h2>\n<p>{section.Getting} <a href=\"getting-started/\">Getting started</a> says how to install it.</p>\n");
+            var page = new StringBuilder($"<p>{Encode(section.About)}</p>\n<h2>Download</h2>\n<p>{section.Getting}{(guides.Count > 0 ? " <a href=\"getting-started/\">Getting started</a> says how to install it." : "")}</p>\n");
             page.Append(depth > 1 ? "<p>These guides are for development builds. <a href=\"../\">Those for the stable version</a> are the ones for most people.</p>\n"
+                : guides.Count == 0 ? "<p>Its guides aren't on this site yet. In AppleCat, <code>/help</code> tells about every command.</p>\n"
                 : isDevelopment ? "<p>There is no finished release yet, only development builds, which have the newest changes and may have bugs. These guides are for them.</p>\n"
                 : hasOther ? "<p>There are <a href=\"dev/\">guides for development builds</a> too.</p>\n" : "");
-            foreach (var (title, isReference) in new[] { ("Guides", false), ("To look things up", true) })
+            foreach (var (title, isReference) in new[] { ("Guides", false), ("To look things up", true) }.Where(_ => guides.Count > 0))
             {
                 page.Append(CultureInfo.InvariantCulture, $"<h2>{title}</h2>\n<ul>\n");
                 guides.Where(g => g.IsReference == isReference).ToList()
@@ -107,7 +111,7 @@ internal static partial class GuidePages
             foreach (var guide in guides)
             {
                 var next = guides.ElementAtOrDefault(guides.IndexOf(guide) + 1);
-                var others = string.Join(", ", all.Where(o => o.Section != section && (o.Stable ?? o.Dev)!.Any(g => g.Name == guide.Name))
+                var others = string.Join(", ", all.Where(o => o.Section != section && (o.Stable ?? o.Dev)?.Any(g => g.Name == guide.Name) == true)
                     .Select(o => $"<a href=\"{up}../{o.Section.Name}/{guide.Name}/\">{Encode(o.Section.Of)}</a>"));
                 Save(output, $"{folder}/{guide.Name}", depth + 1, guide.Title, section.Name, guide.Body(name => $"../{name}/")
                     + $"<p>{(next is null ? "" : $"Next: <a href=\"../{next.Name}/\">{Encode(next.Title)}</a>. ")}<a href=\"../\">All guides for {Encode(section.Of)}</a>.</p>\n"
