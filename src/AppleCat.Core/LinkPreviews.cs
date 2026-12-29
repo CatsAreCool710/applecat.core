@@ -78,6 +78,10 @@ public sealed class LinkPreviews(ChatApp app)
         }.Select(n => IPNetwork.Parse(n)),
     ];
 
+    /// <summary>Endings of names that only mean something in someone's own network.</summary>
+    private static readonly string[] InsideNames =
+        [".local", ".localhost", ".localdomain", ".lan", ".home", ".internal", ".intranet", ".corp", ".private", ".home.arpa", ".test", ".box", ".router", ".ip"];
+
     private static readonly SemaphoreSlim AtOnce = new(3);
     private readonly Dictionary<string, LinkPreview?> _known = [];
 
@@ -104,6 +108,19 @@ public sealed class LinkPreviews(ChatApp app)
         ArgumentNullException.ThrowIfNull(address);
         var plain = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
         return !Array.Exists(Inside, n => n.BaseAddress.AddressFamily == plain.AddressFamily && n.Contains(plain));
+    }
+
+    /// <summary>
+    /// Whether the name or address of a site can be one of the internet, going by how it is written:
+    /// not one such as printer, printer.lan or 192.168.1.1. Names are looked up nowhere for this.
+    /// </summary>
+    /// <param name="host">With or without a dot at its end, which is the same name.</param>
+    public static bool IsPublicName(string host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        var name = host.TrimEnd('.');
+        return IPAddress.TryParse(name, out var address) ? IsPublic(address)
+            : name.Contains('.', StringComparison.Ordinal) && !Array.Exists(InsideNames, n => name.EndsWith(n, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -358,12 +375,12 @@ public sealed class LinkPreviews(ChatApp app)
         && (place.HostNameType == UriHostNameType.IPv6 || (place.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 && NameOf(place) is { } name && name.Contains('.', StringComparison.Ordinal)))
             ? place : null;
 
-    /// <summary>The name of a site as it is looked up, or null when no site can have it.</summary>
+    /// <summary>The name of a site as it is looked up, without a dot at its end, or null when no site can have it.</summary>
     private static string? NameOf(Uri place)
     {
         try
         {
-            return place.IdnHost;
+            return place.IdnHost.TrimEnd('.');
         }
         catch (Exception e) when (e is UriFormatException or ArgumentException)
         {
@@ -434,9 +451,10 @@ public sealed class LinkPreviews(ChatApp app)
     {
         for (var hops = 0; hops < 6; hops++)
         {
-            // The proxy looks names up itself, so only what is plain to see can be left out here.
-            if ((proxy is not null && (place.IdnHost.EndsWith(".local", StringComparison.OrdinalIgnoreCase) || place.IdnHost.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)))
-                || (IPAddress.TryParse(place.IdnHost, out var address) && !IsPublic(address)))
+            // The proxy looks names up itself, so only what is plain to see can be left out here. Without one,
+            // the address that a name leads to is looked at before anything goes there.
+            var name = NameOf(place) ?? "";
+            if (proxy is not null || IPAddress.TryParse(name, out _) ? !IsPublicName(name) : name.Length == 0)
             {
                 return null;
             }

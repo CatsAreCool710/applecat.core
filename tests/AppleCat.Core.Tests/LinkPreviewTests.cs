@@ -225,6 +225,66 @@ public sealed class LinkPreviewTests
     });
 
     [Theory]
+    [InlineData("localhost")]
+    [InlineData("printer")]
+    [InlineData("printer.lan")]
+    [InlineData("printer.local")]
+    [InlineData("a.localhost")]
+    [InlineData("a.localdomain")]
+    [InlineData("fritz.box")]
+    [InlineData("nas.home.arpa")]
+    [InlineData("db.internal")]
+    [InlineData("127.0.0.1")]
+    [InlineData("127.1")]
+    [InlineData("0x7f000001")]
+    [InlineData("192.168.1.1")]
+    [InlineData("[::1]")]
+    [InlineData("[::ffff:10.0.0.1]")]
+    [InlineData("１９２.168.1.1")]
+    [InlineData("printer\u3002lan")]
+    public void Nothing_in_the_network_of_a_proxy_is_asked(string host) => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        var proxy = new AppleCat.Irc.Net.ProxySettings { Kind = AppleCat.Irc.Net.ProxyKind.Socks5, Host = "proxy.example.org", Port = 1080 };
+        foreach (var written in new[] { host, host + ".", host + "\u3002", host.ToUpperInvariant(), host.ToUpperInvariant() + "." })
+        {
+            foreach (var through in new[] { proxy, null })
+            {
+                // Without a proxy, names with a dot are looked up here, and nothing goes to an address in there.
+                if (through is null && host.Contains('.', StringComparison.Ordinal) && host.Any(char.IsAsciiLetter) && !host.StartsWith("[:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                Assert.Null(await links.LookAsync($"http://{written}/cats", through, isWithPicture: true));
+                Assert.Null(await links.LookAsync($"http://{written}:8080/cats", through, isWithPicture: true));
+            }
+        }
+
+        Assert.Empty(site.Asked);
+        Assert.NotNull(await links.LookAsync("https://example.org./cats", proxy, isWithPicture: false));
+        Assert.Null(await links.LookAsync("https://example.org/inside", proxy, isWithPicture: false));
+        Assert.DoesNotContain(site.Asked, a => a.Contains("192.168", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("example.org", true)]
+    [InlineData("example.org.", true)]
+    [InlineData("localhost.example.org", true)]
+    [InlineData("notlocal", false)]
+    [InlineData("mylan.example", true)]
+    [InlineData("93.184.216.34", true)]
+    [InlineData("2606:2800:220:1::1", true)]
+    [InlineData("abcdefghijklmnop.onion", true)]
+    [InlineData("", false)]
+    [InlineData(".", false)]
+    [InlineData("printer.LAN..", false)]
+    [InlineData("10.0.0.1.", false)]
+    public void Names_of_the_internet_are_told_from_others(string host, bool isPublic) => Assert.Equal(isPublic, LinkPreviews.IsPublicName(host));
+
+    [Theory]
     [InlineData("93.184.216.34", true)]
     [InlineData("2606:2800:220:1::1", true)]
     [InlineData("172.32.0.1", true)]
