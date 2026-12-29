@@ -297,6 +297,17 @@ public sealed class ImportCasesTests
     });
 
     [Fact]
+    public void One_that_does_not_connect_by_itself_is_not_told_to() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Libera.Chat", Host = "znc.example.org", Nick = "me", ConnectAtStart = true, Bouncer = BouncerKind.Znc, BouncerUser = "ann", BouncerNetwork = "libera" });
+        var result = Importing.AddAll(t.App, Importing.Read("servers = ( { address = \"irc.libera.chat\"; chatnet = \"libera\"; port = \"6697\"; use_tls = \"yes\"; autoconnect = \"yes\"; } );"));
+        Assert.False(t.App.Networks[1].Config.ConnectAtStart);
+        Assert.Contains("doesn't connect by itself", result.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Connecting", result.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("connects when", result.Text, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void A_server_of_somewhere_else_is_not_added_to_a_network() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(new NetworkConfig { Name = "Libera", Host = "irc.libera.chat", Nick = "me", Account = "me", Login = LoginKind.Password, Channels = [new ChannelConfig { Name = "#cats" }] });
