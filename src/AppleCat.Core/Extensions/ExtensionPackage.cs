@@ -47,7 +47,20 @@ public sealed class ExtensionPackage
     private string Main => Info.Name + (Info.IsPlugin ? ".dll" : ".js");
 
     /// <summary>Where a script's package has its pictures, sounds and other files.</summary>
-    private const string Beside = "files/";
+    internal const string Beside = "files/";
+
+    /// <summary>Stands for the script itself among its files, whatever it is called.</summary>
+    internal const string Script = ".js";
+
+    /// <summary>The SHA-256 of the package on AppleCat's site, once it was got from there and checked. Empty for one from a file.</summary>
+    internal string Sha256OnSite { get; init; } = "";
+
+    /// <summary>The same package, which is known to be the site's.</summary>
+    internal ExtensionPackage FromSite(string sha256) => new(Info, _files) { Sha256OnSite = sha256 };
+
+    /// <summary>What is written when it is installed.</summary>
+    internal IEnumerable<KeyValuePair<string, byte[]>> Installed => Info.IsPlugin ? _files.Append(new(ExtensionInfo.FileName, Info.Write()))
+        : _files.Where(f => f.Key.StartsWith(Beside, StringComparison.OrdinalIgnoreCase)).Select(f => new KeyValuePair<string, byte[]>(Beside + f.Key[Beside.Length..], f.Value)).Prepend(new(Script, _files[Main]));
 
     /// <summary>The files that come with it besides its own code, by the names that it uses for them.</summary>
     internal IEnumerable<string> FilesBeside =>
@@ -184,7 +197,7 @@ public sealed class ExtensionPackage
             return;
         }
 
-        Swap(Path.Combine(folder, Info.Name), _files.Append(new(ExtensionInfo.FileName, Info.Write())));
+        Swap(Path.Combine(folder, Info.Name), Installed);
     }
 
     /// <summary>

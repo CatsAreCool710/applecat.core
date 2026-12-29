@@ -40,6 +40,9 @@ public sealed class ExtensionConfig
 
     /// <summary>The settings it added, where they aren't as usual.</summary>
     public Dictionary<string, string> Values { get; set; } = [];
+
+    /// <summary>Where its files came from, when AppleCat installed them.</summary>
+    public ExtensionOrigin? Origin { get; set; }
 }
 
 /// <summary>A command of a script or plugin, with what Tab offers for the word after those typed so far.</summary>

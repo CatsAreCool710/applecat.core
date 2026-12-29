@@ -1524,7 +1524,8 @@ Some scripts need a library, which is a script with functions for others. It is 
 - `/script edit later`: opens a script to change it
 - `/script page later`: opens its web page
 - `/script refresh`: gets the list of scripts again, and says which of yours have an update
-- `/script update`: updates all of them
+- `/script update`: updates all of them, except those that you made or changed
+- `/script update later -yes`: updates one also when you changed it. Your files are kept in the folder `before-update` beside the scripts, and AppleCat says where
 - `/script folder`: makes the folder for scripts of your own, and says where it is
 - `/script check hello`: says what to mend before others get it, such as a missing version or an event that there isn't
 - `/script test hello`: tries it out in a pretend channel, with its examples, people who talk, a bot, a lost connection and more, and tells what went wrong. Nothing goes to a real network
@@ -1540,7 +1541,8 @@ See: eval, plugin, debug, timer
 - `/plugin news NowPlaying`: says what is new in it
 - `/plugin page NowPlaying`: opens its web page
 - `/plugin refresh`: gets the list of plugins again, and says which of yours have an update
-- `/plugin update`: updates all of them
+- `/plugin update`: updates all of them, except those that you made or changed
+- `/plugin update NowPlaying -yes`: updates one also when you changed it, and keeps your files as `/script update` does
 - `/plugin new Hello`: begins the project of a plugin of your own, in your own folder
 - `/plugin check Hello`: says what to mend before others get it
 - `/plugin watch Hello`: loads it again after each time that you build it

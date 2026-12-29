@@ -24,9 +24,9 @@ public static partial class Commands
 {
     private static IEnumerable<Command> ExtensionCommands() =>
     [
-        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME, edit NAME, test NAME, find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("script", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME, edit NAME, test NAME, find [TEXT], install NAME or FILE, refresh, update [NAME [-yes]], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, writes, installs, updates and packs scripts, and says what they do and use", c => Extension(c, isPlugin: false), "scripts"),
-        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
+        new("plugin", "[list, load NAME, unload NAME, reload NAME, about NAME, help NAME, new NAME [FOLDER], find [TEXT], install NAME or FILE, refresh, update [NAME [-yes]], news [NAME], page NAME, remove NAME, check [NAME], watch [NAME or off NAME], pack NAME, or folder]",
             "Loads, installs, updates and packs plugins, which can do anything that AppleCat can", c => Extension(c, isPlugin: true), "plugins"),
         new("eval", "SCRIPT", "Runs a piece of JavaScript and shows what comes of it", c =>
         {
@@ -59,6 +59,7 @@ public static partial class Commands
         var all = c.App.Extensions;
         var kind = isPlugin ? "plugin" : "script";
         var (what, rest) = CommandCall.Split(c.Rest);
+        var isSure = what.ToUpperInvariant() is "INSTALL" or "UPDATE" && TakeYes(ref rest);
         var name = rest;
         name = !isPlugin && name.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ? name[..^3] : name;
         what = what.ToUpperInvariant();
@@ -93,7 +94,7 @@ public static partial class Commands
 
         if (what == "UPDATE")
         {
-            return Update(c, name, isPlugin);
+            return Update(c, name, isPlugin, isSure);
         }
 
         if (what == "PAGE" && name.Length > 0)
@@ -128,7 +129,7 @@ public static partial class Commands
             case "NEW" when isPlugin:
                 return BeginPlugin(c, rest);
             case "INSTALL":
-                return ExtensionInfo.IsName(rest) && !File.Exists(Uploads.PathOf(rest)) ? InstallFromCatalog(c, rest, isPlugin) : Install(c, rest, isPlugin);
+                return ExtensionInfo.IsName(rest) && !File.Exists(Uploads.PathOf(rest)) ? InstallFromCatalog(c, rest, isPlugin, isSure) : Install(c, rest, isPlugin, isSure);
             case "REMOVE":
                 var gone = all.InfoOf(all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name, isPlugin) with { Name = name };
                 return all.Remove(name, isPlugin) is { } kept ? Problem(c, kept) : Answer(c, all.Farewell(gone));
@@ -314,14 +315,16 @@ public static partial class Commands
         var now = catalog.Items.Where(i => i.Info.IsPlugin == isPlugin).ToList();
         var added = before.IsEmpty ? [] : now.Where(i => !before.Any(b => b.Info.IsPlugin == isPlugin && b.Info.Name.Equals(i.Info.Name, StringComparison.OrdinalIgnoreCase))).Select(i => i.Info.Name).ToList();
         var updates = catalog.Updates.Where(u => u.Info.IsPlugin == isPlugin).Select(u => $"{u.Info.Name} {u.Info.Version}").ToList();
+        var own = catalog.UpdatesToAsk.Where(u => u.Info.IsPlugin == isPlugin).ToList();
         var text = $"{Wording.Count(now.Count, kind, kind + "s")} on AppleCat's site"
             + (added.Count > 0 ? $", new: {string.Join(", ", added)}" : "")
-            + (updates.Count > 0 ? $". {(updates.Count == 1 ? "Update" : "Updates")} for yours: {string.Join(", ", updates)}. /{kind} update installs {(updates.Count == 1 ? "it" : "them")}" : ". Yours are up to date");
+            + (updates.Count > 0 ? $". {(updates.Count == 1 ? "Update" : "Updates")} for yours: {string.Join(", ", updates)}. /{kind} update installs {(updates.Count == 1 ? "it" : "them")}" : own.Count > 0 ? "" : ". Yours are up to date")
+            + (own.Count > 0 ? ". " + c.App.Extensions.StayWords(own) : "");
         Show(c, text);
         return await Answer(c, text);
     }
 
-    private static async Task<bool> InstallFromCatalog(CommandCall c, string name, bool isPlugin)
+    private static async Task<bool> InstallFromCatalog(CommandCall c, string name, bool isPlugin, bool isSure)
     {
         var catalog = c.App.Catalog;
         if (await catalog.RefreshAsync() is { } problem)
@@ -330,7 +333,7 @@ public static partial class Commands
         }
 
         return (catalog.Find(name, isPlugin) ?? catalog.FindElsewhere(name, isPlugin)) is not { } item ? await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} on AppleCat's site, and no such file")
-            : await catalog.InstallAsync(item, loads: true) is { } mistake ? await Problem(c, mistake)
+            : await catalog.InstallAsync(item, loads: true, replaces: isSure) is { } mistake ? await Problem(c, mistake)
             : await Answer(c, "Installed. " + c.App.Extensions.Greeting(item.Info.Name));
     }
 
@@ -349,7 +352,7 @@ public static partial class Commands
             return await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} here");
         }
 
-        var updates = catalog.Updates.Where(u => u.Info.IsPlugin == isPlugin && (known is null || u.Info.Name.Equals(known, StringComparison.OrdinalIgnoreCase))).ToList();
+        var updates = catalog.Updates.Concat(catalog.UpdatesToAsk).Where(u => u.Info.IsPlugin == isPlugin && (known is null || u.Info.Name.Equals(known, StringComparison.OrdinalIgnoreCase))).ToList();
         foreach (var item in updates)
         {
             var news = catalog.News(item);
@@ -390,21 +393,32 @@ public static partial class Commands
             : await Problem(c, $"There is no {(isPlugin ? "plugin" : "script")} {name} on the site");
     }
 
-    /// <summary>Updates one, or all of a kind.</summary>
-    private static async Task<bool> Update(CommandCall c, string name, bool isPlugin)
+    /// <summary>Updates one, or all of a kind. What the user made or changed stays, unless they named it and said yes.</summary>
+    private static async Task<bool> Update(CommandCall c, string name, bool isPlugin, bool isSure)
     {
         var catalog = c.App.Catalog;
+        if (isSure && name.Length == 0)
+        {
+            return await Problem(c, $"-yes needs the name of one {(isPlugin ? "plugin" : "script")}, since it puts another in place of yours");
+        }
+
         if (await catalog.RefreshAsync() is { } problem)
         {
             return await Problem(c, problem);
         }
 
-        var updates = catalog.Updates.Where(u => u.Info.IsPlugin == isPlugin && (name.Length == 0 || u.Info.Name.Equals(name, StringComparison.OrdinalIgnoreCase))).ToList();
+        bool IsMeant(CatalogItem item) => item.Info.IsPlugin == isPlugin && (name.Length == 0 || item.Info.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var (updates, own) = (catalog.Updates.Where(IsMeant).ToList(), catalog.UpdatesToAsk.Where(IsMeant).ToList());
+        if (isSure)
+        {
+            (updates, own) = ([.. updates, .. own], []);
+        }
+
         var done = new List<string>();
         var mistakes = new List<string>();
         foreach (var item in updates)
         {
-            if (await catalog.InstallAsync(item, loads: false) is { } mistake)
+            if (await catalog.InstallAsync(item, loads: false, replaces: isSure) is { } mistake)
             {
                 mistakes.Add(mistake);
             }
@@ -414,12 +428,29 @@ public static partial class Commands
             }
         }
 
+        // One of the user's own that is only called like one of the site's.
+        if (updates.Count + own.Count == 0 && name.Length > 0 && catalog.Find(name, isPlugin) is { } other && !c.App.Extensions.IsOfSite(other.Info) && c.App.Extensions.Refusal(other.Info) is { } stays)
+        {
+            return await Problem(c, stays);
+        }
+
         var answer = done.Count > 0 ? "Updated " + string.Join(", ", done) : "";
+        if (own.Count > 0)
+        {
+            // Asked for by its name, it is told that nothing was done. With all the others, it is only left out.
+            var stay = name.Length > 0 ? $"{c.App.Extensions.Question(own[0].Info)}. To do it, type /{own[0].Info.Kind} update {own[0].Info.Name} -yes" : c.App.Extensions.StayWords(own);
+            answer = answer.Length > 0 ? $"{answer}. {stay}" : stay;
+            if (name.Length > 0 && mistakes.Count == 0)
+            {
+                return await Problem(c, answer);
+            }
+        }
+
         return mistakes.Count > 0 ? await Problem(c, string.Join(". ", mistakes.Prepend(answer).Where(m => m.Length > 0)))
             : await Answer(c, answer.Length > 0 ? answer : name.Length > 0 ? $"There is no update for {name}" : $"No updates for {(isPlugin ? "plugins" : "scripts")}");
     }
 
-    private static async Task<bool> Install(CommandCall c, string file, bool isPlugin)
+    private static async Task<bool> Install(CommandCall c, string file, bool isPlugin, bool isSure)
     {
         try
         {
@@ -430,7 +461,7 @@ public static partial class Commands
                 return await Problem(c, $"That is a {package.Info.Kind}. To install it, type /{package.Info.Kind} install {file}");
             }
 
-            return await c.App.Catalog.InstallAsync(package, loads: true) is { } problem ? await Problem(c, problem) : await Answer(c, "Installed. " + c.App.Extensions.Greeting(package.Info.Name));
+            return await c.App.Catalog.InstallAsync(package, loads: true, replaces: isSure) is { } problem ? await Problem(c, problem) : await Answer(c, "Installed. " + c.App.Extensions.Greeting(package.Info.Name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {

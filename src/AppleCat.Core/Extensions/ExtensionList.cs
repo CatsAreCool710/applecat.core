@@ -21,7 +21,7 @@ using AppleCat.Irc.Session;
 namespace AppleCat.Core.Extensions;
 
 /// <summary>The scripts and plugins that are loaded, and the places where they hear of things.</summary>
-public sealed class ExtensionList(ChatApp app)
+public sealed partial class ExtensionList(ChatApp app)
 {
     private readonly List<(Extension Extension, IDisposable Runner)> _loaded = [];
     private readonly AsyncLocal<ImmutableHashSet<string>?> _running = new();
@@ -290,20 +290,21 @@ public sealed class ExtensionList(ChatApp app)
     {
         var (name, path) = (package.Info.Name, ScriptPath(package.Info.Name));
         var users = UsersOf(name).Where(u => Find(u) is { IsPlugin: false }).ToList();
-        string? before = null;
+        List<(string Path, byte[] Bytes)> before = [];
+        var origin = app.Settings.Extensions.GetValueOrDefault(name)?.Origin;
         void Undo()
         {
             TryFile(() =>
             {
-                if (before is null)
+                ExtensionPackage.Delete(Path.Combine(ScriptFolder, name));
+                File.Delete(path);
+                foreach (var (file, bytes) in before)
                 {
-                    File.Delete(path);
-                }
-                else
-                {
-                    File.WriteAllText(path, before);
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllBytes(file, bytes);
                 }
             });
+            ConfigOf(name).Origin = origin;
             foreach (var user in users)
             {
                 Load(user, isPlugin: false);
@@ -314,8 +315,9 @@ public sealed class ExtensionList(ChatApp app)
 
         try
         {
-            before = File.Exists(path) ? File.ReadAllText(path) : null;
+            before = [.. FilesOf(ScriptFolder, name, isPlugin: false).Select(f => (f.Path, File.ReadAllBytes(f.Path)))];
             package.PutIn(ScriptFolder);
+            NoteOrigin(package);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -358,6 +360,8 @@ public sealed class ExtensionList(ChatApp app)
         {
             return $"There is already {(Available(isPlugin: true).Contains(same) ? "a plugin" : "a script")} called {same}";
         }
+
+        ForgetOrigin(name);
 
         return Save(name, $$"""
             // Says what it does, for the list of scripts.
@@ -666,14 +670,27 @@ public sealed class ExtensionList(ChatApp app)
     /// Installs a package in place of an older one, whose settings stay, and loads it if that is
     /// wanted or it was loaded before. Returns what is wrong, or null.
     /// </summary>
-    public string? Install(ExtensionPackage package, bool loads) => Install(package, loads, []);
+    public string? Install(ExtensionPackage package, bool loads) => Install(package, loads, [], replaces: false);
 
     /// <summary>The same together with the libraries that it needs. Either all of them are there afterwards, or everything is as it was.</summary>
-    internal string? Install(ExtensionPackage package, bool loads, IReadOnlyList<ExtensionPackage> libraries)
+    /// <param name="replaces">The user agreed that the package takes the place of what they made or changed. That doesn't count for the libraries.</param>
+    internal string? Install(ExtensionPackage package, bool loads, IReadOnlyList<ExtensionPackage> libraries, bool replaces)
     {
-        if (libraries.Append(package).Select(WhyNot).FirstOrDefault(p => p is not null) is { } problem)
+        List<ExtensionPackage> all = [.. libraries, package];
+        if (all.Select(WhyNot).FirstOrDefault(p => p is not null) is { } problem)
         {
             return problem;
+        }
+
+        // Looked at again here, since a file can change while a package is on its way.
+        if (all.Where(p => p.Sha256OnSite.Length > 0 && !(replaces && p == package)).Select(p => Refusal(p.Info)).FirstOrDefault(p => p is not null) is { } asked)
+        {
+            return asked;
+        }
+
+        if (all.Select(p => Keep(p.Info)).FirstOrDefault(p => p is not null) is { } unkept)
+        {
+            return unkept;
         }
 
         if (package.Info.IsLibrary)
@@ -718,6 +735,7 @@ public sealed class ExtensionList(ChatApp app)
         try
         {
             package.PutIn(info.IsPlugin ? PluginFolder : ScriptFolder);
+            NoteOrigin(package);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -776,6 +794,7 @@ public sealed class ExtensionList(ChatApp app)
                 ExtensionPackage.Delete(Path.Combine(ScriptFolder, known));
             }
 
+            ForgetOrigin(known);
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

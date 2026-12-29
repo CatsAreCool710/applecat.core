@@ -462,6 +462,8 @@ A package is one file to pass a script or plugin on in. Its name ends in `.apple
 
 - `/script pack NAME` and `/plugin pack NAME` make one, in the folder `packages` beside the script or plugin.
 - `/script install FILE` installs a script and loads it, and `/plugin install FILE` a plugin. A newer version takes the place of the older one and keeps its settings.
+- `/script update` and `/plugin update` get what is newer on AppleCat's site. What you made or changed yourself is left alone, and so is one of yours that only has the same name as one there. `/script update NAME -yes` puts the site's in place of yours anyway.
+- Whenever something takes the place of files that you made or changed, those are kept in the folder `before-update`, among the scripts or among the plugins, and AppleCat says where. To have them back, copy what is in there over the new ones.
 - `/script remove NAME` and `/plugin remove NAME` delete it from this computer. Its settings stay, and so do keys and passwords that it keeps.
 
 Pictures, sounds and other files of a script go in a folder with its name beside it, such as `dice` beside `dice.js`. They are packed too, and the script finds them by their names, as it does files in its own folder.

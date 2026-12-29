@@ -246,7 +246,7 @@ public sealed partial record ExtensionInfo
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
     private static partial Regex NameShape();
 
-    [GeneratedRegex("^(data|con|prn|aux|nul|com[0-9]|lpt[0-9])$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(data|before-update|con|prn|aux|nul|com[0-9]|lpt[0-9])$", RegexOptions.IgnoreCase)]
     private static partial Regex Reserved();
 
     [GeneratedRegex(@"\A(?:\s*//[^\n]*(?:\n|\z)|\s*/\*.*?\*/)+", RegexOptions.Singleline)]

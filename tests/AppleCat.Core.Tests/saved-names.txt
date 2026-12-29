@@ -1305,7 +1305,11 @@ ExecEnding: Never
 ExecShell: Cmd
 ExecShell: PowerShell
 ExtensionConfig.IsOn
+ExtensionConfig.Origin
 ExtensionConfig.Values
+ExtensionOrigin.Compared
+ExtensionOrigin.Files
+ExtensionOrigin.IsFromSite
 FileWay: Automatic
 FileWay: Connect
 FileWay: Listen
