@@ -28,6 +28,13 @@ public static partial class Commands
         {
             var (first, rest) = CommandCall.Split(c.Rest);
             var (where, key) = rest.Length > 0 ? (first, rest) : (c.Conversation is { IsTalk: true, Kind: not ConversationKind.Direct } ? c.Conversation.Name : "", first);
+            if (rest.Length > 0 && !IsPlace(c.Network, where))
+            {
+                // It may be the first word of a key, which isn't repeated aloud.
+                return Problem(c, "No key was set, because the first word isn't a channel or anyone who is here. A key with spaces needs the name before it, "
+                    + "such as /setkey #channel KEY. For a private chat, open it with /query first, and then type /setkey NICK KEY");
+            }
+
             return where.Length == 0 || key.Length == 0 || LineRedactor.IsService(where) ? Usage(c, "setkey") : Task.FromResult(SetKey(c.Network, where, key));
         }, "key"),
         new("delkey", "[CHANNEL OR NICK]", "Stops encrypting a channel or private chat, and forgets its key", c =>
@@ -50,6 +57,10 @@ public static partial class Commands
             return Yes;
         }),
     ];
+
+    /// <summary>Whether a word is the name of a channel, or of someone the user has to do with.</summary>
+    private static bool IsPlace(ChatNetwork network, string name) => network.Rules.IsChannel(name) || network.Fish.Has(name)
+        || network.Find(name) is { Kind: ConversationKind.Chat } || network.Conversations.Any(c => c.Kind == ConversationKind.Channel && c.FindPerson(name) is not null);
 
     private static async Task<bool> Otr(CommandCall c)
     {

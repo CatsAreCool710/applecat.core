@@ -1405,6 +1405,7 @@ See: setkey, query
 FiSH, for channels and private chats. Give others the key some other way than IRC.
 - `/setkey #club KEY`: encrypts #club with a key
 - `/setkey KEY`: encrypts the open buffer
+- `/setkey ann KEY`: encrypts the private chat with ann, if it is open or ann is in a channel with you
 See: delkey, keys, otr
 
 ## delkey

@@ -132,8 +132,6 @@ public sealed class FishTests
         await using var t = new TestApp();
         var cats = Open(t);
         t.App.Current = cats;
-        Assert.True(await Commands.TypedAsync(t.App, cats, "/setkey a long enough key"));
-        Assert.False(cats.IsEncrypted); // "a" is who it is for.
         Assert.True(await Commands.TypedAsync(t.App, cats, "/setkey cbc:correct-horse"));
         Assert.True(cats.IsEncrypted);
         Assert.Contains("encrypted", cats.Spoken, StringComparison.Ordinal);
@@ -150,6 +148,30 @@ public sealed class FishTests
         Assert.False(cats.IsEncrypted);
         Assert.Null(t.Secrets.Find(Secrets.FishKey(t.Network.Config.Id, "#cats")));
         Assert.Null(cipher.RoomFor("#cats", 400));
+    });
+
+    [Fact]
+    public void A_key_of_several_words_is_not_taken_for_a_name() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var cats = Open(t);
+        t.App.Current = cats;
+        Assert.False(await Commands.TypedAsync(t.App, cats, "/setkey my secret key"));
+        Assert.False(cats.IsEncrypted);
+        Assert.Empty(t.Network.Fish.Names);
+        Assert.Contains(t.Listener.Said, s => s.Contains("No key was set", StringComparison.Ordinal));
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("secret", StringComparison.Ordinal));
+
+        // With someone of that name in a channel, or in an open chat, it is for them.
+        cats.SetPerson(new ChannelMember(new UserInfo("my"), ""));
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/setkey MY secretsecret"));
+        t.Network.OpenChat("ann");
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/setkey ann secretsecret"));
+        cats.RemovePerson("my");
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/setkey my othersecret"));
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/setkey #dogs secret with spaces"));
+        Assert.Equal(["#dogs", "ann", "MY"], t.Network.Fish.Names.Order(StringComparer.OrdinalIgnoreCase));
+        Assert.False(cats.IsEncrypted);
     });
 
     [Theory]
