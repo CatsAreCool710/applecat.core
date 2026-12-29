@@ -99,7 +99,7 @@ public static partial class Commands
             OtrState.Waiting => $"Off-the-Record with {nick} hasn't started yet",
             OtrState.On when key is { IsVerified: true } => $"Off-the-Record with {nick} is on, and verified",
             OtrState.On => $"Off-the-Record with {nick} is on, but not verified",
-            OtrState.Ended => $"{nick} ended Off-the-Record",
+            OtrState.Ended when otr.WhyEnded(nick) is var why => why.StartsWith("the ", StringComparison.Ordinal) ? "The" + why[3..] : why,
             _ => $"Off-the-Record with {nick} is off",
         };
         return text + (key is null ? "" : $". The key of {nick}: {key.Fingerprint}") + (otr.Fingerprint.Length > 0 ? $". Your key: {otr.Fingerprint}" : "");

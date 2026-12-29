@@ -643,7 +643,7 @@ public sealed class NetworkConfig
     /// <summary>Takes what happened with a network, rather than what the user set, from its settings of before.</summary>
     internal void KeepStateOf(NetworkConfig other)
     {
-        (Conversations, OtrKeys, OtrFingerprint, OtrInstance) = (other.Conversations, other.OtrKeys, other.OtrFingerprint, other.OtrInstance);
+        (Conversations, OtrKeys, OtrFingerprint, OtrInstance, OtrChats) = (other.Conversations, other.OtrKeys, other.OtrFingerprint, other.OtrInstance, other.OtrChats);
         (CaseMapping, ChatsSeenUpTo, SeenUpTo, TimedModes, Requests) = (other.CaseMapping, other.ChatsSeenUpTo, other.SeenUpTo, other.TimedModes, other.Requests);
     }
 
@@ -658,6 +658,9 @@ public sealed class NetworkConfig
 
     /// <summary>What tells this program from others of the same person, or 0 for none yet.</summary>
     public uint OtrInstance { get; set; }
+
+    /// <summary>With whom there is an Off-the-Record conversation, or was one that the user didn't end, so that it doesn't go on in plain text after a start.</summary>
+    public List<string> OtrChats { get; set; } = [];
 
     /// <summary>Whom to ignore: a nick, mask or channel, and after it the levels when not all.</summary>
     public List<string> Ignored { get; set; } = [];
@@ -2563,6 +2566,7 @@ public sealed partial class SettingsStore(string folder)
             network.Bridges ??= [];
             network.OtrKeys ??= [];
             network.OtrFingerprint ??= "";
+            network.OtrChats = [.. (network.OtrChats ?? []).Where(n => !string.IsNullOrEmpty(n))];
             network.UploadHosts ??= [];
             network.Ignored ??= [];
             network.Conversations ??= [];

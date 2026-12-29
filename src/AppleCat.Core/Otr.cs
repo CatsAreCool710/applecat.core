@@ -56,7 +56,8 @@ public sealed class OtrKnownKey
 /// <summary>
 /// Off-the-Record on one network: private chats that only the two programs can read, with proof of
 /// who is there. It is for two people, so channels don't have it. A conversation outlives lost
-/// connections and changed nicks, but not the program.
+/// connections and changed nicks, but not the program. After a start, nothing goes in plain text to
+/// those who had one until the user says so.
 /// </summary>
 public sealed class Otr : IDisposable
 {
@@ -70,6 +71,18 @@ public sealed class Otr : IDisposable
     private static readonly TimeSpan AgreedFor = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan TellEvery = TimeSpan.FromMinutes(1);
 
+    /// <summary>What someone else's program shows when it talks in a conversation that isn't there any more.</summary>
+    private const string CantRead = ErrorMark + " Your encrypted message couldn't be read, because the Off-the-Record chat isn't there any more";
+
+    /// <summary>How often someone may ask in a minute, and get an answer.</summary>
+    private const int MostRequests = 5;
+
+    /// <summary>How many people get to know in a minute that what they said couldn't be read.</summary>
+    private const int MostComplaints = 10;
+
+    /// <summary>How many long lines are waited for at once.</summary>
+    private const int MostBegun = 100;
+
     /// <summary>How many of our own lines are remembered, which is more than the longest message has.</summary>
     private const int MostSent = 100;
 
@@ -82,7 +95,28 @@ public sealed class Otr : IDisposable
     private long _polledAt;
     private bool _isDisposed;
 
-    internal Otr(ChatNetwork network) => (_network, _elsewhere) = (network, new(network.Names));
+    internal Otr(ChatNetwork network)
+    {
+        (_network, _elsewhere, _missedUpTo) = (network, new(network.Names), new(network.Names));
+        _complaints = new Few(network.App.Clock, MostComplaints, TellEvery);
+        foreach (var nick in network.Config.OtrChats)
+        {
+            var person = PersonOf(nick);
+            (person.IsLost, person.EndedBy) = (true, OtrEnding.Closed);
+        }
+    }
+
+    /// <summary>What ended a conversation, when it wasn't the other person.</summary>
+    private enum OtrEnding
+    {
+        /// <summary>Someone else may have the nick now.</summary>
+        Nick,
+        NewKey,
+        Closed,
+
+        /// <summary>They think that it is still there, and we don't have it.</summary>
+        Missing,
+    }
 
     /// <summary>Someone we talk with, or did since the program started.</summary>
     private sealed class Person(string id, string nick)
@@ -102,13 +136,25 @@ public sealed class Otr : IDisposable
         public long? WantedAt { get; set; }
 
         /// <summary>
-        /// There was a conversation under this nick, and someone else may have the nick now. Nothing
-        /// goes there as ordinary text until the user says so.
+        /// There was a conversation under this nick, and there is none now. Nothing goes there as
+        /// ordinary text until the user says so.
         /// </summary>
         public bool IsLost { get; set; }
 
-        /// <summary>That is because we made a new key, and not because of their nick.</summary>
-        public bool HasOldKey { get; set; }
+        /// <summary>Why that is so.</summary>
+        public OtrEnding EndedBy { get; set; }
+
+        /// <summary>The user ended it here, so what is typed goes as it is, whatever still comes.</summary>
+        public bool IsDone { get; set; }
+
+        /// <summary>When the user was last told that they said something that can't be read.</summary>
+        public long? MissedAt { get; set; }
+
+        /// <summary>When their program was last told so.</summary>
+        public long? ComplainedAt { get; set; }
+
+        /// <summary>How often they asked lately.</summary>
+        public Few? Requests { get; set; }
 
         public long? AskedAt { get; set; }
 
@@ -160,7 +206,7 @@ public sealed class Otr : IDisposable
 
         var person = PersonOf(nick);
         person.IsWanted = true;
-        person.HoldsNext = false;
+        person.HoldsNext = person.IsDone = false;
         person.AskedAt = person.WantedAt = _network.App.Clock.GetTimestamp();
         person.ToldAt = null;
         if (!await SendAsync(nick, ["?OTRv23?"]))
@@ -180,6 +226,7 @@ public sealed class Otr : IDisposable
         {
             // That is an answer too, to whether the next message may go without it.
             Find(nick)?.HoldsNext = false;
+            Find(nick)?.IsDone = true;
             _network.App.Announcer.Answer($"Off-the-Record isn't on with {nick}");
             return false;
         }
@@ -187,8 +234,10 @@ public sealed class Otr : IDisposable
         var lines = _engine?.End(person.Id) ?? [];
         person.IsWanted = false;
         person.IsLost = false;
+        person.IsDone = true;
         person.AskedAt = null;
         person.Question = null;
+        NoteChats();
         Tell(person, $"Off-the-Record with {nick} is off. What you say isn't encrypted any more", SoundEvent.Unencrypted);
         return lines.IsEmpty || !_network.IsConnected || await SendAsync(nick, lines);
     }
@@ -199,6 +248,7 @@ public sealed class Otr : IDisposable
         foreach (var person in _people.Where(p => _engine?.StateOf(p.Id) == LibOtr.MessageState.Encrypted).ToList())
         {
             var lines = _engine!.End(person.Id);
+            (person.IsLost, person.EndedBy) = (true, OtrEnding.Closed);
             if (_network.IsConnected)
             {
                 await SendAsync(person.Nick, lines);
@@ -252,7 +302,7 @@ public sealed class Otr : IDisposable
         {
             // What is typed there next was meant to be encrypted.
             var person = PersonOf(nick);
-            (person.IsLost, person.HasOldKey) = (true, true);
+            (person.IsLost, person.EndedBy) = (true, OtrEnding.NewKey);
             Tell(person, $"Off-the-Record with {nick} ended, because you have a new key. Nothing you type is sent until you type /otr init to start again, or /otr finish to go on without it", SoundEvent.Unencrypted);
         }
 
@@ -267,6 +317,15 @@ public sealed class Otr : IDisposable
         return true;
     }
 
+    /// <summary>What ended the conversation with someone, in words that go on a sentence.</summary>
+    internal string WhyEnded(string nick) => Find(nick) is not { IsLost: true } person ? $"{nick} ended Off-the-Record" : person.EndedBy switch
+    {
+        OtrEnding.NewKey => $"Off-the-Record with {nick} ended when you made a new key",
+        OtrEnding.Closed => $"Off-the-Record with {nick} ended when AppleCat closed",
+        OtrEnding.Missing => $"the Off-the-Record chat with {nick} isn't there any more",
+        _ => $"the nick {nick} changed hands during Off-the-Record",
+    };
+
     /// <summary>Says something in a conversation that isn't <see cref="OtrState.Off"/>.</summary>
     internal async Task<bool> SayAsync(string nick, string text, MessageKind kind)
     {
@@ -274,10 +333,11 @@ public sealed class Otr : IDisposable
         var trouble = state switch
         {
             OtrState.Waiting => $"Not sent, because Off-the-Record with {nick} hasn't started yet. To send it without, type /otr finish first",
-            OtrState.Ended when Find(nick) is { IsLost: true, HasOldKey: true } => $"Not sent, because Off-the-Record with {nick} ended when you made a new key. Type /otr init to start again, or /otr finish to go on without it",
-            OtrState.Ended when Find(nick) is { IsLost: true } => $"Not sent, because the nick {nick} changed hands during Off-the-Record. Type /otr finish to go on without it, or /otr init to start again",
-            OtrState.Ended => $"Not sent, because {nick} ended Off-the-Record. Type /otr finish to go on without it, or /otr init to start again",
+            OtrState.Ended => $"Not sent, because {WhyEnded(nick)}. Type /otr finish to go on without it, or /otr init to start again",
             _ when kind == MessageKind.Notice => "Not sent, because Off-the-Record has no notices",
+
+            // libotr would take it for a wish to start, and send that in its place.
+            _ when LibOtr.TypeOf(text) == LibOtr.MessageType.Query => "Not sent, because a message with ?OTR? or ?OTRv in it can't be encrypted. Write it another way",
             _ when !_network.IsConnected => "Not connected",
             _ => null,
         };
@@ -361,19 +421,25 @@ public sealed class Otr : IDisposable
             return null;
         }
 
-        if (IsForAnother(nick, line))
+        line = WithKind(nick, line, e.IsHistory);
+        if (IsForAnother(nick, line) || _network.IsIgnored(e.Sender, Levels.Msgs))
         {
             return null;
         }
 
         // The keys for old ones are gone, which is what OTR is for.
-        if (e.IsHistory || _network.IsIgnored(e.Sender, Levels.Msgs))
+        if (e.IsHistory)
         {
+            if (line is { Kind: OtrLineKind.Data, IsUnimportant: false })
+            {
+                MissBefore(nick, e.Time);
+            }
+
             return null;
         }
 
         var person = PersonOf(nick);
-        if (!person.IsWanted && !MayAnswer(person))
+        if (!IsAvailable || (!person.IsWanted && !MayAnswer(person)))
         {
             Refuse(person, e.Text, line);
             return null;
@@ -381,17 +447,23 @@ public sealed class Otr : IDisposable
 
         if (_engine is null && !Load())
         {
-            if (IsAvailable)
-            {
-                _held.Add(e);
-                _ = PrepareAsync();
-            }
-
+            _held.Add(e);
+            _ = PrepareAsync();
             return null;
         }
 
-        person.AnsweredAt = _network.App.Clock.GetTimestamp();
-        var (text, lines, news) = _engine!.Receive(person.Id, e.Text);
+        if (line is { Kind: OtrLineKind.Request or OtrLineKind.Answer, IsLast: true } && !(person.Requests ??= new Few(_network.App.Clock, MostRequests, TellEvery)).Take())
+        {
+            return null;
+        }
+
+        if (line.Kind is not (OtrLineKind.Data or OtrLineKind.Error))
+        {
+            person.AnsweredAt = _network.App.Clock.GetTimestamp();
+        }
+
+        var (text, lines, news) = _engine!.Receive(person.Id, e.Text, isSaid: line is { Kind: OtrLineKind.Data, IsUnimportant: false });
+        lines = [.. lines.Where(l => !l.StartsWith(ErrorMark, StringComparison.Ordinal) || MayComplain(person))];
         if (!lines.IsEmpty)
         {
             _ = SendAsync(nick, lines);
@@ -400,6 +472,12 @@ public sealed class Otr : IDisposable
         Save(person);
         foreach (var happened in news)
         {
+            if (happened.News == OtrNews.Missed)
+            {
+                Miss(person, line);
+                continue;
+            }
+
             Handle(person, happened, isNewKey: news.Any(n => n.News == OtrNews.NewFingerprint));
         }
 
@@ -429,6 +507,12 @@ public sealed class Otr : IDisposable
             return;
         }
 
+        Move(from, to, isTaken);
+        NoteChats();
+    }
+
+    private void Move(string from, string to, bool isTaken)
+    {
         // Whoever had that nick before is someone else. If we were talking, the user has to know.
         if (Find(to) is not null && StateOf(to) != OtrState.Off)
         {
@@ -468,7 +552,7 @@ public sealed class Otr : IDisposable
             _engine?.End(person.Id);
             _people.Remove(person);
             person = PersonOf(nick);
-            person.IsLost = true;
+            (person.IsLost, person.EndedBy) = (true, OtrEnding.Nick);
             Tell(person, $"Off-the-Record with {nick} ended, because the nick {nick} changed hands. Nothing you type is sent until you type /otr finish to go on without it, or /otr init to start again", SoundEvent.Unencrypted);
         }
     }
@@ -516,7 +600,8 @@ public sealed class Otr : IDisposable
             _elsewhere.Remove(nick);
         }
 
-        foreach (var person in _people.Where(p => p.AskedAt is null && !p.IsLost && !p.HoldsNext).ToList())
+        bool IsRecent(long? at) => at is { } since && clock.GetElapsedTime(since) <= TellEvery;
+        foreach (var person in _people.Where(p => p.AskedAt is null && !p.IsLost && !p.HoldsNext && !p.IsDone && !IsRecent(p.MissedAt) && !IsRecent(p.ComplainedAt)).ToList())
         {
             if (person.WantedAt is { } at && clock.GetElapsedTime(at) > AgreedFor && StateOf(person.Nick) == OtrState.Off)
             {
@@ -581,6 +666,126 @@ public sealed class Otr : IDisposable
         _ => false,
     };
 
+    // ---- What was said in a conversation that isn't there.
+
+    /// <summary>What the pieces of a long line are of, by who sends them.</summary>
+    private readonly Dictionary<(string Nick, uint From, bool IsHistory), OtrLine> _begun = [];
+
+    /// <summary>How far the user knows that something was said by someone, by their nick, while we were away.</summary>
+    private readonly Dictionary<string, (DateTimeOffset Time, long ToldAt)> _missedUpTo;
+
+    private readonly Few _complaints;
+
+    /// <summary>Only the first piece of a long line says what it is, and the others are the same. Without the first, it is taken for something that was said.</summary>
+    private OtrLine WithKind(string nick, OtrLine line, bool isHistory)
+    {
+        var key = (nick, line.From, isHistory);
+        if (line.Kind != OtrLineKind.Piece)
+        {
+            if (!line.IsLast)
+            {
+                if (_begun.Count >= MostBegun)
+                {
+                    _begun.Clear();
+                }
+
+                _begun[key] = line;
+            }
+
+            return line;
+        }
+
+        var isKnown = _begun.TryGetValue(key, out var first);
+        if (line.IsLast)
+        {
+            _begun.Remove(key);
+        }
+
+        return isKnown ? line with { Kind = first.Kind, IsUnimportant = first.IsUnimportant } : line with { Kind = OtrLineKind.Data };
+    }
+
+    /// <summary>
+    /// They said something in a conversation that we don't have, as after this program ended without
+    /// telling them. Nobody can read it any more, so both people have to know.
+    /// </summary>
+    private void Miss(Person person, OtrLine line)
+    {
+        var (clock, nick) = (_network.App.Clock, person.Nick);
+        var isNews = person.MissedAt is not { } at || clock.GetElapsedTime(at) >= TellEvery;
+
+        // Their program knows our number, or we their key, so there was one. What is typed next is meant for it.
+        if (!person.IsLost && !person.IsDone && _engine?.StateOf(person.Id) is null or LibOtr.MessageState.Plain && (line.To != 0 || KnownKeys(person.FirstNick).Any()))
+        {
+            (person.IsLost, person.EndedBy, isNews) = (true, OtrEnding.Missing, true);
+            NoteChats();
+        }
+
+        if (isNews)
+        {
+            person.MissedAt = clock.GetTimestamp();
+            Tell(person, $"{nick} said something Off-the-Record that can't be read, because that chat isn't there any more. " + (StateOf(nick) switch
+            {
+                OtrState.Ended => "Nothing you type is sent until you type /otr init to start again, or /otr finish to go on without it",
+                OtrState.Off when IsAvailable => "To start a new one, type /otr init",
+                OtrState.Off => "To start a new one, AppleCat needs libotr",
+                _ => $"Ask {nick} to say it again",
+            }), SoundEvent.Private);
+        }
+
+        // Who isn't to get an answer gets this one only when they have talked with us.
+        if ((line.To != 0 || _network.App.Preferences.OtrAnswer != OtrAnswer.NoOne) && MayComplain(person))
+        {
+            _ = SendAsync(nick, [CantRead]);
+        }
+    }
+
+    /// <summary>Whether someone's program may be told that we can't read it. Nobody can have us say so again and again.</summary>
+    private bool MayComplain(Person person)
+    {
+        var clock = _network.App.Clock;
+        if ((person.ComplainedAt is { } at && clock.GetElapsedTime(at) < TellEvery) || !_complaints.Take())
+        {
+            return false;
+        }
+
+        person.ComplainedAt = clock.GetTimestamp();
+        return true;
+    }
+
+    /// <summary>
+    /// Something was said while we weren't connected, and a bouncer or the server plays it now. It is
+    /// told once, however often it is played, and their program isn't bothered with it.
+    /// </summary>
+    private void MissBefore(string nick, DateTimeOffset time)
+    {
+        var clock = _network.App.Clock;
+        var its = _network.Config.Conversations.Find(c => _network.Names.Equals(c.Name, nick));
+        var isKnown = _missedUpTo.TryGetValue(nick, out var known);
+        time = time > _network.ServerTime ? _network.ServerTime : time;
+        if (time <= its?.CaughtUpTo || time <= its?.ClosedAt || (isKnown && time <= known.Time))
+        {
+            return;
+        }
+
+        var isNews = !isKnown || clock.GetElapsedTime(known.ToldAt) >= TellEvery;
+        _missedUpTo[nick] = (time, isNews ? clock.GetTimestamp() : known.ToldAt);
+        if (isNews)
+        {
+            Tell(PersonOf(nick), $"{nick} said something Off-the-Record before you connected, which can't be read now. Ask {nick} to say it again");
+        }
+    }
+
+    /// <summary>Keeps with whom there is a conversation, or was one that the user didn't end yet.</summary>
+    private void NoteChats()
+    {
+        var nicks = _people.Where(p => p.IsLost || _engine?.StateOf(p.Id) is LibOtr.MessageState.Encrypted or LibOtr.MessageState.Finished).Select(p => p.Nick).ToList();
+        if (!nicks.SequenceEqual(_network.Config.OtrChats))
+        {
+            _network.Config.OtrChats = nicks;
+            _network.App.SaveSoon();
+        }
+    }
+
     // ---- Other programs of the same user, behind the same bouncer or with the same account.
 
     /// <summary>What another program of ours sent to someone, by their nick: its number, or 0 without one, and when.</summary>
@@ -616,7 +821,7 @@ public sealed class Otr : IDisposable
         return _elsewhere.TryGetValue(nick, out var other) && _network.App.Clock.GetElapsedTime(other.At) <= AgreedFor && StateOf(nick) != OtrState.On && line.Kind switch
         {
             OtrLineKind.Answer => person is not { IsWanted: true },
-            OtrLineKind.Data or OtrLineKind.Piece => other.Program == line.To && person?.AskedAt is null
+            OtrLineKind.Data => other.Program == line.To && person?.AskedAt is null
                 && !(person?.AnsweredAt is { } at && _network.App.Clock.GetElapsedTime(at) <= WaitFor),
             _ => false,
         };
@@ -626,8 +831,14 @@ public sealed class Otr : IDisposable
     private void Refuse(Person person, string line, OtrLine about)
     {
         // Nobody said anything with these, and they are for whoever began.
-        if (about.Kind is OtrLineKind.KeyExchange or OtrLineKind.Piece || about.IsUnimportant)
+        if (about.Kind == OtrLineKind.KeyExchange || about.IsUnimportant)
         {
+            return;
+        }
+
+        if (about.Kind == OtrLineKind.Data)
+        {
+            Miss(person, about);
             return;
         }
 
@@ -644,8 +855,7 @@ public sealed class Otr : IDisposable
             return;
         }
 
-        Tell(person, about.Kind == OtrLineKind.Data ? $"{person.Nick} said something in an Off-the-Record chat that isn't there any more. To start a new one, type /otr init"
-            : !IsAvailable ? $"{person.Nick} wants to start OTR, which needs libotr"
+        Tell(person, !IsAvailable ? $"{person.Nick} wants to start OTR, which needs libotr"
             : $"{person.Nick} wants to start OTR. Accept with /otr init", SoundEvent.Private);
     }
 
@@ -657,7 +867,8 @@ public sealed class Otr : IDisposable
             case OtrNews.Started:
                 person.AskedAt = null;
                 person.IsWanted = true;
-                person.IsLost = person.HoldsNext = false;
+                person.IsLost = person.HoldsNext = person.IsDone = false;
+                NoteChats();
                 var isVerified = _engine!.Current(person.Id) is { IsVerified: true };
                 Tell(person, isVerified ? $"Off-the-Record with {nick} is on, and it is verified that it is {nick}"
                     : isNewKey && _engine.Known(person.Id).Length > 1 ? $"Off-the-Record with {nick} is on, but with another key than before. It may be someone else"
@@ -679,7 +890,8 @@ public sealed class Otr : IDisposable
                 break;
             case OtrNews.Error:
                 var text = happened.Text.StartsWith(ErrorMark, StringComparison.Ordinal) ? happened.Text[ErrorMark.Length..] : happened.Text;
-                Tell(person, text.Trim().Length > 0 ? $"The program of {nick} says: {text.Trim()}" : $"Off-the-Record with {nick} couldn't be started");
+                Tell(person, text.Trim().Length == 0 ? $"Off-the-Record with {nick} couldn't be started"
+                    : $"The program of {nick} says: {text.Trim()}" + (StateOf(nick) == OtrState.On ? $"{(text.TrimEnd().EndsWith('.') ? "" : ".")} If {nick} can't read you, type /otr init to start again" : ""));
                 break;
             case OtrNews.AskedForAnswer:
                 person.Question = happened.Text;
@@ -719,8 +931,23 @@ public sealed class Otr : IDisposable
         }
     }
 
-    private async Task<bool> SendAsync(string nick, IEnumerable<string> lines)
+    /// <summary>What goes out just now.</summary>
+    private Task _sending = Task.CompletedTask;
+
+    /// <summary>
+    /// Sends lines after all that came before. The pieces of two lines must not mix: the other
+    /// program would read neither, such as what is typed while the last line of starting still goes out.
+    /// </summary>
+    private Task<bool> SendAsync(string nick, IEnumerable<string> lines)
     {
+        var sending = SendAfterAsync(_sending, nick, lines);
+        _sending = sending;
+        return sending;
+    }
+
+    private async Task<bool> SendAfterAsync(Task before, string nick, IEnumerable<string> lines)
+    {
+        await before.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
         foreach (var line in lines)
         {
             _sent.Enqueue(line);
