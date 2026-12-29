@@ -93,6 +93,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `rawLine`: A line as sent or received, with anything secret hidden. `line`, `isFromServer`.
 - `registered`: The server let us in under this nick. `nick`.
 - `ready`: The server has finished its greeting, so channels can be joined.
+- `channelsNotRestored`: The server kept us connected but left out some channels we were in. `channels` lists their names.
 - `bouncerReturned`: The bouncer reached its network again while we stayed connected to it. The server there may be another one.
 - `capabilitiesChanged`: The capabilities now in use. `enabled`.
 - `serverRulesChanged`: What the server says about itself changed. `rules`.
