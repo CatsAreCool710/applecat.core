@@ -376,6 +376,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- **Off-the-Record keys:** about one new key in 200 was saved wrongly, and nobody could ever start an encrypted chat with it. Keys are kept exactly now, and a damaged one is replaced when it is needed.
 - Variables of scripts and plugins, such as `$np.track`, work in aliases too.
 - `/cap on` and `/cap off` count from the next connection on also when there is nothing to switch at the moment.
 - What is exported is written to the end or not at all, and a long history no longer fills the memory. Bans and the like lose their addresses too with `-nohosts`.

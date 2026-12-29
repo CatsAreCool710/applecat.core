@@ -112,7 +112,7 @@ internal sealed unsafe class OtrEngine : IDisposable
             CreateInstance = &CreateInstance,
             SetTimer = &SetTimer,
         };
-        if (!LibOtr.UseKey(State, key) || Fingerprint is null || !LibOtr.UseInstance(State, Account, Protocol, instance))
+        if (!LibOtr.IsWhole(key) || !LibOtr.UseKey(State, key) || Fingerprint is null || !LibOtr.UseInstance(State, Account, Protocol, instance))
         {
             Free();
             GC.SuppressFinalize(this);

@@ -189,4 +189,44 @@ public sealed class OtrTests
         Assert.Empty(again.Known("ann"));
         Assert.Throws<InvalidOperationException>(() => new OtrEngine("(broken", 0x100, _ => 400));
     }
+
+    // A key for this test alone. Its secret number happens to be written as letters, as in one of 200 keys.
+    private const string LettersKey = "(privkeys\n (account\n(name me)\n(protocol irc)\n(private-key \n (dsa \n  (p #00C3D3E8544BCE262DD8A65F0680378ADBEEDF52072F1F521091CD6F3C344D24F3D7517B2EF9C9289C9366E659B49DCE00E52A5F8A584EB54BC15BF21B59A0291D692EBFFD15FC3F4E05FF36E414C05D8AF25B60AB4EB7766663BB5AE87E374BF19AF8FD2C8BA77FEDB202D670901E76D1CFB8B5237EAA3B5D88F18A769691281F#)\n  (q #0084081D26E1ECD2DBCC63E5B82B7B365DDCEF1875#)\n  (g #0099C41E2BDE76A600A22548EBEFA5EAEDEFED9845AEB83CE7694A822AD9A44F3E5F093F7EBF01316105482DA38852F19B905BCF06C031E9063341468A43082B5A9FFBD340C4C46FF92DC35CF8B59DCD7D7DDE9251171E05F19428AFD4A451B59C9B424978B0C9992F49D7451FF4E9CFFEDB354A566EE11D559E739FA07B1C63FE#)\n  (y #009FF7875EAFA4BAAB021D1F1B983663A6310609BDD6298013A946031C34B2F7179202AA76E8A7E5A70A9AB33F988C7D9148887AAD16D01F3E03F2D38F27203D43D195F8754003B2001B72FE40AE1BA4D4CBC37F67EB964E15D2ADE3025A05FA31D7A701AA9C10B45D023C9D546C57E21A217F5DAC97DDD1495B6D4935EAE0FF4B#)\n  (x \"%l\u00B2H\u00F7\\f\u00B10\u00C8w\u00E9v\u00DC\u00A1;\u00B5\u00D5v\u00EB~\")\n  )\n )\n\n )\n)\n";
+
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    public void Every_kind_of_key_works_and_a_damaged_one_is_replaced() => OneThread.Run(async () =>
+    {
+        using (var ann = new OtrEngine(LettersKey, 0x101, _ => 400))
+        using (var bob = new OtrEngine(BobKey.Value, 0x102, _ => 400))
+        {
+            Queue<(bool ToBob, string Line)> lines = new([(true, "?OTRv23?")]);
+            while (lines.TryDequeue(out var line))
+            {
+                foreach (var answer in (line.ToBob ? bob.Receive("1", line.Line) : ann.Receive("1", line.Line)).Lines)
+                {
+                    lines.Enqueue((!line.ToBob, answer));
+                }
+            }
+
+            Assert.Equal(LibOtr.MessageState.Encrypted, ann.StateOf("1"));
+            Assert.Equal(LibOtr.MessageState.Encrypted, bob.StateOf("1"));
+        }
+
+        // Some were saved like this once. They can be read, and nobody could talk with them.
+        var damaged = string.Concat(LettersKey.Select(c => c > '\u007f' ? '?' : c));
+        Assert.NotEqual(LettersKey, damaged);
+        Assert.False(LibOtr.IsWhole(damaged));
+        Assert.Throws<InvalidOperationException>(() => new OtrEngine(damaged, 0x101, _ => 400));
+
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Secrets.Keep(Secrets.OtrKey(t.Network.Config.Id), damaged);
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Listener.Said.Contains("Net: Connected"), "connected");
+        await Commands.TypedAsync(t.App, t.Network.OpenChat("alice"), "/otr init");
+        var saved = t.App.Secrets.Find(Secrets.OtrKey(t.Network.Config.Id));
+        Assert.True(LibOtr.IsWhole(saved!));
+        Assert.NotEqual(damaged, saved);
+    });
 }

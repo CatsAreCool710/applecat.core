@@ -764,7 +764,7 @@ public sealed class Otr : IDisposable
         var fingerprint = _engine.Fingerprint ?? "";
         if (config.OtrFingerprint.Length > 0 && config.OtrFingerprint != fingerprint)
         {
-            _network.Tell(null, LineKind.Error, Levels.ClientError, "Your Off-the-Record key was lost, so you have a new one. Others have to verify you again");
+            _network.Tell(null, LineKind.Error, Levels.ClientError, "Your Off-the-Record key was lost or damaged, so you have a new one. Others have to verify you again");
         }
 
         config.OtrFingerprint = fingerprint;

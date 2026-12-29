@@ -250,6 +250,14 @@ internal static unsafe partial class LibOtr
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial uint NewExpression(out nint expression, string text, nuint length, int detects);
 
+    [LibraryImport(Gcrypt, EntryPoint = "gcry_sexp_new")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial uint ReadExpression(out nint expression, byte[] text, nuint length, int detects);
+
+    [LibraryImport(Gcrypt, EntryPoint = "gcry_pk_testkey")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial uint TestKey(nint key);
+
     [LibraryImport(Gcrypt, EntryPoint = "gcry_pk_genkey")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial uint GenerateKey(out nint key, nint parameters);
@@ -269,6 +277,8 @@ internal static unsafe partial class LibOtr
     /// <summary>
     /// Makes a private key of the only kind that OTR has, 1024-bit DSA, as the text that libotr
     /// keeps in its files. Takes up to a few seconds, and can be done on any thread.
+    /// One number in 200 is written as letters with accents and the like in place of digits, and a single wrong one makes the key
+    /// useless. So each byte is a character here, and nothing else.
     /// </summary>
     public static string MakeKey(string account, string protocol)
     {
@@ -291,7 +301,7 @@ internal static unsafe partial class LibOtr
             fixed (byte* start = text)
             {
                 var length = (int)Print(key, Advanced, start, (nuint)text.Length);
-                return $"(privkeys\n (account\n(name {account})\n(protocol {protocol})\n{Encoding.ASCII.GetString(text, 0, length)}\n )\n)\n";
+                return $"(privkeys\n (account\n(name {account})\n(protocol {protocol})\n{Encoding.Latin1.GetString(text, 0, length)}\n )\n)\n";
             }
         }
         finally
@@ -299,6 +309,25 @@ internal static unsafe partial class LibOtr
             Release(key);
             Release(both);
             Release(parameters);
+        }
+    }
+
+    /// <summary>
+    /// Whether what is in a key goes together. Without that, all looks well, but nobody can talk with whoever has it. Until
+    /// December 2026 some keys were saved wrongly.
+    /// </summary>
+    public static bool IsWhole(string key)
+    {
+        nint all = 0, own = 0;
+        try
+        {
+            var bytes = Encoding.Latin1.GetBytes(key);
+            return ReadExpression(out all, bytes, (nuint)bytes.Length, 1) == 0 && (own = FindToken(all, "private-key", 0)) != 0 && TestKey(own) == 0;
+        }
+        finally
+        {
+            Release(own);
+            Release(all);
         }
     }
 
@@ -312,7 +341,7 @@ internal static unsafe partial class LibOtr
     // It reads only what C calls a file. On Windows one end of a pipe is one too.
     private static bool Read(string text, Func<nint, uint> read, Func<string, uint> readPath)
     {
-        var bytes = Encoding.ASCII.GetBytes(text);
+        var bytes = Encoding.Latin1.GetBytes(text);
         if (OperatingSystem.IsWindows())
         {
             using var writer = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out, HandleInheritability.None, 1 << 16);
