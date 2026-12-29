@@ -156,6 +156,38 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Scripts_see_the_same_sender_and_text_as_the_channel_behind_a_bridge() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            let heard;
+            applecat.on("message", e => {
+              heard = [e.sender.name, e.relayedBy, e.text, e.isTalk, e.account ?? "none", e.senderRoles.length].join(" ");
+            });
+            applecat.command("heard", (_, where) => {
+              const line = applecat.networks[0].find("#cats").lines(1)[0];
+              where.print(heard + " / " + [line.sender, line.relayedBy, line.text].join(" "));
+            });
+            """);
+        t.Network.Handle(new JoinedEvent("#cats", new UserInfo("me"), IsSelf: true));
+        Assert.True(await Type(t, "/bridge relay"));
+        t.Network.Handle(From("relay", "<zed> paris") with
+        {
+            Conversation = "#cats",
+            IsFromBot = true,
+            Account = "thebridge",
+            SenderRoles = ["bot"],
+        });
+        Assert.True(await Type(t, "/heard"));
+        Assert.Equal("zed relay paris true none 0 / zed relay paris", Texts(t)[^1]);
+
+        t.Network.SetIgnored("relay", true);
+        t.Network.Handle(From("relay", "<zed> hidden") with { Conversation = "#cats" });
+        Assert.DoesNotContain("hidden", Texts(t, "#cats"));
+        Assert.True(await Type(t, "/heard"));
+        Assert.Equal("zed relay paris true none 0 / zed relay paris", Texts(t)[^1]);
+    });
+
+    [Fact]
     public void A_script_changes_and_stops_messages() => OneThread.Run(async () =>
     {
         await using var t = Start("""

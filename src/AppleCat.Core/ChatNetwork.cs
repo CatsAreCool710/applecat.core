@@ -2679,6 +2679,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             MessageEvent { IsOwn: true, Conversation: { } to } e when WithoutPassword(to, e.Text) is var safe && safe != e.Text => e with { Text = safe },
             _ => happened,
         };
+
+        // Scripts and the buffer must agree on who spoke. Keep the bridge for ignore rules.
+        MessageEvent? bridge = null;
+        if (happened is MessageEvent { IsOwn: false, RelayedBy: null, Conversation: { } channel } posted
+            && Rules.IsChannel(channel) && IsBridge(posted.Sender.Name) && RelayedText.Read(posted.Text) is { } relayed)
+        {
+            bridge = posted;
+            happened = posted with
+            {
+                Sender = new IrcSource(relayed.Sender),
+                RelayedBy = posted.Sender.Name,
+                Text = relayed.Text,
+                Account = null,
+                SenderRoles = [],
+                IsFromServerOperator = false,
+            };
+        }
+
         var about = happened switch
         {
             MessageEvent e => e.Conversation,
@@ -2687,7 +2705,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TopicEvent e => e.Channel,
             _ => null,
         };
-        var filtered = IsHiddenFromScripts(about) || (App.HidesFromScripts && happened is MessageEvent { IsEncrypted: true }) ? happened : App.Extensions.Filter(this, happened);
+        var filtered = IsHiddenFromScripts(about) || (App.HidesFromScripts && happened is MessageEvent { IsEncrypted: true })
+            || (bridge is not null && IsIgnored(bridge)) ? happened : App.Extensions.Filter(this, happened);
 
         // Our own message has to be known to have arrived, whatever anyone thinks of it.
         if (filtered is null && happened is MessageEvent { SendId: null })
@@ -2699,7 +2718,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.IsQuiet |= filtered is null;
         try
         {
-            TakeIn(filtered ?? happened);
+            TakeIn(filtered ?? happened, bridge);
         }
         finally
         {
@@ -2707,7 +2726,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    private void TakeIn(IrcEvent happened)
+    private void TakeIn(IrcEvent happened, MessageEvent? bridge)
     {
         switch (happened)
         {
@@ -2715,7 +2734,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 App.TellRaw(this, raw);
                 break;
             case MessageEvent e:
-                Message(e);
+                Message(e, bridge);
                 if (e is { IsOwn: false, IsHistory: false } && BouncerText.HowToLoad(e.Sender.Name, e.Text) is { } hint)
                 {
                     Tell(null, LineKind.Info, Levels.ClientCrap, hint);
@@ -3169,7 +3188,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Those whose private messages wait for the user.</summary>
     public Strangers Strangers { get; }
 
-    private void Message(MessageEvent e)
+    private void Message(MessageEvent e, MessageEvent? relayed = null)
     {
         if (e is { IsOwn: true, IsHistory: false, Conversation: { } hushed } && (e.SendId is { } hushedId ? _hushedSends.Remove(hushedId) : WasHushed(hushed, e.Text)))
         {
@@ -3206,13 +3225,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             _ => LineKind.Message,
         };
         var level = name is null ? Levels.SNotes : isDirect ? Levels.DccMsgs | (kind == LineKind.Action ? Levels.Actions : Levels.None) : LevelOf(kind, isPrivate, isMention: false);
-        var ignoring = e.IsOwn ? default : Ignoring(e.Sender, level, isPrivate ? null : name, Irc.Text.FormattedText.Strip(e.Text));
-        var relayed = e.RelayedBy is null && !e.IsOwn && !isPrivate && IsBridge(e.Sender.Name) ? RelayedText.Read(e.Text) : null;
-        var sender = relayed?.Sender ?? e.Sender.Name;
-        var text = relayed?.Text ?? e.Text;
-        if (relayed is not null && !ignoring.IsHidden)
+        var sender = e.Sender.Name;
+        var text = e.Text;
+        var ignoring = relayed is null ? default : Ignoring(relayed.Sender, level, name, Irc.Text.FormattedText.Strip(relayed.Text));
+        if (!e.IsOwn && !ignoring.IsHidden)
         {
-            ignoring = Ignoring(new IrcSource(sender), level, name, Irc.Text.FormattedText.Strip(text));
+            ignoring = Ignoring(e.Sender, level, isPrivate ? null : name, Irc.Text.FormattedText.Strip(text));
         }
 
         if (ignoring.IsHidden || (!e.IsOwn && name is not null && (Filters.Fits(App.Preferences.Filters, Irc.Text.FormattedText.Strip(text)) || Filters.Fits(Config.Filters, Irc.Text.FormattedText.Strip(text)))))
@@ -3288,10 +3306,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!e.IsOwn)
         {
-            own?.StopTyping(e.Sender.Name);
+            own?.StopTyping(relayed?.Sender.Name ?? e.Sender.Name);
         }
 
-        own?.Spoke(e.Sender.Name, e.Time);
+        own?.Spoke(relayed?.Sender.Name ?? e.Sender.Name, e.Time);
         if (!e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect
             && AutoIgnore.Count(e.Sender, level & (Levels.Public | Levels.Msgs | Levels.Notices), isPrivate ? "" : own?.FindPerson(sender)?.Member.Status ?? ""))
         {
@@ -3338,7 +3356,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Level = level,
             Sender = sender,
             SenderStatus = e.IsHistory || relayed is not null ? "" : StatusOf(own, sender),
-            RelayedBy = relayed is not null ? e.Sender.Name : e.RelayedBy ?? "",
+            RelayedBy = e.RelayedBy ?? "",
             Text = unreadable ?? (e.IsOwn ? WithoutPassword(name ?? "", text) : text),
             IsEncrypted = e.IsEncrypted || unreadable is not null,
             IsNotEncrypted = !e.IsEncrypted && unreadable is null && Encrypts(name),
@@ -3404,7 +3422,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var isShown = e.IsOwn || (!where.Hides(level) && !treatment.HasFlag(Extensions.Treatment.Hidden));
         if (isShown && own is not null && !e.IsOwn)
         {
-            ShowHeld(own, e.Sender.Name, e);
+            ShowHeld(own, relayed?.Sender.Name ?? e.Sender.Name, e);
         }
 
         if (isShown && isNewChat && !isSpam && where == own)
