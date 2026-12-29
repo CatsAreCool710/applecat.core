@@ -83,6 +83,7 @@ public sealed class Strangers
         (_network, _held, _met) = (network, new Dictionary<string, HeldChat>(network.Names), new HashSet<string>(network.Names));
         foreach (var kept in network.Config.Requests.Where(r => r.Nick.Length > 0))
         {
+            kept.Nick = DirectChats.IsName(kept.Nick) ? NetworkNames.Shown(kept.Nick) : kept.Nick;
             var held = new HeldChat(kept.Nick) { Address = kept.Address, Since = kept.Since, Count = kept.Count };
             var at = kept.Address.IndexOf('@', StringComparison.Ordinal);
             var source = at > 0 ? new IrcSource(kept.Nick, kept.Address[..at], kept.Address[(at + 1)..]) : new IrcSource(kept.Nick);

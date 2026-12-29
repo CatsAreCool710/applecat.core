@@ -1024,7 +1024,7 @@ public sealed class Otr : IDisposable
                 _sent.Dequeue();
             }
 
-            if (!await _network.SendAsync("PRIVMSG", nick, line))
+            if (!await _network.SendAsync("PRIVMSG", NetworkNames.OnServer(nick), line))
             {
                 return false;
             }
@@ -1119,7 +1119,7 @@ public sealed class Otr : IDisposable
             {
                 if (_engine is not null)
                 {
-                    _network.Handle(happened);
+                    _network.HandleNamed(happened);
                 }
                 else
                 {

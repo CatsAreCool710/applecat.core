@@ -76,6 +76,92 @@ public sealed class DirectChatTests
         Assert.Contains(t.Listener.Said, s => s.Contains("Not sent, because the direct chat isn't open", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("CHANTYPES==#")]
+    public void Nothing_from_the_server_gets_into_it(string rules) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        using var listener = DccListener.Open(0, 0);
+        await server.Send(Ctcp($"CHAT chat 2130706433 {listener.Port}"));
+        await t.Until(() => t.App.DirectChats.Offered(t.Network, "ann") is not null, "offered");
+        Assert.True(await Type(t, "/dcc get ann"));
+        await using var ann = new DccChat(await listener.AcceptAsync(Stop));
+        await t.Until(() => t.Network.Find("=ann") is { IsIn: true }, "open");
+        var where = t.Network.Find("=ann")!;
+        await t.Until(() => where.Lines.Count > 0, "told");
+        t.Network.OpenChat("bob");
+        t.App.Current = t.Network.Server;
+        var before = where.Lines.Select(l => l.Text).ToList();
+        t.App.Preferences.HoldsStrangers = true;
+        if (rules.Length > 0)
+        {
+            await server.Send($":irc.test 005 me {rules} :are supported by this server");
+        }
+
+        await server.Send(
+            ":=ann!e@x PRIVMSG me :not ann",
+            ":=ann!e@x NOTICE me :not ann either",
+            ":me!u@h PRIVMSG =ann :never said",
+            ":=ann!e@x TAGMSG me",
+            ":bob!b@b NICK =ann",
+            ":me!u@h JOIN =ann",
+            ":irc.test 332 me =ann :a topic",
+            ":zed!u@h JOIN =ann",
+            ":zed!u@h PRIVMSG =ann :hello all",
+            ":zed!u@h PART =ann :bye",
+            ":=ann!e@x QUIT :gone",
+            ":cat!u@h PRIVMSG me :last");
+        await t.Until(() => t.Network.Strangers.Waiting.Any(h => h.Nick == "cat"), "all heard");
+        Assert.Equal(before, where.Lines.Select(l => l.Text));
+        Assert.Same(where, t.Network.Find("=ann"));
+        Assert.Equal(("ann (direct)", ConversationKind.Direct, true), (where.Title, where.Kind, where.IsIn));
+        Assert.Single(t.Network.Conversations, c => c.Name == "=ann");
+
+        // The real one is still heard there, and gets what is written there.
+        await ann.SayAsync("I am ann", false, Stop);
+        await t.Until(() => where.Lines.Any(l => l.Text == "I am ann"), "heard");
+        Assert.True(await Commands.TypedAsync(t.App, where, "to ann alone"));
+        Assert.Equal("to ann alone", (await ann.ReadAsync(Stop))!.Value.Text);
+        Assert.DoesNotContain(server.Received, l => l.Contains("to ann alone", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Someone_whose_nick_looks_like_a_direct_chat_is_a_stranger_like_others() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        t.App.Preferences.HoldsStrangers = true;
+        await server.Send(":=ann!e@x PRIVMSG me :hi");
+        await t.Until(() => t.Network.Strangers.Waiting is [{ Nick: "≡=ann" }], "held");
+        Assert.True(await Type(t, "/requests accept ≡=ann"));
+        var chat = t.Conversation("≡=ann");
+        Assert.Equal(ConversationKind.Chat, chat.Kind);
+        Assert.Contains(chat.Lines, l => l.Text == "hi");
+        Assert.Null(t.Network.Find("=ann"));
+
+        // An answer goes to the nick that the server knows, and comes back into the same chat.
+        Assert.True(await Commands.TypedAsync(t.App, chat, "hello"));
+        Assert.Equal("PRIVMSG =ann hello", await server.Expect("PRIVMSG"));
+        await t.Until(() => chat.Lines.Any(l => l is { IsOwn: true, Text: "hello" }), "shown");
+        Assert.Null(t.Network.Find("≡≡=ann"));
+    });
+
+    [Theory]
+    [InlineData("=ann", "≡=ann")]
+    [InlineData("≡=ann", "≡≡=ann")]
+    [InlineData("==ann", "≡==ann")]
+    [InlineData("ann", "ann")]
+    [InlineData("≡ann", "≡ann")]
+    [InlineData("#cats", "#cats")]
+    public void Names_from_the_network_stay_apart(string name, string shown)
+    {
+        Assert.Equal(shown, NetworkNames.Shown(name));
+        Assert.Equal(name, NetworkNames.OnServer(shown));
+        Assert.False(DirectChats.IsName(shown));
+    }
+
     [Fact]
     public void Someone_who_is_ignored_stays_so() => OneThread.Run(async () =>
     {
