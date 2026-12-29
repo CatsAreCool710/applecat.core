@@ -1280,9 +1280,10 @@ See: znc
 # Files
 
 ## upload
-Needs a server or bouncer that takes files. Where and when a photo was taken, and with what, is removed from JPEG and PNG pictures before they go. Your own file stays as it is. Other kinds of files that say where they were taken aren't sent until you use -keep.
+Needs a server or bouncer that takes files. Where and when a photo was taken, and with what, is removed from JPEG, PNG and GIF pictures before they go. Your own file stays as it is. From other kinds, such as HEIC, WebP and films, it can't be removed. When AppleCat finds such data there, it says so and doesn't send the file until you use -keep. It doesn't find everything that a film can have.
 - `/upload C:\Files\cat.jpg`: uploads a file and gives you its link
 - `/upload -keep C:\Files\cat.jpg`: uploads a picture with all that is hidden in it
+- `/upload -keep`: uploads the file that wasn't sent just now, as it is
 - `/upload`: says how far a file is
 - `/upload stop`: stops it
 See: paste, dcc

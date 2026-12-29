@@ -77,7 +77,7 @@ public sealed class Uploads(ChatApp app)
         try
         {
             path = PathOf(path);
-            content = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            content = Open(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -86,10 +86,44 @@ public sealed class Uploads(ChatApp app)
         }
 
         var name = Path.GetFileName(path);
-        return keepsHidden ? await SendAsync(where, content, name) : await SendCheckedAsync(where, content, name);
+        return keepsHidden ? await SendAsync(where, content, name) : await SendCheckedAsync(where, content, name, () => Open(path));
     }
 
-    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name)
+    private static FileStream Open(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    /// <summary>The last file that wasn't sent for what is hidden in it, so that the user can say that it may go.</summary>
+    private (string Name, Func<Stream> Open)? _heldBack;
+
+    /// <summary>Sends that file as it is.</summary>
+    public async Task<bool> SendHeldBackAsync(Conversation where)
+    {
+        if (_heldBack is not { } file)
+        {
+            app.Announcer.Answer("No file was held back. Type the path of one after -keep");
+            return false;
+        }
+
+        Stream content;
+        try
+        {
+            content = file.Open();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            app.Announcer.Answer(e.Message);
+            return false;
+        }
+
+        var isSent = await SendAsync(where, content, file.Name);
+        if (isSent && _heldBack == file)
+        {
+            _heldBack = null;
+        }
+
+        return isSent;
+    }
+
+    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name, Func<Stream> open)
     {
         if (!app.Preferences.CleansPictures)
         {
@@ -99,7 +133,7 @@ public sealed class Uploads(ChatApp app)
         CheckedFile file;
         try
         {
-            file = await Task.Run(() => HiddenData.Check(content));
+            file = await Task.Run(() => HiddenData.Check(content, name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -119,6 +153,7 @@ public sealed class Uploads(ChatApp app)
             return await SendAsync(where, new MemoryStream(clean), name, isCleaned: true);
         }
 
+        _heldBack = (name, open);
         app.Announcer.Problem($"{name} wasn't sent: {file.Trouble}");
         return false;
     }
@@ -209,7 +244,8 @@ public sealed class Uploads(ChatApp app)
     public async Task<bool> SendPictureAsync(Conversation where, byte[] picture, string name)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return await SendCheckedAsync(where, new MemoryStream(picture, writable: false), name);
+        Stream Open() => new MemoryStream(picture, writable: false);
+        return await SendCheckedAsync(where, Open(), name, Open);
     }
 
     /// <summary>Sends what is in a stream, and closes it.</summary>

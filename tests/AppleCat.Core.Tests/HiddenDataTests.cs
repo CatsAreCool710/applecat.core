@@ -49,12 +49,12 @@ public sealed class HiddenDataTests
     public void A_photo_loses_all_but_which_way_is_up()
     {
         var photo = Photo();
-        Assert.True(HiddenData.TellsPlace(new MemoryStream(photo)) && Has(photo, "Cat phone") && Has(photo, "2026:12:29"));
+        Assert.True(TellingData.In(new MemoryStream(photo)) == Telling.Place && Has(photo, "Cat phone") && Has(photo, "2026:12:29"));
         var file = new MemoryStream(photo);
         var clean = HiddenData.Check(file).Clean;
         Assert.NotNull(clean);
         Assert.Equal(0, file.Position);
-        Assert.False(HiddenData.TellsPlace(new MemoryStream(clean)) || Has(clean, "Cat phone") || Has(clean, "2026:12:29"));
+        Assert.False(TellingData.In(new MemoryStream(clean)) != Telling.Nothing || Has(clean, "Cat phone") || Has(clean, "2026:12:29"));
         Assert.Equal(Orientation.RotatedRight, ImageFile.FromStream(new MemoryStream(clean)).Properties.Get<ExifEnumProperty<Orientation>>(ExifTag.Orientation).Value);
         Assert.Equal(Drawn(Jpeg), Drawn(clean));
 

@@ -21,6 +21,7 @@ using ExifLibrary;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
 using MetadataExtractor.Util;
+using MimeMapping;
 
 namespace AppleCat.Core;
 
@@ -38,24 +39,51 @@ internal static class HiddenData
     /// <summary>Pictures are far smaller, and are held in memory for this.</summary>
     private const long Longest = 200_000_000;
 
+    private static readonly HashSet<string> Readable =
+        ["image/png", "image/jpeg", "image/gif", "image/webp", "image/tiff", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon", "image/svg+xml"];
+
     private const string AsItIs = "/upload -keep sends it as it is";
 
-    /// <summary>Looks through a file, and cleans it when it is a picture that has something hidden. Leaves the stream at its start.</summary>
-    public static CheckedFile Check(Stream file)
+    /// <summary>
+    /// Looks through a file, and cleans it when it is a picture that has something hidden. When that can't be
+    /// taken out, or it can't be told, the answer says so, and the user decides. Leaves the stream at its start.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="name">What it is called, to know a picture of a kind that can't be read here.</param>
+    public static CheckedFile Check(Stream file, string name = "")
     {
         ArgumentNullException.ThrowIfNull(file);
+        var type = FileType.Unknown;
         try
         {
             file.Position = 0;
-            var type = FileTypeDetector.DetectFileType(file);
+            type = FileTypeDetector.DetectFileType(file);
             file.Position = 0;
-            if (type is FileType.Jpeg or FileType.Png)
+            if (type is FileType.Jpeg or FileType.Png or FileType.Gif)
             {
                 return Clean(file, type);
             }
 
-            // Its other data can't be taken out, but where it was taken matters most.
-            return type != FileType.Unknown && TellsPlace(file) ? new CheckedFile(null, $"it says where it was taken, and that can't be removed from this kind of file. {AsItIs}") : new CheckedFile(null, null);
+            if (type == FileType.Unknown)
+            {
+                // A drawing in words is no photo, and neither is what only has the name of a kind that is known here.
+                var kind = MimeUtility.GetMimeMapping(name);
+                return kind.StartsWith("image/", StringComparison.Ordinal) && !Readable.Contains(kind)
+                    ? new CheckedFile(null, $"AppleCat can't look for hidden data in this kind of picture. {AsItIs}") : new CheckedFile(null, null);
+            }
+
+            return TellingData.In(file) switch
+            {
+                Telling.Place => new CheckedFile(null, $"it says where it was taken, and that can't be removed from this kind of file. {AsItIs}"),
+                Telling.Something when TellingData.Can(type) => new CheckedFile(null, $"it has hidden data that can't be removed from this kind of file, such as when it was taken. {AsItIs}"),
+                _ => new CheckedFile(null, null),
+            };
+        }
+#pragma warning disable CA1031 // Whatever is wrong with the file, it must not go out unseen, or end without a word.
+        catch (Exception e) when (e is not OutOfMemoryException)
+#pragma warning restore CA1031
+        {
+            return new CheckedFile(null, TellingData.Can(type) ? $"it can't be told what is hidden in it, as it seems to be damaged. {AsItIs}" : null);
         }
         finally
         {
@@ -84,6 +112,7 @@ internal static class HiddenData
             {
                 JPEGFile jpeg when jpeg.Sections.Exists(s => s.Marker == JPEGMarker.SOS) => Strip(jpeg),
                 PNGFile png when png.Chunks.Exists(c => c.Type == "IEND") => Strip(png, TurnOf(before)),
+                GIFFile gif when gif.Blocks.Exists(b => b is GIFImageDescriptor) => Strip(gif),
                 _ => throw new InvalidDataException("It ends before the picture"),
             };
 
@@ -97,7 +126,7 @@ internal static class HiddenData
             }
 
             after.Position = 0;
-            return TellsPlace(after) ? throw new InvalidDataException() : new CheckedFile(after.ToArray(), null);
+            return TellingData.In(after) != Telling.Nothing ? throw new InvalidDataException() : new CheckedFile(after.ToArray(), null);
         }
 #pragma warning disable CA1031 // Whatever is wrong with the file, it must not go out unseen.
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -157,6 +186,20 @@ internal static class HiddenData
         return picture.Chunks.RemoveAll(c => !Drawn.Contains(c.Type)) > 0 || had;
     }
 
+    /// <summary>What a GIF has for programs, that says how often it moves or what its colors are.</summary>
+    private static readonly string[] Moving = ["NETSCAPE2.0", "ANIMEXTS1.0", "ICCRGBG1012"];
+
+    private static bool Strip(GIFFile picture)
+    {
+        picture.Properties.Clear();
+        return picture.Blocks.RemoveAll(b => b switch
+        {
+            GIFCommentExtension or GIFPlainTextExtension => true,
+            GIFApplicationExtension own => !Moving.Contains(Encoding.ASCII.GetString([.. own.ApplicationIdentifier, .. own.AuthenticationCode])),
+            _ => false,
+        }) > 0;
+    }
+
     private static int TurnOf(Stream png)
     {
         png.Position = 0;
@@ -177,28 +220,4 @@ internal static class HiddenData
 
         return png.Length;
     }
-
-    /// <summary>Whether a picture or film says where it was made.</summary>
-    internal static bool TellsPlace(Stream file)
-    {
-        try
-        {
-            file.Position = 0;
-            return ImageMetadataReader.ReadMetadata(file).Any(d => d switch
-            {
-                MetadataExtractor.Formats.Xmp.XmpDirectory xmp => xmp.GetXmpProperties().Any(p => IsPlace(p.Key) && p.Value.Length > 0),
-                _ => d.Tags.Any(t => IsPlace(t.Name) && !string.IsNullOrWhiteSpace(t.Description)),
-            });
-        }
-        catch (Exception e) when (e is ImageProcessingException or IOException)
-        {
-            // Nobody else can read it from there either.
-            return false;
-        }
-    }
-
-    // "Subject Location" is a place in the picture.
-    private static bool IsPlace(string name) =>
-        name.Contains("GPS", StringComparison.OrdinalIgnoreCase) || name.Contains("Latitude", StringComparison.OrdinalIgnoreCase)
-        || (name.Contains("Location", StringComparison.OrdinalIgnoreCase) && !name.Contains("Subject", StringComparison.OrdinalIgnoreCase));
 }

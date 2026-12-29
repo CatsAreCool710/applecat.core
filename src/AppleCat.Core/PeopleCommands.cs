@@ -188,7 +188,7 @@ public static partial class Commands
                 ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, hasNumber ? $"Message {number} can't be deleted" : "There is nothing of yours here that can be deleted");
         }),
 
-        new("upload", "[FILE, -keep FILE, or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
+        new("upload", "[FILE, -keep [FILE], or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
         {
             var running = c.App.Uploads.Running;
             if (c.Rest.Length == 0)
@@ -203,8 +203,8 @@ public static partial class Commands
             }
 
             var (first, rest) = CommandCall.Split(c.Rest);
-            return first.Equals("-keep", StringComparison.OrdinalIgnoreCase) && rest.Length > 0
-                ? await c.App.Uploads.SendFileAsync(c.Conversation, rest.Trim('"'), keepsHidden: true) : await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
+            return first.Equals("-keep", StringComparison.OrdinalIgnoreCase)
+                ? rest.Length == 0 ? await c.App.Uploads.SendHeldBackAsync(c.Conversation) : await c.App.Uploads.SendFileAsync(c.Conversation, rest.Trim('"'), keepsHidden: true) : await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
         new("paste", "FILE, or -text TEXT", "Puts a text on the paste site in the settings, and gives you the link", async c =>
         {
