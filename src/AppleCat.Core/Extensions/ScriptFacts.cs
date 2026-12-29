@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using Acornima;
 using Acornima.Ast;
 
@@ -33,6 +34,9 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
 
     /// <summary>It makes code or names while it runs, so what it uses can't be seen before.</summary>
     public const string Hidden = "things that can't be told beforehand";
+
+    /// <summary>What is wrong with a script whose parts go so far into each other that there is no room to read them.</summary>
+    internal const string TooDeep = "It is nested too deeply to be read";
 
     private static readonly Dictionary<string, string> Outside = new(StringComparer.Ordinal)
     {
@@ -84,6 +88,10 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
         {
             return new([], $"{e.Description} in line {e.LineNumber}");
         }
+        catch (InsufficientExecutionStackException)
+        {
+            return new([], TooDeep);
+        }
     }
 
     /// <summary>Finds the names that stand by themselves. In "a.files", files is only a part of a.</summary>
@@ -113,14 +121,24 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
             return base.VisitThisExpression(node);
         }
 
-        /// <summary>A text as far as it is known. What isn't stands in it as <see cref="Unknown"/>.</summary>
-        private static string Known(Node? node) => node switch
+        public override object? Visit(Node node)
         {
-            StringLiteral text => text.Value,
-            TemplateLiteral text => string.Concat(text.Quasis.Select((q, i) => (i > 0 ? Unknown.ToString() : "") + q.Value.Cooked)),
-            BinaryExpression { Operator: Operator.Addition } sum => Known(sum.Left) + Known(sum.Right),
-            _ => Unknown.ToString(),
-        };
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+            return base.Visit(node);
+        }
+
+        /// <summary>A text as far as it is known. What isn't stands in it as <see cref="Unknown"/>.</summary>
+        private static string Known(Node? node)
+        {
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+            return node switch
+            {
+                StringLiteral text => text.Value,
+                TemplateLiteral text => string.Concat(text.Quasis.Select((q, i) => (i > 0 ? Unknown.ToString() : "") + q.Value.Cooked)),
+                BinaryExpression { Operator: Operator.Addition } sum => Known(sum.Left) + Known(sum.Right),
+                _ => Unknown.ToString(),
+            };
+        }
 
         protected override object? VisitIdentifier(Identifier node)
         {
@@ -130,13 +148,17 @@ internal sealed record ScriptFacts(ImmutableSortedSet<string> Uses, string? Prob
         }
 
         /// <summary>A text that is all there, also one put together from pieces.</summary>
-        private static string? TextOf(Node? node) => node switch
+        private static string? TextOf(Node? node)
         {
-            StringLiteral text => text.Value,
-            TemplateLiteral { Expressions.Count: 0 } text => text.Quasis[0].Value.Cooked,
-            BinaryExpression { Operator: Operator.Addition } sum when TextOf(sum.Left) is { } left && TextOf(sum.Right) is { } right => left + right,
-            _ => null,
-        };
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+            return node switch
+            {
+                StringLiteral text => text.Value,
+                TemplateLiteral { Expressions.Count: 0 } text => text.Quasis[0].Value.Cooked,
+                BinaryExpression { Operator: Operator.Addition } sum when TextOf(sum.Left) is { } left && TextOf(sum.Right) is { } right => left + right,
+                _ => null,
+            };
+        }
 
         /// <summary>What a call calls, which is visited after it.</summary>
         private MemberExpression? _called;

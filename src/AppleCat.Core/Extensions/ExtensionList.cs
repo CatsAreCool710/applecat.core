@@ -517,6 +517,10 @@ public sealed partial class ExtensionList(ChatApp app)
         {
             return (Math.Max(1, wrong.LineNumber), wrong.Column + 1, wrong.Description);
         }
+        catch (InsufficientExecutionStackException)
+        {
+            return (1, 1, ScriptFacts.TooDeep);
+        }
     }
 
     /// <summary>Unloads it, and doesn't load it the next time either.</summary>
@@ -615,7 +619,7 @@ public sealed partial class ExtensionList(ChatApp app)
             var own = ScriptFacts.Of(source);
 
             // What its libraries do, it does.
-            return own with { Uses = own.Uses.Union(ExtensionInfo.OfScript(name, source) is { IsLibrary: false } info ? info.Libraries.SelectMany(l => FactsOf(l.Name).Uses) : []) };
+            return own with { Uses = own.Uses.Union(ExtensionInfo.OfScript(name, source) is { IsLibrary: false } info ? info.Libraries.Where(l => InfoOf(l.Name, isPlugin: false).IsLibrary).SelectMany(l => FactsOf(l.Name).Uses) : []) };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

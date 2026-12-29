@@ -171,6 +171,7 @@ internal sealed class ScriptRunner : IDisposable
         JavaScriptException script when LibraryOf(script) is { } library => $"{script.Error} in the library {library}, line {script.Location.Start.Line}",
         JavaScriptException script => $"{script.Error}{(script.Location.Start.Line > 0 ? $" in line {script.Location.Start.Line}" : "")}",
         Acornima.ParseErrorException wrong => $"{wrong.Description} in line {wrong.LineNumber}",
+        InsufficientExecutionStackException => ScriptFacts.TooDeep,
         _ when IsRunaway(e) => "It took too long or too much memory, so it was stopped",
         _ => null,
     };

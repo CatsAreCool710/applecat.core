@@ -328,7 +328,7 @@ public sealed class ExtensionPackage
 
         if (!info.IsPlugin && ScriptFacts.Of(package.Source).Problem is { } problem)
         {
-            throw new InvalidDataException("The script has a mistake: " + problem);
+            throw new InvalidDataException(problem == ScriptFacts.TooDeep ? $"{info.Name} is nested too deeply to be read" : "The script has a mistake: " + problem);
         }
 
         return package;
