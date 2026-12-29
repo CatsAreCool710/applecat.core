@@ -294,6 +294,7 @@ public static class Options
             Of("hide_levels", "Lines that aren't shown", p => p.HiddenLevels, (p, v) => p.HiddenLevels = v, Levels.None),
             Switch<Preferences>("show_own_nickchange_once", "Shows your own new nick once, and not in every channel", p => p.ShowsOwnNickOnce, (p, v) => p.ShowsOwnNickOnce = v),
             Switch<Preferences>("show_away_once", "Who goes away and comes back is only shown in the channel that is open, and not in all that you share", p => p.ShowsAwayOnce, (p, v) => p.ShowsAwayOnce = v),
+            Switch<Preferences>("show_modes_in_words", "Changes of modes are told in words, such as ann made bob op. Off, they are Modes: +o bob by ann", p => p.ShowsModesInWords, (p, v) => p.ShowsModesInWords = v),
             Switch<Preferences>("show_extended_join", "Joins say the account and the real name too, on servers that tell them", p => p.ShowsExtendedJoins, (p, v) => p.ShowsExtendedJoins = v),
             Switch<Preferences>("show_account_notify", "Shows in channels who logs in to an account or out of it, on servers that tell", p => p.ShowsAccounts, (p, v) => p.ShowsAccounts = v),
             Switch<Preferences>("query_track_nick_changes", "A private chat goes along when someone writes from another nick, but the same address", p => p.FollowsChats, (p, v) => p.FollowsChats = v),
@@ -720,7 +721,7 @@ public static class Options
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_away_message", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "autofocus_query", "focus_joined", "join_on_invite", "rejoin_after_kick",
             "back_on_message", "away_answer", "away_answer_text", "away_answer_again",
-            "show_bouncers", "ban_type", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_extended_join", "show_account_notify", "query_track_nick_changes", "auto_whowas", "channel_sync", "channel_max_who_sync", "account_max_chase", "notify_check_time", "notify_whois_time", "names_on_join_limit", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "kick_first_on_kickban", "knockout_time", "max_wildcard_modes", "opermode", "notice_channel_context", "wall_format", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
+            "show_bouncers", "ban_type", "show_quit_once", "show_own_nickchange_once", "show_away_once", "show_modes_in_words", "show_extended_join", "show_account_notify", "query_track_nick_changes", "auto_whowas", "channel_sync", "channel_max_who_sync", "account_max_chase", "notify_check_time", "notify_whois_time", "names_on_join_limit", "join_auto_chans_on_invite", "channels_rejoin_unavailable", "kick_first_on_kickban", "knockout_time", "max_wildcard_modes", "opermode", "notice_channel_context", "wall_format", "route_errors", "route_channel_errors", "route_wallops", "route_invites", "keep_encrypted", "keep_events",
         }.Select(n => Program.First(o => o.Name == n)),
     ];
 

@@ -17,6 +17,7 @@
 
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
@@ -492,10 +493,40 @@ public sealed class Wording(Func<Preferences> preferences)
         ({ } topic, true) => $"{e.By ?? "Someone"} changed the topic: {Irc.Text.FormattedText.Strip(topic)}",
     };
 
-    public static string Modes(ChannelModeChangedEvent e, ServerRules rules)
+    /// <summary>A change of modes: with their letters, such as +nt, or in words.</summary>
+    public static string Modes(ChannelModeChangedEvent e, ServerRules rules, bool isInWords)
     {
+        if (!isInWords)
+        {
+            // Everyone in the channel could see a key, but it doesn't have to be in the history too.
+            return $"Modes: {ModeLetters(e.Changes, hasKeys: false)}{(e.By is { } by ? " by " + by.Name : "")}";
+        }
+
         var parts = e.Changes.Select(c => Mode(c, rules));
         return $"{e.By?.Name ?? "Server"} {string.Join(", ", parts)}";
+    }
+
+    /// <summary>Modes as they are typed, such as +nt-s or +o ann.</summary>
+    internal static string ModeLetters(IEnumerable<ModeChange> changes, bool hasKeys)
+    {
+        var (letters, values) = (new StringBuilder(), new StringBuilder());
+        bool? wasAdded = null;
+        foreach (var change in changes)
+        {
+            if (wasAdded != change.IsAdded)
+            {
+                letters.Append(change.IsAdded ? '+' : '-');
+                wasAdded = change.IsAdded;
+            }
+
+            letters.Append(change.Mode);
+            if (change.Value is { Length: > 0 } value && (hasKeys || change.Mode != 'k'))
+            {
+                values.Append(' ').Append(value);
+            }
+        }
+
+        return letters.Append(values).ToString();
     }
 
     private static string Mode(ModeChange change, ServerRules rules)

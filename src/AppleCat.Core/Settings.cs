@@ -1440,6 +1440,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Joins say the account and the real name too.</summary>
     public bool ShowsExtendedJoins { get; set; }
 
+    /// <summary>Changes of modes in words, such as "ann made bob op", in place of +o bob.</summary>
+    public bool ShowsModesInWords { get; set; }
+
     /// <summary>Tells in channels who logs in to an account or out of it.</summary>
     public bool ShowsAccounts { get; set; }
 

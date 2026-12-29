@@ -1561,14 +1561,21 @@ public sealed partial class Conversation : ObservableObject
         RulesChanged?.Invoke();
     }
 
-    /// <summary>Returns whether a window had asked.</summary>
+    /// <summary>The user, or a script, asked for the modes, so the answer is a line in the list.</summary>
+    internal bool WantsModes { get; set; }
+
+    /// <summary>
+    /// Returns whether to tell them. Not when a window had asked, and not when nobody had: bouncers
+    /// ask for themselves after a join, and pass the answer on.
+    /// </summary>
     internal bool TakeModes(ImmutableArray<Irc.Protocol.ModeChange> modes)
     {
         _modes = modes;
         KnowsModes = true;
-        var wasAsked = Asked.Remove('\0');
+        var isTold = !Asked.Remove('\0') && WantsModes;
+        WantsModes &= !isTold;
         RulesChanged?.Invoke();
-        return wasAsked;
+        return isTold;
     }
 
     internal bool TakeList(char mode, ImmutableArray<ChannelListEntry> entries)
@@ -1823,14 +1830,16 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>A replayed message without an identifier, that we have from when it was sent.</summary>
     private ChatLine? FindSame(ChatLine line)
     {
-        for (var i = Lines.Count - 1; i >= 0 && (Lines[i].Group is { IsEmpty: false } all ? all[^1] : Lines[i]).Time > line.Time.AddSeconds(-5); i--)
+        // All of them, as they aren't in order when the server's clock and this computer's differ.
+        for (var i = Lines.Count - 1; i >= 0; i--)
         {
-            if (Lines[i].Group.FirstOrDefault(l => (l.Time - line.Time).Duration() <= TimeSpan.FromSeconds(5) && l.Kind == line.Kind && l.OwnText == line.Text && !_replayed.Contains(l)) is { } grouped)
+            var other = Lines[i];
+            if (!other.Group.IsEmpty
+                && other.Group.FirstOrDefault(l => (l.Time - line.Time).Duration() <= TimeSpan.FromSeconds(5) && l.Kind == line.Kind && l.OwnText == line.Text && !_replayed.Contains(l)) is { } grouped)
             {
                 return grouped;
             }
 
-            var other = Lines[i];
             if ((other.Time - line.Time).Duration() <= TimeSpan.FromSeconds(5) && other.Kind == line.Kind
                 && other.Text == line.Text && Network.Names.Equals(other.Sender, line.Sender) && !_replayed.Contains(other))
             {

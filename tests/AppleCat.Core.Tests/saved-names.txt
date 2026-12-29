@@ -365,6 +365,7 @@ $window
 /network set show_greeting
 /network set show_hosts
 /network set show_levels
+/network set show_modes_in_words
 /network set show_motd
 /network set show_own_nickchange_once
 /network set show_quit_once
@@ -835,6 +836,7 @@ $window
 /set show_greeting
 /set show_hosts
 /set show_menubar
+/set show_modes_in_words
 /set show_motd
 /set show_nicklist
 /set show_nickmode_empty
@@ -1849,6 +1851,7 @@ Preferences.ShowsLinkPictures
 Preferences.ShowsLinkTitles
 Preferences.ShowsMenuBar
 Preferences.ShowsMessageOfTheDay
+Preferences.ShowsModesInWords
 Preferences.ShowsNetworkIcons
 Preferences.ShowsNickButton
 Preferences.ShowsNickCards

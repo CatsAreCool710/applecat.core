@@ -198,7 +198,10 @@ public sealed class ModelTests
         t.Network.Handle(new JoinedEvent("#a", new("al"), false));
         Assert.Equal("ann,al,Bob,me", string.Join(',', a.People.Select(p => p.Nick)));
         t.Network.Handle(new ChannelModeChangedEvent("#a", new("ann"), [new(true, 'o', ModeKind.Status, "Bob")], [new(new("Bob"), "@")]));
-        Assert.Equal("ann made Bob op", a.Lines[^1].Spoken);
+        Assert.Equal("Modes: +o Bob by ann", a.Lines[^1].Spoken);
+        t.App.Preferences.ShowsModesInWords = true;
+        t.Network.Handle(new ChannelModeChangedEvent("#a", new("ann"), [new(true, 'v', ModeKind.Status, "al"), new(true, 'n', ModeKind.Switch, null)], []));
+        Assert.Equal("ann gave voice to al, stopped messages from outside", a.Lines[^1].Spoken);
         t.Network.Handle(new NickChangedEvent("ann", "zoe", ["#a"], false));
         Assert.Equal("Bob,zoe,al,me", string.Join(',', a.People.Select(p => p.Nick)));
         t.Network.Handle(new UserChangedEvent(new("al"), new("al", IsAway: true), null));

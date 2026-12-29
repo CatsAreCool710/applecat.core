@@ -2095,6 +2095,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             _asked[asked] = App.Clock.GetTimestamp();
         }
 
+        if (message.Parameters.Length == 1 && message.Command.Equals("MODE", StringComparison.OrdinalIgnoreCase) && Find(message.Parameters[0]) is { } modesOf)
+        {
+            modesOf.WantsModes = true;
+        }
+
         ForgetNewPassword(message);
         if (message.Command.Equals("AWAY", StringComparison.OrdinalIgnoreCase))
         {
@@ -2832,11 +2837,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case ChannelModeChangedEvent e:
                 ModeChanged(e);
                 break;
-            case ChannelModesEvent e when Find(e.Channel) is { } modesOf && modesOf.TakeModes(e.Modes):
+            case ChannelModesEvent e when Find(e.Channel) is { } modesOf && !modesOf.TakeModes(e.Modes):
                 break;
             case ChannelModesEvent e:
-                Tell(Find(e.Channel), LineKind.Channel, Levels.Crap, "Modes: " + (e.Modes.IsEmpty ? "none" : string.Join(' ',
-                    e.Modes.Select(m => $"+{m.Mode}{(m.Value is null ? "" : " " + m.Value)}"))), e);
+                Tell(Find(e.Channel), LineKind.Channel, Levels.Crap, "Modes: " + (e.Modes.IsEmpty ? "none" : Wording.ModeLetters(e.Modes, hasKeys: true)), e);
                 break;
             case TopicEvent e:
                 Topic(e);
@@ -3912,6 +3916,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _kicked.Remove(where.Name);
         (where.EnteredAt, where.KnowsPeople) = (App.Clock.GetTimestamp(), false);
         where.HasAllFromServer = false;
+        where.WantsModes = false;
         where.TopicSetBy = "";
         Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts), e, isSaid: false);
         RememberChannel(e.Channel);
@@ -4534,7 +4539,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        Tell(where, LineKind.Channel, Levels.Modes, Wording.Modes(e, Rules), e);
+        var text = Wording.Modes(e, Rules, Preferences.ShowsModesInWords);
+        Tell(where, LineKind.Channel, Levels.Modes, text, e);
         if (e.IsHistory)
         {
             return;
@@ -4554,7 +4560,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (where.Speaks && !where.IsNew && !App.Announcer.Hears(where) && e.Changes.Any(c => c.Kind == ModeKind.Status && c.Value is { } nick && Names.Equals(nick, Nick)))
         {
-            App.Announcer.Personal($"{App.Announcer.NameOf(where)}, {Wording.Modes(e, Rules)}");
+            App.Announcer.Personal($"{App.Announcer.NameOf(where)}, {text}");
         }
 
         // What happens to us, or what we do to others. Each sound is played once, for however many people.
@@ -4932,7 +4938,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(channel);
         channel.Asked.Add('\0');
-        return SendAsync("MODE", channel.Name);
+        return SendAsync(irc => irc.SendAsync(new IrcMessage("MODE", channel.Name)));
     }
 
     /// <summary>Asks for one of a channel's lists, such as 'b' for the bans, for a window.</summary>

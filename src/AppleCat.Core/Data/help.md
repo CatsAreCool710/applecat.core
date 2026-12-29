@@ -881,6 +881,7 @@ For channels that only take invited people (+i). Not every server has them.
 See: invite, exceptions, masks, mode
 
 ## mode
+Changes of modes are shown with their letters, such as Modes: +o bob by ann. The setting show_modes_in_words tells them in words.
 - `/mode`: shows the modes of this channel
 - `/mode +m`: only voices and ops can talk
 - `/mode #cats +k secret`: gives #cats a key
