@@ -775,7 +775,7 @@ See: server
 6697 is usual with encryption, and 6667 without.
 
 ## trusted_certificates
-AppleCat shows the fingerprint when it refuses a certificate. Trust it only when whoever runs the server has told you the same one.
+AppleCat shows the fingerprint when it refuses a certificate. Trust it only when whoever runs the server has told you the same one. Files that you send to the server's own address go to these certificates only as well.
 - `/network set -clear trusted_certificates`: needs a valid one again
 See: server
 

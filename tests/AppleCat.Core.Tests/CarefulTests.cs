@@ -15,6 +15,11 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using AppleCat.Core;
 using AppleCat.Irc.Session;
@@ -98,4 +103,82 @@ public sealed class CarefulTests : IDisposable
         Assert.False(Commands.HasSecret(t.App, t.Network.Server, "/msg root identify yourself"));
         Assert.True(Commands.HasSecret(t.App, t.Network.Server, "/msg NickServ,root identify hunter2"));
     });
+
+    // ---- Files, and the certificate that is trusted.
+
+    [Fact]
+    public void Another_certificate_for_files_needs_the_user() => OneThread.Run(async () =>
+    {
+        using var key = RSA.Create(2048);
+        using var made = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        using var certificate = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pkcs12), null);
+        var print = OwnCertificate.FingerprintsOf(certificate).Sha256.ToUpperInvariant();
+        using var web = new TcpListener(IPAddress.Loopback, 0);
+        web.Start();
+        var heard = new StringBuilder();
+        var serving = Serve(web, certificate, heard);
+        using var server = new ScriptedServer();
+        var config = server.SecureConfig();
+        var trusted = config.AcceptedCertificates.Single();
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Send($":s 005 me soju.im/FILEHOST=https://127.0.0.1:{((IPEndPoint)web.LocalEndpoint).Port}/upload :ok");
+        await t.Until(() => t.Network.CanUpload, "taking files");
+        t.App.Uploads.Finished += (_, _) => { };
+        t.App.Preferences.UploadSite = "";
+        var file = Path.Combine(_folder, "a.txt");
+        await File.WriteAllTextAsync(file, "the file");
+
+        Assert.False(await Type(t, "/upload " + file));
+        Assert.Contains("has another certificate for files", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("/certificate trust " + print, StringComparison.Ordinal));
+        Assert.Equal("", heard.ToString());
+        Assert.Equal([trusted], t.Network.Config.AcceptedCertificates);
+
+        // The one for the connection stays, and the file goes at once.
+        Assert.True(await Type(t, "/certificate trust " + print));
+        Assert.Equal([trusted, print], t.Network.Config.AcceptedCertificates);
+        Assert.True(await Type(t, "/upload " + file));
+        Assert.Contains("the file", heard.ToString(), StringComparison.Ordinal);
+
+        // One for anything else takes the place of the others, as before.
+        Assert.True(await Type(t, "/certificate trust " + new string('A', 64)));
+        Assert.Equal([new string('A', 64)], t.Network.Config.AcceptedCertificates);
+        web.Stop();
+        await serving;
+    });
+
+    /// <summary>Takes files from everyone who connects, one after the other.</summary>
+    private static async Task Serve(TcpListener web, X509Certificate2 certificate, StringBuilder heard)
+    {
+        while (true)
+        {
+            try
+            {
+                using var client = await web.AcceptTcpClientAsync();
+                await using var tls = new SslStream(client.GetStream());
+                await tls.AuthenticateAsServerAsync(certificate);
+                var buffer = new byte[8192];
+                var text = "";
+                while (!text.StartsWith("OPTIONS", StringComparison.Ordinal) && !text.Contains("the file", StringComparison.Ordinal) && await tls.ReadAsync(buffer) is > 0 and var count)
+                {
+                    text += Encoding.UTF8.GetString(buffer, 0, count);
+                }
+
+                heard.Append(text);
+                await tls.WriteAsync(Encoding.ASCII.GetBytes(text.StartsWith("OPTIONS", StringComparison.Ordinal)
+                    ? "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n" : "HTTP/1.1 201 Created\r\nLocation: /1\r\nContent-Length: 0\r\n\r\n"));
+            }
+            catch (Exception e) when (e is IOException or System.Security.Authentication.AuthenticationException)
+            {
+                // It was refused.
+            }
+            catch (Exception e) when (e is SocketException or ObjectDisposedException or InvalidOperationException)
+            {
+                return;
+            }
+        }
+    }
 }

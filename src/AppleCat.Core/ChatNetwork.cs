@@ -713,13 +713,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The server that it is from.</summary>
     private (string Host, int Port) _refusedBy;
 
+    /// <summary>The fingerprint of the certificate that a file wasn't sent to, as another one is trusted for the server.</summary>
+    internal string? RefusedForFiles { get; private set; }
+
+    /// <summary>A file wasn't sent, because of this certificate. Says how to trust it as well.</summary>
+    internal void FileRefused(CertificateRefusedException certificate)
+    {
+        RefusedForFiles = certificate.Fingerprint;
+        Tell(null, LineKind.Info, Levels.ClientNotice, $"The place for files at {certificate.Host} has a certificate with the SHA-256 fingerprint {certificate.Fingerprint}. "
+            + $"To trust it as well, if you know that it is right, type /certificate trust {certificate.Fingerprint}", isSaid: false);
+    }
+
     /// <summary>
-    /// Trusts a certificate from now on. Where that is for one of several servers, what is trusted
-    /// for the others stays.
+    /// Trusts a certificate from now on. Where that is for one of several servers, or for files, what
+    /// is trusted for the others stays.
     /// </summary>
     internal void Trust(string fingerprint)
     {
-        Config.AcceptedCertificates = Config.OtherServers.Count > 0 ? [.. Config.AcceptedCertificates.Append(fingerprint).Distinct()] : [fingerprint];
+        Config.AcceptedCertificates = Config.OtherServers.Count > 0 || fingerprint == RefusedForFiles ? [.. Config.AcceptedCertificates.Append(fingerprint).Distinct()] : [fingerprint];
         App.SaveSoon();
     }
 
