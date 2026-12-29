@@ -121,6 +121,41 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void A_closed_channel_is_known_by_name_also_when_nothing_is_left_of_it() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            let kept;
+            applecat.command("keep", (text, where) => { kept = where.network.find(text); return `kept ${kept.title}`; });
+            applecat.command("tell", () => {
+              kept.print("nobody sees this");
+              return [kept.name, kept.kind, kept.network.name, kept.people.length, kept.lines().length, kept.unread, kept.isCurrent, kept.key.endsWith("/#cats")].join(" ");
+            });
+            """);
+
+        // Kept by nothing but the script, and by a method of its own so that not even this test has it.
+        var cats = Open(t);
+        _ = await Type(t, "/keep #Cats");
+        Assert.Contains("kept #Cats", Texts(t));
+        await Close(t);
+        for (var i = 0; i < 40 && cats.TryGetTarget(out _); i++)
+        {
+            await Task.Delay(5);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.False(cats.TryGetTarget(out _), "The channel is kept by something");
+        _ = await Type(t, "/tell");
+        Assert.Contains($"#Cats channel {t.Network.Title} 0 0 0 false true", Texts(t));
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference<Conversation> Open(TestApp t) => new(t.Network.Open("#Cats", ConversationKind.Channel));
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static async Task Close(TestApp t) => await t.Network.CloseAsync(t.Network.Find("#Cats")!);
+    });
+
+    [Fact]
     public void A_script_changes_and_stops_messages() => OneThread.Run(async () =>
     {
         await using var t = Start("""

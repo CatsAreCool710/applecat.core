@@ -59,6 +59,11 @@ internal sealed class ScriptRunner : IDisposable
     private readonly ConditionalWeakTable<object, StrongBox<int>> _numbers = [];
     private readonly Dictionary<int, WeakReference<object>> _things = [];
     private readonly List<int> _gone = [];
+
+    /// <summary>What each conversation was called last. A script can still hold one that was closed, and asks it then.</summary>
+    private readonly Dictionary<int, Known> _known = [];
+
+    private sealed record Known(string Name, string Key, string Title, string Kind, JsValue Network);
     private int _last;
     private readonly Dictionary<JsValue, JsValue> _refused = new(ReferenceEqualityComparer.Instance);
     private Dictionary<string, string>? _store;
@@ -406,9 +411,9 @@ internal sealed class ScriptRunner : IDisposable
         Give("networkFold", a => Thing<ChatNetwork>(a[0]).Rules.CaseMapping.Fold(Text(a, 1)));
         Give("networkIsChannel", a => Thing<ChatNetwork>(a[0]).Rules.IsChannel(Text(a, 1)));
 
-        Give("conversationGet", a => Get(Thing<Conversation>(a[0]), Text(a, 1)));
-        Give("conversationLines", a => List(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? [] : where.Lines.Where(l => !l.IsSecret || !App.HidesFromScripts).TakeLast(Count(a[1])).Select(Line)));
-        Give("conversationLine", a => Thing<Conversation>(a[0]) is var where && !IsHidden(where) && where.Find(Text(a, 1)) is { } line && (!line.IsSecret || !App.HidesFromScripts) ? Line(line) : JsValue.Null);
+        Give("conversationGet", a => Kept(a[0]) is { } where ? Get(where, Text(a, 1)) : Get(_known[TypeConverter.ToInt32(a[0])], Text(a, 1)));
+        Give("conversationLines", a => List(Kept(a[0]) is not { } where || IsHidden(where) ? [] : where.Lines.Where(l => !l.IsSecret || !App.HidesFromScripts).TakeLast(Count(a[1])).Select(Line)));
+        Give("conversationLine", a => Kept(a[0]) is { } where && !IsHidden(where) && where.Find(Text(a, 1)) is { } line && (!line.IsSecret || !App.HidesFromScripts) ? Line(line) : JsValue.Null);
         Give("networkKeepsHistory", a => Thing<ChatNetwork>(a[0]).KeepsHistory(Text(a, 1)));
         Give("gone", _ =>
         {
@@ -431,7 +436,13 @@ internal sealed class ScriptRunner : IDisposable
                 where.Draft = Text(a, 1);
             }
         });
-        Do("print", a => Print(Thing<Conversation>(a[0]), Text(a, 1), Text(a, 2), a[3].AsBoolean(), a[4].AsBoolean(), a[5].AsBoolean()));
+        Do("print", a =>
+        {
+            if (Kept(a[0]) is { } where)
+            {
+                Print(where, Text(a, 1), Text(a, 2), a[3].AsBoolean(), a[4].AsBoolean(), a[5].AsBoolean());
+            }
+        });
         Do("run", a =>
         {
             if (ScriptFacts.RunsProgram(Text(a, 1)))
@@ -851,8 +862,38 @@ internal sealed class ScriptRunner : IDisposable
             _things[number.Value] = new WeakReference<object>(thing);
         }
 
+        if (thing is Conversation where && !(_known.TryGetValue(number.Value, out var known) && known.Name == where.Name && known.Title == where.Title))
+        {
+            _known[number.Value] = new(where.Name, KeyOf(where), where.Title, ScriptValues.Lower(where.Kind.ToString()), Number(where.Network));
+        }
+
         return number.Value;
     }
+
+    private static string KeyOf(Conversation where) => $"{where.Network.Config.Id}/{where.Network.Rules.CaseMapping.Fold(where.Name)}";
+
+    /// <summary>
+    /// A conversation, or null for one that was closed and is gone. When that is depends on the
+    /// cleaning of memory, so what a script does with one must never go wrong because of it.
+    /// </summary>
+    private Conversation? Kept(JsValue number) =>
+        _things.GetValueOrDefault(TypeConverter.ToInt32(number))?.TryGetTarget(out var thing) == true ? thing as Conversation
+            : _known.ContainsKey(TypeConverter.ToInt32(number)) ? null : throw new InvalidOperationException("It is closed");
+
+    /// <summary>What is left of a closed one: what it was called, and nothing in it.</summary>
+    private JsValue Get(Known was, string what) => what switch
+    {
+        "name" => was.Name,
+        "key" => was.Key,
+        "title" => was.Title,
+        "kind" => was.Kind,
+        "network" => was.Network,
+        "topic" or "draft" => "",
+        "unread" or "mentions" => 0,
+        "isCurrent" or "isEncrypted" or "keepsHistory" => false,
+        "people" => List([]),
+        _ => JsValue.Undefined,
+    };
 
     /// <summary>A setting as the prelude hands it over.</summary>
     private static ExtensionSetting SettingOf(JsValue[] a) => new(Text(a, 0), Text(a, 1), Text(a, 2))
@@ -896,7 +937,7 @@ internal sealed class ScriptRunner : IDisposable
     private JsValue Get(Conversation where, string what) => what switch
     {
         "name" => where.Name,
-        "key" => $"{where.Network.Config.Id}/{where.Network.Rules.CaseMapping.Fold(where.Name)}",
+        "key" => KeyOf(where),
         "title" => where.Title,
         "kind" => ScriptValues.Lower(where.Kind.ToString()),
         "topic" => IsHidden(where) ? "" : where.Topic,
