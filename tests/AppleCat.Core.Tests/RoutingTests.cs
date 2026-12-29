@@ -222,7 +222,7 @@ public sealed class RoutingTests
     });
 
     [Fact]
-    public void The_last_query_goes_round_from_the_newest() => OneThread.Run(async () =>
+    public void The_last_query_goes_round_from_the_newest_and_back() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out _);
         Assert.Null(t.App.NextQuery());
@@ -232,14 +232,19 @@ public sealed class RoutingTests
             t.Network.Handle(Said(nick, "psst", nick));
         }
 
-        var visited = new List<string>();
-        for (var i = 0; i < 4; i++)
-        {
-            t.App.Current = t.App.NextQuery();
-            visited.Add(t.App.Current!.Name);
-        }
+        List<string> Press(int times) => [.. Enumerable.Range(0, times).Select(_ => (t.App.Current = t.App.NextQuery())!.Name)];
+        var from = t.App.Current!.Name;
+        Assert.Equal(["cy", "bob", "ann", from, "cy"], Press(5));
 
-        Assert.Equal(["cy", "bob", "ann", "cy"], visited);
+        // From a private chat it goes through the others, and ends there too.
+        t.App.Current = t.Network.Find("ann");
+        Assert.Equal(["cy", "bob", "ann", "cy"], Press(4));
+
+        // With one, it goes there and back.
+        await t.Network.CloseAsync(t.Network.Find("bob")!);
+        await t.Network.CloseAsync(t.Network.Find("cy")!);
+        t.App.Current = t.Network.Find(from);
+        Assert.Equal(["ann", from, "ann", from], Press(4));
     });
 
     [Fact]

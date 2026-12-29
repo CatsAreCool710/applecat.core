@@ -47,6 +47,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     private const int MostUsed = 100;
     private List<Conversation>? _queries;
 
+    /// <summary>Where the user was when they began to go through them.</summary>
+    private Conversation? _queriesFrom;
+
     public ChatApp(
         Settings settings, SettingsStore? store, ISecretStore secrets, ISecurePromiseStore promises,
         HistoryStore history, ISpeaker speaker, TimeProvider? clock = null)
@@ -876,12 +879,13 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>
     /// The private chat with the newest message. Asked again while that one is open, the one
-    /// before it, and so on round.
+    /// before it, and so on. After the last one it is where the user was before the first, so
+    /// with one private chat it goes there and back.
     /// </summary>
     public Conversation? NextQuery()
     {
         _queries?.RemoveAll(q => !AllConversations.Contains(q));
-        if (_queries is { Count: > 0 } round && Current is { } current && round[0] == current)
+        if (_queries is { Count: > 0 } round && Current is { } current && round[0] == current && current != _queriesFrom)
         {
             round.RemoveAt(0);
             round.Add(current);
@@ -889,7 +893,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         static DateTimeOffset Newest(Conversation c) => c.Lines.LastOrDefault(l => l.IsChat)?.Time ?? DateTimeOffset.MinValue;
-        _queries = [.. AllConversations.Where(c => c.IsPrivate).OrderBy(c => c == Current).ThenByDescending(Newest)];
+        _queriesFrom = Current;
+        _queries = AllConversations.Any(c => c.IsPrivate) ? [.. AllConversations.Where(c => c.IsPrivate || c == Current).OrderBy(c => c == Current).ThenByDescending(Newest)] : [];
         return _queries.FirstOrDefault();
     }
 
