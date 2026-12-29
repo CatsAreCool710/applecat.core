@@ -307,6 +307,35 @@ public sealed class KeptScriptTests : IDisposable
     });
 
     [Fact]
+    public void A_library_from_a_file_replaces_the_sites_only_when_you_say_so() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Offer(Packed("tally", Library("1.0.0", "1")), Packed("ann", User("ann", "1.0.0", "1.0.0")));
+        Assert.True(await Type(t, "/script install ann"));
+        var file = Packed("tally", Library("99.0.0", "99"));
+        Assert.False(await Type(t, "/script install " + file));
+        Assert.Equal($"The library tally 1.0.0 that you have didn't come from a file. 99.0.0 from this file takes its place for ann, and for every other script that needs it. To do that, type /script install {file} -yes", Last(t));
+        var package = ExtensionPackage.Open(file);
+        Assert.Contains("1.0.0", t.App.Catalog.WhyAsk(package), StringComparison.Ordinal);
+        Assert.Contains("-yes", await t.App.Catalog.InstallAsync(package, loads: true), StringComparison.Ordinal);
+        Assert.Contains("-yes", t.App.Extensions.Install(package, loads: true), StringComparison.Ordinal);
+        Assert.True(await Type(t, "/ann"));
+        Assert.Equal("1", Last(t));
+
+        Assert.True(await Type(t, $"/script install {file} -yes"));
+        Assert.StartsWith("Installed tally 99.0.0 in place of 1.0.0, for every script that needs it. ", Last(t), StringComparison.Ordinal);
+        Assert.True(await Type(t, "/ann"));
+        Assert.Equal("99", Last(t));
+
+        // From a file to a file there is nothing to ask, and the site's comes back when it is asked for.
+        Assert.True(await Type(t, "/script install " + Packed("tally", Library("99.1.0", "991"))));
+        Assert.False(await Type(t, "/script install tally"));
+        Assert.True(await Type(t, "/script install tally -yes"));
+        Assert.True(await Type(t, "/ann"));
+        Assert.Equal("1", Last(t));
+    });
+
+    [Fact]
     public void A_library_that_does_not_work_gives_way_to_all_that_was_there() => OneThread.Run(async () =>
     {
         await using var t = App();

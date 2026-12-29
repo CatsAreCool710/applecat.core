@@ -682,6 +682,11 @@ public sealed partial class ExtensionList(ChatApp app)
             return problem;
         }
 
+        if (!replaces && Question(package) is { } question)
+        {
+            return $"{question}. To do that, type /script install FILE -yes, with the name of the file";
+        }
+
         // Looked at again here, since a file can change while a package is on its way.
         if (all.Where(p => p.Sha256OnSite.Length > 0 && !(replaces && p == package)).Select(p => Refusal(p.Info)).FirstOrDefault(p => p is not null) is { } asked)
         {

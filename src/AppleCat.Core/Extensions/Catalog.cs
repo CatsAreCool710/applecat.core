@@ -87,6 +87,13 @@ public sealed class Catalog(ChatApp app) : IDisposable
         return app.Extensions.Question(item.Info);
     }
 
+    /// <summary>What to ask before a library from a file takes the place of one that others use, or null.</summary>
+    public string? WhyAsk(ExtensionPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        return app.Extensions.Question(package);
+    }
+
     /// <summary>The version of it that is installed, empty when it says none, or null when it isn't installed.</summary>
     public string? VersionHere(CatalogItem item)
     {

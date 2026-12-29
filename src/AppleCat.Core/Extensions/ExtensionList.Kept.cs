@@ -79,6 +79,24 @@ public sealed partial class ExtensionList
     internal string? Refusal(ExtensionInfo info) => WhyAsk(info) is { } why
         ? $"{why}, so it stays as it is. To put version {info.Version} from the site in its place, type /{info.Kind} install {info.Name} -yes. Your files are then kept in {KeptFolder(info.IsPlugin)}" : null;
 
+    /// <summary>
+    /// What to ask before a library from a file takes the place of the one that is here, which all scripts that need it
+    /// use from then on. Null when there is none, or that one came from a file as well.
+    /// </summary>
+    internal string? Question(ExtensionPackage package)
+    {
+        var info = package.Info;
+        if (!info.IsLibrary || package.Sha256OnSite.Length > 0 || Known(info.Name, isPlugin: false) is not { } known
+            || app.Settings.Extensions.GetValueOrDefault(known)?.Origin is { IsFromSite: false, Files.Length: > 0 })
+        {
+            return null;
+        }
+
+        var users = UsersOf(known);
+        return $"The library {known} {InfoOf(known, isPlugin: false).Version} that you have didn't come from a file. {info.Version} from this file takes its place"
+            + (users.Count == 0 ? ", for every script that needs it" : $" for {Wording.And(users)}, and for every other script that needs it");
+    }
+
     /// <summary>Which ones stay as they are although there is something newer, and how to have that.</summary>
     internal string StayWords(IReadOnlyList<CatalogItem> own)
     {

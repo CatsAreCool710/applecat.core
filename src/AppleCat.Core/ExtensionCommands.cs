@@ -461,7 +461,15 @@ public static partial class Commands
                 return await Problem(c, $"That is a {package.Info.Kind}. To install it, type /{package.Info.Kind} install {file}");
             }
 
-            return await c.App.Catalog.InstallAsync(package, loads: true, replaces: isSure) is { } problem ? await Problem(c, problem) : await Answer(c, "Installed. " + c.App.Extensions.Greeting(package.Info.Name));
+            var all = c.App.Extensions;
+            if (!isSure && all.Question(package) is { } question)
+            {
+                return await Problem(c, $"{question}. To do that, type /script install {file} -yes");
+            }
+
+            var before = package.Info.IsLibrary && all.Has(package) ? all.InfoOf(package.Info.Name, isPlugin: false) : null;
+            return await c.App.Catalog.InstallAsync(package, loads: true, replaces: isSure) is { } problem ? await Problem(c, problem)
+                : await Answer(c, (before is null ? "Installed. " : $"Installed {package.Info.Name} {package.Info.Version} in place of {before.Version}, for every script that needs it. ") + all.Greeting(package.Info.Name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
