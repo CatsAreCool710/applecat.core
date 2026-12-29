@@ -103,6 +103,31 @@ public sealed class AlertTests
     });
 
     [Fact]
+    public void Connections_and_friends_are_not_personal() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, []);
+        t.App.Current = a;
+        t.App.IsActive = false;
+        string[] Heard()
+        {
+            t.Listener.Take();
+            t.App.Announcer.Connection(t.Network, "Connected");
+            t.App.Announcer.Friend(t.Network, "ann is online");
+            return t.Listener.Take();
+        }
+
+        Assert.Equal(2, Heard().Length);
+        t.App.Preferences.SpeaksOnlyPersonalInBackground = true;
+        Assert.Empty(Heard());
+        t.Network.Handle(Said("ann", "me: hello"));
+        Assert.Contains("hello", Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
+
+        // It is about the background only.
+        t.App.IsActive = true;
+        Assert.Equal(2, Heard().Length);
+    });
+
+    [Fact]
     public void What_belongs_to_messages_is_heard_where_they_are() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a, []);

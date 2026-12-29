@@ -306,7 +306,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     internal void Connection(ChatNetwork network, string text)
     {
-        if (Preferences.Speaks && network.Preferences.SpeaksConnection && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && network.Preferences.SpeaksConnection && !IsOnlyPersonal && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say($"{network.SpokenName}: {text}", interrupts: false);
         }
@@ -337,7 +337,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     internal void Friend(ChatNetwork network, string text)
     {
-        if (Preferences.Speaks && network.Preferences.SpeaksFriends && !app.Quiet.IsOn && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && network.Preferences.SpeaksFriends && !IsOnlyPersonal && !app.Quiet.IsOn && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text + OnNetwork(network.Server), interrupts: false);
         }
@@ -371,7 +371,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             if (pace.Held > 0 && (quiet > QuietTime || app.Clock.GetElapsedTime(pace.HeldSince) > LongestWait))
             {
                 // Speech there may have been turned off since.
-                if (Preferences.Speaks && where is { Speaks: true, IsMuted: false } && IsAudible(where) && !app.Quiet.IsOn)
+                if (Preferences.Speaks && where is { Speaks: true, IsMuted: false } && IsAudible(where) && !app.Quiet.IsOn && (where.IsPrivate || !IsOnlyPersonal))
                 {
                     Say($"{Wording.Count(pace.Held, "more line", "more lines")} in {NameOf(where)}", interrupts: false);
                 }

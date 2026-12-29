@@ -184,7 +184,7 @@ See: levels
 Mentions are spoken from every channel either way. One channel can speak while the others don't, with /chanset speech_not_open on.
 
 ## speech_background_personal
-On, a busy channel doesn't talk over what you do in other programs.
+On, a busy channel doesn't talk over what you do in other programs. Connecting, losing the connection and friends who come and go are quiet too. Their sounds and notifications stay.
 
 ## speech_network
 - always: the network is always said

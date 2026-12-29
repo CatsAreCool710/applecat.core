@@ -330,7 +330,7 @@ public sealed partial class ChatNetwork
         _replay = null;
         if (replay.Messages > 0)
         {
-            var text = $"You missed {Wording.Count(replay.Messages, "message", "messages")} in {Wording.Count(replay.Places.Count, "conversation", "conversations")}"
+            var text = $"You missed {Wording.Count(replay.Messages, "message", "messages")} in {Wording.Count(replay.Places.Count, "buffer", "buffers")}"
                 + (replay.Mentions > 0 ? $", with {Wording.Count(replay.Mentions, "mention", "mentions")}" : "");
             Tell(null, LineKind.Info, Levels.ClientNotice, text, isSaid: false);
             App.Announcer.Connection(this, char.ToLowerInvariant(text[0]) + text[1..]);

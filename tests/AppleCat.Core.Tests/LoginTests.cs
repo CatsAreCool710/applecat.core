@@ -166,7 +166,7 @@ public class LoginTests
         clock.Advance(TimeSpan.FromSeconds(5));
         t.App.Tick();
         t.App.Tick();
-        Assert.Single(t.Listener.Said, "Net: you missed 3 messages in 2 conversations, with 1 mention");
+        Assert.Single(t.Listener.Said, "Net: you missed 3 messages in 2 buffers, with 1 mention");
     });
 
     [Fact]

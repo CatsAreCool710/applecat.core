@@ -378,7 +378,7 @@ internal sealed class ScriptRunner : IDisposable
         Give("getSpace", a => _extension.VariableSpace);
         Do("setSpace", a => _extension.VariableSpace = Text(a, 0));
         Do("setVariable", a => _extension.SetVariable(Text(a, 0), a[1].IsNull() ? null : Text(a, 1), Text(a, 2)));
-        Give("fill", a => Thing<Conversation>(a[1]) is var where && IsHidden(where) ? throw new ArgumentException("That conversation is hidden from scripts")
+        Give("fill", a => Thing<Conversation>(a[1]) is var where && IsHidden(where) ? throw new ArgumentException("That buffer is hidden from scripts")
             : FillFor(where, Text(a, 0)));
         Give("addTimer", a => _extension.AddTimer(TimeSpan.FromMilliseconds(Math.Min(TypeConverter.ToNumber(a[0]), int.MaxValue)), () => Call(a[1]), a[2].AsBoolean()));
         Do("stopTimer", a => _extension.StopTimer(TypeConverter.ToInt32(a[0])));
