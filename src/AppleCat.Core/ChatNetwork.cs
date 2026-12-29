@@ -3164,7 +3164,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void HearDirect(MessageEvent e) => Handle(e);
 
     /// <summary>A message that waited until the user took it. Scripts and OTR had it when it came.</summary>
-    internal void HearHeld(MessageEvent e) => Message(e);
+    internal void HearHeld(MessageEvent e)
+    {
+        if (e.Kind == MessageKind.Message && OtrLine.Read(e.Text) is { } line)
+        {
+            Otr.HearHeld(e, line);
+            return;
+        }
+
+        Message(e);
+    }
 
     /// <summary>Those whose private messages wait for the user.</summary>
     public Strangers Strangers { get; }

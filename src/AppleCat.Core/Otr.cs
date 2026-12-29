@@ -440,6 +440,19 @@ public sealed class Otr : IDisposable
             return null;
         }
 
+        // Someone the user doesn't know waits with these too. They get no answer, and open no chat.
+        // With whom there was a conversation is no stranger, though the chat may be closed.
+        if (StateOf(nick) == OtrState.Off && _network.Strangers.Holds(e))
+        {
+            var isAbout = line.Kind is OtrLineKind.Data or OtrLineKind.Error || _network.App.Preferences.OtrAnswer != OtrAnswer.NoOne;
+            if (isAbout && line.Kind != OtrLineKind.KeyExchange && !line.IsUnimportant)
+            {
+                _network.Strangers.Hold(e);
+            }
+
+            return null;
+        }
+
         // The keys for old ones are gone, which is what OTR is for.
         if (e.IsHistory)
         {
@@ -842,6 +855,20 @@ public sealed class Otr : IDisposable
                 && !(person?.AnsweredAt is { } at && _network.App.Clock.GetElapsedTime(at) <= WaitFor),
             _ => false,
         };
+    }
+
+    /// <summary>Tells what a line was about that waited until the user took it. Whoever sent it may be gone by now, so they get no answer.</summary>
+    internal void HearHeld(MessageEvent e, OtrLine line)
+    {
+        var person = PersonOf(e.Sender.Name);
+        if (line.Kind is OtrLineKind.Data or OtrLineKind.Piece)
+        {
+            Tell(person, $"{person.Nick} said something Off-the-Record that can't be read, because there is no such chat here. To start one, type /otr init");
+        }
+        else
+        {
+            Refuse(person, e.Text, line);
+        }
     }
 
     /// <summary>Someone wants to talk, or thinks we do already. They don't get an answer, as that would show our key.</summary>
