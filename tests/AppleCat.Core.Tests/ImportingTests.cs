@@ -194,7 +194,7 @@ public sealed class ImportingTests
             Assert.Equal("1 network imported. It connects when AppleCat starts. Commands on connecting came along for Net. Some commands to run on connecting weren't imported for Net", Importing.Told([found]));
 
             // Without its key it is of no use, and that is told.
-            var lacking = Importing.Read(Text(Path.Combine(folder, "gone.key")))[0];
+            var lacking = Importing.Read(Text(Path.Combine(folder, "gone.key")).Replace("example.org", "other.example", StringComparison.Ordinal))[0];
             Assert.Equal(LoginKind.None, Importing.Add(t.App, lacking).Config.Login);
             Assert.Contains("The certificate couldn't be read for Net", Importing.Told([lacking]), StringComparison.Ordinal);
         }
@@ -265,7 +265,6 @@ public sealed class ImportingTests
     [InlineData("Just some words")]
     [InlineData("{ \"networks\": 5 }")]
     [InlineData("{ not json")]
-    [InlineData("servers = ( { address = \"irc.example.org\"; ")]
     [InlineData("servers = ( = = }")]
     [InlineData("servers = ( { address = \"bad host\"; } );")]
     [InlineData("N=Nothing\nS=\n")]

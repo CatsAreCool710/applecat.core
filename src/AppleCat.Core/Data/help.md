@@ -1027,14 +1027,17 @@ A network has a name, one or more servers, and everything that is the same on al
 See: server, channel, connect, bouncer, set, login, register, chanset
 
 ## import
-Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Networks that connect at the start there do it here too, from the next time that AppleCat starts.
+Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Networks that connect at the start there do it here too, and connect right after importing.
+
+A network that you have already isn't added a second time. It keeps what you set and gets what it lacks, such as channels, servers or a password. One that goes through ZNC or soju there does so here, and never around it, so one that you reached directly goes through the bouncer from then on.
 
 From a file with servers = ( and chatnets = {, all about networks, servers and channels comes along: which connect at the start, channels to join and those that are only kept, commands on connecting and joining, modes, sending speed, the IP version and certificates. Commands that start programs or scripts stay behind, and AppleCat says so.
 - `/import C:\Users\ann\config`: adds the networks that you changed something in, such as the nick or channels
 - `/import -all C:\Users\ann\config`: adds the ones that the program came with too
 - `/import -list C:\Users\ann\config`: only lists what is in the file, and which of it you have already
 - `/import -network Example C:\Users\ann\config`: adds only that one. For several, type -network again before each
-See: network, server
+- `/import -noconnect C:\Users\ann\config`: adds them and connects to none. With -connect, it connects to all of them, also those that didn't connect by themselves there
+See: network, server, bouncer
 
 ## server
 The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.example.org/+6697, and links such as ircs://irc.example.org work too. Without one it is 6697, and the connection is encrypted unless you say -notls. A network can have several servers, which are tried in turn when one can't be reached. The options for add and modify are -network, -password for the server's own password, -first for the one to try first, -port, -4 or -6 for only that kind of address, -host for the address of this computer to use, -tls_cert and -tls_pass for a certificate of your own, -tls_pinned_cert for a fingerprint to trust, and those of /network that start with cmd, -auto, -noauto and -noproxy, which count for the whole network. A - for the password takes it away.

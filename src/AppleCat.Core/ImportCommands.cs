@@ -21,9 +21,9 @@ namespace AppleCat.Core;
 public static partial class Commands
 {
     /// <summary>What was typed after /import. The options come first, and the rest is the file, whose path can have spaces.</summary>
-    internal static (bool IsAll, bool IsList, List<string> Names, string Path, string? Problem) ReadImport(string text)
+    internal static (bool IsAll, bool IsList, ImportConnect Connects, List<string> Names, string Path, string? Problem) ReadImport(string text)
     {
-        var (isAll, isList, names, rest) = (false, false, new List<string>(), text.Trim());
+        var (isAll, isList, connects, names, rest) = (false, false, ImportConnect.Starting, new List<string>(), text.Trim());
         while (rest.StartsWith('-'))
         {
             var (option, after) = CommandCall.Split(rest);
@@ -35,23 +35,29 @@ public static partial class Commands
                 case "-LIST":
                     isList = true;
                     break;
+                case "-CONNECT":
+                    connects = ImportConnect.All;
+                    break;
+                case "-NOCONNECT":
+                    connects = ImportConnect.None;
+                    break;
                 case "-NETWORK" when CommandOptions.SplitWords(after) is [var (name, isQuoted), ..]:
                     names.Add(name);
                     after = after[(name.Length + (isQuoted ? 2 : 0))..].TrimStart();
                     break;
                 default:
-                    return (isAll, isList, names, "", option.Equals("-network", StringComparison.OrdinalIgnoreCase) ? "-network needs the name of a network after it, in quotes when it has spaces" : $"There is no option {option}");
+                    return (isAll, isList, connects, names, "", option.Equals("-network", StringComparison.OrdinalIgnoreCase) ? "-network needs the name of a network after it, in quotes when it has spaces" : $"There is no option {option}");
             }
 
             rest = after;
         }
 
-        return (isAll, isList, names, rest.Trim().Trim('"'), null);
+        return (isAll, isList, connects, names, rest.Trim().Trim('"'), null);
     }
 
     private static async Task<bool> Import(CommandCall c)
     {
-        var (isAll, isList, names, path, problem) = ReadImport(c.Rest);
+        var (isAll, isList, connects, names, path, problem) = ReadImport(c.Rest);
         if (problem is not null)
         {
             return await Problem(c, problem);
@@ -88,21 +94,24 @@ public static partial class Commands
         {
             foreach (var network in meant.OrderByDescending(n => n.IsOwn))
             {
-                Show(c, $"{network}{(Importing.Known(c.App, network) is not null ? ", in your networks already" : Importing.IsUnused(c.App, network) ? ", in your networks but not used yet" : network.IsOwn ? "" : ", as it came with the program")}");
+                Show(c, $"{network}{(Importing.Fate(c.App, network) is { Length: > 0 } fate ? ", " + fate : Importing.IsUnused(c.App, network) ? ", in your networks but not used yet" : network.IsOwn ? "" : ", as it came with the program")}");
             }
 
             return await Answer(c, Listed(c, Wording.Count(meant.Count, "network", "networks")));
         }
 
         var wanted = meant.Where(n => (isAll || names.Count > 0 || n.IsOwn) && Importing.Known(c.App, n) is null).ToList();
-        foreach (var network in wanted)
+        if (wanted.Count > 0)
         {
-            Importing.Add(c.App, network);
-            Show(c, network.ToString());
+            wanted.ForEach(n => Show(c, n.ToString()));
+            var result = Importing.AddAll(c.App, wanted, connects);
+            await Answer(c, result.Text);
+            await result.ConnectAsync(connects);
+            return true;
         }
 
-        return await Answer(c, wanted.Count > 0 ? Importing.Told(wanted)
-            : names.Count == 1 ? $"{names[0]} is in your networks already"
+        return await Answer(c,
+            names.Count == 1 ? $"{names[0]} is in your networks already"
             : meant.Any(n => n.IsOwn) || isAll || names.Count > 0 ? "All of them are in your networks already" : $"Nothing was changed in its {Wording.Count(found.Count, "network", "networks")}. To add them all, type /import -all and the file");
     }
 }

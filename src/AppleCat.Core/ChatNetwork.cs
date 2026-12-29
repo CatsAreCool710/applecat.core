@@ -671,12 +671,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public string? RefusedCertificate { get; private set; }
 
     /// <summary>Trusts a certificate from now on, and connects.</summary>
-    public Task AcceptCertificateAsync(string fingerprint)
+    public async Task AcceptCertificateAsync(string fingerprint)
     {
-        Config.AcceptedCertificates = [fingerprint];
-        RefusedCertificate = null;
+        // Other networks of the same bouncer have the same certificate. One question is enough.
+        var others = App.Networks.Where(n => n != this && n.Config.Host.Equals(Config.Host, StringComparison.OrdinalIgnoreCase) && n.Config.Port == Config.Port).ToList();
+        List<ChatNetwork> waiting = [this, .. others.Where(n => n.RefusedCertificate == fingerprint)];
+        foreach (var network in waiting.Union(others.Where(n => n.Config.AcceptedCertificates.Count == 0)))
+        {
+            network.Config.AcceptedCertificates = [fingerprint];
+        }
+
         App.SaveSoon();
-        return ConnectAsync();
+        foreach (var network in waiting)
+        {
+            network.RefusedCertificate = null;
+            await network.ConnectAsync();
+        }
     }
 
     public async ValueTask DisposeAsync()

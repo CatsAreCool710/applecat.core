@@ -6,6 +6,10 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `Importing.AddAll` adds imported networks together, and puts what they have into those that are there already. `ImportResult` has the text to tell and connects to them. `Importing.Fate` says what would become of one, and `Known` is only for one that would add nothing. `/import` connects by itself, with `-connect` and `-noconnect` to choose.
+- Imported networks that log in to a bouncer in a server password, or with an account such as ann/libera, are set up as that. Several at one address each took the place of the one before, and only the last was left. Servers of the network itself are left out of them, as trying those went around the bouncer.
+- Files with `servers` are read as forgivingly as the program that they are from does: old names, missing signs, comments, single quotes and other encodings than UTF-8. A server on this computer or at home counts as encrypted only when the file says so.
+- `ChatNetwork.AcceptCertificateAsync` also counts for other networks at the same address and port.
 - `typing_names` is how many people who are typing are named (2 at first). With more, `Conversation.TypingText` says "3 people are typing", and `all` names everyone.
 - `Importing` takes over which networks connect at the start, from every kind of file. From one with `servers` and `chatnets` it also has commands on connecting and joining, bots, channels that aren't joined by themselves, modes, sending speed, IP version, own address, trusted certificates and the user's certificate (`OwnCertificate.CopyFor`). Commands that start programs or scripts are left out.
 - An imported server without encryption, in a network whose first server has it, is tried without it. It was tried with encryption, and never answered.

@@ -294,7 +294,7 @@ internal static partial class CommandCompletion
             case "dcc" when Word(1) == "TRUST":
                 return Word(2) == "-REMOVE" && at == 3 ? here.Network.Config.TrustedSenders : [];
             case "import" when word.StartsWith('-'):
-                return ["-all", "-list", "-network"];
+                return ["-all", "-list", "-network", "-connect", "-noconnect"];
             case "import":
                 var typed = Commands.ReadImport(string.Concat(words.Skip(1).Select(w => w + " ")) + "\0");
                 return typed.Problem is null && typed.Path is [.., '\0'] ? Files(typed.Path[..^1], word) : [];

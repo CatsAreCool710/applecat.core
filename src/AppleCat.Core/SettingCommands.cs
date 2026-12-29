@@ -60,7 +60,7 @@ public static partial class Commands
             var where = other ?? c.Conversation;
             return SetOption(other is null ? c : c.With(rest), Options.For(where), where, null, () => Always(c.App.SaveSoon));
         }, "here"),
-        new("import", "[-all, -list or -network NAME] FILE", "Adds the networks from the settings file of another IRC program. With -all, also those that nothing was changed in, and with -network, only that one. -list only says which there are", Import),
+        new("import", "[-all, -list or -network NAME] [-connect or -noconnect] FILE", "Adds the networks from the settings file of another IRC program, and connects to those that connected by themselves there. With -all, also those that nothing was changed in, and with -network, only that one. -connect connects to all of them, and -noconnect to none. -list only says which there are", Import),
         new("input", "TEXT", "Puts text in the message box, where the cursor is or at the end. For shortcuts and aliases", Input),
         new("bind", "[KEYS /COMMAND or ACTION], [ACTION KEYS], [-delete or -reset KEYS], [-reset -all], or [-list] [TEXT]", "Shows, makes, changes or removes keyboard shortcuts. Alone, it lists them, and with -list all that can have one", Bind),
     ];

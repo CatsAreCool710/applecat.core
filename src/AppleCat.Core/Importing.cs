@@ -103,10 +103,24 @@ public static partial class Importing
                 throw new IOException($"{Path.GetFileName(path)} is too big to be a settings file");
             }
 
-            all.AddRange(Read(await File.ReadAllTextAsync(path, cancellation)));
+            all.AddRange(Read(TextOf(await File.ReadAllBytesAsync(path, cancellation))));
         }
 
         return all;
+    }
+
+    /// <summary>Old files are often from before everything was UTF-8, and a password with an umlaut has to stay right.</summary>
+    private static string TextOf(byte[] bytes)
+    {
+        try
+        {
+            using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, throwOnInvalidBytes: true));
+            return reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException)
+        {
+            return Encoding.Latin1.GetString(bytes);
+        }
     }
 
     /// <summary>The networks in the text of a file, or none when it isn't one that can be read.</summary>
@@ -122,43 +136,23 @@ public static partial class Importing
         return [.. found.Where(n => Uri.CheckHostName(n.Config.Host) != UriHostNameType.Unknown).Take(MostNetworks).Select(Tidy)];
     }
 
-    /// <summary>One of the user's networks that this would be again, or null.</summary>
+    /// <summary>One of the user's networks that has everything of this one already, or null.</summary>
     public static ChatNetwork? Known(ChatApp app, ImportedNetwork network)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(network);
-        return app.Networks.FirstOrDefault(n => !IsUntouched(n) && IsSame(n.Config, network.Config));
+        return PlanFor(app, network) is { Target: { } target, IsFresh: false, Gains.Count: 0 } ? target : null;
     }
 
     /// <summary>Whether it is there but was never used, so that it can still be taken over.</summary>
-    internal static bool IsUnused(ChatApp app, ImportedNetwork network) => app.Networks.Any(n => IsUntouched(n) && IsSame(n.Config, network.Config));
+    internal static bool IsUnused(ChatApp app, ImportedNetwork network) => PlanFor(app, network).IsFresh;
 
-    /// <summary>Adds one with its passwords. One of the well-known networks that was never used becomes it.</summary>
+    /// <summary>Adds one with its passwords, or adds what it has to the one that is there. <see cref="AddAll"/> is for several, which belong together.</summary>
     public static ChatNetwork Add(ChatApp app, ImportedNetwork network)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(network);
-        var config = network.Config.Copy();
-        var secrets = network.Secrets.ToDictionary();
-        if (app.Networks.FirstOrDefault(n => IsUntouched(n) && IsSame(n.Config, config)) is { } unused)
-        {
-            secrets = secrets.ToDictionary(s => s.Key.Replace(config.Id, unused.Config.Id, StringComparison.Ordinal), s => s.Value);
-            config.Id = unused.Config.Id;
-            config.Nick = config.Nick.Length > 0 ? config.Nick : unused.Config.Nick;
-            TakeCertificate(app, network, config, secrets);
-            NetworkEdits.Change(unused, config, secrets, config.AcceptedCertificates.Count > 0 ? config.AcceptedCertificates : null);
-            return unused;
-        }
-
-        config.Nick = config.Nick.Length > 0 ? config.Nick : app.UsualNick;
-        var name = config.ToString();
-        for (var i = 2; app.Networks.Any(n => n.Title.Equals(config.ToString(), StringComparison.OrdinalIgnoreCase)); i++)
-        {
-            config.Name = $"{name} ({i})";
-        }
-
-        TakeCertificate(app, network, config, secrets);
-        return NetworkEdits.Add(app, config, secrets);
+        return Carry(app, network, PlanFor(app, network));
     }
 
     /// <summary>Keeps a copy of the certificate, so that it is still there when the other program is gone.</summary>
@@ -172,7 +166,7 @@ public static partial class Importing
         try
         {
             (config.CertificateFile, secrets[Core.Secrets.Certificate(config.Id)]) = OwnCertificate.CopyFor(app, config, Uploads.PathOf(its.File), its.Key.Length > 0 ? Uploads.PathOf(its.Key) : "", its.Password);
-            config.Login = network.LogsInWithCertificate ? LoginKind.Certificate : config.Login;
+            config.Login = network.LogsInWithCertificate && config.Login == LoginKind.None ? LoginKind.Certificate : config.Login;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException or NotSupportedException)
         {
@@ -181,13 +175,15 @@ public static partial class Importing
     }
 
     /// <summary>What to tell once some were added.</summary>
-    public static string Told(IReadOnlyCollection<ImportedNetwork> added)
+    public static string Told(IReadOnlyCollection<ImportedNetwork> added, ImportConnect connects = ImportConnect.None)
     {
         ArgumentNullException.ThrowIfNull(added);
         static string Names(IEnumerable<ImportedNetwork> of) => string.Join(", ", of.Select(n => n.Config.ToString()));
         var starting = added.Where(n => n.Config.ConnectAtStart).ToList();
-        var text = $"{Wording.Count(added.Count, "network", "networks")} imported. " + (starting.Count == 0 ? "None connects by itself until you turn that on"
-            : $"{(starting.Count == added.Count ? added.Count == 1 ? "It connects" : "They connect" : starting.Count == 1 ? Names(starting) + " connects" : "These connect")} when AppleCat starts"
+        var now = connects == ImportConnect.Starting ? "now and " : "";
+        var text = $"{Wording.Count(added.Count, "network", "networks")} imported. " + (connects == ImportConnect.All ? "Connecting now. " : "")
+            + (starting.Count == 0 ? "None connects by itself until you turn that on" + (connects == ImportConnect.All ? "" : ". /connect and the name connects one now")
+            : $"{(starting.Count == added.Count ? added.Count == 1 ? "It connects" : "They connect" : starting.Count == 1 ? Names(starting) + " connects" : "These connect")} {now}when AppleCat starts"
                 + (starting.Count > 1 && starting.Count < added.Count ? ": " + Names(starting) : ""));
         var lacking = added.Where(n => n.LacksPassword && !n.HasPassword).Select(n => n.Config.ToString()).ToList();
         if (lacking.Count > 0)
@@ -209,9 +205,6 @@ public static partial class Importing
             ? text + $". {(commands.Exists(n => n.Commands > 0) ? "Some commands" : "Commands")} to run on connecting weren't imported for {Names(commands)}" : text;
     }
 
-    private static bool IsSame(NetworkConfig a, NetworkConfig b) => a.Host.Equals(b.Host, StringComparison.OrdinalIgnoreCase)
-        && a.Bouncer == b.Bouncer && a.BouncerNetwork.Equals(b.BouncerNetwork, StringComparison.OrdinalIgnoreCase);
-
     internal static bool IsUntouched(ChatNetwork network) => network is { State: ConnectionState.Disconnected, Config: { SeenUpTo: null, Channels.Count: 0, Login: LoginKind.None, Conversations.Count: 0 } };
 
     private static ImportedNetwork Tidy(ImportedNetwork network)
@@ -229,6 +222,7 @@ public static partial class Importing
         config.Channels = [.. config.Channels.DistinctBy(c => c.Name.ToUpperInvariant())];
         config.UserModes = Word(config.UserModes);
         network.IsOwn |= config.ConnectAtStart;
+        SetUpBouncer(network);
         return network;
     }
 
@@ -312,7 +306,7 @@ public static partial class Importing
 
     private static int Port(string text) => int.TryParse(text.Trim().TrimStart('+'), NumberStyles.None, CultureInfo.InvariantCulture, out var port) ? port : 0;
 
-    private static bool IsYes(string text) => text.Trim().ToUpperInvariant() is "YES" or "ON" or "TRUE" or "1";
+    private static bool IsYes(string text) => text.Trim().ToUpperInvariant() is ['Y' or 'T', ..] or ['O', 'N', ..] or "1";
 
     private static string Server(string host, int port, bool usesTls) =>
         new ServerEntry(host, port is > 0 and < 65536 ? port : usesTls ? 6697 : 6667) { UsesTls = usesTls }.ToString();
@@ -383,28 +377,38 @@ public static partial class Importing
             return [];
         }
 
-        var (core, usual) = (root.Of("settings")?.Of("core"), root.Of("settings")?.Of("irc/core"));
+        // Which part a setting is in has changed over the years.
+        var settings = root.Of("settings");
+        string Usual(params string[] names) => names.SelectMany(n => (settings?.Named.Values ?? Enumerable.Empty<Node>()).Prepend(settings).Select(part => part?.Text(n) ?? "")).FirstOrDefault(t => t.Length > 0) ?? "";
         var nets = root.Of("chatnets") ?? root.Of("ircnets");
         static string Net(Node of) => of.Text("chatnet") is { Length: > 0 } net ? net : of.Text("ircnet");
         List<ImportedNetwork> all = [];
         var groups = (root.Of("servers")?.Items ?? []).Where(s => s.Text("address").Length > 0).Index()
             .GroupBy(s => Net(s.Item) is { Length: > 0 } net ? net : $"\0{s.Index}", s => s.Item, StringComparer.OrdinalIgnoreCase);
+        List<(string Name, Node? Its, List<Node> Servers, bool IsFirst)> parts = [];
         foreach (var group in groups)
         {
-            // The one that is connected to at the start is the first to try.
-            var servers = group.OrderByDescending(s => IsYes(s.Text("autoconnect"))).ToList();
-            var name = Net(servers[0]);
-            var its = name.Length > 0 ? nets?.Of(name) : null;
+            // The one that is connected to at the start is the first to try, and a bouncer comes before
+            // the network itself. Trying one after the other would go around the bouncer.
+            var called = Net(group.First());
+            var of = called.Length > 0 ? nets?.Of(called) : null;
+            var login = of?.Text("sasl_username") is { Length: > 0 } account ? account : of?.Text("username") is { Length: > 0 } user ? user : Usual("user_name");
+            string Part(Node s) => PartOf(called, s.Text("address"), s.Text("password"), login);
+            parts.AddRange(group.OrderByDescending(s => IsYes(s.Text("autoconnect"))).ThenByDescending(s => Part(s).Length > 0).GroupBy(Part).Select((p, at) => (called, of, p.ToList(), at == 0)));
+        }
+
+        foreach (var (name, its, servers, isFirst) in parts)
+        {
             if (its?.Text("type") is { Length: > 0 } type && !type.Equals("IRC", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            string Of(string own, string everywhere) => its?.Text(own) is { Length: > 0 } text ? text : core?.Text(everywhere) ?? "";
+            string Of(string own, params string[] everywhere) => its?.Text(own) is { Length: > 0 } text ? text : Usual(everywhere);
             string First(params string[] options) => servers.SelectMany(s => options.Select(s.Text)).FirstOrDefault(t => t.Length > 0) ?? "";
             var from = its?.Text("host") is { Length: > 0 } host ? host : Of("own_host", "hostname");
             var entries = servers.ConvertAll(s => ServerOf(s, from));
-            var made = Make(name, entries[0].Host, entries[0].Port ?? 0, entries[0].UsesTls == true);
+            var made = Make(isFirst ? name : "", entries[0].Host, entries[0].Port ?? 0, entries[0].UsesTls == true);
             var config = made.Config;
             config.ServerOptions = entries[0].Options;
             foreach (var (server, entry) in servers.Zip(entries).DistinctBy(p => (p.Second.Host.ToUpperInvariant(), p.Second.Port)))
@@ -417,11 +421,13 @@ public static partial class Importing
                 AddServerPassword(made, server.Text("password"), entry);
             }
 
-            config.ConnectAtStart = IsYes(servers[0].Text("autoconnect"));
+            // Only one of a network's servers is connected to there.
+            config.ConnectAtStart = isFirst && IsYes(servers[0].Text("autoconnect"));
+            var hasLogin = made.IsOwn;
             made.IsOwn |= its?.Text("nick").Length > 0;
-            (config.Nick, config.OtherNicks) = (Of("nick", "nick"), [Of("alternate_nick", "alternate_nick")]);
+            (config.Nick, config.OtherNicks) = (Of("nick", "nick", "default_nick"), [Of("alternate_nick", "alternate_nick")]);
             (config.UserName, config.RealName) = (Of("username", "user_name"), Of("realname", "real_name"));
-            config.UserModes = its?.Text("usermode") is { Length: > 0 } modes ? modes : usual?.Text("usermode") ?? "";
+            config.UserModes = its?.Text("usermode") is { Length: > 0 } modes ? modes : Usual("usermode");
             config.ProxyUse = servers.Exists(s => IsYes(s.Text("no_proxy"))) ? ProxyUse.Off : ProxyUse.Default;
             config.AcceptedCertificates = [.. servers.SelectMany(s => new[] { s.Text("tls_pinned_cert"), s.Text("ssl_pinned_cert") }).Select(OwnCertificate.ReadFingerprint).OfType<string>().Distinct()];
             Pace(config, "send_delay", its?.Text("cmdspeed") is { Length: > 0 } speed ? speed : First("cmd_queue_speed"));
@@ -451,6 +457,8 @@ public static partial class Importing
                 }
             }
 
+            // The network itself, behind the bouncer that goes to it, is only a spare.
+            made.IsOwn = isFirst ? made.IsOwn : hasLogin;
             all.Add(made);
         }
 
@@ -481,7 +489,7 @@ public static partial class Importing
     {
         var port = Port(server.Text("port"));
         var tls = server.Text("use_tls") is { Length: > 0 } given ? given : server.Text("use_ssl");
-        var usesTls = tls.Length > 0 ? IsYes(tls) : port == 6697;
+        var usesTls = tls.Length > 0 ? IsYes(tls) : port == 6697 && !IsLocal(server.Text("address"));
         from = server.Text("own_host") is { Length: > 0 } own ? own : from;
         return new ServerEntry(server.Text("address").Trim().Trim('[', ']'), port is > 0 and < 65536 ? port : usesTls ? 6697 : 6667)
         {
@@ -516,6 +524,10 @@ public static partial class Importing
         public string Text(string name) => Of(name)?.Value ?? "";
     }
 
+    /// <summary>
+    /// Reads as forgivingly as the program that these files are from. People change them by hand, and
+    /// leaving out a sign in one place mustn't lose everything else.
+    /// </summary>
     private sealed class BraceReader(string text)
     {
         private const int Deepest = 30;
@@ -524,9 +536,21 @@ public static partial class Importing
         public Node? Read()
         {
             var root = new Node();
-            return ReadInto(root, '\0', 0) ? root : null;
+            while (_at < text.Length)
+            {
+                if (!ReadInto(root, '\0', 0))
+                {
+                    return null;
+                }
+
+                // A sign too many that closes something.
+                _at++;
+            }
+
+            return root;
         }
 
+        /// <summary>Reads up to the sign that ends it, or the end of the file. False when it is nested too deeply.</summary>
         private bool ReadInto(Node node, char end, int depth)
         {
             if (depth > Deepest)
@@ -539,29 +563,35 @@ public static partial class Importing
                 Skip();
                 if (_at >= text.Length)
                 {
-                    return end == '\0';
-                }
-
-                if (text[_at] == end)
-                {
-                    _at++;
                     return true;
                 }
 
-                if (text[_at] is ';' or ',')
+                switch (text[_at])
                 {
-                    _at++;
-                    continue;
-                }
+                    case var sign when sign == end:
+                        _at++;
+                        return true;
 
-                if (text[_at] is '}' or ')' or '=')
-                {
-                    return false;
+                    // The one around this ends, so its own end is missing.
+                    case '}' or ')' when end != '\0':
+                        return true;
+                    case '}' or ')' or ';' or ',' or '=':
+                        _at++;
+                        continue;
+                    case '{' or '(' when end != ')':
+                        // Nothing says what it is.
+                        if (!ReadValue(new Node(), depth))
+                        {
+                            return false;
+                        }
+
+                        continue;
                 }
 
                 if (end == ')')
                 {
-                    if (ReadValue(depth) is not { } item)
+                    var item = new Node();
+                    if (!ReadValue(item, depth))
                     {
                         return false;
                     }
@@ -572,14 +602,20 @@ public static partial class Importing
 
                 var name = Word();
                 Skip();
-                if (name.Length == 0 || _at >= text.Length || text[_at] != '=')
+                if (_at < text.Length && text[_at] == '=')
                 {
-                    return false;
+                    _at++;
+                    Skip();
                 }
 
-                _at++;
-                Skip();
-                if (_at >= text.Length || ReadValue(depth) is not { } value)
+                if (_at >= text.Length || text[_at] is ';' or ',' or '}' or ')' or '=')
+                {
+                    continue;
+                }
+
+                // A part that is there twice is one.
+                var value = text[_at] is '{' or '(' && node.Of(name) is { } known ? known : new Node();
+                if (!ReadValue(value, depth))
                 {
                     return false;
                 }
@@ -588,33 +624,33 @@ public static partial class Importing
             }
         }
 
-        private Node? ReadValue(int depth)
+        private bool ReadValue(Node node, int depth)
         {
-            var node = new Node();
-            switch (text[_at])
+            if (text[_at] is '{' or '(')
             {
-                case '{':
-                    _at++;
-                    return ReadInto(node, '}', depth + 1) ? node : null;
-                case '(':
-                    _at++;
-                    return ReadInto(node, ')', depth + 1) ? node : null;
-                default:
-                    node.Value = Word();
-                    return node;
+                return ReadInto(node, text[_at++] == '{' ? '}' : ')', depth + 1);
             }
+
+            node.Value = Word();
+            return true;
         }
 
         private string Word()
         {
             var word = new StringBuilder();
-            if (text[_at] == '"')
+            var quote = text[_at];
+            if (quote is '"' or '\'')
             {
-                for (_at++; _at < text.Length && text[_at] != '"'; _at++)
+                for (_at++; _at < text.Length && text[_at] != quote; _at++)
                 {
-                    if (text[_at] == '\\' && _at + 1 < text.Length)
+                    if (quote == '"' && text[_at] == '\\' && _at + 1 < text.Length)
                     {
                         _at++;
+                        if (Escaped() is { } sign)
+                        {
+                            word.Append(sign);
+                            continue;
+                        }
                     }
 
                     word.Append(text[_at]);
@@ -624,12 +660,32 @@ public static partial class Importing
                 return word.ToString();
             }
 
-            while (_at < text.Length && !char.IsWhiteSpace(text[_at]) && text[_at] is not ('=' or ';' or ',' or '{' or '}' or '(' or ')' or '"'))
+            while (_at < text.Length && !char.IsWhiteSpace(text[_at]) && text[_at] is not ('=' or ';' or ',' or '{' or '}' or '(' or ')' or '"' or '\''))
             {
                 word.Append(text[_at++]);
             }
 
             return word.ToString();
+        }
+
+        /// <summary>What the sign after a backslash stands for, or null for itself.</summary>
+        private char? Escaped()
+        {
+            if (text[_at] is not (>= '0' and <= '7'))
+            {
+                return text[_at] switch { 'n' => '\n', 't' => '\t', 'r' => '\r', 'b' => '\b', 'f' => '\f', _ => null };
+            }
+
+            var number = 0;
+            var last = Math.Min(_at + 2, text.Length - 1);
+            for (; ; _at++)
+            {
+                number = (number * 8) + (text[_at] - '0');
+                if (_at == last || text[_at + 1] is not (>= '0' and <= '7'))
+                {
+                    return (char)(number & 0xFF);
+                }
+            }
         }
 
         private void Skip()
@@ -643,6 +699,10 @@ public static partial class Importing
                 else if (text[_at] == '#')
                 {
                     _at = text.IndexOf('\n', _at) is >= 0 and var next ? next : text.Length;
+                }
+                else if (text[_at] == '/' && _at + 1 < text.Length && text[_at + 1] == '*')
+                {
+                    _at = text.IndexOf("*/", _at + 2, StringComparison.Ordinal) is >= 0 and var close ? close + 2 : text.Length;
                 }
                 else
                 {
@@ -813,7 +873,7 @@ public static partial class Importing
         return all;
     }
 
-    [GeneratedRegex(@"^\s*servers\s*=\s*\(", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^[^#\n]*\bservers[""']?\s*=?\s*\(", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex Braces();
 
     [GeneratedRegex(@"^\s*[^\s=]+\.addresses = ", RegexOptions.Multiline)]
