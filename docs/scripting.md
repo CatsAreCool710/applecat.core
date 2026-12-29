@@ -496,6 +496,7 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 - API 6: `loadOlder` of buffers, and `replyTo` of lines.
 - API 7: `line` of buffers, and `keepsHistory` of networks.
 - API 8: `hash` and `uuid`.
+- API 9: `OnVariablesWanted` in plugins.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 
