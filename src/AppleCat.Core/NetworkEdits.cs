@@ -380,11 +380,27 @@ public static partial class NetworkEdits
 /// <param name="Question">What to ask before going on.</param>
 public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNetwork? Network, string Question)
 {
+    /// <summary>Networks to choose from when more than one fits just as well.</summary>
+    public IReadOnlyList<ChatNetwork> Choices { get; init; } = [];
+
     public static LinkPlan For(ChatApp app, IrcLink link)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(link);
-        if (app.Networks.FirstOrDefault(n => n.Config.Host.Equals(link.Host, StringComparison.OrdinalIgnoreCase)) is not { } network)
+        var found = At(link.Port);
+        if (found.Count == 0 && CommonNetworks.KnownAt(link.Host) is { } common)
+        {
+            found = [.. app.Networks.Where(n => n.Config.Bouncer != BouncerKind.None
+                ? CommonNetworks.IsNetwork(common, n.Config.BouncerNetwork, null)
+                : n.Config.Servers.Any(s => CommonNetworks.IsNetwork(common, "", s.Host)))];
+        }
+
+        if (found.Count == 0)
+        {
+            found = At(null);
+        }
+
+        if (found.Count == 0)
         {
             var config = new NetworkConfig { Host = link.Host, Port = link.Port, UseTls = link.UseTls };
             if (link.Channel is not null)
@@ -395,6 +411,22 @@ public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNet
             return new(null, config, null, "");
         }
 
+        if (found.Count > 1)
+        {
+            var which = Wording.Or(found.Select(n => "on " + n.Title));
+            return new(null, null, null, $"Open {link.Channel ?? link.Host} {which}?") { Choices = found };
+        }
+
+        return For(found[0], link);
+
+        List<ChatNetwork> At(int? port) => [.. app.Networks.Where(n => n.Config.Servers.Any(s => s.IsAt(link.Host, port, n.Config.UseTls)))];
+    }
+
+    /// <summary>What to do on the network the user chose.</summary>
+    public static LinkPlan For(ChatNetwork network, IrcLink link)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(link);
         if (link.Channel is { } wanted && network.Find(wanted) is { IsIn: true } known)
         {
             return new(known, null, network, "");
@@ -416,7 +448,8 @@ public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNet
         return Network switch
         {
             null => Task.CompletedTask,
-            { IsConnected: true } => Network.App.JoinAsync(Network, link.Channel!, link.Key),
+            _ when !Network.App.Networks.Contains(Network) => Task.CompletedTask,
+            { IsConnected: true } => link.Channel is { } wanted ? Network.App.JoinAsync(Network, wanted, link.Key) : Task.CompletedTask,
             _ => link.Channel is { } channel ? Network.App.ConnectToJoinAsync(Network, channel, link.Key) : Network.ConnectAsync(),
         };
     }
