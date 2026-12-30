@@ -307,7 +307,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     public bool Can(string capability) => IsConnected && _capabilities.Contains(capability);
 
-    public bool CanReact => Can("message-tags") && Rules.AllowsTag("draft/react");
+    public bool CanReact => Can("message-tags") && Rules.AllowsReactions;
 
     public bool CanDelete => Can("draft/message-redaction");
 

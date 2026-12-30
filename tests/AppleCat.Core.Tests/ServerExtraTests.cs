@@ -125,6 +125,19 @@ public sealed class ServerExtraTests : IDisposable
     });
 
     [Fact]
+    public void A_reaction_needs_a_way_to_say_which_message_it_is_for() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("message-tags", "CLIENTTAGDENY=*,-draft/react ");
+        await t.Until(() => t.Network.Can("message-tags") && t.Network.Rules.Tokens.ContainsKey("CLIENTTAGDENY"), "the tag rules");
+        Assert.False(t.Network.CanReact);
+        await server.Send(":s 005 me CLIENTTAGDENY=*,-draft/react,-draft/reply :ok");
+        await t.Until(() => t.Network.CanReact, "both tags are allowed");
+    });
+
+    [Fact]
     public void A_script_says_more_about_a_message() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
