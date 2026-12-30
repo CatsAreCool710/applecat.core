@@ -1051,12 +1051,19 @@ public sealed class ExtensionList(ChatApp app)
         {
             var one = Available(isPlugin: false).First(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
             var result = await ScriptTrial.RunAsync(app, one);
+            var tried = result.Tried.ToList();
+            if (result.Examples > 0)
+            {
+                tried.Insert(0, $"{Wording.Count(result.Examples, "example", "examples")} from its help");
+            }
+
+            var summary = tried.Count == 0 ? "It couldn't be loaded" : $"It was tried with {Wording.And(tried)}";
             return
             [
                 result.Problems.Count == 0 ? $"{one}: nothing went wrong" : $"{one}: {Wording.Count(result.Problems.Count, "thing", "things")} to mend",
                 .. result.Problems,
                 .. result.Notes,
-                $"It was tried with {Wording.Count(result.Examples, "example", "examples")} from its help, people who talk, a bot, a new nick, a lost connection, leaving, and unloading, and sent {Wording.Count(result.Said.Count, "message", "messages")}. "
+                $"{summary} and sent {Wording.Count(result.Said.Count, "message", "messages")}. "
                     + "Websites and programs weren't there, and whether it is fun or right only people can tell",
             ];
         }

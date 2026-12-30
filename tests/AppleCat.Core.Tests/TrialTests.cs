@@ -77,6 +77,22 @@ public sealed class TrialTests : IDisposable
         Assert.DoesNotContain(result.Problems, p => p.Contains("answers a bot", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData("if (;", false)]
+    [InlineData("applecat.command('guess', (_, where) => where.print('Hello'));", true)]
+    public void The_trial_names_only_what_it_tried(string source, bool loaded) => OneThread.Run(async () =>
+    {
+        var result = await Try(source, isCommand: true);
+        var lines = string.Join('\n', result.Problems);
+        Assert.DoesNotContain("a bot", lines, StringComparison.Ordinal);
+        Assert.DoesNotContain("a new nick", lines, StringComparison.Ordinal);
+        Assert.DoesNotContain("leaving", lines, StringComparison.Ordinal);
+        Assert.Equal(loaded, lines.Contains("people who talk", StringComparison.Ordinal));
+        Assert.Equal(loaded, lines.Contains("a lost connection", StringComparison.Ordinal));
+        Assert.Equal(loaded, lines.Contains("unloading", StringComparison.Ordinal));
+        Assert.Contains(loaded ? "1 example" : "couldn't be loaded", lines, StringComparison.Ordinal);
+    });
+
     [Fact]
     public void A_repeating_timer_does_not_hide_a_game() => OneThread.Run(async () =>
     {
@@ -88,6 +104,21 @@ public sealed class TrialTests : IDisposable
             });
             """);
         Assert.Contains(result.Said, l => l.Contains("a bot talks after /guess", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_trial_stops_when_a_script_takes_too_long(bool afterCommand) => OneThread.Run(async () =>
+    {
+        var source = afterCommand
+            ? Good.Replace("const game = isTalk", "if (games.size) { while (true) {} } const game = isTalk", StringComparison.Ordinal)
+            : "applecat.on('message', () => { while (true) {} });";
+        var result = await Try(source).WaitAsync(TimeSpan.FromSeconds(45), TestContext.Current.CancellationToken);
+        var problem = Assert.Single(result.Problems, p => p.Contains("too long", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(afterCommand ? "/guess" : "others talk", problem, StringComparison.Ordinal);
+        Assert.Equal(afterCommand ? 1 : 0, result.Examples);
+        Assert.DoesNotContain(result.Problems, p => p.Contains("/guess stop", StringComparison.Ordinal));
     });
 
     [Theory]
@@ -168,6 +199,18 @@ public sealed class TrialTests : IDisposable
     }
 
     [Fact]
+    public void An_unload_on_a_join_ends_the_trial_before_the_disconnect() => OneThread.Run(async () =>
+    {
+        var result = await Try(Good + """
+
+            applecat.on("joined", ({ user }) => { if (user.nick === "carol") { while (true) {} } });
+            """).WaitAsync(TimeSpan.FromSeconds(45), TestContext.Current.CancellationToken);
+        Assert.Contains(result.Problems, p => p.Contains("too long", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("a new nick", result.Tried);
+        Assert.DoesNotContain("a lost connection", result.Tried);
+    });
+
+    [Fact]
     public void A_good_one_has_nothing_to_mend() => OneThread.Run(async () =>
     {
         var result = await Try(Good);
@@ -183,7 +226,8 @@ public sealed class TrialTests : IDisposable
         var result = await Try(Good.Replace("return \"This is for channels\"", "return false", StringComparison.Ordinal), isCommand: true);
         Assert.Contains("guess: 2 things to mend", result.Problems);
         Assert.Contains(result.Problems, l => l.StartsWith("/guess does nothing in ann, and doesn't say why", StringComparison.Ordinal) || l.StartsWith("/guess stop does nothing in ann", StringComparison.Ordinal));
-        Assert.Contains(result.Problems, l => l.StartsWith("It was tried with 2 examples", StringComparison.Ordinal));
+        Assert.Contains(result.Problems, l => l.StartsWith("It was tried with 2 examples", StringComparison.Ordinal)
+            && l.Contains("a bot", StringComparison.Ordinal) && l.Contains("a new nick", StringComparison.Ordinal) && l.Contains("leaving", StringComparison.Ordinal));
     });
 
     [Theory]

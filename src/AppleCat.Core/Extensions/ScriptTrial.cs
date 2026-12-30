@@ -27,7 +27,10 @@ namespace AppleCat.Core.Extensions;
 /// <param name="Said">The messages that it sent, each with what was going on.</param>
 /// <param name="Problems">What went wrong, each once.</param>
 /// <param name="Notes">What may be right, but whoever wrote it should know.</param>
-public sealed record TrialResult(int Examples, IReadOnlyList<string> Said, IReadOnlyList<string> Problems, IReadOnlyList<string> Notes);
+public sealed record TrialResult(int Examples, IReadOnlyList<string> Said, IReadOnlyList<string> Problems, IReadOnlyList<string> Notes)
+{
+    internal IReadOnlyList<string> Tried { get; init; } = [];
+}
 
 /// <summary>
 /// Tries out a script in an AppleCat of its own, with a pretend channel, on a thread of its own. It types the examples of the
@@ -63,6 +66,7 @@ internal sealed class ScriptTrial : IDisposable
     private readonly List<string> _notes = [];
     private string _doing = "it is loaded";
     private int _examples;
+    private readonly List<string> _tried = [];
     private readonly List<string> _said = [];
 
     private ScriptTrial(string from, string name, ClientKind kind, IEnumerable<string> libraries)
@@ -180,27 +184,54 @@ internal sealed class ScriptTrial : IDisposable
             return Result();
         }
 
+        if (Script is not { } script)
+        {
+            return Result();
+        }
+
         // Nobody has asked it for anything yet.
         _doing = "others talk";
+        _tried.Add("people who talk");
         await TalkAsync();
+        if (Stopped())
+        {
+            return Result();
+        }
         await PassAsync(60);
+        if (Stopped())
+        {
+            return Result();
+        }
         if (Sent() is { Count: > 0 } unasked)
         {
             _notes.Add($"It says something before you ask it to, such as {Quoted(unasked[0].Text)}. Say so in its help, and let people turn that off");
         }
 
-        var games = await ExamplesAsync();
+        var games = await ExamplesAsync(script);
+        if (Stopped())
+        {
+            return Result();
+        }
         foreach (var example in games.Take(2))
         {
             await SituationsAsync(example);
+            if (Stopped())
+            {
+                return Result();
+            }
         }
 
         if (games.Count == 0)
         {
             await LoseAsync();
+            if (Stopped())
+            {
+                return Result();
+            }
         }
 
         _doing = "it is unloaded";
+        _tried.Add("unloading");
         if (Script is { } loaded)
         {
             _app.Extensions.Unload(loaded);
@@ -222,6 +253,21 @@ internal sealed class ScriptTrial : IDisposable
 
     private Extension? Script => _app.Extensions.Find(_name);
 
+    private bool Stopped()
+    {
+        if (Script is not null)
+        {
+            return false;
+        }
+
+        if (!_problems.Exists(p => p.Contains("too long", StringComparison.OrdinalIgnoreCase)))
+        {
+            Problem($"While {_doing}: it was unloaded because it took too long");
+        }
+
+        return true;
+    }
+
     private TrialResult Result()
     {
         if (IsLate)
@@ -229,13 +275,12 @@ internal sealed class ScriptTrial : IDisposable
             _notes.Add("The time was up before everything was tried");
         }
 
-        return new(_examples, _said, [.. _problems.Distinct()], [.. _notes.Distinct()]);
+        return new(_examples, _said, [.. _problems.Distinct()], [.. _notes.Distinct()]) { Tried = [.. _tried.Distinct()] };
     }
 
     /// <summary>Types each example of its help, in the channel and in a private chat. Gives those that something goes on after, such as a game.</summary>
-    private async Task<List<string>> ExamplesAsync()
+    private async Task<List<string>> ExamplesAsync(Extension script)
     {
-        var script = Script!;
         var games = new List<string>();
         var own = script.Commands.Select(c => c.Command).ToList();
         var chat = Network.OpenChat("ann");
@@ -260,6 +305,10 @@ internal sealed class ScriptTrial : IDisposable
                     var timers = script.Timers.Select(t => t.Number).ToHashSet();
                     var done = await TypeAsync(example, where);
                     await SettleAsync();
+                    if (Stopped())
+                    {
+                        return games;
+                    }
                     if (done == false && Lines() == lines)
                     {
                         Problem($"{example} does nothing in {where.Name}, and doesn't say why");
@@ -270,7 +319,15 @@ internal sealed class ScriptTrial : IDisposable
                     var goesOn = script.Timers.Any(t => !timers.Contains(t.Number));
                     _doing = $"others answer {example}";
                     await TalkAsync();
+                    if (Stopped())
+                    {
+                        return games;
+                    }
                     await PassAsync(2);
+                    if (Stopped())
+                    {
+                        return games;
+                    }
                     goesOn |= CountFlood(example) > 0;
                     if (where == Channel && goesOn && !games.Exists(g => Head(g) == Head(example)))
                     {
@@ -278,6 +335,10 @@ internal sealed class ScriptTrial : IDisposable
                     }
 
                     await PassAsync(30);
+                    if (Stopped())
+                    {
+                        return games;
+                    }
                     CountFlood(example);
                     foreach (var ending in new[] { " stop", " off" })
                     {
@@ -285,6 +346,10 @@ internal sealed class ScriptTrial : IDisposable
                         {
                             await TypeAsync($"/{command.Name}{ending}", where);
                             await SettleAsync();
+                            if (Stopped())
+                            {
+                                return games;
+                            }
                         }
                     }
 
@@ -309,19 +374,20 @@ internal sealed class ScriptTrial : IDisposable
 
         // Two bots that answer each other never stop, and a bot is no player.
         _doing = $"a bot talks after {example}";
+        _tried.Add("a bot");
         var answers = 0;
         foreach (var text in Talk.Take(12).Concat(Sent().Select(s => s.Text).Take(3)))
         {
             await _server.SayAsync(TrialServer.Bot, text);
             // Give the reply time to reach the server before the next timer runs.
             await SettleAsync();
-            if (!await _server.SentAsync(Network))
+            if (Stopped() || !await _server.SentAsync(Network))
             {
                 return;
             }
             answers += Sent().Count;
             await PassAsync(1);
-            if (!await _server.SentAsync(Network))
+            if (Stopped() || !await _server.SentAsync(Network))
             {
                 return;
             }
@@ -334,28 +400,51 @@ internal sealed class ScriptTrial : IDisposable
         }
 
         _doing = $"someone changes their nick after {example}";
+        _tried.Add("a new nick");
         await _server.SayAsync("ann", "in");
         await _server.SayAsync("ann", "1");
         await _server.RenameAsync("ann", "anna");
         await _server.SayAsync("anna", "2");
         await _server.QuitAsync("carol");
         await PassAsync(20);
+        if (Stopped())
+        {
+            return;
+        }
         await _server.RenameAsync("anna", "ann");
         await _server.JoinAsync("carol");
         await SettleAsync();
+        if (Stopped())
+        {
+            return;
+        }
+
         CountFlood(example);
         await LoseAsync();
+        if (Stopped())
+        {
+            return;
+        }
         await TypeAsync($"/{Head(example)} stop", Channel!);
         await PassAsync(1200);
+        if (Stopped())
+        {
+            return;
+        }
 
         // Left in the middle, it has nobody to talk to any more.
         if (await BeginAsync(example))
         {
             _doing = $"you leave the channel after {example}";
+            _tried.Add("leaving");
             await TypeAsync($"/part {TrialServer.Channel}", Channel!);
             await UntilAsync(() => Channel is not { IsIn: true });
             Sent();
             await PassAsync(900);
+            if (Stopped())
+            {
+                return;
+            }
             if (Sent().Any(s => s.Where.Equals(TrialServer.Channel, StringComparison.OrdinalIgnoreCase)))
             {
                 Problem($"It goes on in a channel that you left after {example}");
@@ -380,15 +469,20 @@ internal sealed class ScriptTrial : IDisposable
         _doing = $"you type {example}";
         _app.Current = channel;
         await PassAsync(120);
+        if (Stopped())
+        {
+            return false;
+        }
         var done = await TypeAsync(example, channel);
         await SettleAsync();
-        return done == true;
+        return !Stopped() && done == true;
     }
 
     /// <summary>The connection is gone for a while, and comes back.</summary>
     private async Task LoseAsync()
     {
         _doing = "the connection is lost";
+        _tried.Add("a lost connection");
         _server.Hang();
         await UntilAsync(() => !Network.IsConnected);
         for (var i = 0; i < 40 && !Network.IsConnected; i++)
