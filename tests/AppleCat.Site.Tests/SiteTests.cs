@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.IO.Compression;
+using System.Text;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using AppleCat.Core.Extensions;
@@ -58,5 +60,34 @@ public sealed class SiteTests : IDisposable
         Assert.NotNull(body.QuerySelector("a[href='../tally/']"));
         Assert.DoesNotContain("nothing besides AppleCat", body.TextContent, StringComparison.Ordinal);
         Assert.Contains("installs the library", body.TextContent, StringComparison.Ordinal);
+    }
+
+    private void Plugins()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "plugins")).FullName;
+        using (var zip = ZipFile.Open(Path.Combine(folder, "write" + ExtensionPackage.Ending), ZipArchiveMode.Create))
+        {
+            // The catalog only reads the description.
+            using (var stub = zip.CreateEntry("write.dll").Open())
+            {
+                stub.WriteByte(1);
+            }
+
+            using var output = zip.CreateEntry("package.json").Open();
+            output.Write(Encoding.UTF8.GetBytes("""{"kind":"plugin","name":"write","version":"1.0","group":"Writing and sending"}"""));
+        }
+
+        CatalogPages.Write("plugins", folder, Path.Combine(Site, "plugins"));
+    }
+
+    [Fact]
+    public void The_category_example_finds_an_item_on_the_page()
+    {
+        Plugins();
+        Scripts();
+        using var plugins = Read("plugins/index.html");
+        using var scripts = Read("scripts/index.html");
+        Assert.Contains("/plugin find -category writing_and_sending", plugins.Body!.TextContent, StringComparison.Ordinal);
+        Assert.Contains("/script find -category channel_games", scripts.Body!.TextContent, StringComparison.Ordinal);
     }
 }

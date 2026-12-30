@@ -56,8 +56,11 @@ internal static class CatalogPages
         var list = new StringBuilder(isPlugins
             ? "<p>Plugins are programs that can do anything that AppleCat can. Install one only when you trust who made it.</p>\n"
             : "<p>Scripts add commands and more to AppleCat. Each page says what a script uses besides AppleCat, such as the web.</p>\n");
-        list.Append(CultureInfo.InvariantCulture, $"<p>In AppleCat, type /{one} find to see this list, and /{one} install and a name to get one. /{one} find -category games lists those of one category.</p>\n");
-        foreach (var group in items.GroupBy(i => i.Info.Group).OrderBy(g => Categories.RankOf(g.Key)).ToList())
+        var groups = items.GroupBy(i => i.Info.Group).OrderBy(g => Categories.RankOf(g.Key)).ToList();
+        var first = groups.Select(g => g.Key).FirstOrDefault(g => Categories.All.Contains(g));
+        var example = first is null ? "" : $" /{one} find -category {Categories.TypedAs(first)} lists those of one category.";
+        list.Append(CultureInfo.InvariantCulture, $"<p>In AppleCat, type /{one} find to see this list, and /{one} install and a name to get one.{example}</p>\n");
+        foreach (var group in groups)
         {
             if (group.Key.Length > 0)
             {
