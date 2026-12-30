@@ -54,9 +54,9 @@ public sealed partial class ChatApp
             conversation.LookAtNetworkName(hasSeveral && !conversation.IsPart && !conversation.Network.Server.IsListed);
         }
 
-        if (Current is { } still && still.Buffer != before && Splits?.Here.Shown == before)
+        if (!_isTakingOut && Current is { } still && still.Buffer != before && Splits?.Here.Shown is var shown && (shown == before || shown == still.Buffer))
         {
-            // The user is at the same channel, but what shows it is another buffer now.
+            // The user is at the same channel, but what shows it is another buffer now. That one may have the other's split already.
             Splits!.Follow(still.Buffer);
             OnPropertyChanged(nameof(Current));
         }

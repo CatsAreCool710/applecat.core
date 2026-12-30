@@ -343,19 +343,29 @@ public sealed partial class ChatApp
             return false;
         }
 
+        // The user stays where they are, with what is left there. Only that is told, and once it is so.
         var buffer = part.Buffer;
-        Forget(part);
-        LookAtList();
-        if (Current == part && buffer.Parts.Count > 0)
+        _isTakingOut = Current == part && buffer.Parts.Count > 1;
+        Conversation? next = null;
+        try
         {
-            // The user stays where they are.
-            Current = buffer;
+            Forget(part);
+            LookAtList();
+            next = _isTakingOut ? buffer.Talk : null;
+            CloseWhenEmpty(buffer);
+        }
+        finally
+        {
+            _isTakingOut = false;
         }
 
-        CloseWhenEmpty(buffer);
+        Current = next ?? Current;
         SaveSoon();
         return true;
     }
+
+    /// <summary>The open channel is being taken out of its buffer, and the user goes to another one in it.</summary>
+    private bool _isTakingOut;
 
     private void Forget(Conversation part)
     {

@@ -48,6 +48,44 @@ public class ListOrderTests
     });
 
     [Fact]
+    public void Moving_goes_past_what_the_list_shows() => OneThread.Run(async () =>
+    {
+        await using var t = App("#a", "#b", "#c", "#d");
+        var order = t.App.ListOrder;
+        Conversation Of(string name) => t.Network.Find(name)!;
+
+        // Two in the middle are in a buffer of their own, below the network.
+        t.App.Current = Of("#b");
+        Assert.True(await Type(t, "/buffer add #c"));
+        Assert.Equal([Of("#a"), Of("#d")], order.Around(Of("#a")));
+        Assert.True(order.Step(Of("#a"), 1));
+        Assert.Equal([Of("#d"), Of("#a")], order.Around(Of("#a")));
+        Assert.False(order.Step(Of("#a"), 1));
+
+        // The Status window for all networks is always above, and no other changes places with it.
+        t.App.Preferences.UsesStatusWindow = true;
+        t.App.LookAtList();
+        var both = Of("#b").Buffer;
+        Assert.True(await Type(t, "/buffer new Mine"));
+        var mine = t.App.Windows.Single(w => w.Name == "Mine");
+        Assert.Equal([both, mine], order.Around(mine));
+        Assert.True(order.Move(mine, 0));
+        Assert.Equal([t.App.StatusWindow!, mine, both], t.App.Conversations.Where(c => c.Kind == ConversationKind.Window));
+        Assert.Equal([mine.Window, both.Window], t.App.Settings.Windows.Where(w => !w.IsStatus));
+        Assert.False(order.Step(t.App.StatusWindow!, 1));
+        t.App.Preferences.UsesStatusWindow = false;
+        t.App.LookAtList();
+
+        // A network whose Status window is closed can still be gone past, but isn't the row beside it.
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "other.test", Nick = "me" });
+        var theirs = other.Open("#theirs", ConversationKind.Channel);
+        Assert.True(t.App.CloseStatus(t.Network.Server));
+        Assert.Equal([t.Network.Server, other.Server], order.Around(other.Server));
+        Assert.Equal(Of("#d"), order.PlaceAt(other.Server, Of("#d"), isAfter: false)?.Beside);
+        Assert.Same(theirs, order.PlaceAt(t.Network.Server, theirs, isAfter: true)?.Beside);
+    });
+
+    [Fact]
     public void Conversations_move_in_the_list_and_stay_there() => OneThread.Run(async () =>
     {
         await using var t = App("#c", "#a", "#b");

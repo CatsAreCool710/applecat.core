@@ -222,4 +222,48 @@ public sealed class SharedBufferTests
         Assert.True(t.App.Splits.IsSplit);
         Assert.Same(cats, t.App.Splits.Of(cats)!.Shown);
     });
+
+    [Fact]
+    public void Whoever_shows_the_open_channel_hears_that_its_buffer_is_another() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var birds, out var cats, out var dogs);
+        List<(string Name, Conversation Buffer, Conversation? Shown)> told = [];
+        t.App.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ChatApp.Current))
+            {
+                told.Add((t.App.Current!.Name, t.App.Current.Buffer, t.App.Splits.Here.Shown));
+            }
+        };
+
+        // Made around the open one, which stays the one to type to.
+        Assert.True(await Type(t, "/buffer add #dogs"));
+        Assert.Equal(("#cats", cats.Buffer, cats.Buffer), Assert.Single(told));
+        Assert.NotSame(cats, cats.Buffer);
+        told.Clear();
+
+        // The other one leaves, so the open one is by itself again.
+        Assert.True(await Type(t, "/buffer remove #dogs"));
+        Assert.Equal(("#cats", cats, cats), Assert.Single(told));
+
+        // The open one leaves. Only what the user is at then is told, and once.
+        Assert.True(await Type(t, "/buffer add #dogs"));
+        told.Clear();
+        Assert.True(await Type(t, "/buffer remove"));
+        Assert.Equal(("#dogs", dogs, dogs), Assert.Single(told));
+        Assert.Empty(t.App.Windows);
+
+        // The same where more than one stays.
+        Assert.True(await Type(t, "/buffer add #cats"));
+        Assert.True(await Type(t, "/buffer add #birds"));
+        var buffer = dogs.Buffer;
+        told.Clear();
+        Assert.True(await Type(t, "/buffer remove"));
+        var (name, where, shown) = Assert.Single(told);
+        Assert.NotEqual("#dogs", name);
+        Assert.Same(buffer, where);
+        Assert.Same(buffer, shown);
+        Assert.Same(birds.Buffer, cats.Buffer);
+        Assert.Same(dogs, dogs.Buffer);
+    });
 }

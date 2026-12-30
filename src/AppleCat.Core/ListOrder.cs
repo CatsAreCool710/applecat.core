@@ -32,17 +32,20 @@ public sealed record ListPlace(int To, Conversation Beside, bool IsAfter);
 /// </summary>
 public sealed class ListOrder(ChatApp app)
 {
-    /// <summary>Those that a conversation can change places with, and itself, in their order.</summary>
+    /// <summary>Those that a conversation can change places with, and itself, in their order. Only what the list shows.</summary>
     public IReadOnlyList<Conversation> Around(Conversation conversation)
     {
         ArgumentNullException.ThrowIfNull(conversation);
         return conversation.Kind switch
         {
-            ConversationKind.Server => [.. app.Networks.Where(n => n.IsListed).Select(n => n.Server)],
-            ConversationKind.Window => [.. app.Windows],
-            _ => [.. conversation.Network.Conversations.Where(c => c.IsTalk && c.IsPinned == conversation.IsPinned)],
+            ConversationKind.Server => [.. app.Networks.Where(n => n == conversation.Network || Rows(n).Any()).Select(n => n.Server)],
+            ConversationKind.Window => [.. app.Windows.Where(w => !w.IsStatus && w.IsListed)],
+            _ => [.. conversation.Network.Conversations.Where(c => c.IsTalk && c.IsListed && c.IsPinned == conversation.IsPinned)],
         };
     }
+
+    /// <summary>What the list shows of a network. Its Status window can be closed, and channels can be in other buffers.</summary>
+    private static IEnumerable<Conversation> Rows(ChatNetwork network) => network.IsListed ? network.Conversations.Where(c => c.IsListed) : [];
 
     /// <summary>Moves one so many places down, or up when negative, as far as it can go. False when it is there already.</summary>
     public bool Step(Conversation conversation, int by) => Move(conversation, Around(conversation).ToList().IndexOf(conversation) + by);
@@ -67,9 +70,12 @@ public sealed class ListOrder(ChatApp app)
         var numbers = NumbersOf(around, Math.Min(from, to), Math.Max(from, to));
         if (conversation.Kind == ConversationKind.Window)
         {
-            app.Windows.Move(from, to);
-            app.Settings.Windows.Remove(conversation.Window!);
-            app.Settings.Windows.Insert(to, conversation.Window!);
+            // Among all of them, also those that have no row.
+            var all = app.Settings.Windows;
+            var place = all.IndexOf(around[to].Window!);
+            app.Windows.Move(app.Windows.IndexOf(conversation), app.Windows.IndexOf(around[to]));
+            all.Remove(conversation.Window!);
+            all.Insert(place, conversation.Window!);
         }
         else
         {
@@ -113,8 +119,8 @@ public sealed class ListOrder(ChatApp app)
         var from = around.IndexOf(dragged);
         if (dragged.Kind == ConversationKind.Server)
         {
-            // Below its first line is below all of its conversations.
-            isAfter |= over.Kind != ConversationKind.Server;
+            // Below its first row is below all of its conversations.
+            isAfter |= over != Rows(over.Network).FirstOrDefault();
             over = over.Kind == ConversationKind.Window ? around[^1] : over.Network.Server;
         }
         else if (over.Kind == ConversationKind.Window != (dragged.Kind == ConversationKind.Window) || (dragged.IsTalk && over.Network != dragged.Network))
@@ -139,7 +145,12 @@ public sealed class ListOrder(ChatApp app)
 
         var beside = around[to];
         var isBelow = to > from;
-        return new(to, isBelow && beside.Kind == ConversationKind.Server ? beside.Network.Conversations[^1] : beside, isBelow);
+        if (beside.Kind == ConversationKind.Server)
+        {
+            beside = (isBelow ? Rows(beside.Network).LastOrDefault() : Rows(beside.Network).FirstOrDefault()) ?? beside;
+        }
+
+        return new(to, beside, isBelow);
     }
 
     /// <summary>What to say once it was moved: its name and number.</summary>
