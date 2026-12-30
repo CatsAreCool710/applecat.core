@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -2249,6 +2250,32 @@ internal sealed partial class SettingsJson : JsonSerializerContext;
 /// <summary>Reads and writes a file so that a crash or a full disk can't leave half of one.</summary>
 internal static class SafeFile
 {
+    /// <summary>A backup or a virus scanner can have the file for a moment. Share the wait among the files opened at startup.</summary>
+    internal static async Task<(string? Text, string? Problem)> ReadAsync(string path, long? started = null)
+    {
+        while (true)
+        {
+            try
+            {
+                return (await File.ReadAllTextAsync(path).ConfigureAwait(false), null);
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return (null, null);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                var left = started is { } start ? 2000 - Stopwatch.GetElapsedTime(start).TotalMilliseconds : 0;
+                if (left <= 0)
+                {
+                    return (null, e.Message);
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(100, Math.Ceiling(left)))).ConfigureAwait(false);
+            }
+        }
+    }
+
     public static void Write(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -2283,10 +2310,36 @@ public sealed partial class SettingsStore(string folder)
     /// <summary>The file couldn't be read, but the one saved before it could.</summary>
     public bool IsOlder { get; private set; }
 
-    public Settings Load()
+    /// <summary>True only if the unreadable file was copied to settings.json.broken.</summary>
+    public bool HasCopy { get; private set; }
+
+    private readonly List<string> _toCopy = [];
+    private string? _skippedIn;
+
+    internal string? SkippedText => Skipped.Count == 0 ? null
+        : $"{Wording.Count(Skipped.Count, "setting", "settings")} couldn't be read as written: {string.Join(", ", Skipped.Take(5))}."
+            + (_skippedIn is null ? "" : $" The file from before is {_skippedIn}");
+
+    public Settings Load() => LoadAsync().GetAwaiter().GetResult();
+
+    public Task<Settings> LoadAsync() => Task.Run(() => ReadAsync(Stopwatch.GetTimestamp()));
+
+    /// <summary>Opens both files together, so that a busy folder holds up the start only once.</summary>
+    public Task<(Settings Settings, PromiseStore Promises)> LoadForStartAsync() => Task.Run(async () =>
+    {
+        var started = Stopwatch.GetTimestamp();
+        var promises = PromiseStore.OpenAsync(Path.GetDirectoryName(_path)!, started);
+        return (await ReadAsync(started), await promises);
+    });
+
+    private async Task<Settings> ReadAsync(long started)
     {
         HasUnreadableIgnoreTimes = false;
-        var settings = CommonNetworks.AddTo(Read());
+        HasCopy = IsOlder = false;
+        Skipped = [];
+        Problem = _skippedIn = null;
+        _toCopy.Clear();
+        var settings = CommonNetworks.AddTo(await ReadFilesAsync(started));
         if (settings.Version < 3)
         {
             // Three in ten seconds was too few for an ordinary private chat.
@@ -2335,51 +2388,71 @@ public sealed partial class SettingsStore(string folder)
     /// <summary>Settings with a value that this version doesn't know, which have their usual one now.</summary>
     public IReadOnlyList<string> Skipped { get; private set; } = [];
 
-    private Settings Read()
+    private async Task<Settings> ReadFilesAsync(long started)
     {
         foreach (var path in new[] { _path, _path + ".old" })
         {
+            var (text, problem) = await SafeFile.ReadAsync(path, started);
+            if (problem is not null)
+            {
+                Problem ??= problem;
+                _toCopy.Add(path);
+                continue;
+            }
+
+            if (text is null)
+            {
+                continue;
+            }
+
+            Settings settings;
             try
             {
-                if (File.Exists(path) && ReadAll(TextOf(path)) is { } settings)
-                {
-                    if (Skipped.Count > 0)
-                    {
-                        File.Copy(path, path + ".broken", overwrite: true);
-                    }
-
-                    IsOlder = Problem is not null;
-                    return Clean(settings);
-                }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && path == _path && File.Exists(path + ".old"))
-            {
-                Problem = e.Message;
+                settings = ReadAll(text) ?? throw new JsonException("The settings are empty");
             }
             catch (JsonException e)
             {
-                Problem = e.Message;
-                // Keep what is there: it may be possible to mend it by hand.
-                File.Copy(path, path + ".broken", overwrite: true);
+                Problem ??= e.Message;
+                TryCopy(path);
+                continue;
             }
+
+            if (Skipped.Count > 0 && TryCopy(path))
+            {
+                _skippedIn = Path.GetFileName(path) + ".broken";
+            }
+
+            IsOlder = path != _path;
+            return Clean(settings);
         }
 
         return new Settings();
     }
 
-    /// <summary>A virus scanner or a backup can have the file for a moment.</summary>
-    private static string TextOf(string path)
+    private bool TryCopy(string path)
     {
-        for (var attempt = 1; ; attempt++)
+        try
         {
-            try
-            {
-                return File.ReadAllText(path);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 20)
-            {
-                Thread.Sleep(100);
-            }
+            KeepFile(path);
+            return true;
+        }
+        catch (IOException)
+        {
+            _toCopy.Add(path);
+            return false;
+        }
+    }
+
+    private void KeepFile(string path)
+    {
+        try
+        {
+            File.Copy(path, path + ".broken", overwrite: true);
+            HasCopy |= path == _path;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"AppleCat couldn't keep a copy of {Path.GetFileName(path)}. {e.Message}", e);
         }
     }
 
@@ -2471,6 +2544,12 @@ public sealed partial class SettingsStore(string folder)
             // One that was asked for later can get here first, and stays.
             if (turn > _written)
             {
+                foreach (var path in _toCopy)
+                {
+                    KeepFile(path);
+                }
+
+                _toCopy.Clear();
                 SafeFile.Write(_path, text);
                 _written = turn;
             }
@@ -2725,16 +2804,43 @@ public sealed class PromiseStore : ISecurePromiseStore
     private readonly Lock _lock = new();
     private readonly Dictionary<string, SecurePromise> _promises = new(StringComparer.OrdinalIgnoreCase);
 
-    public PromiseStore(string folder)
+    // If the file couldn't be read at first, keep track of any changes made in the meantime.
+    private HashSet<string>? _changed;
+
+    private static string PathOf(string folder) => Path.Combine(folder, "secure-servers.json");
+
+    public PromiseStore(string folder) : this(folder, SafeFile.ReadAsync(PathOf(folder), Stopwatch.GetTimestamp()).GetAwaiter().GetResult())
     {
-        _path = Path.Combine(folder, "secure-servers.json");
+    }
+
+    internal static async Task<PromiseStore> OpenAsync(string folder, long started) =>
+        new(folder, await SafeFile.ReadAsync(PathOf(folder), started));
+
+    private PromiseStore(string folder, (string? Text, string? Problem) read)
+    {
+        _path = PathOf(folder);
+        Load(read);
+    }
+
+    private void Load((string? Text, string? Problem) read)
+    {
+        var (text, problem) = read;
+        if (problem is not null)
+        {
+            _changed ??= new(StringComparer.OrdinalIgnoreCase);
+            return;
+        }
+
         try
         {
-            if (File.Exists(_path) && JsonSerializer.Deserialize(File.ReadAllText(_path), SettingsJson.Default.Promises) is { } saved)
+            if (text is not null && JsonSerializer.Deserialize(text, SettingsJson.Default.Promises) is { } saved)
             {
                 foreach (var (host, promise) in saved)
                 {
-                    _promises[host] = promise;
+                    if (_changed?.Contains(host) != true)
+                    {
+                        _promises[host] = promise;
+                    }
                 }
             }
         }
@@ -2742,6 +2848,8 @@ public sealed class PromiseStore : ISecurePromiseStore
         {
             // Servers say it again each time.
         }
+
+        _changed = null;
     }
 
     public SecurePromise? Find(string host)
@@ -2763,6 +2871,16 @@ public sealed class PromiseStore : ISecurePromiseStore
             else
             {
                 _promises[host] = promise;
+            }
+
+            if (_changed is not null)
+            {
+                _changed.Add(host);
+                Load(SafeFile.ReadAsync(_path).GetAwaiter().GetResult());
+                if (_changed is not null)
+                {
+                    return;
+                }
             }
 
             try
