@@ -313,8 +313,19 @@ internal sealed class ScriptTrial : IDisposable
         foreach (var text in Talk.Take(12).Concat(Sent().Select(s => s.Text).Take(3)))
         {
             await _server.SayAsync(TrialServer.Bot, text);
-            await PassAsync(1);
+            // Give the reply time to reach the server before the next timer runs.
+            await SettleAsync();
+            if (!await _server.SentAsync(Network))
+            {
+                return;
+            }
             answers += Sent().Count;
+            await PassAsync(1);
+            if (!await _server.SentAsync(Network))
+            {
+                return;
+            }
+            Sent();
         }
 
         if (answers > 2)

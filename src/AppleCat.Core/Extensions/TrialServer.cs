@@ -110,7 +110,22 @@ internal sealed class TrialServer : IDisposable
         return Task.CompletedTask;
     }
 
-    /// <summary>Waits until everything before this has arrived, on both sides.</summary>
+    /// <summary>Waits for messages queued by the script. The answer to a ping can go ahead of them.</summary>
+    public async Task<bool> SentAsync(ChatNetwork network)
+    {
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int number;
+        lock (_lock)
+        {
+            number = ++_asked;
+            _answered = answered;
+        }
+
+        return await network.SendAsync("END", $"trial{number}")
+            && await Task.WhenAny(answered.Task, Task.Delay(1_000, _ending.Token)) == answered.Task;
+    }
+
+    /// <summary>Waits for the answer to a ping after the server's lines.</summary>
     public async Task ReachAsync()
     {
         var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -214,7 +229,7 @@ internal sealed class TrialServer : IDisposable
             case "PING":
                 await Reply($"PONG trial.test :{last}");
                 break;
-            case "PONG":
+            case "PONG" or "END":
                 lock (_lock)
                 {
                     if (last == $"trial{_asked}")

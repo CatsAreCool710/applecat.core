@@ -65,6 +65,19 @@ public sealed class TrialTests : IDisposable
         """;
 
     [Fact]
+    public void Three_timers_are_not_answers_to_a_bot() => OneThread.Run(async () =>
+    {
+        var result = await Try("""
+            applecat.command("guess", (_, where) => {
+              for (const seconds of [3, 6, 9]) applecat.after(seconds, () => where.say("Time " + seconds));
+              where.print("Started");
+            });
+            """);
+        Assert.Contains(result.Said, l => l.Contains("a bot talks", StringComparison.Ordinal) && l.EndsWith("Time 9", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Problems, p => p.Contains("answers a bot", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void A_repeating_timer_does_not_hide_a_game() => OneThread.Run(async () =>
     {
         var result = await Try("""
