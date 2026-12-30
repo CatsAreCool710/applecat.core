@@ -52,6 +52,45 @@ public sealed class ImportCasesTests
     private static ImportedNetwork One(string server, string more = "") => Assert.Single(Importing.Read($"servers = ( {{ {server} }} );\n{more}"));
 
     [Fact]
+    public void An_existing_bouncer_settles_ambiguous_names_on_each_import() => OneThread.Run(async () =>
+    {
+        var first = Importing.Read(Znc)[0].Config;
+        var entry = new NetworkConfig
+        {
+            Name = "Mine", Host = first.Host, Port = first.Port, Bouncer = BouncerKind.Soju, BouncerUser = first.BouncerUser, Nick = "me", ConnectAtStart = false,
+        };
+        await using var t = new TestApp(entry);
+        for (var count = 0; count < 2; count++)
+        {
+            Importing.AddAll(t.App, Importing.Read(Znc), ImportConnect.None);
+            Assert.Equal(4, t.App.Networks.Count);
+            Assert.All(t.App.Networks, n => Assert.Equal(BouncerKind.Soju, n.Config.Bouncer));
+            Assert.Equal(["libera", "oftc", "tilde"], t.App.Networks.Skip(1).Select(n => n.Config.BouncerNetwork));
+            Assert.Equal("irssi", t.App.Networks[^1].Config.Device);
+        }
+    });
+
+    [Theory]
+    [InlineData("elsewhere.example", 0, "")]
+    [InlineData("", 1111, "")]
+    [InlineData("", 0, "notAnn")]
+    public void Bouncer_names_do_not_follow_another_host_port_or_user(string host, int port, string user) => OneThread.Run(async () =>
+    {
+        var first = Importing.Read(Znc)[0].Config;
+        await using var t = new TestApp(new NetworkConfig
+        {
+            Name = "Mine",
+            Host = host.Length == 0 ? first.Host : host,
+            Port = port == 0 ? first.Port : port,
+            Bouncer = BouncerKind.Soju,
+            BouncerUser = user.Length == 0 ? first.BouncerUser : user,
+            Nick = "me",
+            ConnectAtStart = false,
+        });
+        Assert.Equal(BouncerKind.Znc, Importing.Add(t.App, Importing.Read(Znc)[0]).Config.Bouncer);
+    });
+
+    [Fact]
     public void Each_network_of_a_bouncer_stays_one() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(Mine);

@@ -125,7 +125,7 @@ public static partial class Importing
 
         if (answers.Count == 0)
         {
-            return network;
+            return KindKnownHere(app, network, network);
         }
 
         var settled = network.Copy();
@@ -139,12 +139,42 @@ public static partial class Importing
                 GoThrough(settled, bouncer);
             }
 
-            return settled;
+            return KindKnownHere(app, network, settled);
         }
 
         if (config.Servers.Any(s => !answers.TryGetValue(s.Host, out var answer) || answer != ImportAnswer.Without))
         {
             Keep(settled, s => !answers.TryGetValue(s.Host, out var answer) || answer != ImportAnswer.Without);
+        }
+
+        return settled;
+    }
+
+    /// <summary>A name with a network can mean either kind. Use what is already known at that address.</summary>
+    private static ImportedNetwork KindKnownHere(ChatApp app, ImportedNetwork original, ImportedNetwork settled)
+    {
+        var its = settled.Config;
+        if (!original.GuessesBouncer || its.Bouncer != BouncerKind.Znc
+            || !app.Networks.Any(n => n.Config.Bouncer == BouncerKind.Soju && n.Config.BouncerUser == its.BouncerUser
+                && n.Config.Port == its.Port && n.Config.Host.Equals(its.Host, StringComparison.OrdinalIgnoreCase)))
+        {
+            return settled;
+        }
+
+        if (settled == original)
+        {
+            settled = original.Copy();
+        }
+
+        settled.Config.Bouncer = BouncerKind.Soju;
+        foreach (var name in new[] { original.Config.Account, original.Config.UserName })
+        {
+            if (WithNetwork().Match(name) is { Success: true } login && login.Groups["user"].Value == its.BouncerUser
+                && login.Groups["network"].Value == its.BouncerNetwork && name.IndexOf('@') is >= 0 and var at)
+            {
+                settled.Config.Device = name[(at + 1)..].Split('/')[0];
+                break;
+            }
         }
 
         return settled;

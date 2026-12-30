@@ -131,6 +131,20 @@ public static class CommonNetworks
     internal static bool IsUnused(ChatNetwork network) =>
         !network.IsShown && !network.Config.ConnectAtStart && Hosts.Contains(network.Config.Host) && Importing.IsUntouched(network);
 
+    /// <summary>The original settings for that network, with the same id for comparison.</summary>
+    internal static NetworkConfig? Original(NetworkConfig network)
+    {
+        var at = Array.FindIndex(All, n => n.Host.TrimStart('*').Equals(network.Host, StringComparison.OrdinalIgnoreCase));
+        if (at < 0)
+        {
+            return null;
+        }
+
+        var original = Make(All[at]);
+        original.Id = network.Id;
+        return original;
+    }
+
     /// <summary>Adds those that aren't there, once. Any that the user removes later stay away.</summary>
     internal static Settings AddTo(Settings settings)
     {

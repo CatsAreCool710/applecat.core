@@ -66,6 +66,9 @@ public sealed class ImportedNetwork
     /// <summary>Servers that are the network's own, as the user says.</summary>
     internal HashSet<string> OwnHosts { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Only when the file didn't say which kind of bouncer it is.</summary>
+    internal bool GuessesBouncer { get; set; }
+
     /// <summary>The user said that the network should go through it, also without encryption.</summary>
     internal bool IsMeantAsBouncer { get; set; }
 
@@ -257,7 +260,9 @@ public static partial class Importing
             ? text + $". {(commands.Exists(n => n.Commands > 0) ? "Some commands" : "Commands")} to run on connecting weren't imported for {Names(commands)}" : text;
     }
 
-    internal static bool IsUntouched(ChatNetwork network) => network is { State: ConnectionState.Disconnected, Config: { SeenUpTo: null, Channels.Count: 0, Login: LoginKind.None, Conversations.Count: 0 } };
+    internal static bool IsUntouched(ChatNetwork network) =>
+        network.State == ConnectionState.Disconnected && CommonNetworks.Original(network.Config) is { } original
+            && JsonSerializer.Serialize(original, SettingsJson.Default.NetworkConfig) == JsonSerializer.Serialize(network.Config, SettingsJson.Default.NetworkConfig);
 
     private static ImportedNetwork Tidy(ImportedNetwork network)
     {
@@ -274,6 +279,7 @@ public static partial class Importing
         config.Channels = [.. config.Channels.DistinctBy(c => c.Name.ToUpperInvariant())];
         config.UserModes = Word(config.UserModes);
         network.IsOwn |= config.ConnectAtStart;
+        network.GuessesBouncer = config.Bouncer == BouncerKind.None;
         SetUpBouncer(network);
         return network;
     }
