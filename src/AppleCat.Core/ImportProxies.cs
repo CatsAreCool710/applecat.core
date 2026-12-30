@@ -149,15 +149,19 @@ public static partial class Importing
     });
 
     /// <summary>Why a network that would be imported must not connect by itself.</summary>
+    [Flags]
     private enum Hold
     {
-        No,
+        No = 0,
 
         /// <summary>It went through a proxy there, which isn't here.</summary>
-        Proxy,
+        Proxy = 1,
 
         /// <summary>It may have, and the file doesn't say so.</summary>
-        MaybeProxy,
+        MaybeProxy = 2,
+
+        /// <summary>It logged in there in a way that didn't come along, so everybody there would see the user's address.</summary>
+        Login = 4,
     }
 
     /// <param name="app">The app that it comes into.</param>
@@ -165,24 +169,39 @@ public static partial class Importing
     /// <param name="target">The one of the user's that gets something of it and otherwise stays as it is, or null.</param>
     private static Hold HoldOf(ChatApp app, ImportedNetwork network, ChatNetwork? target)
     {
+        var login = network is { LostLogin: not null, Config: { Login: LoginKind.None, Bouncer: BouncerKind.None } } && target?.Config is null or { Login: LoginKind.None, Bouncer: BouncerKind.None } ? Hold.Login : Hold.No;
         if (target is null)
         {
-            return network.LacksProxy ? Hold.Proxy : network.MayLackProxy && !app.Preferences.UsesProxy ? Hold.MaybeProxy : Hold.No;
+            return login | (network.LacksProxy ? Hold.Proxy : network.MayLackProxy && !app.Preferences.UsesProxy ? Hold.MaybeProxy : Hold.No);
         }
 
         // What is chosen here is never changed, also not to the proxy of a file.
-        return target.Config.ProxyUse != ProxyUse.Default || app.Preferences.UsesProxy ? Hold.No
-            : network.LacksProxy || network.Config.ProxyUse == ProxyUse.On ? Hold.Proxy : network.MayLackProxy ? Hold.MaybeProxy : Hold.No;
+        return login | (target.Config.ProxyUse != ProxyUse.Default || app.Preferences.UsesProxy ? Hold.No
+            : network.LacksProxy || network.Config.ProxyUse == ProxyUse.On ? Hold.Proxy : network.MayLackProxy ? Hold.MaybeProxy : Hold.No);
     }
 
     /// <summary>It never connected, so the network doesn't know the user's address yet.</summary>
     private static bool IsNew(ChatNetwork network) => network is { State: ConnectionState.Disconnected, Config.SeenUpTo: null };
 
-    private static string Told(Hold hold, IReadOnlyList<ChatNetwork> networks)
+    /// <summary>What to tell of networks that are held.</summary>
+    private static IEnumerable<string> Told(IReadOnlyList<(Hold Hold, ChatNetwork Network, string? LostLogin)> held)
     {
-        var (them, one) = (Wording.And(networks.Select(n => n.Title)), networks.Count == 1);
-        return hold == Hold.Proxy
-            ? $"{them} went through a proxy that isn't set here, so {(one ? "it doesn't connect by itself. Set the proxy in its settings first" : "they don't connect by themselves. Set the proxy in their settings first")}"
-            : $"The file doesn't say whether {Wording.Names([.. networks.Select(n => n.Title)])} went through a proxy, so {(one ? "it doesn't connect by itself" : "they don't connect by themselves")}. If you use one, set it before you connect";
+        foreach (var (hold, network, lost) in held)
+        {
+            if ((hold & Hold.Proxy) != 0)
+            {
+                yield return $"{network.Title} went through a proxy that isn't set here, so it doesn't connect by itself. Set the proxy in its settings first";
+            }
+
+            if ((hold & Hold.Login) != 0)
+            {
+                yield return $"{network.Title} logged in {lost}, so it doesn't connect by itself. Set the login in its settings first";
+            }
+        }
+
+        if (held.Where(h => (h.Hold & Hold.MaybeProxy) != 0).Select(h => h.Network.Title).ToList() is { Count: > 0 } unsure)
+        {
+            yield return $"The file doesn't say whether {Wording.Names(unsure)} went through a proxy, so {(unsure.Count == 1 ? "it doesn't connect by itself" : "they don't connect by themselves")}. If you use one, set it before you connect";
+        }
     }
 }

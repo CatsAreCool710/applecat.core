@@ -1063,6 +1063,8 @@ From a file with servers = ( and chatnets = {, all about networks, servers and c
 When AppleCat can't tell what a server is, because its address isn't like those of the network and nothing looks like a bouncer, it asks, and so it does before an encrypted network goes through a bouncer without encryption. Type the command again with your answer. Passwords for an encrypted server aren't used for one without encryption.
 
 A SOCKS5 or HTTP proxy comes along with the networks that went through it. Some programs keep it in another file than the networks, so leave both files in one folder. When a proxy can't be taken over, or nothing says whether there was one, AppleCat tells you, and the network doesn't connect by itself. Set its proxy first, and then turn on connecting when AppleCat starts. A proxy that you set here is never replaced.
+
+The same goes for a login that can't be taken over, such as one with a key, a certificate or a password that isn't in the file. AppleCat names those networks, and they don't connect by themselves until you turn that on.
 - `/import C:\Users\ann\config`: adds the networks that you changed something in, such as the nick or channels
 - `/import -all C:\Users\ann\config`: adds the ones that the program came with too
 - `/import -list C:\Users\ann\config`: only lists what is in the file, and which of it you have already

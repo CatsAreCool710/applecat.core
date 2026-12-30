@@ -69,6 +69,9 @@ public sealed class ImportedNetwork
     /// <summary>The user said that the network should go through it, also without encryption.</summary>
     internal bool IsMeantAsBouncer { get; set; }
 
+    /// <summary>How it logged in there when that didn't come along, as in "with a key, which can't be taken over", or null. It never connects by itself then.</summary>
+    public string? LostLogin { get; internal set; }
+
     /// <summary>It went through a proxy that couldn't be taken over, so it never connects by itself.</summary>
     public bool LacksProxy { get; internal set; }
 
@@ -90,6 +93,7 @@ public sealed class ImportedNetwork
             Certificate = Certificate,
             LogsInWithCertificate = LogsInWithCertificate,
             LacksCertificate = LacksCertificate,
+            LostLogin = LostLogin,
             LacksProxy = LacksProxy,
             MayLackProxy = MayLackProxy,
             HasPassword = HasPassword,
@@ -132,7 +136,7 @@ public sealed class ImportedNetwork
 
         text.Append(HasPassword ? ", with password" : LacksPassword ? ", password not included" : "").Append(Certificate is null ? "" : ", with certificate");
         text.Append(LacksProxy ? ", proxy not included" : Config.ProxyUse == ProxyUse.On ? ", through a proxy" : "");
-        return text.Append(Config.ConnectAtStart && !LacksProxy ? ", connects when AppleCat starts" : "").Append(Commands > 0 ? $", {Wording.Count(Commands, "command", "commands")} on connecting" : "").ToString();
+        return text.Append(Config.ConnectAtStart && !LacksProxy && LostLogin is null ? ", connects when AppleCat starts" : "").Append(Commands > 0 ? $", {Wording.Count(Commands, "command", "commands")} on connecting" : "").ToString();
     }
 }
 
@@ -236,7 +240,7 @@ public static partial class Importing
         var (file, key) = (Uploads.PathOf(its.File), its.Key.Length > 0 ? Uploads.PathOf(its.Key) : "");
         if (IsElsewhere(file) || IsElsewhere(key))
         {
-            network.LacksCertificate = true;
+            LacksCertificate(network);
             return;
         }
 
@@ -247,8 +251,14 @@ public static partial class Importing
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException or NotSupportedException)
         {
-            network.LacksCertificate = true;
+            LacksCertificate(network);
         }
+    }
+
+    private static void LacksCertificate(ImportedNetwork network)
+    {
+        network.LacksCertificate = true;
+        network.LostLogin = network.LogsInWithCertificate ? "with a certificate" : network.LostLogin;
     }
 
     private static bool IsElsewhere(string path) => path is ['/' or '\\', '/' or '\\', ..];
@@ -264,7 +274,7 @@ public static partial class Importing
             + (starting.Count == 0 ? "None connects by itself until you turn that on" + (connects == ImportConnect.All ? "" : ". /connect and the name connects one now")
             : $"{(starting.Count == added.Count ? added.Count == 1 ? "It connects" : "They connect" : starting.Count == 1 ? Names(starting) + " connects" : "These connect")} {now}when AppleCat starts"
                 + (starting.Count > 1 && starting.Count < added.Count ? ": " + Names(starting) : ""));
-        var lacking = added.Where(n => n.LacksPassword && !n.HasPassword).Select(n => n.Config.ToString()).ToList();
+        var lacking = added.Where(n => n.LacksPassword && !n.HasPassword && n.LostLogin is null).Select(n => n.Config.ToString()).ToList();
         if (lacking.Count > 0)
         {
             text += $". Type the password again for {string.Join(", ", lacking)}";
@@ -357,6 +367,8 @@ public static partial class Importing
     /// <summary>What refers to something kept elsewhere can't be read from here.</summary>
     private static string Readable(string password) => password.Contains("${", StringComparison.Ordinal) || password.Any(char.IsControl) ? "" : password.Trim();
 
+    private const string LoginByKey = "with a key, which can't be taken over";
+
     private static void AddLogin(ImportedNetwork to, string account, string password, LoginKind kind = LoginKind.Password)
     {
         to.Config.Account = account;
@@ -369,7 +381,7 @@ public static partial class Importing
         }
         else if (account.Length > 0)
         {
-            to.LacksPassword = true;
+            (to.LacksPassword, to.LostLogin) = (true, "with a password that isn't in the file");
         }
     }
 
@@ -429,7 +441,12 @@ public static partial class Importing
                     config.BouncerNetwork = Text("bouncerNetworkName");
                     made.LacksPassword = true;
                 }
-                else if (Is("saslEnabled") && Text("saslMechanism") != "EXTERNAL")
+                else if (Is("saslEnabled") && Text("saslMechanism").Equals("EXTERNAL", StringComparison.OrdinalIgnoreCase))
+                {
+                    made.LogsInWithCertificate = true;
+                    LacksCertificate(made);
+                }
+                else if (Is("saslEnabled"))
                 {
                     AddLogin(made, Text("saslAuthcid") is { Length: > 0 } account ? account : config.Nick, "");
                 }
@@ -540,7 +557,16 @@ public static partial class Importing
             if (its?.Text("sasl_mechanism").Equals("EXTERNAL", StringComparison.OrdinalIgnoreCase) == true)
             {
                 (made.LogsInWithCertificate, config.Account) = (true, its.Text("sasl_username"));
-                (made.LacksCertificate, made.IsOwn) = (made.Certificate is null, true);
+                made.IsOwn = true;
+                if (made.Certificate is null)
+                {
+                    LacksCertificate(made);
+                }
+            }
+            else if (its?.Text("sasl_mechanism").StartsWith("ECDSA", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                // What is where the password would be is the name of a file.
+                (made.LostLogin, made.IsOwn) = (LoginByKey, true);
             }
             else if (its is not null)
             {
@@ -886,7 +912,30 @@ public static partial class Importing
         // Every network that is in this file was added by the user.
         made.IsOwn = true;
         AddServerPassword(made, Own("password"));
-        if (!Of("sasl_mechanism").Equals("external", StringComparison.OrdinalIgnoreCase))
+        string First(string option, string old) => Of(option) is { Length: > 0 } text ? text : Of(old);
+        var certificate = First("tls_cert", "ssl_cert");
+        var isElsewhere = certificate.Contains("${", StringComparison.Ordinal) || certificate.Contains("%h", StringComparison.Ordinal);
+        if (certificate.Length > 0 && !isElsewhere)
+        {
+            made.Certificate = (certificate, "", Readable(First("tls_password", "ssl_password")));
+        }
+
+        var mechanism = Of("sasl_mechanism").ToUpperInvariant();
+        made.LogsInWithCertificate = mechanism == "EXTERNAL";
+        if (made.Certificate is null && (made.LogsInWithCertificate || isElsewhere))
+        {
+            LacksCertificate(made);
+        }
+
+        if (made.LogsInWithCertificate)
+        {
+            config.Account = Plain("sasl_username");
+        }
+        else if (mechanism.StartsWith("ECDSA", StringComparison.Ordinal))
+        {
+            made.LostLogin = LoginByKey;
+        }
+        else
         {
             AddLogin(made, Plain("sasl_username"), Of("sasl_password"));
         }
@@ -967,19 +1016,46 @@ public static partial class Importing
 
             made.MayLackProxy = (flags & TakesProxy) != 0 && !proxies.KnowsForAll;
             var account = config.UserName.Length > 0 ? config.UserName : config.Nick;
-            switch (Port(Of('L')))
+            var (kind, password) = (Of('L').Length == 0 ? 0 : Port(Of('L')) is > 0 and var number ? number : Of('L') == "0" ? 0 : -1, Of('P'));
+            switch (kind)
             {
                 case 6 or 11 or 12 or 13:
-                    AddLogin(made, account, Of('P'));
+                    AddLogin(made, account, password);
                     break;
                 case 1 or 2 or 3 or 4:
-                    AddLogin(made, config.Nick, Of('P'), LoginKind.NickServ);
+                    AddLogin(made, config.Nick, password, LoginKind.NickServ);
+                    break;
+                case 0 or 7:
+                    AddServerPassword(made, password);
+
+                    // Older versions have a line of its own for each login.
+                    if (Of('A') is { Length: > 0 } sasl)
+                    {
+                        AddLogin(made, account, sasl);
+                    }
+                    else if (Of('B') is { Length: > 0 } nickServ)
+                    {
+                        AddLogin(made, config.Nick, nickServ, LoginKind.NickServ);
+                    }
+
+                    break;
+                case 8 when servers.TrueForAll(s => s.Host.EndsWith(".quakenet.org", StringComparison.OrdinalIgnoreCase)):
+                    // Q gets a proof of the password there, and not the password.
+                    AddLogin(made, account, password, LoginKind.NickServ);
+                    break;
+                case 9:
+                    made.LostLogin = its['C'].Any() ? "with commands of its own, which aren't taken over" : null;
+                    break;
+                case 10:
+                    made.LogsInWithCertificate = true;
+                    LacksCertificate(made);
                     break;
                 default:
-                    AddServerPassword(made, Of('P'));
+                    made.LostLogin = password.Length > 0 ? "another way, which AppleCat doesn't know" : null;
                     break;
             }
 
+            made.IsOwn |= made.LostLogin is not null;
             foreach (var (channel, key) in its['J'].Select(j => j.Split(',', 2)).Select(j => (j[0], j.Length > 1 ? j[1] : "")))
             {
                 AddChannel(made, channel, key);

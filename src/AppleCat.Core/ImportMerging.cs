@@ -115,7 +115,7 @@ public static partial class Importing
         HashSet<ChatNetwork> taken = [];
         List<ImportedNetwork> added = [];
         List<string> told = [];
-        List<(Hold Hold, ChatNetwork Network)> held = [];
+        List<(Hold Hold, ChatNetwork Network, string? LostLogin)> held = [];
         foreach (var network in networks.Select(n => Settle(app, n)).ToList())
         {
             var plan = PlanFor(app, network, taken);
@@ -123,10 +123,13 @@ public static partial class Importing
             var its = Carry(app, network, plan);
             var gains = plan.Gains.Where(g => g != ItsCertificate || !network.LacksCertificate).ToList();
             taken.Add(its);
-            result.Add(its, its.Config.ConnectAtStart && network.Config.ConnectAtStart, plan.Moves, plan.Joins, plan.Held != Hold.No);
-            if (plan.Held != Hold.No)
+
+            // Its certificate could only be read now.
+            var hold = plan.Held | (plan.Target is null || plan.IsFresh ? HoldOf(app, network, null) & (its.Config.Login == LoginKind.None ? Hold.Login : Hold.No) : Hold.No);
+            result.Add(its, its.Config.ConnectAtStart && network.Config.ConnectAtStart, plan.Moves, plan.Joins, hold != Hold.No);
+            if (hold != Hold.No)
             {
-                held.Add((plan.Held, its));
+                held.Add((hold, its, network.LostLogin));
                 its.Config.ConnectAtStart = false;
                 app.SaveSoon();
             }
@@ -160,12 +163,7 @@ public static partial class Importing
             }
         }
 
-        told.AddRange(held.Where(h => h.Hold == Hold.Proxy).Select(h => Told(h.Hold, [h.Network])));
-        if (held.Where(h => h.Hold == Hold.MaybeProxy).Select(h => h.Network).ToList() is { Count: > 0 } unsure)
-        {
-            told.Add(Told(Hold.MaybeProxy, unsure));
-        }
-
+        told.AddRange(Told(held));
         var how = connects == ImportConnect.All && !result.WillConnect(connects) ? ImportConnect.None : connects;
         result.Text = string.Join(". ", (added.Count > 0 ? [Told(added, how)] : Array.Empty<string>()).Concat(told));
         if (added.Count == 0 && result.WillConnect(connects) && result.Networks.Any(n => !n.IsConnected))
@@ -445,9 +443,10 @@ public static partial class Importing
 
         // One that is in use goes on as it is, but the file doesn't make it connect by itself.
         var held = HoldOf(app, network, target);
-        if (held == Hold.Proxy && !IsNew(target))
+        if (!IsNew(target))
         {
-            leaves.Add($"{target.Title} went through a proxy there, and goes on without one here");
+            leaves.AddRange((held & Hold.Proxy) != 0 ? [$"{target.Title} went through a proxy there, and goes on without one here"] : Array.Empty<string>());
+            leaves.AddRange((held & Hold.Login) != 0 ? [$"{target.Title} logged in {network.LostLogin}"] : Array.Empty<string>());
         }
 
         if (held == Hold.No && its.ConnectAtStart && !config.ConnectAtStart)
