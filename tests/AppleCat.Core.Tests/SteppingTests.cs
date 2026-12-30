@@ -49,6 +49,56 @@ public sealed class SteppingTests
         Assert.Equal(new StepResult(-1, "No messages"), Stepping.Find(a, [], 0, true, StepTo.SamePerson));
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Repeating_an_announcement_shows_it_again_without_adding_to_the_list(bool speaks) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var speech = t.App.Announcer;
+        t.App.Preferences.Speaks = speaks;
+        var shown = new List<string>();
+        speech.Answered += shown.Add;
+        speech.Repeat();
+        speech.Answer("one");
+        speech.AnswerAs("two", "two at noon");
+        t.Listener.Take();
+        speech.Repeat();
+        speech.Earlier();
+        speech.Earlier();
+        Assert.Equal(["Nothing yet", "one", "two", "two", "one", "Nothing earlier"], shown);
+        Assert.Equal(["! two at noon", "! one", "! Nothing earlier"], t.Listener.Take());
+        Assert.True(speech.Again(2));
+        Assert.Equal("one", shown[^1]);
+        Assert.False(speech.Again(3));
+        Assert.Equal("two at noon", speech.Last);
+    });
+
+    [Fact]
+    public void Changing_how_something_sounds_does_not_change_how_it_reads_again() => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-answer-");
+        try
+        {
+            await using var t = new TestApp(folder: folder.FullName);
+            var all = t.App.Extensions;
+            Directory.CreateDirectory(all.ScriptFolder);
+            await File.WriteAllTextAsync(all.ScriptPath("say"), "applecat.on('spoken', e => { e.text = 'heard'; });", TestContext.Current.CancellationToken);
+            Assert.Null(all.Load("say", isPlugin: false));
+            t.Listener.Take();
+            var shown = new List<string>();
+            t.App.Announcer.Answered += shown.Add;
+            t.App.Announcer.Answer("read");
+            t.App.Announcer.Repeat();
+            Assert.Equal(["! heard", "! heard"], t.Listener.Take());
+            Assert.Equal(["read", "read"], shown);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
     [Fact]
     public void Earlier_speech_goes_back_one_by_one() => OneThread.Run(async () =>
     {
