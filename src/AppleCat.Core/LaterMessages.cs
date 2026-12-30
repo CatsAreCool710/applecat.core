@@ -72,7 +72,11 @@ public sealed class LaterMessages(ChatApp app)
         // The longest that is a time, so that 9 pm isn't 9.
         foreach (var end in ends.Reverse())
         {
-            if (ReadTime(rest[..end], now, zone) is { } at)
+            var time = rest[..end];
+            var when = lead.Equals("at", StringComparison.OrdinalIgnoreCase)
+                ? TypedTime.Coming(time.All(char.IsAsciiDigit) ? time + ":00" : time, now, zone)
+                : ReadTime(time, now, zone);
+            if (when is { } at)
             {
                 return (at, rest[end..].Trim());
             }
