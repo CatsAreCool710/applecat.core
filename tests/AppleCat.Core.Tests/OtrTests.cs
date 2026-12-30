@@ -161,8 +161,15 @@ public sealed class OtrTests
         Assert.Equal(isTheTalkerWhoMoves ? OtrState.Off : OtrState.Ended, t.Network.Otr.StateOf(isTheTalkerWhoMoves ? "bob" : "alice"));
         Assert.DoesNotContain(server.Received, l => l.Contains("secret", StringComparison.Ordinal));
 
+        // Whoever sends a file there now is told that it isn't encrypted, until all is ordinary again.
+        Assert.True(Uploads.IsEncryptedChat(t.Conversation("alice")));
         await Commands.TypedAsync(t.App, t.Conversation("alice"), "/otr finish");
+        Assert.False(Uploads.IsEncryptedChat(t.Conversation("alice")));
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "in the open"));
+
+        // It is while one that was asked for hasn't started, too.
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "/otr start"));
+        Assert.True(Uploads.IsEncryptedChat(t.Conversation("alice")));
     });
 
     /// <summary>A keyring that can be locked. New secrets are only in memory then, as on systems that have one.</summary>
