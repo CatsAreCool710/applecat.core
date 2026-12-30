@@ -3453,9 +3453,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var isSpam = !e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect && !LineRedactor.IsKnownService(sender, e.Sender.Host)
-            && Spam.Check(sender, isPrivate ? null : own, isPrivate ? sender : name, Irc.Text.FormattedText.Strip(text), e.Time) is not null;
-        if (isSpam && App.Preferences.SpamIgnoreMinutes > 0)
+        var spam = !e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect && !LineRedactor.IsKnownService(sender, e.Sender.Host)
+            ? Spam.Check(sender, e.Sender is { User.Length: > 0, Host.Length: > 0 } ? $"{e.Sender.User}@{e.Sender.Host}" : "", isPrivate ? null : own, isPrivate ? sender : name,
+                Irc.Text.FormattedText.Strip(text), e.Time) : null;
+        var isSpam = spam is not null;
+        if (spam is { IsAllTheirs: true } && App.Preferences.SpamIgnoreMinutes > 0)
         {
             // With the address, as whoever floods a channel has another nick soon.
             var mask = e.Sender is { User.Length: > 0, Host.Length: > 0 } ? $"*!{e.Sender.User}@{e.Sender.Host}" : sender;

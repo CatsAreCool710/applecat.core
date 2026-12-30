@@ -330,7 +330,7 @@ public static class Options
             Number<Preferences>("spam_repeats", "How often the same text has to come to be spam, from one person or several", p => p.SpamRepeats, (p, v) => p.SpamRepeats = v, 2, 50),
             Number<Preferences>("spam_seconds", "In how many seconds", p => p.SpamSeconds, (p, v) => p.SpamSeconds = v, 5, 3600),
             Number<Preferences>("spam_names", "How many people in the channel a message names to be spam, or 0 for no limit", p => p.SpamNames, (p, v) => p.SpamNames = v, 0, 100),
-            Number<Preferences>("spam_ignore", "For how many minutes whoever sent spam is ignored, or 0 for not at all", p => p.SpamIgnoreMinutes, (p, v) => p.SpamIgnoreMinutes = v, 0, 10080),
+            Number<Preferences>("spam_ignore", "For how many minutes whoever sent the spam themselves is ignored, or 0 for not at all", p => p.SpamIgnoreMinutes, (p, v) => p.SpamIgnoreMinutes = v, 0, 10080),
             Switch<Preferences>("scam_warnings", "Warns when someone new passes for NickServ or a friend, or wants you to type a dangerous command", p => p.WarnsOfScams, (p, v) => p.WarnsOfScams = v),
             .. ServerNotices.Kinds.Select(k => Choice<Preferences, NoticePlace>($"notices_{k.ToString().ToLowerInvariant()}", $"Where server notices for IRCops go, {ServerNotices.NameOf(k).ToLowerInvariant()}: server, window or hidden",
                 p => p.NoticePlaces.GetValueOrDefault(k), (p, v) => p.NoticePlaces[k] = v)),

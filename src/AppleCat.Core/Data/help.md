@@ -605,7 +605,7 @@ Spam is the same text again and again, from one person or several, or a message 
 - `/spam`: lists what it caught last
 - `/spam clear`: forgets that list
 
-The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come. `/set spam_ignore 5` also ignores who sent spam for 5 minutes.
+The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come. `/set spam_ignore 5` also ignores who wrote the same that often themselves, with one nick or several from the same address, for 5 minutes. Whoever said something first never counts as spam because others repeat it.
 See: ignore, flooding, filter, requests, set
 
 ## unignore
