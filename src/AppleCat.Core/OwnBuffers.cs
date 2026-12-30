@@ -56,6 +56,10 @@ public sealed partial class Conversation
     /// <summary>The one of them that the user typed to last, or itself when it has none.</summary>
     public Conversation Talk => _lastPart is { } last && _parts.Contains(last) ? last : _parts.FirstOrDefault() ?? this;
 
+    /// <summary>Where typing goes, with the network when another part has the same name.</summary>
+    public string TalkName => Buffer._parts.Exists(p => p != this && (Network.Names.Equals(Name, p.Name) || p.Network.Names.Equals(Name, p.Name)))
+        ? $"{Title} on {Network.Title}" : Title;
+
     /// <summary>It is being closed, and no longer belongs in a buffer.</summary>
     internal bool IsClosing { get; set; }
 
@@ -88,8 +92,17 @@ public sealed partial class Conversation
         }
 
         FindFirstUnread();
+        TellTalkNames();
         OnPropertyChanged(nameof(Parts));
         OnPropertyChanged(nameof(Spoken));
+    }
+
+    private void TellTalkNames()
+    {
+        foreach (var part in _parts)
+        {
+            part.OnPropertyChanged(nameof(TalkName));
+        }
     }
 
     private void TakeIn(Conversation part)
@@ -130,6 +143,7 @@ public sealed partial class Conversation
         }
 
         part.OnPropertyChanged(nameof(Buffer));
+        part.OnPropertyChanged(nameof(TalkName));
     }
 
     private void Follow(Conversation part, NotifyCollectionChangedEventArgs e)
@@ -169,6 +183,7 @@ public sealed partial class Conversation
                 }
 
                 _names[part] = part.Name;
+                TellTalkNames();
                 OnPropertyChanged(nameof(Spoken));
                 break;
         }
@@ -245,7 +260,7 @@ public sealed partial class Conversation
 
 public sealed partial class ChatApp
 {
-    /// <summary>The conversations that the list has, and those that are shown in one of the user's buffers.</summary>
+    /// <summary>Everything in <see cref="Conversations"/> and every channel and chat held inside a buffer. Use this to find where to write.</summary>
     public IEnumerable<Conversation> AllConversations => Conversations.SelectMany(c => c.Parts.Prepend(c));
 
     /// <summary>The user is at it, or at another one in the same buffer.</summary>

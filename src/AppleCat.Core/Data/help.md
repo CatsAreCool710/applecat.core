@@ -1716,9 +1716,11 @@ See: spam, ignore, unignore, levels
 A buffer that you make can show several channels and private chats together, take lines of some levels from elsewhere, or both.
 
 - `/buffer new pets #cats #dogs`: makes a buffer called pets with both channels. A nick with an open chat works too
-- `/buffer add #birds`: puts one more channel in the open one
+- `/buffer add #birds`: puts one more channel in the open one. When the same name is open on several networks, AppleCat looks first for one outside this buffer. It tries the network you type to, then the one you were on before
+- `/buffer add -network Example #birds`: chooses the one on Example. Put a network name with spaces in quotes
 - `/buffer next_channel`: goes to the next one to type to. `previous_channel` goes back
-- `/buffer talk #dogs`: types to #dogs from now on
+- `/buffer talk #dogs`: types to #dogs from now on. When two have the same name this goes to the next of them
+- `/buffer talk #dogs on Example`: types to the one on Example. You can use the same name with `/buffer remove`
 - `/buffer remove #dogs`: gives #dogs its own place in the list again. Without a name, it is the one you type to
 - `/buffer name animals`: gives the buffer another name
 - `/buffer new notices NOTICES SNOTES`: makes one that has all notices

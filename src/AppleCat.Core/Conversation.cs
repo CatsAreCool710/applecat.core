@@ -626,7 +626,7 @@ public sealed partial class Conversation : ObservableObject
                 ConversationKind.Direct when !IsIn => ", ended",
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 ConversationKind.Chat when Away is not null => ", " + Wording.Away(Away, Network.ServerTime),
-                ConversationKind.Window when _parts.Count > 0 => ": " + Wording.Names([.. _parts.Select(p => p.Title)]),
+                ConversationKind.Window when _parts.Count > 0 => ": " + Wording.Names([.. _parts.Select(p => p.TalkName)]),
                 _ => "",
             };
             if (Encryption is { Length: > 0 } encryption)

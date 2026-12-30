@@ -157,7 +157,7 @@ public static partial class Commands
             c.App.Current = found;
             return Yes;
         }),
-        new("buffer", "[NUMBER or COMMAND]", "Goes to a buffer by number, or: new NAME [LEVELS, CHANNELS or NICKS], close [REASON], add CHANNELS or NICKS, remove [CHANNEL or NICK], talk CHANNEL or NICK, next_channel, previous_channel, name NAME, level [LEVELS], "
+        new("buffer", "[NUMBER or COMMAND]", "Goes to a buffer by number, or: new NAME [LEVELS, CHANNELS or NICKS], close [REASON], add [-network NAME] CHANNELS or NICKS, remove [CHANNEL or NICK], talk CHANNEL or NICK [on NETWORK], next_channel, previous_channel, name NAME, level [LEVELS], "
             + "hidelevel [LEVELS], server [NETWORK or all], number N, move [up, down, first, last or N], order [up, down, first, last, N or name], beside [NAME], below [NAME], next_split, previous_split, close_split, others that /help splits has, goto NAME, last, next, prev, active, list", Window),
         .. SettingCommands(),
         .. NetworkCommands(),

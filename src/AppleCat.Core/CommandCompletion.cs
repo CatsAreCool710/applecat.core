@@ -188,9 +188,19 @@ internal static partial class CommandCompletion
             case "buffer" when Word(1) is "GOTO" or "BESIDE" or "BELOW":
                 return Rest(app.AllConversations.Select(c => c.Title), words, 2);
             case "buffer" when Word(1) == "ADD":
-                return here.Network.Conversations.Where(c => c.IsTalk && c.Buffer != here.Buffer).Select(c => c.Name);
+                var addWords = CommandOptions.SplitWords(string.Join(' ', words.Skip(2)));
+                var networkAt = addWords.FindIndex(w => !w.IsQuoted && w.Text.Equals("-network", StringComparison.OrdinalIgnoreCase));
+                if (networkAt >= 0 && networkAt == addWords.Count - 1)
+                {
+                    return networks.Select(n => n.Contains(' ', StringComparison.Ordinal) ? $"\"{n}\"" : n);
+                }
+
+                var on = networkAt >= 0 ? addWords[networkAt + 1].Text : null;
+                var open = app.AllConversations.Where(c => c.IsTalk && c.Buffer != here.Buffer
+                    && (on is null || c.Network.Title.Equals(on, StringComparison.OrdinalIgnoreCase))).Select(c => c.Name).Distinct();
+                return at == 2 ? open.Append("-network") : open;
             case "buffer" when Word(1) is "REMOVE" or "TALK":
-                return here.Buffer.Parts.Select(c => c.Name);
+                return Rest(here.Buffer.Parts.Select(c => c.TalkName), words, 2);
             case "buffer" when Word(1) is "MOVE" or "ORDER":
                 return at != 2 ? [] : Word(1) == "ORDER" ? ["up", "down", "first", "last", "name"] : ["up", "down", "first", "last"];
             case "layout" when at == 1:

@@ -918,7 +918,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The windows that the user made for lines of some levels.</summary>
     public ObservableCollection<Conversation> Windows { get; } = [];
 
-    /// <summary>Every conversation of the networks in use, in the order of the list, and then the user's windows.</summary>
+    /// <summary>The buffers in the list, in order. For the channels and chats inside them too, use <see cref="AllConversations"/>.</summary>
     public IEnumerable<Conversation> Conversations => Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations).Where(c => c.IsListed).Concat(Windows);
 
     /// <summary>The conversations by number: those with a number of their own there, and the others in the places between.</summary>
@@ -1617,7 +1617,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         if (isSameBuffer && newValue!.IsPart)
         {
-            Announcer.Speak($"To {newValue.Title}");
+            Announcer.Speak($"To {newValue.TalkName}");
         }
     }
 

@@ -53,6 +53,90 @@ public sealed class OwnBufferTests
 
     private static string[] Chat(Conversation c) => [.. c.Lines.Where(l => l.IsChat).Select(l => $"{l.From} {l.PlainText}".Trim())];
 
+    private static ChatNetwork Another(TestApp t, string name) =>
+        t.App.AddNetwork(new NetworkConfig { Name = name, Host = "other.test", Nick = "me" });
+
+    [Theory]
+    [InlineData("#cats")]
+    [InlineData("ann")]
+    public void Two_parts_named_alike_say_the_network(string name) => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out _, out _);
+        var other = Another(t, "Other");
+        var first = name == "#cats" ? cats : t.Network.OpenChat(name);
+        var second = other.Open(name, first.Kind);
+        var pets = t.App.AddWindow("pets", Levels.None)!;
+        Assert.True(t.App.Hold(pets, first));
+        Assert.True(t.App.Hold(pets, second));
+        t.App.Current = first;
+        t.Listener.Take();
+        Assert.True(await Type(t, "/buffer next_channel"));
+        Assert.Equal($"! To {name} on Other", Assert.Single(t.Listener.Take()));
+        Assert.Equal($"pets: {name} on Net and {name} on Other", pets.Spoken);
+        Assert.True(await Type(t, "/buffer list"));
+        Assert.Contains(second.Lines, l => l.Text.Contains(pets.Spoken, StringComparison.Ordinal));
+        Assert.True(await Type(t, $"/buffer talk {name}"));
+        Assert.Same(first, t.App.Current);
+        Assert.True(await Type(t, $"/buffer talk {name}"));
+        Assert.Same(second, t.App.Current);
+        Assert.True(await Type(t, $"/buffer talk {name} on Net"));
+        Assert.Same(first, t.App.Current);
+        Assert.True(await Type(t, $"/buffer remove {name} on Other"));
+        Assert.Contains(t.Listener.Take(), s => s.Contains($"{name} on Other has its own place", StringComparison.Ordinal));
+        Assert.Same(first, Assert.Single(pets.Parts));
+    });
+
+    [Fact]
+    public void Adding_a_part_starts_on_the_previous_network_then_finds_the_other_one() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out _, out _);
+        var other = Another(t, "Other");
+        var theirs = other.Open("#cats", ConversationKind.Channel);
+        t.App.Current = other.Open("#dogs", ConversationKind.Channel);
+        Assert.True(await Type(t, "/buffer new pets"));
+        Assert.True(await Type(t, "/buffer add #cats"));
+        Assert.Same(theirs, t.App.Current);
+        Assert.True(await Type(t, "/buffer add #cats"));
+        Assert.Equal([theirs, cats], t.App.Current!.Buffer.Parts);
+        Assert.Contains(t.Listener.Take(), s => s.Contains("pets has #cats on Other and #cats on Net", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void The_user_can_name_the_network_when_several_fit() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out _, out _, out var birds);
+        var other = Another(t, "Other");
+        var theirs = other.Open("#cats", ConversationKind.Channel);
+        t.App.Current = Another(t, "Third").Server;
+        Assert.True(await Type(t, "/buffer new pets"));
+        Assert.False(await Type(t, "/buffer add #birds #cats"));
+        Assert.Empty(t.App.Current!.Parts);
+        Assert.Contains(t.Listener.Take(), s => s.Contains("/buffer add -network", StringComparison.Ordinal));
+        Assert.False(await Type(t, "/buffer add -network None #cats"));
+        Assert.True(await Type(t, "/buffer add -network Other #cats"));
+        Assert.Same(theirs, t.App.Current);
+        Assert.Contains(t.Listener.Take(), s => s.Contains("pets has #cats on Other", StringComparison.Ordinal));
+        Assert.True(await Type(t, "/buffer add #birds"));
+        Assert.True(await Type(t, "/buffer next_channel"));
+        Assert.Same(birds, t.App.Current);
+        Assert.Contains("! To #birds", t.Listener.Take());
+    });
+
+    [Fact]
+    public void Completion_offers_a_network_and_the_parts_by_their_full_names() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out _, out _);
+        var other = Another(t, "Other");
+        var theirs = other.Open("#cats", ConversationKind.Channel);
+        var pets = t.App.AddWindow("pets", Levels.None)!;
+        Assert.True(t.App.Hold(pets, cats));
+        Assert.Contains("-network", CommandCompletion.After(cats, ["buffer", "add"], "-") ?? []);
+        Assert.Contains("Other", CommandCompletion.After(cats, ["buffer", "add", "-network"], "") ?? []);
+        Assert.Contains("#cats", CommandCompletion.After(cats, ["buffer", "add", "-network", "Other"], "") ?? []);
+        Assert.True(t.App.Hold(pets, theirs));
+        Assert.Contains("#cats on Other", CommandCompletion.After(cats, ["buffer", "talk"], "") ?? []);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -81,6 +165,22 @@ public sealed class OwnBufferTests
             Assert.Equal(["#cats hello"], Chat(window));
             Assert.Empty(window == one ? two.Parts : one.Parts);
         }
+    });
+
+    [Fact]
+    public void The_name_on_either_network_can_make_two_parts_ambiguous() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out _, out _, out _);
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Second Net", Host = "next.test", Nick = "me", CaseMapping = "ascii" });
+        var first = t.Network.Open("#pets[1]", ConversationKind.Channel);
+        var second = other.Open("#pets{1}", ConversationKind.Channel);
+        Assert.True(await Type(t, "/buffer new Pets #pets[1]"));
+        var words = CommandCall.Words("buffer add -network \"Second Net\"");
+        Assert.Contains("#pets{1}", CommandCompletion.After(first, words, "#") ?? []);
+        Assert.True(await Type(t, "/buffer add -network \"Second Net\" #pets{1}"));
+        Assert.Equal("Pets: #pets[1] on Net and #pets{1} on Second Net", first.Buffer.Spoken);
+        Assert.True(await Type(t, "/buffer talk #pets{1} on Second Net"));
+        Assert.Same(second, t.App.Current);
     });
 
     [Fact]
