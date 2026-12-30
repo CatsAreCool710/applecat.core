@@ -74,11 +74,14 @@ public sealed class ScriptDraft
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             State = DraftState.Unreadable;
+            Problem = e.Message;
             Text = null;
         }
     }
 
     public DraftState State { get; private set; }
+
+    public string Problem { get; private set; } = "";
 
     public string? Text { get; private set; }
 
@@ -150,6 +153,7 @@ public sealed class ScriptDraft
 
             File.Move(half, FileName, overwrite: replaces);
             Text = text;
+            Problem = "";
             State = _from == _original ? DraftState.There : DraftState.ScriptChanged;
         }
         finally

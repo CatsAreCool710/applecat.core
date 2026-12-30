@@ -256,11 +256,13 @@ public sealed class ExtensionTests : IDisposable
             draft = new ScriptDraft(path);
             Assert.Equal(DraftState.Unreadable, draft.State);
             Assert.Equal(old, draft.FileName);
+            Assert.False(string.IsNullOrWhiteSpace(draft.Problem));
         }
 
         draft.Forget();
         draft.Keep("new");
         Assert.NotEqual(old, draft.FileName);
+        Assert.Empty(draft.Problem);
         Assert.Equal("new", new ScriptDraft(path).Text);
         draft.Forget();
         Assert.Equal("unread", File.ReadAllText(old));
@@ -301,6 +303,7 @@ public sealed class ExtensionTests : IDisposable
         {
             var second = new ScriptDraft(path);
             Assert.Equal(DraftState.Unreadable, second.State);
+            Assert.False(string.IsNullOrWhiteSpace(second.Problem));
             second.Keep("second");
             Assert.NotEqual(original.FileName, second.FileName);
             second.Forget();
