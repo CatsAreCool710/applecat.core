@@ -122,6 +122,18 @@ public sealed class ColorThemeTests : IDisposable
     }
 
     [Fact]
+    public void Reading_an_old_color_theme_still_gives_the_whole_file()
+    {
+        var path = Path.Combine(_folder, "theme.json");
+        File.WriteAllText(path, "old");
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        ColorThemes.Write(new() { Name = "New", Colors = new() { ["text"] = "#123456" } }, path);
+        Assert.Equal("old", reader.ReadToEnd());
+        Assert.Equal("New", ColorThemes.Read(path).Name);
+    }
+
+    [Fact]
     public void The_themes_have_colors_that_can_be_read_as_they_are()
     {
         Assert.Equal(ColorThemes.Own.Length, ColorThemes.Own.Select(t => t.Name.ToUpperInvariant()).Distinct().Count());

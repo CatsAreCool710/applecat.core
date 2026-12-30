@@ -199,6 +199,42 @@ public sealed class ChoiceTests : IDisposable
     });
 
     [Fact]
+    public void A_sound_still_in_use_does_not_cost_the_rest_of_the_old_theme()
+    {
+        var path = Path.Combine(_folder, "mine.zip");
+        var first = Path.Combine(_folder, "first.wav");
+        var second = Path.Combine(_folder, "second.wav");
+        File.WriteAllText(first, "one");
+        File.WriteAllText(second, "two");
+        SoundThemes.Make(path, "Mine", "Me", "", new Dictionary<SoundEvent, string> { [SoundEvent.Join] = first, [SoundEvent.Part] = second });
+        var old = SoundThemes.Add(_folder, path);
+        SoundThemes.Make(path, "Mine", "Me", "", new Dictionary<SoundEvent, string> { [SoundEvent.Kick] = first });
+        using var playing = File.OpenRead(old.Files[SoundEvent.Part]);
+        try
+        {
+            SoundThemes.Add(_folder, path);
+            Assert.Equal([SoundEvent.Kick], Assert.Single(SoundThemes.List(_folder)).Files.Keys);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Assert.Equal([SoundEvent.Join, SoundEvent.Part], Assert.Single(SoundThemes.List(_folder)).Files.Keys.Order());
+            Assert.Equal("one", File.ReadAllText(old.Files[SoundEvent.Join]));
+            Assert.Equal("two", File.ReadAllText(old.Files[SoundEvent.Part]));
+        }
+    }
+
+    [Fact]
+    public void A_failed_sound_export_keeps_the_existing_file()
+    {
+        var path = Path.Combine(_folder, "mine.zip");
+        var sound = Path.Combine(_folder, "one.wav");
+        File.WriteAllText(path, "old");
+        using var locked = File.Create(sound);
+        Assert.ThrowsAny<IOException>(() => SoundThemes.Make(path, "Mine", "Me", "", new Dictionary<SoundEvent, string> { [SoundEvent.Join] = sound }));
+        Assert.Equal("old", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void A_theme_comes_from_a_zip_file() => OneThread.Run(async () =>
     {
         string Zip(params (string Name, string Text)[] files)

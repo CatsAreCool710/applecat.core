@@ -176,12 +176,42 @@ public static class SoundThemes
             }
 
             File.WriteAllBytes(Path.Combine(newer, About), Unpack(about, MostOfAbout)!);
-            if (Directory.Exists(folder))
+            var old = folder + ".old";
+            if (Directory.Exists(old))
             {
-                Directory.Delete(folder, recursive: true);
+                Directory.Delete(old, recursive: true);
             }
 
-            Directory.Move(newer, folder);
+            if (Directory.Exists(folder))
+            {
+                Directory.Move(folder, old);
+            }
+
+            try
+            {
+                Directory.Move(newer, folder);
+            }
+            catch
+            {
+                if (Directory.Exists(old))
+                {
+                    Directory.Move(old, folder);
+                }
+
+                throw;
+            }
+
+            if (Directory.Exists(old))
+            {
+                try
+                {
+                    Directory.Delete(old, recursive: true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The new theme is whole. Try the old folder again the next time.
+                }
+            }
         }
         catch
         {
@@ -224,7 +254,12 @@ public static class SoundThemes
             throw new InvalidDataException("A theme needs a name and an author of up to 80 characters");
         }
 
-        using var zip = new ZipArchive(new FileStream(path, FileMode.Create, FileAccess.ReadWrite), ZipArchiveMode.Create);
+        ThemeFile.Write(path, next => Pack(next, text, files));
+    }
+
+    private static void Pack(string path, string text, IReadOnlyDictionary<SoundEvent, string> files)
+    {
+        using var zip = new ZipArchive(new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite), ZipArchiveMode.Create);
         using (var about = new StreamWriter(zip.CreateEntry(About).Open()))
         {
             about.Write(text);

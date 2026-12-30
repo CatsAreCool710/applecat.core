@@ -23,6 +23,31 @@ using System.Text.Json.Serialization;
 
 namespace AppleCat.Core;
 
+/// <summary>Finish writing the new theme beside the old one before replacing it.</summary>
+internal static class ThemeFile
+{
+    public static void Write(string path, Action<string> write)
+    {
+        var next = Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetRandomFileName());
+        try
+        {
+            write(next);
+            if (File.Exists(path))
+            {
+                File.Replace(next, path, null);
+            }
+            else
+            {
+                File.Move(next, path);
+            }
+        }
+        finally
+        {
+            File.Delete(next);
+        }
+    }
+}
+
 /// <summary>Colors that go together. What it has none for keeps the usual one, light or dark.</summary>
 public sealed class ColorTheme
 {
@@ -197,7 +222,8 @@ public static class ColorThemes
     public static void Remove(string dataFolder, string name) => File.Delete(FileOf(dataFolder, name));
 
     /// <summary>Writes one to a file, to give to others.</summary>
-    public static void Write(ColorTheme theme, string file) => File.WriteAllText(file, JsonSerializer.Serialize(theme, ColorThemeJson.Default.ColorTheme));
+    public static void Write(ColorTheme theme, string file) =>
+        ThemeFile.Write(file, next => File.WriteAllText(next, JsonSerializer.Serialize(theme, ColorThemeJson.Default.ColorTheme)));
 
     /// <summary>Reads one. Colors that AppleCat doesn't know are left out, and what isn't a theme is refused.</summary>
     public static ColorTheme Read(string file)
