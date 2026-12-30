@@ -141,6 +141,47 @@ public sealed class KeepingTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_line_played_again_is_shown_and_logged_only_once(bool later) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using (var t = new TestApp(server.Config()) { Server = server })
+        {
+            var preferences = t.App.Preferences;
+            (preferences.WritesLogs, preferences.LogFolder, preferences.LogsMarks) = (true, _folder, false);
+            var ann = t.Network.OpenChat("ann");
+            await t.App.StartAsync();
+            await server.Accept("server-time znc.in/playback");
+            await server.Expect("ZNC *playback PLAY *");
+            var ping = await server.Expect("PING ");
+            var at = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+            var line = $"@time={at} :ann!u@h PRIVMSG me :one";
+            await server.Send("PONG s " + ping[5..], line);
+            await t.Until(() => ann.IsCaughtUp && ann.Lines.Any(l => l.Text == "one"), "the last line");
+            server.Hang();
+            await t.Until(() => !t.Network.IsConnected, "notices the loss");
+            t.Network.CheckNow();
+            await server.Accept("server-time znc.in/playback");
+            await server.Expect("ZNC *playback PLAY *");
+            ping = await server.Expect("PING ");
+            if (later)
+            {
+                var now = DateTimeOffset.UtcNow.AddMinutes(20).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+                await server.Send($"@time={now} PING :now");
+            }
+
+            await server.Send(line, $"@time={at} :ann!u@h PRIVMSG me :two", "PONG s " + ping[5..]);
+            await t.Until(() => ann.IsCaughtUp && ann.Lines.Any(l => l.Text == "two"), "another at the same time");
+            Assert.Equal(["one", "two"], ann.Lines.Where(l => l.IsChat).Select(l => l.Text));
+        }
+
+        var lines = await File.ReadAllLinesAsync(Path.Combine(_folder, "Net", "ann.log"), TestContext.Current.CancellationToken);
+        Assert.Single(lines, l => l.EndsWith("one", StringComparison.Ordinal));
+        Assert.Single(lines, l => l.EndsWith("two", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void A_ban_stays_on_the_list_until_it_can_be_taken_off() => OneThread.Run(async () =>
     {

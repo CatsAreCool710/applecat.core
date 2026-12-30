@@ -3327,8 +3327,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Those whose private messages wait for the user.</summary>
     public Strangers Strangers { get; }
 
+    // Playback starts with the last millisecond we saw. Even after a short break,
+    // what comes again then can match a line from before the connection broke.
+    private bool StartsPlayback(DateTimeOffset time) => !_hasAllChats && Can("znc.in/playback")
+        && Config.Playback != PlaybackRange.None && time == (Config.SeenUpTo ?? SeenBefore);
+
     private void Message(MessageEvent e, MessageEvent? relayed = null)
     {
+        if (!e.IsHistory && e.SendId is null && StartsPlayback(e.Time))
+        {
+            e = e with { IsHistory = true };
+        }
+
         if (e is { IsOwn: true, IsHistory: false, Conversation: { } hushed } && (e.SendId is { } hushedId ? _hushedSends.Remove(hushedId) : WasHushed(hushed, e.Text)))
         {
             LastTold = Rules.IsChannel(hushed) ? LastTold : hushed;
@@ -3767,7 +3777,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // Older messages that were asked for aren't news, and would be out of place in the text.
-        if (isWanted && !(line.IsHistory && line.Time <= its?.CaughtUpTo))
+        if (isWanted && !(line.IsHistory && line.Time <= its?.CaughtUpTo && !StartsPlayback(line.Time)))
         {
             App.LogExtra(this, conversation, line.Level, stored);
             if (IsLogging(its, line.Level))
