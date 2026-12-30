@@ -1057,6 +1057,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             KeepDraft(conversation);
         }
 
+        if (conversation.IsTalk)
+        {
+            foreach (var line in conversation.WaitingForEcho)
+            {
+                if (line.SentBy == this && line.SendId is { } id)
+                {
+                    // The previous lines of the closed buffer needn't stay in memory for one echo.
+                    line.Follow(null);
+                    var name = line.Source?.Conversation ?? conversation.Name;
+                    var deletes = isByUser && App.Preferences.ClosedHistory == ClosedHistory.Delete && Names.Equals(name, conversation.Name);
+                    _sentElsewhere[id] = (name, deletes ? null : line);
+                }
+            }
+        }
+
         _withoutHistory.Remove(conversation);
         Conversations.Remove(conversation);
         App.LookAtList();
@@ -3332,6 +3347,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Find(conversation)?.Find(messageId) ?? App.Windows.Append(Server).Select(w => w.Find(messageId)).FirstOrDefault(l => l is not null);
 
     /// <summary>Where we put a message of ours, to say what became of it.</summary>
+    // Only until an echo, a failure or a disconnect. Keep just the number if its history was deleted.
+    private readonly Dictionary<long, (string Name, ChatLine? Line)> _sentElsewhere = [];
+
+    internal ChatLine[] WaitingIn(string key) => [.. _sentElsewhere.Values.Where(e => e.Line is not null && Key(e.Name) == key).Select(e => e.Line!)];
+
+    internal void ForgetWaiting(ChatLine[] waiting)
+    {
+        foreach (var line in waiting)
+        {
+            if (line.SendId is { } id && _sentElsewhere.TryGetValue(id, out var pending) && pending.Line == line)
+            {
+                _sentElsewhere[id] = (pending.Name, null);
+            }
+        }
+    }
+
     private (Conversation Where, ChatLine Line)? FindSent(long sendId) => Conversations.Concat(App.Windows)
         .Select(c => (Where: c, Line: c.FindSent(sendId)!)).Where(f => f.Line is not null && f.Line.SentBy == this)
         .Select(f => ((Conversation, ChatLine)?)f).FirstOrDefault();
@@ -3423,6 +3454,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         Noticed(e, sender, text, isPrivate);
+        if (e.SendId is { } closedId && _sentElsewhere.Remove(closedId, out var closed))
+        {
+            if (closed.Line is { } waiting)
+            {
+                waiting.Correct(text);
+                waiting.Confirm(e.Time, e.MessageId);
+                Keep(closed.Name, waiting);
+            }
+
+            return;
+        }
+
         if (e.SendId is { } sendId && FindSent(sendId) is { } sent)
         {
             sent.Line.Correct(text);
@@ -3797,6 +3840,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             stored = stored with { Kind = LineKind.Error, Text = $"Not sent: {line.Text}" };
         }
+        else if (line.SendState == SendState.Unknown)
+        {
+            stored = stored with { Kind = LineKind.Error, Text = $"May not have been sent: {line.Text}" };
+        }
 
         var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
         if (isWanted && (!isEvent || Preferences.KeepsEvents) && (its?.KeepsHistory ?? Config.KeepsHistory ?? App.Preferences.KeepsHistory))
@@ -3889,13 +3936,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void Failed(SendFailedEvent e)
     {
         var sent = FindSent(e.SendId);
-        var line = sent?.Line;
+        var wasClosed = _sentElsewhere.Remove(e.SendId, out var closed);
+        var line = wasClosed ? closed.Line : sent?.Line;
         sent?.Where.BringBack(line!);
         var wasSending = line?.SendState == SendState.Sending;
         line?.SetSendState(e.MayHaveArrived ? SendState.Unknown : SendState.Failed, e.Detail);
-        if (wasSending && !e.MayHaveArrived && line is not null)
+        if (wasSending && (wasClosed || !e.MayHaveArrived) && line is not null)
         {
-            Keep(e.Target.TrimStart([.. Rules.StatusMessageSymbols]), line);
+            Keep(wasClosed ? closed.Name : e.Target.TrimStart([.. Rules.StatusMessageSymbols]), line);
         }
 
         App.Announcer.Problem(line?.Spoken ?? $"Not sent to {e.Target}: {e.Detail}", line);
@@ -3973,6 +4021,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Disconnected(DisconnectedEvent e)
     {
+        foreach (var (name, waiting) in _sentElsewhere.Values)
+        {
+            if (waiting is not null)
+            {
+                waiting.SetSendState(SendState.Unknown);
+                Keep(name, waiting);
+            }
+        }
+
+        _sentElsewhere.Clear();
         App.Later.Left(this);
         var text = Wording.Disconnected(e);
         TellSplits(all: true);

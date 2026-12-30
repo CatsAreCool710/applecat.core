@@ -1004,6 +1004,8 @@ public sealed partial class Conversation : ObservableObject
 
     internal ChatLine? FindSent(long sendId) => _bySendId.GetValueOrDefault(sendId) ?? _clearedWaiting.GetValueOrDefault(sendId);
 
+    internal IEnumerable<ChatLine> WaitingForEcho => _bySendId.Values.Concat(_clearedWaiting.Values).Where(l => l.SendState == SendState.Sending);
+
     /// <summary>
     /// Puts a line where its time says, and returns false when it was there already. Lines that
     /// just happened go at the end, whatever the clocks say.

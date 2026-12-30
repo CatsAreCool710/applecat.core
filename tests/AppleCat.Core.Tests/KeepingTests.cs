@@ -141,6 +141,102 @@ public sealed class KeepingTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData(ClosedHistory.Keep, true)]
+    [InlineData(ClosedHistory.Keep, false)]
+    [InlineData(ClosedHistory.Delete, true)]
+    [InlineData(ClosedHistory.Delete, false)]
+    public void A_channel_closed_before_the_echo_keeps_the_last_line_too(ClosedHistory history, bool arrives) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), history: new HistoryStore(Path.Combine(_folder, "history.db"))) { Server = server };
+        t.App.Preferences.ClosedHistory = history;
+        await t.App.StartAsync();
+        await server.Accept("message-tags echo-message");
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
+        await t.Until(() => t.Conversation("#a").IsIn, "joined");
+        var channel = t.Conversation("#a");
+        Assert.True(await Commands.TypedAsync(t.App, channel, "bye"));
+        await server.Expect("PRIVMSG #a");
+        await t.Until(() => channel.Lines.Any(l => l.SendState == SendState.Sending), "waiting");
+        await t.Network.CloseAsync(channel).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await server.Expect("PART #a");
+        if (arrives)
+        {
+            await server.Send("@msgid=one :me!u@h PRIVMSG #a :bye", ":ann!u@h PRIVMSG me :done");
+            await t.Until(() => t.Network.Find("ann")?.Lines.Any(l => l.Text == "done") == true, "after the echo");
+        }
+        else
+        {
+            server.Hang();
+            await t.Until(() => !t.Network.IsConnected, "connection lost");
+        }
+
+        Assert.Null(t.Network.Find("#a"));
+        var kept = await t.App.History.LatestAsync(t.Network.Config.Id, "#a", 30).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        if (history == ClosedHistory.Keep)
+        {
+            var own = Assert.Single(kept, l => l.IsOwn);
+            Assert.Equal(arrives ? "one" : null, own.MessageId);
+            Assert.Equal(arrives ? "bye" : "May not have been sent: bye", own.Text);
+        }
+        else
+        {
+            Assert.DoesNotContain(kept, l => l.IsOwn);
+        }
+    });
+
+    [Fact]
+    public void A_late_answer_only_forgets_messages_waiting_at_that_close() => OneThread.Run(async () =>
+    {
+        var limit = TimeSpan.FromSeconds(10);
+        await using var t = new TestApp(history: new HistoryStore(Path.Combine(_folder, "history.db")));
+        var reply = new TaskCompletionSource<IReadOnlyList<string>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new ExtensionWindowTests.Program { Pending = reply.Task };
+        t.App.Client = client;
+        t.App.Preferences.ClosedHistory = ClosedHistory.Ask;
+        var id = t.Network.Config.Id;
+        t.App.History.Add(id, "ann", new(Noon, LineKind.Message, "ann", "earlier"));
+        for (var i = 1; i <= 2; i++)
+        {
+            var ann = t.Network.OpenChat("ann");
+            await ann.Loading.WaitAsync(limit, TestContext.Current.CancellationToken);
+            t.Network.Handle(new MessageQueuedEvent(i, "ann", $"bye {i}", MessageKind.Message));
+            await t.Network.CloseAsync(ann, isByUser: i == 1).WaitAsync(limit, TestContext.Current.CancellationToken);
+            await t.Until(() => client.Asked is not null, "the question", 10);
+        }
+
+        reply.SetResult(["delete", "on"]);
+        await t.Until(() => t.App.Preferences.ClosedHistory == ClosedHistory.Delete, "deleted", 10);
+        for (var i = 1; i <= 2; i++)
+        {
+            t.Network.Handle(From("me", $"bye {i}", "ann") with { IsOwn = true, SendId = i, MessageId = $"id{i}" });
+        }
+
+        Assert.Null(t.Network.Find("ann"));
+        var kept = Assert.Single(await t.App.History.LatestAsync(id, "ann", 10).WaitAsync(limit, TestContext.Current.CancellationToken));
+        Assert.Equal("bye 2", kept.Text);
+    });
+
+    [Fact]
+    public void Closing_one_chat_does_not_delete_a_message_to_someone_else() => OneThread.Run(async () =>
+    {
+        var limit = TimeSpan.FromSeconds(10);
+        await using var t = new TestApp(history: new HistoryStore(Path.Combine(_folder, "history.db")));
+        t.App.Preferences.ClosedHistory = ClosedHistory.Delete;
+        t.App.Preferences.OpensOwnChats = false;
+        var ann = t.Network.OpenChat("ann");
+        t.App.Current = ann;
+        await ann.Loading.WaitAsync(limit, TestContext.Current.CancellationToken);
+        t.Network.Handle(new MessageQueuedEvent(1, "bob", "for bob", MessageKind.Message) { Time = Noon });
+        Assert.Equal("bob", Assert.Single(ann.Lines, l => l.IsChat).Source?.Conversation);
+        await t.Network.CloseAsync(ann).WaitAsync(limit, TestContext.Current.CancellationToken);
+        t.Network.Handle(From("me", "for bob", "bob") with { SendId = 1, IsOwn = true, MessageId = "one" });
+        var kept = Assert.Single(await t.App.History.LatestAsync(t.Network.Config.Id, "bob", 10).WaitAsync(limit, TestContext.Current.CancellationToken));
+        Assert.Equal(("one", "for bob"), (kept.MessageId, kept.Text));
+    });
+
     [Fact]
     public void An_own_line_kept_before_restart_gets_an_id_in_place() => OneThread.Run(async () =>
     {

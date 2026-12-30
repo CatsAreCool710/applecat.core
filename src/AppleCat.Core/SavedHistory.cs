@@ -143,7 +143,7 @@ public sealed partial class ChatApp
     /// <summary>What was chosen for the last export, for the next one. Without the password.</summary>
     public ExportChoice LastExport { get; set => field = value with { Password = "", Since = null, Until = null }; } = new();
 
-    private sealed record ClosingHistory(ChatNetwork Network, string Title, string Key, Task<HistoryEnd> End);
+    private sealed record ClosingHistory(ChatNetwork Network, string Title, string Key, Task<HistoryEnd> End, ChatLine[] Waiting);
 
     private readonly List<ClosingHistory> _closingHistories = [];
     private bool _askingAboutHistory;
@@ -157,7 +157,7 @@ public sealed partial class ChatApp
 
         // Get in the queue before the first line of a reopened chat.
         var key = network.HistoryKey(closed.Name);
-        var item = new ClosingHistory(network, closed.Title, key, History.EndAsync(network.Config.Id, key));
+        var item = new ClosingHistory(network, closed.Title, key, History.EndAsync(network.Config.Id, key), network.WaitingIn(key));
         if (Preferences.ClosedHistory == ClosedHistory.Delete)
         {
             _ = network.WatchAsync(DecideAsync([item]));
@@ -309,6 +309,7 @@ public sealed partial class ChatApp
         }
         else
         {
+            buffer.Network.ForgetWaiting(buffer.Waiting);
             var rest = await NewerLinesAsync(saved);
             if (rest.Length > 0)
             {
@@ -358,11 +359,14 @@ public sealed partial class ChatApp
         ArgumentNullException.ThrowIfNull(saved);
         try
         {
+            var network = saved.End is null ? Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId) : null;
+            var waiting = network?.WaitingIn(saved.Name);
             var end = saved.End ?? await History.EndAsync(saved.NetworkId, saved.Name);
             var count = await History.ForgetAsync(saved.NetworkId, saved.Name, end.LastId);
             if (count is not null)
             {
                 OpenOf(saved.NetworkId, saved.Name)?.ClearThrough(end.LastId);
+                network?.ForgetWaiting(waiting!);
             }
 
             return count;

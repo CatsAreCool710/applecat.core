@@ -22,6 +22,42 @@ namespace AppleCat.Core.Tests;
 
 public sealed class NewChatTests
 {
+    [Theory]
+    [InlineData(ClosedHistory.Keep)]
+    [InlineData(ClosedHistory.Delete)]
+    public void An_echo_does_not_open_a_chat_that_was_closed(ClosedHistory history) => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-chat-");
+        try
+        {
+            await using var t = new TestApp(history: new HistoryStore(Path.Combine(folder.FullName, "history.db")));
+            t.App.Preferences.ClosedHistory = history;
+            var chat = t.Network.OpenChat("ann");
+            await chat.Loading.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            t.Network.Handle(new MessageQueuedEvent(1, "ann", "bye", MessageKind.Message));
+            var waiting = Assert.Single(chat.Lines, l => l.SendState == SendState.Sending);
+            await t.Network.CloseAsync(chat).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Assert.Null(t.Network.Find("ann"));
+            var echo = ModelTests.Said("me", "bye", "ann", "one", isOwn: true) with { SendId = waiting.SendId };
+            t.Network.Handle(echo);
+            Assert.Null(t.Network.Find("ann"));
+            var lines = await t.App.History.LatestAsync(t.Network.Config.Id, "ann", 10).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            if (history == ClosedHistory.Keep)
+            {
+                var line = Assert.Single(lines);
+                Assert.Equal(("bye", "one", echo.Time), (line.Text, line.MessageId, line.Time));
+            }
+            else
+            {
+                Assert.Empty(lines);
+            }
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
     private static MessageEvent From(string nick, string text, bool isHistory = false) => new()
     {
         Sender = new IrcSource(nick, "u", "example.org"),
