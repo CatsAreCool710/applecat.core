@@ -455,6 +455,7 @@ internal sealed class ScriptRunner : IDisposable
             }
         });
 
+        Give("leadsTo", a => _extension.LeadsTo(Text(a, 0)) is { } names ? List(names.Select(n => (JsValue)n)) : JsValue.Null);
         Do("answer", a => App.Announcer.Answer(Text(a, 0)));
         Give("pickFile", a =>
         {

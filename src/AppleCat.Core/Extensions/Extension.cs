@@ -668,6 +668,17 @@ public sealed partial class Extension
         return AppleCat.Core.Variables.Fill(text, where.Network, where, VariableSpace);
     }
 
+    /// <summary>
+    /// The names of AppleCat's own commands that a line comes to, also through the user's aliases, such as msg for "/tell ann hi".
+    /// Null when nobody can tell, as for a command of a script or plugin. For what is put together with words that others chose:
+    /// ask right before it runs, since an alias can be changed at any time.
+    /// </summary>
+    public IReadOnlySet<string>? LeadsTo(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return AppleCat.Core.Commands.LeadsTo(App, command);
+    }
+
     /// <summary>Sets a variable such as song, which is $myplugin.song everywhere else. Null takes it away.</summary>
     public void SetVariable(string name, string? value, string about = "")
     {
