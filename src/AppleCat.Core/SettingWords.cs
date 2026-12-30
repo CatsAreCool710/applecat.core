@@ -55,6 +55,14 @@ internal static class SettingWords
     internal static NamedSetting<T> Here<T>(NamedSetting<T> setting)
     {
         var system = Needs.IsMac() ? Mac : Needs.IsLinux() ? Linux : "";
+
+        // The site builds the help for all systems on one machine.
+        if ((setting.Name is "keys_conversations" or "keys_more_buffers" or "keys_messages" or "keys_messages_other")
+            && setting.Choices.Contains(Options.NameOf(NumberKeys.CtrlAlt)) != (system == Mac))
+        {
+            setting = setting with { Choices = Options.NumberKeyChoices(system == Mac) };
+        }
+
         var other = Array.Find(All, o => o.Setting == setting.Name && o.System == system);
         var about = Help.KeysOf(other?.About ?? setting.About, system);
         if (system == Mac && setting.Name is "send_on_enter" or "suggestion_enter" or "fold_messages" or "nick_click")

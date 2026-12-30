@@ -52,7 +52,7 @@ public static class Needs
             window_font message_buttons background_picture background_strength graphics_acceleration
             mouse_zoom mouse_middle nick_click send_on_enter scroll_from_box scroll_jump_latest scroll_jump_unread list_newest open_at_unread close_joined close_key
             color_emoji large_emoji scroll_marks
-            keys_conversations keys_messages keys_messages_other nicklist_roles
+            keys_conversations keys_more_buffers keys_messages keys_messages_other nicklist_roles
             keys_messages_once keys_messages_twice keys_messages_three_times keys_messages_other_once keys_messages_other_twice keys_messages_other_three_times
             suggestions speech_suggestions suggestion_keys suggestion_enter spelling spelling_language spelling_words caps_lock_check
             speech_locked away_on_lock

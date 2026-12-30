@@ -347,6 +347,7 @@ See: buffer, unread
 `/window` and `/w` do the same, and `/wc` is short for `/buffer close`.
 - `/buffer`: lists all of them with their numbers
 - `/buffer 3`: opens the third buffer. `/3` does so too, unless window_number_commands is off
+{desktop:Alt+1 to Alt+0 go to buffers 1 to 10 and {more_buffers} go to 11 to 20. Change them with `/set keys_conversations` and `/set keys_more_buffers`. If you already use the latter keys, you keep them. For later buffers use Go to buffer or type the number, such as `/21`.}
 - `/buffer last`: goes back to where you were
 - `/buffer active`: goes to the next one with something unread, mentions and private messages first
 - `/buffer active back`: the same, the other way through the list

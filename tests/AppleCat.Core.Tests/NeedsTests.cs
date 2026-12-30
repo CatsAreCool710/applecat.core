@@ -83,6 +83,7 @@ public sealed class NeedsTests
 
     [Theory]
     [InlineData("keys_conversations")]
+    [InlineData("keys_more_buffers")]
     [InlineData("keys_messages")]
     [InlineData("keys_messages_other")]
     [InlineData("nicklist_roles")]

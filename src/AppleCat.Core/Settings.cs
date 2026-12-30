@@ -72,30 +72,84 @@ public enum NumberKeys
 
     /// <summary>The numbers do nothing.</summary>
     None,
+
+    /// <summary>Command and Option on a Mac. On other systems these keys can type letters.</summary>
+    CtrlAlt,
 }
 
 /// <summary>
-/// What is held with the numbers for each of the three things they do. Two of them can't have the
+/// What is held with the numbers for each of the things they do. Two of them can't have the
 /// same keys, since only one would answer.
 /// </summary>
 public static class NumberKeyUses
 {
-    /// <summary>What uses these keys already, apart from one of the uses, or null: "conversations", "messages" or "more with messages".</summary>
+    /// <summary>Who has these numbers, apart from use 0 (buffers), 1 or 2 (messages) or 3 (buffers 11 to 20).</summary>
     public static string? Taken(Preferences preferences, NumberKeys keys, int except)
     {
         ArgumentNullException.ThrowIfNull(preferences);
-        NumberKeys[] all = [preferences.ConversationKeys, preferences.MessageKeys, preferences.OtherMessageKeys];
-        var by = keys == NumberKeys.None ? -1 : Array.FindIndex(all, k => k == keys);
+        if (keys == NumberKeys.None)
+        {
+            return null;
+        }
+
+        NumberKeys[] all = [preferences.ConversationKeys, preferences.MessageKeys, preferences.OtherMessageKeys, preferences.MoreConversationKeys];
+        var by = Array.FindIndex(all, k => k == keys);
         by = by == except ? Array.FindIndex(all, except + 1, k => k == keys) : by;
-        return by < 0 ? null : new[] { "conversations", "messages", "more with messages" }[by];
+        if (by >= 0)
+        {
+            return new[] { "conversations", "messages", "more with messages", "buffers 11 to 20" }[by];
+        }
+
+        // Someone may already have these numbers, even as the start of a longer shortcut.
+        return except == 3 && HasShortcut(preferences, keys) ? "a shortcut" : null;
+    }
+
+    private static bool HasShortcut(Preferences p, NumberKeys keys)
+    {
+        var prefix = keys switch
+        {
+            NumberKeys.Alt => "Alt+",
+            NumberKeys.Ctrl => "Ctrl+",
+            NumberKeys.AltShift => "Alt+Shift+",
+            NumberKeys.CtrlShift => "Ctrl+Shift+",
+            NumberKeys.CtrlAlt => "Ctrl+Alt+",
+            _ => "",
+        };
+
+        bool Matches(string? text) => text is not null && text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && text.Length > prefix.Length && char.IsAsciiDigit(text[prefix.Length])
+            && (text.Length == prefix.Length + 1 || text[prefix.Length + 1] == ',');
+        return p.Keys.Any(a => !a.Key.StartsWith(Shortcuts.TerminalPrefix, StringComparison.Ordinal) && Matches(a.Value))
+            || Shortcuts.CommandsFor(p, ClientKind.Gui).Keys.Any(Matches);
+    }
+
+    /// <summary>After an edit to shortcuts, leave the user's own keys in place of the newer set of ten.</summary>
+    public static void CheckMore(Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        if (Taken(preferences, preferences.MoreConversationKeys, 3) is not null)
+        {
+            preferences.MoreConversationKeys = NumberKeys.None;
+        }
     }
 
     /// <summary>The first keeps its keys, and those after it have none, for settings that have two the same.</summary>
     internal static void Check(Preferences preferences)
     {
+        // Settings brought over from a Mac mustn't take the right Alt key away from typing.
+        if (!Needs.IsMac())
+        {
+            static NumberKeys ForTyping(NumberKeys keys) => keys == NumberKeys.CtrlAlt ? NumberKeys.None : keys;
+            preferences.ConversationKeys = ForTyping(preferences.ConversationKeys);
+            preferences.MessageKeys = ForTyping(preferences.MessageKeys);
+            preferences.OtherMessageKeys = ForTyping(preferences.OtherMessageKeys);
+            preferences.MoreConversationKeys = ForTyping(preferences.MoreConversationKeys);
+        }
+
         preferences.MessageKeys = preferences.MessageKeys == preferences.ConversationKeys ? NumberKeys.None : preferences.MessageKeys;
         preferences.OtherMessageKeys = preferences.OtherMessageKeys == preferences.ConversationKeys || preferences.OtherMessageKeys == preferences.MessageKeys
             ? NumberKeys.None : preferences.OtherMessageKeys;
+        CheckMore(preferences);
     }
 }
 
@@ -1973,6 +2027,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>What is held with the numbers to go to a conversation.</summary>
     public NumberKeys ConversationKeys { get; set; } = NumberKeys.Alt;
 
+    /// <summary>What is held with the numbers to go to buffers 11 to 20.</summary>
+    public NumberKeys MoreConversationKeys { get; set; } = Needs.IsMac() ? NumberKeys.CtrlAlt : NumberKeys.AltShift;
+
     /// <summary>What is held with the numbers to read one of the newest messages.</summary>
     public NumberKeys MessageKeys { get; set; } = NumberKeys.Ctrl;
 
@@ -1984,7 +2041,7 @@ public sealed class Preferences : ISoundChoice
     public MessageAction MessageThrice { get; set; } = MessageAction.CopyLink;
 
     /// <summary>What is held with the numbers for more of these. On a Mac, Command+Shift+3 to 5 take pictures of the screen.</summary>
-    public NumberKeys OtherMessageKeys { get; set; } = OperatingSystem.IsMacOS() ? NumberKeys.AltShift : NumberKeys.CtrlShift;
+    public NumberKeys OtherMessageKeys { get; set; } = Needs.IsMac() ? NumberKeys.AltShift : NumberKeys.CtrlShift;
 
     public MessageAction OtherMessageOnce { get; set; } = MessageAction.CopyOther;
 
@@ -2697,6 +2754,7 @@ public sealed partial class SettingsStore(string folder)
     private Settings Clean(Settings settings)
     {
         settings.Preferences.Keys ??= [];
+        settings.Preferences.CommandKeys ??= [];
         settings.Preferences.TextScale = Math.Clamp(settings.Preferences.TextScale, 0.5, 4);
         settings.Preferences.FoldsMessagesAt = settings.Preferences.FoldsMessagesAt <= 0 ? 0 : Math.Max(100, settings.Preferences.FoldsMessagesAt);
         settings.Preferences.LineHeight = Math.Clamp(settings.Preferences.LineHeight, 100, 250);

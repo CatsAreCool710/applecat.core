@@ -664,6 +664,7 @@ $window
 /set keys_messages_other_twice
 /set keys_messages_three_times
 /set keys_messages_twice
+/set keys_more_buffers
 /set kick_first_on_kickban
 /set kick_message
 /set knockout_time
@@ -1522,6 +1523,7 @@ NoticePlace: Window
 NumberKeys: Alt
 NumberKeys: AltShift
 NumberKeys: Ctrl
+NumberKeys: CtrlAlt
 NumberKeys: CtrlShift
 NumberKeys: None
 OtrAnswer: Everyone
@@ -1747,6 +1749,7 @@ Preferences.MissedMinutes
 Preferences.MissedMost
 Preferences.MissedPeople
 Preferences.MissedTimes
+Preferences.MoreConversationKeys
 Preferences.MostAccountsToAsk
 Preferences.MostByWildcard
 Preferences.MostNetjoinNicks

@@ -369,6 +369,7 @@ public static class Options
             Choice<Preferences, NickAction>("nick_click", "What a double click or Enter on a nick does", p => p.NickClick, (p, v) => p.NickClick = v),
             Choice<Preferences, MiddleClick>("mouse_middle", "What a click with the middle button on a buffer does", p => p.MiddleClick, (p, v) => p.MiddleClick = v),
             Held("keys_conversations", "What to hold with a number to go to a buffer", 0, p => p.ConversationKeys, (p, v) => p.ConversationKeys = v),
+            Held("keys_more_buffers", "What to hold with a number to go to buffers 11 to 20", 3, p => p.MoreConversationKeys, (p, v) => p.MoreConversationKeys = v),
             Held("keys_messages", "What to hold with a number to read one of the newest messages", 1, p => p.MessageKeys, (p, v) => p.MessageKeys = v),
             Choice<Preferences, MessageAction>("keys_messages_once", "What those keys do with the message", p => p.MessageOnce, (p, v) => p.MessageOnce = v),
             Choice<Preferences, MessageAction>("keys_messages_twice", "What they do when pressed twice quickly", p => p.MessageTwice, (p, v) => p.MessageTwice = v),
@@ -1064,14 +1065,24 @@ public static class Options
         };
     }
 
+    internal static ImmutableArray<string> NumberKeyChoices(bool mac) =>
+        [.. Enum.GetValues<NumberKeys>().Where(k => mac || k != NumberKeys.CtrlAlt).Select(NameOf)];
+
     /// <summary>What is held with the numbers. The other uses keep theirs.</summary>
     private static NamedSetting<Preferences> Held(string name, string about, int use, Func<Preferences, NumberKeys> read, Action<Preferences, NumberKeys> write)
     {
         var usual = Choice(name, about, read, write);
         return usual with
         {
+            Choices = NumberKeyChoices(OperatingSystem.IsMacOS()),
             Write = (p, text) =>
             {
+                var choices = NumberKeyChoices(Needs.IsMac());
+                if (!choices.Contains(text, StringComparer.OrdinalIgnoreCase))
+                {
+                    return $"{name} is one of {string.Join(", ", choices)}";
+                }
+
                 var before = read(p);
                 if (usual.Write(p, text) is { } wrong)
                 {
