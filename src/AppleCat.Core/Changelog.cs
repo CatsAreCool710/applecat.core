@@ -50,7 +50,21 @@ public static partial class Changelog
     public static string Join(IEnumerable<ChangelogSection> sections)
     {
         var all = sections.ToList();
-        return all.Count == 1 ? all[0].Text.Trim() : string.Join("\n\n", all.Select(s => $"## {s.Version}{(s.Date.Length > 0 ? ", " + s.Date.ToLowerInvariant() : "")}\n\n{s.Text.Trim()}"));
+        return all.Count == 1 ? News(all[0]) : string.Join("\n\n", all.Select(s => $"## {s.Version}{(s.Date.Length > 0 ? ", " + s.Date.ToLowerInvariant() : "")}\n\n{News(s)}"));
+    }
+
+    private static string News(ChangelogSection section)
+    {
+        var text = section.Text.Trim();
+        if (section.Date.Length == 0)
+        {
+            var notes = text.ReplaceLineEndings("\n");
+            const string Rule = "\n\n---\n\n";
+            var end = notes.IndexOf(Rule, StringComparison.Ordinal);
+            if (end >= 0 && notes.StartsWith("### Downloads\n\n- [", StringComparison.Ordinal))
+                return notes[(end + Rule.Length)..].Trim();
+        }
+        return text;
     }
 
     [GeneratedRegex(@"^## \[(?<version>[^\]\n]+)\](?: - | )?(?<date>[^\n]*)$", RegexOptions.Multiline)]

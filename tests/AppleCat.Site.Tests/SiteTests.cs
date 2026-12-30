@@ -176,6 +176,25 @@ public sealed class SiteTests : IDisposable
         Assert.Empty(PageCheck.Problems(Site));
     }
 
+    [Theory]
+    [InlineData("windows", "setup.exe")]
+    [InlineData("mac", ".dmg")]
+    [InlineData("linux", "applecat")]
+    [InlineData("terminal", "applecat-cli")]
+    public void The_download_page_names_the_files_and_where_to_find_them(string system, string file)
+    {
+        Guides();
+        using var page = Read(system + "/index.html");
+        var getting = page.QuerySelector("main a[href$='/releases']")!.ParentElement!.TextContent;
+        Assert.Contains("Assets", getting, StringComparison.Ordinal);
+        Assert.Contains(file, getting, StringComparison.Ordinal);
+        if (system is "linux" or "terminal")
+        {
+            Assert.Contains("x86_64.tar.gz", getting, StringComparison.Ordinal);
+            Assert.Contains("aarch64.tar.gz", getting, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void Every_page_gives_a_way_to_ask_for_help_without_an_account()
     {

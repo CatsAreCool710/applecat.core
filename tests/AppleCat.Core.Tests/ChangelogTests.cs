@@ -48,6 +48,20 @@ public class ChangelogTests
     public void A_date_can_have_a_dash_before_it(string head, string date) => Assert.Equal(date, Assert.Single(Changelog.Read(head + "\n\n- a")).Date);
 
     [Fact]
+    public void Updaters_leave_the_downloads_out_of_the_news()
+    {
+        const string Links = "### Downloads\n\n- [App](https://example.org/file)\n\n---\n\n";
+        const string Body = "### Since the last development build\n\n- A\n\n### Everything new in the next version\n\n- B";
+        var latest = new ChangelogSection("0.4.0-dev.3", "", Links + Body);
+        var older = new ChangelogSection("0.4.0-dev.2", "", (Links + "Earlier changes").ReplaceLineEndings("\r\n"));
+        Assert.Equal(Body, Changelog.Join([latest]));
+        Assert.Equal("## 0.4.0-dev.3\n\n" + Body + "\n\n## 0.4.0-dev.2\n\nEarlier changes", Changelog.Join([latest, older]));
+        Assert.Equal(Body, Changelog.Since([latest, older], older.Version));
+        Assert.Equal(Links + Body, Changelog.Join([latest with { Date = "Unreleased" }]));
+        Assert.Equal("### Downloads\n\n- News", Changelog.Join([latest with { Text = "### Downloads\n\n- News" }]));
+    }
+
+    [Fact]
     public void Finds_what_is_new_since_a_version()
     {
         var all = Changelog.Read(Text);

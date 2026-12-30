@@ -35,16 +35,16 @@ internal static partial class GuidePages
     [
         new("windows", "AppleCat for Windows", "Windows", ClientVersion.Windows,
             "For 64-bit Windows 10, version 1809 or later, and Windows 11. It works with NVDA, JAWS, Narrator and other screen readers.",
-            $"<a href=\"{GitHub}applecat.windows/releases\">Download it from GitHub</a>, as an installer, whose name ends in setup.exe, or as a portable zip file."),
+            $"<a href=\"{GitHub}applecat.windows/releases\">Download it from GitHub</a>. Under Assets, choose the file ending in setup.exe to install AppleCat or portable.zip to run it without installing."),
         new("mac", "AppleCat for the Mac", "the Mac", ClientVersion.Mac,
             "For macOS 14 and later. It works with VoiceOver.",
-            $"<a href=\"{GitHub}applecat.mac/releases\">Download it from GitHub</a>, as a disk image, whose name ends in .dmg."),
+            $"<a href=\"{GitHub}applecat.mac/releases\">Download it from GitHub</a>. Under Assets, choose AppleCat for the Mac (disk image). Its file name ends in .dmg."),
         new("linux", "AppleCat for the Linux desktop", "the Linux desktop", ClientVersion.Linux,
             "For 64-bit Linux with GTK 4.14 or later. It works with Orca and Cthulhu.",
-            $"<a href=\"{GitHub}applecat-pkgbuilds\">Packages for Arch Linux</a>, or <a href=\"{GitHub}applecat.linux/releases\">download applecat from GitHub</a>."),
+            $"<a href=\"{GitHub}applecat-pkgbuilds\">Packages for Arch Linux</a>, or <a href=\"{GitHub}applecat.linux/releases\">download applecat from GitHub</a>. Under Assets, choose applecat for your processor. The name ends in x86_64.tar.gz for x86-64 or aarch64.tar.gz for Arm64."),
         new("terminal", "AppleCat in the terminal", "the terminal", ClientVersion.Terminal,
             "For 64-bit Linux, on a text console, in a terminal window or over SSH, also in GNU Screen and tmux. It works with Fenrir, Orca and Cthulhu. The program is called applecat-cli.",
-            $"<a href=\"{GitHub}applecat-pkgbuilds\">Packages for Arch Linux</a>, or <a href=\"{GitHub}applecat.linux/releases\">download applecat-cli from GitHub</a>."),
+            $"<a href=\"{GitHub}applecat-pkgbuilds\">Packages for Arch Linux</a>, or <a href=\"{GitHub}applecat.linux/releases\">download applecat-cli from GitHub</a>. Under Assets, choose applecat-cli for your processor. The name ends in x86_64.tar.gz for x86-64 or aarch64.tar.gz for Arm64."),
     ];
 
     /// <param name="folders">The guides of each version by its name, and those for its development builds by its name and -dev.</param>
