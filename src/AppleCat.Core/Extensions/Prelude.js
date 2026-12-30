@@ -182,7 +182,7 @@
   };
 
   const timer = (run, milliseconds, isRepeated, args) => host.addTimer(
-    Math.max(0, Number(milliseconds) || 0), () => functionFor("A timer", run)(...args), isRepeated);
+    Number(milliseconds), () => functionFor("A timer", run)(...args), isRepeated);
 
   // What the settings window has to know about a setting, and how its text becomes a value.
   const settingOf = (name, options) => {
@@ -856,8 +856,8 @@
     applecat, store, secrets, files, fetch, URL,
     console: { log: log(false), info: log(false), debug: log(false), warn: log(true), error: log(true) },
     programs: { run: (program, ...parameters) => host.runProgram(String(program), parameters.map(String)) },
-    setTimeout: (run, time, ...args) => timer(run, time, false, args),
-    setInterval: (run, time, ...args) => timer(run, time, true, args),
+    setTimeout: (run, time = 0, ...args) => timer(run, time, false, args),
+    setInterval: (run, time = 0, ...args) => timer(run, time, true, args),
     clearTimeout: applecat.stop,
     clearInterval: applecat.stop,
     show: value => value === undefined ? "" : words([value]),

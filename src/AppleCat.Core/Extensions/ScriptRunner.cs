@@ -395,7 +395,17 @@ internal sealed class ScriptRunner : IDisposable
         Give("fill", a => Thing<Conversation>(a[1]) is var where && IsHidden(where) ? throw new ArgumentException("That buffer is hidden from scripts")
             : FillFor(where, Text(a, 0)));
         Give("elapsed", _ => App.Clock.GetElapsedTime(App.StartedAt).TotalMilliseconds);
-        Give("addTimer", a => _extension.AddTimer(TimeSpan.FromMilliseconds(Math.Min(TypeConverter.ToNumber(a[0]), int.MaxValue)), () => Call(a[1]), a[2].AsBoolean()));
+        Give("addTimer", a =>
+        {
+            var delay = TypeConverter.ToNumber(a[0]);
+            var repeats = a[2].AsBoolean();
+            if (!double.IsFinite(delay) || delay >= TimeSpan.MaxValue.TotalMilliseconds)
+            {
+                throw new ArgumentException($"{(repeats ? "every" : "after")} needs a number of seconds that fits");
+            }
+
+            return _extension.AddTimer(TimeSpan.FromMilliseconds(Math.Max(0, delay)), () => Call(a[1]), repeats);
+        });
         Do("stopTimer", a => _extension.StopTimer(TypeConverter.ToInt32(a[0])));
 
         Give("networks", _ => List(App.Networks.Select(Number)));

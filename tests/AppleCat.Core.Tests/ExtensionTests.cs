@@ -932,6 +932,46 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void A_script_can_wait_thirty_days_and_repeat_after_thirty_more() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = Start("""
+            applecat.after(30 * 86400, () => applecat.print("once"));
+            applecat.every(30 * 86400, () => applecat.print("again"));
+            """, clock);
+        void Days(int count)
+        {
+            clock.Advance(TimeSpan.FromDays(count));
+            t.App.Extensions.Tick();
+        }
+
+        Days(25);
+        Assert.Empty(Texts(t));
+        Days(5);
+        Assert.Equal(["once", "again"], Texts(t));
+        Days(25);
+        Assert.Equal(["once", "again"], Texts(t));
+        Days(5);
+        Assert.Equal(["once", "again", "again"], Texts(t));
+    });
+
+    [Theory]
+    [InlineData("after", "NaN")]
+    [InlineData("every", "NaN")]
+    [InlineData("after", "Infinity")]
+    [InlineData("every", "1e50")]
+    public void An_impossible_time_names_the_timer(string timer, string value) => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var problem = Load(t, "late", $"applecat.{timer}({value}, () => {{}});");
+        Assert.NotNull(problem);
+        Assert.Contains(timer, problem, StringComparison.Ordinal);
+        Assert.Contains(timer, Assert.Single(t.Failures).Message, StringComparison.Ordinal);
+        t.Failures.Clear();
+        Assert.Null(t.App.Extensions.Find("late"));
+    });
+
+    [Fact]
     public void Timers_run_with_the_clock_of_the_app() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
