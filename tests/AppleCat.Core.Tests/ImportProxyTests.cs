@@ -213,7 +213,12 @@ public sealed class ImportProxyTests : IDisposable
         {
             await using var t = App(new NetworkConfig
             {
-                Name = "Example", Host = "127.0.0.1", Port = 1, Nick = "me", Channels = [new ChannelConfig { Name = "#a" }], SeenUpTo = wasUsed ? DateTimeOffset.UnixEpoch : null,
+                Name = "Example",
+                Host = "127.0.0.1",
+                Port = 1,
+                Nick = "me",
+                Channels = [new ChannelConfig { Name = "#a" }],
+                SeenUpTo = wasUsed ? DateTimeOffset.UnixEpoch : null,
             });
             var result = Importing.AddAll(t.App, Importing.Read(file));
             Assert.Null(t.Network.BuildSettings(null).Proxy);

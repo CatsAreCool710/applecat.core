@@ -4441,7 +4441,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// the other nick is still around, or something of the chat is only for that nick, such as a key. Otherwise it can be
     /// anyone, as many people can share an address. Gives the chats that had it, when nothing says whether it is the same person.
     /// </summary>
-    private IReadOnlyList<string> FollowChat(MessageEvent e, string nick)
+    private List<string> FollowChat(MessageEvent e, string nick)
     {
         if (!Preferences.FollowsChats || e.IsHistory || Find(nick) is not null || e.Sender is not { User.Length: > 0, Host.Length: > 0 } || Config.Conversations.Exists(c => Names.Equals(c.Name, nick)))
         {

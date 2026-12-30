@@ -67,7 +67,7 @@ public class BouncerCopyTests
         }
 
         // One that this test can't fill needs a line here, and a thought about whether it may be copied.
-        string[] complex = ["Channels", "Conversations", "CtcpReplies", "NickColors", "OtrKeys", "Requests", "SpeechFormats", "Spoken", "TimedModes", "ChatsSeenUpTo", "SeenUpTo", "Hidden"];
+        string[] complex = ["Channels", "Conversations", "CtcpReplies", "NickColors", "OtrChats", "OtrKeys", "Requests", "SpeechFormats", "Spoken", "TimedModes", "ChatsSeenUpTo", "SeenUpTo", "Hidden"];
         Assert.Empty(saved.Where(p => JsonNode.DeepEquals(filled[p.Name], usual[p.Name])).Select(p => p.Name).Except(complex));
         var config = JsonSerializer.Deserialize(filled, SettingsJson.Default.NetworkConfig)!;
         (config.Hidden, config.SeenUpTo, config.ChatsSeenUpTo) = (Levels.Joins, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
@@ -75,6 +75,7 @@ public class BouncerCopyTests
         config.Conversations = [new ConversationConfig { Name = "#a", IsMuted = true }];
         config.CtcpReplies = CtcpText.None.Add("VERSION", "filled");
         config.NickColors = [new NickColor()];
+        config.OtrChats = [new OtrKeptChat { Nick = "filled" }];
         config.OtrKeys = [new OtrKnownKey()];
         config.TimedModes = [new TimedMode()];
         config.Requests = [new HeldRequest()];
@@ -143,7 +144,14 @@ public class BouncerCopyTests
     {
         NetworkConfig Of(string name, string command, string user = "me") => new()
         {
-            Name = name, Host = "bnc.example", Bouncer = BouncerKind.Soju, BouncerUser = user, BouncerNetwork = name, Nick = "me", ConnectAtStart = false, CommandsOnConnect = [command],
+            Name = name,
+            Host = "bnc.example",
+            Bouncer = BouncerKind.Soju,
+            BouncerUser = user,
+            BouncerNetwork = name,
+            Nick = "me",
+            ConnectAtStart = false,
+            CommandsOnConnect = [command],
         };
         const string Login = "/msg NickServ IDENTIFY hunter2";
         var settings = new Settings { Networks = [Of("libera", Login), Of("efnet", Login), Of("oftc", "/msg NickServ IDENTIFY other1"), Of("else", Login, "ann"), Of("a", "/join #a"), Of("b", "/join #a")] };

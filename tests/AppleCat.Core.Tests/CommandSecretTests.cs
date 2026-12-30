@@ -51,8 +51,8 @@ public sealed partial class CommandSecretTests
     {
         var asking = Commands.All.Where(c => Secret().IsMatch(c.Usage)).ToList();
         Assert.True(asking.Count > 10);
-        Assert.Empty(asking.Select(c => c.Name).Where(n => !_filled.ContainsKey(n)));
-        Assert.Empty(asking.SelectMany(c => _filled[c.Name].SelectMany(f => c.Aliases.Prepend(c.Name).Select(n => $"/{n} {f}"))).Where(l => !Commands.HasSecret(l)));
+        Assert.DoesNotContain(asking.Select(c => c.Name), n => !_filled.ContainsKey(n));
+        Assert.DoesNotContain(asking.SelectMany(c => _filled[c.Name].SelectMany(f => c.Aliases.Prepend(c.Name).Select(n => $"/{n} {f}"))), l => !Commands.HasSecret(l));
     }
 
     [Theory]
