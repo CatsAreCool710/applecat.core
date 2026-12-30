@@ -72,6 +72,21 @@ public class HelpTests
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     }
 
+    [Theory]
+    [InlineData("windows", "%APPDATA%")]
+    [InlineData("linux", "~/.config")]
+    [InlineData("mac", "~/Library/Application Support")]
+    public void Import_names_only_the_folder_for_this_system(string system, string expected)
+    {
+        string[] folders = ["%APPDATA%", "~/.config", "~/Library/Application Support"];
+        foreach (var program in new[] { "desktop", "terminal" })
+        {
+            var help = Help.Read("help.md", program, system).SelectMany(c => c.Sections).Single(s => s.Name == "import");
+            var text = string.Join(' ', help.Paragraphs);
+            Assert.Equal(expected, Assert.Single(folders, folder => text.Contains(folder, StringComparison.Ordinal)));
+        }
+    }
+
     [Fact]
     public void Marks_leave_whole_sentences()
     {
