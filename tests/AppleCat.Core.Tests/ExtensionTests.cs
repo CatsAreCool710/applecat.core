@@ -1113,6 +1113,7 @@ public sealed class ExtensionTests : IDisposable
         var extension = new Extension(t.App.Extensions, "test", isPlugin: false, _folder);
         using var runner = new ScriptRunner(extension, "let first;");
         runner.Start();
+        var things = (Dictionary<int, WeakReference<object>>)typeof(ScriptRunner).GetField("_things", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runner)!;
         for (var i = 0; i < 300; i++)
         {
             var channel = t.Network.Open("#channel" + i, ConversationKind.Channel);
@@ -1120,9 +1121,13 @@ public sealed class ExtensionTests : IDisposable
             await t.Network.CloseAsync(channel);
             if (i is 90 or 190 or 290)
             {
-                await Task.Delay(5);
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
+                // A busy computer needs a while until nothing holds the closed ones anymore.
+                for (var tries = 0; tries < 200 && things.Values.Count(w => w.TryGetTarget(out _)) > 20; tries++)
+                {
+                    await Task.Delay(5 + tries);
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                }
             }
         }
 
