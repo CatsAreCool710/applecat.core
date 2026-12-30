@@ -25,6 +25,16 @@ namespace AppleCat.Site;
 /// <summary>The website. It has no scripts, and works in any browser.</summary>
 internal static class Pages
 {
+    public const string GitHub = "https://github.com/CatsAreCool710/";
+
+    public static bool IsRepository(string name) => Repositories.Contains(name);
+
+    private static readonly HashSet<string> Repositories = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "applecat.irc", "applecat.core", "applecat.windows", "applecat.linux", "applecat.mac", "applecat-site",
+        "applecat-plugins", "applecat-scripts", "applecat-pkgbuilds", "applecat-plugin-template", "applecat-script-template",
+    };
+
     /// <summary>Writes a page into a folder of its own.</summary>
     /// <param name="depth">How many folders it is under the front page.</param>
     /// <param name="part">Which part of the site it is in.</param>

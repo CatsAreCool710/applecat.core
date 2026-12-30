@@ -27,8 +27,6 @@ namespace AppleCat.Site;
 /// <summary>The front page, a section for each version of AppleCat with its own guides, and where the versions differ.</summary>
 internal static partial class GuidePages
 {
-    private const string GitHub = "https://github.com/CatsAreCool710/";
-
     /// <param name="Name">What it is called in links, and the name of its folder on the site.</param>
     /// <param name="Of">What it is called in a sentence.</param>
     private sealed record Section(string Name, string Title, string Of, ClientVersion Version, string About, string Getting);
@@ -70,7 +68,7 @@ internal static partial class GuidePages
 
         // Each heading there is the title of a guide, so that the guide can lead to it.
         var different = Guide.ReadOne(differences);
-        var text = different.Body(name => $"../windows/{name}/");
+        var text = different.Body(name => name.StartsWith("../", StringComparison.Ordinal) ? name : $"../windows/{name}/");
         var places = Headings().Matches(text).ToDictionary(m => WebUtility.HtmlDecode(m.Groups["text"].Value), m => m.Groups["id"].Value, StringComparer.Ordinal);
         if (isWhole && places.Keys.FirstOrDefault(p => !all.Any(s => (s.Stable ?? s.Dev)!.Any(g => g.Title == p))) is { } wrong)
         {
@@ -113,7 +111,7 @@ internal static partial class GuidePages
                 var next = guides.ElementAtOrDefault(guides.IndexOf(guide) + 1);
                 var others = string.Join(", ", all.Where(o => o.Section != section && (o.Stable ?? o.Dev)?.Any(g => g.Name == guide.Name) == true)
                     .Select(o => $"<a href=\"{up}../{o.Section.Name}/{guide.Name}/\">{Encode(o.Section.Of)}</a>"));
-                Save(output, $"{folder}/{guide.Name}", depth + 1, guide.Title, section.Name, guide.Body(name => $"../{name}/")
+                Save(output, $"{folder}/{guide.Name}", depth + 1, guide.Title, section.Name, guide.Body(name => name.StartsWith("../", StringComparison.Ordinal) ? up + name : $"../{name}/")
                     + $"<p>{(next is null ? "" : $"Next: <a href=\"../{next.Name}/\">{Encode(next.Title)}</a>. ")}<a href=\"../\">All guides for {Encode(section.Of)}</a>.</p>\n"
                     + (others.Length > 0 ? $"<p>This page for other versions: {others}.{(places.TryGetValue(guide.Title, out var place) ? $" <a href=\"{up}../docs/#{place}\">Where they differ</a>." : "")}</p>\n" : ""),
                     $"{guide.Title}, {section.Title}");

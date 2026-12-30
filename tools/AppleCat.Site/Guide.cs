@@ -30,7 +30,6 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
 {
     private static readonly string[] _besides = ["games", "plugins"];
 
-    private const string Repository = "https://github.com/CatsAreCool710/";
     private static readonly MarkdownPipeline _pipeline = new MarkdownPipelineBuilder().UseAutoIdentifiers().UsePipeTables().DisableHtml().Build();
 
     /// <summary>
@@ -55,7 +54,7 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
         // A link to nothing is found here and not by whoever follows it.
         foreach (var guide in all)
         {
-            guide.Body(name => all.Any(g => g.Name == name) ? name : throw new InvalidDataException($"{guide.Name} has a link to {name}, which isn't there."));
+            guide.Body(name => name.StartsWith("../", StringComparison.Ordinal) || all.Any(g => g.Name == name) ? name : throw new InvalidDataException($"{guide.Name} has a link to {name}, which isn't there."));
         }
 
         return all;
@@ -79,10 +78,15 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
             page.RemoveAt(0);
             foreach (var one in page.Descendants<LinkInline>().Where(l => l.Url is { Length: > 0 } url && !url.StartsWith('#') && !url.Contains(':', StringComparison.Ordinal)))
             {
-                // Between repositories, or to a file that isn't a guide.
-                // One to a part of a page has that after it, and those that work on GitHub too have an ending.
-                one.Url = one.Url!.StartsWith("../", StringComparison.Ordinal) ? Repository + one.Url.TrimStart('.', '/')
-                    : one.Url.Split('#', 2) is [var other, var part] ? link(Path.GetFileNameWithoutExtension(other)) + "#" + part : link(Path.GetFileNameWithoutExtension(one.Url));
+                // A link between sections of this site can start the same way as one between repositories.
+                if (one.Url!.StartsWith("../", StringComparison.Ordinal))
+                {
+                    var path = one.Url.TrimStart('.', '/');
+                    one.Url = Pages.IsRepository(path.Split('/', '#', '?')[0]) ? Pages.GitHub + path : link(one.Url);
+                    continue;
+                }
+
+                one.Url = one.Url.Split('#', 2) is [var other, var part] ? link(Path.GetFileNameWithoutExtension(other)) + "#" + part : link(Path.GetFileNameWithoutExtension(one.Url));
             }
 
             return page.ToHtml(_pipeline);

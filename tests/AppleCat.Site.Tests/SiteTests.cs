@@ -90,4 +90,58 @@ public sealed class SiteTests : IDisposable
         Assert.Contains("/plugin find -category writing_and_sending", plugins.Body!.TextContent, StringComparison.Ordinal);
         Assert.Contains("/script find -category channel_games", scripts.Body!.TextContent, StringComparison.Ordinal);
     }
+
+    private void Guides(string without = "", bool crossLink = false)
+    {
+        var chapters = Directory.CreateDirectory(Path.Combine(_folder, "guides")).FullName;
+        File.WriteAllText(Path.Combine(chapters, "01-getting-started.md"), "# Getting started\n" + (crossLink ? "[On Mac](../mac/keys/#next)" : ""));
+        File.WriteAllText(Path.Combine(chapters, "02-keys.md"), "# Shortcuts\n## Next\n");
+        string Page(string name, string text)
+        {
+            var path = Path.Combine(_folder, name + ".md");
+            File.WriteAllText(path, text);
+            return path;
+        }
+
+        var scripting = Page("scripting", "# Scripting\n[Library](../applecat-scripts/tree/dev)");
+        Page("plugins", "# Plugins\n");
+        Page("games", "# Games\n");
+        var differences = Page("differences", "# Versions\n## Shortcuts\n[On the Mac](../mac/keys/)");
+        var folders = new[] { "windows", "mac", "linux", "terminal" }.Where(s => s != without && without != "all")
+            .ToDictionary(v => v, _ => chapters, StringComparer.Ordinal);
+        if (crossLink)
+        {
+            folders.Add("windows-dev", chapters);
+        }
+
+        GuidePages.Write(scripting, differences, Site, folders);
+    }
+
+    [Fact]
+    public void A_link_to_another_version_stays_on_the_site()
+    {
+        Guides();
+        using var page = Read("docs/index.html");
+        Assert.NotNull(page.QuerySelector("a[href='../mac/keys/']"));
+        using var script = Read("mac/scripting/index.html");
+        Assert.NotNull(script.QuerySelector("a[href='https://github.com/CatsAreCool710/applecat-scripts/tree/dev']"));
+    }
+
+    [Fact]
+    public void A_chapter_links_to_another_section_even_in_development_guides()
+    {
+        Guides(crossLink: true);
+        using var released = Read("windows/getting-started/index.html");
+        Assert.NotNull(released.QuerySelector("a[href='../../mac/keys/#next']"));
+        using var development = Read("windows/dev/getting-started/index.html");
+        Assert.NotNull(development.QuerySelector("a[href='../../../mac/keys/#next']"));
+    }
+
+    [Fact]
+    public void A_made_up_repository_is_caught_in_the_finished_page()
+    {
+        const string Wrong = "https://github.com/CatsAreCool710/applecat.nothing/";
+        Pages.Save(Site, "", 0, "AppleCat", "home", $"<a href=\"{Wrong}\">There</a>");
+        Assert.Contains(PageCheck.Problems(Site), p => p.Contains(Wrong, StringComparison.Ordinal));
+    }
 }

@@ -34,7 +34,7 @@ internal static partial class HelpProject
         var index = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var guide in guides)
         {
-            var (file, body) = (guide.Name + ".html", guide.Body(name => name + ".html"));
+            var (file, body) = (guide.Name + ".html", guide.Body(name => name.StartsWith("../", StringComparison.Ordinal) ? new Uri(Core.Extensions.Catalog.Site, name[3..]).AbsoluteUri : name + ".html"));
             Pages.Write(Path.Combine(output, file), Core.HelpPage.Document(guide.Title, body, Style));
             Entry(contents, guide.Title, file);
             index[guide.Title] = file;

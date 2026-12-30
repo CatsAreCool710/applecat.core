@@ -101,6 +101,12 @@ internal static class PageCheck
 
             if (Uri.TryCreate(link, UriKind.Absolute, out var elsewhere) && !elsewhere.IsFile)
             {
+                if (elsewhere.GetLeftPart(UriPartial.Path).StartsWith(Pages.GitHub, StringComparison.OrdinalIgnoreCase)
+                    && elsewhere.Segments.Length > 2 && !Pages.IsRepository(elsewhere.Segments[2].TrimEnd('/')))
+                {
+                    yield return $"links to an unknown repository, {link}";
+                }
+
                 if (element.LocalName != "a")
                 {
                     yield return $"takes {link} from another server";
