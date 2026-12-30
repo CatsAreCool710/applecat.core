@@ -220,4 +220,14 @@ public sealed class SiteTests : IDisposable
 
         Assert.Empty(PageCheck.Problems(Site));
     }
+
+    [Fact]
+    public void Long_code_can_wrap_in_windows_help_without_an_extra_line_break()
+    {
+        var longLine = new string('a', 300);
+        HelpProject.Write([new Guide("plugins", "Plugins", true, _ => $"<pre><code>{longLine}</code></pre>")], Site, "0.1.0");
+        using var page = Read("plugins.html");
+        Assert.Equal(longLine, page.QuerySelector("pre code")!.TextContent);
+        Assert.Contains("pre{white-space:pre-wrap;word-wrap:break-word}", page.QuerySelector("style")!.TextContent, StringComparison.Ordinal);
+    }
 }
