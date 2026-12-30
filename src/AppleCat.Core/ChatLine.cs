@@ -223,6 +223,8 @@ public sealed class ChatLine : ObservableObject
 
     public bool IsHistory { get; init; }
 
+    internal bool IsImported { get; set; }
+
     public long? SendId { get; init; }
 
     /// <summary>The network that <see cref="SendId"/> is from. Others count the same numbers.</summary>

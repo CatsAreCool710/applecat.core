@@ -1990,8 +1990,49 @@ public sealed partial class Conversation : ObservableObject
     /// whether it arrived, or this server doesn't confirm any.
     /// </summary>
     internal ChatLine? FindUnconfirmed(ChatLine line) => Find(line.MessageId) is not null ? null : Lines.FirstOrDefault(l => l is { IsOwn: true, MessageId: null }
-        && (l.SendState == SendState.Unknown || (l.SendState == SendState.Done && line.MessageId is not null)) && l.Kind == line.Kind && l.Text == line.Text
+        && !l.IsImported && (l.SendState == SendState.Unknown || (l.SendState == SendState.Done && line.MessageId is not null)) && l.Kind == line.Kind && l.Text == line.Text
         && (l.Time - line.Time).Duration() < TimeSpan.FromMinutes(10));
+
+    /// <summary>Those outside the buffer that the server might have in this page.</summary>
+    internal List<StoredLine>? EarlierImports { get; set; }
+
+    /// <summary>A log may have only the minute. Each server message uses one copy, even without an id.</summary>
+    internal bool MatchesImport(ChatLine line)
+    {
+        if (Find(line.MessageId) is not null)
+        {
+            return false;
+        }
+
+        bool Same(DateTimeOffset time, LineKind kind, string sender, string text) =>
+            kind == line.Kind && (time.ToUnixTimeSeconds() == line.Time.ToUnixTimeSeconds()
+                || (time.Second == 0 && time.ToUnixTimeSeconds() / 60 == line.Time.ToUnixTimeSeconds() / 60))
+            && Network.Names.Equals(sender, line.Sender) && text.Trim() == line.PlainText.Trim();
+
+        void Correct(StoredLine record) => Network.App.History.Confirm(Network.Config.Id, Network.HistoryKey(Name), record, line.Time, line.MessageId);
+
+        foreach (var other in Lines)
+        {
+            if (other is { IsImported: true, MessageId: null, IsDeleted: false } && !_replayed.Contains(other)
+                && Same(other.Time, other.Kind, other.Sender, other.PlainText))
+            {
+                _replayed.Add(other);
+                Correct(StoredLine.Of(other));
+                Confirm(other, line.Time, line.MessageId);
+                return true;
+            }
+        }
+
+        if (EarlierImports?.Find(l => Same(l.Time, l.Kind, l.Sender, Irc.Text.FormattedText.Strip(l.Text))) is { } earlier)
+        {
+            EarlierImports.Remove(earlier);
+            Correct(earlier);
+            line.IsImported = true;
+            line.StoredId = Task.FromResult(earlier.Id);
+        }
+
+        return false;
+    }
 
     /// <summary>Whether something that is played again is here from when it happened.</summary>
     internal bool HasSame(ChatLine line) => FindSame(line) is not null;

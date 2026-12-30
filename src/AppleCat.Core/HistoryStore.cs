@@ -193,6 +193,26 @@ public sealed partial class HistoryStore : IAsyncDisposable
     /// </summary>
     internal const Levels Imported = Levels.NoAct;
 
+    /// <summary>Possible matches from a log, once for the whole page from the server.</summary>
+    internal Task<List<StoredLine>> ImportedAsync(string networkId, string conversation, DateTimeOffset first, DateTimeOffset last) => Ask(db =>
+    {
+        using var look = Command(db, $"""
+            SELECT {Columns} FROM kept_lines
+            WHERE network = $network AND conversation = $conversation AND time >= $start AND time < $end
+                AND kind <= 2 AND message_id IS NULL AND is_deleted = 0 AND (level & $imported) != 0
+            ORDER BY time, id
+            """, ("$network", networkId), ("$conversation", conversation), ("$start", first.ToUnixTimeMilliseconds() - 60_000),
+            ("$end", last.ToUnixTimeMilliseconds() + 1000), ("$imported", (int)Imported));
+        using var reader = look.ExecuteReader();
+        var lines = new List<StoredLine>();
+        while (reader.Read())
+        {
+            lines.Add(Read(reader, 0));
+        }
+
+        return lines;
+    }, []);
+
     /// <summary>How long a moment is, in milliseconds, as exact as a log has its times.</summary>
     private static long LengthOf(LogLine line) => line.HasSeconds ? 1000 : 60_000;
 

@@ -1301,6 +1301,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             var shown = new ChatLine(App.Wording)
             {
                 StoredId = Task.FromResult(line.Id),
+                IsImported = (line.Level & HistoryStore.Imported) != 0,
                 KeptAt = line.IsOwn ? line.Time : null,
                 Time = line.Time,
                 Kind = line.Kind,
@@ -1409,7 +1410,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             }
 
-            added = ShowPage(conversation, page);
+            if (await ShowPageAsync(conversation, page) is not { } count)
+            {
+                break;
+            }
+
+            added = count;
             if (page.IsEnd || page.Events.IsEmpty)
             {
                 conversation.HasAllFromServer = true;
@@ -1521,7 +1527,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                         conversation.Add(NewLine(LineKind.Info, Levels.ClientNotice, "Some messages are missing here, because there were too many", first.Time.AddTicks(-1), isHistory: true));
                     }
 
-                    ShowPage(conversation, newest);
+                    if (await ShowPageAsync(conversation, newest) is null)
+                    {
+                        return;
+                    }
+
                     break;
                 }
 
@@ -1531,7 +1541,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     return;
                 }
 
-                ShowPage(conversation, page);
+                if (await ShowPageAsync(conversation, page) is null)
+                {
+                    return;
+                }
+
                 came += page.Events.Length;
                 if (page.IsEnd || page.Newest is null || page.Newest.Time < point.Time
                     || (page.Newest.Time == point.Time && (page.Newest.MessageId is null || page.Newest.MessageId == point.MessageId)))
@@ -1818,13 +1832,36 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    private int ShowPage(Conversation conversation, HistoryPage page)
+    private async Task<int?> ShowPageAsync(Conversation conversation, HistoryPage page)
     {
+        if (!conversation.HasAllStored && page.Events.OfType<MessageEvent>().Select(m => m.Time).ToList() is { Count: > 0 } times)
+        {
+            var earlier = await App.History.ImportedAsync(Config.Id, Key(conversation), times.Min(), times.Max());
+            if (!Conversations.Contains(conversation))
+            {
+                return null;
+            }
+
+            if (earlier.Count > 0)
+            {
+                var shown = conversation.Lines.Where(l => l.StoredId is { IsCompletedSuccessfully: true }).Select(l => l.StoredId!.Result).ToHashSet();
+                earlier.RemoveAll(l => l.Id <= conversation.ForgotThrough || shown.Contains(l.Id));
+                conversation.EarlierImports = earlier;
+            }
+        }
+
         conversation.ForgetReplayed();
         var before = conversation.Lines.Count(l => l.IsChat);
-        foreach (var happened in page.Events)
+        try
         {
-            Handle(happened);
+            foreach (var happened in page.Events)
+            {
+                Handle(happened);
+            }
+        }
+        finally
+        {
+            conversation.EarlierImports = null;
         }
 
         if (App.Sees(conversation))
@@ -3607,7 +3644,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        if (e is { IsHistory: true, IsOwn: true } && own?.FindUnconfirmed(line) is { } unsure)
+        if (e.IsHistory && own?.MatchesImport(line) == true)
+        {
+            return;
+        }
+
+        if (!line.IsImported && e is { IsHistory: true, IsOwn: true } && own?.FindUnconfirmed(line) is { } unsure)
         {
             var before = unsure.KeptAt is { } at ? StoredLine.Of(unsure) with { Time = at } : null;
             if (!own.Confirm(unsure, e.Time, e.MessageId))
@@ -3662,7 +3704,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        if (name is not null)
+        if (name is not null && !line.IsImported)
         {
             Keep(name, line);
             if (!e.IsHistory)

@@ -125,6 +125,80 @@ public sealed class LogImportTests : IDisposable
         Assert.Equal(["one", "\u0002two\u0002", "three", "four", "five", "five", "six"], (await Kept(t)).Select(l => l.Text));
     });
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void A_replay_matches_each_imported_line_only_once(bool hasIds, bool hasSeconds) => OneThread.Run(async () =>
+    {
+        var limit = TimeSpan.FromSeconds(20);
+        await using var t = App();
+        var at = TypedTime.First(new DateTime(2021, 5, 1, 12, 0, 0), TimeZoneInfo.Local);
+        var log = string.Concat(new[] { 31, 59 }.Select(s => $"2021-05-01 12:00{(hasSeconds ? $":{s}" : "")} <ann> again\n"));
+        var found = await t.App.LookAtLogAsync(Log("Example #cats.txt", log)).WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Equal(new LogImported(2, 0), await t.App.ImportLogAsync(found).WaitAsync(limit, TestContext.Current.CancellationToken));
+        var here = t.Network.Open("#cats", ConversationKind.Channel);
+        await here.Loading.WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Equal(2, here.Lines.Count(l => l.IsChat));
+        foreach (var second in new[] { 31, 59 })
+        {
+            t.Network.Handle(ModelTests.Said("ann", "again", "#cats", hasIds ? $"id{second}" : null, isHistory: true) with { Time = at.AddSeconds(second) });
+        }
+
+        var lines = here.Lines.Where(l => l.IsChat).ToList();
+        var kept = await Kept(t).WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(2, kept.Count);
+        if (hasIds)
+        {
+            Assert.Equal(["id31", "id59"], kept.Select(l => l.MessageId));
+            Assert.Equal([at.AddSeconds(31), at.AddSeconds(59)], kept.Select(l => l.Time));
+            Assert.Equal(kept.Select(l => (l.MessageId, l.Time)), lines.Select(l => (l.MessageId, l.Time)));
+        }
+
+        Assert.Equal(new LogImported(0, 2), await t.App.ImportLogAsync(found).WaitAsync(limit, TestContext.Current.CancellationToken));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_page_from_the_server_also_matches_older_imported_lines(bool hasId) => OneThread.Run(async () =>
+    {
+        var limit = TimeSpan.FromSeconds(15);
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        var at = TypedTime.First(new DateTime(2021, 5, 1, 12, 0, 0), TimeZoneInfo.Local);
+        config.Conversations.Add(new() { Name = "#cats", CaughtUpTo = at.AddMinutes(-1) });
+        await using var t = new TestApp(config, history: new HistoryStore(Path.Combine(_folder, "history.db"))) { Server = server };
+        var found = await t.App.LookAtLogAsync(Log("Net #cats.txt", "2021-05-01 12:00 <ann> old\n")).WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Equal(new LogImported(1, 0), await t.App.ImportLogAsync(found).WaitAsync(limit, TestContext.Current.CancellationToken));
+        for (var i = 0; i < 210; i++)
+        {
+            t.App.History.Add(config.Id, "#cats", new(at.AddMinutes(2).AddSeconds(i), LineKind.Message, "bob", $"newer {i}"));
+        }
+
+        config.Channels.Add(new() { Name = "#cats" });
+        var opened = t.Network.Open("#cats", ConversationKind.Channel);
+        await opened.Loading.WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Equal(200, opened.Lines.Count(l => l.IsChat));
+        await t.App.StartAsync();
+        await server.Accept("batch message-tags server-time draft/chathistory");
+        await server.Expect("CHATHISTORY TARGETS");
+        await server.Send(":s BATCH +t draft/chathistory-targets", ":s BATCH -t", ":me!u@h JOIN #cats", ":s 366 me #cats :End");
+        await server.Expect("CHATHISTORY AFTER #cats");
+        var here = t.Conversation("#cats");
+        Assert.DoesNotContain(here.Lines, l => l.Text == "old");
+        var stamp = at.AddSeconds(59).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        await server.Send("@draft/chathistory-end :s BATCH +b chathistory #cats", $"@batch=b;time={stamp}{(hasId ? ";msgid=one" : "")} :ann!u@h PRIVMSG #cats :old", ":s BATCH -b");
+        await t.Until(() => here.IsCaughtUp, "the page", 10);
+        Assert.Single(here.Lines, l => l.Text == "old");
+        var kept = Assert.Single(await Kept(t).WaitAsync(limit, TestContext.Current.CancellationToken), l => l.Text == "old");
+        if (hasId)
+        {
+            Assert.Equal(("one", at.AddSeconds(59)), (kept.MessageId, kept.Time));
+        }
+    });
+
     [Fact]
     public void Too_many_identical_lines_are_not_reported_as_known() => OneThread.Run(async () =>
     {
