@@ -6,6 +6,14 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- API 12 for scripts and plugins: `leadsTo`, and `run` with `own`
+- All pages of the website are listed by section
+- A missing page has links to the front page and the guides
+- Struck-out words are named. Use /set speech_formatting all to hear other formatting too, or none for just the words
+- Scripts can see with `leadsTo` which of AppleCat's commands a line leads to, also through aliases
+- /history repair saves readable messages from a damaged file
+- A menu can run its own command even if an alias has the same name
+- A plugin can change the description of an open list with `ListContent.Explain`
 - **Two fonts come with AppleCat:** OpenDyslexic, made for people with dyslexia, and Atkinson Hyperlegible, for people with low vision. `/set font OpenDyslexic` chooses one without installing it. `OwnFonts` has their names, and the folder Fonts their files.
 - **Hidden data in pictures:** where and when a photo was taken, and with what, is removed from JPEG and PNG pictures before they are uploaded. Your own file stays as it is. `/upload -keep FILE` sends one as it is, and `/set upload_clean_pictures off` all of them. Other files that say where they were taken aren't sent without -keep.
 - **Send later:** `/schedule 18:30 hello` sends a message at that time, `/schedule 10m hello` in 10 minutes, and `/schedule tomorrow 9:00 hello` tomorrow. `/schedule` lists those that wait, and moves, edits, removes or sends one. One that couldn't go out at its time isn't sent late: you are told, and it stays in the list.
@@ -246,6 +254,15 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- When you go away or come back on several networks at once, by yourself or with `/aaway`, it is said once, such as "You are away on 3 networks", with one sound (`AwayTogether`).
+- Joining several channels at once uses the keys that are saved for them, and goes out in as few lines as the server takes
+- The script guide points to libraries for shared functions
+- The script guide lists more details of events, addresses and timers
+- The list of saved buffers opens faster in a large history
+- When very many people or unknown channels write at once, only the first 50 get buffers of their own, and the rest goes to the server's buffer. AppleCat says when a list of channels or bans was too long.
+- Once a server has taken your password without seeing it, AppleCat doesn't send the password itself there any more. If the server wants that one day, AppleCat asks you to allow it with /network set sasl_method plain.
+- On a network whose certificate you trust by its fingerprint, files go only to that certificate too. If the server has another one for files, AppleCat tells you its fingerprint and how to trust it as well.
+- Passwords that you tell BitlBee are hidden in messages, logs and saved commands. What is in the history already stays as it is.
 - The website has a section for each version of AppleCat: Windows, Mac, the Linux desktop and the terminal. Each has its own guides, and its own lists of commands and settings (`ClientVersion`). `AppleCat.Site docs` takes the folder of each.
 - `Importing.AddAll` adds imported networks together, and puts what they have into those that are there already. `ImportResult` has the text to tell and connects to them. `Importing.Fate` says what would become of one, and `Known` is only for one that would add nothing. `/import` connects by itself, with `-connect` and `-noconnect` to choose.
 - Imported networks that log in to a bouncer in a server password, or with an account such as ann/libera, are set up as that. Several at one address each took the place of the one before, and only the last was left. Servers of the network itself are left out of them, as trying those went around the bouncer.
@@ -389,6 +406,185 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- A command keeps its shortcut when another action cannot take it
+- On the Mac, help, suggestions and shortcuts say Return, Delete and Forward Delete
+- The script check no longer asks for API 11 just because an argument is called words
+- A script isn't turned off any more because a busy computer needed long to load it
+- Long examples wrap in the help file for Windows
+- The link to Mac shortcuts on the page about differences works
+- The example search on the plugins page finds plugins
+- The website lists the libraries each script needs and links to them
+- A command of a script that is stopped or unloaded while it waits ends too
+- A script can get its data back from the earlier copy if the latest one cannot be read
+- Unloading a script also stops it adding more variables and commands
+- A script can wait more than 25 days before it does something
+- Changing the clock no longer changes how long a script makes you wait
+- An interrupted script no longer sees changes half made
+- Away, quit, part and kick messages and the away nick can use slow variables without holding up the window
+- Leaving with a usual message that is too long gives one answer explaining what happened
+- When several bans end together the channel no longer fills with copies of the ban list
+- `/url` says why a link to a chat server can't be opened
+- A script gets an explanation when a letter cannot fit in a message
+- Script help reads examples without extra marks and the check finds unknown settings
+- The script check tells about more features that need a newer AppleCat
+- The text log catches up after a file was locked and says when it does
+- Exports use the requested end time and a readable network name, and web pages have a language and readable colors
+- The background picture commands can tell when a file isn't a picture
+- A failed change to a sound or color theme leaves the old one intact
+- Color themes can have long names in more languages
+- Text, focus and outlines stay visible on mentions, shaded rows and selections
+- The help for a number in a script or plugin shows how to set it
+- The Settings page explains why the first choice of updates depends on the build installed
+- The Commands page explains how to find the other commands of each program
+- The commands in help are shown as code on a page and read without the marks around them
+- Links on the Commands page now go to a heading that is there
+- Text uploads give an answer even when the site names an unknown encoding
+- AppleCat gives the link when the buffer of an upload is gone
+- A long text still on its way comes back in the draft when drafts are kept
+- A script trial keeps its findings when a script stops and names only what it tried
+- Script trials no longer count timed messages as replies to a bot
+- A timer that repeats no longer hides a game from a script trial
+- A script trial remembers who left and who changed nick
+- Naming a file twice no longer stops a script trial
+- Repeating an announcement shows the answer again too
+- Invitations and reactions follow the choice for speaking mentions on their network
+- Muting a buffer or its sounds also quiets reactions to your messages
+- Commands explain missing names, unavailable choices and when a timer replaces another
+- /clear and /reconnect take a name, and commands say when they cannot use an extra word
+- /accept lists whom you accepted, and /monitor and /invite use all the names you give
+- An alias in /foreach, /allchan or /allserv can no longer repeat a menu action in the open buffer
+- The first row keeps its height even after closing all the other splits
+- Replacing or removing a layout takes confirmation and layout numbers refer to buffers
+- Friends already online are announced together and skipped after a short break
+- AppleCat says when a network has more friends than it can watch
+- /back during Do not disturb lasts through a reconnect
+- A timed away message or one canceled with /back stays off after a reconnect
+- A guess in the emoji list no longer changes the message when you type the second colon
+- Tab offers /script test and /history repair and leaves out /plugin test
+- Tab completes a file or folder name that starts with a quotation mark
+- Tab in a channel finds private chats for /msg, /query and /whois
+- A message to another nick with brackets or a caret no longer counts as a mention of yours
+- The terminal no longer offers four settings that only work in a window
+- The example for back_announce_text gives the time as it is sent
+- -clear and -default work after a setting name too, and unusable away nicks are refused
+- /bind keeps spaces in a command as typed
+- -clear turns off all levels for a setting, a network or a buffer
+- /chanset -default puts one buffer setting back, and the /recv example sends Hello to the channel
+- Speech ignores keep their time and pattern, and a filter for the word here works
+- Ban times can follow the nick, and lists of names work for bans, private chats and adding channels
+- Lifting a ban by nick leaves unfamiliar kinds of bans in place and names them
+- Mistyped and conflicting options are explained before a network, channel, import or export changes
+- Messages arrive without long pauses when many filters use a star
+- Asking for a bouncer's commands no longer removes them
+- Connection problems point out a possible wrong name or port, and messages no longer end with two periods
+- /umode remembers modes sent before the greeting ends
+- AppleCat follows renamed networks on soju and says when the one you asked for is missing
+- When both people ask for a direct chat, either can accept it
+- Direct chats use the same text encoding as the network
+- Closing a channel while it is being joined keeps it closed
+- Channels joined again after a kick are recognized and closed buffers keep their spelling in saved history and exports
+- Commands on joining a channel stop when you leave or the connection breaks
+- When the server keeps you connected, a channel left on another device stays left
+- Messages no longer have to wait behind a long /join list of new channels
+- Messages from imported logs stay in history once when a server plays them back
+- Failed messages from one paste are announced together after a lost connection
+- Closing a buffer after sending a message keeps the message without reopening the buffer
+- Your messages show and read the words the server passed on
+- A message played back after a connection breaks stays in history and logs just once
+- Importing a log keeps repeated lines across pages and reports lines that could not be added
+- When saved passwords can't be read, /script cleanup and /plugin cleanup say that passwords of removed ones aren't counted, and not that nothing is left.
+- Help for /import shows where to find a server list on your system
+- /import reads more server lists, counts skipped servers and can suggest the right file
+- Changing a bouncer address or port moves its other networks too and tells you how many moved
+- Imports keep your network settings and distinguish bouncers on the same computer
+- /server no longer adds a mistyped network name, and /connect takes localhost and IPv6 addresses
+- When a network refuses your nick, AppleCat says how to change it for good
+- Changing your usual nick in Setup works a second time
+- A link to a channel can find the right network when several use the same host
+- Link titles use the page's encoding and /title can try a busy page again
+- /url tells you how many links there are when you ask for one past the last
+- Links keep their last underscore and leave out surrounding quotes and punctuation
+- Removing a network tells you if its history could not be deleted
+- A file in use by a script or plugin no longer stops the whole backup
+- AppleCat tells which commands, aliases and keys a backup leaves out
+- A restore can finish after a file was in use, without losing the earlier history
+- An unusable upload site or encoding is explained before it can be saved
+- The server field points out a port or path and changing servers on the same known network keeps the service address
+- Saving network settings keeps changes made while they were open
+- Settings from newer versions stay when you save
+- Missing or repeated values no longer cost the other settings
+- A settings file in use at startup is kept before the next save
+- Installing an extension no longer holds up the window. A failed update puts the previous files back and a later update starts a script that was left on.
+- Two mistakes in the same script no longer interrupt every message in a busy channel.
+- Reloading a script with a typing mistake leaves it running. A script that failed to start can be turned off and leaves no request for the server.
+- A script can name itself without closing AppleCat. Loading checks the system, AppleCat and the versions of the libraries it needs.
+- Search finds formatted words, smileys and emoji, also beside other words
+- When you import a folder of logs, links in it to other folders are no longer followed, so no log is listed twice.
+- Recent buffers show the buffer that holds your channels, and closed buffers no longer keep a removed network in memory
+- Speech no longer repeats a network name in a shared buffer or says "for at" before a scheduled time
+- Buffers with channels or chats named alike say which network you type to, and /buffer add takes -network NAME
+- Moving a channel between your buffers shows it in the new place at once
+- The spam guard no longer hides or ignores you or a friend of yours in a channel because others repeat what was said.
+- A failed read no longer looks like empty history or the end of older messages
+- Importing a very large or damaged settings file no longer stops AppleCat from answering.
+- Starting with the wrong date no longer deletes old messages and text logs at once
+- A saved password without a value no longer stops AppleCat from connecting.
+- Later output from /exec follows the speech settings, is read again after a pause or /exec -in and goes to the server buffer when its own closes. The count includes lines left out.
+- /exec shows programs that write UTF-16 and keeps letters whole when splitting long lines
+- Restoring settings keeps your history and text logs until you agree to shorter limits
+- When you connect and your certificate can't be read, AppleCat tells you why.
+- Shorter limits for history and text logs wait for your agreement and say how much would go
+- When a server refuses a new account, you hear why at once, also on Ergo servers, and an error about something else is no longer taken for the answer.
+- Deleting old history keeps new messages and removes only the lines counted for the size limit
+- Speech keeps text signs and uses plain channel names, copied messages leave out empty time brackets and times keep their meaning after sleep or in another language
+- A length such as ${topic:40} also works when the topic is a number or the variable is a date
+- Ignoring someone automatically for flooding or spam keeps your own entries
+- Timed ignores end on time in every language, and backups, exports and dates sent to others use the usual year
+- Logging in with NickServ works when you connect with another nick than usual, because AppleCat names your account.
+- Saving keeps the window responsive. Each /save says whether it worked and AppleCat reports a failed last save on starting again
+- A sound or notification that fails no longer interrupts connecting, receiving a file or saving before quitting
+- When a sender leaves out the size, AppleCat says how much arrived and that the size was unknown
+- Declining one file leaves the other offers alone
+- Quitting or missing a reply keeps the part of a file you have. Use /dcc get -new to start a separate copy
+- An event about someone called day or log no longer changes the date of later messages in an imported log
+- Logs added during an import are ready to import when it ends
+- Old logs with month names in other languages and logs starting in the hour when clocks go back are read on the right day
+- Importing old logs reads messages split across lines, actions and events with tabs, and tells quits and the program's own lines apart from actions
+- After restoring a backup from Windows on Linux or a Mac, the certificate that you log in with is found.
+- A search, join or direct chat that takes time leaves you where you went
+- The last private chat key leads back after a chat opens by itself
+- Messages behind a dialog stay unread until it closes
+- A reply waiting for a chat is saved with its draft
+- A draft and lines still loading under a channel's new name come along too
+- A renamed channel keeps its bots, timed bans, bookmarks and place. Earlier lines under its new name stay in the same buffer
+- Replies that could not be sent and text from scripts stay with what you wrote
+- Closing a chat or a network clears its notifications
+- A failed export could leave an unfinished file on the drive
+- A message that came while you were deciding about a closed chat could be deleted with its old history
+- A slow clock or a failed read could leave lines out of an export
+- An export leaves an existing file ending in .part alone
+- Scheduled messages follow a change of nick or channel. If a person can't be found or somebody else has the nick, the message waits for you
+- A timer returns to a reopened buffer. Closing a buffer of your own stops its timers
+- A timer runs a command with or without a slash and points to /say for messages
+- /schedule at 9 means nine in the morning. /schedule in 9 means nine minutes from now
+- The numbers in /schedule stay put until you list the messages again. You hear when a message you were changing went out or was removed
+- When a file isn't uploaded because the site took too long, AppleCat says so
+- The window for making an account shows the server's reason without waiting for a minute
+- A message played again after reconnecting appears only once and another at the same time reaches the text log
+- Messages still waiting to go out when you quit are kept as not sent in the history
+- Reactions are offered only when they can reach the right message
+- /cap tells you if the server refuses, warns when turning off batches and leaves out a choice that can't be turned off
+- Someone who is verified for Off-the-Record stays so when they had another nick before
+- AppleCat gets missed messages even when history is turned on after connecting or the server gives one line at a time
+- AppleCat finds replies beyond the first page of missed messages and tells you when it can't check every private chat
+- The help about updates of scripts says that AppleCat tells you when looking for them hasn't worked for weeks
+- Unloading a script ends its waiting commands
+- People who speak through a bridge can play games and vote
+- A nick change from history no longer sends a script to the wrong person
+- Scripts can change their settings and learn when a value is out of range
+- Tab offers words after the first part of a script command
+- A PNG that says how it is turned no longer lies on its side after it was uploaded
+- FiSH messages with tabs, or with curly quotes from older programs, can be read
 - **No message is skipped when this computer's clock is fast:** on servers that keep a history but don't confirm your own messages, answers from just after one of yours could be left out when AppleCat connected again. Your own messages aren't shown twice there any more either.
 - **One clock for all lines:** when this computer's clock is off, your own messages and what AppleCat tells you get the server's time, as the messages of others have. They no longer stand at a wrong place or show a wrong time.
 - A script that holds a channel after it was closed can always ask it for its `name`, `key`, `title`, `kind` and `network`. That sometimes failed with "It is closed", depending on when memory was cleaned up.
@@ -445,3 +641,52 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - A script whose functions call each other without end is stopped, not the program. `/script install` doesn't install a plugin.
 - A channel list, a WHOIS or saving the settings that failed once can be tried again.
 - A server window's own `speech_not_open` counts.
+
+### Security
+
+- A link to an e-mail address opens with only the address
+- AppleCat asks before it opens an ftp or gemini link, since another program opens it. The sites in link_trusted aren't asked about
+- In an encrypted chat, /upload tells you that the file itself isn't encrypted.
+- What scripts add for messages, nicks and buffers does nothing in encrypted buffers, also by a key or as a command, unless you let scripts read those
+- A private chat no longer goes on with someone else who writes from the same address. They get a chat of their own, and AppleCat tells you whose address it was.
+- Debug reports leave out more: your real name, your friends, the people in your channels, and passwords in lines that couldn't be sent.
+- A server can no longer open any number of channels by saying that you joined them. AppleCat tells you when messages from many people or channels go to the server's buffer instead.
+- Opening a link to a channel no longer replaces the key that you saved for it, unless the new one works. AppleCat says when the link has another key.
+- A password that you type when NickServ asks is only kept once it worked, and for the nick that AppleCat asked about. On a connection without encryption the question says so. Accounts that you make or log in to this way use SASL where the server has it, and are logged in again when the connection comes back.
+- A very long entry in a list of bans no longer ends AppleCat when you look for who is banned.
+- Passwords in /connect, /die and /restart are kept with your other passwords when you use them in an alias or shortcut, and no longer come back with the Up key.
+- Importing networks only opens certificates that are on this computer. For one elsewhere, choose it in the settings of the network.
+- When a login can't be imported from another program, AppleCat says how the network logged in there, and doesn't connect to it by itself. The password of an account no longer goes to the server in its place, and passwords from older files come along.
+- Importing networks from another program brings their SOCKS5 or HTTP proxies along. A network whose proxy can't be taken over doesn't connect by itself, and AppleCat tells you which. A proxy that you set in AppleCat stays.
+- In an alias, on a key or on a timer, a variable with the words of others, such as $topic, is only a text for the program that /exec starts, and never a part of the command
+- Scripts and plugins can take colors and unseen signs out of texts from elsewhere, such as titles, so that they don't change the rest of a message
+- A file or a text goes only to the upload site or paste site in the settings. When the site wants it sent to another address, AppleCat says which
+- A picture whose hidden data is removed before it is uploaded also loses a name with the date in it, and goes as picture.jpg
+- When a picture or film has hidden data that can't be removed, such as when it was taken, AppleCat says so before it is uploaded, and /upload -keep sends it anyway. GIF pictures are cleaned like JPEG and PNG
+- A network that you add from your bouncer no longer gets the commands on connecting, friends, names and logs of the network it was added from. AppleCat names those that send the same password on connecting. If you added networks that way, take the commands away there and change that password, as another network may have got it.
+- What AppleCat sends to a bot after joining a channel goes away when you close the channel, stays with it when it is renamed, and is never sent while no bot is set for it. Commands and keys that closed channels left behind are deleted, and AppleCat names them. If such a command has a password, change it to be safe.
+- Pages that scripts show, and what is new in a version, load no pictures from websites, and only links to websites can be opened from them
+- When looking for updates of scripts and plugins hasn't worked for two weeks, AppleCat tells you once, with the reason
+- What a script uses is told more fully: also files, pages and other servers that it reaches with commands. Trying out a script no longer writes files or looks up addresses outside of the trial
+- Only you can change who gets to see encrypted messages, such as with /set scripts_read_encrypted. A script that tries is told how you do it
+- When someone connects to your computer for a file or a direct chat, only the address that the server shows for them is let in, or you are told from where they came
+- A script that is nested too deeply to be read is named, and doesn't stand in the way of the others.
+- Nothing but the picture itself is left in a PNG that is uploaded, also where it says by whom or with what it was made
+- /setkey with a key of several words doesn't take its first word for someone's nick any more
+- Removing a script or plugin deletes its passwords and keys, and asks whether to delete its other data. /script cleanup and /plugin cleanup do it for those that you removed before.
+- Nothing that comes from a server is shown in a direct chat any more, whatever the nick
+- Keys that a script sends to a website don't go along to another one.
+- A PNG or JPEG with something after its end, such as a line break or a second picture, is uploaded without it and without its hidden data
+- Reactions aren't sent in encrypted conversations any more, as they can't be encrypted
+- While the keyring is locked, Off-the-Record waits for your key and doesn't make a new one
+- Strangers whose messages are held back wait with Off-the-Record too
+- Pictures from the web are only shown when they are PNG, JPEG, GIF or WebP, whatever the site says they are
+- While Off-the-Record starts again with /otr init, what you type isn't sent with the old keys any more
+- With a proxy, titles and pictures aren't looked up for links to devices in the proxy's own network, such as printer.lan
+- When an Off-the-Record message can't be read because one side was closed, both people are told, and nothing you type there goes out unencrypted until you say so
+- /title and pictures of links no longer fail with an error when a page is damaged or says that its letters are UTF-7
+- A library from a file replaces the one that your scripts use only when you say so.
+- A message with an odd link in it sounds and is notified of like any other, and its menu and /title work
+- Updates leave alone the scripts and plugins that you made or changed, and keep your files when you replace them.
+- Programs that AppleCat starts, for /exec and scripts too, are found only where the system has them, and never in the folder that AppleCat was started from. For one of your own, type its whole path, or ./ before the name for one in the folder of /set exec_folder
+- An Off-the-Record line for another program of yours isn't told as a lost conversation any more, and text that only begins with ?OTR is shown
