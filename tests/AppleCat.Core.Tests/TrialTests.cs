@@ -247,7 +247,7 @@ public sealed class TrialTests : IDisposable
         source = bad == "games" ? source.Replace("text === \"7\") { end(where.key); where.say(\"Yes!\"); }", "text) { where.say(`Not ${text}`); }", StringComparison.Ordinal) : source;
         Assert.NotEqual(Good, source);
         var result = await Try(source);
-        Assert.True(result.Problems.Any(p => p.Contains(expected, StringComparison.Ordinal)), string.Join('\n', result.Problems));
+        Assert.True(result.Problems.Any(p => p.Contains(expected, StringComparison.Ordinal)), string.Join('\n', result.Problems.Concat(result.Notes)));
     });
 
     [Fact]

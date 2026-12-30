@@ -368,27 +368,42 @@ internal sealed class ScriptTrial : IDisposable
         _doing = $"a bot talks after {example}";
         _tried.Add("a bot");
         var answers = 0;
+        var isReached = true;
         foreach (var text in Talk.Take(12).Concat(Sent().Select(s => s.Text).Take(3)))
         {
             await _server.SayAsync(TrialServer.Bot, text);
             // Give the reply time to reach the server before the next timer runs.
             await SettleAsync();
-            if (Stopped() || !await _server.SentAsync(Network))
-            {
-                return;
-            }
+            isReached = !Stopped() && await _server.SentAsync(Network);
             answers += Sent().Count;
-            await PassAsync(1);
-            if (Stopped() || !await _server.SentAsync(Network))
+            if (!isReached)
             {
-                return;
+                break;
             }
+
+            await PassAsync(1);
+            isReached = !Stopped() && await _server.SentAsync(Network);
             Sent();
+            if (!isReached)
+            {
+                break;
+            }
         }
 
         if (answers > 2)
         {
             Problem($"It answers a bot after {example}. Two bots that answer each other never stop. message.isTalk is true only for what people say");
+        }
+
+        if (!isReached)
+        {
+            // What was found until here counts all the same.
+            if (!Stopped())
+            {
+                _notes.Add($"The pretend network took too long to answer, so not everything was tried after {example}. Try again when the computer has less to do");
+            }
+
+            return;
         }
 
         _doing = $"someone changes their nick after {example}";

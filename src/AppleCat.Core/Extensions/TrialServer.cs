@@ -122,7 +122,7 @@ internal sealed class TrialServer : IDisposable
         }
 
         return await network.SendAsync("END", $"trial{number}")
-            && await Task.WhenAny(answered.Task, Task.Delay(1_000, _ending.Token)) == answered.Task;
+            && await Task.WhenAny(answered.Task, Task.Delay(10_000, _ending.Token)) == answered.Task;
     }
 
     /// <summary>Waits for the answer to a ping after the server's lines.</summary>
