@@ -5311,7 +5311,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else if (line.IsOwn && Find(e.Conversation) is { } where)
         {
-            App.Sound(SoundEvent.Reacted, null);
+            App.Sound(SoundEvent.Reacted, where, default, e.Sender.Name, where.IsPrivate);
             var text = $"{e.Sender.Name} reacted {e.Reaction} to {Wording.Shorten(line.PlainText)}";
             if (!IsUnspoken(e.Sender, e.Conversation))
             {

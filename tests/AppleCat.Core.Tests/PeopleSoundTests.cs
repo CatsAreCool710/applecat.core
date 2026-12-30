@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.IO.Compression;
+using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -38,6 +39,44 @@ public sealed class PeopleSoundTests : IDisposable
     }
 
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
+
+    [Theory]
+    [InlineData("muted")]
+    [InlineData("sounds off")]
+    [InlineData("network quiet")]
+    public void Reactions_are_only_heard_where_sounds_are_on(string quiet) => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var a);
+        var sounds = new List<SoundEvent>();
+        t.App.Sounded += sounds.Add;
+        t.Network.Handle(ModelTests.Said("me", "hello", id: "1", isOwn: true));
+        a.IsMuted = quiet == "muted";
+        a.SoundsMutedUntil = quiet == "sounds off" ? DoNotDisturb.Always : null;
+        t.Network.Config.MutesSounds = quiet == "network quiet";
+        t.Network.Handle(new ReactionEvent(new IrcSource("ann"), "#a", "1", "x", true, false));
+        Assert.DoesNotContain(SoundEvent.Reacted, sounds);
+
+        a.IsMuted = false;
+        a.SoundsMutedUntil = null;
+        t.Network.Config.MutesSounds = false;
+        t.Network.Handle(new ReactionEvent(new IrcSource("bob"), "#a", "1", "y", true, false));
+        Assert.Single(sounds, s => s == SoundEvent.Reacted);
+    });
+
+    [Fact]
+    public void Someone_let_through_Do_not_disturb_can_also_be_heard_reacting() => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var a);
+        t.Network.Handle(ModelTests.Said("me", "hello", id: "1", isOwn: true));
+        t.App.Quiet.Set(DoNotDisturb.Always);
+        t.App.Quiet.Let("ann", isAllowed: true);
+        var sounds = new List<SoundEvent>();
+        t.App.Sounded += sounds.Add;
+        t.Network.Handle(new ReactionEvent(new IrcSource("bob"), a.Name, "1", "x", true, false));
+        Assert.DoesNotContain(SoundEvent.Reacted, sounds);
+        t.Network.Handle(new ReactionEvent(new IrcSource("ann"), a.Name, "1", "y", true, false));
+        Assert.Single(sounds, s => s == SoundEvent.Reacted);
+    });
 
     [Fact]
     public void One_person_can_have_sounds_for_some_places_only() => OneThread.Run(async () =>
