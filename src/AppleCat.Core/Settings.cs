@@ -21,6 +21,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
@@ -2462,33 +2463,114 @@ public sealed partial class SettingsStore(string folder)
     /// </summary>
     private Settings? ReadAll(string text)
     {
-        List<string> skipped = [];
-        JsonNode? all = null;
+        using var document = JsonDocument.Parse(text);
+        var reading = new Reading();
+        var all = reading.Nodes(document.RootElement, SettingsJson.Default.Settings, "$");
         while (true)
         {
             try
             {
-                var settings = all is null ? JsonSerializer.Deserialize(text, SettingsJson.Default.Settings) : all.Deserialize(SettingsJson.Default.Settings);
-                Skipped = skipped;
+                var settings = all.Deserialize(SettingsJson.Default.Settings);
+                Skipped = reading.Skipped;
                 return settings;
             }
-            catch (JsonException e) when (skipped.Count < 100 && e.Path is { } path)
+            catch (JsonException e) when (e.Path is { } path)
             {
-                all ??= JsonNode.Parse(text);
                 if (all is null || !Remove(all, path))
                 {
                     throw;
                 }
 
-                skipped.Add(path.TrimStart('$', '.'));
+                reading.Skip(path);
             }
+        }
+    }
+
+    private sealed class Reading
+    {
+        private readonly Dictionary<Type, Dictionary<string, JsonPropertyInfo>> _properties = [];
+        private readonly HashSet<string> _kinds = [];
+
+        internal List<string> Skipped { get; } = [];
+
+        internal void Skip(string path)
+        {
+            // One new choice on a hundred networks is only one unfamiliar setting.
+            var kind = string.Join('.', PathPart().Matches(path).Where(m => m.Groups[3].Success).Select(m => m.Groups[3].Value));
+            if (Skipped.Count >= 10_000 || (_kinds.Add(kind) && _kinds.Count > 100))
+            {
+                throw new JsonException("Too many of the settings couldn't be read");
+            }
+
+            Skipped.Add(path.TrimStart('$', '.'));
+        }
+
+        internal JsonNode? Nodes(JsonElement value, JsonTypeInfo? type, string path)
+        {
+            var item = type?.ElementType is { } element ? SettingsJson.Default.GetTypeInfo(element) : null;
+            if (value.ValueKind == JsonValueKind.Array)
+            {
+                var list = new JsonArray();
+                var index = 0;
+                foreach (var entry in value.EnumerateArray())
+                {
+                    var at = $"{path}[{index++}]";
+                    if (entry.ValueKind == JsonValueKind.Null && item is not null && Nullable.GetUnderlyingType(item.Type) is null)
+                    {
+                        Skip(at);
+                    }
+                    else
+                    {
+                        list.Add(Nodes(entry, item, at));
+                    }
+                }
+
+                return list;
+            }
+
+            if (value.ValueKind != JsonValueKind.Object)
+            {
+                return JsonValue.Create(value);
+            }
+
+            Dictionary<string, JsonPropertyInfo>? properties = null;
+            if (type?.Kind == JsonTypeInfoKind.Object && !_properties.TryGetValue(type.Type, out properties))
+            {
+                _properties[type.Type] = properties = type.Properties.ToDictionary(p => p.Name);
+            }
+
+            var some = new JsonObject();
+            foreach (var entry in value.EnumerateObject())
+            {
+                var name = entry.Name;
+                var at = item is null ? $"{path}.{name}" : $@"{path}['{name.Replace(@"\", @"\\", StringComparison.Ordinal).Replace("'", @"\'", StringComparison.Ordinal)}']";
+                var property = properties?.GetValueOrDefault(name);
+                if (some.Remove(name))
+                {
+                    Skip(at);
+                }
+
+                if (entry.Value.ValueKind == JsonValueKind.Null
+                    && (property is { IsSetNullable: false } || item is not null && Nullable.GetUnderlyingType(item.Type) is null))
+                {
+                    Skip(at);
+                    continue;
+                }
+
+                var child = property is null ? item : SettingsJson.Default.GetTypeInfo(property.PropertyType);
+                some[name] = Nodes(entry.Value, child, at);
+            }
+
+            return some;
         }
     }
 
     /// <summary>Takes away what is at a path such as $.Networks[0].Kind or $.Keys['a b'].</summary>
     private static bool Remove(JsonNode root, string path)
     {
-        var parts = PathPart().Matches(path).Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value).ToList();
+        var parts = PathPart().Matches(path).Select(m => m.Groups[1].Success
+            ? m.Groups[1].Value.Replace(@"\'", "'", StringComparison.Ordinal).Replace(@"\\", @"\", StringComparison.Ordinal)
+            : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value).ToList();
         JsonNode? at = root;
         for (var i = 0; i < parts.Count; i++)
         {
@@ -2517,7 +2599,7 @@ public sealed partial class SettingsStore(string folder)
         return false;
     }
 
-    [GeneratedRegex(@"\['((?:[^'])*)'\]|\[(\d+)\]|\.([^.\[]+)")]
+    [GeneratedRegex(@"\['((?:\\.|[^'\\]|'(?!\]))*)'\]|\[(\d+)\]|\.([^.\[]+)")]
     private static partial Regex PathPart();
 
     private readonly Lock _writing = new();
@@ -2580,16 +2662,10 @@ public sealed partial class SettingsStore(string folder)
         return cleaned;
     }
 
-    /// <summary>A file edited by hand can have nulls and doubles where there should be none.</summary>
+    /// <summary>Check values and bring older settings up to date.</summary>
     private Settings Clean(Settings settings)
     {
-        settings.Networks ??= [];
-        settings.Preferences ??= new Preferences();
         settings.Preferences.Keys ??= [];
-        settings.Preferences.CommandKeys ??= [];
-        settings.Preferences.SpellingWords ??= [];
-        settings.Preferences.SpellingLanguage ??= "";
-        settings.Preferences.MentionWords ??= [];
         settings.Preferences.TextScale = Math.Clamp(settings.Preferences.TextScale, 0.5, 4);
         settings.Preferences.FoldsMessagesAt = settings.Preferences.FoldsMessagesAt <= 0 ? 0 : Math.Max(100, settings.Preferences.FoldsMessagesAt);
         settings.Preferences.LineHeight = Math.Clamp(settings.Preferences.LineHeight, 100, 250);
@@ -2598,12 +2674,9 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.BoxSize = Math.Clamp(settings.Preferences.BoxSize, 50, 300);
         settings.Preferences.TreeSize = Math.Clamp(settings.Preferences.TreeSize, 50, 300);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
-        settings.Preferences.SoundSwitches ??= [];
         settings.Preferences.OfSystem = (settings.Preferences.OfSystem ?? []).Where(o => o.Value is not null).ToDictionary(o => o.Key, o => o.Value);
         Options.CheckNumbers(settings.Preferences);
-        settings.Preferences.SoundProfile ??= "";
         settings.Preferences.OwnSoundProfiles = (settings.Preferences.OwnSoundProfiles ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
-        settings.Preferences.SoundFiles ??= [];
         settings.Preferences.SoundsOfPeople = [.. (settings.Preferences.SoundsOfPeople ?? []).Where(p => p is { Who.Length: > 0, Sound.Length: > 0, Channels: not null, Network: not null })];
         foreach (var (who, sound) in settings.Preferences.OldPersonSounds ?? [])
         {
@@ -2615,12 +2688,9 @@ public sealed partial class SettingsStore(string folder)
 
         settings.Preferences.OldPersonSounds = null;
         NumberKeyUses.Check(settings.Preferences);
-        settings.Preferences.LocalAddress ??= "";
         settings.Preferences.ProxyHost ??= "";
         settings.Preferences.ProxyUser ??= "";
         settings.Preferences.LinkPictureWidth = Math.Clamp(settings.Preferences.LinkPictureWidth, 80, 1200);
-        settings.Preferences.WindowFont ??= "";
-        settings.Preferences.BackgroundPicture ??= "";
         settings.Preferences.QuietHours = DoNotDisturb.WhyNotHours(settings.Preferences.QuietHours ?? "") is null ? settings.Preferences.QuietHours! : "";
         settings.Layouts = (settings.Layouts ?? []).Where(l => l.Value is { Places: not null, OwnWindows: not null }).ToDictionary(l => l.Key, l => l.Value);
         settings.Splits = SavedSplits.Checked(settings.Splits);
@@ -2630,19 +2700,8 @@ public sealed partial class SettingsStore(string folder)
             layout.Splits = SavedSplits.Checked(layout.Splits);
         }
 
-        settings.Preferences.TimePattern ??= "";
         settings.Preferences.CtcpReplies = CtcpText.Checked(settings.Preferences.CtcpReplies ?? CtcpText.Usual);
-        settings.Preferences.QuitMessage ??= "";
-        settings.Preferences.PartMessage ??= "";
-        settings.Preferences.KickMessage ??= "";
-        settings.Preferences.AwayMessage ??= "";
-        settings.Preferences.AwayNick ??= "";
-        settings.Preferences.AutoAwayMessage ??= "";
-        settings.Preferences.AwayNews ??= "";
-        settings.Preferences.BackNews ??= "";
-        settings.Preferences.AwayAnswer ??= "";
         settings.Preferences.LogName = LogStyle.WhyNotName(settings.Preferences.LogName ?? "") is null ? settings.Preferences.LogName! : LogStyle.UsualName;
-        settings.Preferences.ExtraLogs ??= [];
         settings.Preferences.Ignored = CleanIgnored(settings.Preferences.Ignored);
         settings.Preferences.TrustedSites ??= [];
 
@@ -2653,11 +2712,7 @@ public sealed partial class SettingsStore(string folder)
             (settings.Preferences.ClosedHistory, settings.Preferences.DeletesClosedHistory) = (ClosedHistory.Delete, false);
         }
 
-        settings.Preferences.UnwantedSites ??= [];
         settings.Preferences.LogTime = LogStyle.WhyNotTime(settings.Preferences.LogTime ??= "") is null ? settings.Preferences.LogTime : LogStyle.UsualTime;
-        settings.Window ??= new WindowPlace();
-        settings.Windows ??= [];
-        settings.Aliases ??= [];
         settings.Extensions = (settings.Extensions ?? []).Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value);
         foreach (var extension in settings.Extensions.Values)
         {
@@ -2665,7 +2720,6 @@ public sealed partial class SettingsStore(string folder)
         }
 
         settings.Windows.RemoveAll(w => w is null || string.IsNullOrWhiteSpace(w.Name));
-        settings.Windows.ForEach(w => w.Network ??= "");
         settings.Networks.RemoveAll(n => n is null);
         foreach (var network in settings.Networks)
         {
@@ -2686,32 +2740,13 @@ public sealed partial class SettingsStore(string folder)
             }
 
             (network.OldAddressKind, network.OldLocalAddress, network.OldUseProxy) = (null, null, null);
-            network.OtherNicks ??= [];
-            network.Channels ??= [];
-            network.CommandsOnConnect ??= [];
-            network.UserModes ??= "";
             network.LogName = LogStyle.WhyNotName(network.LogName ?? "") is null ? network.LogName : null;
-            network.TimedModes ??= [];
-            network.Friends ??= [];
-            network.Bridges ??= [];
             network.OtrKeys ??= [];
             network.OtrFingerprint ??= "";
-            network.UploadHosts ??= [];
             network.Ignored = CleanIgnored(network.Ignored);
-            network.Conversations ??= [];
             network.Conversations.RemoveAll(c => c?.Name is null);
             network.AcceptedCertificates ??= [];
-            network.MentionWords ??= [];
-            network.Filters ??= [];
-            network.SpeechFilters ??= [];
-            network.SpokenName ??= "";
-            network.QuitMessage ??= "";
-            network.PartMessage ??= "";
-            network.KickMessage ??= "";
-            network.AwayMessage ??= "";
-            network.AwayNick ??= "";
             network.CtcpReplies = CtcpText.Checked(network.CtcpReplies ?? CtcpText.None);
-            network.Conversations.ForEach(c => c.MentionWords ??= []);
         }
 
         return settings;

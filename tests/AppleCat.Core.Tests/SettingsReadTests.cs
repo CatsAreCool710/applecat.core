@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AppleCat.Core;
 
 namespace AppleCat.Core.Tests;
@@ -100,5 +102,174 @@ public sealed class SettingsReadTests : IDisposable
         Assert.Equal(first, saved.Find("one.test"));
         Assert.Equal(first, saved.Find("two.test"));
         Assert.Equal(first, saved.Find("three.test"));
+    }
+
+    [Theory]
+    [InlineData("Ann's layout")]
+    [InlineData(@"one\two")]
+    public void A_name_with_punctuation_still_leads_to_the_unreadable_value(string name)
+    {
+        var store = new SettingsStore(_folder);
+        var text = """{"LastVersion":"here","Layouts":{"name":{"Places":[{"Name":"#here","Number":"bad"}]}}}"""
+            .Replace("name", name.Replace(@"\", @"\\", StringComparison.Ordinal), StringComparison.Ordinal);
+        File.WriteAllText(FileName, text);
+        var settings = store.Load();
+        Assert.Null(store.Problem);
+        Assert.Equal("here", settings.LastVersion);
+        Assert.Equal("#here", Assert.Single(settings.Layouts[name].Places).Name);
+        Assert.EndsWith("Number", Assert.Single(store.Skipped), StringComparison.Ordinal);
+        Assert.Equal(text, File.ReadAllText(FileName + ".broken"));
+    }
+
+    [Fact]
+    public void The_last_of_two_values_wins_and_the_first_is_kept_in_the_copy()
+    {
+        var store = new SettingsStore(_folder);
+        const string Text = """{"LastVersion":"first","LastVersion":"last","Preferences":{"SoundVolume":"unknown"}}""";
+        File.WriteAllText(FileName, Text);
+        var settings = store.Load();
+        Assert.Equal("last", settings.LastVersion);
+        Assert.Contains("LastVersion", store.Skipped);
+        Assert.Contains("Preferences.SoundVolume", store.Skipped);
+        Assert.Equal(Text, File.ReadAllText(FileName + ".broken"));
+    }
+
+    [Fact]
+    public void One_unreadable_setting_can_be_on_more_than_a_hundred_networks()
+    {
+        var store = new SettingsStore(_folder);
+        var entries = Enumerable.Range(1, 105).Select(i => $$"""{"Name":"N{{i}}","Port":"unknown"}""");
+        var text = $$"""{"Version":8,"Networks":[{{string.Join(',', entries)}}]}""";
+        File.WriteAllText(FileName, text);
+        var settings = store.Load();
+        Assert.Equal(105, store.Skipped.Count);
+        Assert.Equal("N105", settings.Networks.Last().Name);
+        Assert.All(settings.Networks, n => Assert.Equal(6697, n.Port));
+        Assert.Equal(text, File.ReadAllText(FileName + ".broken"));
+    }
+
+    [Fact]
+    public void Missing_parts_leave_the_other_settings_in_use() => OneThread.Run(async () =>
+    {
+        var store = new SettingsStore(_folder);
+        File.WriteAllText(FileName, """
+            {
+              "Version":8,"LastVersion":"here","Later":null,
+              "Networks":[null,{"Name":"test","ConnectAtStart":false,"Own":null,"Requests":null,"CaseMapping":null,
+                "Channels":[null,{"Name":null},{"Name":"#here"}],"CommandsOnConnect":[null,"kept"]}],
+              "Windows":[{"Name":"one","Places":null}],"Window":{"OpenNetwork":null},
+              "Aliases":{"gone":null,"keep":"yes"},
+              "Preferences":{"ConnectsAtStart":false,"CommandMarks":null,"CommandKeys":{"gone":null}}
+            }
+            """);
+        var settings = store.Load();
+        settings.AliasesOffered = [.. DefaultAliases.All.Select(a => a.Key)];
+        await using var t = new TestApp(settings: settings, folder: _folder);
+        await t.App.StartAsync();
+        t.App.Tick();
+        store.Save(settings);
+        var again = store.Load();
+        var network = Assert.Single(again.Networks);
+        Assert.Equal("test", network.Name);
+        Assert.Empty(network.Own);
+        Assert.Empty(network.Requests);
+        Assert.NotNull(network.CaseMapping);
+        Assert.Contains(network.Channels, c => c.Name == "#here");
+        Assert.Equal("kept", Assert.Single(network.CommandsOnConnect));
+        Assert.Empty(Assert.Single(again.Windows).Places);
+        Assert.Empty(again.Window.OpenNetwork);
+        Assert.Empty(again.Later);
+        Assert.Equal("yes", Assert.Single(again.Aliases).Value);
+        Assert.Equal("/", again.Preferences.CommandMarks);
+        Assert.Empty(again.Preferences.CommandKeys);
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
+    public void A_missing_value_at_each_place_still_allows_the_app_to_start_tick_and_save() => OneThread.Run(async () =>
+    {
+        var sample = new Settings
+        {
+            Version = 8,
+            LastVersion = "earlier",
+            SkippedVersion = "later",
+            Preferences = new() { ConnectsAtStart = false, MentionWords = ["here"] },
+            Networks = [new()
+            {
+                Name = "test",
+                ConnectAtStart = false,
+                Friends = ["bob"],
+                Channels = [new() { Name = "#here" }],
+                Conversations = [new() { Name = "ann" }],
+                CommandsOnConnect = ["kept"],
+            }],
+            Aliases = new() { ["one"] = "here" },
+            Windows = [new() { Name = "two" }],
+            Layouts = new() { ["three"] = new() { Places = [new() { Name = "#here" }] } },
+        };
+        var all = JsonSerializer.SerializeToNode(sample, SettingsJson.Default.Settings)!;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromMinutes(2));
+        foreach (var place in WithOneMissing(all))
+        {
+            await File.WriteAllTextAsync(FileName, all.ToJsonString(), limit.Token);
+            var store = new SettingsStore(_folder);
+            var settings = await store.LoadAsync();
+            Assert.True(store.Problem is null, $"{place}: {store.Problem}");
+            Assert.Equal(place == "$.LastVersion" ? "" : "earlier", settings.LastVersion);
+            Assert.Equal(place == "$.SkippedVersion" ? "" : "later", settings.SkippedVersion);
+            settings.Preferences.ConnectsAtStart = false;
+            settings.Networks.ForEach(n => n.ConnectAtStart = false);
+            await using var t = new TestApp(settings: settings, folder: _folder);
+            await t.App.StartAsync();
+            t.App.Tick();
+            await store.SaveAsync(settings);
+            Assert.Empty(t.Failures);
+        }
+    });
+
+    private static IEnumerable<string> WithOneMissing(JsonNode value)
+    {
+        if (value is JsonArray list)
+        {
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (list[i] is { } item)
+                {
+                    foreach (var child in Change(item, current => list[i] = current))
+                    {
+                        yield return child;
+                    }
+                }
+            }
+        }
+        else if (value is JsonObject some)
+        {
+            string[] apart = ["Account", "Certificate", "Encrypt", "Fingerprint", "Fish", "Key", "Login", "NickServ", "Otr", "Password", "Proxy", "Sasl", "Secret", "Secure", "Tls", "Trusted"];
+            foreach (var (name, item) in some.ToArray())
+            {
+                if (item is null || apart.Any(s => name.Contains(s, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                foreach (var child in Change(item, current => some[name] = current))
+                {
+                    yield return child;
+                }
+            }
+        }
+
+        static IEnumerable<string> Change(JsonNode item, Action<JsonNode?> put)
+        {
+            var path = item.GetPath();
+            put(null);
+            yield return path;
+            put(item);
+            foreach (var child in WithOneMissing(item))
+            {
+                yield return child;
+            }
+        }
     }
 }
