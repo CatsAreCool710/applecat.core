@@ -360,6 +360,94 @@ public class AwayTests
     });
 
     [Fact]
+    public void Going_away_on_several_networks_is_told_once() => OneThread.Run(async () =>
+    {
+        using var one = new ScriptedServer();
+        using var two = new ScriptedServer();
+        using var three = new ScriptedServer();
+        ScriptedServer[] servers = [one, two, three];
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var settings = new Settings { Networks = [one.Config(), two.Config(), three.Config()] };
+        settings.Networks[1].Name = "Two";
+        settings.Networks[2].Name = "Three";
+        await using var t = new TestApp(clock: clock, settings: settings) { Server = one };
+        await t.App.StartAsync();
+        await Task.WhenAll(servers.Select(s => s.Accept()));
+        await t.Until(() => t.App.Networks.All(n => n.IsConnected && n.Server.Lines.Any(l => l.Text == "Connected")), "all connected");
+        t.App.IsActive = true;
+        t.App.Current = t.Network.Server;
+        t.App.Preferences.PlaysSounds = true;
+        t.App.Preferences.LimitsSounds = false;
+        t.App.Preferences.SoundSwitches[SoundEvent.OwnAway] = t.App.Preferences.SoundSwitches[SoundEvent.OwnBack] = true;
+        string[] Away() => [.. t.Listener.Take().Where(s => s.Contains("You are ", StringComparison.Ordinal)).Select(s => s.TrimStart('!', ' '))];
+        async Task Answer(string code, bool isAway, params ScriptedServer[] from)
+        {
+            foreach (var server in from)
+            {
+                await server.Send($":s {code} me :Answer");
+                var network = t.App.Networks[Array.IndexOf(servers, server)];
+                await t.Until(() => network.IsAway == isAway, "the answer of " + network.Config.Name);
+            }
+        }
+
+        // By itself, as when the computer is locked.
+        t.Listener.Take();
+        t.Sounds.Clear();
+        t.App.Preferences.AutoAwayMessage = "asleep";
+        t.App.Preferences.IsAwayWhenLocked = true;
+        t.App.ComputerLocked(true);
+        await Task.WhenAll(servers.Select(s => s.Expect("AWAY asleep")));
+        await Answer("306", true, one, two);
+        Assert.Empty(Away());
+        Assert.Empty(t.Sounds);
+        await Answer("306", true, three);
+        Assert.Equal(["You are away on 3 networks: asleep"], Away());
+        Assert.Equal([SoundEvent.OwnAway], t.Sounds);
+        Assert.Equal("You are away on 3 networks: asleep", t.Network.Server.Lines[^1].Text);
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text == "You are away: asleep");
+        Assert.All(t.App.Networks.Skip(1), n => Assert.Equal("You are away: asleep", n.Server.Lines[^1].Text));
+
+        clock.Advance(TimeSpan.FromHours(3));
+        t.Sounds.Clear();
+        t.App.ComputerLocked(false);
+        await Task.WhenAll(servers.Select(s => s.Expect("AWAY")));
+        await Answer("305", false, three, one, two);
+        Assert.Equal(["You are back on 3 networks, after 3 hours"], Away());
+        Assert.Equal([SoundEvent.OwnBack], t.Sounds);
+
+        // A server that takes long doesn't hold up the others, and is told of when it answers.
+        t.Sounds.Clear();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/aaway lunch"));
+        await Task.WhenAll(servers.Select(s => s.Expect("AWAY lunch")));
+        await Answer("306", true, two, three);
+        Assert.Empty(Away());
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await t.Until(() => t.Sounds.Count > 0, "what came in time");
+        Assert.Equal(["You are away on 2 networks: lunch"], Away());
+        await Answer("306", true, one);
+        Assert.Equal(["You are away: lunch"], Away());
+
+        // One alone is told right away.
+        t.App.Current = t.App.Networks[1].Server;
+        Assert.True(await Commands.TypedAsync(t.App, t.App.Networks[1].Server, "/back"));
+        await two.Expect("AWAY");
+        await Answer("305", false, two);
+        Assert.Equal(["You are back"], Away());
+
+        // The other of two is gone before it answers.
+        Assert.True(await Commands.TypedAsync(t.App, t.App.Networks[1].Server, "/aaway"));
+        await Task.WhenAll(servers.Select(s => s.Expect("AWAY")));
+        await Answer("305", false, one);
+        Assert.Empty(Away());
+        three.Hang();
+        await t.Until(() => !t.App.Networks[2].IsConnected, "gone");
+        await two.Send(":s 305 me :Answer");
+        await t.Until(() => t.Listener.Said.Any(s => s.Contains("You are ", StringComparison.Ordinal)), "the two that are left");
+        Assert.Equal(["You are back on 2 networks"], Away());
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
     public void Who_goes_away_in_the_open_channel_is_told_with_the_message() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

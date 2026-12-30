@@ -474,6 +474,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal AutoAway AutoAway => field ??= new AutoAway(this);
 
+    internal AwayTogether AwayTogether => field ??= new AwayTogether(this);
+
     /// <summary>To be told when the user locks or unlocks the computer, on systems that say so.</summary>
     public void ComputerLocked(bool isLocked) => AutoAway.Locked(isLocked);
 
@@ -847,6 +849,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Settings.Networks.Remove(network.Config);
         Later.Forget(network);
         AutoAway.Forget(network);
+        AwayTogether.Forget(network);
         Quiet.Forget(network);
         network.KnowOnBouncer(network.Config.BouncerNetworkId, network.Config.BouncerNetwork);
         LookAtList();
@@ -2037,7 +2040,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The same for something that the user may not have asked for, which is as quiet as the rest.</summary>
-    internal void News(Conversation where, string text)
+    internal void News(Conversation where, string text, bool isSpoken = true)
     {
         if (IsHushed)
         {
@@ -2047,7 +2050,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var line = where.Network.NewLine(LineKind.Info, Levels.ClientCrap, text, where.Network.Present);
         where.Add(line);
         Trim(where);
-        Announcer.Did(Wording.Answered(line));
+        if (isSpoken)
+        {
+            Announcer.Did(Wording.Answered(line));
+        }
     }
 
     /// <summary>

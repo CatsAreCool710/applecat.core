@@ -2183,7 +2183,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void Reply(string text) => App.Reply(Here(), text);
 
     /// <summary>Tells of a change that a command, the server or AppleCat itself can be the reason for.</summary>
-    private void Changed(string text)
+    internal void Changed(string text)
     {
         if (IsAsking || App.IsUserActing)
         {
@@ -2495,8 +2495,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (message.Command.Equals("AWAY", StringComparison.OrdinalIgnoreCase))
         {
             HushSent(message);
+            App.AwayTogether.Asked(this, message.Parameters.Any(p => p.Length > 0));
             if (!await SendAsync(irc => irc.SendAsync(message)))
             {
+                App.AwayTogether.Forget(this);
                 return false;
             }
 
@@ -3502,11 +3504,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Presence(e);
                 break;
             case OwnAwayChangedEvent e:
-                if (e.IsAway != IsAway && !e.IsHistory)
-                {
-                    App.Sound(e.IsAway ? SoundEvent.OwnAway : SoundEvent.OwnBack, null);
-                }
-
+                var isNewAway = e.IsAway != IsAway && !e.IsHistory;
                 if (!e.IsAway)
                 {
                     // While it is still known for how long it was.
@@ -3520,8 +3518,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 var wasAway = OwnAway;
                 // Another message while away doesn't begin the time again.
                 OwnAway = !e.IsAway ? null : OwnAway is { } same ? same with { Reason = AwayText } : new AwayInfo(AwayText, App.Clock.GetUtcNow(), IsExact: true);
-                Changed(e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "") + (Preferences.ShowsAwayMessage ? Wording.Because(AwayText) : "")
-                    : Wording.IsBack("You are", wasAway, App.Clock.GetUtcNow()));
+                var awayNews = e.IsAway ? "You are away" + (App.AutoAway.LeftOf(this) is { } left ? " for " + Wording.Duration(left) : "") + (Preferences.ShowsAwayMessage ? Wording.Because(AwayText) : "")
+                    : Wording.IsBack("You are", wasAway, App.Clock.GetUtcNow());
+                if (e.IsHistory || !App.AwayTogether.Answered(this, e.IsAway, isNewAway, awayNews))
+                {
+                    if (isNewAway)
+                    {
+                        App.Sound(e.IsAway ? SoundEvent.OwnAway : SoundEvent.OwnBack, null);
+                    }
+
+                    Changed(awayNews);
+                }
+
                 if (e.IsAway)
                 {
                     TellChannelsOfAway(isBack: false);
