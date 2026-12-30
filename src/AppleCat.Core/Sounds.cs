@@ -256,12 +256,15 @@ internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider cloc
 {
     private static readonly TimeSpan SameGap = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>So many different ones may play together, such as a server's notice of a quit and the quit itself.</summary>
+    private const int MostTogether = 4;
+
     /// <summary>Catching up is over when nothing missed has come for this long.</summary>
     private static readonly TimeSpan CatchUpEnd = TimeSpan.FromSeconds(30);
 
     private readonly Dictionary<SoundEvent, long> _lastOf = [];
     private readonly Queue<long> _personal = new();
-    private long? _lastUsual;
+    private readonly Queue<long> _usual = new();
     private long? _lastPersonal;
     private long? _lastPersonalSeen;
     private long? _lastMissed;
@@ -283,14 +286,20 @@ internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider cloc
         }
 
         var isImportant = rule == SoundRule.Important && p.AlwaysPlaysImportant;
-        if (p.LimitsSounds && !isImportant && Since(_lastOf.TryGetValue(sound, out var same) ? same : null) < SameGap)
+        var gap = TimeSpan.FromMilliseconds(p.SoundGap);
+        while (_usual.TryPeek(out var oldest) && Since(oldest) >= gap)
         {
-            return false;
+            _usual.Dequeue();
         }
 
-        if (rule != SoundRule.Personal && p.LimitsSounds && !isImportant && Since(_lastUsual) < TimeSpan.FromMilliseconds(p.SoundGap))
+        if (p.LimitsSounds && !isImportant)
         {
-            return false;
+            var sameGap = rule != SoundRule.Personal && gap > SameGap ? gap : SameGap;
+            if (Since(_lastOf.TryGetValue(sound, out var same) ? same : null) < sameGap
+                || (rule != SoundRule.Personal && _usual.Count >= MostTogether))
+            {
+                return false;
+            }
         }
 
         var now = clock.GetTimestamp();
@@ -302,7 +311,7 @@ internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider cloc
         }
         else
         {
-            _lastUsual = now;
+            _usual.Enqueue(now);
         }
 
         return true;

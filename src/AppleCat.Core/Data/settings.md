@@ -47,7 +47,8 @@ Each event has two settings: sound.NAME turns its sound on or off, and sound_fil
 See: sounds, soundprofile, soundtheme
 
 ## sound_flood
-When more sounds come within a few seconds than you allow, the ordinary ones are left out until it is quiet again. Mentions and private messages can still be heard.
+Different sounds can play together, such as a join and a message, up to four within the time that sound_flood sets. The same sound doesn't play twice in that time. With 0, any number of different ones can play, and the same one after a quarter of a second.
+When many mentions and private messages come at once, their sounds stop until it is quiet again. sound_flood_count, sound_flood_seconds and sound_flood_lull say how many are too many.
 
 ## person_sounds
 Someone can have a sound of their own, for everything they write or only somewhere.

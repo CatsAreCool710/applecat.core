@@ -492,7 +492,7 @@ public static class Options
             Switch<Preferences>("sound_background", "Plays sounds while AppleCat is in the background", p => p.PlaysSoundsInBackground, (p, v) => p.PlaysSoundsInBackground = v),
             Switch<Preferences>("sound_typing_background", "Plays the typing sound while AppleCat is in the background", p => p.PlaysTypingInBackground, (p, v) => p.PlaysTypingInBackground = v),
             Switch<Preferences>("sound_limit", "Keeps sounds from piling up", p => p.LimitsSounds, (p, v) => p.LimitsSounds = v),
-            Number<Preferences>("sound_flood", "Milliseconds between sounds", p => p.SoundGap, (p, v) => p.SoundGap = v, 0, 5000),
+            Number<Preferences>("sound_flood", "Milliseconds before the same sound plays again, with up to four different ones in that time", p => p.SoundGap, (p, v) => p.SoundGap = v, 0, 5000),
             Number<Preferences>("alert_flood", "Milliseconds between sounds of mentions and private messages", p => p.AlertGap, (p, v) => p.AlertGap = v, 0, 5000),
             Switch<Preferences>("sound_hidden", "Plays the sounds of joins, parts, quits and nick changes that aren't shown", p => p.SoundsHiddenEvents, (p, v) => p.SoundsHiddenEvents = v),
             Switch<Preferences>("sound_important", "Important sounds play however soon they come", p => p.AlwaysPlaysImportant, (p, v) => p.AlwaysPlaysImportant = v),

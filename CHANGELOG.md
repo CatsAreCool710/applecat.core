@@ -430,6 +430,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- With flood protection on, a sound no longer keeps a different one from playing. A quit is heard along with the server notice about it. The same sound still plays once, and up to four different ones play at once
 - `/plugin update` and `/script update` take in what was installed before AppleCat noted where things come from, unless its files look changed. A copy of the old one is kept
 - With `autofocus_query` on, `/msg` goes to the new chat even when the message takes a moment to go out
 - AppleCat can tell a missing list of networks from a confirmed removal on ZNC

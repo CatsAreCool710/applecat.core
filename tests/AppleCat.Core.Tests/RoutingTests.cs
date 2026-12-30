@@ -440,16 +440,47 @@ public sealed class RoutingTests
     }
 
     [Fact]
-    public void Usual_sounds_keep_a_gap_and_missed_ones_are_one()
+    public void Different_sounds_play_together_and_the_same_one_once()
     {
         var p = new Preferences();
         var gate = new SoundGate(() => p, _clock);
-        Assert.True(gate.Lets(SoundEvent.Join));
-        Assert.False(gate.Lets(SoundEvent.Part));
-        Assert.True(gate.Lets(SoundEvent.Banned));
-        _clock.Advance(TimeSpan.FromMilliseconds(p.SoundGap));
-        Assert.True(gate.Lets(SoundEvent.Part));
 
+        // The server's notice of a quit, and the quit in two channels.
+        Assert.True(gate.Lets(SoundEvent.SnoteExit));
+        Assert.True(gate.Lets(SoundEvent.Quit));
+        Assert.False(gate.Lets(SoundEvent.Quit));
+        Assert.True(gate.Lets(SoundEvent.Message));
+        Assert.True(gate.Lets(SoundEvent.Nick));
+
+        // Four are enough at once, but not for what is important or has a pace of its own.
+        Assert.False(gate.Lets(SoundEvent.Topic));
+        Assert.True(gate.Lets(SoundEvent.Banned));
+        Assert.True(gate.Lets(SoundEvent.Mention));
+        _clock.Advance(TimeSpan.FromMilliseconds(p.SoundGap));
+        Assert.True(gate.Lets(SoundEvent.Quit));
+        Assert.True(gate.Lets(SoundEvent.Topic));
+
+        // A longer time is for the same sound too.
+        p.SoundGap = 1000;
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(gate.Lets(SoundEvent.Quit));
+        _clock.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.False(gate.Lets(SoundEvent.Quit));
+        Assert.True(gate.Lets(SoundEvent.Join));
+
+        // With none, any number of different ones, and still no sound twice at once.
+        p.SoundGap = 0;
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        SoundEvent[] many = [SoundEvent.Join, SoundEvent.Part, SoundEvent.Quit, SoundEvent.Nick, SoundEvent.Topic, SoundEvent.Message];
+        Assert.All(many, sound => Assert.True(gate.Lets(sound)));
+        Assert.All(many, sound => Assert.False(gate.Lets(sound)));
+    }
+
+    [Fact]
+    public void Missed_mentions_are_one_sound()
+    {
+        var p = new Preferences();
+        var gate = new SoundGate(() => p, _clock);
         var old = TimeSpan.FromHours(1);
         Assert.True(gate.Lets(SoundEvent.Private, old));
         _clock.Advance(TimeSpan.FromSeconds(20));

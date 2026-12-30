@@ -1894,7 +1894,7 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Keeps sounds from piling up.</summary>
     public bool LimitsSounds { get; set; } = true;
 
-    /// <summary>Milliseconds between the sounds of messages and events.</summary>
+    /// <summary>Milliseconds before the same sound of a message or event plays again. Only a few different ones play in that time.</summary>
     public int SoundGap { get; set; } = 250;
 
     /// <summary>Milliseconds between the sounds of mentions and private messages.</summary>
