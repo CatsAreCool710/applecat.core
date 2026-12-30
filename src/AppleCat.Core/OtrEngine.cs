@@ -34,6 +34,9 @@ internal enum OtrNews
     NotEncrypted,
     Resent,
     Unreadable,
+
+    /// <summary>They said something in a conversation that we don't have.</summary>
+    Missed,
     Error,
     NewFingerprint,
     AskedForAnswer,
@@ -209,9 +212,11 @@ internal sealed unsafe class OtrEngine : IDisposable
 
     /// <summary>
     /// Takes in a line of OTR. Text is what someone said, or null when the line was only for the
-    /// programs. The lines are to be sent to them.
+    /// programs. The lines are to be sent to them. libotr says little or nothing about something said
+    /// in a conversation that it doesn't have, so the caller tells when a line is, or is a piece of,
+    /// something that was said (<paramref name="isSaid"/>), and gets that as news.
     /// </summary>
-    public (string? Text, ImmutableArray<string> Lines, ImmutableArray<OtrHappened> News) Receive(string name, string line)
+    public (string? Text, ImmutableArray<string> Lines, ImmutableArray<OtrHappened> News) Receive(string name, string line, bool isSaid = false)
     {
         lock (_lock)
         {
@@ -227,6 +232,13 @@ internal sealed unsafe class OtrEngine : IDisposable
                 }
 
                 LibOtr.FreeTlvs(tlvs);
+            }
+
+            if (isSaid && string.IsNullOrEmpty(text) && !_news.Exists(n => n.News == OtrNews.EndedByThem)
+                && (context is null ? Best(name) : context) is var its && (its is null || its->State != LibOtr.MessageState.Encrypted))
+            {
+                _news.RemoveAll(n => n.News == OtrNews.Unreadable);
+                _news.Add(new OtrHappened(OtrNews.Missed));
             }
 
             var (lines, news) = Take(name, context);

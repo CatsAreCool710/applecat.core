@@ -1008,7 +1008,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             // Servers say by themselves how far channels were read on other devices, but not chats.
             if (IsConnected && Can("draft/read-marker") && _irc is { } irc)
             {
-                _ = TryAsync(() => irc.AskReadMarkerAsync(nick));
+                _ = TryAsync(() => irc.AskReadMarkerAsync(NetworkNames.OnServer(nick)));
             }
         }
 
@@ -1067,7 +1067,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (conversation.Kind == ConversationKind.Chat && (Config.ClearsPlayback || Config.Playback == PlaybackRange.Everything) && _irc is { } znc && IsConnected)
         {
             // Or it would be back with everything in it the next time.
-            await TryAsync(() => znc.ForgetPlaybackAsync(conversation.Name));
+            await TryAsync(() => znc.ForgetPlaybackAsync(NetworkNames.OnServer(conversation.Name)));
         }
 
         ForgetChannel(conversation.Name);
@@ -1437,7 +1437,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         while (added == 0)
         {
             var page = await irc.GetHistoryAsync(
-                conversation.Name, point is null ? HistoryRange.Latest : HistoryRange.Before, point, HistoryPage);
+                NetworkNames.OnServer(conversation.Name), point is null ? HistoryRange.Latest : HistoryRange.Before, point, HistoryPage);
             if (!Conversations.Contains(conversation))
             {
                 // It was closed meanwhile, and would come back.
@@ -1501,7 +1501,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 if (point is null || came >= most || i == MostHistoryPages)
                 {
                     // New to us, or away for so long that the newest matter more than everything in between.
-                    var newest = await irc.GetHistoryAsync(conversation.Name, limit: atOnce);
+                    var newest = await irc.GetHistoryAsync(NetworkNames.OnServer(conversation.Name), limit: atOnce);
                     if (!Conversations.Contains(conversation))
                     {
                         return;
@@ -1516,7 +1516,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     break;
                 }
 
-                var page = await irc.GetHistoryAsync(conversation.Name, HistoryRange.After, point, atOnce);
+                var page = await irc.GetHistoryAsync(NetworkNames.OnServer(conversation.Name), HistoryRange.After, point, atOnce);
                 if (!Conversations.Contains(conversation))
                 {
                     return;
@@ -1640,8 +1640,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             var since = Config.ChatsSeenUpTo ?? await App.History.NewestAsync(Config.Id) ?? arrivedAt.AddDays(-7);
             SeenBefore = since;
             (var all, until) = await FindConversationsAsync(irc, since, arrivedAt.AddMinutes(1));
-            foreach (var found in all)
+            foreach (var there in all)
             {
+                var found = there with { Conversation = NetworkNames.Shown(there.Conversation) };
                 if (Rules.IsChannel(found.Conversation) || Names.Equals(found.Conversation, Nick) || Find(found.Conversation) is not null
                     || LineRedactor.IsService(found.Conversation))
                 {
@@ -1659,8 +1660,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 from = Later(from, await ReadUpToAsync(irc, found.Conversation))!.Value;
                 // The answer can begin with what was said just then, which is known.
-                var missed = found.LastMessageAt <= from ? [] : (await irc.GetHistoryAsync(found.Conversation, HistoryRange.After, new HistoryPoint(from, null), HistoryPage))
-                    .Events.Where(m => m.Time > from).ToList();
+                var missed = found.LastMessageAt <= from ? [] : (await irc.GetHistoryAsync(there.Conversation, HistoryRange.After, new HistoryPoint(from, null), HistoryPage))
+                    .Events.Select(NetworkNames.Shown).OfType<IrcEvent>().Where(m => m.Time > from).ToList();
                 if (Find(found.Conversation) is not null)
                 {
                     // Someone wrote there meanwhile.
@@ -1688,7 +1689,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 // These have no chat of their own, and go where such lines go.
                 foreach (var happened in missed.Where(m => m is not MessageEvent { IsOwn: true }))
                 {
-                    Handle(happened);
+                    HandleNamed(happened);
                 }
             }
 
@@ -1734,7 +1735,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var answer = _readAsked[nick] = new(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            await irc.AskReadMarkerAsync(nick);
+            await irc.AskReadMarkerAsync(NetworkNames.OnServer(nick));
             return await answer.Task.WaitAsync(TimeSpan.FromSeconds(10), App.Clock);
         }
         catch (TimeoutException)
@@ -1772,7 +1773,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             where.ForgetReplayed();
         }
 
-        return SendAsync(irc => irc.PlayAgainAsync(conversation));
+        return SendAsync(irc => irc.PlayAgainAsync(NetworkNames.OnServer(conversation)));
     }
 
     /// <summary>Shows who is in a channel. The server is only asked about those we aren't in.</summary>
@@ -2095,7 +2096,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return false;
         }
 
-        return text.Length > 0 && await SendAsync(irc => irc.SayAsync(target, text, kind, replyTo));
+        return text.Length > 0 && await SendAsync(irc => irc.SayAsync(NetworkNames.OnServer(target), text, kind, replyTo));
     }
 
     /// <summary>Adds a line of the program's own, or a script's.</summary>
@@ -2174,7 +2175,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private bool IsForEncrypted(IrcMessage message) =>
         message.Parameters.Length > 1 && message.Command.ToUpperInvariant() is "PRIVMSG" or "NOTICE"
-        && message.Parameters[^1] is var text && !text.StartsWith("?OTR", StringComparison.Ordinal)
+        && message.Parameters[^1] is var text && OtrLine.Read(text) is null
         && (text is not ['\x01', ..] || text.StartsWith("\u0001ACTION ", StringComparison.Ordinal))
         && message.Parameters[0].Split(',').Any(t => t.TrimStart([.. Rules.StatusMessageSymbols]) is var place && (Fish.Has(place) || Otr.StateOf(place) != OtrState.Off));
 
@@ -2313,6 +2314,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public Task<bool> ReactAsync(Conversation conversation, ChatLine line, string reaction) =>
         line.Source is { } source ? source.Network.ReactAsync(source.Conversation, line, reaction) : ReactAsync(conversation.Name, line, reaction);
 
+    /// <summary>
+    /// Whether what is said there, or was said in a line, is encrypted. A reaction goes to the server as it is, so
+    /// it would tell a part of the talk to everyone in between.
+    /// </summary>
+    private bool KeepsReactionsOut(string conversation, ChatLine line) =>
+        line.IsEncrypted || Encrypts(conversation) || Otr.StateOf(conversation) != OtrState.Off;
+
+    /// <summary>Whether the user can react to a line, wherever it is shown.</summary>
+    public static bool CanReactTo(Conversation shown, ChatLine line)
+    {
+        ArgumentNullException.ThrowIfNull(shown);
+        ArgumentNullException.ThrowIfNull(line);
+        var (network, conversation) = line.Source is { } source ? (source.Network, source.Conversation) : (shown.Network, shown.Name);
+        return line is { IsChat: true, IsDeleted: false, MessageId: not null } && network.CanReact && !network.KeepsReactionsOut(conversation, line);
+    }
+
     private Task<bool> ReactAsync(string conversation, ChatLine line, string reaction)
     {
         if (line.MessageId is not { } id || !CanReact)
@@ -2321,8 +2338,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return Task.FromResult(false);
         }
 
+        // One that went out before it was encrypted can be taken back.
         var has = line.Reactions.Any(r => r.Text == reaction && r.Nicks.Contains(Nick, Names));
-        return SendAsync(irc => irc.ReactAsync(conversation, id, reaction, !has));
+        if (!has && KeepsReactionsOut(conversation, line))
+        {
+            Reply("Reactions can't be encrypted, so none is sent here");
+            return Task.FromResult(false);
+        }
+
+        return SendAsync(irc => irc.ReactAsync(NetworkNames.OnServer(conversation), id, reaction, !has));
     }
 
     public Task<bool> DeleteAsync(Conversation conversation, ChatLine line) =>
@@ -2330,7 +2354,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private Task<bool> DeleteAsync(string conversation, ChatLine line) =>
         line.MessageId is { } id && CanDelete
-            ? SendAsync(irc => irc.RedactAsync(conversation, id))
+            ? SendAsync(irc => irc.RedactAsync(NetworkNames.OnServer(conversation), id))
             : Task.FromResult(false);
 
     /// <summary>Tells others that the user is typing, unless they turned that off.</summary>
@@ -2343,7 +2367,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         try
         {
-            await _irc.SetTypingAsync(conversation.Name, state);
+            await _irc.SetTypingAsync(NetworkNames.OnServer(conversation.Name), state);
         }
         catch (Exception e) when (e is NotConnectedException or ObjectDisposedException)
         {
@@ -2696,8 +2720,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.Alert(AlertKind.Error, Server, text, isProblem: true);
     }
 
-    /// <summary>Takes in what happened, after scripts and plugins had their say.</summary>
+    /// <summary>Takes in what happened on the network. Nothing from there gets into a direct chat.</summary>
     internal void Handle(IrcEvent happened)
+    {
+        if (NetworkNames.Shown(happened) is { } safe)
+        {
+            HandleNamed(safe);
+        }
+        else if (happened is JoinedEvent { IsSelf: true, IsHistory: false } e)
+        {
+            Tell(null, LineKind.Error, Levels.ClientError, $"AppleCat can't show {e.Channel}, because the names of direct chats begin with {DirectChats.Sign}", e);
+        }
+    }
+
+    /// <summary>Takes in what happened, after scripts and plugins had their say. Its names are those that are used here.</summary>
+    internal void HandleNamed(IrcEvent happened)
     {
         if (happened is MessageEvent received)
         {
@@ -3217,10 +3254,19 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         .Select(f => ((Conversation, ChatLine)?)f).FirstOrDefault();
 
     /// <summary>A message that came or went straight, which the server knows nothing of.</summary>
-    internal void HearDirect(MessageEvent e) => Handle(e);
+    internal void HearDirect(MessageEvent e) => HandleNamed(e);
 
     /// <summary>A message that waited until the user took it. Scripts and OTR had it when it came.</summary>
-    internal void HearHeld(MessageEvent e) => Message(e);
+    internal void HearHeld(MessageEvent e)
+    {
+        if (e.Kind == MessageKind.Message && OtrLine.Read(e.Text) is { } line)
+        {
+            Otr.HearHeld(e, line);
+            return;
+        }
+
+        Message(e);
+    }
 
     /// <summary>Those whose private messages wait for the user.</summary>
     public Strangers Strangers { get; }
@@ -4301,12 +4347,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
-        if (!e.IsHistory && _renamed.TryGetValue(e.User.Nick, out var before))
+        var nick = NetworkNames.Shown(e.User.Nick);
+        if (!e.IsHistory && _renamed.TryGetValue(nick, out var before))
         {
-            _renamed[e.User.Nick] = before with { HasGone = true };
+            _renamed[nick] = before with { HasGone = true };
         }
 
-        if (!e.IsHistory && Find(e.User.Nick) is { } chat)
+        if (!e.IsHistory && Find(nick) is { } chat)
         {
             chat.StopTyping(null);
             Traffic(chat.Name, e.User, Levels.Quits, Wording.Quit(e, Preferences.ShowsHosts), e, null);
@@ -4423,6 +4470,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Otr.Renamed(e.NewNick);
             return;
         }
+
+        // What follows is about chats, where a nick must not pass for a direct chat.
+        e = e with { OldNick = NetworkNames.Shown(e.OldNick), NewNick = NetworkNames.Shown(e.NewNick) };
 
         // Settings or a chat under the new nick are somebody else's, as far as anyone can tell.
         var isTaken = !Names.Equals(e.OldNick, e.NewNick)

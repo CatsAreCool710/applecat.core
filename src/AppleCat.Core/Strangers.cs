@@ -83,6 +83,7 @@ public sealed class Strangers
         (_network, _held, _met) = (network, new Dictionary<string, HeldChat>(network.Names), new HashSet<string>(network.Names));
         foreach (var kept in network.Config.Requests.Where(r => r.Nick.Length > 0))
         {
+            kept.Nick = DirectChats.IsName(kept.Nick) ? NetworkNames.Shown(kept.Nick) : kept.Nick;
             var held = new HeldChat(kept.Nick) { Address = kept.Address, Since = kept.Since, Count = kept.Count };
             var at = kept.Address.IndexOf('@', StringComparison.Ordinal);
             var source = at > 0 ? new IrcSource(kept.Nick, kept.Address[..at], kept.Address[(at + 1)..]) : new IrcSource(kept.Nick);
@@ -166,8 +167,15 @@ public sealed class Strangers
             _held[nick] = held = new HeldChat(nick) { Since = e.Time };
         }
 
-        held.Count++;
         held.Address = e.Sender.Host is { } host ? $"{e.Sender.User}@{host}" : held.Address;
+
+        // One line of Off-the-Record says all that there is to say of them, and a long message is many.
+        if (e.Kind == MessageKind.Message && OtrLine.Read(e.Text) is not null && held.Messages.Exists(m => m.Kind == MessageKind.Message && OtrLine.Read(m.Text) is not null))
+        {
+            return true;
+        }
+
+        held.Count++;
         if (held.IsRefused)
         {
             return true;

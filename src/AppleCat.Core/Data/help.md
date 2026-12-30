@@ -139,6 +139,7 @@ A message didn't go out when the server refused it, or when the connection broke
 See: cancel, reconnect
 
 ## react
+Not in encrypted buffers, as a reaction can't be encrypted.
 - `/react :thumbsup:`: reacts to the last message
 - `/react 😀`: the same with the emoji itself
 - `/react -3 😀`: reacts to the third newest message
@@ -1306,7 +1307,7 @@ A message too long for one line goes out in parts. `/set split_line_end ...` put
 See: upload, exec, set
 
 ## dcc
-Goes straight to the other person, without the server. You see each other's address. With `-secure` it is encrypted, if their client can do that. Both of you are then shown a fingerprint: when it is the same, nobody is in between.
+Goes straight to the other person, without the server. You see each other's address. With `-secure` it is encrypted, if their client can do that. Both of you are then shown a fingerprint: when it is the same, nobody is in between. When they connect to you, only the address that the server shows for them is let in. If it shows none, you are told from where they came.
 - `/dcc`: lists the transfers and direct chats
 - `/dcc chat ann`: asks ann for a direct chat, or accepts the one that ann asks for
 - `/dcc chat -secure ann`: asks for an encrypted one
@@ -1393,16 +1394,18 @@ See: set, version
 # Encryption
 
 ## otr
-Only in private chats, and the other person's program needs it too. Compare a secret that only you both know, to be sure who it is.
+Only in private chats, and the other person's program needs it too. Compare a secret that only you both know, to be sure who it is. When it ended, also because AppleCat was closed, nothing you type there is sent until you start it again or finish it.
 - `/otr init`: starts an encrypted chat, or agrees to one
 - `/otr authq Where did we meet? Paris`: asks a question, and the answer has to be the same
-- `/otr finish`: ends it
+- `/otr finish`: ends it, or goes on without it after it ended
+- `/otr newkey`: makes another key for you, when the old one is gone. Others have to verify you again
 See: setkey, query
 
 ## setkey
 FiSH, for channels and private chats. Give others the key some other way than IRC.
 - `/setkey #club KEY`: encrypts #club with a key
 - `/setkey KEY`: encrypts the open buffer
+- `/setkey ann KEY`: encrypts the private chat with ann, if it is open or ann is in a channel with you
 See: delkey, keys, otr
 
 ## delkey

@@ -483,7 +483,7 @@ public sealed class LibraryTests : IDisposable
     public void Whispers_are_sent_and_not_shown(string capabilities) => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config("#cats"), folder: Path.Combine(_folder, "data"));
+        await using var t = new TestApp(server.Config("#cats"), folder: Path.Combine(_folder, "data")) { Server = server };
         _ = t.Network.ConnectAsync();
         await server.Accept(capabilities);
         await t.Until(() => t.Network.IsConnected, "connected");

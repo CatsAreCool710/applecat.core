@@ -165,6 +165,136 @@ public sealed class OtrTests
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "in the open"));
     });
 
+    /// <summary>A keyring that can be locked. New secrets are only in memory then, as on systems that have one.</summary>
+    private sealed class Keyring : ISecretStore
+    {
+        private readonly Dictionary<string, string> _new = [];
+
+        public Dictionary<string, string> Kept { get; } = [];
+
+        public bool IsLocked { get; set; }
+
+        public string? Problem => IsLocked ? "The keyring is locked" : null;
+
+        public IReadOnlyCollection<string> Names => IsLocked ? _new.Keys : Kept.Keys;
+
+        public string? Find(string name) => (IsLocked ? _new : Kept).GetValueOrDefault(name);
+
+        public void Keep(string name, string? value)
+        {
+            var where = IsLocked ? _new : Kept;
+            where.Remove(name);
+            if (value is not null)
+            {
+                where[name] = value;
+            }
+        }
+    }
+
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    public void A_key_that_cannot_be_read_now_is_waited_for() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        using (var known = new OtrEngine(AnnKey.Value, 0x100, _ => 400))
+        {
+            (config.OtrFingerprint, config.OtrInstance) = (known.Fingerprint!, 0x100);
+        }
+
+        var fingerprint = config.OtrFingerprint;
+        var keyring = new Keyring { IsLocked = true };
+        keyring.Kept[Secrets.OtrKey(config.Id)] = AnnKey.Value;
+        await using var t = new TestApp(config, secrets: keyring) { Server = server };
+        t.App.Preferences.OtrAnswer = OtrAnswer.Everyone;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+
+        var alice = t.Network.OpenChat("alice");
+        Assert.False(await Commands.TypedAsync(t.App, alice, "/otr init"));
+        Assert.Contains(t.Listener.Said, s => s.Contains("key can't be read now", StringComparison.Ordinal) && s.Contains("unlock it", StringComparison.Ordinal));
+
+        // What was meant to be encrypted doesn't go out by itself, and those who write are told of.
+        Assert.False(await Commands.TypedAsync(t.App, alice, "for alice alone"));
+        t.Network.Handle(OtrLineTests.From("bob", "?OTRv23?"));
+        t.Network.Handle(OtrLineTests.From("carol", OtrLineTests.Data(0x100)));
+        Assert.Contains(t.Conversation("bob").Lines, l => l.Text.Contains("bob wants to start OTR", StringComparison.Ordinal));
+        Assert.Contains(t.Conversation("carol").Lines, l => l.Text.Contains("can't be read", StringComparison.Ordinal));
+        await server.Expect("PRIVMSG carol :?OTR Error:");
+        Assert.DoesNotContain(server.Received, l => l.Contains("alone", StringComparison.Ordinal) || l.StartsWith("PRIVMSG bob", StringComparison.Ordinal));
+        Assert.Equal(fingerprint, config.OtrFingerprint);
+        Assert.Empty(keyring.Names);
+
+        // Unlocked, it is the same key as before.
+        keyring.IsLocked = false;
+        Assert.True(await Commands.TypedAsync(t.App, alice, "/otr init"));
+        Assert.Equal(fingerprint, t.Network.Otr.Fingerprint);
+        Assert.Equal(AnnKey.Value, keyring.Kept.Values.Single());
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains("lost or damaged", StringComparison.Ordinal));
+    });
+
+    [Theory(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_user_can_have_another_key_all_the_same(bool isFirst) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.OtrFingerprint = isFirst ? "" : "OLD";
+        await using var t = new TestApp(config, secrets: new Keyring { IsLocked = true }) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.OpenChat("alice"), isFirst ? "/otr init" : "/otr newkey"));
+        Assert.Matches("^([0-9A-F]{8} ){4}[0-9A-F]{8}$", t.Network.Otr.Fingerprint);
+
+        // It is forgotten soon, and the old one may be back then.
+        Assert.Equal(isFirst ? "" : "OLD", config.OtrFingerprint);
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("can't be saved, so it is forgotten", StringComparison.Ordinal));
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains("lost or damaged", StringComparison.Ordinal));
+    });
+
+    /// <summary>A file whose protection fails when the system says so.</summary>
+    private sealed class FailingFile(string folder) : SecretFile(folder)
+    {
+        public bool IsFailing { get; set; }
+
+        protected override byte[] Protect(byte[] secret, byte[] name) => IsFailing ? throw new System.Security.Cryptography.CryptographicException("no") : secret;
+
+        protected override byte[] Unprotect(byte[] secret, byte[] name) => Protect(secret, name);
+    }
+
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    public void A_new_key_that_cannot_be_saved_leaves_the_old_one() => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-otr-").FullName;
+        try
+        {
+            var file = new FailingFile(folder);
+            await using var t = new TestApp(secrets: file);
+            var name = Secrets.OtrKey(t.Network.Config.Id);
+            Assert.False(file.MayHave(name));
+            file.Keep(name, AnnKey.Value);
+            Assert.True(file.IsKept(name));
+            file.IsFailing = true;
+            Assert.Null(file.Find(name));
+            Assert.True(file.MayHave(name));
+            await Commands.TypedAsync(t.App, t.Network.OpenChat("alice"), "/otr newkey");
+            Assert.Contains(t.Listener.Said, s => s.Contains("couldn't be saved", StringComparison.Ordinal));
+            file.IsFailing = false;
+            Assert.Equal(AnnKey.Value, file.Find(name));
+            Assert.Equal(AnnKey.Value, new FailingFile(folder).Find(name));
+
+            // A file that can't be read may have had it.
+            File.WriteAllText(Path.Combine(folder, "secrets.json"), "{");
+            Assert.True(new FailingFile(folder).MayHave(name));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    });
+
     [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
     public void After_closing_it_refuses_and_doesnt_take_the_program_down()
     {

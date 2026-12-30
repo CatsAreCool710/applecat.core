@@ -1457,6 +1457,7 @@ NetworkConfig.NickServName
 NetworkConfig.OldEncoding
 NetworkConfig.OtherNicks
 NetworkConfig.OtherServers
+NetworkConfig.OtrChats
 NetworkConfig.OtrFingerprint
 NetworkConfig.OtrInstance
 NetworkConfig.OtrKeys
@@ -1521,6 +1522,8 @@ NumberKeys: None
 OtrAnswer: Everyone
 OtrAnswer: NoOne
 OtrAnswer: Verified
+OtrKeptChat.FirstNick
+OtrKeptChat.Nick
 OtrKnownKey.Fingerprint
 OtrKnownKey.IsVerified
 OtrKnownKey.Nick

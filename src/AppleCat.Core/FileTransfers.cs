@@ -185,6 +185,9 @@ public sealed class FileTransfers(ChatApp app)
     /// <summary>For tests, whose other person is on this computer too.</summary>
     internal bool AllowsThisComputer { get; set; }
 
+    /// <summary>Who may connect to this computer, for files and for direct chats.</summary>
+    internal DccArrivals Arrivals { get; } = new(app);
+
     /// <summary>Whether they connect to us, when we are the one who starts.</summary>
     internal bool Listens(ChatNetwork network) => network.Proxy is null && app.Preferences.FileWay switch
     {
@@ -461,7 +464,7 @@ public sealed class FileTransfers(ChatApp app)
     private async Task<NetworkStream> ListenAsync(FileTransfer transfer, DccMessage offer, TimeSpan patience)
     {
         var (lowest, highest) = Ports(app.Preferences.FilePorts) ?? (0, 0);
-        using var listener = DccListener.Open(lowest, highest);
+        using var listener = DccDoor.Open(lowest, highest);
         if (transfer.IsSending)
         {
             transfer.Port = listener.Port;
@@ -477,9 +480,14 @@ public sealed class FileTransfers(ChatApp app)
         limit.CancelAfter(patience);
         try
         {
-            // An address inside someone's own network isn't the one that they come from.
-            var from = !transfer.IsSending && IsPublic(offer.Address) ? offer.Address : null;
-            return await listener.AcceptAsync(from, limit.Token);
+            var (connection, note) = await Arrivals.WaitAsync(transfer.Network, transfer.Nick, transfer.IsSending ? null : offer.Address, address, $"for {transfer.Name}",
+                transfer.IsSending ? $"/dcc send {transfer.Nick} with the same file" : "taking it when it is offered again", listener, limit.Token);
+            if (note.Length > 0)
+            {
+                transfer.Network.Tell(null, LineKind.Info, Levels.Dcc, $"{transfer.Name} {(transfer.IsSending ? "goes to" : "comes from")} someone at {note}", place: RoutePlace.ServerAndCurrent);
+            }
+
+            return connection;
         }
         catch (OperationCanceledException) when (!transfer.Stop.IsCancellationRequested)
         {

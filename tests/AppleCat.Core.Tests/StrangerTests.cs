@@ -53,6 +53,65 @@ public sealed class StrangerTests
         Assert.Contains("bob", t.Network.Config.Known);
     });
 
+    [Theory]
+    [InlineData("?OTRv23?", "wants to start OTR")]
+    [InlineData("data", "said something Off-the-Record")]
+    [InlineData("piece", "said something Off-the-Record")]
+    [InlineData("?OTR Error: no", "The program of bob says: no")]
+    public void Off_the_Record_waits_like_everything_else(string line, string told) => OneThread.Run(async () =>
+    {
+        var data = OtrLineTests.Data(0);
+        line = line == "data" ? data : line == "piece" ? $"?OTR,1,2,{data[..40]}," : line;
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.HoldsStrangers = true;
+        t.App.Preferences.OtrAnswer = OtrAnswer.Everyone;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.Sounds.Clear();
+        for (var i = 0; i < 5; i++)
+        {
+            t.Network.Handle(From("bob", line));
+        }
+
+        t.Network.Handle(From("bob", "hello"));
+        Assert.Null(t.Network.Find("bob"));
+        Assert.Equal(2, Assert.Single(t.Network.Strangers.Waiting).Count);
+        Assert.Equal([SoundEvent.Notice], t.Sounds);
+
+        // Also after a start.
+        t.Network.Strangers.Remember();
+        Assert.Equal(2, Assert.Single(t.Network.Config.Requests).Texts.Count);
+        await t.Network.SendAsync("PRIVMSG", "nobody", "last");
+        await server.Expect("PRIVMSG nobody");
+        Assert.DoesNotContain(server.Received, l => l.Contains("bob", StringComparison.Ordinal));
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/requests accept bob"));
+        Assert.Contains(t.Conversation("bob").Lines, l => l.Text.Contains(told, StringComparison.Ordinal));
+        Assert.Equal("hello", Assert.Single(t.Conversation("bob").Lines, l => l.IsChat).PlainText);
+    });
+
+    [Fact]
+    public void Who_wants_no_Off_the_Record_hears_nothing_of_strangers_who_do() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Preferences.HoldsStrangers = true;
+        t.App.Preferences.OtrAnswer = OtrAnswer.NoOne;
+        t.Network.Handle(From("bob", "?OTRv23?"));
+        Assert.Empty(t.Network.Strangers.Waiting);
+    });
+
+    [Fact]
+    public void Someone_with_whom_there_was_an_Off_the_Record_chat_is_no_stranger() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", OtrChats = [new OtrKeptChat { Nick = "ann" }] });
+        t.App.Preferences.HoldsStrangers = true;
+        t.Network.Handle(From("ann", OtrLineTests.Data(0)));
+        Assert.Contains(t.Conversation("ann").Lines, l => l.Text.Contains("can't be read", StringComparison.Ordinal));
+        Assert.Empty(t.Network.Strangers.Waiting);
+    });
+
     [Fact]
     public void Those_who_are_refused_are_heard_no_more_and_friends_never_wait() => OneThread.Run(async () =>
     {
