@@ -215,10 +215,20 @@ public static partial class Links
         while (length > 0)
         {
             var last = address[length - 1];
-            var isClosing = last is ')' or ']' or '}';
-            var opening = last switch { ')' => '(', ']' => '[', _ => '{' };
-            if (".,;:!?'\"*_~>".Contains(last, StringComparison.Ordinal)
-                || (isClosing && address.AsSpan(0, length).Count(last) > address.AsSpan(0, length).Count(opening)))
+            var opening = last switch
+            {
+                ')' => '(',
+                ']' => '[',
+                '}' => '{',
+                '）' => '（',
+                '】' => '【',
+                '」' => '「',
+                '』' => '『',
+                '》' => '《',
+                _ => '\0',
+            };
+            if (".,;:!?'\"*~>”’»›…、。，．；：！？".Contains(last, StringComparison.Ordinal)
+                || (opening != '\0' && address.AsSpan(0, length).Count(last) > address.AsSpan(0, length).Count(opening)))
             {
                 length--;
                 continue;
@@ -230,7 +240,7 @@ public static partial class Links
         return length;
     }
 
-    [GeneratedRegex(@"(?<![\w/])(?:(?:https?|ftp|ircs?|gemini)://|www\.(?=\w))[^\s<>\x00-\x1F]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![a-zÀ-ÖØ-öø-ɏḀ-ỿ\p{Nd}\p{Mn}\p{Pc}/])(?:(?:https?|ftp|ircs?|gemini)://|www\.(?=\w))(?:[^\s<>,\x00-\x1F]|,(?!https?://))+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Web();
 
     [GeneratedRegex(@"(?<![\w.!@/:=~+-])[\w][\w.+-]*@(?:[\w-]+\.)+\p{L}{2,}(?![\w@-])", RegexOptions.CultureInvariant)]

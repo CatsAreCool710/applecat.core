@@ -76,6 +76,33 @@ public sealed class ToolTests
         Assert.Equal(isMention, Mentions.IsFor(text, "apple", CaseMapping.Rfc1459, _ => false, isStartOnly: true));
 
     [Theory]
+    [InlineData("“https://example.org/x”", "https://example.org/x", "“link”")]
+    [InlineData("‘https://example.org/x’", "https://example.org/x", "‘link’")]
+    [InlineData("«https://example.org/x»", "https://example.org/x", "«link»")]
+    [InlineData("‹https://example.org/x›…", "https://example.org/x", "‹link›…")]
+    [InlineData("猫https://example.org/_。", "https://example.org/_", "猫link。")]
+    [InlineData("本www.example.org、，．；：！？", "https://www.example.org", "本link、，．；：！？")]
+    [InlineData("https://one.example,HTTP://two.example/", "https://one.example|HTTP://two.example/", "link,link")]
+    [InlineData("https://one.example/a,http,b_", "https://one.example/a,http,b_", "link")]
+    [InlineData("（https://example.org/（字））", "https://example.org/（字）", "（link）")]
+    [InlineData("【https://example.org/【字】】", "https://example.org/【字】", "【link】")]
+    [InlineData("「https://example.org/「字」」", "https://example.org/「字」", "「link」")]
+    [InlineData("『https://example.org/『字』』", "https://example.org/『字』", "『link』")]
+    [InlineData("《https://example.org/《字》》", "https://example.org/《字》", "《link》")]
+    [InlineData("caféhttps://example.org/ xwww.example.org", "", "caféhttps://example.org/ xwww.example.org")]
+    public void What_is_around_a_link_stays_out_of_it(string text, string expected, string spoken)
+    {
+        var links = Links.Find(text, ServerRules.Default);
+        Assert.Equal(expected, string.Join('|', links.Select(l => l.Target)));
+        foreach (var link in links)
+        {
+            Assert.EndsWith(text.Substring(link.Start, link.Length), link.Target, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(spoken, Links.Shorten(text, keepsSite: false));
+    }
+
+    [Theory]
     [InlineData("see https://example.org/a_(b).", "https://example.org/a_(b)")]
     [InlineData("(https://example.org/x)", "https://example.org/x")]
     [InlineData("www.example.org, and #cats!", "https://www.example.org|#cats")]
