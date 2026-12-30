@@ -252,6 +252,9 @@ public sealed class CarefulTests : IDisposable
         Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("to #x99", StringComparison.Ordinal));
         Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("from n99", StringComparison.Ordinal));
 
+        Assert.Single(t.Network.Server.Lines, l => l.Text == "Many people write at once. Further ones are in the server's buffer");
+        Assert.Single(t.Network.Server.Lines, l => l.Text.Contains("many channels that you aren't in", StringComparison.Ordinal));
+
         // Those that are there go on, as do the user's own channels, and later there is room again.
         Say("n1", null, "again");
         Assert.Equal("again", t.Conversation("n1").Lines[^1].Text);
@@ -260,6 +263,57 @@ public sealed class CarefulTests : IDisposable
         clock.Advance(TimeSpan.FromMinutes(6));
         Say("late", null);
         Assert.NotNull(t.Network.Find("late"));
+    });
+
+    [Theory]
+    [InlineData(BouncerKind.None, false, ChatNetwork.MostClaimed)]
+    [InlineData(BouncerKind.Znc, false, ChatNetwork.MostFromBouncer)]
+    [InlineData(BouncerKind.None, true, ChatNetwork.MostFromBouncer)]
+    public void A_server_can_join_us_to_only_so_many_channels(BouncerKind bouncer, bool offers, int most) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config("#mine");
+        config.Bouncer = bouncer;
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(capabilities: offers ? "znc.in/self-message" : "");
+        await t.Until(() => t.Network.IsConnected, "connected");
+        int Count() => t.Network.Conversations.Count(c => c.Kind == ConversationKind.Channel);
+        async Task Claim(string name, int count)
+        {
+            await server.Send([.. Enumerable.Range(0, count).Select(i => $":me!u@h JOIN {name}{i}"), $":s NOTICE me :after {name}"]);
+            await t.Until(() => t.Network.Server.Lines.Any(l => l.Text == $"after {name}"), "all came");
+        }
+
+        // As a bouncer does with hundreds right after connecting.
+        await Claim("#x", 250);
+        Assert.Equal(250, Count() - (t.Network.Find("#mine") is null ? 0 : 1));
+        await Claim("#y", 1000);
+        Assert.Equal(most, Count());
+        Assert.Equal(most, t.Network.Config.Channels.Count);
+        Assert.Single(t.Network.Server.Lines, l => l.Text.Contains("/join and the name opens one", StringComparison.Ordinal));
+
+        // The user's own channels and those that they join always open.
+        await server.Send(":me!u@h JOIN #mine");
+        await t.Until(() => t.Network.Find("#mine") is { IsIn: true }, "own");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #new");
+        await server.Expect("JOIN #new");
+        await server.Send(":me!u@h JOIN #new");
+        await t.Until(() => t.Network.Find("#new") is { IsIn: true }, "asked for");
+
+        // One of the others, which the server says nothing more about.
+        Assert.Null(t.Network.Find("#y999"));
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #Y999");
+        await server.Expect("NAMES");
+        await server.Send(":s 353 me = #y999 :@me ann", ":s 366 me #y999 :End");
+        await t.Until(() => t.Network.Find("#y999") is { IsIn: true, KnowsPeople: true }, "opened");
+        Assert.Equal("#y999", t.App.Current?.Name);
+
+        // One that we are out of again is joined as always.
+        await server.Send(":me!u@h PART #y998", ":s NOTICE me :out");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text == "out"), "out");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #y998");
+        await server.Expect("JOIN #y998");
     });
 
     [Fact]

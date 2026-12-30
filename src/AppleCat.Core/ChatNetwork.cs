@@ -116,6 +116,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _renamed = new Dictionary<string, (string, DateTimeOffset, bool)>(Names);
         _newKeys = new Dictionary<string, string>(Names);
         _linkKeys = new Dictionary<string, string>(Names);
+        _joinsAsked = new HashSet<string>(Names);
+        _claimed = new Dictionary<string, JoinedEvent>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
         _readAsked = new Dictionary<string, TaskCompletionSource<DateTimeOffset?>>(Names);
         Strangers = new Strangers(this);
@@ -236,6 +238,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (_newChats.Count >= MostNewChats)
         {
+            TellMany("Many people write at once. Further ones are in the server's buffer");
             return false;
         }
 
@@ -2218,6 +2221,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             _newKeys.Remove(name);
             ForgetLinkKey(name);
+            _joinsAsked.Add(name);
+        }
+
+        if (OpenClaimed(channel.Split(',')) is { } opened)
+        {
+            return opened;
         }
 
         foreach (var (name, itsKey) in channel.Split(',').Zip((key ?? "").Split(',')).Where(k => k.Second.Length > 0))
@@ -3156,6 +3165,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case ChannelForwardedEvent e:
                 Tell(Find(e.Channel), LineKind.Info, Levels.ClientNotice, $"{e.Channel} sends you on to {e.To}", e, place: Preferences.ChannelErrorsGo);
+                if (_joinsAsked.Remove(e.Channel))
+                {
+                    _joinsAsked.Add(e.To);
+                }
+
                 App.JoinsInstead(this, e.Channel, e.To);
                 break;
             case ChannelKeyChangedEvent { IsHistory: false } e when Config.Channels.Find(c => Names.Equals(c.Name, e.Channel)) is { } known:
@@ -3180,6 +3194,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     // Trying again wouldn't help, whatever it was before.
                     _newKeys.Remove(e.Channel);
                     ForgetLinkKey(e.Channel);
+                    _joinsAsked.Remove(e.Channel);
                     _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, e.Channel)) ?? "");
                 }
 
@@ -3405,6 +3420,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             if (!isPrivate)
             {
                 own = MayOpenStray() ? Open(name, ConversationKind.Channel) : null;
+                if (own is null)
+                {
+                    TellMany("The server sends messages from many channels that you aren't in. Further ones are in its buffer");
+                }
             }
             else if (!isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None && !LineRedactor.IsKnownService(name) && !MayOpenChat())
             {
@@ -3949,6 +3968,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _motdAskedAt = null;
         _capabilities = [];
         (OfferedCapabilities, RefusedCapabilities, WithdrawnCapabilities) = (ImmutableSortedDictionary<string, string>.Empty, [], []);
+        _claimed.Clear();
+        _toldMany.Clear();
         Profiles.Reset();
         _hasAllChats = false;
         if (_listedAt is not null)
@@ -4059,6 +4080,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
 
             Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts, Preferences.ShowsExtendedJoins), e, SoundEvent.Join);
+            return;
+        }
+
+        if (!MayOpenJoined(e))
+        {
             return;
         }
 
@@ -4238,6 +4264,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Left(string channel, UserInfo who, string text, IrcEvent e, bool isSelf)
     {
+        if (isSelf && !e.IsHistory)
+        {
+            _claimed.Remove(channel);
+        }
+
         var kick = e as KickedEvent;
         if (e.IsHistory || !isSelf)
         {
