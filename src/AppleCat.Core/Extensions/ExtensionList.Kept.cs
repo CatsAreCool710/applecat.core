@@ -65,10 +65,32 @@ public sealed partial class ExtensionList
         }
 
         var origin = app.Settings.Extensions.GetValueOrDefault(known)?.Origin;
+        if (IsUnknown(origin) && IsOfSite(info) && !LooksChanged(known, info.IsPlugin))
+        {
+            // From before origins were noted, and an older version than the site has. An update still keeps a copy of it.
+            return null;
+        }
+
         var isAsItCame = origin is { Files.Length: > 0 } && SumOf(known, info.IsPlugin, isSure) == origin.Files;
         return origin is { IsFromSite: true, Files.Length: > 0 } ? (isAsItCame ? null : $"You changed {known} since you got it from AppleCat's site")
             : isAsItCame ? $"Your {known} came from a file, and not from AppleCat's site"
             : $"Your {known} is one that you made or changed, as far as AppleCat can tell";
+    }
+
+    /// <summary>
+    /// Whether a file was written to after it was put there. In doubt it says so, as for a script that was updated before,
+    /// which Windows gives the date of the first one.
+    /// </summary>
+    private bool LooksChanged(string name, bool isPlugin)
+    {
+        try
+        {
+            return FilesOf(FolderOf(isPlugin), name, isPlugin).Any(f => File.GetLastWriteTimeUtc(f.Path) - File.GetCreationTimeUtc(f.Path) > TimeSpan.FromMinutes(1));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>What the user is asked before that, with where their files are afterwards, or null.</summary>
@@ -112,7 +134,11 @@ public sealed partial class ExtensionList
 
     /// <summary>Whether the one that is here hasn't been compared with this package of the site yet, which may be just the same.</summary>
     internal bool CanCompare(CatalogItem item) => Known(item.Info.Name, item.Info.IsPlugin) is { } known && InfoOf(known, item.Info.IsPlugin).Version == item.Info.Version
-        && app.Settings.Extensions.GetValueOrDefault(known)?.Origin?.Compared != item.Sha256 && WhyAsk(item.Info, isSure: false) is not null;
+        && app.Settings.Extensions.GetValueOrDefault(known)?.Origin is var origin && origin?.Compared != item.Sha256
+        && (IsUnknown(origin) || WhyAsk(item.Info, isSure: false) is not null);
+
+    /// <summary>It was here before origins were noted, and hasn't been compared with the site since.</summary>
+    private static bool IsUnknown(ExtensionOrigin? origin) => origin is null or { Files.Length: 0, Compared.Length: 0 };
 
     /// <summary>Notes that one from before is the site's, when it has the same files. True when it does.</summary>
     internal bool Compare(ExtensionPackage package)

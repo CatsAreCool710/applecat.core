@@ -430,6 +430,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- `/plugin update` and `/script update` take in what was installed before AppleCat noted where things come from, unless its files look changed. A copy of the old one is kept
 - With `autofocus_query` on, `/msg` goes to the new chat even when the message takes a moment to go out
 - AppleCat can tell a missing list of networks from a confirmed removal on ZNC
 - A late page no longer replaces the one you asked for after the server stops labeling replies

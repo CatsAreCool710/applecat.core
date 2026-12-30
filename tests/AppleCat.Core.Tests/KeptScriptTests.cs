@@ -253,8 +253,9 @@ public sealed class KeptScriptTests : IDisposable
         await Task.Delay(50, TestContext.Current.CancellationToken);
         Assert.Equal(2, _site.Asked.Count(a => a.Contains("packages", StringComparison.Ordinal)));
 
-        // By the same author it can be the site's, so it is asked about. By another, it is another script.
-        Assert.Equal(["hiss"], t.App.Catalog.UpdatesToAsk.Select(i => i.Info.Name));
+        // By the same author and never written to since, it is the site's. By another, it is another script.
+        Assert.Equal(["hiss"], t.App.Catalog.Updates.Select(i => i.Info.Name));
+        Assert.Empty(t.App.Catalog.UpdatesToAsk);
         Offer(Packed("purr", Script("1.1.0", "two")), Packed("meow", Script("1.1.0", "theirs")));
         Assert.Null(await t.App.Catalog.RefreshAsync());
         Assert.Equal(["purr"], t.App.Catalog.Updates.Select(i => i.Info.Name));
@@ -414,6 +415,36 @@ public sealed class KeptScriptTests : IDisposable
         go.SetResult();
         Assert.StartsWith("You changed purr", await installing, StringComparison.Ordinal);
         Assert.Contains("mine", Read(t, "purr"), StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Older_ones_from_before_are_updated_unless_they_look_changed(bool isChanged) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Offer(PackedPlugin("1.0.0"), Packed("purr", Script("1.0.0", "one")));
+        Assert.True(await Type(t, "/plugin install Tests"));
+        Assert.True(await Type(t, "/script install purr"));
+        t.App.Settings.Extensions["Tests"].Origin = t.App.Settings.Extensions["purr"].Origin = null;
+        var notes = Path.Combine(t.App.Extensions.PluginFolder, "Tests", "notes.txt");
+        if (isChanged)
+        {
+            File.WriteAllText(notes, "mine");
+            File.SetLastWriteTimeUtc(notes, File.GetCreationTimeUtc(notes).AddHours(1));
+            File.SetLastWriteTimeUtc(t.App.Extensions.ScriptPath("purr"), File.GetCreationTimeUtc(t.App.Extensions.ScriptPath("purr")).AddHours(1));
+        }
+
+        Offer(PackedPlugin("1.1.0"), Packed("purr", Script("1.1.0", "two")));
+        Assert.True(await Type(t, "/plugin update"));
+        Assert.True(await Type(t, "/script update"));
+        Assert.Equal(isChanged ? "1.0.0" : "1.1.0", t.App.Extensions.InfoOf("Tests", isPlugin: true).Version);
+        Assert.Equal(isChanged ? "1.0.0" : "1.1.0", t.App.Extensions.InfoOf("purr", isPlugin: false).Version);
+        Assert.Equal(!isChanged, Directory.Exists(Path.Combine(t.App.Extensions.KeptFolder(isPlugin: true), "Tests")));
+        Assert.Equal(!isChanged, Directory.Exists(Path.Combine(t.App.Extensions.KeptFolder(isPlugin: false), "purr")));
+
+        // From now on it is known where they came from.
+        Assert.Equal(!isChanged, t.App.Settings.Extensions["purr"].Origin?.IsFromSite == true);
     });
 
     [Fact]
