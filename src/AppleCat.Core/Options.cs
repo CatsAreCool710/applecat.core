@@ -840,7 +840,10 @@ public static class Options
                 }
 
                 return o.Write(usual, v) ?? Done(() => c.Own[o.Name] = o.Read(usual));
-            })),
+            })
+            {
+                TakesLevels = o.TakesLevels,
+            }),
     ];
 
     /// <summary>Those of <see cref="Here"/>, and those that scripts and plugins have for this conversation.</summary>

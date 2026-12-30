@@ -158,7 +158,7 @@ public static partial class Commands
 
                 var changed = target.Config.Copy();
                 changed.Usual = app.Preferences;
-                return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig(), () => TakeNetwork(target, changed));
+                return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig { Usual = app.Preferences }, () => TakeNetwork(target, changed));
             default:
                 return await Usage(c, "network");
         }

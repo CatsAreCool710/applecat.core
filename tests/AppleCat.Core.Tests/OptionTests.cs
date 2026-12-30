@@ -110,6 +110,70 @@ public class OptionTests
         Assert.Equal(nameof(config.OldEncoding), NetworkEdits.WhyNot(config, false)?.Field);
     }
 
+    [Theory]
+    [InlineData("/set")]
+    [InlineData("/network set")]
+    [InlineData("/chanset")]
+    public void Each_list_of_levels_can_be_turned_off_and_put_back(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var cats = t.Network.Open("#cats", ConversationKind.Channel);
+        async Task Try<T>(IEnumerable<NamedSetting<T>> settings, Func<T> read)
+        {
+            foreach (var option in settings.Where(o => o.TakesLevels))
+            {
+                var usual = option.Read(read());
+                async Task Set(string what) => Assert.True(await Commands.TypedAsync(t.App, cats, command + " " + what), t.App.Announcer.Last);
+                await Set(option.Name + " ALL");
+                Assert.Equal("ALL", option.Read(read()));
+                await Set("-clear " + option.Name);
+                Assert.Equal("NONE", option.Read(read()));
+                await Set("-default " + option.Name);
+                Assert.Equal(usual, option.Read(read()));
+            }
+        }
+
+        if (command == "/set")
+        {
+            await Try(Options.Program, () => t.App.Preferences);
+        }
+        else if (command == "/network set")
+        {
+            await Try(Options.Network, () => t.Network.Config);
+        }
+        else
+        {
+            await Try(Options.Here, () => cats);
+        }
+    });
+
+    [Fact]
+    public void A_network_can_clear_and_restore_the_levels_it_gets_from_the_program() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        async Task Type(string text) => Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, text), t.App.Announcer.Last);
+        await Type("/set autocreate_query_level MSGS");
+        await Type("/network set -clear autocreate_query_level");
+        Assert.Equal(Levels.None, t.Network.Preferences.ChatLevels);
+        await Type("/network set -default autocreate_query_level");
+        Assert.Equal(Levels.Msgs, t.Network.Preferences.ChatLevels);
+        Assert.DoesNotContain("autocreate_query_level", t.Network.Config.Own.Keys);
+    });
+
+    [Fact]
+    public void Network_speech_levels_go_back_to_following_the_program() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        async Task Type(string text) => Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, text), t.App.Announcer.Last);
+        await Type("/set speech_levels MSGS");
+        await Type("/network set -clear speech_levels");
+        Assert.Equal(Levels.None, t.Network.SpokenLevels);
+        await Type("/network set -default speech_levels");
+        Assert.Equal(Levels.Msgs, t.Network.SpokenLevels);
+        await Type("/set speech_levels JOINS");
+        Assert.Equal(Levels.Joins, t.Network.SpokenLevels);
+    });
+
     [Fact]
     public void A_buffer_follows_later_changes_after_its_own_setting_is_put_back() => OneThread.Run(async () =>
     {

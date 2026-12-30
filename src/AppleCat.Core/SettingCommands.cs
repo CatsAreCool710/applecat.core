@@ -381,7 +381,8 @@ public static partial class Commands
             return Finish(where.PutBack(buffer));
         }
 
-        var wanted = isClearing ? (found[0].IsSwitch ? "off" : "") : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
+        var wanted = isClearing ? found[0].TakesLevels ? "NONE" : found[0].IsSwitch ? "off" : ""
+            : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
         return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" or "log_days" ? KeepLessAsync() : Finish(found[0].Write(on, wanted));
 
         Task<bool> Finish(string? wrong)
