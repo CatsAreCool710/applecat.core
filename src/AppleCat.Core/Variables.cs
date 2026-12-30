@@ -124,6 +124,11 @@ public static partial class Variables
             return Plain(name, network, where, space);
         }
 
+        if (format.All(char.IsAsciiDigit))
+        {
+            return int.TryParse(format, NumberStyles.None, CultureInfo.InvariantCulture, out var most) && most > 0 ? Wording.Shorten(value, most) : value;
+        }
+
         DateTimeOffset? moment = name switch
         {
             "time" or "date" or "day" or "Z" => Now(network),
@@ -135,8 +140,7 @@ public static partial class Variables
             return moment is { } time ? time.ToString(format, Wording.PlainDates)
                 : format.Equals("upper", StringComparison.OrdinalIgnoreCase) ? value.ToUpper(CultureInfo.CurrentCulture)
                 : format.Equals("lower", StringComparison.OrdinalIgnoreCase) ? value.ToLower(CultureInfo.CurrentCulture)
-                : decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number.ToString(format, CultureInfo.CurrentCulture)
-                : int.TryParse(format, NumberStyles.None, CultureInfo.InvariantCulture, out var most) && most > 0 ? Wording.Shorten(value, most) : value;
+                : decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number.ToString(format, CultureInfo.CurrentCulture) : value;
         }
         catch (FormatException)
         {

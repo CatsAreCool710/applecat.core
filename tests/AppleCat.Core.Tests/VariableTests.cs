@@ -54,6 +54,23 @@ public sealed class VariableTests
     });
 
     [Fact]
+    public void A_length_applies_even_to_a_number_or_date() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        string Fill(string text) => Variables.Fill(text, t.Network, a);
+        a.Topic = "2026";
+        Assert.Equal("2026", Fill("${topic:40}"));
+        Assert.Equal(Wording.Shorten("2026", 2), Fill("${topic:2}"));
+        Assert.Equal("2026", Fill("${topic:F0}"));
+        a.Topic = "cat";
+        Assert.Equal("cat", Fill("${topic:40}"));
+        Assert.Equal("CAT", Fill("${topic:upper}"));
+        Assert.Equal(Fill("$date"), Fill("${date:40}"));
+        Assert.Equal(Fill("$date")[..4], Fill("${date:yyyy}"));
+    });
+
+    [Fact]
     public void Variables_know_the_conversation_and_what_happened() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
