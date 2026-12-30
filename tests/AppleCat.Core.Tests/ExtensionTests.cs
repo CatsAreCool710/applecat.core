@@ -1063,6 +1063,35 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Only_the_script_keeps_names_of_old_channels_it_still_knows() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var extension = new Extension(t.App.Extensions, "test", isPlugin: false, _folder);
+        using var runner = new ScriptRunner(extension, "let first;");
+        runner.Start();
+        for (var i = 0; i < 300; i++)
+        {
+            var channel = t.Network.Open("#channel" + i, ConversationKind.Channel);
+            runner.Evaluate((i == 0 ? "first = " : "") + $"applecat.conversation('{channel.Name}')");
+            await t.Network.CloseAsync(channel);
+            if (i is 90 or 190 or 290)
+            {
+                await Task.Delay(5);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+
+        var field = typeof(ScriptRunner).GetField("_known", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var names = (System.Collections.IDictionary)field.GetValue(runner)!;
+        Assert.True(names.Count < 100, $"{names.Count} names kept");
+        Assert.Equal($"#channel0 channel {t.Network.Title} 0 0 false", runner.Evaluate("""
+            first.print("gone");
+            [first.title, first.kind, first.network.name, first.people.length, first.lines().length, first.isCurrent].join(" ")
+            """));
+    });
+
+    [Fact]
     public void Timers_run_with_the_clock_of_the_app() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);

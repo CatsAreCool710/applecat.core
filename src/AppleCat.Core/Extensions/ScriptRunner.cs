@@ -437,7 +437,8 @@ internal sealed class ScriptRunner : IDisposable
         Give("networkKeepsHistory", a => Thing<ChatNetwork>(a[0]).KeepsHistory(Text(a, 1)));
         Give("gone", _ =>
         {
-            var gone = List(_gone.Select(g => (JsValue)g));
+            var gone = List(_gone.Select(g => _known.Remove(g, out var was)
+                ? List([g, new ClrFunction(_engine, "closed", (_, a) => Get(was, Text(a, 0)))]) : List([g])));
             _gone.Clear();
             return gone;
         });
