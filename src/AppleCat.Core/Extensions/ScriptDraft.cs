@@ -94,7 +94,7 @@ public sealed class ScriptDraft
     /// <summary>The user chose the script on disk. Leave the old draft for them and keep new changes separately.</summary>
     public void StartFromCurrent()
     {
-        if (State == DraftState.ScriptChanged)
+        if (State is DraftState.There or DraftState.ScriptChanged)
         {
             Advance();
             Text = _mark = null;

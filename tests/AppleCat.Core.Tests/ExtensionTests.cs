@@ -293,6 +293,24 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Starting_from_a_saved_script_leaves_another_editors_draft_alone() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var other = new ScriptDraft(path);
+        other.Keep("another editor");
+        var saved = new ScriptDraft(path);
+        Assert.Equal(DraftState.There, saved.State);
+        saved.StartFromCurrent();
+        saved.Keep("my next changes");
+        Assert.NotEqual(other.FileName, saved.FileName);
+        Assert.Equal("another editor", File.ReadAllText(other.FileName));
+        Assert.Equal("my next changes", new ScriptDraft(path).Text);
+        saved.Forget();
+        Assert.Equal("another editor", new ScriptDraft(path).Text);
+    });
+
+    [Fact]
     public void Two_editors_do_not_overwrite_each_others_drafts() => OneThread.Run(async () =>
     {
         await using var t = Start("1");
