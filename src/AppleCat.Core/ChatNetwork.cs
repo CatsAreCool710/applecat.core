@@ -4218,6 +4218,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(IsConnected));
         if (state == ConnectionState.Connected)
         {
+            ConnectionNumber++;
             _wasConnected = true;
             _friendsAt = App.Clock.GetTimestamp();
             if (_lostFriendsAt is not { } lost || App.Clock.GetElapsedTime(lost) > TimeSpan.FromMinutes(2))
@@ -5912,16 +5913,37 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Finds out which networks ZNC has. It says nothing itself when that changes.</summary>
+    internal int ConnectionNumber { get; private set; }
+
     private Task<ImmutableArray<BouncerNetwork>>? _zncList;
 
-    internal async Task<bool> ListZncNetworksAsync(bool isAsked)
+    internal async Task<bool> ListZncNetworksAsync(bool isAsked, bool afterRemoval = false)
     {
         try
         {
             if (_irc is { } irc && IsConnected)
             {
-                // It is asked for after connecting too. One answer does for all who wait.
-                var networks = await (_zncList is { IsCompleted: false } running ? running : _zncList = irc.ListZncNetworksAsync());
+                var number = ConnectionNumber;
+                var config = Config;
+                bool IsSame() => number == ConnectionNumber && config == Config && IsConnected && App.Networks.Contains(this);
+
+                // Ordinary readers share a list. A removal needs one asked for after the command.
+                if (afterRemoval && _zncList is { IsCompleted: false } earlier)
+                {
+                    await earlier;
+                    if (!IsSame())
+                    {
+                        return false;
+                    }
+                }
+
+                var networks = await (!afterRemoval && _zncList is { IsCompleted: false } running
+                    ? running : _zncList = irc.ListZncNetworksAsync(needsAnswer: afterRemoval));
+                if (!IsSame())
+                {
+                    return false;
+                }
+
                 BouncerNetworks.Clear();
                 foreach (var network in networks)
                 {

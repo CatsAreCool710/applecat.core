@@ -336,14 +336,27 @@ public static partial class Commands
             return await Usage(c, "bouncer");
         }
 
-        if (!await c.Network.ListBouncerNetworksAsync(isAsked: true))
+        var network = c.Network;
+        var config = network.Config;
+        var number = network.ConnectionNumber;
+        bool IsSame() => network.Config == config && network.ConnectionNumber == number && network.IsConnected && c.App.Networks.Contains(network);
+        bool Named(BouncerNetwork n) => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase);
+        var previous = network.BouncerNetworks.Values.Where(Named).ToList();
+        if (!await network.ListBouncerNetworksAsync(isAsked: true))
         {
             return false;
         }
 
-        if (OnBouncer(c, name) is not { } found)
+        var listed = network.BouncerNetworks.Values.Where(Named).ToList();
+        if (listed.Count == 0)
         {
             return await Problem(c, $"The bouncer has no network {name}");
+        }
+
+        var found = listed[0];
+        if (!IsSame() || listed.Count != 1 || previous.Count > 1 || previous is [var old] && old.Id != found.Id)
+        {
+            return await Problem(c, $"Check the list of networks before removing {name}");
         }
 
         if (!isSure)
@@ -351,8 +364,25 @@ public static partial class Commands
             return await Answer(c, $"What {c.Network.BouncerName} saved for {found.Name} may be deleted too. To remove it for good, type /bouncer remove -yes {CommandOptions.Quoted(found.Name)}");
         }
 
-        return c.Network.Config.Bouncer == BouncerKind.Znc ? await Tell(c, "DelNetwork " + found.Name)
-            : await c.Network.SendAsync(irc => irc.RemoveBouncerNetworkAsync(found.Id)) && await Answer(c, $"Removed {found.Name}");
+        if (config.Bouncer == BouncerKind.Znc)
+        {
+            if (!await Tell(c, "DelNetwork " + found.Name))
+            {
+                return false;
+            }
+
+            if (!IsSame() || !await network.ListZncNetworksAsync(isAsked: false, afterRemoval: true)
+                || network.BouncerNetworks.ContainsKey(found.Id) || network.BouncerNetworks.Values.Any(Named))
+            {
+                return await Problem(c, $"Couldn't confirm that ZNC removed {found.Name}");
+            }
+        }
+        else if (!await network.SendAsync(irc => irc.RemoveBouncerNetworkAsync(found.Id)))
+        {
+            return false;
+        }
+
+        return IsSame() ? await Answer(c, $"Removed {found.Name}") : await Problem(c, $"Couldn't confirm that {found.Name} was removed");
     }
 
     private static async Task<bool> ToPanel(CommandCall c, IEnumerable<string> lines)
