@@ -117,6 +117,42 @@ public sealed class SuggestionTests
         Assert.Equal("(are you around?) - yes", Replies.Write(a, hello, "yes"));
     });
 
+    [Theory]
+    [InlineData("/upload ")]
+    [InlineData("/upload -keep ")]
+    [InlineData("/dcc send alice ")]
+    [InlineData("/cat ")]
+    public void A_path_can_start_with_a_quote(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var folder = Directory.CreateTempSubdirectory("applecat-path-");
+        try
+        {
+            var pictures = folder.CreateSubdirectory("my pictures").FullName + Path.DirectorySeparatorChar;
+            var file = Path.Combine(folder.FullName, "our cat.png");
+            await File.WriteAllTextAsync(file, "");
+            string? Complete(string path)
+            {
+                var text = command + path;
+                var offer = Completion.Start(t.Network.Server, text, text.Length);
+                offer?.Move(1);
+                return offer?.Text;
+            }
+
+            foreach (var quote in new[] { "", "\"" })
+            {
+                Assert.Equal(command + quote + pictures, Complete(quote + pictures[..^10]));
+                Assert.Equal(command + quote + pictures, Complete(quote + pictures[..^6]));
+                Assert.Equal(command + quote + file + " ", Complete(quote + file[..^9]));
+                Assert.Equal(command + quote + file + " ", Complete(quote + file[..^5]));
+            }
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
     [Fact]
     public void Times_are_the_servers_unless_the_user_wants_when_it_got_here() => OneThread.Run(async () =>
     {

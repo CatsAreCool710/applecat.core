@@ -412,6 +412,7 @@ internal static partial class CommandCompletion
     /// <summary>What is in the folder of the path being typed. Paths can have spaces, so only what comes after the last of those is a choice.</summary>
     private static List<string> Files(string before, string word)
     {
+        var quote = before.Length == 0 && word.StartsWith('"') ? "\"" : "";
         var typed = (before + word).TrimStart('"');
         var skipped = before.TrimStart('"').Length;
         var end = typed.LastIndexOfAny(['/', '\\']) + 1;
@@ -423,7 +424,7 @@ internal static partial class CommandCompletion
                 .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(i => folder + i.Name + (i is DirectoryInfo ? Path.DirectorySeparatorChar : ""))
                 .Where(f => f.StartsWith(typed, StringComparison.OrdinalIgnoreCase) && f.Length > skipped)
-                .Select(f => f[skipped..])];
+                .Select(f => quote + f[skipped..])];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
         {
