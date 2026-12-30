@@ -16,6 +16,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Text.RegularExpressions;
+using Acornima;
+using Acornima.Ast;
 
 namespace AppleCat.Core.Extensions;
 
@@ -48,7 +50,7 @@ internal static partial class ExtensionCheck
         var package = ExtensionPackage.OfScript(file);
         var info = package.Info;
         Common(package, "// @", found);
-        var used = Eleventh().IsMatch(source) || info.IsLibrary || !info.Libraries.IsEmpty ? 11 : Tenth().IsMatch(source) ? 10 : Eighth().IsMatch(source) ? 8 : Seventh().IsMatch(source) ? 7 : Sixth().IsMatch(source) ? 6 : Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
+        var used = Eleventh().IsMatch(source) || info.IsLibrary || !info.Libraries.IsEmpty || HasCommandForms(source) ? 11 : Tenth().IsMatch(source) ? 10 : Eighth().IsMatch(source) ? 8 : Seventh().IsMatch(source) ? 7 : Sixth().IsMatch(source) ? 6 : Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
         if (used > NeededBy(info))
         {
             found.Add($"It uses what came with API {used}. Write // @needs 0.1.0, API {used}, so that people with an older AppleCat are told to update");
@@ -56,6 +58,61 @@ internal static partial class ExtensionCheck
 
         Libraries(info, source, package.FilesBeside.Any(), found);
         return found;
+    }
+
+    // In complete(words, where), words is just a parameter. Only the names of the command's own options count.
+    private static bool HasCommandForms(string source)
+    {
+        if (!source.Contains("command", StringComparison.Ordinal)
+            || !(source.Contains("forms", StringComparison.Ordinal) || source.Contains("words", StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        static Expression? OptionsOf(CallExpression call) =>
+            call.Arguments.Count > 1 && call.Callee is MemberExpression { Object: Identifier { Name: "applecat" } } member
+                && member is { Computed: false, Property: Identifier { Name: "command" } } or { Property: StringLiteral { Value: "command" } }
+                ? call.Arguments[1] : null;
+
+        static bool HasNames(ObjectExpression options) => options.Properties.Any(item =>
+            item is ObjectProperty { Computed: false, Key: Identifier { Name: "forms" or "words" } }
+                or ObjectProperty { Key: StringLiteral { Value: "forms" or "words" } });
+
+        var left = new Stack<Node>();
+        left.Push(new Parser().ParseScript(source));
+        while (left.TryPop(out var parent))
+        {
+            // Also recognize const options = { forms, ... } followed by applecat.command(name, options).
+            // Stay in that block. The same name in a function can mean something else.
+            HashSet<string>? names = null;
+            foreach (var child in parent.ChildNodes)
+            {
+                if (child is CallExpression call && OptionsOf(call) is ObjectExpression direct && HasNames(direct))
+                {
+                    return true;
+                }
+
+                if (child is VariableDeclaration { Kind: VariableDeclarationKind.Const } declaration)
+                {
+                    foreach (var part in declaration.Declarations)
+                    {
+                        if (part is { Id: Identifier name, Init: ObjectExpression options } && HasNames(options))
+                        {
+                            (names ??= new(StringComparer.Ordinal)).Add(name.Name);
+                        }
+                    }
+                }
+                else if (names is not null && child is ExpressionStatement { Expression: CallExpression use }
+                    && OptionsOf(use) is Identifier id && names.Contains(id.Name))
+                {
+                    return true;
+                }
+
+                left.Push(child);
+            }
+        }
+
+        return false;
     }
 
     private static void Libraries(ExtensionInfo info, string source, bool hasFiles, List<string> found)
@@ -203,7 +260,7 @@ internal static partial class ExtensionCheck
     [GeneratedRegex(@"^\d+(\.\d+){1,2}$")]
     private static partial Regex Whole();
 
-    [GeneratedRegex(@"\bapplecat\.(?:use|provide|limit|waitFor|seconds|messages|openLink)\b|\.whisper\(|\bisTalk\b|\b(?:forms|words)\s*:\s*\{|\bapplecat\.command\([^,]+,\s*\{[^{}]*\b(?:forms|words)\s*[:,}]|\bnew\s+URL\s*\(|\bURL\.canParse\b")]
+    [GeneratedRegex(@"\bapplecat\.(?:use|provide|limit|waitFor|seconds|messages|openLink)\b|\.whisper\(|\bisTalk\b|\bnew\s+URL\s*\(|\bURL\.canParse\b")]
     private static partial Regex Eleventh();
 
     [GeneratedRegex(@"\.(?:loadOlder|replyTo)\b")]
