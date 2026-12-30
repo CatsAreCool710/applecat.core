@@ -347,6 +347,49 @@ public sealed class FileTests : IDisposable
         Assert.Equal(content, await File.ReadAllBytesAsync(file.Path, Stop));
     });
 
+    [Theory]
+    [InlineData("a.txt", "a.txt")]
+    [InlineData("a b.txt", "\"a b.txt\"")]
+    [InlineData("a.txt", "")]
+    [InlineData("a.txt", "other.txt")]
+    public void Declining_a_file_leaves_the_other_offer_alone(string name, string answer) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        var a = Path.Combine(_folder, name);
+        var b = Path.Combine(_folder, "b.txt");
+        await File.WriteAllBytesAsync(a, Content(10), Stop);
+        await File.WriteAllBytesAsync(b, Content(20), Stop);
+        var files = t.App.Files;
+        var first = files.OfferAsync(t.Network, "ann", a);
+        await server.Expect("PRIVMSG ann");
+        var second = files.OfferAsync(t.Network, "ann", b);
+        await server.Expect("PRIVMSG ann");
+        var target = answer.Length > 0 ? " " + answer : "";
+        await server.Send($":ann!u@h NOTICE me :\u0001DCC REJECT SEND{target}\u0001", ":s NOTICE me :after");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("after", StringComparison.Ordinal)), "the answer");
+        if (answer.Trim('"') == name)
+        {
+            await t.Until(() => first.IsCompleted || second.IsCompleted, "declined");
+            Assert.True(first.IsCompleted);
+            Assert.Equal("Declined.", files.All[0].Problem);
+        }
+        else
+        {
+            Assert.Contains(t.Network.Server.Lines, l => l.Text == "ann declined a file");
+            Assert.Equal(TransferState.Waiting, files.All[0].State);
+        }
+
+        Assert.Equal(TransferState.Waiting, files.All[1].State);
+        foreach (var file in files.All)
+        {
+            files.Stop(file);
+        }
+
+        Assert.False(await first.WaitAsync(TimeSpan.FromSeconds(10), Stop));
+        Assert.False(await second.WaitAsync(TimeSpan.FromSeconds(10), Stop));
+    });
+
     [Fact]
     public void Takes_a_file_only_when_told_to_and_goes_on_where_it_broke_off() => OneThread.Run(async () =>
     {

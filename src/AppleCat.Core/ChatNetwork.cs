@@ -3206,7 +3206,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 break;
             case CtcpReplyEvent { IsHistory: false, Command: "DCC" } e when e.Argument.StartsWith("REJECT SEND", StringComparison.OrdinalIgnoreCase)
-                && App.Files.Declined(this, e.Sender.Name):
+                && App.Files.Declined(this, e.Sender.Name, e.Argument["REJECT SEND".Length..].Trim().Trim('"')):
                 break;
             case CtcpReplyEvent { IsHistory: false, Command: "DCC" } e when e.Argument.StartsWith("REJECT CHAT", StringComparison.OrdinalIgnoreCase)
                 && App.DirectChats.Declined(this, e.Sender.Name):

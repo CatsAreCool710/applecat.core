@@ -382,11 +382,24 @@ public sealed class FileTransfers(ChatApp app)
     }
 
     /// <summary>They don't want what we offered.</summary>
-    internal bool Declined(ChatNetwork network, string nick)
+    internal bool Declined(ChatNetwork network, string nick, string name)
     {
-        if (_all.LastOrDefault(t => t is { IsSending: true, State: TransferState.Waiting } && t.Network == network && network.Names.Equals(t.Nick, nick)) is not { } transfer)
+        var waiting = _all.Where(t => t is { IsSending: true, State: TransferState.Waiting } && t.Network == network && network.Names.Equals(t.Nick, nick)).ToList();
+        if (waiting.Count == 0)
         {
             return false;
+        }
+
+        if (waiting.Count > 1)
+        {
+            // The name as it appeared in the offer.
+            waiting.RemoveAll(t => string.Concat(t.Name.Select(c => c == '"' || char.IsControl(c) ? '_' : c)) != name);
+        }
+
+        if (waiting is not [var transfer])
+        {
+            network.Tell(null, LineKind.Info, Levels.Dcc, $"{nick} declined a file");
+            return true;
         }
 
         transfer.Problem = "Declined.";
