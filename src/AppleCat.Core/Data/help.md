@@ -36,6 +36,7 @@ See: join, invite
 Alone, it shows the invitations you got.
 - `/invite ann`: invites ann to this channel
 - `/invite ann #cats`: invites ann to #cats
+- `/invite ann bob #cats`: invites both, one at a time
 See: join, invites, knock
 
 ## topic
@@ -698,6 +699,7 @@ See: monitor, friend
 ## monitor
 /friend does this for you. This is for asking the server yourself.
 - `/monitor + ann`: has the server tell when ann comes and goes
+- `/monitor + ann bob`: watches both
 - `/monitor L`: lists whom it watches
 See: friend, ison
 

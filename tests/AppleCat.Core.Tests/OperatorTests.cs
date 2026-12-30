@@ -45,6 +45,43 @@ public sealed class OperatorTests
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
 
     [Fact]
+    public void Accept_asks_for_the_list_when_there_is_no_name() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                var asked = Type(t, "/accept");
+                Assert.Equal("ACCEPT *", await server.Expect("ACCEPT"));
+                await server.Send(":s 281 me :ann bob", ":s 282 me :End");
+                Assert.True(await asked);
+                await t.Until(() => t.App.Conversations.SelectMany(c => c.Lines).Any(l =>
+                    l.Text.Contains("ann", StringComparison.Ordinal) && l.Text.Contains("bob", StringComparison.Ordinal)), "the list");
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("/monitor + ann bob", "MONITOR + ann,bob")]
+    [InlineData("/monitor - ann,bob carol", "MONITOR - ann,bob,carol")]
+    [InlineData("/invite ann bob #cats", "INVITE ann #cats", "INVITE bob #cats")]
+    [InlineData("/invite ann,bob", "INVITE ann #a", "INVITE bob #a")]
+    public void All_the_names_reach_the_server(string text, params string[] expected) => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                var start = server.Received.Count;
+                Assert.True(await Type(t, text));
+                Assert.Equal(expected, (await server.Rest(t, start)).Where(l => l.StartsWith("MONITOR ", StringComparison.Ordinal) || l.StartsWith("INVITE ", StringComparison.Ordinal)));
+            }
+        }
+    });
+
+    [Fact]
     public void A_window_can_show_and_change_modes_and_bans() => OneThread.Run(async () =>
     {
         var (server, t) = await In();

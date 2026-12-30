@@ -247,6 +247,17 @@ public static partial class Commands
         .. Tables.ToServer.Select(s => new Command(s.Name, s.Usage, s.About, c =>
         {
             var words = CommandCall.Words(c.Rest);
+            if (s.Name == "accept" && words.Length == 0)
+            {
+                return c.Network.SendAsync("ACCEPT", "*");
+            }
+
+            if (s.Name == "monitor" && words is ["+" or "-", ..])
+            {
+                var names = string.Join(',', words.Skip(1).SelectMany(w => w.Split(',', StringSplitOptions.RemoveEmptyEntries)));
+                return names.Length == 0 ? Usage(c, s.Name) : c.Network.SendAsync("MONITOR", words[0], names);
+            }
+
             if (words.Length == 0 && s.Usage.Length > 0 && s.Usage[0] != '[')
             {
                 return Usage(c, s.Name);

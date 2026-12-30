@@ -219,13 +219,7 @@ public static partial class Commands
             return channel.Length == 0 ? Usage(c, "knock")
                 : text.Length == 0 ? c.Network.SendAsync("KNOCK", channel) : c.Network.SendAsync("KNOCK", channel, ChatNetwork.OneLine(text));
         }),
-        new("invite", "NICK [CHANNEL]", "Invites someone to a channel", c => CommandCall.Words(c.Rest) switch
-        {
-            [var nick, var channel, ..] => c.Network.SendAsync("INVITE", nick, channel),
-            [var nick] when c.Conversation.Kind == ConversationKind.Channel => c.Network.SendAsync("INVITE", nick, c.Conversation.Name),
-            [] => Invitations(c),
-            _ => Usage(c, "invite"),
-        }),
+        new("invite", "NICKS [CHANNEL]", "Invites one or more people to a channel", Invite),
         new("kick", "[-yes] [CHANNEL] NICK[,NICK…] [REASON]", "Kicks someone from the channel, or several at once", Kick),
         new("bans", "[CHANNEL] [NICK or TEXT]", "Lists the bans of a channel, or only those that fit someone or have a text in them",
             c => c.TakeChannel().Text.Length > 0 ? FindBans(c) : ListOf(c, 'b', "bans"), "banlist"),
@@ -1686,6 +1680,38 @@ public static partial class Commands
         }
 
         return c.Network.SetTopicAsync(channel, text == "-" ? "" : text);
+    }
+
+    private static async Task<bool> Invite(CommandCall c)
+    {
+        var words = CommandCall.Words(c.Rest);
+        if (words.Length == 0)
+        {
+            return await Invitations(c);
+        }
+
+        string? channel = c.Conversation.Kind == ConversationKind.Channel ? c.Conversation.Name : null;
+        if (c.Network.Rules.IsChannel(words[^1]))
+        {
+            channel = words[^1];
+            words = words[..^1];
+        }
+
+        var nicks = words.SelectMany(w => w.Split(',', StringSplitOptions.RemoveEmptyEntries)).Distinct(c.Network.Names).ToList();
+        if (channel is null || nicks.Count == 0 || nicks.Exists(c.Network.Rules.IsChannel))
+        {
+            return await Usage(c, "invite");
+        }
+
+        foreach (var nick in nicks)
+        {
+            if (!await c.Network.SendAsync("INVITE", nick, channel))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static async Task<bool> Kick(CommandCall c)
