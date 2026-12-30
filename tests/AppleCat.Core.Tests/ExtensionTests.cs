@@ -972,6 +972,47 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void An_unloaded_script_cannot_leave_a_variable_or_add_new_commands() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("goneafter", (_, where) => {
+                where.run("/script unload own");
+                for (const add of [
+                    () => applecat.variable("mood", "old"),
+                    () => applecat.command("stale", () => {}),
+                    () => applecat.action("late", {title: "Late", run: () => {}}),
+                ]) {
+                    try { add(); } catch (e) { applecat.speak(e.message); }
+                }
+            });
+            """);
+        var old = Assert.Single(t.App.Extensions.Loaded);
+        _ = await Type(t, "/goneafter").WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.True(old.IsUnloaded);
+        Assert.False(t.App.HasVariable("own.mood"));
+        Assert.Empty(old.Actions);
+        Assert.Empty(old.Commands);
+        Assert.Equal(3, Said(t).Count(s => s.Contains("unloaded", StringComparison.Ordinal) && s != "own unloaded"));
+        Assert.Null(Load(t, "own", "applecat.variable('mood', 'new');"));
+        Assert.Equal("new", Variables.Fill("$own.mood", t.Network, t.App.Current!));
+    });
+
+    [Fact]
+    public void A_callback_cannot_add_things_to_an_unloaded_extension() => OneThread.Run(async () =>
+    {
+        await using var t = Start("");
+        var old = Assert.Single(t.App.Extensions.Loaded);
+        t.App.Extensions.Unload(old);
+        Assert.Throws<InvalidOperationException>(() => old.AddVariable("color", "a color", () => "red"));
+        Assert.Throws<InvalidOperationException>(() => old.AddSetting(new ExtensionSetting("color", "a color", "red")));
+        Assert.Throws<InvalidOperationException>(() => old.AddConversationSetting(new ExtensionSetting("color", "a color", "red")));
+        Assert.Throws<InvalidOperationException>(() => old.AddTimer(TimeSpan.Zero, () => { }, false));
+        Assert.Throws<InvalidOperationException>(() => old.OnTyped((_, s) => s));
+        Assert.Throws<InvalidOperationException>(() => old.OnFile(_ => { }));
+        Assert.Throws<InvalidOperationException>(() => old.SetStatus("test", "old"));
+    });
+
+    [Fact]
     public void Timers_run_with_the_clock_of_the_app() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);

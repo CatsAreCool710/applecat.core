@@ -624,6 +624,7 @@ internal sealed class ScriptRunner : IDisposable
 
     private void Listen(string name, JsValue handler, int priority)
     {
+        _extension.CheckLoaded();
         _extension.ListensTo.Add(name);
 
         // Each handler has an object that it can change, and says whether to go on.
@@ -870,6 +871,11 @@ internal sealed class ScriptRunner : IDisposable
 
     private void OnRejected(object? sender, PromiseRejectionTrackerEventArgs e)
     {
+        if (_isUnloaded || _extension.IsUnloaded)
+        {
+            return;
+        }
+
         if (e.Operation == PromiseRejectionOperation.Handle)
         {
             _refused.Remove(e.Promise);

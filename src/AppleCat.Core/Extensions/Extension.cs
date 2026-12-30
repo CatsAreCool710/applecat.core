@@ -131,6 +131,20 @@ public sealed partial class Extension
     /// <summary>What a script uses outside AppleCat: what its text names, and whatever else it turned out to use.</summary>
     internal SortedSet<string> Uses { get; } = [];
 
+    internal void CheckLoaded()
+    {
+        if (IsUnloaded)
+        {
+            throw new InvalidOperationException($"{Name} is unloaded");
+        }
+    }
+
+    private void Listen<T>(List<Hook<T>> hooks, T handler, int priority)
+    {
+        CheckLoaded();
+        hooks.Add(new(handler, priority));
+    }
+
     // ---- Listening. A higher priority goes first.
 
     /// <summary>
@@ -139,31 +153,35 @@ public sealed partial class Extension
     /// someone leaving, nothing is shown, spoken or played.
     /// </summary>
     public void OnEvent<T>(Func<ChatNetwork, T, IrcEvent?> handler, int priority = 0) where T : IrcEvent =>
-        Events.Add(new((network, e) => e is T one ? handler(network, one) : e, priority));
+        Listen(Events, (network, e) => e is T one ? handler(network, one) : e, priority);
 
     /// <summary>What the user typed, before it is done or sent. Give back the text, changed or not, or null to stop it.</summary>
-    public void OnTyped(Func<Conversation, string, string?> handler, int priority = 0) => Typed.Add(new(handler, priority));
+    public void OnTyped(Func<Conversation, string, string?> handler, int priority = 0) => Listen(Typed, handler, priority);
 
     /// <summary>A message on its way out, whether it was typed or comes from a command.</summary>
-    public void OnSending(Func<Conversation, string, string?> handler, int priority = 0) => Sending.Add(new(handler, priority));
+    public void OnSending(Func<Conversation, string, string?> handler, int priority = 0) => Listen(Sending, handler, priority);
 
     /// <summary>What is about to be spoken.</summary>
-    public void OnSpoken(Func<string, string?> handler, int priority = 0) => Spoken.Add(new(handler, priority));
+    public void OnSpoken(Func<string, string?> handler, int priority = 0) => Listen(Spoken, handler, priority);
 
     /// <summary>A sound that is about to play. False stops it.</summary>
-    public void OnSound(Func<SoundEvent, bool> handler, int priority = 0) => Sounds.Add(new(handler, priority));
+    public void OnSound(Func<SoundEvent, bool> handler, int priority = 0) => Listen(Sounds, handler, priority);
 
     /// <summary>A new line in a conversation. Those from the history don't count.</summary>
-    public void OnLine(Action<Conversation, ChatLine> handler, int priority = 0) => Lines.Add(new(handler, priority));
+    public void OnLine(Action<Conversation, ChatLine> handler, int priority = 0) => Listen(Lines, handler, priority);
 
     /// <summary>Another conversation was opened.</summary>
-    public void OnSwitched(Action<Conversation?> handler, int priority = 0) => Switched.Add(new(handler, priority));
+    public void OnSwitched(Action<Conversation?> handler, int priority = 0) => Listen(Switched, handler, priority);
 
     /// <summary>What Tab offers. Given are the text before the word, the word, and the choices, likeliest first.</summary>
     public void OnComplete(Func<Conversation, string, string, IReadOnlyList<string>, IReadOnlyList<string>> handler, int priority = 0) =>
-        Completing.Add(new(handler, priority));
+        Listen(Completing, handler, priority);
 
-    public void OnUnload(Action handler) => _unloading.Add(handler);
+    public void OnUnload(Action handler)
+    {
+        CheckLoaded();
+        _unloading.Add(handler);
+    }
 
     /// <summary>
     /// Asked for a password each time before a network connects, also by itself, for a server whose
@@ -185,7 +203,7 @@ public sealed partial class Extension
     /// nothing waits while they are. After ten seconds the text is filled in with what there is. It
     /// isn't called for what your extension says itself.
     /// </summary>
-    public void OnVariablesWanted(Func<IReadOnlySet<string>, Task> handler, int priority = 0) => Preparing.Add(new(handler, priority));
+    public void OnVariablesWanted(Func<IReadOnlySet<string>, Task> handler, int priority = 0) => Listen(Preparing, handler, priority);
 
     internal bool HasVariable(string name) => _variables.Contains($"{VariableSpace}.{name}");
 
@@ -195,6 +213,7 @@ public sealed partial class Extension
     /// </summary>
     public void WantCapability(string name)
     {
+        CheckLoaded();
         if (string.IsNullOrWhiteSpace(name) || name.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) || name[0] is '-' or ':')
         {
             throw new ArgumentException($"{name} can't be the name of a server's extension", nameof(name));
@@ -672,6 +691,7 @@ public sealed partial class Extension
             return;
         }
 
+        CheckLoaded();
         App.AddVariable(VariableSpace, name, about.Length > 0 ? about : "from " + Name, () => value, this);
         _variables.Add(full);
     }
@@ -683,6 +703,7 @@ public sealed partial class Extension
     public void AddVariable(string name, string about, Func<string> read)
     {
         ArgumentNullException.ThrowIfNull(read);
+        CheckLoaded();
         App.AddVariable(VariableSpace, name, about.Length > 0 ? about : "from " + Name, () =>
         {
             try
@@ -702,6 +723,7 @@ public sealed partial class Extension
     /// <summary>Does something every so often, or once. Returns a number to stop it with.</summary>
     public int AddTimer(TimeSpan time, Action run, bool isRepeated)
     {
+        CheckLoaded();
         Timers.Add(new ExtensionTimer(++_lastTimer, time < TimeSpan.Zero ? TimeSpan.Zero : time, run, isRepeated) { At = App.Clock.GetTimestamp() });
         return _lastTimer;
     }
@@ -778,7 +800,7 @@ public sealed partial class Extension
 
     internal void Unload()
     {
-        foreach (var action in _unloading)
+        foreach (var action in _unloading.ToArray())
         {
             Guard(() =>
             {
@@ -813,8 +835,9 @@ public sealed partial class Extension
         ListensTo.Clear();
     }
 
-    private static void CheckName(string name)
+    private void CheckName(string name)
     {
+        CheckLoaded();
         if (string.IsNullOrEmpty(name) || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
         {
             throw new ArgumentException($"\"{name}\" can't be a name here: only letters, digits, - and _ can be in it.");

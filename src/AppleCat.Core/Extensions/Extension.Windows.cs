@@ -73,13 +73,13 @@ public sealed partial class Extension
     /// A message from someone else that is about to be shown, with all that AppleCat knows about it.
     /// Say what to do with it, or <see cref="Treatment.Usual"/>.
     /// </summary>
-    public void OnShowing(Func<Conversation, ChatLine, Treatment> handler, int priority = 0) => Showing.Add(new(handler, priority));
+    public void OnShowing(Func<Conversation, ChatLine, Treatment> handler, int priority = 0) => Listen(Showing, handler, priority);
 
     /// <summary>A file was offered, or its transfer got to another state.</summary>
-    public void OnFile(Action<FileTransfer> handler, int priority = 0) => Files.Add(new(handler, priority));
+    public void OnFile(Action<FileTransfer> handler, int priority = 0) => Listen(Files, handler, priority);
 
     /// <summary>One of its own settings was changed: the name, and the conversation if it is one of those.</summary>
-    public void OnSettingChanged(Action<string, Conversation?> handler, int priority = 0) => SettingChanged.Add(new(handler, priority));
+    public void OnSettingChanged(Action<string, Conversation?> handler, int priority = 0) => Listen(SettingChanged, handler, priority);
 
     private void TellChanged(ExtensionSetting setting, Conversation? where)
     {
@@ -102,6 +102,7 @@ public sealed partial class Extension
     public void Show(ListContent list)
     {
         ArgumentNullException.ThrowIfNull(list);
+        CheckLoaded();
         if (!_lists.Contains(list))
         {
             _lists.Add(list);
@@ -122,6 +123,7 @@ public sealed partial class Extension
     public void Show(ScreenContent screen)
     {
         ArgumentNullException.ThrowIfNull(screen);
+        CheckLoaded();
         if (!_screens.Contains(screen))
         {
             _screens.Add(screen);
@@ -170,6 +172,11 @@ public sealed partial class Extension
     /// </summary>
     public void SetStatus(string name, string? text)
     {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            CheckLoaded();
+        }
+
         if (string.IsNullOrWhiteSpace(text) ? _status.Remove(name) : _status.GetValueOrDefault(name) != text)
         {
             if (!string.IsNullOrWhiteSpace(text))
