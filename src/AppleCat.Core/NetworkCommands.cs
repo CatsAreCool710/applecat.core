@@ -393,6 +393,11 @@ public static partial class Commands
 
         var network = draft.Network;
         var at = draft.At;
+        if (at is null && draft.Server is { Port: null } server && !TypedServer.LooksLikeOne(server.Host))
+        {
+            return await Problem(c, $"There is no network {server.Host}. For a server without a dot in its name, add its port");
+        }
+
         if (at is null || draft.ChangesKnown)
         {
             var done = draft.Apply();

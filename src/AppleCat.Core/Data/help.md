@@ -1007,6 +1007,7 @@ See: oper, stats
 # Networks
 
 ## connect
+For a server without a dot in its name, add its port, as in `/connect box 6697`. Both localhost and IPv6 addresses work without a port.
 - `/connect`: connects to this network
 - `/connect Libera`: connects to another of yours
 - `/connect irc.example.org`: connects to a server that isn't among your networks, and adds it
@@ -1071,6 +1072,7 @@ See: network, server, bouncer
 
 ## server
 The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.example.org/+6697, and links such as ircs://irc.example.org work too. Without one it is 6697, and the connection is encrypted unless you say -notls. A network can have several servers, which are tried in turn when one can't be reached. The options for add and modify are -network, -password for the server's own password, -first for the one to try first, -port, -4 or -6 for only that kind of address, -host for the address of this computer to use, -tls_cert and -tls_pass for a certificate of your own, -tls_pinned_cert for a fingerprint to trust, and those of /network that start with cmd, -auto, -noauto and -noproxy, which count for the whole network. A - for the password takes it away.
+- `/server box 6697`: adds the port for a server without a dot in its name. Both localhost and IPv6 addresses work without it
 - `/server irc.example.org`: connects to it, and adds it to your networks
 - `/server irc.example.org 6697 PASSWORD`: the same for a server with a password
 - `/server -notls irc.example.org`: connects without encryption, on port 6667

@@ -27,6 +27,78 @@ public class NetworkCommandTests
 
     private static ChatNetwork Named(TestApp t, string name) => t.App.Networks.Single(n => n.Title == name);
 
+    [Theory]
+    [InlineData("server")]
+    [InlineData("connect")]
+    public void A_mistyped_name_does_not_add_a_server(string command) => OneThread.Run(async () =>
+    {
+        await using var app = ForAddresses();
+        var where = app.Networks[0].Server;
+        var run = Commands.Find(app, command)!.Run;
+        Assert.False(await run(new CommandCall(app, where, "lbiera")));
+        Assert.Single(app.Networks);
+        Assert.Single(app.Settings.Networks);
+        Assert.Contains("There is no network lbiera. For a server without a dot in its name, add its port", where.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.True(await run(new CommandCall(app, where, "Libera")));
+        Assert.Single(app.Networks);
+    });
+
+    [Theory]
+    [InlineData("server")]
+    [InlineData("connect")]
+    public void Both_commands_take_an_address_with_or_without_a_dot(string command) => OneThread.Run(async () =>
+    {
+        await using var app = ForAddresses();
+        var where = app.Networks[0].Server;
+        var run = Commands.Find(app, command)!.Run;
+        foreach (var address in new[] { "localhost", "::1", "irc.example.org" })
+        {
+            Assert.True(await run(new CommandCall(app, where, address)));
+            Assert.Equal(address, app.Networks[^1].Config.Host);
+        }
+
+        Assert.False(await run(new CommandCall(app, where, "box 6667")));
+        Assert.Contains("-notls", where.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.True(await run(new CommandCall(app, where, "-notls box 6667")));
+        Assert.Equal(("box", 6667), (app.Networks[^1].Config.Host, app.Networks[^1].Config.Port));
+        Assert.True(await run(new CommandCall(app, where, "another 6697")));
+        Assert.Equal("another", app.Networks[^1].Config.Host);
+    });
+
+    // Run the commands themselves. A trial stops every connection except to its own port on 127.0.0.1.
+    private static ChatApp ForAddresses() => new(new Settings { Networks = [new NetworkConfig { Name = "Libera", Nick = "me", Host = "irc.test" }] },
+        null, new MemorySecretStore(), new Irc.Net.MemorySecurePromiseStore(), new HistoryStore(null), new Listener())
+    {
+        TrialPort = 1,
+        DataFolder = Path.Combine(Path.GetTempPath(), "applecat-tests-none"),
+    };
+
+    [Fact]
+    public void An_address_and_a_short_network_name_are_kept_apart() => OneThread.Run(async () =>
+    {
+        await using var app = ForAddresses();
+        app.AddNetwork(new NetworkConfig { Name = "localhost copy", Host = "elsewhere.test", Nick = "me" });
+        var where = app.Networks[0].Server;
+        var run = Commands.Find(app, "connect")!.Run;
+        Assert.True(await run(new CommandCall(app, where, "localhost")));
+        Assert.Equal("localhost", app.Networks[^1].Config.Host);
+        Assert.True(await run(new CommandCall(app, where, "Lib")));
+        Assert.Same(where, app.Current);
+        Assert.True(await run(new CommandCall(app, where, "-network Lib")));
+        Assert.Same(where, app.Current);
+    });
+
+    [Fact]
+    public void An_explicit_network_name_can_have_a_dot() => OneThread.Run(async () =>
+    {
+        await using var app = ForAddresses();
+        var named = app.AddNetwork(new NetworkConfig { Name = "Libera.Chat", Host = "another.test", Nick = "me" });
+        var run = Commands.Find(app, "connect")!.Run;
+        Assert.True(await run(new CommandCall(app, app.Networks[0].Server, "-network Libera.Chat")));
+        Assert.Same(named.Server, app.Current);
+        Assert.Equal(2, app.Networks.Count);
+    });
+
     [Fact]
     public void A_network_is_added_with_everything_and_changed_later() => OneThread.Run(async () =>
     {

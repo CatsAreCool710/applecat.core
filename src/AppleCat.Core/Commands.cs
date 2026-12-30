@@ -288,7 +288,8 @@ public static partial class Commands
         {
             if (c.Rest.Length > 0)
             {
-                return await (IsNetwork(c.App, c.Rest) || !c.Rest.Contains('.', StringComparison.Ordinal) ? Network(c.With("connect " + c.Rest)) : Server(c));
+                var byName = c.Rest.StartsWith("-network ", StringComparison.OrdinalIgnoreCase) || !TypedServer.LooksLikeOne(c.Rest);
+                return await (byName && IsNetwork(c.App, NetworkName(c.Rest)) ? Network(c.With("connect " + c.Rest)) : GoTo(c, c.Rest));
             }
 
             await c.Network.ConnectAsync();
