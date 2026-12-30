@@ -397,7 +397,7 @@ public class AwayTests
         await Task.WhenAll(servers.Select(s => s.Expect("AWAY tea")));
         await Answer("306", true, one, two, three);
         Assert.Equal(t.App.Networks.Select(n => $"You are away on {n.Title}: tea"), Away());
-        Assert.Equal(3, t.Sounds.Count);
+        Assert.Equal(3, t.Sounds.Count(s => s == SoundEvent.OwnAway));
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/aaway"));
         await Task.WhenAll(servers.Select(s => s.Expect("AWAY")));
         await Answer("305", false, one, two, three);
