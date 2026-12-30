@@ -181,6 +181,35 @@ public sealed class PasteGuardTests
     });
 
     [Theory]
+    [InlineData("utf8")]
+    [InlineData("windows-1252")]
+    [InlineData("\"utf-8\"")]
+    [InlineData("another-encoding")]
+    public void An_unusual_name_for_an_encoding_still_gives_the_link(string encoding) => OneThread.Run(async () =>
+    {
+        using var site = new Site { EncodingName = encoding };
+        await using var t = new TestApp(web: site);
+        t.App.Preferences.PasteSite = "paste.rs";
+        string? link = null;
+        t.App.Uploads.Finished += (_, text) => link = text;
+        Assert.True(await t.App.Uploads.PasteAsync(t.Network.OpenChat("ann"), Lines(6)));
+        Assert.Equal("https://p.example/x1", link);
+    });
+
+    [Fact]
+    public void An_unexpected_failure_is_reported_and_the_text_was_not_sent() => OneThread.Run(async () =>
+    {
+        using var site = new Site { Fails = true };
+        await using var t = new TestApp(web: site);
+        t.App.Preferences.PasteSite = "paste.rs";
+        Assert.False(await t.App.Uploads.PasteAsync(t.Network.OpenChat("ann"), Lines(5)));
+        Assert.Equal("no reply", Assert.Single(t.Failures).Message);
+        t.Failures.Clear();
+        Assert.Contains("wasn't sent", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Empty(t.App.Uploads.Running);
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void The_link_is_told_in_a_buffer_that_is_still_there(bool removesNetwork) => OneThread.Run(async () =>
@@ -438,6 +467,10 @@ public sealed class PasteGuardTests
     {
         public string Answer { get; set; } = "https://p.example/x1\n";
 
+        public string? EncodingName { get; set; }
+
+        public bool Fails { get; set; }
+
         public string Got { get; private set; } = "";
 
         public string Address { get; private set; } = "";
@@ -448,7 +481,18 @@ public sealed class PasteGuardTests
         {
             Assert.Contains("AppleCat", request.Headers.UserAgent.ToString(), StringComparison.Ordinal);
             (Got, Address) = (await request.Content!.ReadAsStringAsync(cancellationToken), request.RequestUri!.AbsoluteUri);
-            return new(Says) { Content = new StringContent(Answer) };
+            if (Fails)
+            {
+                throw new InvalidOperationException("no reply");
+            }
+
+            var content = new StringContent(Answer);
+            if (EncodingName is not null)
+            {
+                content.Headers.ContentType!.CharSet = EncodingName;
+            }
+
+            return new(Says) { Content = content };
         }
     }
 }

@@ -1207,7 +1207,7 @@ internal sealed class ScriptRunner : IDisposable
             : !uri.IsLoopback && _extension.Proxy is { } proxy
                 ? Extension.ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), AllowAutoRedirect = isFollowed, UseCookies = false }) : null;
         using var answer = await (own ?? (isFollowed ? Web : Straight).Value).SendAsync(request, _ending.Token);
-        return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await answer.Content.ReadAsStringAsync(_ending.Token),
+        return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await WebText.ReadAsync(answer.Content, _ending.Token),
             [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);
     }
 

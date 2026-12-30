@@ -311,6 +311,14 @@ public sealed class Uploads(ChatApp app)
             app.Announcer.Problem($"{name} wasn't sent. {e.Message}");
             return false;
         }
+#pragma warning disable CA1031 // The caller needs a result to put the text back in the message box.
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            app.Report(e);
+            app.Announcer.Problem($"{name} wasn't sent");
+            return false;
+        }
         finally
         {
             _running.Remove(upload);
@@ -356,7 +364,7 @@ public sealed class Uploads(ChatApp app)
         file.Headers.ContentType = new(MimeUtility.GetMimeMapping(name));
         using var form = new MultipartFormDataContent { { file, app.Preferences.UploadField.Trim() is { Length: > 0 } field ? field : "file", name } };
         using var answer = await web.PostAsync(site, form, stop);
-        var text = await answer.Content.ReadAsStringAsync(stop);
+        var text = await WebText.ReadAsync(answer.Content, stop);
         if (!answer.IsSuccessStatusCode)
         {
             throw new IOException($"{site.Host} says {(int)answer.StatusCode} {answer.ReasonPhrase}");

@@ -138,7 +138,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
         await answer.Content.LoadIntoBufferAsync(LongestList, limit.Token);
 
         // Whoever could change the site still can't reach another folder with a name, or hide the rest with a long text.
-        return CatalogIndex.Read(await answer.Content.ReadAsStringAsync(limit.Token)).Items
+        return CatalogIndex.Read(await WebText.ReadAsync(answer.Content, limit.Token)).Items
             .Where(i => i is { Info: not null, Sha256: not null, Size: > 0 and <= MostBytes } && i.Info.Kind == kind)
             .Select(i => i with { Info = ExtensionInfo.Tidy(i.Info), Uses = i.Uses.IsDefault ? [] : i.Uses })
             .Where(i => ExtensionInfo.IsName(i.Info.Name))
