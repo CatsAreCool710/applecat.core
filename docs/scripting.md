@@ -334,7 +334,7 @@ A few functions of your own don't need a library. One is worth it when several s
 ### A buffer
 
 - `name`, `title`, `kind` (`server`, `channel`, `chat`, `direct` for a direct chat over DCC, or `window`), `network`, `key` (always the same for it, for what you keep about a place), `topic`, `people`, `unread`, `mentions`, `isCurrent`, `isEncrypted`, `keepsHistory`
-- `draft` is what is in the message box, including text waiting for it. Assigning to it adds text after what the user has written.
+- `draft` is what is in the message box, including text waiting for it, and can be set. That replaces what the user has written, so look at it first, or add to it with `where.draft += " more"`. In a split that isn't the one in use, the text goes after what is there.
 - `lines(count)`: the newest, 100 without a count, each with `time`, `kind`, `levels`, `sender`, `relayedBy` (the bridge, or `null`), `text`, `id`, `replyTo` (the `id` of the message that it answers, or `null`), `isOwn`, `isMention`, `isHistory`, `isEncrypted`, `isPrivateInChannel` and `onlyFor`.
 - `line(id)`: the one with this `id`, however far back in the list, or `null`. Needs API 7.
 - `loadOlder()` gets older messages into the list, from the history on this computer and then from the server, up to a few hundred. It is a promise of how many came, 0 when there are no more. Needs API 6.

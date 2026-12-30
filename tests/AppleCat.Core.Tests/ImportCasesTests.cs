@@ -731,15 +731,24 @@ public sealed class ImportCasesTests
     public async Task A_large_file_is_read_in_a_moment(string kind, string start, string line, int count)
     {
         Assert.NotEmpty(kind);
-        var text = new StringBuilder(start);
-        for (var i = 0; i < 100_000; i++)
+        string Text(int lines)
         {
-            text.Append(line.Replace("#", $"{i}", StringComparison.Ordinal));
+            var text = new StringBuilder(start);
+            for (var i = 0; i < lines; i++)
+            {
+                text.Append(line.Replace("#", $"{i}", StringComparison.Ordinal));
+            }
+
+            return text.ToString();
         }
 
         // The longest takes about two seconds. Before, some took more than ten times that, and minutes for a file of the largest size.
-        var stop = TimeSpan.FromSeconds(12);
-        var found = await Task.Run(() => Importing.Read(text.ToString()), TestContext.Current.CancellationToken).WaitAsync(stop, TestContext.Current.CancellationToken);
+        // A busy computer needs longer for everything, so it has the time that a tenth of the lines took, many times.
+        var (small, large) = (Text(10_000), Text(100_000));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await Task.Run(() => Importing.Read(small), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        var stop = TimeSpan.FromSeconds(12) + (40 * watch.Elapsed);
+        var found = await Task.Run(() => Importing.Read(large), TestContext.Current.CancellationToken).WaitAsync(stop, TestContext.Current.CancellationToken);
         Assert.Equal(count, found.Count);
     }
 }

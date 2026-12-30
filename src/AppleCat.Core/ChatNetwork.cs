@@ -804,6 +804,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         OnPropertyChanged(nameof(Title));
+        foreach (var window in App.Windows)
+        {
+            window.NetworkRenamed();
+        }
         Server.StateChanged();
         RefreshSettings();
         WatchFriends();

@@ -87,6 +87,33 @@ public sealed class OwnBufferTests
     });
 
     [Fact]
+    public void Lines_of_two_channels_named_alike_say_the_network() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out _, out _);
+        var other = Another(t, "Other");
+        var theirs = other.Open("#cats", ConversationKind.Channel);
+        Say(t, "#cats", "one");
+        other.Handle(new MessageEvent { Sender = new IrcSource("bob", "u", "host.test"), Text = "two", Conversation = "#cats", Kind = MessageKind.Message, Time = _clock.GetUtcNow() });
+        var lines = new[] { cats.Lines[^1], theirs.Lines[^1] };
+        Assert.All(lines, l => Assert.DoesNotContain("#cats", l.ToString(), StringComparison.Ordinal));
+
+        var pets = t.App.AddWindow("pets", Levels.None)!;
+        Assert.True(t.App.Hold(pets, cats));
+        Assert.Contains("ann on #cats: one", lines[0].ToString(), StringComparison.Ordinal);
+        Assert.True(t.App.Hold(pets, theirs));
+        Assert.Contains("ann on #cats on Net: one", lines[0].ToString(), StringComparison.Ordinal);
+        Assert.Contains("bob on #cats on Other: two", lines[1].ToString(), StringComparison.Ordinal);
+
+        // They say the new name of a network too.
+        var changed = other.Config.Copy();
+        changed.Name = "Third";
+        NetworkEdits.Change(other, changed, new Dictionary<string, string>());
+        Assert.Equal("Third", other.Title);
+        Assert.Contains("bob on #cats on Third: two", lines[1].ToString(), StringComparison.Ordinal);
+        Assert.Equal("#cats on Third", theirs.TalkName);
+    });
+
+    [Fact]
     public void A_line_in_a_shared_buffer_names_the_network_once() => OneThread.Run(async () =>
     {
         await using var t = Three(out var cats, out _, out _);
@@ -225,6 +252,34 @@ public sealed class OwnBufferTests
         Assert.True(await Type(t, "/clear"));
         Assert.Empty(pets.Lines);
         Assert.Empty(dogs.Lines);
+    });
+
+    [Fact]
+    public void Lines_from_before_say_their_channel_as_long_as_they_are_in_a_shared_buffer() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out var dogs, out var birds);
+        Say(t, "#cats", "one");
+        Say(t, "#dogs", "two");
+        Say(t, "#birds", "three");
+
+        // They were read before the buffer was made, as those on the screen are.
+        var lines = new[] { cats, dogs, birds }.Select(c => c.Lines[^1]).ToArray();
+        Assert.All(lines, l => Assert.DoesNotContain("#", l.ToString(), StringComparison.Ordinal));
+        var renewed = 0;
+        lines[0].PropertyChanged += (_, _) => renewed++;
+
+        Assert.True(await Type(t, "/buffer new pets #cats #dogs"));
+        Assert.Contains("ann on #cats: one", lines[0].ToString(), StringComparison.Ordinal);
+        Assert.Contains("ann on #dogs: two", lines[1].ToString(), StringComparison.Ordinal);
+        Assert.True(renewed > 0);
+        Assert.True(await Type(t, "/buffer add #birds"));
+        Assert.Contains("ann on #birds: three", lines[2].ToString(), StringComparison.Ordinal);
+
+        // Back in its own place it is clear again without.
+        Assert.True(await Type(t, "/buffer remove #birds"));
+        Assert.DoesNotContain("#birds", lines[2].ToString(), StringComparison.Ordinal);
+        Assert.True(await Type(t, "/buffer close"));
+        Assert.All(lines, l => Assert.DoesNotContain("#", l.ToString(), StringComparison.Ordinal));
     });
 
     [Fact]

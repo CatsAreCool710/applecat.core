@@ -311,33 +311,37 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
-    public void A_script_gives_text_without_losing_the_draft() => OneThread.Run(async () =>
+    public void A_script_sees_and_sets_what_is_in_the_message_box() => OneThread.Run(async () =>
     {
         await using var t = Start("""
-            applecat.command("addwords", (text, where) => {
-              where.draft = text;
-              applecat.speak(where.draft);
-            });
+            applecat.command("setdraft", (text, where) => { where.draft = text; });
+            applecat.command("adddraft", (text, where) => { where.draft += ` ${text}`; });
+            applecat.command("bobdraft", text => { applecat.conversation("bob").draft = text; });
             """);
         var ann = t.Conversation("ann");
         ann.Draft = "started";
-        Assert.True(await Type(t, "/addwords more"));
-        Assert.Equal("started", ann.Draft);
-        Assert.Contains("started more", Said(t));
-        Assert.Equal("more", ann.TakeWaiting());
-    });
+        ann.Give("a reply");
+        Assert.True(await Type(t, "/adddraft more"));
+        Assert.Equal(("started a reply more", ""), (ann.Draft, ann.TakeWaiting()));
+        Assert.True(await Type(t, "/setdraft other"));
+        Assert.Equal("other", ann.Draft);
+        Assert.True(await Type(t, "/setdraft"));
+        Assert.Empty(ann.Draft);
 
-    [Fact]
-    public void A_script_does_not_overwrite_the_open_box() => OneThread.Run(async () =>
-    {
-        await using var t = Start("""
-            applecat.command("addwords", (text, where) => { where.draft = text; });
-            """);
+        // With a window, it is the box itself.
         var client = new ExtensionWindowTests.Program { Input = "started" };
         t.App.Client = client;
-        Assert.True(await Type(t, "/addwords more"));
-        Assert.Equal("started", client.Input);
-        Assert.Equal("more", t.Conversation("ann").TakeWaiting());
+        Assert.True(await Type(t, "/adddraft more"));
+        Assert.Equal(("started more", ""), (client.Input, ann.TakeWaiting()));
+
+        // Elsewhere it waits there, and beside this one it can't undo what is being written.
+        var bob = t.Network.OpenChat("bob");
+        Assert.True(await Type(t, "/bobdraft hello"));
+        Assert.Equal(("hello", ""), (bob.Draft, bob.TakeWaiting()));
+        Assert.Null(t.App.Splits.Open(bob, isBelow: false));
+        t.App.Current = ann;
+        Assert.True(await Type(t, "/bobdraft again"));
+        Assert.Equal(("hello", "again"), (bob.Draft, bob.TakeWaiting()));
     });
 
     [Fact]

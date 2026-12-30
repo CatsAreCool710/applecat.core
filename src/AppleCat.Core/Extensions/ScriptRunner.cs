@@ -451,7 +451,7 @@ internal sealed class ScriptRunner : IDisposable
         Give("conversationLoadOlder", a => Later(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? Task.FromResult(0) : where.Network.LoadOlderAsync(where), count => (double)count));
         Do("conversationOpen", a => App.Current = Thing<Conversation>(a[0]));
         Do("conversationClose", a => Watch(Thing<Conversation>(a[0]).Network.CloseAsync(Thing<Conversation>(a[0]))));
-        Do("setDraft", a => Thing<Conversation>(a[0]).Give(Text(a, 1)));
+        Do("setDraft", a => SetDraft(Thing<Conversation>(a[0]), Text(a, 1)));
         Do("print", a =>
         {
             if (Kept(a[0]) is { } where)
@@ -966,6 +966,26 @@ internal sealed class ScriptRunner : IDisposable
         "people" => List([]),
         _ => JsValue.Undefined,
     };
+
+    /// <summary>Puts a script's text in the message box, in place of what the script saw there.</summary>
+    private void SetDraft(Conversation where, string text)
+    {
+        _ = where.TakeWaiting();
+        if (where == App.Current && App.Client is { } client)
+        {
+            client.Input = text;
+        }
+        else if (where != App.Current && App.Splits.All.Any(s => s.Shown?.Buffer == where.Buffer))
+        {
+            // Its box is on the screen and keeps what is written in it, so this can only go after that.
+            where.Give(text);
+        }
+        else
+        {
+            where.Draft = text;
+            App.SaveSoon();
+        }
+    }
 
     /// <summary>A setting as the prelude hands it over.</summary>
     private static ExtensionSetting SettingOf(JsValue[] a) => new(Text(a, 0), Text(a, 1), Text(a, 2))

@@ -82,7 +82,21 @@ public sealed class ChatLine : ObservableObject
     public Levels Level { get; init; }
 
     /// <summary>Where it is from, when it isn't shown there: a channel, or a network.</summary>
-    public string From { get; internal set; } = "";
+    public string From
+    {
+        get;
+
+        internal set
+        {
+            if (field != value)
+            {
+                field = value;
+
+                // It is part of what is read for the row, which may have been read before.
+                Changed();
+            }
+        }
+    } = "";
 
     /// <summary>The conversation it belongs to, when it was put somewhere else. Answers go there.</summary>
     public LineSource? Source { get; internal set; }

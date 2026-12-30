@@ -37,7 +37,7 @@ public static class ErrorLog
         {
             try
             {
-                var text = Path is not null && File.Exists(Path) ? File.ReadAllText(Path) : "";
+                var text = Path is { } path && File.Exists(path) ? File.ReadAllText(path) : "";
                 if (text.Length <= most)
                 {
                     return text;
@@ -99,7 +99,8 @@ public static class ErrorLog
 
     public static void Write(string text)
     {
-        if (Path is null)
+        // Taken once, as another thread can change it meanwhile.
+        if (Path is not { } path)
         {
             return;
         }
@@ -108,13 +109,13 @@ public static class ErrorLog
         {
             try
             {
-                if (File.Exists(Path) && new FileInfo(Path).Length > 1_000_000)
+                if (File.Exists(path) && new FileInfo(path).Length > 1_000_000)
                 {
-                    File.Move(Path, Path + ".old", overwrite: true);
+                    File.Move(path, path + ".old", overwrite: true);
                 }
 
-                PrivateFile.Prepare(Path);
-                File.AppendAllText(Path, $"{DateTimeOffset.Now:O} {text}{Environment.NewLine}");
+                PrivateFile.Prepare(path);
+                File.AppendAllText(path, $"{DateTimeOffset.Now:O} {text}{Environment.NewLine}");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

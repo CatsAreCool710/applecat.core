@@ -86,15 +86,30 @@ public sealed partial class Conversation
         _parts.Clear();
         _parts.AddRange(parts);
         added.ForEach(TakeIn);
-        foreach (var (line, part) in _taken)
-        {
-            line.From = PartName(part);
-        }
-
+        NameLines();
         FindFirstUnread();
         TellTalkNames();
         OnPropertyChanged(nameof(Parts));
         OnPropertyChanged(nameof(Spoken));
+    }
+
+    private void NameLines()
+    {
+        foreach (var (line, part) in _taken)
+        {
+            line.From = PartName(part);
+        }
+    }
+
+    /// <summary>One of the networks has another name now.</summary>
+    internal void NetworkRenamed()
+    {
+        if (_parts.Count > 0)
+        {
+            NameLines();
+            TellTalkNames();
+            OnPropertyChanged(nameof(Spoken));
+        }
     }
 
     private void TellTalkNames()

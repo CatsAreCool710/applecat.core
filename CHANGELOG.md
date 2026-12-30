@@ -406,6 +406,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- Lines that were there before a channel was put into a buffer with others name their channel too, with the network when there are several. They say the new name of a network that is renamed
 - A command keeps its shortcut when another action cannot take it
 - On the Mac, help, suggestions and shortcuts say Return, Delete and Forward Delete
 - The script check no longer asks for API 11 just because an argument is called words
