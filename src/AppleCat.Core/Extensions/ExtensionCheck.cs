@@ -29,6 +29,8 @@ internal static partial class ExtensionCheck
     {
         var source = File.ReadAllText(file);
         var found = new List<string>();
+        found.AddRange(FileTag().Matches(source).Select(m => m.Groups["name"].Value).Where(n => !ExtensionFile.IsBelow(n))
+            .Select(n => $"{n} isn't below the script's own folder, so it can't come with it"));
         if (ScriptFacts.Of(source).Problem is { } problem)
         {
             found.Add($"It has a mistake: {problem}");
@@ -102,6 +104,9 @@ internal static partial class ExtensionCheck
 
         return found;
     }
+
+    [GeneratedRegex(@"^\s*//\s*@file\s+(?<name>\S+)", RegexOptions.Multiline)]
+    private static partial Regex FileTag();
 
     private static void Common(ExtensionPackage package, string mark, List<string> found)
     {

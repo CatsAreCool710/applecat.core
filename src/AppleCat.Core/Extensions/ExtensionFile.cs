@@ -27,6 +27,10 @@ namespace AppleCat.Core.Extensions;
 /// <param name="License">Its own license, or empty when it is that of the script or plugin.</param>
 public sealed record ExtensionFile(string Name, string About = "", string Source = "", string License = "")
 {
+    /// <summary>Whether a name stays below the folder of the script or plugin, on every system.</summary>
+    internal static bool IsBelow(string name) =>
+        name.Length > 0 && !name.Contains(':', StringComparison.Ordinal) && !name.Split('/', '\\').Any(p => p.Trim(' ', '.').Length == 0);
+
     /// <summary>What a tag of a script says: the name, and then what it is, where it is from and its license, with ; between them.</summary>
     internal static ExtensionFile Of(string tag)
     {

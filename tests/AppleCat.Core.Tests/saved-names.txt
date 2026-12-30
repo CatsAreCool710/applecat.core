@@ -1305,7 +1305,14 @@ ExecEnding: Never
 ExecShell: Cmd
 ExecShell: PowerShell
 ExtensionConfig.IsOn
+ExtensionConfig.Origin
+ExtensionConfig.RemovedAt
+ExtensionConfig.Shortcuts
 ExtensionConfig.Values
+ExtensionConfig.WasPlugin
+ExtensionOrigin.Compared
+ExtensionOrigin.Files
+ExtensionOrigin.IsFromSite
 FileWay: Automatic
 FileWay: Connect
 FileWay: Listen
@@ -2021,6 +2028,7 @@ Settings.Aliases
 Settings.AliasesOffered
 Settings.BouncerNetworksKnown
 Settings.CatalogCheckedAt
+Settings.CatalogTrouble
 Settings.DialogSizes
 Settings.Extensions
 Settings.IsRunning
@@ -2033,6 +2041,8 @@ Settings.OwnWindows
 Settings.PartialFiles
 Settings.Preferences
 Settings.ProgramCheckedAt
+Settings.ProgramTrouble
+Settings.ScriptCommands
 Settings.SkippedVersion
 Settings.Splits
 Settings.Version
@@ -2188,6 +2198,10 @@ UpdateCheck: AtStart
 UpdateCheck: Daily
 UpdateCheck: Never
 UpdateCheck: Weekly
+UpdateTrouble.Days
+UpdateTrouble.IsTold
+UpdateTrouble.Last
+UpdateTrouble.Since
 WindowConfig.Hidden
 WindowConfig.IsMuted
 WindowConfig.Levels

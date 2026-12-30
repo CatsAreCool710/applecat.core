@@ -40,6 +40,11 @@ public static partial class Commands
                 return c.Rest.Length == 0 ? Usage(c, "toggle") : Which(c, found);
             }
 
+            if (OnlyUser(c, found[0], "/set", "toggle") is { } refused)
+            {
+                return Problem(c, refused);
+            }
+
             if (found[0].Write(c.App.Preferences, "toggle") is { } wrong)
             {
                 return Problem(c, wrong);
@@ -376,6 +381,11 @@ public static partial class Commands
             return Problem(c, $"{found[0].Name} has no default to go back to here");
         }
 
+        if (OnlyUser(c, found[0], on is NetworkConfig ? "/network set" : on is Conversation ? "/chanset" : "/set", isDefault || isClearing ? "off" : value) is { } refused)
+        {
+            return Problem(c, refused);
+        }
+
         var wanted = isClearing ? (found[0].IsSwitch ? "off" : "") : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
         return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" ? KeepLessAsync() : Set(wanted);
 
@@ -469,12 +479,24 @@ public static partial class Commands
             ? string.Join(' ', words.Where(w => !w.Equals("-default", StringComparison.OrdinalIgnoreCase) && !w.Equals("-section", StringComparison.OrdinalIgnoreCase))) : null;
     }
 
+    /// <summary>Why a script can't change a setting, with how the user does it, or null when it can or it is the user who does.</summary>
+    private static string? OnlyUser<T>(CommandCall c, NamedSetting<T> option, string command, string value) => c.App.IsScriptActing ? OnlyUser(option, command, value) : null;
+
+    internal static string? OnlyUser<T>(NamedSetting<T> option, string command, string value) => !option.IsForUser ? null
+        : option.IsSwitch ? value.Equals("off", StringComparison.OrdinalIgnoreCase) ? $"Only the user can turn this off: {command} {option.Name} off" : $"Only the user can turn this on: {command} {option.Name} on"
+        : $"Only the user can change this: {command} {option.Name} {value}";
+
     private static Task<bool> ResetSection(CommandCall c, string name)
     {
         var section = Options.Offered(c.App).Select(o => o.Section).FirstOrDefault(s => s.Length > 0 && s.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (section is null)
         {
             return Problem(c, name.Length == 0 ? "Which section? /set -section lists them" : NoSection(name));
+        }
+
+        if (c.App.IsScriptActing && Options.Offered(c.App).Any(o => o.Section == section && o.IsForUser))
+        {
+            return Problem(c, $"Only the user can put this section back, since it is about encrypted messages: /set -default -section {section}");
         }
 
         var changed = SettingSections.Reset(c.App, c.App.Preferences, section);

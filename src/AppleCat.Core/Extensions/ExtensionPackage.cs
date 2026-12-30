@@ -47,7 +47,20 @@ public sealed class ExtensionPackage
     private string Main => Info.Name + (Info.IsPlugin ? ".dll" : ".js");
 
     /// <summary>Where a script's package has its pictures, sounds and other files.</summary>
-    private const string Beside = "files/";
+    internal const string Beside = "files/";
+
+    /// <summary>Stands for the script itself among its files, whatever it is called.</summary>
+    internal const string Script = ".js";
+
+    /// <summary>The SHA-256 of the package on AppleCat's site, once it was got from there and checked. Empty for one from a file.</summary>
+    internal string Sha256OnSite { get; init; } = "";
+
+    /// <summary>The same package, which is known to be the site's.</summary>
+    internal ExtensionPackage FromSite(string sha256) => new(Info, _files) { Sha256OnSite = sha256 };
+
+    /// <summary>What is written when it is installed.</summary>
+    internal IEnumerable<KeyValuePair<string, byte[]>> Installed => Info.IsPlugin ? _files.Append(new(ExtensionInfo.FileName, Info.Write()))
+        : _files.Where(f => f.Key.StartsWith(Beside, StringComparison.OrdinalIgnoreCase)).Select(f => new KeyValuePair<string, byte[]>(Beside + f.Key[Beside.Length..], f.Value)).Prepend(new(Script, _files[Main]));
 
     /// <summary>The files that come with it besides its own code, by the names that it uses for them.</summary>
     internal IEnumerable<string> FilesBeside =>
@@ -57,6 +70,9 @@ public sealed class ExtensionPackage
 
     /// <summary>What files with licenses are called, which say themselves what they are.</summary>
     private static readonly string[] _terms = ["license", "copying", "notice"];
+
+    /// <summary>What a script uses, as a sentence goes on after "Uses": what can be seen of it before it runs.</summary>
+    public static string UsesInWords(IReadOnlyCollection<string> uses) => uses.Count == 0 ? "nothing that AppleCat can see" : Wording.And(uses);
 
     /// <summary>What a script uses outside AppleCat. A plugin can use anything.</summary>
     public IReadOnlyCollection<string> Uses => Info.IsPlugin ? [] : ScriptFacts.Of(Source).Uses;
@@ -184,7 +200,7 @@ public sealed class ExtensionPackage
             return;
         }
 
-        Swap(Path.Combine(folder, Info.Name), _files.Append(new(ExtensionInfo.FileName, Info.Write())));
+        Swap(Path.Combine(folder, Info.Name), Installed);
     }
 
     /// <summary>
@@ -315,7 +331,7 @@ public sealed class ExtensionPackage
 
         if (!info.IsPlugin && ScriptFacts.Of(package.Source).Problem is { } problem)
         {
-            throw new InvalidDataException("The script has a mistake: " + problem);
+            throw new InvalidDataException(problem == ScriptFacts.TooDeep ? $"{info.Name} is nested too deeply to be read" : "The script has a mistake: " + problem);
         }
 
         return package;

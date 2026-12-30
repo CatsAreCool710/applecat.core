@@ -226,7 +226,7 @@ public sealed partial record ExtensionInfo
             Apps = info.Apps.IsDefaultOrEmpty ? [] : [.. info.Apps.Take(10).Select(a => One(a, 40)).Where(a => a.Length > 0)],
             Files = info.Files.IsDefaultOrEmpty ? [] :
             [
-                .. info.Files.Where(f => f is { Name.Length: > 0 }).Take(50)
+                .. info.Files.Where(f => f is { Name.Length: > 0 } && ExtensionFile.IsBelow(One(f.Name))).Take(50)
                     .Select(f => new ExtensionFile(One(f.Name).Replace('\\', '/'), One(f.About), One(f.Source, 500), One(f.License))),
             ],
             IsLibrary = info.IsLibrary && info.Kind == "script",
@@ -246,7 +246,7 @@ public sealed partial record ExtensionInfo
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
     private static partial Regex NameShape();
 
-    [GeneratedRegex("^(data|con|prn|aux|nul|com[0-9]|lpt[0-9])$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(data|before-update|con|prn|aux|nul|com[0-9]|lpt[0-9])$", RegexOptions.IgnoreCase)]
     private static partial Regex Reserved();
 
     [GeneratedRegex(@"\A(?:\s*//[^\n]*(?:\n|\z)|\s*/\*.*?\*/)+", RegexOptions.Singleline)]

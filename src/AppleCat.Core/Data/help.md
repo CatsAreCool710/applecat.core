@@ -1518,19 +1518,26 @@ Some scripts need a library, which is a script with functions for others. It is 
 - `/script find weather`: lists those that have to do with something
 - `/script find -category games`: lists those of a category. `/script find -category` lists the categories
 - `/script install later`: gets one and installs it
-- `/script about later`: says what it does, and what it uses, such as the web
+- `/script about later`: says what it does, and what AppleCat can see that it uses, such as the web, files or other programs
 - `/script news`: says what is new in those with an update
 - `/script new hello`: begins a script of your own and opens it
 - `/script edit later`: opens a script to change it
 - `/script page later`: opens its web page
 - `/script refresh`: gets the list of scripts again, and says which of yours have an update
-- `/script update`: updates all of them
+- `/script update`: updates all of them, except those that you made or changed. AppleCat looks for updates by itself too, and tells you once when that hasn't worked for two weeks
+- `/script update later -yes`: updates one also when you changed it. Your files are kept in the folder `before-update` beside the scripts, and AppleCat says where
+- `/script remove later`: deletes it from this computer. When it has settings or other data, it first says what, and how to keep or delete that. Its passwords and keys are always deleted
+- `/script remove later -data -yes`: deletes it with its settings, its files and its shortcuts
+- `/script cleanup`: lists what scripts that you removed left behind, also long ago
+- `/script cleanup later -yes`: deletes that for good. `/script cleanup -all -yes` does it for all of them
 - `/script folder`: makes the folder for scripts of your own, and says where it is
 - `/script check hello`: says what to mend before others get it, such as a missing version or an event that there isn't
 - `/script test hello`: tries it out in a pretend channel, with its examples, people who talk, a bot, a lost connection and more, and tells what went wrong. Nothing goes to a real network
 - `/script watch hello`: loads it again each time that you save it, and tells you when that went wrong
 - `/script pack hello`: makes the file to give to others
-See: eval, plugin, debug, timer
+
+A backup that you made before still has what you delete here. `/backup restore` brings it back.
+See: eval, plugin, debug, timer, backup
 
 ## plugin
 - `/plugin find`: lists the plugins that you can get
@@ -1540,7 +1547,10 @@ See: eval, plugin, debug, timer
 - `/plugin news NowPlaying`: says what is new in it
 - `/plugin page NowPlaying`: opens its web page
 - `/plugin refresh`: gets the list of plugins again, and says which of yours have an update
-- `/plugin update`: updates all of them
+- `/plugin update`: updates all of them, except those that you made or changed
+- `/plugin update NowPlaying -yes`: updates one also when you changed it, and keeps your files as `/script update` does
+- `/plugin remove NowPlaying`: deletes it from this computer, and asks about its data as `/script remove` does
+- `/plugin cleanup`: lists what plugins that you removed left behind. `/plugin cleanup NowPlaying -yes` deletes it for good
 - `/plugin new Hello`: begins the project of a plugin of your own, in your own folder
 - `/plugin check Hello`: says what to mend before others get it
 - `/plugin watch Hello`: loads it again after each time that you build it

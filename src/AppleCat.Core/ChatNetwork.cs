@@ -4095,7 +4095,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if (!IsExposed(command))
             {
-                await Commands.TypedAsync(App, where, command.Replace("$0", bot?.Nick ?? "", StringComparison.Ordinal));
+                await App.DoKeptAsync(command, () => Commands.TypedAsync(App, where, command.Replace("$0", bot?.Nick ?? "", StringComparison.Ordinal)));
             }
         }
     }
@@ -5343,12 +5343,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 continue;
             }
 
-            await Commands.DoAsync(App, Server, command.TrimStart() switch
+            await App.DoKeptAsync(command, () => Commands.DoAsync(App, Server, command.TrimStart() switch
             {
                 ['/', ..] => command.Trim(),
                 ['^', ..] => "/^raw " + ConnectLine(command),
                 _ => "/raw " + ConnectLine(command),
-            });
+            }));
         }
     }
 

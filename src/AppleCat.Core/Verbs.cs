@@ -55,7 +55,7 @@ internal static class Verbs
         ["buffer"] = ["new", "close", "add", "remove", "talk", "next_channel", "previous_channel", "name", "level", "hidelevel", "server", "number", "move", "order", "beside", "below", "next_split", "previous_split", "swap_splits", "close_split", "split_size", "grid", "row_size", "goto", "last", "next", "previous", "active", "list"],
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-    private static string[] Extensions => ["new", "check", "test", "watch", "list", "load", "unload", "reload", "about", "help", "find", "install", "refresh", "update", "news", "page", "remove", "pack", "folder"];
+    private static string[] Extensions => ["new", "check", "test", "watch", "list", "load", "unload", "reload", "about", "help", "find", "install", "refresh", "update", "news", "page", "remove", "cleanup", "pack", "folder"];
 
     /// <summary>What can come first after a command, or nothing when it has no such words.</summary>
     public static IReadOnlyList<string> Of(string command) => Known.GetValueOrDefault(command, []);

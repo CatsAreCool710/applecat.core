@@ -2187,17 +2187,26 @@ public sealed class Settings
     /// <summary>Networks of bouncers that the user was told of once, or that are or were here.</summary>
     public List<string> BouncerNetworksKnown { get; set; } = [];
 
+    /// <summary>Which of the aliases, keys and other commands that are kept a script set, by a sum of each.</summary>
+    public List<string> ScriptCommands { get; set; } = [];
+
     /// <summary>What the user chose for scripts and plugins, by name.</summary>
     public Dictionary<string, Extensions.ExtensionConfig> Extensions { get; set; } = [];
 
     /// <summary>When the site was last asked for scripts and plugins.</summary>
     public DateTimeOffset CatalogCheckedAt { get; set; }
 
+    /// <summary>How long that hasn't worked.</summary>
+    public UpdateTrouble CatalogTrouble { get; set; } = new();
+
     /// <summary>The version of AppleCat that ran last, or empty the first time.</summary>
     public string LastVersion { get; set; } = "";
 
     /// <summary>When a program that updates itself last asked for a newer version.</summary>
     public DateTimeOffset ProgramCheckedAt { get; set; }
+
+    /// <summary>How long that hasn't worked.</summary>
+    public UpdateTrouble ProgramTrouble { get; set; } = new();
 
     /// <summary>A version that the user doesn't want to hear of again.</summary>
     public string SkippedVersion { get; set; } = "";
@@ -2540,6 +2549,9 @@ public sealed partial class SettingsStore(string folder)
         settings.Window ??= new WindowPlace();
         settings.Windows ??= [];
         settings.Aliases ??= [];
+        settings.ScriptCommands ??= [];
+        settings.CatalogTrouble ??= new();
+        settings.ProgramTrouble ??= new();
         settings.Extensions = (settings.Extensions ?? []).Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value);
         foreach (var extension in settings.Extensions.Values)
         {

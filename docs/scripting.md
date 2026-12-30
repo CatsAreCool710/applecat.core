@@ -23,13 +23,13 @@ Put a script in AppleCat's `scripts` folder and type `/script load NAME`. It is 
 
 On the desktop, most of it is also under Scripts and plugins in the Tools menu.
 
-A script can use the web, files and other programs, as any program on your computer can. AppleCat tells you when it does: in the list, and when you load it. It works that out from the text of the script and from what the script does. That is information, not protection, so only load scripts that you trust.
+A script can use the web, files and other programs, as any program on your computer can. AppleCat tells you when it does: in the list, and when you load it. It works that out from the text of the script and from what the script does. Commands that it runs count too, such as `/upload` or `/dns`. Where it can't be sure, as when the name of a command only shows while the script runs, it says "things that can't be told beforehand", and "nothing that AppleCat can see" when it finds nothing. That is information, not protection, so only load scripts that you trust.
 
 AppleCat stops and unloads a script that runs for more than 2 seconds at once, or needs too much memory. Time spent waiting for the web, a file or a timer doesn't count.
 
 Scripts don't see your passwords. Logins, channel keys and server passwords that you type go past them, and what they hear about has `[hidden]` in it. Another program that you run, or one that a script starts, can still read what your account on this computer can.
 
-What is said in encrypted buffers stays out of scripts and plugins too, unless you turn that on with `/set scripts_read_encrypted on`.
+What is said in encrypted buffers stays out of scripts and plugins too, unless you turn that on with `/set scripts_read_encrypted on`. No script can turn it on: `scripts_read_encrypted`, `keep_encrypted`, `notify_encrypted`, `otr_answer` and `fish_ecb` are only the user's to change, also through `run`, an alias, keys or a timer that a script made.
 
 ## A first script
 
@@ -285,7 +285,7 @@ A few functions of your own don't need a library. One is worth it when several s
 - `ask(title, fields, { text, yes })` asks the user to fill in a few things. `fields` is an object with the same options as for `setting`, such as `{ nick: { about: "Nick" }, isLoud: { about: "In capitals", default: false } }`. It is a promise of an object with the values, or `null` when it was canceled.
 - `confirm(title, text, yes)` is a promise of `true` or `false`. `yes` is what the button says.
 - `openLink(address)` opens a page of a website in the browser. Do that only when the user asked for it. Needs API 11.
-- `page(title, markdown)` shows a text in Markdown in a window, with its headings.
+- `page(title, markdown)` shows a text in Markdown in a window, with its headings. Pictures in it are shown as the words for them, and only links to websites can be opened.
 - `status(text, name)` puts a short text in the status bar, which Say status reads. `null` takes it away.
 - `copy(text)` puts a text on the clipboard. `browse(address)` opens a web page. `openSettings()` opens the script's page in the settings.
 - `transfers` are the files that were offered, sent and received: each with `nick`, `network` (its name), `name`, `size`, `moved`, `percent`, `state` (`offered`, `waiting`, `running`, `done` or `failed`), `isSending`, `path`, `problem`, `accept()`, `decline()` and `stop()`.
@@ -372,7 +372,7 @@ In a plugin these are `WantCapability`, `Tags`, `ServerReplyEvent`, `SenderRoles
 
 All of these return promises.
 
-- `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `headers` is a `Map` with names in small letters, as in `answer.headers.get("content-type")`. An answer can have ten megabytes and has to come within thirty seconds. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
+- `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `headers` is a `Map` with names in small letters, as in `answer.headers.get("content-type")`. An answer can have ten megabytes and has to come within thirty seconds. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. An answer that leads elsewhere is followed. When that is another site, it doesn't get your `headers`, except `Content-Type`, so a key in them stays with the site that it is for. With `redirect: "manual"` you get such an answer yourself.
 - `new URL(address, base)`: the parts of an address, as in a browser: `href`, `protocol`, `hostname`, `port`, `pathname`, `search`, `hash`, and `searchParams.get(name)`. They can be read, but not changed. It throws when the text is no address, and `URL.canParse(address)` says so before. Needs API 11.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder, which `list` without a folder lists too. Names of folders end in `/` there.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
@@ -444,7 +444,7 @@ The [script template](https://github.com/CatsAreCool710/applecat-script-template
 ## Finding mistakes
 
 - `/script watch NAME` loads a script again each time that you save it, and says when something is wrong with it. `/plugin watch NAME` does it for a plugin that you build.
-- `/script test NAME` tries it out in a pretend channel, in a few seconds. It types the examples of its help, and has people talk, a bot answer, someone change their nick, the connection break, you leave, and the script unloaded. Then it says what went wrong. Nothing goes to a real network, and websites and other programs aren't there.
+- `/script test NAME` tries it out in a pretend channel, in a few seconds. It types the examples of its help, and has people talk, a bot answer, someone change their nick, the connection break, you leave, and the script unloaded. Then it says what went wrong. Nothing goes to a real network. Websites, other programs, and commands that reach files or the web, such as `/export`, aren't there.
 - `/script check NAME` and `/plugin check NAME` say what to mend before others get it, such as a missing version or license, or a file that nothing is said about. For a script, that is also an event that there isn't, or an API number that is too low for what it uses.
 - `console.log(…)` shows something in the open buffer, with the script's name before it. `console.error(…)` shows it as an error.
 - `/debug events` shows each event as a script gets it, with all that is in it. `/debug events message` shows one kind, and `/debug events list` has the names.
@@ -463,9 +463,20 @@ A package is one file to pass a script or plugin on in. Its name ends in `.apple
 
 - `/script pack NAME` and `/plugin pack NAME` make one, in the folder `packages` beside the script or plugin.
 - `/script install FILE` installs a script and loads it, and `/plugin install FILE` a plugin. A newer version takes the place of the older one and keeps its settings.
-- `/script remove NAME` and `/plugin remove NAME` delete it from this computer. Its settings stay, and so do keys and passwords that it keeps.
+- A library from a file takes the place of one that didn't come from a file only with `/script install FILE -yes`, since every script that needs it uses the new one from then on.
+- `/script update` and `/plugin update` get what is newer on AppleCat's site. What you made or changed yourself is left alone, and so is one of yours that only has the same name as one there. `/script update NAME -yes` puts the site's in place of yours anyway.
+- Whenever something takes the place of files that you made or changed, those are kept in the folder `before-update`, among the scripts or among the plugins, and AppleCat says where. To have them back, copy what is in there over the new ones.
+- `/script remove NAME` and `/plugin remove NAME` delete it from this computer. When it has data, AppleCat first says what, and asks. `-yes` keeps the data for when it is installed again, and `-data -yes` deletes that too. See [What is deleted when](#what-is-deleted-when).
+- `/script cleanup` and `/plugin cleanup` list what removed ones left behind, and delete it for good with `/script cleanup NAME -yes` or `/script cleanup -all -yes`.
 
 Pictures, sounds and other files of a script go in a folder with its name beside it, such as `dice` beside `dice.js`. They are packed too, and the script finds them by their names, as it does files in its own folder.
+
+### What is deleted when
+
+- An update deletes nothing but the old files of the package. Settings, what you keep in `store` or in `applecat.folder`, `secrets` and shortcuts all stay.
+- When people remove a script or plugin, it is turned off as always, and then its files and its `secrets` are deleted. They choose whether the rest goes too: its settings, also those of single buffers, all that is in its folder, and the shortcuts of its actions.
+- None of your code runs for that, and there is no event for it. Links in your folder are deleted, and what they lead to isn't.
+- AppleCat knows only its own places. If you keep something elsewhere, such as a file that people chose or an entry at a website, name it in the help of your script, so that they can delete it themselves.
 
 ### Files that come with it
 

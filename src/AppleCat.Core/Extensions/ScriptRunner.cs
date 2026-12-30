@@ -17,6 +17,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -48,8 +49,7 @@ internal sealed class ScriptRunner : IDisposable
         return Engine.PrepareScript(reader.ReadToEnd(), "AppleCat");
     });
 
-    private static readonly Lazy<HttpClient> Web = new(() => Extension.ClientOf(new SocketsHttpHandler { UseCookies = false }));
-    private static readonly Lazy<HttpClient> Straight = new(() => Extension.ClientOf(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }));
+    private static readonly Lazy<HttpClient> Web = new(() => Extension.ClientOf(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }));
 
     private readonly Extension _extension;
     private readonly string _source;
@@ -171,6 +171,7 @@ internal sealed class ScriptRunner : IDisposable
         JavaScriptException script when LibraryOf(script) is { } library => $"{script.Error} in the library {library}, line {script.Location.Start.Line}",
         JavaScriptException script => $"{script.Error}{(script.Location.Start.Line > 0 ? $" in line {script.Location.Start.Line}" : "")}",
         Acornima.ParseErrorException wrong => $"{wrong.Description} in line {wrong.LineNumber}",
+        InsufficientExecutionStackException => ScriptFacts.TooDeep,
         _ when IsRunaway(e) => "It took too long or too much memory, so it was stopped",
         _ => null,
     };
@@ -320,11 +321,11 @@ internal sealed class ScriptRunner : IDisposable
         });
         Do("status", a => _extension.SetStatus(Text(a, 0), a[1].IsNull() ? null : Text(a, 1)));
         Do("copy", a => _extension.Copy(Text(a, 0)));
-        Do("browse", a => _extension.Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var page) && page.Scheme is "https" or "http" ? page
+        Do("browse", a => Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var page) && page.Scheme is "https" or "http" ? page
             : throw new ArgumentException($"{Text(a, 0)} isn't a web address")));
         Do("library", a => ReadLibrary(Text(a, 0)));
         Do("openSettings", _ => _extension.OpenSettings());
-        Do("openLink", a => _extension.Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
+        Do("openLink", a => Browse(Uri.TryCreate(Text(a, 0), UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
             ? address : throw new ArgumentException($"{Text(a, 0)} isn't the address of a website")));
         Give("transfers", _ => List(App.Files.All.Select(Transfer)));
         Do("transferDo", a =>
@@ -445,15 +446,12 @@ internal sealed class ScriptRunner : IDisposable
         });
         Do("run", a =>
         {
-            if (ScriptFacts.RunsProgram(Text(a, 1)))
-            {
-                _extension.Uses.Add(ScriptFacts.Programs);
-            }
+            _extension.Uses.UnionWith(ScriptFacts.UsesOf(Text(a, 1)));
 
             // One that was stopped for running on and on may not have noticed yet.
             if (!_extension.IsUnloaded)
             {
-                Watch(Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1)));
+                Watch(App.AsScriptAsync(() => Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1))));
             }
         });
 
@@ -529,7 +527,8 @@ internal sealed class ScriptRunner : IDisposable
         Give("getOption", a => Option(Text(a, 0)).Read(App.Preferences));
         Do("setOption", a =>
         {
-            if (Option(Text(a, 0)).Write(App.Preferences, Text(a, 1)) is { } problem)
+            var option = Option(Text(a, 0));
+            if ((Commands.OnlyUser(option, "/set", Text(a, 1) is "false" ? "off" : Text(a, 1)) ?? option.Write(App.Preferences, Text(a, 1))) is { } problem)
             {
                 throw new ArgumentException(problem);
             }
@@ -1135,6 +1134,12 @@ internal sealed class ScriptRunner : IDisposable
 
     private string PathOf(string path) => Path.GetFullPath(path, Path.GetFullPath(_extension.DataFolder));
 
+    private void Browse(Uri page)
+    {
+        _extension.Uses.Add(ScriptFacts.Web);
+        _extension.Browse(page);
+    }
+
     /// <summary>Notes what a script needs for a picture: the web, a file or neither.</summary>
     private string Picture(string source)
     {
@@ -1167,29 +1172,59 @@ internal sealed class ScriptRunner : IDisposable
             throw new HttpRequestException("There are no websites in a trial");
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Parse(method), uri);
-        request.Content = form is not null ? FormOf(form) : body is null ? null : new StringContent(body);
-        foreach (var (name, value) in headers)
+        var way = HttpMethod.Parse(method);
+        for (var steps = 0; ; steps++)
         {
-            if (request.Content is { } content && name.StartsWith("content-", StringComparison.OrdinalIgnoreCase))
+            using var request = new HttpRequestMessage(way, uri);
+            request.Content = form is not null ? FormOf(form) : body is null ? null : new StringContent(body);
+            foreach (var (name, value) in headers)
             {
-                content.Headers.Remove(name);
-                content.Headers.TryAddWithoutValidation(name, value);
+                if (request.Content is { } content && name.StartsWith("content-", StringComparison.OrdinalIgnoreCase))
+                {
+                    content.Headers.Remove(name);
+                    content.Headers.TryAddWithoutValidation(name, value);
+                }
+                else
+                {
+                    request.Headers.Remove(name);
+                    request.Headers.TryAddWithoutValidation(name, value);
+                }
             }
-            else
-            {
-                request.Headers.Remove(name);
-                request.Headers.TryAddWithoutValidation(name, value);
-            }
-        }
 
-        // This computer itself is out of a proxy's reach.
-        var proxy = uri.IsLoopback ? null : _extension.Proxy;
-        using var own = proxy is null ? null : Extension.ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), AllowAutoRedirect = isFollowed, UseCookies = false });
-        using var answer = await (own ?? (isFollowed ? Web : Straight).Value).SendAsync(request, _ending.Token);
-        return ((int)answer.StatusCode, answer.RequestMessage?.RequestUri?.ToString() ?? address, await answer.Content.ReadAsStringAsync(_ending.Token),
-            [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);
+            // This computer itself is out of a proxy's reach.
+            var proxy = uri.IsLoopback ? null : _extension.Proxy;
+            using var own = App.WebHandler is { } pretended ? Extension.ClientOf(pretended, isOurs: false)
+                : proxy is null ? null : Extension.ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), AllowAutoRedirect = false, UseCookies = false });
+            using var answer = await (own ?? Web.Value).SendAsync(request, _ending.Token);
+            if (!isFollowed || steps == MostSteps || NextOf(answer, uri) is not { } next)
+            {
+                return ((int)answer.StatusCode, uri.ToString(), await answer.Content.ReadAsStringAsync(_ending.Token),
+                    [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);
+            }
+
+            // What the script says to one site, such as a key, isn't for another. Only what kind of text it sends is.
+            if (!next.Host.Equals(uri.Host, StringComparison.OrdinalIgnoreCase) || next.Port != uri.Port && !(next.IsDefaultPort && uri.IsDefaultPort))
+            {
+                headers = [.. headers.Where(h => h.Name.Equals("content-type", StringComparison.OrdinalIgnoreCase))];
+            }
+
+            if (answer.StatusCode == HttpStatusCode.SeeOther && way != HttpMethod.Head || (int)answer.StatusCode is 300 or 301 or 302 && way == HttpMethod.Post)
+            {
+                (way, form, body) = (HttpMethod.Get, null, null);
+                headers = [.. headers.Where(h => !h.Name.StartsWith("content-", StringComparison.OrdinalIgnoreCase))];
+            }
+
+            uri = next;
+        }
     }
+
+    /// <summary>So often an answer can lead elsewhere before it is taken as it is.</summary>
+    private const int MostSteps = 20;
+
+    /// <summary>Where an answer leads, or null when it is the last one. Nothing leads from https to http.</summary>
+    private static Uri? NextOf(HttpResponseMessage answer, Uri from) =>
+        (int)answer.StatusCode is 300 or 301 or 302 or 303 or 307 or 308 && answer.Headers.Location is { } location
+            && Uri.TryCreate(from, location, out var next) && (next.Scheme == "https" || next.Scheme == "http" && from.Scheme == "http") ? next : null;
 
     /// <summary>What a web page's form would send, files included.</summary>
     private MultipartFormDataContent FormOf(List<(string Name, string? Value, string? Path)> form)

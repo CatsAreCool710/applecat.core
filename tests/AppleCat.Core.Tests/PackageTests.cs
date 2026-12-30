@@ -119,7 +119,7 @@ public sealed class PackageTests : IDisposable
         Assert.Null(all.Install(package, loads: false));
         Assert.Null(all.Find("hello"));
         Assert.True(all.Has(package));
-        Assert.Equal("Says hello, in capitals. Version 1.2.0 by Ann Example, license GPL-3.0-or-later. Not loaded. Uses nothing outside AppleCat.", all.Describe("hello", isPlugin: false));
+        Assert.Equal("Says hello, in capitals. Version 1.2.0 by Ann Example, license GPL-3.0-or-later. Not loaded. Uses nothing that AppleCat can see.", all.Describe("hello", isPlugin: false));
 
         // A newer one takes its place, and is loaded when the old one was.
         Assert.True(await Type("/script load hello"));
@@ -152,12 +152,13 @@ public sealed class PackageTests : IDisposable
         Assert.NotNull(all.Find("Tests"));
         Assert.StartsWith("Is for tests. Version 1. Loaded.", all.Describe("Tests", isPlugin: true), StringComparison.Ordinal);
 
-        // What only the old one had is gone after an update.
+        // What only the old one had is gone after an update, and kept beside it.
         File.WriteAllText(Path.Combine(all.PluginFolder, "Tests", "old.txt"), "");
         Assert.Null(all.Install(package, loads: false));
         Assert.NotNull(all.Find("Tests"));
         Assert.Equal(["Tests.dll", "more", "package.json"], Directory.EnumerateFileSystemEntries(Path.Combine(all.PluginFolder, "Tests")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
-        Assert.Equal(["Tests"], Directory.EnumerateDirectories(all.PluginFolder).Select(Path.GetFileName));
+        Assert.Equal(["Tests", "before-update"], Directory.EnumerateDirectories(all.PluginFolder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.True(File.Exists(Path.Combine(all.KeptFolder(isPlugin: true), "Tests", "Tests", "old.txt")));
         Assert.Null(all.Remove("tests", isPlugin: true));
         Assert.False(Directory.Exists(Path.Combine(all.PluginFolder, "Tests")));
     });

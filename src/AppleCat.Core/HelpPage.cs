@@ -186,17 +186,32 @@ public static class HelpPage
 
     private static readonly MarkdownPipeline _markdown = new MarkdownPipelineBuilder().DisableHtml().Build();
 
-    /// <summary>A text in Markdown, such as what changed. HTML in it stays text, since it can come from elsewhere.</summary>
+    /// <summary>A text in Markdown, such as what changed. It can come from elsewhere, so HTML in it stays text, and it gets to nothing but websites that the user opens.</summary>
     public static string OfMarkdown(string text)
     {
         var page = Markdown.Parse(text, _markdown);
-        foreach (var link in page.Descendants<LinkInline>().Where(l => !Uri.TryCreate(l.Url, UriKind.Absolute, out var to) || to.Scheme is not ("https" or "http")))
+        TakeOut(page, static address => Uri.TryCreate(address, UriKind.Absolute, out var to) && to.Scheme is "https" or "http");
+        return page.ToHtml(_markdown);
+    }
+
+    /// <summary>
+    /// Makes words of the pictures in a text, which a page would get from anywhere as soon as it opens, and of the links
+    /// that aren't wanted, such as javascript: or one to a file.
+    /// </summary>
+    /// <param name="isWanted">Whether a link to an address stays one.</param>
+    public static void TakeOut(MarkdownDocument page, Func<string?, bool> isWanted)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(isWanted);
+        foreach (var link in page.Descendants<LinkInline>().Where(l => l.IsImage || !isWanted(l.Url)).ToList())
         {
-            // Such as javascript:, or to a file beside the text, which isn't here.
-            link.Url = "";
+            link.ReplaceBy(new ContainerInline());
         }
 
-        return page.ToHtml(_markdown);
+        foreach (var link in page.Descendants<AutolinkInline>().Where(l => l.IsEmail || !isWanted(l.Url)).ToList())
+        {
+            link.ReplaceBy(new LiteralInline(link.Url));
+        }
     }
 
     /// <summary>A whole page around what the others write.</summary>

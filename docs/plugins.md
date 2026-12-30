@@ -168,6 +168,10 @@ Show things with `Show`, `ShowPage`, `AskAsync` and `ConfirmAsync`. AppleCat dra
 
 ## Being unloaded
 
+Write what you keep into `Extension.DataFolder`, and nothing beside the plugin's own library: an update puts a new folder in place of that one, and asks first when there is something in it that didn't come with the plugin.
+
+When people remove the plugin, they choose whether that folder is deleted along with its settings. Its secrets always are. None of its code runs for that, apart from being unloaded first. [What is deleted when](scripting.md#what-is-deleted-when)
+
 A plugin can be unloaded and updated while AppleCat runs. What you added through `Extension` goes by itself. All else is yours to end, in `OnUnload` or `Dispose`:
 
 - timers and tasks of your own, with a `CancellationToken`

@@ -37,12 +37,6 @@ public sealed record TrialResult(int Examples, IReadOnlyList<string> Said, IRead
 /// </summary>
 internal sealed class ScriptTrial : IDisposable
 {
-    /// <summary>Commands of AppleCat that would reach out of the trial.</summary>
-    private static readonly HashSet<string> Refused = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "exec", "export", "backup", "import", "dcc", "xdcc", "script", "plugin", "update", "log", "savebuffer", "quit", "exit", "server", "network", "connect", "paste", "upload",
-    };
-
     /// <summary>What people say in games, votes and the like, and what nobody thinks of.</summary>
     private static readonly string[] Talk =
     [
@@ -107,8 +101,6 @@ internal sealed class ScriptTrial : IDisposable
     private ChatNetwork Network => _app.Networks[0];
 
     private bool IsLate => TimeProvider.System.GetElapsedTime(_began) > Longest;
-
-    internal static bool Refuses(string command) => Refused.Contains(command);
 
     /// <summary>Tries out one of the user's scripts. The user's own AppleCat goes on meanwhile.</summary>
     public static Task<TrialResult> RunAsync(ChatApp user, string name)

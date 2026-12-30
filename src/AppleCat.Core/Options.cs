@@ -38,6 +38,9 @@ public sealed record NamedSetting<T>(
     /// <summary>It is a password or key. What is typed for it is no business of scripts, and isn't kept for the Up key.</summary>
     public bool IsSecret { get; init; }
 
+    /// <summary>It is about who gets to see what is encrypted, so only the user changes it, and no script does.</summary>
+    public bool IsForUser { get; init; }
+
     /// <summary>It is a number, between two others.</summary>
     internal bool IsNumber { get; init; }
 
@@ -650,11 +653,11 @@ public static class Options
             Text<Preferences>("upload_site", "A web address that takes files on networks that don't, and answers with the link. It gets the files and sees your address, or that of your proxy", p => p.UploadSite, (p, v) => p.UploadSite = v),
             Text<Preferences>("upload_field", "What that site calls the file in its form", p => p.UploadField, (p, v) => p.UploadField = v),
             Number<Preferences>("history_fetch", "How many messages of each buffer to ask the server for after you were away, or 0 for none", p => p.HistoryFetch, (p, v) => p.HistoryFetch = v, 0, 10000),
-            Switch<Preferences>("keep_encrypted", "Keeps messages of encrypted channels and chats too, as text that anyone with your files can read", p => p.KeepsEncrypted, (p, v) => p.KeepsEncrypted = v),
-            Switch<Preferences>("notify_encrypted", "Shows what encrypted messages say in notifications", p => p.NotifiesEncrypted, (p, v) => p.NotifiesEncrypted = v),
-            Switch<Preferences>("scripts_read_encrypted", "Lets scripts and plugins see encrypted channels and chats", p => p.ScriptsReadEncrypted, (p, v) => p.ScriptsReadEncrypted = v),
-            Choice<Preferences, OtrAnswer>("otr_answer", "Who gets an answer when they want to talk Off-the-Record. The others you are asked about, except with no one", p => p.OtrAnswer, (p, v) => p.OtrAnswer = v),
-            Switch<Preferences>("fish_ecb", "Reads FiSH messages in the older ECB form, which shows when parts of messages are the same", p => p.ReadsFishEcb, (p, v) => p.ReadsFishEcb = v),
+            Switch<Preferences>("keep_encrypted", "Keeps messages of encrypted channels and chats too, as text that anyone with your files can read", p => p.KeepsEncrypted, (p, v) => p.KeepsEncrypted = v) with { IsForUser = true },
+            Switch<Preferences>("notify_encrypted", "Shows what encrypted messages say in notifications", p => p.NotifiesEncrypted, (p, v) => p.NotifiesEncrypted = v) with { IsForUser = true },
+            Switch<Preferences>("scripts_read_encrypted", "Lets scripts and plugins see encrypted channels and chats. Only you can change this, no script can", p => p.ScriptsReadEncrypted, (p, v) => p.ScriptsReadEncrypted = v) with { IsForUser = true },
+            Choice<Preferences, OtrAnswer>("otr_answer", "Who gets an answer when they want to talk Off-the-Record. The others you are asked about, except with no one", p => p.OtrAnswer, (p, v) => p.OtrAnswer = v) with { IsForUser = true },
+            Switch<Preferences>("fish_ecb", "Reads FiSH messages in the older ECB form, which shows when parts of messages are the same", p => p.ReadsFishEcb, (p, v) => p.ReadsFishEcb = v) with { IsForUser = true },
             Switch<Preferences>("keep_events", "Keeps joins, parts, modes and the like with the messages", p => p.KeepsEvents, (p, v) => p.KeepsEvents = v),
             Number<Preferences>("scrollback_lines", "How many lines of a buffer are held at most. The history on this computer has the rest", p => p.ScrollbackLines, (p, v) => p.ScrollbackLines = v, 200, 100000),
             Switch<Preferences>("log", "Writes channels and chats to text files too", p => p.WritesLogs, (p, v) => p.WritesLogs = v),
@@ -840,7 +843,8 @@ public static class Options
                 }
 
                 return o.Write(usual, v) ?? Done(() => c.Own[o.Name] = o.Read(usual));
-            })),
+            })
+        { IsForUser = o.IsForUser }),
     ];
 
     /// <summary>Those of <see cref="Here"/>, and those that scripts and plugins have for this conversation.</summary>

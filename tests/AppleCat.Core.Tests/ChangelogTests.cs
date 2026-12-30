@@ -69,4 +69,20 @@ public class ChangelogTests
         Assert.DoesNotContain("<script", page, StringComparison.Ordinal);
         Assert.DoesNotContain("javascript", page, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("![a cat](https://example.org/cat.png)", "a cat")]
+    [InlineData("![a *cat*][1]\n\n[1]: https://example.org/cat.png", "a <em>cat</em>")]
+    [InlineData("![](https://example.org/cat.png)", "")]
+    [InlineData("[![a cat](https://example.org/cat.png)](https://example.org/)", "<a href=\"https://example.org/\">a cat</a>")]
+    [InlineData("![[a cat](https://example.org/)](https://example.org/cat.png)", "<a href=\"https://example.org/\">a cat</a>")]
+    [InlineData("<javascript:alert(1)>", "javascript:alert(1)")]
+    [InlineData("<file:///c:/x.exe>", "file:///c:/x.exe")]
+    [InlineData("<ann@example.org>", "ann@example.org")]
+    [InlineData("<https://example.org/>", "<a href=\"https://example.org/\">https://example.org/</a>")]
+    [InlineData("[x](FILE:///c:/x.exe) [y](//pc/share) [z](\\\\pc\\share) [w][1]\n\n[1]: javascript:alert(1)", "x y z w")]
+    [InlineData("[x](&#106;avascript:alert(1))", "x")]
+    [InlineData("<img src=https://example.org/cat.png>", "&lt;img src=https://example.org/cat.png&gt;")]
+    public void A_page_of_it_loads_nothing_and_leads_only_to_websites(string text, string shown) =>
+        Assert.Equal($"<p>{shown}</p>\n", HelpPage.OfMarkdown(text));
 }

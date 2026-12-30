@@ -96,6 +96,9 @@ internal static partial class CommandCompletion
             ("history", "LIST") => ["-closed"],
             ("history", "OPEN") => ["-network"],
             ("soundtheme", "PLAY") => ["-theme"],
+            ("script" or "plugin", "UPDATE" or "INSTALL") when at > 2 => ["-yes"],
+            ("script" or "plugin", "REMOVE") when at > 2 => ["-data", "-yes"],
+            ("script" or "plugin", "CLEANUP") => ["-all", "-yes"],
             _ => Dashed.GetValueOrDefault(name, []),
         };
         if (word.StartsWith('-') && options.Length > 0)
