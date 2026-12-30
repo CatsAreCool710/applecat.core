@@ -312,7 +312,7 @@ public sealed class DirectChats(ChatApp app)
                 (connection, chat.Fingerprint) = await DccConnection.SecureAsync(plain, hasListened, chat.Stop.Token);
             }
 
-            await using var line = new DccChat(connection);
+            await using var line = new DccChat(connection, chat.Network.SendEncoding, chat.Network.FallbackEncoding);
             chat.Line = line;
             hasOpened = true;
             Opened(chat, asked);

@@ -64,6 +64,32 @@ public sealed class DirectChatTests
     });
 
     [Fact]
+    public void Direct_chat_uses_the_networks_old_encoding_in_both_directions() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        t.Network.Config.OldEncoding = "windows-1252";
+        t.Network.Config.SendsOldEncoding = true;
+        using var listener = DccListener.Open(0, 0);
+        await server.Send(Ctcp($"CHAT chat 2130706433 {listener.Port}"));
+        await t.Until(() => t.App.DirectChats.Offered(t.Network) is not null, "offered");
+        Assert.True(await Type(t, "/dcc chat ann"));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        await using var ann = await listener.AcceptAsync(limit.Token);
+        await t.Until(() => t.Network.Find("=ann")?.IsIn == true, "open");
+        byte[] text = [99, 97, 102, 0xe9, 10];
+        await ann.WriteAsync(text, limit.Token);
+        var here = t.Conversation("=ann");
+        await t.Until(() => here.Lines.Any(l => l.IsChat), "heard");
+        Assert.Equal("café", Assert.Single(here.Lines, l => l.IsChat).Text);
+        Assert.True(await Commands.TypedAsync(t.App, here, "café"));
+        var sent = new byte[text.Length];
+        await ann.ReadExactlyAsync(sent, limit.Token);
+        Assert.Equal(text, sent);
+    });
+
+    [Fact]
     public void Someone_asks_and_is_accepted() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

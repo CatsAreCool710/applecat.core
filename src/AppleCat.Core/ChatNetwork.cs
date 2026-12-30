@@ -909,8 +909,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             UnwantedCapabilities = [.. ServerCapabilities.TurnedOff(c)],
             WantsCapability = App.Extensions.WantsCapability,
             FreshSecrets = App.Extensions.SecretsFor(this),
-            SendEncoding = c.SendsOldEncoding && c.OldEncoding.Length > 0 ? EncodingOf(c.OldEncoding) : Irc.Text.TextEncodings.Utf8,
-            FallbackEncoding = EncodingOf(c.OldEncoding),
+            SendEncoding = SendEncoding,
+            FallbackEncoding = FallbackEncoding,
             MayAnswer = who => !IsIgnored(who, Levels.Ctcps),
             CtcpReply = CtcpReply,
         };
@@ -918,6 +918,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         System.Net.IPAddress? LocalAddress(ServerEntry? server) =>
             System.Net.IPAddress.TryParse(server?.LocalAddress is { Length: > 0 } own ? own : its.LocalAddress, out var address) ? address : null;
     }
+
+    internal Encoding SendEncoding => Config.SendsOldEncoding && Config.OldEncoding.Length > 0 ? FallbackEncoding : Irc.Text.TextEncodings.Utf8;
+
+    internal Encoding FallbackEncoding => EncodingOf(Config.OldEncoding);
 
     /// <summary>The encoding of that name, or the usual one from before UTF-8 when there is none or this computer doesn't know it.</summary>
     internal static Encoding EncodingOf(string name) => NamedEncoding(name) ?? Irc.Text.TextEncodings.Western;
