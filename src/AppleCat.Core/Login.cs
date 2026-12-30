@@ -153,7 +153,7 @@ public sealed partial class ChatNetwork
     }
 
     /// <summary>DALnet only takes passwords that go to its services by their whole name.</summary>
-    private string NickServName => Config.NickServName.Length > 0 ? Config.NickServName : Config.Host.EndsWith("dal.net", StringComparison.OrdinalIgnoreCase) ? NickServ + "@services.dal.net" : NickServ;
+    internal string NickServName => Config.NickServName.Length > 0 ? Config.NickServName : Config.Host.EndsWith("dal.net", StringComparison.OrdinalIgnoreCase) ? NickServ + "@services.dal.net" : NickServ;
 
     /// <summary>What to tell NickServ. Some know the account only by the nick that asks, so leave that out.</summary>
     private string Identify(string account, string password, string nick) => Config.NickServCommand.Length > 0
