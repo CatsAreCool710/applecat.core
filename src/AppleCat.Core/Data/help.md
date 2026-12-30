@@ -1285,7 +1285,7 @@ See: znc
 # Files
 
 ## upload
-Needs a server or bouncer that takes files. Where and when a photo was taken, and with what, is removed from JPEG, PNG and GIF pictures before they go. If the name of such a picture has a date in it, the picture is sent as picture.jpg. Your own file stays as it is. From other kinds, such as HEIC, WebP and films, it can't be removed. When AppleCat finds such data there, it says so and doesn't send the file until you use -keep. It doesn't find everything that a film can have.
+Needs a server or bouncer that takes files. Where and when a photo was taken, and with what, is removed from JPEG, PNG and GIF pictures before they go. If the name of such a picture has a date in it, the picture is sent as picture.jpg. Your own file stays as it is. From other kinds, such as HEIC, WebP and films, it can't be removed. When AppleCat finds such data there, it says so and doesn't send the file until you use -keep. It doesn't find everything that a film can have. The file itself is never encrypted, also when the chat is: the server or site can see it, and so can anyone who has the link.
 - `/upload C:\Files\cat.jpg`: uploads a file and gives you its link
 - `/upload -keep C:\Files\cat.jpg`: uploads a picture with all that is hidden in it
 - `/upload -keep`: uploads the file that wasn't sent just now, as it is

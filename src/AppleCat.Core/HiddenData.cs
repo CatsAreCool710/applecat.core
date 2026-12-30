@@ -42,7 +42,7 @@ internal static class HiddenData
     private static readonly HashSet<string> Readable =
         ["image/png", "image/jpeg", "image/gif", "image/webp", "image/tiff", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon", "image/svg+xml"];
 
-    private const string AsItIs = "/upload -keep sends it as it is";
+    internal const string AsItIs = "/upload -keep sends it as it is";
 
     /// <summary>
     /// Looks through a file, and cleans it when it is a picture that has something hidden. When that can't be

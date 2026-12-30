@@ -189,11 +189,16 @@ public sealed class TellingDataTests
         try
         {
             Assert.False(await Commands.TypedAsync(t.App, where, "/upload -keep"));
+            Assert.Null(t.App.Uploads.HeldBack);
             await File.WriteAllBytesAsync(path, photo);
             Assert.False(await Commands.TypedAsync(t.App, where, $"/upload {path}"));
             Assert.Contains(t.Listener.Said, s => s.Contains("wasn't sent: it has hidden data", StringComparison.Ordinal));
             Assert.Empty(site.Got);
+            Assert.Equal((where, Path.GetFileName(path)), (t.App.Uploads.HeldBack!.Where, t.App.Uploads.HeldBack.Name));
+            Assert.Equal("it has hidden data that can't be removed from this kind of file, such as when it was taken", t.App.Uploads.HeldBack.Why);
             Assert.True(await Commands.TypedAsync(t.App, where, "/upload -keep"));
+            Assert.Null(t.App.Uploads.HeldBack);
+            Assert.DoesNotContain(t.Listener.Said, s => s.Contains(Uploads.NotEncrypted, StringComparison.Ordinal));
             Assert.True(site.Got.AsSpan().IndexOf(photo) >= 0);
 
             // Only once, and also one that was pasted.
@@ -203,6 +208,21 @@ public sealed class TellingDataTests
             Assert.Empty(site.Got);
             Assert.True(await t.App.Uploads.SendHeldBackAsync(where));
             Assert.True(site.Got.AsSpan().IndexOf(photo) >= 0);
+
+            // In an encrypted chat it is said that the file isn't, before it goes. A window has asked about that before.
+            Assert.Null(t.App.Uploads.HeldBack);
+            Assert.True(await Commands.TypedAsync(t.App, where, "/setkey cbc:correct-horse"));
+            Assert.True(Uploads.IsEncryptedChat(where));
+            foreach (var typed in new[] { path, "-keep", $"-keep {path}" })
+            {
+                t.Listener.Take();
+                Assert.Equal(typed != path, await Commands.TypedAsync(t.App, where, "/upload " + typed));
+                Assert.Equal(typed != path, t.Listener.Said.Exists(s => s.Contains("Sending ", StringComparison.Ordinal) && s.EndsWith(". The file itself isn't encrypted, and the site can see it", StringComparison.Ordinal)));
+            }
+
+            t.Listener.Take();
+            Assert.True(await t.App.Uploads.SendFileAsync(where, path, keepsHidden: true));
+            Assert.DoesNotContain(t.Listener.Said, s => s.Contains(Uploads.NotEncrypted, StringComparison.Ordinal));
 
             // One that can't be read is closed too, so that the user can delete it.
             await File.WriteAllBytesAsync(path, photo[..^40]);

@@ -207,7 +207,8 @@ public static partial class Commands
 
             var (first, rest) = CommandCall.Split(c.Rest);
             return first.Equals("-keep", StringComparison.OrdinalIgnoreCase)
-                ? rest.Length == 0 ? await c.App.Uploads.SendHeldBackAsync(c.Conversation) : await c.App.Uploads.SendFileAsync(c.Conversation, rest.Trim('"'), keepsHidden: true) : await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
+                ? rest.Length == 0 ? await c.App.Uploads.SendHeldBackAsync(c.Conversation, tellsNotEncrypted: true) : await c.App.Uploads.SendFileAsync(c.Conversation, rest.Trim('"'), keepsHidden: true, tellsNotEncrypted: true)
+                : await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'), tellsNotEncrypted: true);
         }),
         new("paste", "FILE, or -text TEXT", "Puts a text on the paste site in the settings, and gives you the link", async c =>
         {
