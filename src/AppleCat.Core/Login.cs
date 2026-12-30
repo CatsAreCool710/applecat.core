@@ -65,7 +65,7 @@ public sealed partial class ChatNetwork
         {
             if (account is null && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } saved)
             {
-                return mayTellNickServ ? await IdentifyAsync(Config.Account, saved) : NotKnown();
+                return mayTellNickServ ? await IdentifyAsync(Config.LoginAccount, saved) : NotKnown();
             }
 
             return Failed(Config.Bouncer == BouncerKind.None
@@ -160,10 +160,13 @@ public sealed partial class ChatNetwork
         ? NetworkEdits.FillLogin(Config.NickServCommand, account.Length > 0 ? account.Trim() : nick, OneLine(password), nick) :
         "IDENTIFY " + (account.Length == 0 || account.Equals(nick, StringComparison.OrdinalIgnoreCase) ? "" : account.Trim() + " ") + OneLine(password);
 
-    /// <summary>The line that logs in through NickServ on connecting, if that is wanted.</summary>
+    /// <summary>
+    /// The line that logs in through NickServ on connecting, if that is wanted. The server can give us
+    /// another nick than the one that belongs to the account, so the account is named.
+    /// </summary>
     private string? IdentifyLine() =>
-        Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && !ProvesPassword && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password
-            ? $"PRIVMSG {NickServName} :{Identify(Config.Account, password, Config.Nick.Trim())}" : null;
+        NickServPassword is { } password && !ProvesPassword && !TakesOnlyPassword
+            ? $"PRIVMSG {NickServName} :{Identify(Config.Account, password, NamesAccount ? "" : Config.Nick.Trim())}" : null;
 
     // ---- QuakeNet, whose Q takes a proof of the password in place of the password.
 
@@ -245,6 +248,11 @@ public sealed partial class ChatNetwork
 
         if (remark is SoundEvent.Identified or SoundEvent.IdentifyFailed)
         {
+            if (remark == SoundEvent.IdentifyFailed && AnswerWithoutAccount(address))
+            {
+                return;
+            }
+
             OfferAnswered(address, remark == SoundEvent.Identified);
         }
 

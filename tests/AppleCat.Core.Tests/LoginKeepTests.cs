@@ -245,4 +245,93 @@ public class LoginKeepTests
         await Mark(server, t, Asks);
         Assert.Empty(client.Questions);
     });
+
+    [Theory]
+    [InlineData("me", "me", "IDENTIFY me hunter2")]
+    [InlineData("ann", "me", "IDENTIFY ann hunter2")]
+    [InlineData("me", "me_", "IDENTIFY me hunter2")]
+    [InlineData("", "me", "IDENTIFY hunter2")]
+    [InlineData("", "me_", "IDENTIFY me hunter2")]
+    public void The_account_is_named_whatever_nick_the_server_gives(string account, string nick, string told) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Login, config.Account) = (LoginKind.NickServ, account);
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.Account(config.Id), "hunter2");
+        _ = t.Network.ConnectAsync();
+        await server.Accept(nick: nick);
+        Assert.Equal("PRIVMSG NickServ :" + told, account.Length == 0 && nick != "me" ? await server.Expect("PRIVMSG NickServ :IDENTIFY me") : await server.Expect("PRIVMSG"));
+    });
+
+    [Fact]
+    public void Coming_back_with_another_nick_the_account_is_named_too() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Login, config.Account) = (LoginKind.NickServ, "me");
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.Account(config.Id), "hunter2");
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("PRIVMSG NickServ");
+        await Mark(server, t, ":me!u@h NICK me|away");
+        server.Hang();
+        await t.Until(() => t.Network.State == ConnectionState.WaitingToReconnect, "lost");
+        t.Network.CheckNow();
+        await server.Accept(nick: "me|away");
+        Assert.Equal("PRIVMSG NickServ :IDENTIFY me hunter2", await server.Expect("PRIVMSG"));
+    });
+
+    [Fact]
+    public void A_NickServ_that_only_knows_the_password_gets_it_once_that_way() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Login, config.Account) = (LoginKind.NickServ, "me");
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.Account(config.Id), "hunter2");
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("PRIVMSG NickServ :IDENTIFY me hunter2");
+        await server.Send(":NickServ!s@services NOTICE me :Password incorrect.");
+        Assert.Equal("PRIVMSG NickServ :IDENTIFY hunter2", await server.Expect("PRIVMSG"));
+        await Mark(server, t, ":NickServ!s@services NOTICE me :Password incorrect.");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/raw END");
+        await server.Expect("END");
+        Assert.Equal(2, server.Received.Count(l => l.StartsWith("PRIVMSG", StringComparison.Ordinal)));
+    });
+
+    [Theory]
+    [InlineData("me", true)]
+    [InlineData("me_", false)]
+    public void Where_only_the_password_is_known_it_waits_for_the_nick(string nick, bool isSent) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept(nick: nick);
+        await t.Until(() => t.Listener.Said.Contains("Net: Connected"), "connected");
+
+        // The connection stays the one to this computer. Only what the core does once it is ready runs under that name, and nothing else in between.
+        t.Secrets.Keep(Secrets.Account(config.Id), "hunter2");
+        (config.Login, config.Account, config.Host) = (LoginKind.NickServ, "me", "irc.geekshed.net");
+        var onConnect = t.Network.BuildSettings(null).CommandsOnConnect;
+        t.Network.Handle(new Irc.Session.ReadyEvent());
+        config.Host = "127.0.0.1";
+        Assert.Empty(onConnect);
+        await Commands.TypedAsync(t.App, t.Network.Server, "/raw END");
+        await server.Expect("END");
+        Assert.Equal(isSent, server.Received.Contains("PRIVMSG NickServ :IDENTIFY hunter2"));
+        Assert.Equal(!isSent, t.Listener.Said.Exists(s => s.Contains("NickServ here only takes the password of the nick that you have, and that is me_", StringComparison.Ordinal)));
+    });
+
+    [Fact]
+    public void A_command_of_ones_own_stays_as_it_is() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.geekshed.net", Nick = "me", Login = LoginKind.NickServ, Account = "ann", NickServCommand = "AUTH $nick $account $password" });
+        t.Secrets.Keep(Secrets.Account(t.Network.Config.Id), "hunter2");
+        Assert.Equal(["PRIVMSG NickServ :AUTH me ann hunter2"], t.Network.BuildSettings(null).CommandsOnConnect);
+    });
 }

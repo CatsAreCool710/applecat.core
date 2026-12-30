@@ -3964,6 +3964,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         else if (IdentifyLine() is not null)
         {
             _identifiedAt = App.Clock.GetTimestamp();
+            NameAccount();
+        }
+        else if (TakesOnlyPassword && NickServPassword is not null)
+        {
+            TellOnlyPassword(isLessPrivate);
         }
         else if (!isLessPrivate && ProvesPassword && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password)
         {
