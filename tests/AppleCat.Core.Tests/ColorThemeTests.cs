@@ -35,6 +35,76 @@ public sealed class ColorThemeTests : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_row_keeps_its_text_readable(bool strong)
+    {
+        foreach (var theme in ColorThemes.Own.Cast<ColorTheme?>().Append(null))
+        {
+            foreach (var dark in new[] { false, true })
+            {
+                var p = new Preferences { ColorTheme = theme, HasHighContrast = strong, ShadesRows = true };
+                var c = WindowColors.Of(p, dark);
+                var enough = strong ? ReadableColors.Strong : ReadableColors.Enough;
+                foreach (var back in new[] { c.Back, c.Selected, c.Shade, c.Mention })
+                {
+                    foreach (var color in ChatColors.All.Concat(ChatColors.Numbered))
+                    {
+                        var front = ChatColors.Of(p, color, c);
+                        Assert.True(ReadableColors.Contrast(front, back) >= enough, $"{theme?.Name} {color.Name}: {front} on {back}");
+                    }
+
+                    Assert.True(ReadableColors.Contrast(c.Text, back) >= enough);
+                    Assert.True(ReadableColors.Contrast(c.Dim, back) >= enough);
+                    Assert.True(ReadableColors.Contrast(c.Accent, back) >= ReadableColors.Mark);
+                    Assert.True(ReadableColors.Contrast(c.Line, back) >= ReadableColors.Mark);
+                }
+
+                Assert.True(ReadableColors.Contrast(c.FoundText, c.Found) >= enough);
+                Assert.True(ReadableColors.Contrast(c.AccentText, c.Accent) >= enough);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("#FFFFFF")]
+    [InlineData("#111111")]
+    public void Frames_and_focus_can_be_seen_on_each_row(string color)
+    {
+        var p = new Preferences { Colors = new() { ["background"] = color, ["lines"] = color, ["accent"] = color } };
+        var c = WindowColors.Of(p, false);
+        foreach (var back in new[] { c.Back, c.Selected, c.Shade, c.Mention })
+        {
+            Assert.True(ReadableColors.Contrast(c.Line, back) >= ReadableColors.Mark);
+            Assert.True(ReadableColors.Contrast(c.Accent, back) >= ReadableColors.Mark);
+        }
+    }
+
+    [Theory]
+    [InlineData("#FFFFFF", "#757575")]
+    [InlineData("#757575", "#FFFFFF")]
+    public void White_on_gray_must_still_show_on_white(string background, string selected)
+    {
+        var p = new Preferences
+        {
+            Colors = new()
+            {
+                ["background"] = background,
+                ["window_text"] = "#000000",
+                ["selected"] = selected,
+                ["lines"] = "#FFFFFF",
+                ["accent"] = "#FFFFFF",
+                ["irc0"] = "#FFFFFF",
+            },
+        };
+        var c = WindowColors.Of(p, false);
+        var white = ChatColors.Of(p, ChatColors.Numbered[0], c);
+        Assert.True(ReadableColors.Contrast(white, Rgb.White) >= ReadableColors.Enough);
+        Assert.True(ReadableColors.Contrast(c.Line, Rgb.White) >= ReadableColors.Mark);
+        Assert.True(ReadableColors.Contrast(c.Accent, Rgb.White) >= ReadableColors.Mark);
+    }
+
     [Fact]
     public void The_themes_have_colors_that_can_be_read_as_they_are()
     {
