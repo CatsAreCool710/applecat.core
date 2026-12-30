@@ -447,6 +447,22 @@ public sealed class LaterMessageTests
     });
 
     [Fact]
+    public void A_message_that_was_not_sent_says_when_it_was_due() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = new TestApp(clock: clock);
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        Assert.True(await Commands.TypedAsync(t.App, a, "/schedule 10m hello"));
+        t.Listener.Take();
+        clock.Advance(TimeSpan.FromMinutes(21));
+        t.App.Later.Tick();
+        var message = Assert.Single(t.App.Later.All);
+        var when = Wording.Coming(message.At, clock.GetUtcNow());
+        Assert.Equal($"The message to #a on Net that was to go out {when} wasn't sent, as Net isn't connected: hello. /schedule has it", Assert.Single(t.Listener.Take()));
+        Assert.Equal($"Not sent, as Net isn't connected. It was to go out {when}, to #a on Net: hello", t.App.Later.Describe(message));
+    });
+
+    [Fact]
     public void One_that_is_late_waits_for_the_user() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(Noon);

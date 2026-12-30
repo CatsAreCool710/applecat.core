@@ -87,6 +87,22 @@ public sealed class OwnBufferTests
     });
 
     [Fact]
+    public void A_line_in_a_shared_buffer_names_the_network_once() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out _, out _);
+        var other = Another(t, "Other");
+        var theirs = other.Open("#cats", ConversationKind.Channel);
+        var pets = t.App.AddWindow("pets", Levels.None)!;
+        Assert.True(t.App.Hold(pets, cats));
+        Assert.True(t.App.Hold(pets, theirs));
+        t.App.Preferences.SpokenNetwork = SpokenNetwork.Always;
+        t.App.Current = theirs;
+        t.Listener.Take();
+        Say(t, "#cats", "hello there", "bob");
+        Assert.Equal("bob on #cats on Net: hello there", Assert.Single(t.Listener.Take()));
+    });
+
+    [Fact]
     public void Adding_a_part_starts_on_the_previous_network_then_finds_the_other_one() => OneThread.Run(async () =>
     {
         await using var t = Three(out var cats, out _, out _);

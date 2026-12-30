@@ -296,7 +296,7 @@ public sealed class LaterMessages(ChatApp app)
     public string Describe(LaterMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        var why = message.Reason.Length > 0 ? $"Not sent, as {message.Reason}. Was for " : message.IsLate ? "Not sent, was for " : "";
+        var why = message.Reason.Length > 0 ? $"Not sent, as {message.Reason}. It was to go out " : message.IsLate ? "Not sent. It was to go out " : "";
         return $"{why}{Wording.Coming(message.At, app.Clock.GetUtcNow())}, to {TitleOf(message)}: {message.Text}";
     }
 
@@ -403,7 +403,7 @@ public sealed class LaterMessages(ChatApp app)
                 message.IsLate = true;
                 message.Reason = why ?? "AppleCat wasn't running or connected then";
                 Save();
-                app.Announcer.Problem($"The message to {TitleOf(message)} for {Wording.Coming(message.At, now)} wasn't sent, as {message.Reason}: {message.Text}. /schedule has it");
+                app.Announcer.Problem($"The message to {TitleOf(message)} that was to go out {Wording.Coming(message.At, now)} wasn't sent, as {message.Reason}: {message.Text}. /schedule has it");
             }
         }
         finally

@@ -223,6 +223,11 @@ public sealed class Wording(Func<Preferences> preferences)
         if (channel.Length == 0)
         {
             channel = line.From;
+            if (network.Length > 0 && line.Source is { } source && channel.EndsWith($" on {source.Network.Title}", StringComparison.Ordinal)
+                && SpeechFormats.Has(format, "channel"))
+            {
+                network = "";
+            }
         }
 
         return AddTime(Body(line, format, time, channel, network, isPrivate, choice), format, time, place);
