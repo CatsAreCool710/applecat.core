@@ -1251,8 +1251,8 @@ public static partial class Commands
         var others = sections.SelectMany(s => s.SeeAlso).Distinct().Where(o => o != name && o != command?.Name && Needs.WhyNot(c.App, o) is null).ToList();
         List<string> more =
         [
-            .. sections.SelectMany(s => s.Paragraphs.Concat(s.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About}"))),
-            .. subject is null ? (string[])[] : [$"In the settings, {subject.Title}", .. subject.Paragraphs, $"Settings for this: {string.Join(", ", subject.Examples.Select(e => e.Text))}. /help and the name of one tells about it"],
+            .. sections.SelectMany(s => s.Paragraphs.Select(Help.Plain).Concat(s.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {Help.Plain(e.About)}"))),
+            .. subject is null ? (string[])[] : [$"In the settings, {subject.Title}", .. subject.Paragraphs.Select(Help.Plain), $"Settings for this: {string.Join(", ", subject.Examples.Select(e => e.Text))}. /help and the name of one tells about it"],
             .. setting is null ? (string[])[] : [$"There is a setting {name} too. /help set {name} tells about it"],
             .. others.Count == 0 ? (string[])[] : [$"See also /help {string.Join(", ", others.Select(o => ExtensionHelp.Asked(c.App, o)))}"],
             .. owner is null ? extension is null ? (string[])[] : [$"There is a {KindOf(extension)} {extension.Name} too. /help {KindOf(extension)} {extension.Name} tells about it"]
@@ -1292,9 +1292,9 @@ public static partial class Commands
     private static Task<bool> TellSubject(CommandCall c, HelpSection subject, bool isSetting) => Tell(c,
     [
         subject.Title,
-        .. subject.Paragraphs,
+        .. subject.Paragraphs.Select(Help.Plain),
         "/help and the name of one of these settings tells more, and /set NAME VALUE changes it",
-        .. subject.Examples.Select(e => $"{e.Text}: {e.About}"),
+        .. subject.Examples.Select(e => $"{e.Text}: {Help.Plain(e.About)}"),
         .. isSetting ? (string[])[$"/help set {subject.Name} is only about the setting {subject.Name}"] : [],
         .. subject.SeeAlso.IsEmpty ? (string[])[] : [$"See also /help {string.Join(", ", subject.SeeAlso)}"],
     ]);

@@ -48,6 +48,11 @@ public static partial class Help
 {
     private const string Topics = "Topics";
 
+    [GeneratedRegex("`([^`]+)`")]
+    internal static partial Regex InlineCode();
+
+    internal static string Plain(string text) => InlineCode().Replace(text, "$1");
+
     /// <summary>For a program with windows, on this system.</summary>
     public static ImmutableArray<HelpCategory> Categories => For(isTerminal: false);
 

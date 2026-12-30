@@ -46,6 +46,32 @@ public class HelpTests
     });
 
     [Fact]
+    public void Inline_commands_on_a_page_have_their_own_style()
+    {
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        {
+            var page = HelpPage.Commands(version);
+            var body = System.Xml.Linq.XElement.Parse("<div>" + page + "</div>");
+            Assert.Contains(body.Descendants("p").SelectMany(p => p.Elements("code")), c => c.Value == "/set keep_left_channels");
+            Assert.Contains(body.Descendants("li").SelectMany(p => p.Elements("code")), c => c.Value == "/help search");
+            Assert.DoesNotContain(body.DescendantNodes().OfType<System.Xml.Linq.XText>(), t => t.Parent?.Name != "code" && t.Value.Contains('`'));
+        }
+    }
+
+    [Theory]
+    [InlineData("part", "/set keep_left_channels")]
+    [InlineData("find", "/help search")]
+    public void Help_reads_the_command_without_the_marks_around_it(string name, string example) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/help " + name));
+        Assert.Contains(example, t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain('`', t.Listener.Said[^1]);
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains(example, StringComparison.Ordinal));
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains('`'));
+    });
+
+    [Fact]
     public void Every_command_has_help_with_an_example()
     {
         var missing = string.Join("\n", Commands.All.Where(c => Help.For(c) is not { Examples.Length: > 0 }).Select(c => $"{c.Name} {c.Usage}: {c.About}"));

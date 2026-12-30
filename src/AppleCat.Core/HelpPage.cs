@@ -98,7 +98,7 @@ public static class HelpPage
             Heading(page, level, $"/{command.Name} {command.Usage}".TrimEnd());
             Paragraph(page, command.About);
             section?.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
-            List(page, (section?.Examples ?? []).Select(e => (e.Text, e.About)));
+            List(page, (section?.Examples ?? []).Select(e => (e.Text, e.About)), hasCode: true);
         }
     }
 
@@ -175,11 +175,11 @@ public static class HelpPage
             page.Append("<ul>\n");
             foreach (var (name, what) in settings)
             {
-                page.Append("<li><b>").Append(Encode(name)).Append("</b>: ").Append(Encode(what));
+                page.Append("<li><b>").Append(Encode(name)).Append("</b>: ").Append(Inline(what));
                 if (details.TryGetValue((command, name), out var more) && more.Count > 0)
                 {
                     page.Append("\n<ul>\n");
-                    more.ToList().ForEach(m => page.Append("<li>").Append(Encode(m)).Append("</li>\n"));
+                    more.ToList().ForEach(m => page.Append("<li>").Append(Inline(m)).Append("</li>\n"));
                     page.Append("</ul>\n");
                 }
 
@@ -251,7 +251,7 @@ public static class HelpPage
         }
 
         section.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
-        List(page, section.Examples.Select(e => (e.Text, e.About)));
+        List(page, section.Examples.Select(e => (e.Text, e.About)), hasCode: true);
         if (!section.SeeAlso.IsEmpty)
         {
             page.Append("<p>See also ").AppendJoin(", ", section.SeeAlso.Select(n => links.GetValueOrDefault(n) ?? Encode(n))).Append("</p>\n");
@@ -261,9 +261,11 @@ public static class HelpPage
     private static void Heading(StringBuilder page, int level, string text, string? id = null) =>
         page.Append(CultureInfo.InvariantCulture, $"<h{level}{(id is null ? "" : $" id=\"{Encode(id)}\"")}>{Encode(text)}</h{level}>\n");
 
-    private static void Paragraph(StringBuilder page, string text) => page.Append("<p>").Append(Encode(text)).Append("</p>\n");
+    private static string Inline(string text) => Help.InlineCode().Replace(Encode(text), "<code>$1</code>");
 
-    private static void List(StringBuilder page, IEnumerable<(string Name, string About)> entries)
+    private static void Paragraph(StringBuilder page, string text) => page.Append("<p>").Append(Inline(text)).Append("</p>\n");
+
+    private static void List(StringBuilder page, IEnumerable<(string Name, string About)> entries, bool hasCode = false)
     {
         var all = entries.ToList();
         if (all.Count == 0)
@@ -272,7 +274,7 @@ public static class HelpPage
         }
 
         page.Append("<ul>\n");
-        all.ForEach(e => page.Append("<li><b>").Append(Encode(e.Name)).Append("</b>: ").Append(Encode(e.About)).Append("</li>\n"));
+        all.ForEach(e => page.Append("<li><b>").Append(Encode(e.Name)).Append("</b>: ").Append(hasCode ? Inline(e.About) : Encode(e.About)).Append("</li>\n"));
         page.Append("</ul>\n");
     }
 
