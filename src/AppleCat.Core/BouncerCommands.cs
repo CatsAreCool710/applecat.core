@@ -118,6 +118,14 @@ public static partial class Commands
     private static readonly ImmutableArray<string> _bouncerWork =
         ["use", "on", "off", "import", "login", "logout", "certificate", "trust", "commands", "away", "channel", "users", "user", "notice", "status"];
 
+    /// <summary>Replaces the commands sent on connecting. Whoever calls this has asked. An empty list clears them.</summary>
+    public static Task<bool> SetBouncerCommandsAsync(ChatNetwork bouncer, string network, IReadOnlyList<string> commands)
+    {
+        ArgumentNullException.ThrowIfNull(bouncer);
+        ArgumentNullException.ThrowIfNull(commands);
+        return OnBouncerAsync(bouncer.App, bouncer, c => SetBouncerCommands(c, network, commands));
+    }
+
     private static async Task<bool> WorkOnBouncer(CommandCall c, string what)
     {
         var (_, rest) = CommandCall.Split(c.Rest);
@@ -202,23 +210,90 @@ public static partial class Commands
                 // ZNC only knows the shorter kind, with colons, and has a list of them.
                 return fingerprint is not { Length: 64 } ? await Problem(c, isNone ? "On ZNC, take a fingerprint away with /znc DelTrustedServerFingerprint" : "ZNC needs a SHA-256 fingerprint, which has 64 digits")
                     : await OnZnc(c, name, n => n.SendAsync("ZNC", "*status", "AddTrustedServerFingerprint " + string.Join(':', fingerprint.Chunk(2).Select(p => new string(p)))));
+            case "commands" when left.Length == 0:
+                return isZnc ? await OnZnc(c, name, n => n.SendAsync("ZNC", "*perform", "List"))
+                    : await Answer(c, $"Soju can't list the commands it sends on connecting to {name}. Nothing was changed");
             case "commands":
-                var lines = left.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(ChatNetwork.ConnectLine).Where(l => l.Length > 0).ToList();
-                return !isZnc ? await Tell(c, SojuCommands.ConnectCommands(name, lines)) : await OnZnc(c, name, async n =>
-                {
-                    var works = await n.SendAsync("ZNC", "*status", "LoadMod --type=network perform") && await n.SendAsync("ZNC", "*perform", "Clear");
-                    foreach (var line in lines)
-                    {
-                        works = works && await n.SendAsync("ZNC", "*perform", "Add " + line);
-                    }
-
-                    return works;
-                });
+                var clear = left.Equals("none", StringComparison.OrdinalIgnoreCase);
+                var lines = left.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                return !clear && lines.Length == 0 ? await Problem(c, $"To remove the commands, type /bouncer commands {name} none")
+                    : await SetBouncerCommands(c, name, clear ? [] : lines);
             case "away" when !isZnc && left.ToUpperInvariant() is "ON" or "OFF":
                 return await Tell(c, SojuCommands.AutoAway(name, left.Equals("on", StringComparison.OrdinalIgnoreCase)));
             default:
                 return await Usage(c, "bouncer");
         }
+    }
+
+    private static async Task<bool> SetBouncerCommands(CommandCall c, string name, IReadOnlyList<string> commands)
+    {
+        if (!c.App.Networks.Contains(c.Network) || c.Network.Config.Bouncer == BouncerKind.None
+            || !c.Network.BouncerNetworks.Values.Any(n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return await Problem(c, $"The bouncer has no network {name}");
+        }
+
+        var lines = commands.Select(ChatNetwork.ConnectLine).ToList();
+        if (lines.Contains(""))
+        {
+            return await Problem(c, $"A command for {name} is incomplete. Nothing was changed");
+        }
+
+        var count = Wording.Count(lines.Count, "command", "commands");
+        if (c.Network.Config.Bouncer == BouncerKind.Soju)
+        {
+            return await Tell(c, SojuCommands.ConnectCommands(name, lines))
+                && await Answer(c, lines.Count == 0 ? $"Asked soju to remove all commands for {name}. It can't say how many there were"
+                    : $"Asked soju to use {count} on connecting to {name}");
+        }
+
+        return await OnZnc(c, name, async n =>
+        {
+            if (n.IsChangingCommands)
+            {
+                return await Problem(c, $"Still changing the commands for {name}");
+            }
+
+            n.IsChangingCommands = true;
+            try
+            {
+                var config = n.Config;
+                if (lines.Count > 0 && !await n.SendAsync("ZNC", "*status", "LoadMod --type=network perform"))
+                {
+                    return false;
+                }
+
+                if (await n.CountCommandsAsync() is not { } old || !c.App.Networks.Contains(n) || !n.IsConnected
+                    || n.Config != config || !n.Config.BouncerNetwork.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return await Problem(c, $"Couldn't list the commands for {name}. Nothing was changed");
+                }
+
+                // ZNC numbers them from 1 again after each removal.
+                for (var i = old; i > 0; i--)
+                {
+                    if (!await n.SendAsync("ZNC", "*perform", $"Del {i}"))
+                    {
+                        return false;
+                    }
+                }
+
+                foreach (var line in lines)
+                {
+                    if (!await n.SendAsync("ZNC", "*perform", "Add " + line))
+                    {
+                        return false;
+                    }
+                }
+
+                return await Answer(c, lines.Count > 0 ? $"Asked ZNC to use {count} on connecting to {name}"
+                    : old == 0 ? $"No commands for {name}" : $"Asked ZNC to remove {Wording.Count(old, "command", "commands")} for {name}");
+            }
+            finally
+            {
+                n.IsChangingCommands = false;
+            }
+        });
     }
 
     /// <summary>Modules of ZNC's networks only listen on that network.</summary>
@@ -359,6 +434,62 @@ public sealed partial class ChatNetwork
 
     /// <summary>A list of the bouncer's networks came or changed.</summary>
     public event Action? BouncerChanged;
+
+    internal bool IsChangingCommands { get; set; }
+
+    /// <summary>The numbers in the first column of the perform module's list. Don't guess if it isn't complete.</summary>
+    internal async Task<int?> CountCommandsAsync()
+    {
+        var answer = new TaskCompletionSource<int?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var count = 0;
+        var borders = 0;
+        string? border = null;
+        void Row(string sender, string text)
+        {
+            if (!sender.Equals("*perform", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (borders == 0 && text == "No commands in your perform list.")
+            {
+                answer.TrySetResult(0);
+            }
+            else if (text.StartsWith("+-", StringComparison.Ordinal) && text.EndsWith("-+", StringComparison.Ordinal) && (border ??= text) == text)
+            {
+                if (++borders == 3)
+                {
+                    answer.TrySetResult(count > 0 ? count : null);
+                }
+            }
+            else if (borders is 1 or 2 && text.StartsWith('|') && text.EndsWith('|') && text.Count(c => c == '|') >= 4)
+            {
+                // The header between the first two borders can be in any language.
+                if (borders == 2 && (!int.TryParse(text.AsSpan(1, text.IndexOf('|', 1) - 1), out var number) || number != ++count))
+                {
+                    answer.TrySetResult(null);
+                }
+            }
+            else
+            {
+                answer.TrySetResult(null);
+            }
+        }
+
+        ServiceSpoke += Row;
+        try
+        {
+            return await SendAsync("ZNC", "*perform", "List") ? await answer.Task.WaitAsync(TimeSpan.FromSeconds(10), App.Clock) : null;
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            ServiceSpoke -= Row;
+        }
+    }
 
     internal void ToldOfBouncer()
     {

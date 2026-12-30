@@ -139,11 +139,18 @@ public static partial class Commands
 
                 app.Current = neighbor;
                 return neighbor.Kind == ConversationKind.Server || await Answer(c, neighbor.Network.SpokenName);
+            case "CONNECT" or "DISCONNECT" when name.Length == 0:
+                return await Usage(c, "network");
             case "CONNECT" when Named() is { } network:
                 app.Current = network.Server;
                 await network.ConnectAsync();
                 return true;
             case "DISCONNECT" when Named() is { } network:
+                if (network.State == Irc.Net.ConnectionState.Disconnected)
+                {
+                    return await Problem(c, $"{network.Title} isn't connected");
+                }
+
                 await network.DisconnectAsync();
                 return true;
             case "CONNECT" or "DISCONNECT":
@@ -163,7 +170,7 @@ public static partial class Commands
 
                 var changed = target.Config.Copy();
                 changed.Usual = app.Preferences;
-                return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig(), () => TakeNetwork(target, changed));
+                return await SetOption(c.With(rest), Options.Network, changed, new NetworkConfig { Usual = app.Preferences }, () => TakeNetwork(target, changed));
             default:
                 return await Usage(c, "network");
         }
@@ -207,7 +214,7 @@ public static partial class Commands
             return await Problem(c, $"There is no network {name}. To remove one, type its whole name");
         }
 
-        var saved = (await app.History.ListAsync()).Where(s => s.NetworkId == unwanted.Config.Id).ToList();
+        var saved = (await app.History.ReadListAsync()).Where(s => s.NetworkId == unwanted.Config.Id).ToList();
         var forgets = typed.Has("history");
         if (forgets && saved.Count > 0 && !typed.Has("yes"))
         {
@@ -215,7 +222,17 @@ public static partial class Commands
                 + $"To remove it and delete them for good, type /network remove -history -yes {CommandOptions.Quoted(unwanted.Title)}");
         }
 
-        await app.RemoveNetworkAsync(unwanted, forgets);
+        var problem = await app.RemoveNetworkAsync(unwanted, forgets);
+        if (c.Conversation.Network == unwanted && (app.Current ?? app.Networks.FirstOrDefault()?.Server) is { } here)
+        {
+            c = new CommandCall(app, here, c.Rest);
+        }
+
+        if (problem is not null)
+        {
+            return await Problem(c, problem);
+        }
+
         return await Answer(c, $"Removed {unwanted.Title}{(saved.Count == 0 ? "" : forgets ? " and its history" : ". Its history stays")}");
     }
 
@@ -388,6 +405,11 @@ public static partial class Commands
 
         var network = draft.Network;
         var at = draft.At;
+        if (at is null && draft.Server is { Port: null } server && !TypedServer.LooksLikeOne(server.Host))
+        {
+            return await Problem(c, $"There is no network {server.Host}. For a server without a dot in its name, add its port");
+        }
+
         if (at is null || draft.ChangesKnown)
         {
             var done = draft.Apply();
@@ -428,7 +450,7 @@ public static partial class Commands
             return await Answer(c, count == 0 ? "No channels" : Listed(c, Wording.Count(count, "channel", "channels")));
         }
 
-        var typed = CommandOptions.Read(rest, ChannelOptions);
+        var typed = CommandOptions.Read(rest, ChannelOptions, ("auto", "noauto"));
         if (typed.Problem is { } problem)
         {
             return await Problem(c, problem);
@@ -472,6 +494,30 @@ public static partial class Commands
         }
 
         channel = channel[0] is '#' or '&' or '+' or '!' ? channel : "#" + channel;
+        if (what == "add" && after.Count == 0 && channel.Contains(',', StringComparison.Ordinal))
+        {
+            var names = channel.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(network.Rules.ReadChannelName).ToArray();
+            if (names.Length == 0 || names.Contains(null))
+            {
+                return await Usage(c, "channel");
+            }
+
+            var channels = names.OfType<string>().Distinct(network.Names).ToList();
+            var plain = !typed.Given.Any(o => o != "network");
+            if (plain && channels.Find(name => network.Config.Channels.Exists(ch => network.Names.Equals(ch.Name, name) && network.JoinsOnConnect(ch))) is { } duplicate)
+            {
+                return await Problem(c, $"There is a channel {duplicate} in {network.Title} already. /channel modify changes it");
+            }
+
+            foreach (var name in channels)
+            {
+                network.KeepChannel(name, null, typed.Has("auto") || plain ? true : typed.Has("noauto") ? false : null,
+                    typed.Has("bots") ? typed["bots"] : null, typed.Has("botcmd") ? NetworkDraft.JoinCommands(NetworkDraft.ReadCommands(typed["botcmd"])) : null);
+            }
+
+            return await Answer(c, $"Channels in {network.Title}: {Wording.Names(channels)}");
+        }
+
         var known = network.Config.Channels.Find(k => network.Names.Equals(k.Name, channel));
         if (what == "remove")
         {

@@ -35,7 +35,7 @@ public static class HelpPage
     public static string Commands(ClientVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
-        var page = ByCategory(version.Help);
+        var page = ByCategory(version.Help, version.IsTerminal);
         Heading(page, 2, "Aliases");
         Paragraph(page, "Short names that come with AppleCat. $* is all that you type after one. /alias changes and removes them, and adds your own.");
         List(page, DefaultAliases.All.Select(a => ("/" + a.Key, a.Value)));
@@ -46,7 +46,7 @@ public static class HelpPage
     public static string Commands(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        var page = ByCategory(Help.Offered(app));
+        var page = ByCategory(Help.Offered(app), Help.IsTerminal(app));
         var added = app.Extensions.Loaded.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (added.Count > 0)
         {
@@ -98,21 +98,38 @@ public static class HelpPage
             Heading(page, level, $"/{command.Name} {command.Usage}".TrimEnd());
             Paragraph(page, command.About);
             section?.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
-            List(page, (section?.Examples ?? []).Select(e => (e.Text, e.About)));
+            List(page, (section?.Examples ?? []).Select(e => (e.Text, e.About)), hasCode: true);
         }
     }
 
-    private static StringBuilder ByCategory(ImmutableArray<HelpCategory> categories)
+    private static StringBuilder ByCategory(ImmutableArray<HelpCategory> categories, bool isTerminal)
     {
         var page = new StringBuilder();
         page.Append("<p>What is in square brackets can be left out. /help and a name, such as /help join, tells about one command.</p>");
+        Paragraph(page, isTerminal ? "`/bind -list` has those of the terminal." : "Everything in the menus is a command too. `/bind -list` lists them.");
+        var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var section in categories.SelectMany(c => c.Sections))
+        {
+            if (section.Command is { } command)
+            {
+                foreach (var name in command.Aliases.Prepend(command.Name))
+                {
+                    links[name] = $"<a href=\"#{Encode(command.Name)}\">/{Encode(name)}</a>";
+                }
+            }
+            else
+            {
+                links.TryAdd(section.Name, $"<a href=\"#topic-{Encode(section.Name)}\">{Encode(section.Title)}</a>");
+            }
+        }
+
         foreach (var category in categories)
         {
             Heading(page, 2, category.Name);
             category.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
             foreach (var section in category.Sections)
             {
-                Write(page, section);
+                Write(page, section, links);
             }
         }
 
@@ -159,11 +176,11 @@ public static class HelpPage
             page.Append("<ul>\n");
             foreach (var (name, what) in settings)
             {
-                page.Append("<li><b>").Append(Encode(name)).Append("</b>: ").Append(Encode(what));
+                page.Append("<li><b>").Append(Encode(name)).Append("</b>: ").Append(Inline(what));
                 if (details.TryGetValue((command, name), out var more) && more.Count > 0)
                 {
                     page.Append("\n<ul>\n");
-                    more.ToList().ForEach(m => page.Append("<li>").Append(Encode(m)).Append("</li>\n"));
+                    more.ToList().ForEach(m => page.Append("<li>").Append(Inline(m)).Append("</li>\n"));
                     page.Append("</ul>\n");
                 }
 
@@ -233,7 +250,7 @@ public static class HelpPage
         </html>
         """;
 
-    private static void Write(StringBuilder page, HelpSection section)
+    private static void Write(StringBuilder page, HelpSection section, Dictionary<string, string> links)
     {
         if (section.Command is { } command)
         {
@@ -250,23 +267,21 @@ public static class HelpPage
         }
 
         section.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
-        List(page, section.Examples.Select(e => (e.Text, e.About)));
+        List(page, section.Examples.Select(e => (e.Text, e.About)), hasCode: true);
         if (!section.SeeAlso.IsEmpty)
         {
-            page.Append("<p>See also ").AppendJoin(", ", section.SeeAlso.Select(Link)).Append("</p>\n");
+            page.Append("<p>See also ").AppendJoin(", ", section.SeeAlso.Select(n => links.GetValueOrDefault(n) ?? Encode(n))).Append("</p>\n");
         }
     }
-
-    /// <summary>To the command of that name, or to the topic when there is no such command.</summary>
-    private static string Link(string name) => Core.Commands.All.Any(c => c.Name == name)
-        ? $"<a href=\"#{Encode(name)}\">/{Encode(name)}</a>" : $"<a href=\"#topic-{Encode(name)}\">{Encode(Help.Topic(name)?.Title ?? name)}</a>";
 
     private static void Heading(StringBuilder page, int level, string text, string? id = null) =>
         page.Append(CultureInfo.InvariantCulture, $"<h{level}{(id is null ? "" : $" id=\"{Encode(id)}\"")}>{Encode(text)}</h{level}>\n");
 
-    private static void Paragraph(StringBuilder page, string text) => page.Append("<p>").Append(Encode(text)).Append("</p>\n");
+    private static string Inline(string text) => Help.InlineCode().Replace(Encode(text), "<code>$1</code>");
 
-    private static void List(StringBuilder page, IEnumerable<(string Name, string About)> entries)
+    private static void Paragraph(StringBuilder page, string text) => page.Append("<p>").Append(Inline(text)).Append("</p>\n");
+
+    private static void List(StringBuilder page, IEnumerable<(string Name, string About)> entries, bool hasCode = false)
     {
         var all = entries.ToList();
         if (all.Count == 0)
@@ -275,7 +290,7 @@ public static class HelpPage
         }
 
         page.Append("<ul>\n");
-        all.ForEach(e => page.Append("<li><b>").Append(Encode(e.Name)).Append("</b>: ").Append(Encode(e.About)).Append("</li>\n"));
+        all.ForEach(e => page.Append("<li><b>").Append(Encode(e.Name)).Append("</b>: ").Append(hasCode ? Inline(e.About) : Encode(e.About)).Append("</li>\n"));
         page.Append("</ul>\n");
     }
 

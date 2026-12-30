@@ -29,6 +29,24 @@ namespace AppleCat.Core;
 /// <summary>A certificate that nobody vouches for, for the user to decide about.</summary>
 public sealed record CertificateQuestion(ChatNetwork Network, CertificateRefusedException Certificate);
 
+/// <summary>Where the user was and what was written when they asked to go somewhere.</summary>
+public sealed class AskedFrom
+{
+    private readonly ChatApp _app;
+    private readonly Conversation? _from;
+    private readonly string? _written;
+
+    internal AskedFrom(ChatApp app) => (_app, _from, _written) = (app, app.Current, app.Written?.Invoke());
+
+    /// <summary>Opening this conversation now won't take the user away from what they are writing.</summary>
+    public bool CanGo(Conversation target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return !target.IsClosed && (_app.Current == target.Talk || (_app.Current == _from && !_app.HasDialog
+            && (_written is null ? _app.MayOpen() : _app.Written?.Invoke() == _written)));
+    }
+}
+
 /// <summary>
 /// The whole program apart from its window: networks, conversations, what is open, what is said.
 /// Everything here is used from one thread, the window's.
@@ -62,6 +80,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         HistoryStore history, ISpeaker speaker, TimeProvider? clock = null)
     {
         Settings = settings;
+        _forgot = HistoryLimits.Of(settings.Preferences);
+        settings.AgreedLimits ??= _forgot;
         _store = store;
         Secrets = secrets;
         Promises = promises;
@@ -89,6 +109,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>When this began, as a timestamp of the clock.</summary>
     internal long StartedAt { get; }
+
+    internal DateTimeOffset StartedOn => _startedOn;
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string About, Func<string> Read, object? Owner)> _variables = new(StringComparer.OrdinalIgnoreCase);
 
@@ -298,7 +320,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// Whether a channel may open when joining it succeeds. Not while the user is writing: the
     /// rest of the message would go to the new channel.
     /// </summary>
-    public Func<bool> MayOpen { get; set; } = () => true;
+    public Func<bool> MayOpen
+    {
+        get => HasDialog ? static () => false : field;
+        set;
+    } = () => true;
+
+    /// <summary>What is in the open message box, to notice when the user begins to write.</summary>
+    public Func<string>? Written { get; set; }
+
+    /// <summary>Remember where a request began, before it has to wait.</summary>
+    public AskedFrom Ask() => new(this);
+
+    /// <summary>Whether the last message is on screen. The terminal can be showing older messages.</summary>
+    public Func<bool> IsEndShown { get; set; } = () => true;
 
     /// <summary>Lets the window answer keys between many events.</summary>
     public Func<Task> Pause { get; set; } = () => Task.CompletedTask;
@@ -335,6 +370,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     public Uploads Uploads => field ??= new Uploads(this);
+
+    internal bool SavesSettings => _store is not null;
 
     /// <summary>Mentions, links, and going from one message with some words to the next.</summary>
     public Finding Finding => field ??= new Finding(this);
@@ -378,6 +415,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public event Action<Alert>? Alerted;
 
+    /// <summary>Text is waiting for the box that shows this very conversation.</summary>
+    public event Action<Conversation>? TextWaiting;
+
+    internal void Given(Conversation where) => TextWaiting?.Invoke(where);
+
     /// <summary>A sound to play now.</summary>
     public event Action<SoundEvent>? Sounded;
 
@@ -394,7 +436,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Someone who isn't known wrote, or was accepted or refused.</summary>
     public event Action? RequestsChanged;
 
-    internal void TellRequests() => RequestsChanged?.Invoke();
+    internal void TellRequests() => Notify(RequestsChanged, static listener => listener());
 
     public event Action<ChatNetwork, RawLineEvent>? RawLine;
 
@@ -446,9 +488,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Whether it is time to look for updates again, going by when that was done last and what the user wants.</summary>
     public bool IsTimeToCheck(DateTimeOffset last, UpdateCheck wanted) => MayCheckForUpdates && wanted switch
     {
-        UpdateCheck.AtStart => last < _startedOn,
-        UpdateCheck.Daily => Clock.GetUtcNow() - last >= TimeSpan.FromDays(1),
-        UpdateCheck.Weekly => Clock.GetUtcNow() - last >= TimeSpan.FromDays(7),
+        UpdateCheck.AtStart => last < _startedOn || last > Clock.GetUtcNow(),
+        UpdateCheck.Daily => last > Clock.GetUtcNow() || Clock.GetUtcNow() - last >= TimeSpan.FromDays(1),
+        UpdateCheck.Weekly => last > Clock.GetUtcNow() || Clock.GetUtcNow() - last >= TimeSpan.FromDays(7),
         _ => false,
     };
 
@@ -511,14 +553,24 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public async Task StartAsync()
     {
         await History.ReadyAsync();
+        if (_store is not null && await Task.Run(ErrorLog.TakeUnsaved))
+        {
+            TellProblem("The last changes to your settings weren't saved");
+        }
+
         if (Settings.IsRunning)
         {
             TellProblem("AppleCat didn't close properly last time");
         }
 
-        if (_store?.Skipped is { Count: > 0 } skipped)
+        if (_store?.SkippedText is { } skipped)
         {
-            TellProblem($"{Wording.Count(skipped.Count, "setting", "settings")} couldn't be read and {(skipped.Count == 1 ? "has its" : "have their")} usual value: {string.Join(", ", skipped.Take(5))}. The file from before is settings.json.broken");
+            TellProblem(skipped);
+        }
+
+        if (_store?.HasUnreadableIgnoreTimes == true)
+        {
+            TellProblem("AppleCat couldn't read when some ignore entries end. They no longer apply");
         }
 
         if (History.Repaired is { } repaired)
@@ -527,7 +579,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Settings.IsRunning = true;
-        ForgetOld();
+        await CheckDateAsync();
+        await ForgetOldAsync();
         SaveSoon();
         foreach (var network in Networks.ToList())
         {
@@ -583,51 +636,41 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         while (where.IsTalk && where.Place is null && where.Config?.PlaceTime is not null && !where.HasAllStored
             && where.Lines.Count < Preferences.ScrollbackLines)
         {
-            await where.Network.LoadStoredAsync(where);
+            if (await where.Network.LoadStoredAsync(where) < 0)
+            {
+                break;
+            }
         }
     }
-
-    /// <summary>Forgets messages that are older than the user wants. Now and then, since AppleCat can run for months.</summary>
-    /// <summary>
-    /// How many lines of the history would be deleted for good with these settings: how many days it is
-    /// kept, how many days its events are, and how many megabytes it can take. To ask before, as it is done at once.
-    /// </summary>
-    public Task<int> WouldForgetAsync(int days, int eventDays, int megabytes) =>
-        (days, eventDays, megabytes) == (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes) ? Task.FromResult(0)
-            : History.CountForgottenAsync(days > 0 ? Clock.GetUtcNow().AddDays(-days) : null, eventDays > 0 ? Clock.GetUtcNow().AddDays(-eventDays) : null, megabytes * 1024L * 1024);
-
-    private void ForgetOld()
-    {
-        _forgotAt = Clock.GetTimestamp();
-        _forgot = Forgetting;
-        if (_forgot.Days > 0)
-        {
-            History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgot.Days));
-        }
-
-        if (_forgot.EventDays > 0)
-        {
-            History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgot.EventDays), onlyEvents: true);
-        }
-
-        if (Preferences.LogDays > 0)
-        {
-            _log.Forget(Clock.GetUtcNow().AddDays(-Preferences.LogDays));
-        }
-
-        if (_forgot.Megabytes > 0)
-        {
-            History.ShrinkTo(_forgot.Megabytes * 1024L * 1024);
-        }
-    }
-
-    private long _forgotAt;
-    private (int Days, int EventDays, int Megabytes, int LogDays) _forgot;
-
-    private (int Days, int EventDays, int Megabytes, int LogDays) Forgetting => (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes, Preferences.LogDays);
 
     /// <summary>The nick that is used already, to start others with. Empty when there is none yet.</summary>
     public string UsualNick => Preferences.UsualNick is { Length: > 0 } usual ? usual : Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
+
+    /// <summary>Changes the nick for the next connection wherever it was the usual one. Gives how many networks changed.</summary>
+    public int ChangeUsualNick(string old, string nick)
+    {
+        ArgumentNullException.ThrowIfNull(nick);
+        if (old == nick)
+        {
+            return 0;
+        }
+
+        if (Preferences.UsualNick.Length > 0)
+        {
+            Preferences.UsualNick = nick;
+            SaveSoon();
+        }
+
+        var same = Networks.Where(n => n.Config.Nick == old).ToList();
+        foreach (var network in same)
+        {
+            var changed = network.Config.Copy();
+            changed.Nick = nick;
+            ChangeNetwork(network, changed);
+        }
+
+        return same.Count;
+    }
 
     /// <summary>Uses a nick on every network that has none yet, so that it is asked for only once.</summary>
     public void UseNick(string nick)
@@ -712,9 +755,36 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    internal void GoToLine(Conversation conversation, ChatLine line)
+    private bool GoTo(Conversation where, ChatLine line, AskedFrom? asked, bool isBeginning = false)
     {
-        Current = conversation;
+        if (where.IsClosed)
+        {
+            return false;
+        }
+
+        if (asked is not null && !asked.CanGo(where))
+        {
+            if (!isBeginning)
+            {
+                where.Search = (where.Search?.At == line ? where.Search.Value.Text : line.PlainText, line);
+                where.Found = new FoundWords(new SearchWords(), where.Network.Names, line);
+            }
+
+            News(Current ?? where, isBeginning ? $"The beginning of {where.Title} is loaded" : $"Found in {where.Title}. /goto {where.Name} goes there");
+            return false;
+        }
+
+        Current = where;
+        return true;
+    }
+
+    internal void GoToLine(Conversation conversation, ChatLine line, AskedFrom? asked = null, bool isBeginning = false)
+    {
+        if (!GoTo(conversation, line, asked, isBeginning))
+        {
+            return;
+        }
+
         if (LineAsked is null)
         {
             Announcer.Answer(line.Listed, line);
@@ -745,11 +815,19 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(network);
         var hasSecrets = SecretsOf(network).Any(s => Secrets.Find(s) is { Length: > 0 });
-        return ($"Remove {network.Title}{(hasSecrets ? " and its saved passwords" : "")}?", await History.NewestAsync(network.Config.Id, hasImported: true) is not null);
+        var question = $"Remove {network.Title}{(hasSecrets ? " and its saved passwords" : "")}?";
+        try
+        {
+            return (question, (await History.ReadListAsync()).Any(s => s.NetworkId == network.Config.Id));
+        }
+        catch (HistoryException e)
+        {
+            return ($"{question} Its history can't be read and will be kept: {e.Message}", false);
+        }
     }
 
-    /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
-    public async Task RemoveNetworkAsync(ChatNetwork network, bool forgetsHistory)
+    /// <summary>Forgets a network, with its passwords. Gives the reply if its history couldn't be deleted, or null when all went well.</summary>
+    public async Task<string?> RemoveNetworkAsync(ChatNetwork network, bool forgetsHistory)
     {
         foreach (var conversation in network.Conversations)
         {
@@ -764,9 +842,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         _used.RemoveAll(c => c.Network == network && c.Kind != ConversationKind.Window);
+        ForgetClosed(network);
         Networks.Remove(network);
         Settings.Networks.Remove(network.Config);
         Later.Forget(network);
+        AutoAway.Forget(network);
+        Quiet.Forget(network);
         network.KnowOnBouncer(network.Config.BouncerNetworkId, network.Config.BouncerNetwork);
         LookAtList();
         foreach (var window in Settings.Windows.Where(w => w.Network == network.Config.Id))
@@ -783,13 +864,16 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         SaveSoon();
         await network.Otr.EndAllAsync();
+        await Files.StopAllAsync(network);
         DirectChats.StopAll(network);
         await network.DisconnectAsync();
         await network.DisposeAsync();
-        if (forgetsHistory)
+        if (forgetsHistory && await History.ForgetAsync(id, null) is null)
         {
-            History.Forget(id, null);
+            return $"Removed {network.Title}. Its history couldn't be deleted: {History.Problem ?? "The history is closed"}. Use /deletehistory -network removed with the name of a buffer to try again";
         }
+
+        return null;
     }
 
     /// <summary>
@@ -858,8 +942,6 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>How many letters of a font of fixed width fit in a line of the message list, for what is shown in columns.</summary>
     public int ListWidth { get; set; } = 80;
 
-    /// <summary>Older messages are coming in at the top, which is where the oldest are taken away.</summary>
-
     /// <summary>How fast lines go out. Tests on a server of their own don't have to wait.</summary>
     internal Irc.Net.SendPace Pace { get; init; } = Irc.Net.SendPace.Usual;
 
@@ -868,7 +950,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The windows that the user made for lines of some levels.</summary>
     public ObservableCollection<Conversation> Windows { get; } = [];
 
-    /// <summary>Every conversation of the networks in use, in the order of the list, and then the user's windows.</summary>
+    /// <summary>The buffers in the list, in order. For the channels and chats inside them too, use <see cref="AllConversations"/>.</summary>
     public IEnumerable<Conversation> Conversations => Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations).Where(c => c.IsListed).Concat(Windows);
 
     /// <summary>The conversations by number: those with a number of their own there, and the others in the places between.</summary>
@@ -1143,8 +1225,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// Opens the conversation that a found message is in, with everything from there on, and gives
     /// the message. Null when the conversation or the message is gone.
     /// </summary>
-    public async Task<ChatLine?> OpenAsync(FoundLine found)
+    public async Task<ChatLine?> OpenAsync(FoundLine found) => (await OpenAsync(found, Ask()))?.Line;
+
+    /// <summary>Where a message was found, and whether the user could still go there after the wait.</summary>
+    public async Task<(Conversation Where, ChatLine Line, bool Went)?> OpenAsync(FoundLine found, AskedFrom asked)
     {
+        ArgumentNullException.ThrowIfNull(asked);
         if (Networks.FirstOrDefault(n => n.Config.Id == found.NetworkId) is not { } network)
         {
             return null;
@@ -1170,7 +1256,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 Announcer.Speak("Loading older messages");
             }
 
-            await network.LoadStoredAsync(where, 1000);
+            if (await network.LoadStoredAsync(where, 1000) < 0)
+            {
+                return null;
+            }
+
             line = Look();
         }
 
@@ -1181,11 +1271,22 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             line = Look();
         }
 
-        Current = where;
-        return line;
+        return line is null || where.IsClosed ? null : (where, line, GoTo(where, line, asked));
     }
 
     public bool IsReading(Conversation conversation) => IsActive && IsAt(conversation);
+
+    /// <summary>New messages are in sight. Those behind a dialog are spoken but still unread.</summary>
+    public bool Sees(Conversation conversation) => IsReading(conversation) && !HasDialog && IsEndShown();
+
+    /// <summary>The last dialog closed, or the end of the buffer came into view.</summary>
+    public void LookedAgain()
+    {
+        if (Current is { } here && Sees(here))
+        {
+            here.Buffer.MarkAllRead();
+        }
+    }
 
     internal void JoinedChannel(Conversation conversation)
     {
@@ -1193,7 +1294,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (_joining is { } wanted && wanted.Network == conversation.Network && wanted.Network.Names.Equals(wanted.Channel, conversation.Name))
         {
             _joining = null;
-            if (conversation.Network.Preferences.GoesToJoined && MayOpen())
+            if (conversation.Network.Preferences.GoesToJoined && wanted.Asked.CanGo(conversation))
             {
                 _isOpeningOrClosing = true;
                 Current = conversation;
@@ -1220,6 +1321,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // This chat is already the first one seen on the way back.
+        _queriesFrom = Current;
+        _queriesAt = chat;
+        _queriesKnown = [chat];
+        _queries = [];
+
         // The message has a sound of its own.
         _isOpeningOrClosing = true;
         Current = chat;
@@ -1245,7 +1352,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    private (ChatNetwork Network, string Channel)? _joining;
+    private (ChatNetwork Network, string Channel, AskedFrom Asked)? _joining;
 
     /// <summary>What was sent from the message box anywhere, oldest first.</summary>
     private readonly List<string> _sent = [];
@@ -1302,7 +1409,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (_joining is { } wanted && wanted.Network == network && network.Names.Equals(wanted.Channel, channel))
         {
-            _joining = (network, to);
+            _joining = (network, to, wanted.Asked);
         }
     }
 
@@ -1314,9 +1421,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Joins new channels together and opens the last one asked for.</summary>
+    internal Task JoinTogetherAsync(ChatNetwork network, ChannelToJoin[] channels)
+    {
+        _joining = (network, channels[^1].Name, CommandNow?.Asked ?? Ask());
+        return network.SendAsync(irc => irc.JoinAsync(channels));
+    }
+
     /// <summary>Joins a channel, and opens it when we are in.</summary>
     public async Task JoinAsync(ChatNetwork network, string channel, string? key = null)
     {
+        var asked = CommandNow?.Asked ?? Ask();
         if (channel.Length > 0 && !network.Rules.IsChannel(channel))
         {
             channel = "#" + channel;
@@ -1328,14 +1443,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return;
         }
 
-        _joining = (network, channel);
+        _joining = (network, channel, asked);
         await network.JoinAsync(channel, key);
     }
 
     /// <summary>Connects to a network, and joins a channel there, which opens when we are in.</summary>
     public Task ConnectToJoinAsync(ChatNetwork network, string channel, string? key = null)
     {
-        _joining = (network, channel);
+        _joining = (network, channel, CommandNow?.Asked ?? Ask());
         network.AlwaysJoin(channel, key);
         return network.ConnectAsync();
     }
@@ -1350,7 +1465,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var there = Conversations.Where(c => c.Kind != ConversationKind.Server).ToList();
         var known = there.Select(c => c.Buffer).ToHashSet();
         return [.. _used.Where(c => c.Kind != ConversationKind.Server && known.Contains(c.Buffer)).Concat(there.OrderByDescending(c => c.Unread > 0))
-            .Where(c => c.Buffer != Current?.Buffer).DistinctBy(c => c.Buffer).Take(most)];
+            .Select(c => c.Buffer).Where(c => c != Current?.Buffer).Distinct().Take(most)];
     }
 
     /// <summary>The one that was open last of those that are still there and fit, apart from the open one.</summary>
@@ -1537,14 +1652,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         Announcer.Forget(newValue);
         Extensions.OnSwitched(newValue);
-        if (IsActive)
-        {
-            newValue?.Buffer.MarkAllRead();
-        }
+        LookedAgain();
 
         if (isSameBuffer && newValue!.IsPart)
         {
-            Announcer.Speak($"To {newValue.Title}");
+            Announcer.Speak($"To {newValue.TalkName}");
         }
     }
 
@@ -1568,7 +1680,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             var missed = Preferences.CatchUpMinutes > 0 && _leftAt is { } left && Clock.GetElapsedTime(left) >= TimeSpan.FromMinutes(Preferences.CatchUpMinutes) ? Missed.Text(this) : null;
             _leftAt = null;
             Announcer.Forget(Current);
-            Current?.Buffer.MarkAllRead();
+            LookedAgain();
             if (missed is not null)
             {
                 Announcer.Speak(missed);
@@ -1617,7 +1729,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 _failedAt = Clock.GetTimestamp();
             }
 
-            Sounded?.Invoke(sound);
+            Notify(Sounded, listener => listener(sound));
         }
 
         return whyNot is null;
@@ -1688,11 +1800,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (files is null)
         {
-            Sounded?.Invoke(sound);
+            Notify(Sounded, listener => listener(sound));
         }
         else
         {
-            SoundTried?.Invoke(sound, files);
+            Notify(SoundTried, listener => listener(sound, files));
         }
     }
 
@@ -1820,7 +1932,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return false;
         }
 
-        FileSounded?.Invoke(path, about);
+        Notify(FileSounded, listener => listener(path, about));
         return true;
     }
 
@@ -1848,7 +1960,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void TellWhois(ChatNetwork network, WhoisEvent whois) => WhoisArrived?.Invoke(network, whois);
 
-    internal void TellListed(ChatNetwork network) => ChannelsListed?.Invoke(network);
+    internal void TellListed(ChatNetwork network) => Notify(ChannelsListed, listener => listener(network));
 
     /// <summary>Asks whether to trust it, when that would help. Otherwise the line about the connection says what is wrong.</summary>
     internal void AskAboutCertificate(ChatNetwork network, CertificateRefusedException certificate)
@@ -1977,7 +2089,37 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    internal void Report(Exception e) => Failed?.Invoke(e);
+    private readonly HashSet<(Type Kind, string Message)> _listenerProblems = [];
+
+    /// <summary>One window that can't play a sound or show a notice mustn't stop the others or the work itself.</summary>
+    internal void Notify<T>(T? listeners, Action<T> call, bool reports = true) where T : Delegate
+    {
+        foreach (var listener in Delegate.EnumerateInvocationList(listeners))
+        {
+            try
+            {
+                call(listener);
+            }
+#pragma warning disable CA1031 // A program can fail in its own ways.
+            catch (Exception e)
+#pragma warning restore CA1031
+            {
+                if (_listenerProblems.Add((e.GetType(), e.Message)))
+                {
+                    if (reports)
+                    {
+                        Report(e);
+                    }
+                    else
+                    {
+                        ErrorLog.Write(e);
+                    }
+                }
+            }
+        }
+    }
+
+    internal void Report(Exception e) => Notify(Failed, listener => listener(e), reports: false);
 
     // ---- Saving, and time.
 
@@ -2020,9 +2162,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Announcer.Problem("The text log can't be written: " + problem);
         }
 
+        if (_log.TakeRecovery())
+        {
+            _logProblem = null;
+            Announcer.Problem("The waiting lines are in the text log now");
+        }
+
         if (History.TakeProblem() is { } trouble && IsNews(trouble, ref _historyProblem))
         {
-            Announcer.Problem("Messages can't be kept: " + trouble);
+            Announcer.Problem(trouble);
         }
 
         if (Secrets.Problem is { } lost && lost != _secretProblem)
@@ -2031,9 +2179,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Announcer.Problem(lost);
         }
 
-        if (Clock.GetElapsedTime(_forgotAt) > TimeSpan.FromHours(6))
+        if (Clock.GetElapsedTime(_forgotAt) > TimeSpan.FromHours(6) || (_waitingForTime && Clock.GetElapsedTime(StartedAt) >= TimeSpan.FromDays(1)))
         {
-            ForgetOld();
+            _ = ForgetOldAsync();
         }
 
         if ((_saveAt is { } at && Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(2))
@@ -2117,10 +2265,24 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 continue;
             }
 
-            if (timer.Where.Kind != ConversationKind.Window && !network.Conversations.Contains(timer.Where))
+            var where = timer.Where;
+            if (where.Kind == ConversationKind.Window)
             {
-                // It was closed, and may be open again since.
-                timer.Where = network.Find(timer.Where.Name) ?? network.Server;
+                if (!Windows.Contains(where))
+                {
+                    StopTimer(timer.Name);
+                    Announcer.Did($"Timer {timer.Name} stopped because {where.Name} was closed");
+                    continue;
+                }
+            }
+            else if (!network.Conversations.Contains(where))
+            {
+                // Use the server just this time. The buffer may open again later.
+                where = network.Find(where.Name) ?? network.Server;
+                if (where != network.Server)
+                {
+                    timer.Where = where;
+                }
             }
 
             timer.At = Clock.GetTimestamp();
@@ -2130,7 +2292,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
 
             TimersChanged?.Invoke();
-            _ = timer.IsOfScript ? AsScriptAsync(() => Commands.DoAsync(this, timer.Where, timer.Text)) : Commands.DoAsync(this, timer.Where, timer.Text);
+            _ = timer.IsOfScript ? AsScriptAsync(() => Commands.DoAsync(this, where, timer.Text)) : Commands.DoAsync(this, where, timer.Text);
         }
     }
 
@@ -2158,7 +2320,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     private string? _secretProblem;
 
-    /// <summary>Saves the settings before going on, for when AppleCat closes.</summary>
+    /// <summary>Only for a system sign-out that cannot wait for another turn of the main loop.</summary>
     public void SaveNow() => Save(static (store, settings) =>
     {
         store.Save(settings);
@@ -2166,9 +2328,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }).GetAwaiter().GetResult();
 
     /// <summary>Saves the settings while the window goes on, however slow the disk is.</summary>
-    private Task SaveAsync() => Save(static (store, settings) => store.SaveAsync(settings));
+    private Task<string?> SaveAsync() => Save(static (store, settings) => store.SaveAsync(settings));
 
-    private async Task Save(Func<SettingsStore, Settings, Task> save)
+    /// <summary>Saves while the window goes on. Returns the problem for the caller to tell, or null.</summary>
+    public Task<string?> SaveNowAsync() => Save(static (store, settings) => store.SaveAsync(settings), tells: false);
+
+    private async Task<string?> Save(Func<SettingsStore, Settings, Task> save, bool tells = true)
     {
         _saveAt = _saveSometimeAt = null;
         RememberOpen();
@@ -2182,19 +2347,25 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             if (_store is not null)
             {
-                await save(_store, WithoutSecrets());
+                var settings = WithoutSecrets();
+                Uploads.KeepDrafts(settings);
+                await save(_store, settings);
                 _savingProblem = null;
             }
+
+            return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         {
             // A virus scanner can be in the way for a moment.
             _saveSometimeAt ??= Clock.GetTimestamp();
-            if (IsNews(e.Message, ref _savingProblem))
+            if (tells && IsNews(e.Message, ref _savingProblem))
             {
                 Report(e);
                 Announcer.Problem("Settings couldn't be saved: " + e.Message);
             }
+
+            return e.Message;
         }
     }
 
@@ -2288,9 +2459,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
         }
 
-        if (_forgot != Forgetting)
+        if (_forgot != HistoryLimits.Of(Preferences))
         {
-            ForgetOld();
+            _ = CheckLimitsAsync();
         }
 
         foreach (var network in Networks)
@@ -2312,14 +2483,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         var before = Clock.GetUtcNow() - TimeSpan.FromMinutes(Preferences.ChatsCloseAfter);
-        foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0 }
+        foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0, Waiting.Count: 0 }
             && c != Current && !c.IsPart && !HasOwnWindow(c) && Splits.Of(c) is null && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > c.Network.ServerTime.AddMinutes(-Preferences.ChatsCloseAfter))).ToList())
         {
             _ = chat.Network.CloseAsync(chat, isByUser: false);
         }
     }
 
-    /// <summary>How long servers may take to say goodbye.</summary>
+    /// <summary>How long to wait for each save and for servers to say goodbye.</summary>
     public TimeSpan LeavingLimit { get; set; } = TimeSpan.FromSeconds(7);
 
     /// <summary>
@@ -2338,32 +2509,30 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         IsLeaving = true;
         if (Networks.Any(n => n.IsConnected))
         {
-            Sound(SoundEvent.Disconnected, null);
+            Finish(() => Sound(SoundEvent.Disconnected, null));
         }
 
-        Extensions.UnloadAll();
-        Catalog.Dispose();
-        Files.StopAll();
-        DirectChats.StopAll();
-        Programs.CloseAll();
+        // Give the extensions one second for all the quit messages together, before they go away.
+        var quits = new Dictionary<ChatNetwork, (long? Ready, string Text)>();
+        await FinishAsync(() => Task.WhenAll(Networks.Where(n => n.IsConnected).ToList().Select(async n =>
+        {
+            var ready = n.ReadyAt;
+            quits[n] = (ready, await n.QuitMessageAsync());
+        })));
+
+        Finish(Extensions.UnloadAll);
+        Finish(Catalog.Dispose);
+        await FinishAsync(() => Files.StopAllAsync());
+        Finish(() => DirectChats.StopAll());
+        Finish(Programs.CloseAll);
         SoundsToHear = 0;
-        RawLog.Dispose();
-        SaveNow();
+        Finish(RawLog.Dispose);
+        await FinishAsync(() => SaveAsync().WaitAsync(LeavingLimit));
 
-        try
-        {
-            await LeaveAllAsync().WaitAsync(LeavingLimit);
-        }
-#pragma warning disable CA1031 // However leaving goes wrong, what was said has to get to the disk.
-        catch (Exception e)
-#pragma warning restore CA1031
-        {
-            Report(e);
-        }
-
-        StopImportingLog();
+        await FinishAsync(() => LeaveAllAsync().WaitAsync(LeavingLimit));
+        Finish(() => StopImportingLog());
         Settings.IsRunning = false;
-        SaveNow();
+        await FinishAsync(LastSaveAsync);
         try
         {
             await History.DisposeAsync();
@@ -2373,13 +2542,58 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             await _log.DisposeAsync();
         }
 
+        // However one step goes wrong, what was said still has to get to the disk.
+#pragma warning disable CA1031
+        void Finish(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
+        }
+
+        async Task FinishAsync(Func<Task> action)
+        {
+            try
+            {
+                await action();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
+        }
+#pragma warning restore CA1031
+
+        async Task LastSaveAsync()
+        {
+            string? problem;
+            try
+            {
+                problem = await SaveNowAsync().WaitAsync(LeavingLimit);
+            }
+            catch (TimeoutException e)
+            {
+                problem = e.Message;
+            }
+
+            if (problem is not null)
+            {
+                await Task.Run(() => ErrorLog.Unsaved(problem)).WaitAsync(LeavingLimit);
+            }
+        }
+
         async Task LeaveAllAsync()
         {
             await AwayKept.SaveAsync();
             await Task.WhenAll(Networks.Select(async n =>
             {
                 await n.Otr.EndAllAsync();
-                await n.DisconnectAsync();
+                await n.DisconnectAsync(n.IsConnected && quits.TryGetValue(n, out var quit) && n.ReadyAt == quit.Ready ? quit.Text : "");
             }));
             foreach (var network in Networks)
             {

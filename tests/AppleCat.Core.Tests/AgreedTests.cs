@@ -80,13 +80,84 @@ public sealed class AgreedTests : IDisposable
         Assert.False(t.Network.Config.Channels[0].IsLeft);
         await server.Send(":ann!a@h PRIVMSG #a :still here");
         await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "still here"), "shown");
-        Assert.DoesNotContain(server.Received, r => r.StartsWith("PART", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), r => r.StartsWith("PART", StringComparison.Ordinal));
 
         // The usual reason of the user's own keeps nobody in.
         t.App.Preferences.PartMessage = new string('y', 600);
         await Type(t, "/part");
         Assert.Equal("PART #a", await server.Expect("PART"));
         Assert.Null(t.Network.Find("#a"));
+    });
+
+    [Fact]
+    public void A_long_usual_part_message_gives_one_answer_when_we_leave() => OneThread.Run(async () =>
+    {
+        var (server, t) = await Join();
+        using var one = server;
+        await using var two = t;
+        t.App.Preferences.PartMessage = new string('x', 600);
+        t.Listener.Take();
+        await t.Network.CloseAsync(t.Conversation("#a"));
+        Assert.Equal("PART #a", await server.Expect("PART"));
+        Assert.Null(t.Network.Find("#a"));
+        Assert.Equal(["Left #a without your message, which is too long"], t.Listener.Take().Select(s => s.TrimStart('!', ' ')));
+        Assert.Contains(t.Network.Server.Lines, line => line.Text == "Left #a without your message, which is too long");
+    });
+
+    [Fact]
+    public void An_unanswered_ban_list_belongs_only_to_one_connection() => OneThread.Run(async () =>
+    {
+        var (server, t) = await Join(clock: new FakeTimeProvider(DateTimeOffset.UtcNow));
+        using var one = server;
+        await using var two = t;
+        var old = t.Network.FetchListAsync(t.Conversation("#a"), 'b');
+        await server.Expect("MODE #a +b");
+        server.Hang();
+        await t.Until(() => t.Network.State == Irc.Net.ConnectionState.WaitingToReconnect, "disconnected");
+        t.Network.CheckNow();
+        await server.Accept();
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :@me ann", ":s 366 me #a :End");
+        await t.Until(() => t.Conversation("#a").IsOperator, "back in #a");
+
+        var since = server.Received.Count;
+        var fresh = t.Network.FetchListAsync(t.Conversation("#a"), 'b');
+        Assert.Single(await server.Rest(t, since), s => s == "MODE #a +b");
+        await server.Send(":s 367 me #a x!*@* me!u@h 1500000000", ":s 368 me #a :End");
+        var stop = TestContext.Current.CancellationToken;
+        Assert.Equal("x!*@*", Assert.Single((await fresh.WaitAsync(TimeSpan.FromSeconds(10), stop))!).Mask);
+        Assert.Null(await old.WaitAsync(TimeSpan.FromSeconds(10), stop));
+    });
+
+    [Fact]
+    public void Three_bans_ending_together_ask_once_for_the_list() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (server, t) = await Join(clock: clock);
+        using var one = server;
+        await using var two = t;
+        var masks = new[] { "x!*@*", "y!*@*", "z!*@*" };
+        foreach (var mask in masks)
+        {
+            t.Network.TakeBackLater("#a", 'b', mask, clock.GetUtcNow());
+        }
+
+        var start = server.Received.Count;
+        t.App.Tick();
+        var questions = (await server.Rest(t, start)).Where(s => s == "MODE #a +b").ToArray();
+        Assert.NotEmpty(questions);
+        foreach (var _ in questions)
+        {
+            await server.Send([.. masks.Select(m => $":s 367 me #a {m} me!u@h {clock.GetUtcNow().ToUnixTimeSeconds()}"), ":s 368 me #a :End"]);
+        }
+
+        await server.Send(":ann!u@h PRIVMSG #a :afterwards");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "afterwards"), "after the last list");
+        await t.Until(() => t.Listener.Said.Count(s => s.StartsWith("The time is over", StringComparison.Ordinal)) == masks.Length, "all three bans ended");
+        var sent = await server.Rest(t, start);
+        Assert.Equal(masks.Select(m => "MODE #a -b " + m), sent.Where(s => s.StartsWith("MODE #a -b ", StringComparison.Ordinal)).Order());
+        Assert.Single(questions);
+        Assert.DoesNotContain(t.Conversation("#a").Lines, l => l.Text.Contains("3 bans", StringComparison.Ordinal) || l.Text.StartsWith("1. x!*@*", StringComparison.Ordinal));
     });
 
     [Fact]
@@ -112,10 +183,14 @@ public sealed class AgreedTests : IDisposable
         t.Network.TakeBackLater("#a", 'b', "x!*@*", clock.GetUtcNow());
         t.App.Tick();
         await server.Expect("MODE #a +b");
-        clock.Advance(TimeSpan.FromSeconds(11));
-        await Task.Delay(100);
+        // The server can get the request before the wait for its answer starts.
+        await t.Until(() =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(11));
+            return !t.Conversation("#a").Asked.Contains('b');
+        }, "the list timed out");
         Assert.Single(t.Network.Config.TimedModes);
-        Assert.DoesNotContain(server.Received, r => r.Contains("-b", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), r => r.Contains("-b", StringComparison.Ordinal));
 
         clock.Advance(TimeSpan.FromMinutes(2));
         t.App.Tick();

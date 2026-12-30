@@ -112,6 +112,70 @@ public sealed class LogReaderTests
         Assert.DoesNotContain("***", line.Line.Text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Dec 01 20:00:", " ")]
+    [InlineData("2026-12-01 20:00:", "\t")]
+    public void A_tab_can_come_after_a_sign_or_a_nick(string stamp, string gap)
+    {
+        var reader = new LogReader(Berlin);
+        var lines = Read(reader, "--- Day changed Tue Dec 01 2026\n"
+            + $"{stamp}01{gap}-->\tann (a@example.org) has joined #cats\n"
+            + $"{stamp}02{gap} ann\thello\n"
+            + $"{stamp}03\t\tand one more line\n"
+            + $"{stamp}04{gap}-ann-\ta notice\n"
+            + $"{stamp}05{gap} *\tann waves\n"
+            + $"{stamp}06{gap}<--\tann has left #cats\n"
+            + $"{stamp}07{gap}*\tbob has quit (gone)\n");
+        Assert.Equal(0, reader.LeftOut);
+        Assert.Equal([Levels.Joins, Levels.Parts, Levels.Quits], lines.Where(l => l.IsEvent).Select(l => l.Line.Level));
+        Assert.Equal(
+            [(LineKind.Message, "hello"), (LineKind.Message, "and one more line"), (LineKind.Notice, "a notice"), (LineKind.Action, "waves")],
+            lines.Where(l => !l.IsEvent).Select(l => (l.Line.Kind, l.Line.Text)));
+        Assert.All(lines.Where(l => !l.IsEvent), l => Assert.Equal("ann", l.Line.Sender));
+        Assert.Equal("2026-12-01 20:00:03", Time(lines[2]));
+    }
+
+    [Fact]
+    public void A_continuation_belongs_only_to_the_previous_speaker()
+    {
+        var reader = new LogReader(Berlin, new DateTime(2026, 12, 1));
+        var lines = Read(reader, "20:00\t\tno one\n20:01 #cats *\tann waves\n20:02\t\tand smiles\n20:03\t\t--- Day changed 2028-02-03\n"
+            + "20:04 <--\tann has left #cats\n20:05\t\tno one now\n20:06 <bob> a tab\tin a message");
+        Assert.Equal(2, reader.LeftOut);
+        Assert.Equal(["waves", "and smiles", "--- Day changed 2028-02-03", "ann has left #cats", "a tab\tin a message"], lines.Select(l => l.Line.Text));
+        Assert.All(lines.Take(3), l => Assert.Equal(("#cats", LineKind.Action, "ann"), (l.Place, l.Line.Kind, l.Line.Sender)));
+    }
+
+    [Theory]
+    [InlineData("bob (b@example.org) Quit (Ping timeout)", Levels.Quits)]
+    [InlineData("Now talking in #cats", Levels.Crap)]
+    [InlineData("Topic is 'Cats and dogs'", Levels.Crap)]
+    [InlineData("Set by ann on Tue Dec 01 20:00:00 2026", Levels.Crap)]
+    [InlineData("Disconnected", Levels.Crap)]
+    [InlineData("Rejoined channel #cats", Levels.Crap)]
+    [InlineData("Attempting to rejoin channel #cats", Levels.Crap)]
+    public void A_program_can_also_write_a_star_before_its_own_lines(string text, Levels level)
+    {
+        var line = Assert.Single(Read("2026-12-01 20:00:00 * " + text)).Line;
+        Assert.Equal((level == Levels.Quits ? LineKind.Traffic : LineKind.Info, level, "", text), (line.Kind, line.Level, line.Sender, line.Text));
+    }
+
+    [Theory]
+    [InlineData("Now is happy")]
+    [InlineData("bob quit smoking")]
+    [InlineData("bob Quit (smoking)")]
+    [InlineData("Topic is asking")]
+    [InlineData("Set by ann on a shelf")]
+    [InlineData("Set by ann on a shelf on Dec 01 2026")]
+    [InlineData("Disconnected for a minute")]
+    [InlineData("Rejoined channel one")]
+    [InlineData("Attempting to rejoin channel one")]
+    public void Similar_actions_still_belong_to_the_speaker(string text)
+    {
+        var line = Assert.Single(Read("2026-12-01 20:00:00 * " + text)).Line;
+        Assert.Equal((LineKind.Action, text), (line.Kind, line.Sender + " " + line.Text));
+    }
+
     [Fact]
     public void What_our_own_logs_have_reads_back()
     {
@@ -148,6 +212,7 @@ public sealed class LogReaderTests
     [InlineData("**** BEGIN LOGGING AT Thu Dec 24 23:58:00 2026")]
     [InlineData("--- Log opened Thu Dec 24 23:58:00 2026")]
     [InlineData("--- Day changed Thu Dec 24 2026")]
+    [InlineData("-!- Day changed Thu Dec 24 2026")]
     [InlineData("--- 2026-12-24 ---")]
     [InlineData("[23:58] --- Log opened 24 December 2026")]
     [InlineData("Logging started on December 24, 2026")]
@@ -191,6 +256,102 @@ public sealed class LogReaderTests
         var reader = new LogReader(Berlin);
         Assert.Empty(Read(reader, "[12:00] <ann> a\nDec 24 12:00:00 <ann> b\n"));
         Assert.Equal((1, 1, 0), (reader.WithoutDay, reader.WithoutYear, reader.LeftOut));
+    }
+
+    [Theory]
+    [InlineData("-!- day has joined #cats", Levels.Joins)]
+    [InlineData("-!- log has quit (away)", Levels.Quits)]
+    [InlineData("-!- Day [d@example.org] has left #cats", Levels.Parts)]
+    [InlineData("*** session has quit (back on 2027-01-01)", Levels.Quits)]
+    public void A_nick_that_sounds_like_a_date_does_not_change_the_day(string text, Levels level)
+    {
+        var lines = Read($"--- Day changed 2026-12-01\n20:00 {text}\n20:01 <ann> hello");
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(level, lines[0].Line.Level);
+        Assert.Equal("2026-12-01 20:01:00", Time(lines[1]));
+    }
+
+    [Fact]
+    public void German_months_in_dates_and_in_day_lines_agree()
+    {
+        var reader = new LogReader(Berlin);
+        var lines = Read(reader, """
+            --- Day changed Sa Nov 28 2026
+            20:00 <ann> one
+            --- Day changed Di Dez 01 2026
+            20:01 <ann> two
+            Dez 31 20:02 <ann> three
+            Jan 01 20:03 <ann> four
+            Mär 02 20:04 <ann> five
+            Mai 03 20:05 <ann> six
+            Okt 04 20:06 <ann> seven
+            --- Day changed 1 Dezember 2027
+            20:07 <ann> eight
+            """);
+        Assert.Equal(["2026-11-28", "2026-12-01", "2026-12-31", "2027-01-01", "2027-03-02", "2027-05-03", "2027-10-04", "2027-12-01"],
+            lines.Select(l => Time(l, "yyyy-MM-dd")));
+        Assert.Equal((0, 0, 0), (reader.LeftOut, reader.WithoutDay, reader.WithoutYear));
+    }
+
+    [Theory]
+    [InlineData("févr.", 2)]
+    [InlineData("agosto", 8)]
+    [InlineData("gennaio", 1)]
+    [InlineData("outubro", 10)]
+    [InlineData("maart", 3)]
+    [InlineData("januari", 1)]
+    [InlineData("październik", 10)]
+    [InlineData("июля", 7)]
+    [InlineData("Şubat", 2)]
+    [InlineData("joulukuu", 12)]
+    [InlineData("Sept", 9)]
+    public void Month_names_can_be_short_or_long(string month, int number)
+    {
+        var lines = Read($"--- Day changed 1 {month} 2026\n20:00 <ann> one\n{month} 02 20:00 <ann> two");
+        Assert.Equal([number, number], lines.Select(l => l.Line.Time.Month));
+    }
+
+    [Fact]
+    public void A_month_with_two_meanings_is_read_in_this_computers_language()
+    {
+        // In Polish "lip" means July and in Croatian it means June.
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("hr-HR");
+            Assert.Equal(6, Assert.Single(Read("lip 01 20:00 <ann> hi", year: 2026)).Line.Time.Month);
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pl-PL");
+            Assert.Equal(7, Assert.Single(Read("lip 01 20:00 <ann> hi", year: 2026)).Line.Time.Month);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Theory]
+    [InlineData("--- Day changed Xx Xyz 01 2026")]
+    [InlineData("-!- Day changed Xx Xyz 01 2026")]
+    [InlineData("--- Day changed Xx XyzJan 01 2026")]
+    [InlineData("[00:00] --- Day changed Xx Xyz 01 2026")]
+    [InlineData("Session Start: Xx Xyz 01 2026")]
+    [InlineData("--- Day changed 2026-11-31")]
+    public void An_unknown_day_does_not_put_lines_on_the_last_known_day(string heading)
+    {
+        var reader = new LogReader(Berlin);
+        var lines = Read(reader, $"--- Day changed 2026-11-28\n20:00 <ann> one\n{heading}\n20:01 <ann> two\n20:02 <ann> three\n--- Day changed 2026-12-02\n20:03 <ann> four");
+        Assert.Equal(["2026-11-28", "2026-12-02"], lines.Select(l => Time(l, "yyyy-MM-dd")));
+        Assert.Equal((3, 0), (reader.WithoutDay, reader.LeftOut));
+    }
+
+    [Theory]
+    [InlineData("2026-10-25 02:30:00 <ann> one\n2026-10-25 02:01:00 <ann> two")]
+    [InlineData("--- Day changed 2026-10-24\n23:00 <ann> earlier\n--- Day changed 2026-10-25\n02:30 <ann> one\n02:01 <ann> two")]
+    public void The_first_line_can_come_in_the_hour_that_comes_twice(string text)
+    {
+        var lines = Read(text);
+        Assert.Equal(TimeSpan.FromMinutes(31), lines[^1].Line.Time - lines[^2].Line.Time);
+        Assert.Equal(["2026-10-25 02:30:00", "2026-10-25 02:01:00"], lines.TakeLast(2).Select(l => Time(l)));
     }
 
     [Fact]

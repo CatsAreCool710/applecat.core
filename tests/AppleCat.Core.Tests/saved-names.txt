@@ -117,6 +117,7 @@ $window
 /chanset speech_away_background
 /chanset speech_background
 /chanset speech_filters
+/chanset speech_formatting
 /chanset speech_levels
 /chanset speech_not_open
 /chanset speech_own
@@ -388,6 +389,7 @@ $window
 /network set speech_format.message
 /network set speech_format.notice
 /network set speech_format.private
+/network set speech_formatting
 /network set speech_friends
 /network set speech_levels
 /network set speech_mentions
@@ -1056,6 +1058,7 @@ $window
 /set speech_format.message
 /set speech_format.notice
 /set speech_format.private
+/set speech_formatting
 /set speech_friends
 /set speech_levels
 /set speech_links
@@ -1244,6 +1247,8 @@ ChannelConfig.Bots
 ChannelConfig.HasKey
 ChannelConfig.IsLeft
 ChannelConfig.Name
+ChannelConfig.Unknown
+ChannelConfig.WasJoined
 ClosedHistory: Ask
 ClosedHistory: Delete
 ClosedHistory: Keep
@@ -1293,6 +1298,7 @@ ConversationConfig.SpeechFilters
 ConversationConfig.Spoken
 ConversationConfig.TellsAway
 ConversationConfig.Typing
+ConversationConfig.Unknown
 ConversationConfig.Unspoken
 ConversationConfig.WasRenamed
 ConversationConfig.WasSharedMuted
@@ -1327,13 +1333,20 @@ HeldText.Id
 HeldText.IsAction
 HeldText.Text
 HeldText.Time
+HistoryLimits.Days
+HistoryLimits.EventDays
+HistoryLimits.LogDays
+HistoryLimits.Megabytes
 JoinedClosing: Ask
 JoinedClosing: KeepOpen
 JoinedClosing: Leave
+LaterMessage.Account
+LaterMessage.Address
 LaterMessage.At
 LaterMessage.IsLate
 LaterMessage.Name
 LaterMessage.Network
+LaterMessage.Reason
 LaterMessage.Text
 LayoutPlace.IsPinned
 LayoutPlace.ListPlace
@@ -1490,6 +1503,7 @@ NetworkConfig.Spoken
 NetworkConfig.SpokenName
 NetworkConfig.TimedModes
 NetworkConfig.TrustedSenders
+NetworkConfig.Unknown
 NetworkConfig.Unspoken
 NetworkConfig.UnwantedCapabilities
 NetworkConfig.UploadHosts
@@ -1941,6 +1955,7 @@ Preferences.SpellingWords
 Preferences.SplitLineEnd
 Preferences.SplitLineStart
 Preferences.SpokenEmoji
+Preferences.SpokenFormatting
 Preferences.SpokenLevels
 Preferences.SpokenLinks
 Preferences.SpokenNetwork
@@ -1967,6 +1982,7 @@ Preferences.TreeSide
 Preferences.TreeSize
 Preferences.TreeWidth
 Preferences.TrustedSites
+Preferences.Unknown
 Preferences.UnwantedSites
 Preferences.UpdateChannel
 Preferences.UpdateCheck
@@ -2027,6 +2043,7 @@ ServerNoticeKind: Nicks
 ServerNoticeKind: Operators
 ServerNoticeKind: Other
 ServerNoticeKind: Refused
+Settings.AgreedLimits
 Settings.Aliases
 Settings.AliasesOffered
 Settings.BouncerNetworksKnown
@@ -2049,6 +2066,7 @@ Settings.ProgramTrouble
 Settings.ScriptCommands
 Settings.SkippedVersion
 Settings.Splits
+Settings.Unknown
 Settings.Version
 Settings.Window
 Settings.Windows
@@ -2148,6 +2166,10 @@ SpeechFormats.Event
 SpeechFormats.Message
 SpeechFormats.Notice
 SpeechFormats.Private
+SpeechFormatting: All
+SpeechFormatting: None
+SpeechFormatting: StruckOut
+SpeechRules.Formatting
 SpeechRules.InBackground
 SpeechRules.IsOn
 SpeechRules.Mentions
@@ -2218,6 +2240,7 @@ WindowConfig.Places
 WindowConfig.Shown
 WindowConfig.SoundsMutedUntil
 WindowConfig.Spoken
+WindowConfig.Unknown
 WindowPlace.Height
 WindowPlace.IsFullScreen
 WindowPlace.IsMaximized

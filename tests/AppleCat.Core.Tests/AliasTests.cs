@@ -23,6 +23,17 @@ public class AliasTests
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
 
     [Fact]
+    public void An_alias_still_goes_first_for_a_typed_command() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Settings.Aliases["clear"] = "/alias";
+        Assert.True(await Type(t, "/clear"));
+        Assert.NotEmpty(t.Network.Server.Lines);
+        Assert.True(await Commands.RunOwnAsync(t.App, t.Network.Server, "clear", ""));
+        Assert.Empty(t.Network.Server.Lines);
+    });
+
+    [Fact]
     public void Each_default_names_a_command_there_is()
     {
         Assert.Equal(DefaultAliases.All.Length, DefaultAliases.All.DistinctBy(a => a.Key).Count());

@@ -15,8 +15,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 
 namespace AppleCat.Core.Tests;
 
@@ -56,6 +58,22 @@ public sealed class ExportTests : IDisposable
         return (await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)).ReplaceLineEndings("\n");
     }
 
+    [Theory]
+    [InlineData("bob[away]", ConversationKind.Chat)]
+    [InlineData("#c[1]", ConversationKind.Channel)]
+    public void A_closed_buffer_keeps_its_spelling_in_the_list_and_the_file_name(string name, ConversationKind kind) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var where = t.Network.Open(name, kind);
+        where.Remember();
+        t.App.History.Add(t.Network.Config.Id, t.Network.HistoryKey(name), Said("ann", "hello"));
+        await t.Network.CloseAsync(where);
+        Assert.Null(t.Network.Find(name));
+        var saved = await Only(t);
+        Assert.StartsWith(name + " on Net", t.App.Describe(saved), StringComparison.Ordinal);
+        Assert.Equal("Net " + name + ".txt", Path.GetFileName(t.App.ExportPath([saved], new())));
+    });
+
     [Fact]
     public void Kinds_and_days_decide_what_is_written() => OneThread.Run(async () =>
     {
@@ -81,6 +99,46 @@ public sealed class ExportTests : IDisposable
         Assert.StartsWith("--- #cats on Net, exported ", await Text(t, new ExportChoice { HasHeader = true }), StringComparison.Ordinal);
         Assert.All(ExportChoice.Times, time => Assert.Null(ExportChoice.WhyNotTime(time)));
         Assert.NotNull(ExportChoice.WhyNotTime("%"));
+    });
+
+    [Fact]
+    public void An_export_name_and_the_example_day_use_the_ordinary_year() => OneThread.Run(async () =>
+    {
+        var now = new DateTimeOffset(2026, 12, 28, 15, 0, 0, TimeSpan.Zero);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(now);
+        await using var t = new TestApp(clock: clock);
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+        var choice = new ExportChoice { IsUtc = true };
+        Assert.Equal("Export 2026-12-28 15.00", Path.GetFileName(t.App.ExportPath([], choice)));
+        Assert.Equal("Type a day such as 2026-12-28.", choice.In(ExportRange.Between, "never", "today", now).Problem);
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, $"/export -from never {In("wrong.txt")}"));
+        Assert.Contains(t.Listener.Said, s => s.Contains("-from takes a day such as 2026-12-28", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("9pm", 21)]
+    [InlineData("9 pm", 21)]
+    [InlineData("12am", 0)]
+    [InlineData("21:00", 21)]
+    public void An_hour_at_the_end_of_an_export_is_not_a_whole_day(string time, int hour)
+    {
+        var expected = new DateTimeOffset(2026, 12, 1, hour, 0, 0, TimeSpan.Zero);
+        Assert.Equal(expected, ExportChoice.DayOf("2026-12-01 " + time, isEnd: true, isUtc: true, Noon));
+    }
+
+    [Fact]
+    public void The_file_and_page_name_say_the_network_is_gone() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var id = Guid.NewGuid().ToString("N");
+        t.App.History.Add(id, "#cats", Said("ann", "hello"));
+        var result = await t.App.ExportAllAsync(id, _folder, new ExportChoice { Format = ExportFormat.Html });
+        Assert.Null(result.Problem);
+        var path = Assert.Single(Directory.GetFiles(_folder));
+        Assert.Contains("a removed network", Path.GetFileName(path), StringComparison.Ordinal);
+        var page = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+        Assert.Contains("on a removed network", page, StringComparison.Ordinal);
+        Assert.DoesNotContain(id, page, StringComparison.Ordinal);
     });
 
     [Fact]
@@ -139,9 +197,36 @@ public sealed class ExportTests : IDisposable
         Assert.Contains("<b>&lt;b&gt;:</b> &lt;script&gt;", page, StringComparison.Ordinal);
         Assert.Contains("<a href=\"https://example.org/?a=1&amp;b=&quot;x\"", page, StringComparison.Ordinal);
         Assert.Contains("<span style=\"font-weight:bold\">bold</span>", page, StringComparison.Ordinal);
-        Assert.Contains("<span style=\"color:#FF0000\">red</span>", page, StringComparison.Ordinal);
+        Assert.Contains("<span style=\"color:#E60000\">red</span>", page, StringComparison.Ordinal);
         Assert.Contains("<h2>Tuesday, 2026-12-01</h2>", page, StringComparison.Ordinal);
         Assert.EndsWith("</html>\n", page, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void The_page_says_its_language_and_shows_reversed_and_hidden_words() => OneThread.Run(async () =>
+    {
+        await using var t = With(Said("ann", "\u0016backwards\u000F \u000304,04hidden\u000F"));
+        var page = await Text(t, new ExportChoice { Format = ExportFormat.Html, KeepsFormatting = true });
+        Assert.Contains("<html lang=\"en\">", page, StringComparison.Ordinal);
+        Assert.Contains("background:#FFFFFF", page, StringComparison.Ordinal);
+        Assert.Contains("color:#FFFFFF;background:#000000\">backwards</span>", page, StringComparison.Ordinal);
+        Assert.Contains("title=\"Hidden text\"", page, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void All_message_colors_can_be_read_on_the_exported_page() => OneThread.Run(async () =>
+    {
+        var range = Enumerable.Range(0, 99);
+        await using var t = With([.. range.Select(back => Said("ann", string.Concat(range.Select(front => $"\u0003{front:D2},{back:D2}x\u000F"))))]);
+        var page = await Text(t, new ExportChoice { Format = ExportFormat.Html, KeepsFormatting = true });
+        var spans = page.Split("style=\"color:#", StringSplitOptions.None).Skip(1).ToList();
+        Assert.Equal(99 * 99, spans.Count);
+        foreach (var span in spans)
+        {
+            var front = ChatColors.Parse(span[..6])!.Value;
+            var back = ChatColors.Parse(span.Split("background:#", StringSplitOptions.None)[1][..6])!.Value;
+            Assert.True(ReadableColors.Contrast(front, back) >= ReadableColors.Enough, $"{front} on {back}");
+        }
     });
 
     [Fact]
@@ -195,6 +280,278 @@ public sealed class ExportTests : IDisposable
         Assert.Equal(new ExportChoice { IsUtc = true }, t.App.LastExport);
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Another_file_beside_an_export_stays_whole(bool zip, bool fails) => OneThread.Run(async () =>
+    {
+        await using var t = With(Said("ann", "a"));
+        var path = In(zip ? "chat.zip" : "chat.txt");
+        if (fails)
+        {
+            Directory.CreateDirectory(path);
+        }
+
+        var other = path + ".part";
+        await File.WriteAllTextAsync(other, "keep me", TestContext.Current.CancellationToken);
+        var result = await t.App.ExportAsync([await Only(t)], path, new ExportChoice { IsZip = zip });
+        Assert.Equal(fails, result.Problem is not null);
+        Assert.True(File.Exists(other));
+        Assert.Equal("keep me", await File.ReadAllTextAsync(other, TestContext.Current.CancellationToken));
+        Assert.Equal(fails ? 1 : 2, Directory.GetFiles(_folder).Length);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_export_reads_all_pages_even_when_the_clock_is_behind(bool hide) => OneThread.Run(async () =>
+    {
+        await using var t = With();
+        var tomorrow = t.App.Clock.GetUtcNow().AddDays(1);
+        for (var i = 0; i < 2001; i++)
+        {
+            t.App.History.Add(t.Network.Config.Id, "#cats", Said("ann", $"line {i}", tomorrow));
+        }
+
+        var path = In("tomorrow.txt");
+        var result = await t.App.ExportAsync([await Only(t)], path, new ExportChoice { HidesNicks = hide });
+        Assert.Null(result.Problem);
+        Assert.Equal(2001, result.Lines);
+        Assert.Contains("line 2000", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    });
+
+    private sealed class AfterPage(Action change) : IProgress<int>
+    {
+        private bool _done;
+
+        public void Report(int value)
+        {
+            if (!_done)
+            {
+                _done = true;
+                change();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_export_stops_at_the_lines_it_found_at_the_start(bool delete) => OneThread.Run(async () =>
+    {
+        await using var t = With();
+        var network = t.Network.Config.Id;
+        var history = t.App.History;
+        for (var i = 0; i < 2001; i++)
+        {
+            history.Add(network, "#cats", Said("ann", $"line {i}", DateTimeOffset.UnixEpoch));
+        }
+
+        var path = In("together.txt");
+        await File.WriteAllTextAsync(path, "earlier file", TestContext.Current.CancellationToken);
+        var progress = new AfterPage(() =>
+        {
+            if (delete)
+            {
+                history.Forget(network, "#cats");
+            }
+
+            history.Add(network, "#cats", Said("ann", "just arrived", DateTimeOffset.UnixEpoch));
+        });
+        var result = await t.App.ExportAsync([await Only(t)], path, progress: progress);
+        var written = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+        if (delete)
+        {
+            Assert.NotNull(result.Problem);
+            Assert.Equal("earlier file", written);
+        }
+        else
+        {
+            Assert.Null(result.Problem);
+            Assert.Equal(2001, result.Lines);
+            Assert.Contains("line 2000", written, StringComparison.Ordinal);
+            Assert.DoesNotContain("just arrived", written, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(delete ? 1 : 2002, (await Only(t)).Count);
+        var latest = await history.LatestAsync(network, "#cats", 1);
+        Assert.Equal("just arrived", latest[^1].Text);
+    });
+
+    [Fact]
+    public void An_export_counts_and_reads_only_the_times_in_the_chosen_range() => OneThread.Run(async () =>
+    {
+        await using var t = With(Said("ann", "before"), Said("ann", "wanted", Noon.AddMilliseconds(1)), Said("ann", "outside", Noon.AddMilliseconds(2)));
+        var history = t.App.History;
+        var network = t.Network.Config.Id;
+        var since = Noon.AddTicks(1);
+        var until = Noon.AddMilliseconds(2);
+        var end = await history.EndAsync(network, "#cats", since, until);
+        Assert.Equal(1, end.Count);
+        var page = await history.PageAsync(network, "#cats", since, until, end.LastId, null, 10);
+        Assert.Equal("wanted", Assert.Single(page).Text);
+    });
+
+    [Fact]
+    public void A_late_confirmation_cannot_replace_one_exported_line_with_another() => OneThread.Run(async () =>
+    {
+        await using var t = With();
+        var network = t.Network.Config.Id;
+        var history = t.App.History;
+        StoredLine Mine(int i) => Said("me", $"line {i}") with { IsOwn = true };
+        for (var i = 0; i < 2001; i++)
+        {
+            history.Add(network, "#cats", Mine(i));
+        }
+
+        var progress = new AfterPage(() =>
+        {
+            history.Confirm(network, "#cats", Mine(0), Noon.AddMinutes(1), "a");
+            history.Confirm(network, "#cats", Mine(2000), Noon.AddMinutes(-1), "b");
+        });
+        var path = In("late.txt");
+        var result = await t.App.ExportAsync([await Only(t)], path, progress: progress);
+        Assert.NotNull(result.Problem);
+        Assert.False(File.Exists(path));
+    });
+
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(2001, false, false)]
+    [InlineData(2001, true, false)]
+    [InlineData(3, false, true)]
+    [InlineData(3, true, true)]
+    public void An_unreadable_page_does_not_replace_the_last_export(int count, bool zip, bool badText) => OneThread.Run(async () =>
+    {
+        var path = In("history.db");
+        var network = new NetworkConfig { Name = "Net", Host = "irc.example", Nick = "me" };
+        await using (var history = new HistoryStore(path))
+        {
+            for (var i = 0; i < count; i++)
+            {
+                history.Add(network.Id, "#cats", Said("ann", $"line {i}", DateTimeOffset.UnixEpoch));
+            }
+        }
+
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var change = db.CreateCommand();
+            change.CommandText = badText ? "UPDATE lines SET time = 'unreadable' WHERE id = 2"
+                : "UPDATE lines SET time = 9223372036854775807 WHERE id = (SELECT MAX(id) FROM lines)";
+            Assert.Equal(1, change.ExecuteNonQuery());
+        }
+
+        await using var t = new TestApp(network, history: new HistoryStore(path), folder: _folder);
+        var previous = In("previous");
+        await File.WriteAllTextAsync(previous, "complete", TestContext.Current.CancellationToken);
+        var result = await t.App.ExportAsync([new SavedConversation(network.Id, "#cats", count, default, default)], previous, new ExportChoice { IsZip = zip, Until = badText && zip ? Noon : null });
+        Assert.NotNull(result.Problem);
+        Assert.Contains("#cats", result.Problem, StringComparison.Ordinal);
+        Assert.Contains("can't be read", result.Problem, StringComparison.Ordinal);
+        Assert.Equal((0, 0), (result.Files, result.Lines));
+        Assert.Equal("complete", await File.ReadAllTextAsync(previous, TestContext.Current.CancellationToken));
+        Assert.NotNull(t.App.History.Problem);
+    });
+
+    [Fact]
+    public void A_failed_read_must_not_remove_the_network_or_export_an_empty_list() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(history: new HistoryStore(_folder), folder: _folder);
+        await t.App.History.ReadyAsync();
+        Assert.NotNull(t.App.History.Problem);
+        var network = t.Network;
+        var question = await t.App.AskBeforeRemovingAsync(network);
+        Assert.False(question.HasHistory);
+        Assert.Contains("history can't be read", question.Question, StringComparison.Ordinal);
+        Assert.Contains("history can't be read", (await t.App.ExportAllAsync(null, In("all"))).Problem, StringComparison.Ordinal);
+        foreach (var yes in new[] { "", "-yes " })
+        {
+            Assert.False(await Commands.TypedAsync(t.App, network.Server, $"/network remove -history {yes}Net"));
+            Assert.Contains(network, t.App.Networks);
+            Assert.Contains("history can't be read", network.Server.Lines[^1].Text, StringComparison.Ordinal);
+        }
+    });
+
+    [Theory]
+    [InlineData("/network remove -history Net")]
+    [InlineData("/network remove -history -yes Net")]
+    [InlineData("/history list")]
+    [InlineData("/deletehistory ann -yes")]
+    public void History_commands_distinguish_a_failed_read_from_an_empty_history(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(history: new HistoryStore(_folder), folder: _folder);
+        var network = t.Network;
+        Assert.False(await Commands.TypedAsync(t.App, network.Server, command));
+        Assert.Contains(network, t.App.Networks);
+        Assert.Contains("history can't be read", network.Server.Lines[^1].Text, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("/history")]
+    [InlineData("/scrollback older")]
+    [InlineData("/scrollback home")]
+    [InlineData("/scrollback goto 2025-11-30")]
+    [InlineData("find")]
+    public void Asking_again_after_a_read_problem_still_gets_an_answer(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(history: new HistoryStore(_folder), folder: _folder);
+        var chat = t.Network.OpenChat("ann");
+        await chat.Loading.WaitAsync(TimeSpan.FromSeconds(10));
+        for (var i = 0; i < 2; i++)
+        {
+            t.Listener.Said.Clear();
+            if (command == "find")
+            {
+                Finding.Start(chat, "unreadable");
+                Assert.Contains("Older messages can't be read", await t.App.Finding.AgainAsync(chat), StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.False(await Commands.TypedAsync(t.App, chat, command));
+                Assert.Contains("Older messages can't be read", Assert.Single(t.Listener.Said), StringComparison.Ordinal);
+            }
+
+            Assert.False(chat.HasAllStored);
+        }
+    });
+
+    [Fact]
+    public void Older_messages_can_be_read_again_after_a_read_error() => OneThread.Run(async () =>
+    {
+        var path = In("history.db");
+        var network = new NetworkConfig { Name = "Net", Host = "irc.example", Nick = "me" };
+        await using (var history = new HistoryStore(path))
+        {
+            history.Add(network.Id, "ann", Said("ann", "earlier"));
+        }
+
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        db.Open();
+        void SetTime(long time)
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE lines SET time = $time";
+            command.Parameters.AddWithValue("$time", time);
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+
+        SetTime(long.MinValue);
+        await using var t = new TestApp(network, history: new HistoryStore(path), folder: _folder);
+        var chat = t.Network.OpenChat("ann");
+        await chat.Loading.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.NotNull(t.App.History.Problem);
+        Assert.False(chat.HasAllStored);
+        await t.Network.LoadBackToAsync(chat, Noon.AddDays(-2)).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(chat.HasAllStored);
+        Assert.Single(t.Listener.Said, s => s.Contains("Older messages can't be read", StringComparison.Ordinal));
+        SetTime(Noon.ToUnixTimeMilliseconds());
+        Assert.Equal(1, await t.Network.LoadStoredAsync(chat));
+        Assert.Contains(chat.Lines, l => l.Text == "earlier");
+    });
+
     [Fact]
     public void What_is_stopped_or_fails_leaves_no_half_file() => OneThread.Run(async () =>
     {
@@ -234,11 +591,11 @@ public sealed class ExportTests : IDisposable
         Assert.DoesNotContain("</b> b</p>", page, StringComparison.Ordinal);
 
         Assert.True(await Type($"/export -all -network all -files day -nonicks {In("all")}"));
-        Assert.True(File.Exists(Path.Combine(In("all"), "gone #lost", "2026-12-01.txt")));
+        Assert.True(File.Exists(Path.Combine(In("all"), "a removed network #lost", "2026-12-01.txt")));
         Assert.True(await Type($"/export -closed -network all -zip {In("closed")}"));
         await using (var zip = await ZipFile.OpenReadAsync(In("closed.zip"), TestContext.Current.CancellationToken))
         {
-            Assert.Equal("gone #lost.txt", Assert.Single(zip.Entries).FullName);
+            Assert.Equal("a removed network #lost.txt", Assert.Single(zip.Entries).FullName);
         }
 
         // Nothing is written when something in it is wrong.

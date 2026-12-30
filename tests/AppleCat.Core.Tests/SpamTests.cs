@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 
@@ -34,6 +35,92 @@ public class SpamTests
 
     private void Say(TestApp t, string who, string text, string where = "#a") =>
         t.Network.Handle(new MessageEvent { Sender = new IrcSource(who, "u", "h"), Conversation = where == "me" ? who : where, Text = text, Kind = MessageKind.Message, Time = _clock.GetUtcNow() });
+
+    [Theory]
+    [InlineData("th-TH")]
+    [InlineData("fa-IR")]
+    [InlineData("ar-SA")]
+    [InlineData("fi-FI")]
+    [InlineData("id-ID")]
+    public void Ignoring_for_an_hour_ends_after_one_hour(string culture) => OneThread.Run(async () =>
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        await using var t = Start(out var cats);
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/ignore -time 1h bob"));
+        Assert.Equal("bob -until 2026-12-27T13:00:00Z", Assert.Single(t.Network.Config.Ignored));
+        _clock.Advance(TimeSpan.FromSeconds(3599));
+        Assert.True(t.Network.IsIgnored(new IrcSource("bob")));
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.False(t.Network.IsIgnored(new IrcSource("bob")));
+        t.App.Tick();
+        Assert.Empty(t.Network.Config.Ignored);
+    });
+
+    [Fact]
+    public void A_malformed_time_is_refused_when_typed() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out var cats);
+        Assert.False(await Commands.TypedAsync(t.App, cats, "/ignore bob -until later"));
+        Assert.Empty(t.Network.Config.Ignored);
+        Assert.Single(t.Listener.Said, s => s.Contains("isn't a time", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_flood_in_two_places_keeps_the_original_entry(bool stops) => OneThread.Run(async () =>
+    {
+        await using var t = Start(out var cats);
+        (t.App.Preferences.AutoIgnoreLevels, t.App.Preferences.AutoIgnoreLines) = (Levels.Public | Levels.Msgs, 2);
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/ignore *!u@h CTCPS"));
+        for (var i = 1; i <= 3; i++)
+        {
+            Say(t, "bob", $"line {i}", "me");
+            Say(t, "bob", $"line {i}");
+        }
+
+        Assert.Equal(3, t.Network.IgnoredEntries.Count);
+        if (stops)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, cats, "/unignore *!u@h"));
+            Assert.Empty(t.Network.IgnoredEntries);
+        }
+        else
+        {
+            _clock.Advance(TimeSpan.FromMinutes(5));
+            t.App.Tick();
+            Assert.Equal("*!u@h CTCPS", Assert.Single(t.Network.Config.Ignored));
+        }
+    });
+
+    [Fact]
+    public void Spam_does_not_replace_other_entries() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out _);
+        t.App.Preferences.SpamIgnoreMinutes = 5;
+        t.Network.Config.Ignored = ["*!u@h CTCPS", "*!u@h JOINS -until 2039-01-01T01:00:00Z", "*!u@h PUBLIC -pattern *rare*"];
+        for (var i = 1; i <= 3; i++)
+        {
+            Say(t, "ann", $"Cheap fish for everyone here! {i}");
+        }
+
+        Assert.Equal(4, t.Network.IgnoredEntries.Count);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        t.App.Tick();
+        Assert.Equal(3, t.Network.Config.Ignored.Count);
+    });
+
+    [Fact]
+    public void A_permanent_entry_that_covers_the_flood_is_enough() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out _);
+        (t.App.Preferences.AutoIgnoreLevels, t.App.Preferences.AutoIgnoreLines) = (Levels.Public, 1);
+        t.Network.Config.Ignored = ["*!u@h PUBLIC MSGS"];
+        var source = new IrcSource("bob", "u", "h");
+        Assert.False(t.Network.AutoIgnore.Count(source, Levels.Public));
+        Assert.True(t.Network.AutoIgnore.Count(source, Levels.Public));
+        Assert.Equal("*!u@h PUBLIC MSGS", Assert.Single(t.Network.Config.Ignored));
+    });
 
     [Fact]
     public void Whoever_floods_is_ignored_for_a_while() => OneThread.Run(async () =>

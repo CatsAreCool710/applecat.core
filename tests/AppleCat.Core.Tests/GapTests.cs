@@ -139,6 +139,22 @@ public sealed class GapTests
         Assert.Equal(["#b"], t.Network.BuildSettings(null).Channels.Select(c => c.Name));
     });
 
+    [Theory]
+    [InlineData("REGISTER", "invalid_username")]
+    [InlineData("VERIFY", "OTHER_REASON")]
+    public void Only_an_error_for_the_account_command_answers_the_window(string command, string code) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("draft/account-registration");
+        await t.Until(() => t.Network.MakesAccounts, "offered");
+        var answer = command == "REGISTER" ? t.Network.MakeAccountAsync("me", "me@example.org", "example") : t.Network.VerifyAccountAsync("me", "123");
+        await server.Expect(command);
+        await server.Send(":s FAIL AWAY TEMPORARILY_UNAVAILABLE me :Busy", $":s FAIL {command} {code} me :Try again");
+        Assert.Equal(new AccountAnswer(false, false, "Try again"), await answer.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+    });
+
     [Fact]
     public void Making_an_account_answers_the_window() => OneThread.Run(async () =>
     {
@@ -310,6 +326,6 @@ public sealed class GapTests
 
     [Fact]
     public void A_sentence_ends_once() => Assert.Equal(
-        "Couldn't reach the server: No such host. Trying again in 5 seconds",
+        "There is no server by that name, or no internet: No such host. Trying again in 5 seconds",
         Wording.Disconnected(new DisconnectedEvent(DisconnectReason.Unreachable, "No such host.", TimeSpan.FromSeconds(5), null)));
 }

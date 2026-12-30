@@ -112,17 +112,20 @@ public static partial class Importing
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(networks);
         var result = new ImportResult();
+        // Taking over the first network can fill in the nick of all the others.
+        var untouched = app.Networks.Where(IsFresh).ToHashSet();
         HashSet<ChatNetwork> taken = [];
         List<ImportedNetwork> added = [];
         List<string> told = [];
         List<(Hold Hold, ChatNetwork Network, string? LostLogin)> held = [];
         foreach (var network in networks.Select(n => Settle(app, n)).ToList())
         {
-            var plan = PlanFor(app, network, taken);
+            var plan = PlanFor(app, network, taken, untouched.Contains);
             var before = plan.Target?.Title;
             var its = Carry(app, network, plan);
             var gains = plan.Gains.Where(g => g != ItsCertificate || !network.LacksCertificate).ToList();
             taken.Add(its);
+            untouched.Remove(its);
 
             // Its certificate could only be read now.
             var hold = plan.Held | (plan.Target is null || plan.IsFresh ? HoldOf(app, network, null) & (its.Config.Login == LoginKind.None ? Hold.Login : Hold.No) : Hold.No);
@@ -213,10 +216,11 @@ public static partial class Importing
         return NetworkEdits.Add(app, config, secrets);
     }
 
-    private static Plan PlanFor(ChatApp app, ImportedNetwork network, HashSet<ChatNetwork>? taken = null)
+    private static Plan PlanFor(ChatApp app, ImportedNetwork network, HashSet<ChatNetwork>? taken = null, Func<ChatNetwork, bool>? unused = null)
     {
-        var target = TargetOf(app, network, taken);
-        var isFresh = target is not null && IsFresh(target);
+        unused ??= IsFresh;
+        var target = TargetOf(app, network, taken, unused);
+        var isFresh = target is not null && unused(target);
         var its = network.Config;
         if (target is not null && !isFresh)
         {
@@ -248,7 +252,8 @@ public static partial class Importing
 
     /// <summary>The user's network that this is, or null when it isn't there.</summary>
     /// <param name="taken">Those that came with the same import. Two that the user had there are two here.</param>
-    private static ChatNetwork? TargetOf(ChatApp app, ImportedNetwork network, HashSet<ChatNetwork>? taken)
+    /// <param name="unused">Which entries were untouched before importing.</param>
+    private static ChatNetwork? TargetOf(ChatApp app, ImportedNetwork network, HashSet<ChatNetwork>? taken, Func<ChatNetwork, bool> unused)
     {
         var its = network.Config;
         var place = PlaceOf(network);
@@ -258,8 +263,10 @@ public static partial class Importing
         {
             var own = PlaceOf(n.Config, name => app.Secrets.Find(name));
             return (own is null) == (place is null)
+                && (place is null || n.Config.Bouncer == BouncerKind.None || its.Bouncer == BouncerKind.None || n.Config.Bouncer == its.Bouncer)
                 && n.Config.Servers.Any(s => its.Servers.Any(o => s.Host.Equals(o.Host, StringComparison.OrdinalIgnoreCase)
-                    && (place is not null || !IsLocal(s.Host) || s.PortIn(n.Config.UseTls) == o.PortIn(its.UseTls))))
+                    && (!IsLocal(s.Host) || s.PortIn(n.Config.UseTls) == o.PortIn(its.UseTls)
+                        || (place is not null && s.IsEncrypted(n.Config.UseTls) != o.IsEncrypted(its.UseTls)))))
                 && (place is null ? IsOneAccount(n) : own!.Network.Equals(place.Network, StringComparison.OrdinalIgnoreCase)
                     && (own.User.Length == 0 || place.User.Length == 0 || own.User.Equals(place.User, StringComparison.OrdinalIgnoreCase)));
         }
@@ -268,10 +275,10 @@ public static partial class Importing
         // as it did there. One that didn't connect by itself there changes nothing that is in use.
         bool IsReached(ChatNetwork n) => PlaceOf(n.Config, name => app.Secrets.Find(name)) is null && (place is null
             ? (IsOneAccount(n) && !IsLocal(its.Host) && CommonNetworks.IsCommon(n.Config) && IsRelated(n.Config, its.Host)) || (network.OwnHosts.Contains(its.Host) && CommonNetworks.IsNetwork(n.Config, its.Name, null))
-            : (IsFresh(n) || network.IsMeantAsBouncer || (its.ConnectAtStart && !WouldExpose(n.Config, its))) && !IsLocal(n.Config.Host) && IsThatOf(n.Config, place, its));
+            : (unused(n) || network.IsMeantAsBouncer || (its.ConnectAtStart && !WouldExpose(n.Config, its))) && !IsLocal(n.Config.Host) && IsThatOf(n.Config, place, its));
 
         ChatNetwork? Best(Func<ChatNetwork, bool> fits) => app.Networks.Where(n => fits(n) && (taken?.Contains(n) != true || IsCalledSo(n)))
-            .OrderBy(IsFresh).ThenByDescending(IsCalledSo).FirstOrDefault();
+            .OrderBy(unused).ThenByDescending(IsCalledSo).FirstOrDefault();
         return Best(IsThere) ?? Best(IsReached);
     }
 

@@ -353,7 +353,7 @@ public sealed class Splits
         }
     }
 
-    internal SavedSplits Save() => !IsSplit && _waiting.Count == 0 ? new() { IsGrid = WantsGrid } : new()
+    internal SavedSplits Save() => !IsSplit && _waiting.Count == 0 ? new() { IsGrid = WantsGrid, FirstRow = FirstRow } : new()
     {
         IsBelow = IsBelow,
         IsGrid = WantsGrid,

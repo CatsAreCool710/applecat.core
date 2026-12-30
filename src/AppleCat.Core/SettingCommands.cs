@@ -29,15 +29,20 @@ public static partial class Commands
             c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), () => Always(c.App.ApplyPreferences))),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
-            var found = Options.Find([.. Options.Offered(c.App).Where(o => o.IsSwitch)], CommandCall.Split(c.Rest).First);
-            if (found.IsEmpty && NotHere(c, Options.All(c.App), CommandCall.Split(c.Rest).First) is { } why)
+            if (CommandCall.Words(c.Rest) is not [var name])
+            {
+                return Usage(c, "toggle");
+            }
+
+            var found = Options.Find([.. Options.Offered(c.App).Where(o => o.IsSwitch)], name);
+            if (found.IsEmpty && NotHere(c, Options.All(c.App), name) is { } why)
             {
                 return Problem(c, why);
             }
 
-            if (c.Rest.Length == 0 || found.Length != 1)
+            if (found.Length != 1)
             {
-                return c.Rest.Length == 0 ? Usage(c, "toggle") : Which(c, found);
+                return Which(c, found);
             }
 
             if (OnlyUser(c, found[0], "/set", "toggle") is { } refused)
@@ -97,6 +102,10 @@ public static partial class Commands
                 return Answer(c, $"Saved. {SoundProfiles.Current(p)}");
             case "RENAME" when SoundProfiles.Find(p, c.Rest.Trim()) is null:
                 return RenameSoundProfile(c, name);
+            case "REMOVE" when name.Length == 0:
+                return Usage(c, "soundprofile");
+            case "REMOVE" when SoundProfiles.Find(p, name) is { IsOwn: false } builtIn:
+                return Problem(c, $"{builtIn.Name} is AppleCat's own and can't be removed");
             case "REMOVE" when SoundProfiles.Find(p, name) is { IsOwn: true } gone:
                 SoundProfiles.Rename(p, gone.Name, null);
                 c.App.ApplyPreferences();
@@ -230,6 +239,11 @@ public static partial class Commands
             return ResetColors(c, rest);
         }
 
+        if (c.Rest.Length > 0 && !IsAll(c.Rest))
+        {
+            return Usage(c, "colors");
+        }
+
         var all = Enumerable.Range(0, IsAll(c.Rest) ? 99 : 16);
         c.App.Write(c.Conversation, [.. all.Select(n => $"{n}: \u0003{ColorNames.Code(n)}{ColorNames.All[n]}\u0003")]);
         return Yes;
@@ -345,6 +359,11 @@ public static partial class Commands
                 return Problem(c, $"{(isDefault ? "-default" : "-clear")} needs the name of one setting");
             }
         }
+        else
+        {
+            isDefault = value.TrimEnd().Equals("-default", StringComparison.OrdinalIgnoreCase);
+            isClearing = value.TrimEnd().Equals("-clear", StringComparison.OrdinalIgnoreCase);
+        }
 
         if (NotHere(c, options, name) is { } why)
         {
@@ -353,6 +372,11 @@ public static partial class Commands
 
         options = Needs.In(c.App, options);
         var found = Options.Find(options, name);
+        if (found.IsEmpty && on is Preferences { Unknown: { } newer } && newer.Keys.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return Problem(c, $"{name} belongs to a newer version of AppleCat");
+        }
+
         if (value.Length == 0 && !isDefault && !isClearing)
         {
             // Asked about, every setting with that in its name is of interest, not only the one called so.
@@ -376,9 +400,9 @@ public static partial class Commands
             return Which(c.With(name), found);
         }
 
-        if (isDefault && usual is null && found[0].Usual is null)
+        if (on is Preferences && found[0].Name == "density" && value.Equals("custom", StringComparison.OrdinalIgnoreCase))
         {
-            return Problem(c, $"{found[0].Name} has no default to go back to here");
+            return Problem(c, "For a custom density, change message_spacing, line_height or compact_window");
         }
 
         if (OnlyUser(c, found[0], on is NetworkConfig ? "/network set" : on is Conversation ? "/chanset" : "/set", isDefault || isClearing ? "off" : value) is { } refused)
@@ -386,12 +410,46 @@ public static partial class Commands
             return Problem(c, refused);
         }
 
-        var wanted = isClearing ? (found[0].IsSwitch ? "off" : "") : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
-        return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" ? KeepLessAsync() : Set(wanted);
-
-        Task<bool> Set(string text)
+        if (isDefault && on is Conversation where && found[0] is NamedSetting<Conversation> buffer)
         {
-            if (found[0].Write(on, text) is { } wrong)
+            return Finish(where.PutBack(buffer));
+        }
+
+        var wanted = isClearing ? found[0].TakesLevels ? "NONE" : found[0].IsSwitch ? "off" : ""
+            : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
+        if (found[0].Name == "away_nick" && Variables.NamesIn(wanted.Replace("$N", "N", StringComparison.Ordinal))
+            .FirstOrDefault(n => !c.App.HasVariable(n) && !Variables.All.Any(v => v.Name == n && !v.NeedsPlace)) is { } unknown)
+        {
+            return Problem(c, $"The away nick can't use ${unknown}");
+        }
+
+        if (found[0].Name == "background_picture" && c.App.Client is { } client
+            && !(on is Conversation && wanted.ToUpperInvariant() is "NONE" or "DEFAULT") && Backdrop.PathOf(wanted) is { Length: > 0 } path)
+        {
+            return PictureAsync(client, path);
+        }
+
+        async Task<bool> PictureAsync(IClientActions reader, string file)
+        {
+            var before = found[0].Read(on);
+            if ((Backdrop.WhyNot(wanted) ?? await reader.CheckBackgroundAsync(file)) is { } problem)
+            {
+                return await Problem(c, problem);
+            }
+
+            if (found[0].Read(on) != before || on is Conversation { IsClosed: true })
+            {
+                return await Problem(c, "The buffer or its picture changed while the file was being read");
+            }
+
+            return await Finish(found[0].Write(on, wanted));
+        }
+
+        return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" or "log_days" ? KeepLessAsync() : Finish(found[0].Write(on, wanted));
+
+        Task<bool> Finish(string? wrong)
+        {
+            if (wrong is not null)
             {
                 return Problem(c, wrong);
             }
@@ -406,23 +464,17 @@ public static partial class Commands
             const string Yes = " -yes";
             var isSure = wanted.EndsWith(Yes, StringComparison.OrdinalIgnoreCase);
             var text = isSure ? wanted[..^Yes.Length].Trim() : wanted;
-            var preferences = c.App.Preferences;
-            var (days, events, megabytes) = (preferences.HistoryDays, preferences.EventDays, preferences.HistoryMegabytes);
-            if (!isSure && int.TryParse(text, out var number) && number > 0)
+            if (found[0].Write((T)(object)new Preferences(), text) is { } wrong)
             {
-                var count = await (found[0].Name switch
-                {
-                    "history_days" => c.App.WouldForgetAsync(number, events, megabytes),
-                    "event_days" => c.App.WouldForgetAsync(days, number, megabytes),
-                    _ => c.App.WouldForgetAsync(days, events, number),
-                });
-                if (count > 0)
-                {
-                    return await Problem(c, $"That deletes {Wording.Count(count, "line", "lines")} of history for good. /set {found[0].Name} {text} -yes does it");
-                }
+                return await Problem(c, wrong);
             }
 
-            return await Set(text);
+            if (int.TryParse(text, out var value) && await c.App.ChooseLimitAsync(found[0].Name, value, isSure) is { } problem)
+            {
+                return await Problem(c, problem);
+            }
+
+            return await Finish(found[0].Write(on, text));
         }
     }
 
@@ -550,7 +602,13 @@ public static partial class Commands
         {
             if (client.KeyOf(string.Join(' ', words[..count])) is { } keys)
             {
-                return (keys, string.Join(' ', words[count..]));
+                // Read only the shortcut as words. Spaces in a command belong to it.
+                for (var i = 0; i < count; i++)
+                {
+                    text = CommandCall.Split(text).After;
+                }
+
+                return (keys, text);
             }
         }
 

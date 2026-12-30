@@ -39,6 +39,9 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
     private int _lines;
     private int _sent;
     private int _read;
+    private readonly long _started = where.Network.App.Clock.GetTimestamp();
+    private long? _last;
+    private bool _isAnswer;
     private bool _isOver;
 
     /// <summary>Where it was typed, and so where it sends with -out. What it shows can go elsewhere.</summary>
@@ -81,8 +84,7 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
         // It is still running for the user, who can end it, until the last line went out.
         if (_unsent.Count > FreeLines && !IsClosed && !request.IsHushed && _from.Network.PaceNow != SendPace.None)
         {
-            var app = Where.Network.App;
-            app.Write(Where, [$"{Phrases.Count(_unsent.Count, "line")} still to send, {_from.Network.PaceNow.PerLine.TotalSeconds:0.#} seconds or more for each. /exec -close stops it"], interrupts: false);
+            Write([$"{Phrases.Count(_unsent.Count, "line")} still to send, {_from.Network.PaceNow.PerLine.TotalSeconds:0.#} seconds or more for each. /exec -close stops it"]);
         }
 
         while (_sending is { IsCompleted: false } sending)
@@ -90,19 +92,36 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
             await sending;
         }
 
+        Flush();
         var code = process.ExitCode;
-        var unsent = _sent > limits.Sent && limits.Sent > 0 && !IsClosed ? _sent - limits.Sent : 0;
-        if (unsent > 0)
+        List<string> end = [];
+        var hidden = request.IsQuiet ? _lines : limits.Shown > 0 ? Math.Max(0, _lines - limits.Shown) : 0;
+        if (hidden > 0 || _lines > MostRead)
         {
-            _shown.Add($"{Phrases.Count(unsent, "more line wasn't sent", "more lines weren't sent")}");
+            var count = Phrases.Count(_lines, "line");
+            end.Add(hidden == _lines ? $"{count} not shown"
+                : hidden > 0 ? $"{count}, the last {hidden.ToString("#,0", CultureInfo.InvariantCulture)} not shown" : count);
         }
 
-        var ending = IsClosed ? $"Process {Title} was closed" : $"Process {Title} ended with code {code.ToString(CultureInfo.InvariantCulture)}";
-        Flush(isEnd: true, request.IsSilent || !limits.Tells(code) ? null : ending);
+        if (_sent > limits.Sent && limits.Sent > 0 && !IsClosed)
+        {
+            end.Add(Phrases.Count(_sent - limits.Sent, "more line wasn't sent", "more lines weren't sent"));
+        }
+
+        if (!request.IsSilent && limits.Tells(code))
+        {
+            end.Add(IsClosed ? $"Process {Title} was closed" : $"Process {Title} ended with code {code.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        if (end.Count > 0)
+        {
+            Write(end);
+        }
+
         process.Dispose();
     }
 
-    private async Task ReadAsync(Stream stream, bool isError)
+    internal async Task ReadAsync(Stream stream, bool isError)
     {
         var (reader, buffer) = (new ProgramLines(), new byte[16 * 1024]);
         try
@@ -146,20 +165,32 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
             return;
         }
 
-        if (request.IsQuiet)
+        _lines++;
+        if (request.IsQuiet || (limits.Shown > 0 && _lines > limits.Shown))
         {
             return;
         }
 
-        _lines++;
-        if (_lines <= limits.Shown || limits.Shown == 0)
+        var clock = Where.Network.App.Clock;
+        var now = clock.GetTimestamp();
+        var answer = clock.GetElapsedTime(_started, now) < TimeSpan.FromSeconds(2);
+        if (_last is { } last && clock.GetElapsedTime(last, now) >= TimeSpan.FromSeconds(3))
         {
-            _shown.Add(line);
-            if (!_isFlushing)
-            {
-                _isFlushing = true;
-                _ = FlushSoonAsync();
-            }
+            BeginAgain();
+        }
+        else if (answer != _isAnswer)
+        {
+            // Don't mix an answer and later news while waiting to read several lines together.
+            Flush();
+        }
+
+        _last = now;
+        _isAnswer = answer;
+        _shown.Add(line);
+        if (!_isFlushing)
+        {
+            _isFlushing = true;
+            _ = FlushSoonAsync();
         }
     }
 
@@ -168,29 +199,62 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
     {
         await Task.Delay(TimeSpan.FromMilliseconds(400));
         _isFlushing = false;
-        Flush(isEnd: false, null);
+        Flush();
     }
 
-    private void Flush(bool isEnd, string? ending)
+    private void Flush()
     {
-        var app = Where.Network.App;
-        var wasRead = _read;
-        var lines = _shown.ToList();
-        _shown.Clear();
-        _read += lines.Count;
-        if (_lines <= MostRead)
+        if (_shown.Count == 0)
         {
-            app.Write(Where, ending is null ? lines : [.. lines, ending], interrupts: wasRead == 0);
             return;
         }
 
-        app.Write(Where, lines, isSpoken: false);
-        if (isEnd)
+        var lines = _shown.ToList();
+        _shown.Clear();
+        var howMany = Math.Clamp(MostRead - _read, 0, lines.Count);
+        if (howMany > 0)
         {
-            var hidden = limits.Shown > 0 && _lines > limits.Shown ? _lines - limits.Shown : 0;
-            List<string> end = [$"{Phrases.Count(_lines, "line")}{(hidden > 0 ? $", the last {hidden.ToString("#,0", CultureInfo.InvariantCulture)} not shown" : "")}"];
-            app.Write(Where, ending is null ? end : [.. end, ending], interrupts: false);
+            Write(lines.Take(howMany), interrupts: _read == 0, asAnswer: _isAnswer);
         }
+
+        if (howMany < lines.Count)
+        {
+            if (_read <= MostRead)
+            {
+                Write(["The rest is only shown"], asAnswer: _isAnswer);
+            }
+
+            Write(lines.Skip(howMany), isSpoken: false, asAnswer: _isAnswer);
+        }
+
+        _read += lines.Count;
+    }
+
+    private void Write(IEnumerable<string> lines, bool isSpoken = true, bool interrupts = false, bool? asAnswer = null)
+    {
+        if (request.IsHushed)
+        {
+            return;
+        }
+
+        var app = Where.Network.App;
+        var answer = asAnswer ?? (app.Clock.GetElapsedTime(_started) < TimeSpan.FromSeconds(2));
+        if (Where != Where.Network.Server && !app.AllConversations.Contains(Where))
+        {
+            var closed = Where.Title;
+            Where = Where.Network.Server;
+            app.Write(Where, [$"{closed} is closed. Process {Title} is shown here now"], answer || app.Announcer.Hears(Where), interrupts: false);
+            interrupts = false;
+        }
+
+        app.Write(Where, lines, isSpoken && (answer || app.Announcer.Hears(Where)), answer && interrupts);
+    }
+
+    private void BeginAgain()
+    {
+        Flush();
+        _read = 0;
+        _last = null;
     }
 
     /// <summary>How long the lines so far take to go out. It outlives one run of <see cref="SendAsync"/>, as a slow program has many.</summary>
@@ -240,6 +304,7 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
     {
         try
         {
+            BeginAgain();
             await process.StandardInput.WriteLineAsync(line);
             await process.StandardInput.FlushAsync();
             return true;

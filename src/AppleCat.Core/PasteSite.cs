@@ -144,7 +144,7 @@ public sealed class PasteSite
 
         // This one tells what is wrong as if all were well.
         const string Refusal = "Bad API request, ";
-        var said = (await answer.Content.ReadAsStringAsync(stop)).Trim();
+        var said = (await WebText.ReadAsync(answer.Content, stop)).Trim();
         return Name == WithKey && said.StartsWith(Refusal, StringComparison.OrdinalIgnoreCase) ? throw new IOException($"{Name} says: {Wording.Shorten(said[Refusal.Length..], 200)}")
             : Uploads.LinkIn(said) ?? throw new IOException($"{Name} gave no link");
     }

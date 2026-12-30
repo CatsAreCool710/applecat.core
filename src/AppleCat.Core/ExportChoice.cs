@@ -160,7 +160,7 @@ public sealed record ExportChoice
         }
 
         var (first, last) = (DayOf(from, isEnd: false, IsUtc, now), DayOf(to, isEnd: true, IsUtc, now));
-        return first is null || last is null ? (this, $"Type a day such as {today:yyyy-MM-dd}.", first is not null)
+        return first is null || last is null ? (this, string.Create(CultureInfo.InvariantCulture, $"Type a day such as {today:yyyy-MM-dd}."), first is not null)
             : last <= first ? (this, "The last day is before the first.", true) : (this with { Since = first, Until = last }, null, false);
     }
 
@@ -168,9 +168,10 @@ public sealed record ExportChoice
     internal static DateTimeOffset? DayOf(string text, bool isEnd, bool isUtc, DateTimeOffset now)
     {
         var zone = isUtc ? TimeZoneInfo.Utc : TimeZoneInfo.Local;
-        if (TypedTime.Parse(text, now, zone) is not { } at || !isEnd || text.Contains(':', StringComparison.Ordinal))
+        var parsed = TypedTime.Parse(text, now, zone, out var hasTime);
+        if (parsed is not { } at || !isEnd || hasTime)
         {
-            return TypedTime.Parse(text, now, zone);
+            return parsed;
         }
 
         // Not every day has 24 hours.

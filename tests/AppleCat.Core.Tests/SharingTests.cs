@@ -105,7 +105,8 @@ public sealed class SharingTests : IDisposable
         ]);
         await using var t = new TestApp(config) { Server = server };
         _ = t.Network.ConnectAsync();
-        await server.Accept("message-tags draft/metadata-2");
+        await server.Accept("message-tags batch draft/metadata-2");
+        await server.Expect("METADATA * SUB");
         Assert.Equal(["", "#bees", "#ants", "#cats"], t.Network.Conversations.Select(c => c.Name));
         await server.Send(":s METADATA #cats soju.im/pinned * :1", ":s METADATA #cats soju.im/muted * :1", ":s 770 me soju.im/muted soju.im/pinned :ok");
 
@@ -122,8 +123,11 @@ public sealed class SharingTests : IDisposable
         Assert.Equal("METADATA #ants SET soju.im/muted 1", (await server.Expect("METADATA #ants")).Replace(" :", " ", StringComparison.Ordinal));
         await server.Send(":s METADATA #ants soju.im/muted * :0");
         await t.Until(() => !t.Conversation("#ants").IsMuted, "#ants heard again");
-        Assert.DoesNotContain(server.Received, l => l.Contains("*status", StringComparison.Ordinal));
-        Assert.Equal(3, server.Received.Count(l => l.StartsWith("METADATA #", StringComparison.Ordinal)));
+        await server.Send("PING :done");
+        await server.Expect("PONG");
+        var sent = await server.Rest(t);
+        Assert.DoesNotContain(sent, l => l.Contains("*status", StringComparison.Ordinal));
+        Assert.Equal(3, sent.Count(l => l.StartsWith("METADATA #", StringComparison.Ordinal)));
     });
 
     [Fact]

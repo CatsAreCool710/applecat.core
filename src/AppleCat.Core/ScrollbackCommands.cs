@@ -59,7 +59,7 @@ public static partial class Commands
         }
 
         // Once is enough. The next ones are of the same search.
-        return !isNew || await Answer(c, $"{Finding.Count(c.Conversation)} found here");
+        return !isNew || !c.Asked.CanGo(c.Conversation) || await Answer(c, $"{Finding.Count(c.Conversation)} found here");
     }
 
     private static async Task<bool> LastLog(CommandCall c)
@@ -255,12 +255,17 @@ public static partial class Commands
     {
         var (what, rest) = CommandCall.Split(c.Rest);
         var here = c.Conversation.Buffer;
-        async Task LoadBackTo(DateTimeOffset time)
+        async Task<bool> LoadBackTo(DateTimeOffset time)
         {
             foreach (var one in here.Parts.Count > 0 ? here.Parts.ToList() : [here])
             {
-                await one.Network.LoadBackToAsync(one, time);
+                if (!await one.Network.LoadBackToAsync(one, time))
+                {
+                    return await Problem(c, "Older messages can't be read");
+                }
             }
+
+            return true;
         }
 
         switch (what.ToUpperInvariant())
@@ -271,24 +276,32 @@ public static partial class Commands
                     return await Problem(c, $"{rest} isn't a time or a day. Type it as in 14:05, 2026-11-30 or 2026-11-30 14:05");
                 }
 
-                await LoadBackTo(time);
+                if (!await LoadBackTo(time))
+                {
+                    return false;
+                }
+
                 if (here.Lines.FirstOrDefault(l => l.Time >= time && !l.IsSeparator) is not { } line)
                 {
                     return await Problem(c, $"Nothing here since {Wording.Moment(time)}");
                 }
 
-                c.App.GoToLine(here, line);
+                c.App.GoToLine(here, line, c.Asked);
                 return true;
             case "UNREAD":
                 return c.App.Finding.GoToFirstUnread(here) || await Problem(c, "Nothing unread here");
             case "HOME":
-                await LoadBackTo(DateTimeOffset.MinValue);
+                if (!await LoadBackTo(DateTimeOffset.MinValue))
+                {
+                    return false;
+                }
+
                 if (here.Lines.FirstOrDefault() is not { } first)
                 {
                     return await Problem(c, "Nothing here");
                 }
 
-                c.App.GoToLine(here, first);
+                c.App.GoToLine(here, first, c.Asked, isBeginning: true);
                 return true;
             case "END":
                 if (here.Lines.LastOrDefault() is not { } last)

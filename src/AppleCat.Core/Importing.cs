@@ -66,6 +66,9 @@ public sealed class ImportedNetwork
     /// <summary>Servers that are the network's own, as the user says.</summary>
     internal HashSet<string> OwnHosts { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Only when the file didn't say which kind of bouncer it is.</summary>
+    internal bool GuessesBouncer { get; set; }
+
     /// <summary>The user said that the network should go through it, also without encryption.</summary>
     internal bool IsMeantAsBouncer { get; set; }
 
@@ -150,18 +153,37 @@ public static partial class Importing
     private const int MostNetworks = 2000;
 
     /// <summary>Reads files, without keeping the window waiting. Throws an <see cref="IOException"/> when one is too big or can't be read.</summary>
-    public static Task<IReadOnlyList<ImportedNetwork>> ReadAsync(IEnumerable<string> paths, CancellationToken cancellation = default)
+    public static async Task<IReadOnlyList<ImportedNetwork>> ReadAsync(IEnumerable<string> paths, CancellationToken cancellation = default)
+        => (await ReadFilesAsync(paths, cancellation)).Networks;
+
+    /// <summary>For the import window or command. Tell of unread entries, or point out a nearby list of servers.</summary>
+    public static async Task<(IReadOnlyList<ImportedNetwork> Networks, string Notice)> PreviewAsync(IEnumerable<string> paths, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var files = paths.ToList();
+        var (networks, skipped) = await ReadFilesAsync(files, cancellation);
+        var notice = skipped == 0 ? "" : Wording.Count(skipped, "server", "servers") + " couldn't be read";
+        if (networks.Count == 0 && files.Count == 1 && await NearbyAsync(files[0], cancellation) is { } name)
+        {
+            notice += (notice.Length > 0 ? ". " : "") + $"Try {name}, which has a list of servers";
+        }
+
+        return (networks, notice);
+    }
+
+    private static Task<(IReadOnlyList<ImportedNetwork> Networks, int Skipped)> ReadFilesAsync(IEnumerable<string> paths, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var all = paths.ToList();
         return Task.Run(() => ReadAllAsync(all, cancellation), cancellation);
     }
 
-    private static async Task<IReadOnlyList<ImportedNetwork>> ReadAllAsync(IReadOnlyList<string> paths, CancellationToken cancellation)
+    private static async Task<(IReadOnlyList<ImportedNetwork> Networks, int Skipped)> ReadAllAsync(IReadOnlyList<string> paths, CancellationToken cancellation)
     {
         List<ImportedNetwork> all = [];
         List<string> texts = [];
         var proxies = new FoundProxies();
+        var skipped = 0;
         foreach (var path in paths)
         {
             if (new FileInfo(path).Length > Largest)
@@ -175,10 +197,57 @@ public static partial class Importing
 
         // What was chosen counts more than what is beside it.
         texts.ForEach(t => proxies.Read(t.ReplaceLineEndings("\n")));
-        texts.ForEach(t => all.AddRange(Read(t, proxies)));
+        foreach (var text in texts)
+        {
+            all.AddRange(Read(text, proxies, out var left));
+            skipped += left;
+        }
 
-        return all;
+        return (all, skipped);
     }
+
+    private static Task<string?> NearbyAsync(string path, CancellationToken cancellation) => Task.Run(() =>
+    {
+        // Look only in that folder. A suggestion mustn't hold up the import, even in a large folder.
+        var chosen = new FileInfo(path);
+        try
+        {
+            var left = Largest;
+            foreach (var file in chosen.Directory!.EnumerateFiles().Take(200))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (file.FullName == chosen.FullName || (file.Extension.ToUpperInvariant() is not (".INI" or ".CONF" or ".CFG" or ".LIST" or ".JSON")
+                    && file.Name.ToUpperInvariant() is not ("CONFIG" or "SERVERS" or "SERVLIST" or "SERVERS.TXT")))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (file.Attributes.HasFlag(FileAttributes.ReparsePoint) || file.Length > left)
+                    {
+                        continue;
+                    }
+
+                    left -= (int)file.Length;
+                    if (Read(TextOf(File.ReadAllBytes(file.FullName))).Count > 0)
+                    {
+                        return file.Name;
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // It isn't a file we can suggest.
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Only the chosen file could be read.
+        }
+
+        return null;
+    }, cancellation);
 
     /// <summary>Old files are often from before everything was UTF-8, and a password with an umlaut has to stay right.</summary>
     private static string TextOf(byte[] bytes)
@@ -195,16 +264,19 @@ public static partial class Importing
     }
 
     /// <summary>The networks in the text of a file, or none when it isn't one that can be read.</summary>
-    public static IReadOnlyList<ImportedNetwork> Read(string text)
+    public static IReadOnlyList<ImportedNetwork> Read(string text) => Read(text, out _);
+
+    private static IReadOnlyList<ImportedNetwork> Read(string text, out int skipped)
     {
         ArgumentNullException.ThrowIfNull(text);
         var proxies = new FoundProxies();
         proxies.Read(text.ReplaceLineEndings("\n"));
-        return Read(text, proxies);
+        return Read(text, proxies, out skipped);
     }
 
-    private static IReadOnlyList<ImportedNetwork> Read(string text, FoundProxies proxies)
+    private static IReadOnlyList<ImportedNetwork> Read(string text, FoundProxies proxies, out int skipped)
     {
+        skipped = 0;
         text = text.TrimStart('\uFEFF').ReplaceLineEndings("\n");
         List<ImportedNetwork> found;
         try
@@ -212,7 +284,7 @@ public static partial class Importing
             found = text.AsSpan().TrimStart() is ['{', ..] ? FromJson(text)
                 : Braces().IsMatch(text) ? FromBraces(text)
                 : Dotted().IsMatch(text) ? FromDotted(text, proxies)
-                : ServerLine().IsMatch(text) ? FromSections(text)
+                : ServerStart().IsMatch(text) ? FromSections(text, out skipped)
                 : HasLetters(text) ? FromLetters(text, proxies) : [];
         }
         catch (RegexMatchTimeoutException e)
@@ -307,7 +379,9 @@ public static partial class Importing
             ? text + $". {(commands.Exists(n => n.Commands > 0) ? "Some commands" : "Commands")} to run on connecting weren't imported for {Names(commands)}" : text;
     }
 
-    internal static bool IsUntouched(ChatNetwork network) => network is { State: ConnectionState.Disconnected, Config: { SeenUpTo: null, Channels.Count: 0, Login: LoginKind.None, Conversations.Count: 0 } };
+    internal static bool IsUntouched(ChatNetwork network) =>
+        network.State == ConnectionState.Disconnected && CommonNetworks.Original(network.Config) is { } original
+            && JsonSerializer.Serialize(original, SettingsJson.Default.NetworkConfig) == JsonSerializer.Serialize(network.Config, SettingsJson.Default.NetworkConfig);
 
     private static ImportedNetwork Tidy(ImportedNetwork network)
     {
@@ -324,6 +398,7 @@ public static partial class Importing
         config.Channels = [.. config.Channels.DistinctBy(c => c.Name.ToUpperInvariant())];
         config.UserModes = Word(config.UserModes);
         network.IsOwn |= config.ConnectAtStart;
+        network.GuessesBouncer = config.Bouncer == BouncerKind.None;
         SetUpBouncer(network);
         return network;
     }
@@ -967,14 +1042,22 @@ public static partial class Importing
 
     // ---- n0=NameSERVER:address:portGROUP:network, in [servers].
 
-    private static List<ImportedNetwork> FromSections(string text)
+    private static List<ImportedNetwork> FromSections(string text, out int skipped)
     {
+        skipped = ServerStart().Count(text);
         var nick = NickLine().Match(text) is { Success: true } found ? found.Groups[1].Value.Trim() : "";
         List<ImportedNetwork> all = [];
         Dictionary<string, ImportedNetwork> byName = new(StringComparer.OrdinalIgnoreCase);
         foreach (Match match in ServerLine().Matches(text))
         {
             var (host, ports) = (match.Groups["host"].Value, match.Groups["ports"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            if (Uri.CheckHostName(host.Trim('[', ']')) == UriHostNameType.Unknown
+                || ports.Any(p => p != "+" && p.Split('-').Any(n => Port(n) is <= 0 or > 65535)))
+            {
+                continue;
+            }
+
+            skipped--;
             var chosen = ports.FirstOrDefault(p => p.StartsWith('+')) ?? ports.FirstOrDefault() ?? "";
             var (port, usesTls) = (Port(chosen.Split('-')[0]), chosen.StartsWith('+'));
             var name = match.Groups["group"].Value.Trim() is { Length: > 0 } group ? group : match.Groups["name"].Value.Trim();
@@ -1115,7 +1198,10 @@ public static partial class Importing
     [GeneratedRegex(@"^[ \t]*[^\s=]+\.addresses = ", RegexOptions.Multiline, LongestSearch)]
     private static partial Regex Dotted();
 
-    [GeneratedRegex(@"^n\d+=(?<name>[^\n]*?)SERVER:(?<host>[^:\s]+):(?<ports>[+\d,\- ]*)(?:GROUP:(?<group>[^\n]*))?$", RegexOptions.Multiline, LongestSearch)]
+    [GeneratedRegex(@"^n\d+=[^\n]*SERVER:", RegexOptions.Multiline, LongestSearch)]
+    private static partial Regex ServerStart();
+
+    [GeneratedRegex(@"^n\d+=(?<name>[^\n]*?)SERVER:(?<host>\[[0-9a-fA-F:.]+\]|[^:\s\[\]]+?)(?::(?<ports>[+\d,\- ]*))?(?:GROUP:(?<group>[^\n]*))?$", RegexOptions.Multiline, LongestSearch)]
     private static partial Regex ServerLine();
 
     [GeneratedRegex(@"^nick=([^\n]*)$", RegexOptions.Multiline | RegexOptions.IgnoreCase, LongestSearch)]

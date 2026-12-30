@@ -49,7 +49,34 @@ internal sealed class TrialServer : IDisposable
     public int Port { get; }
 
     /// <summary>The nicks that are in the channel besides the user.</summary>
-    public List<string> People { get; } = ["ann", "bob", "carol", Bot];
+    private readonly List<string> _people = ["ann", "bob", "carol", Bot];
+
+    public Task RenameAsync(string old, string nick)
+    {
+        lock (_lock)
+        {
+            _people[_people.IndexOf(old)] = nick;
+            return SendAsync($":{old}!{old}@example.org NICK :{nick}");
+        }
+    }
+
+    public Task QuitAsync(string nick)
+    {
+        lock (_lock)
+        {
+            _people.Remove(nick);
+            return SendAsync($":{nick}!{nick}@example.org QUIT :Bye");
+        }
+    }
+
+    public Task JoinAsync(string nick)
+    {
+        lock (_lock)
+        {
+            _people.Add(nick);
+            return SendAsync($":{nick}!{nick}@example.org JOIN {Channel}");
+        }
+    }
 
     /// <summary>What went to people and channels since the last time, and where.</summary>
     public IReadOnlyList<(string Where, string Text)> Take()
@@ -83,7 +110,22 @@ internal sealed class TrialServer : IDisposable
         return Task.CompletedTask;
     }
 
-    /// <summary>Waits until everything before this has arrived, on both sides.</summary>
+    /// <summary>Waits for messages queued by the script. The answer to a ping can go ahead of them.</summary>
+    public async Task<bool> SentAsync(ChatNetwork network)
+    {
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int number;
+        lock (_lock)
+        {
+            number = ++_asked;
+            _answered = answered;
+        }
+
+        return await network.SendAsync("END", $"trial{number}")
+            && await Task.WhenAny(answered.Task, Task.Delay(1_000, _ending.Token)) == answered.Task;
+    }
+
+    /// <summary>Waits for the answer to a ping after the server's lines.</summary>
     public async Task ReachAsync()
     {
         var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -187,7 +229,7 @@ internal sealed class TrialServer : IDisposable
             case "PING":
                 await Reply($"PONG trial.test :{last}");
                 break;
-            case "PONG":
+            case "PONG" or "END":
                 lock (_lock)
                 {
                     if (last == $"trial{_asked}")
@@ -197,11 +239,21 @@ internal sealed class TrialServer : IDisposable
                 }
 
                 break;
-            case "JOIN":
+            case "JOIN" or "NAMES":
                 foreach (var channel in first.Split(','))
                 {
-                    await SendAsync($":{nick}!{nick}@example.org JOIN {channel}");
-                    await Reply($"353 {nick} = {channel} :@{nick} {(channel.Equals(Channel, StringComparison.OrdinalIgnoreCase) ? string.Join(' ', People) : "")}");
+                    if (command == "JOIN")
+                    {
+                        await SendAsync($":{nick}!{nick}@example.org JOIN {channel}");
+                    }
+
+                    string names;
+                    lock (_lock)
+                    {
+                        names = channel.Equals(Channel, StringComparison.OrdinalIgnoreCase) ? string.Join(' ', _people) : "";
+                    }
+
+                    await Reply($"353 {nick} = {channel} :@{nick} {names}");
                     await Reply($"366 {nick} {channel} :End of the list");
                 }
 
@@ -213,7 +265,13 @@ internal sealed class TrialServer : IDisposable
                 await Reply($"315 {nick} {first} :End of the list");
                 break;
             case "WHOIS":
-                await Reply(People.Contains(last) ? $"311 {nick} {last} {last} example.org * :{last}" : $"401 {nick} {last} :No such nick");
+                bool here;
+                lock (_lock)
+                {
+                    here = _people.Contains(last, StringComparer.OrdinalIgnoreCase);
+                }
+
+                await Reply(here ? $"311 {nick} {last} {last} example.org * :{last}" : $"401 {nick} {last} :No such nick");
                 await Reply($"318 {nick} {last} :End of the answer");
                 break;
             case "MODE" when words.Count == 2 && first.StartsWith('#'):

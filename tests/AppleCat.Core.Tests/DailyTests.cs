@@ -93,7 +93,7 @@ public sealed class DailyTests
         Assert.True(await Type(t, "/kickban ann bye"));
         await server.Expect("KICK #a ann bye");
         await server.Expect("MODE #a +b *!*@home.example.org");
-        Assert.Equal(2, server.Received.Count(l => l.StartsWith("KICK", StringComparison.Ordinal)));
+        Assert.Equal(2, (await server.Rest(t)).Count(l => l.StartsWith("KICK", StringComparison.Ordinal)));
     });
 
     [Fact]

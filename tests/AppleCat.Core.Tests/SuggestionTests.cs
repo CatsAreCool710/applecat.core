@@ -39,8 +39,21 @@ public sealed class SuggestionTests
     public void Emoji_are_found_by_name(string name, string emoji) => Assert.Equal(emoji, Emoji.Find(name).FirstOrDefault()?.Text);
 
     [Theory]
+    [InlineData("lol")]
+    [InlineData("jacol")]
+    [InlineData("thum")]
+    public void A_guess_is_offered_but_is_not_sent(string name)
+    {
+        Assert.NotEmpty(Emoji.Find(name));
+        Assert.Null(Emoji.Finish($":{name}:", name.Length + 2));
+    }
+
+    [Theory]
     [InlineData("I :heart:", "I ❤️")]
     [InlineData(":tada:", "🎉")]
+    [InlineData(":smile:", "😄")]
+    [InlineData(":+1:", "👍")]
+    [InlineData(":100:", "💯")]
     [InlineData("see you at 10:30:", null)]
     [InlineData("http://a.test:", null)]
     [InlineData(":zzqqxx:", null)]
@@ -51,6 +64,25 @@ public sealed class SuggestionTests
         Assert.Equal(result, done?.Text);
         Assert.True(done is null || done.Value.Caret == done.Value.Text.Length);
     }
+
+    [Theory]
+    [InlineData("plugin")]
+    [InlineData("script")]
+    [InlineData("history")]
+    public void Tab_offers_the_actions_the_command_describes(string name) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var usage = Commands.Find(t.App, name)!.Usage;
+        var actions = usage.Trim('[', ']').Split(", ").Select(part => part.Split(' ')[part.StartsWith("or ", StringComparison.Ordinal) ? 1 : 0]);
+        var text = $"/{name} ";
+        var choices = Completion.Start(t.Network.Server, text, text.Length)!.Choices;
+        Assert.Equal(actions.Order(StringComparer.Ordinal), choices.Order(StringComparer.Ordinal));
+        foreach (var word in choices)
+        {
+            var start = text + word;
+            Assert.Contains(word, Completion.Start(t.Network.Server, start, start.Length)!.Choices);
+        }
+    });
 
     [Fact]
     public void Offers_commands_nicks_channels_and_emoji_but_not_for_plain_words_or_passwords() => OneThread.Run(async () =>
@@ -73,6 +105,22 @@ public sealed class SuggestionTests
         Assert.Null(Offer("/"));
         Assert.Null(Offer("/msg NickServ identify :heart"));
         Assert.Null(Offer("at 10:30"));
+    });
+
+    [Theory]
+    [InlineData("msg")]
+    [InlineData("query")]
+    [InlineData("whois")]
+    public void A_command_offers_private_chats_after_the_people_here(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.Network.Open("#cats", ConversationKind.Channel);
+        here.SetPeople([new(new("allie"), "")]);
+        t.Network.Open("alice", ConversationKind.Chat);
+        t.Network.Open("Allie", ConversationKind.Chat);
+        var text = $"/{command} al";
+        Assert.Equal(["allie", "alice"], Completion.Start(here, text, text.Length)!.Choices);
+        Assert.Equal(["allie"], Completion.Start(here, "hello al", 8)!.Choices);
     });
 
     [Fact]
@@ -99,6 +147,42 @@ public sealed class SuggestionTests
         Assert.Equal("ann: yes", Replies.Write(a, Said(chat, "private"), "yes"));
         t.App.Preferences.NamesInReplies = false;
         Assert.Equal("(are you around?) - yes", Replies.Write(a, hello, "yes"));
+    });
+
+    [Theory]
+    [InlineData("/upload ")]
+    [InlineData("/upload -keep ")]
+    [InlineData("/dcc send alice ")]
+    [InlineData("/cat ")]
+    public void A_path_can_start_with_a_quote(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var folder = Directory.CreateTempSubdirectory("applecat-path-");
+        try
+        {
+            var pictures = folder.CreateSubdirectory("my pictures").FullName + Path.DirectorySeparatorChar;
+            var file = Path.Combine(folder.FullName, "our cat.png");
+            await File.WriteAllTextAsync(file, "");
+            string? Complete(string path)
+            {
+                var text = command + path;
+                var offer = Completion.Start(t.Network.Server, text, text.Length);
+                offer?.Move(1);
+                return offer?.Text;
+            }
+
+            foreach (var quote in new[] { "", "\"" })
+            {
+                Assert.Equal(command + quote + pictures, Complete(quote + pictures[..^10]));
+                Assert.Equal(command + quote + pictures, Complete(quote + pictures[..^6]));
+                Assert.Equal(command + quote + file + " ", Complete(quote + file[..^9]));
+                Assert.Equal(command + quote + file + " ", Complete(quote + file[..^5]));
+            }
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     });
 
     [Fact]

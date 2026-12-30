@@ -52,7 +52,18 @@ public sealed class ListContent(string title)
     public string Title => title;
 
     /// <summary>A sentence or two above the list, or empty.</summary>
-    public string About { get; init; } = "";
+    public string About
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                Changed?.Invoke();
+            }
+        }
+    } = "";
 
     /// <summary>What to say when there are no rows.</summary>
     public string Empty { get; init; } = "Nothing here";
@@ -71,7 +82,7 @@ public sealed class ListContent(string title)
     /// <summary>It is on screen.</summary>
     public bool IsOpen { get; private set; }
 
-    /// <summary>The rows are others now.</summary>
+    /// <summary>The rows or the text above them changed.</summary>
     public event Action? Changed;
 
     /// <summary>Asks the program to close it.</summary>

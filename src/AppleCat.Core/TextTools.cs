@@ -69,6 +69,23 @@ public static partial class Mentions
                 end++;
             }
 
+            // Brackets can be punctuation around a name, or part of someone else's nick.
+            var (first, last) = (start, end);
+            while (first > 0 && CanBeInNick(plain[first - 1]))
+            {
+                first--;
+            }
+
+            while (last < plain.Length && CanBeInNick(plain[last]))
+            {
+                last++;
+            }
+
+            if ((first != start || last != end) && isTaken(plain[first..last]))
+            {
+                continue;
+            }
+
             var isOnlySigns = plain[start..i].All(Signs.Contains) && plain[(i + wanted.Length)..end].All(Signs.Contains);
             if (isOnlySigns && (end - start == wanted.Length || !isTaken(plain[start..end]))
                 && (!isStartOnly || start == 0 || (start == 1 && plain[0] == '@') || AddressedTo(plain).Contains(plain[start..end]))
@@ -139,6 +156,8 @@ public static partial class Mentions
     private static Regex PatternOf(string word) => new(
         $@"(?:^|[^\p{{L}}\p{{N}}_\-|`]){string.Join(@"\S*", word.Split('*').Select(Regex.Escape))}(?:$|[^\p{{L}}\p{{N}}_\-|`])",
         RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static bool CanBeInNick(char c) => IsNickLetter(c) || c is '[' or ']' or '{' or '}' or '\\' or '^' or '~';
 
     private static bool IsNickLetter(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or '|' or '`';
 }
@@ -215,10 +234,20 @@ public static partial class Links
         while (length > 0)
         {
             var last = address[length - 1];
-            var isClosing = last is ')' or ']' or '}';
-            var opening = last switch { ')' => '(', ']' => '[', _ => '{' };
-            if (".,;:!?'\"*_~>".Contains(last, StringComparison.Ordinal)
-                || (isClosing && address.AsSpan(0, length).Count(last) > address.AsSpan(0, length).Count(opening)))
+            var opening = last switch
+            {
+                ')' => '(',
+                ']' => '[',
+                '}' => '{',
+                '）' => '（',
+                '】' => '【',
+                '」' => '「',
+                '』' => '『',
+                '》' => '《',
+                _ => '\0',
+            };
+            if (".,;:!?'\"*~>”’»›…、。，．；：！？".Contains(last, StringComparison.Ordinal)
+                || (opening != '\0' && address.AsSpan(0, length).Count(last) > address.AsSpan(0, length).Count(opening)))
             {
                 length--;
                 continue;
@@ -230,7 +259,7 @@ public static partial class Links
         return length;
     }
 
-    [GeneratedRegex(@"(?<![\w/])(?:(?:https?|ftp|ircs?|gemini)://|www\.(?=\w))[^\s<>\x00-\x1F]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![a-zÀ-ÖØ-öø-ɏḀ-ỿ\p{Nd}\p{Mn}\p{Pc}/])(?:(?:https?|ftp|ircs?|gemini)://|www\.(?=\w))(?:[^\s<>,\x00-\x1F]|,(?!https?://))+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Web();
 
     [GeneratedRegex(@"(?<![\w.!@/:=~+-])[\w][\w.+-]*@(?:[\w-]+\.)+\p{L}{2,}(?![\w@-])", RegexOptions.CultureInvariant)]
@@ -385,9 +414,18 @@ public sealed class Completion
             start = caret - word.Length;
             var recent = conversation.Lines.Where(l => l.IsChat && !l.IsOwn).Reverse().Take(200).Select(l => l.Sender);
             var there = conversation.People.Select(p => p.Nick).ToHashSet(network.Names);
-            choices = conversation.Kind == ConversationKind.Channel
-                ? recent.Where(there.Contains).Concat(there.Order(StringComparer.OrdinalIgnoreCase))
-                : start > 0 && isCommand ? People(conversation) : [conversation.Name, network.Nick];
+            if (conversation.Kind == ConversationKind.Channel)
+            {
+                choices = recent.Where(there.Contains).Concat(there.Order(StringComparer.OrdinalIgnoreCase));
+                if (isCommand)
+                {
+                    choices = choices.Concat(People(conversation));
+                }
+            }
+            else
+            {
+                choices = start > 0 && isCommand ? People(conversation) : [conversation.Name, network.Nick];
+            }
         }
 
         var fitting = Offer(choices.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)), network.Names).Where(c => c.Length > 0).ToList();
@@ -395,7 +433,7 @@ public sealed class Completion
             : new Completion(fitting, text[..start], text[caret..], start == 0 && fitting[0][0] != '/' && !network.Rules.IsChannel(fitting[0])) { _app = network.App };
     }
 
-    /// <summary>For a command outside a channel: who is written with, then whoever is in a channel with us.</summary>
+    /// <summary>Other choices for a command: private chats, then whoever is in a channel with us.</summary>
     private static IEnumerable<string> People(Conversation here)
     {
         var all = here.Network.Conversations;

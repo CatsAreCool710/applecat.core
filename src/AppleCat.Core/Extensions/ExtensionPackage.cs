@@ -188,35 +188,74 @@ public sealed class ExtensionPackage
     }
 
     /// <summary>Puts a plugin in a folder of its own, or a script in the folder of scripts, in place of an older one.</summary>
-    internal void PutIn(string folder)
+    internal void PutIn(string folder) => ReplaceIn(folder, Info.Name, waits: false)(false);
+
+    /// <summary>Returns the last step, which can put the previous files back if loading fails.</summary>
+    internal Action<bool> ReplaceIn(string folder, string name, bool waits)
     {
         Directory.CreateDirectory(folder);
-        if (!Info.IsPlugin)
+        var place = Path.Combine(folder, name);
+        if (Info.IsPlugin)
         {
-            var file = Path.Combine(folder, Main);
-            File.WriteAllBytes(file + ".new", _files[Main]);
-            Swap(Path.Combine(folder, Info.Name), _files.Where(f => f.Key.StartsWith(Beside, StringComparison.OrdinalIgnoreCase))
-                .Select(f => new KeyValuePair<string, byte[]>(f.Key[Beside.Length..], f.Value)), () => File.Move(file + ".new", file, overwrite: true));
-            return;
+            return Swap(place, waits, Installed);
         }
 
-        Swap(Path.Combine(folder, Info.Name), Installed);
+        var file = Path.Combine(folder, name + ".js");
+        var fresh = $"{file}.{Guid.NewGuid():N}.new";
+        var old = fresh + ".old";
+        void PutScript()
+        {
+            if (File.Exists(file))
+            {
+                File.Replace(fresh, file, old);
+            }
+            else
+            {
+                File.Move(fresh, file);
+            }
+        }
+
+        Action<bool> finish;
+        try
+        {
+            File.WriteAllBytes(fresh, _files[Main]);
+            finish = Swap(place, waits, _files.Where(f => f.Key.StartsWith(Beside, StringComparison.OrdinalIgnoreCase))
+                .Select(f => new KeyValuePair<string, byte[]>(f.Key[Beside.Length..], f.Value)), () => Retry(PutScript, fresh, waits));
+        }
+        finally
+        {
+            File.Delete(fresh);
+        }
+
+        return undo =>
+        {
+            if (undo && File.Exists(old))
+            {
+                File.Move(old, file, overwrite: true);
+            }
+            else
+            {
+                File.Delete(undo ? file : old);
+            }
+
+            finish(undo);
+        };
     }
 
     /// <summary>
-    /// Moves a folder. On Windows none can be moved while anything reads a file in it, such as a script that has
+    /// On Windows no folder can be moved while anything reads a file in it, such as a script that has
     /// just begun with its word list, or a virus scanner. That is over in a moment.
     /// </summary>
-    private static void Move(string from, string to)
+    private static void Retry(Action move, string from, bool waits)
     {
-        for (var left = 20; ; left--)
+        for (var left = waits ? 20 : 0; ; left--)
         {
             try
             {
-                Directory.Move(from, to);
+                move();
                 return;
             }
-            catch (Exception e) when (left > 0 && Directory.Exists(from) && (e is IOException or UnauthorizedAccessException))
+            catch (Exception e) when (left > 0 && Path.Exists(from) && (e is IOException or UnauthorizedAccessException))
             {
                 Thread.Sleep(50);
             }
@@ -227,10 +266,26 @@ public sealed class ExtensionPackage
     /// Puts files in a folder in place of all that is there. A full disk leaves the old ones as they
     /// were, and so does <paramref name="finish"/> when it fails.
     /// </summary>
-    private static void Swap(string place, IEnumerable<KeyValuePair<string, byte[]>> files, Action? finish = null)
+    private static Action<bool> Swap(string place, bool waits, IEnumerable<KeyValuePair<string, byte[]>> files, Action? finish = null)
     {
+        void Move(string from, string to) => Retry(() => Directory.Move(from, to), from, waits);
+
         var (fresh, old) = (place + ".new", place + ".old");
         var hasFresh = false;
+
+        void Restore()
+        {
+            if (hasFresh)
+            {
+                Delete(place);
+            }
+
+            if (Directory.Exists(old) && !Directory.Exists(place))
+            {
+                Move(old, place);
+            }
+        }
+
         Delete(fresh);
         try
         {
@@ -268,16 +323,7 @@ public sealed class ExtensionPackage
             }
             catch
             {
-                if (hasFresh)
-                {
-                    Delete(place);
-                }
-
-                if (Directory.Exists(old) && !Directory.Exists(place))
-                {
-                    Directory.Move(old, place);
-                }
-
+                Restore();
                 throw;
             }
         }
@@ -286,14 +332,23 @@ public sealed class ExtensionPackage
             Delete(fresh);
         }
 
-        try
+        return undo =>
         {
-            Delete(old);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // Something of it is still in use. The next time takes it away.
-        }
+            if (undo)
+            {
+                Restore();
+                return;
+            }
+
+            try
+            {
+                Delete(old);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Something of it is still in use. The next time takes it away.
+            }
+        };
     }
 
     internal static void Delete(string folder)

@@ -27,6 +27,7 @@
 
   // One object for each network and conversation, so that they can be compared and used as keys.
   const known = new Map();
+  const closed = new WeakMap();
   const thing = (Kind, id) => {
     if (id === null || id === undefined) {
       return null;
@@ -34,7 +35,8 @@
 
     let found = known.get(id);
     if (!found) {
-      for (const gone of host.gone()) {
+      for (const [gone, last] of host.gone()) {
+        if (last && known.has(gone)) closed.set(known.get(gone), last);
         known.delete(gone);
       }
 
@@ -69,7 +71,7 @@
     // To someone alone, without a line for the user, such as the cards of a player.
     whisper(nick, text) { return host.networkWhisper(this.id, String(nick), String(text)); }
     print(text, options) { this.server.print(text, options); }
-    run(text) { this.server.run(text); }
+    run(text, options) { this.server.run(text, options); }
     connect() { host.networkConnect(this.id); }
     disconnect(reason) { host.networkDisconnect(this.id, reason === undefined ? null : String(reason)); }
     same(one, other) { return host.networkSame(this.id, String(one), String(other)); }
@@ -95,6 +97,8 @@
     conversations() { return host.networkGet(this.id, "conversations").map(conversation); },
   });
 
+  const read = (where, what) => closed.has(where) ? closed.get(where)(what) : host.conversationGet(where.id, what);
+
   class Conversation {
     constructor(id) {
       Object.defineProperty(this, "id", { value: id });
@@ -104,6 +108,7 @@
     action(text) { return this.say(text, { kind: "action" }); }
     notice(text) { return this.say(text, { kind: "notice" }); }
     print(text, options = {}) {
+      if (closed.has(this)) return;
       if (options.picture !== undefined) {
         host.printPicture(this.id, String(text), String(options.picture), described(options.pictureText), options.speak ?? this.isCurrent);
         return;
@@ -123,34 +128,34 @@
       return Promise.resolve(true);
     }
 
-    run(text) { host.run(this.id, String(text)); }
+    run(text, options) { host.run(this.id, String(text), options?.own === true); }
     open() { host.conversationOpen(this.id); }
     close() { host.conversationClose(this.id); }
     person(nick) { return this.people.find(p => this.network.same(p.nick, nick)) ?? null; }
-    lines(count = 100) { return host.conversationLines(this.id, count); }
-    line(id) { return host.conversationLine(this.id, String(id)); }
+    lines(count = 100) { return closed.has(this) ? [] : host.conversationLines(this.id, count); }
+    line(id) { return closed.has(this) ? null : host.conversationLine(this.id, String(id)); }
     loadOlder() { return host.conversationLoadOlder(this.id); }
     toString() { return this.name; }
     toJSON() { return this.name; }
   }
 
   define(Conversation.prototype, {
-    name() { return host.conversationGet(this.id, "name"); },
-    key() { return host.conversationGet(this.id, "key"); },
-    title() { return host.conversationGet(this.id, "title"); },
-    kind() { return host.conversationGet(this.id, "kind"); },
-    topic() { return host.conversationGet(this.id, "topic"); },
-    unread() { return host.conversationGet(this.id, "unread"); },
-    mentions() { return host.conversationGet(this.id, "mentions"); },
-    keepsHistory() { return host.conversationGet(this.id, "keepsHistory"); },
-    isEncrypted() { return host.conversationGet(this.id, "isEncrypted"); },
-    isCurrent() { return host.conversationGet(this.id, "isCurrent"); },
-    network() { return network(host.conversationGet(this.id, "network")); },
-    people() { return host.conversationGet(this.id, "people"); },
+    name() { return read(this, "name"); },
+    key() { return read(this, "key"); },
+    title() { return read(this, "title"); },
+    kind() { return read(this, "kind"); },
+    topic() { return read(this, "topic"); },
+    unread() { return read(this, "unread"); },
+    mentions() { return read(this, "mentions"); },
+    keepsHistory() { return read(this, "keepsHistory"); },
+    isEncrypted() { return read(this, "isEncrypted"); },
+    isCurrent() { return read(this, "isCurrent"); },
+    network() { return network(read(this, "network")); },
+    people() { return read(this, "people"); },
   });
 
   Object.defineProperty(Conversation.prototype, "draft", {
-    get() { return host.conversationGet(this.id, "draft"); },
+    get() { return read(this, "draft"); },
     set(text) { host.setDraft(this.id, String(text)); },
     enumerable: true,
   });
@@ -182,7 +187,7 @@
   };
 
   const timer = (run, milliseconds, isRepeated, args) => host.addTimer(
-    Math.max(0, Number(milliseconds) || 0), () => functionFor("A timer", run)(...args), isRepeated);
+    Number(milliseconds), () => functionFor("A timer", run)(...args), isRepeated);
 
   // What the settings window has to know about a setting, and how its text becomes a value.
   const settingOf = (name, options) => {
@@ -324,7 +329,7 @@
       },
       complete(words, where) {
         const offers = new Set();
-        const typed = typedOf(words.slice(0, -1).join(" "));
+        const typed = typedOf(words.slice(1).join(" "));
         all.forEach(f => along(f.tokens, 0, typed, kinds, {}, found => found.forEach(w => offers.add(w))));
         const own = typeof options.complete === "function" ? options.complete(words, where) : options.complete;
         return offers.size === 0 ? own ?? null : [...offers, ...own ?? []];
@@ -342,7 +347,8 @@
         }
       }
     }, -1000);
-    applecat.on("nickChanged", ({ network, oldNick, newNick }) => {
+    applecat.on("nickChanged", ({ network, oldNick, newNick, isHistory }) => {
+      if (isHistory) return;
       for (const one of waiting) {
         if (one.from !== null && one.where.network === network && network.same(one.from, oldNick)) one.from = newNick;
       }
@@ -458,24 +464,26 @@
     // So that nobody can make a script answer again and again: the first times in so many seconds, for each key.
     limit(times, seconds) {
       const before = new Map();
-      const recent = key => (before.get(key) ?? []).filter(at => Date.now() - at < seconds * 1000);
+      const recent = (key, now) => (before.get(key) ?? []).filter(at => now - at < seconds * 1000);
       return Object.freeze({
         allows(key = "") {
+          const now = host.elapsed();
           if (before.size > 1000) {
             for (const other of before.keys()) {
-              if (recent(other).length === 0) before.delete(other);
+              if (recent(other, now).length === 0) before.delete(other);
             }
           }
 
-          const its = recent(key);
+          const its = recent(key, now);
           const isFine = its.length < times;
-          before.set(key, isFine ? [...its, Date.now()] : its);
+          before.set(key, isFine ? [...its, now] : its);
           return isFine;
         },
         // How many seconds until it is allowed again.
         left(key = "") {
-          const its = recent(key);
-          return its.length < times ? 0 : Math.max(0, (its[0] + seconds * 1000 - Date.now()) / 1000);
+          const now = host.elapsed();
+          const its = recent(key, now);
+          return its.length < times ? 0 : Math.max(0, (its[0] + seconds * 1000 - now) / 1000);
         },
       });
     },
@@ -505,6 +513,10 @@
 
     // Sentences in as few messages as they fit in, since servers cut off what is too long. One that is longer goes on in the next.
     messages(sentences, room = 370) {
+      if (!Number.isInteger(room) || room < 16) {
+        throw new RangeError("Give messages a whole number of at least 16 bytes");
+      }
+
       const size = text => [...text].reduce((sum, c) => sum + (c < "\u0080" ? 1 : c < "\u0800" ? 2 : c.length > 1 ? 4 : 3), 0);
       const made = [];
       let last = "";
@@ -521,6 +533,10 @@
           last = part;
         } else {
           for (const letter of host.letters(part)) {
+            if (size(letter) > room) {
+              throw new RangeError("There isn't room for even one letter in a message");
+            }
+
             if (last && size(last + letter) > room) {
               made.push(last);
               last = "";
@@ -638,8 +654,14 @@
 
     setting(name, options = {}) {
       const { parts, as } = settingOf(name, options);
-      const read = host.addSetting(...parts);
-      return Object.freeze({ get value() { return as(read()); } });
+      const [read, change] = host.addSetting(...parts);
+      return Object.freeze({
+        get value() { return as(read()); },
+        set value(value) {
+          const problem = change(typeof value === "boolean" ? (value ? "on" : "off") : String(value));
+          if (problem) throw new Error(problem);
+        },
+      });
     },
 
     // One that every channel and private chat has for itself.
@@ -674,7 +696,7 @@
 
     network: name => network(host.networkCalled(String(name))),
     conversation: name => conversation(host.conversationCalled(String(name))),
-    run: text => applecat.current.run(text),
+    run: (text, options) => applecat.current.run(text, options),
     leadsTo: command => host.leadsTo(String(command)),
     print: (text, options) => applecat.current.print(text, options),
     speak: text => host.speak(String(text)),
@@ -840,8 +862,8 @@
     applecat, store, secrets, files, fetch, URL,
     console: { log: log(false), info: log(false), debug: log(false), warn: log(true), error: log(true) },
     programs: { run: (program, ...parameters) => host.runProgram(String(program), parameters.map(String)) },
-    setTimeout: (run, time, ...args) => timer(run, time, false, args),
-    setInterval: (run, time, ...args) => timer(run, time, true, args),
+    setTimeout: (run, time = 0, ...args) => timer(run, time, false, args),
+    setInterval: (run, time = 0, ...args) => timer(run, time, true, args),
     clearTimeout: applecat.stop,
     clearInterval: applecat.stop,
     show: value => value === undefined ? "" : words([value]),

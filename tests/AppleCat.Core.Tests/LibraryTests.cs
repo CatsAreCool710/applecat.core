@@ -118,6 +118,94 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void A_script_gets_its_facts_only_from_libraries() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Assert.Null(Load(t, "other", "const read = () => files;"));
+        Assert.Contains("another script", Load(t, "ann", "// @uses other"), StringComparison.Ordinal);
+        Assert.Contains("Uses nothing that AppleCat can see", t.App.Extensions.Describe("ann", false), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_script_that_names_itself_can_be_described() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Assert.Contains("another script", Load(t, "ann", "// @uses ann"), StringComparison.Ordinal);
+        Assert.Contains("Uses nothing that AppleCat can see", t.App.Extensions.Describe("ann", false), StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Each_library_in_a_circle_is_told_of_once(int count) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(all.ScriptFolder);
+        File.WriteAllText(all.ScriptPath("one"), "// @kind library\n// @uses two\nconst read = () => files;");
+        File.WriteAllText(all.ScriptPath("two"), $"// @kind library\n// @uses {(count == 2 ? "one" : "three")}\nconst get = () => fetch;");
+        if (count == 3)
+        {
+            File.WriteAllText(all.ScriptPath("three"), "// @kind library\n// @uses one\nconst read = () => files;");
+        }
+
+        Assert.Contains("Uses files and the web", all.Describe("two", false), StringComparison.Ordinal);
+        Assert.Contains("is a library that needs another one", all.Load("one", false), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void The_library_is_opened_by_its_own_name_also_in_a_trial() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        const string Script = """
+            // Counts.
+            // @version 1.0.0
+            // @author Ann
+            // @license MIT
+            // @needs 0.1.0, API 11
+            // @uses Tally 1.0.0
+            const tally = applecat.use("Tally");
+            tally.one();
+            """;
+        Assert.Null(Load(t, "tally", Library("1.0.0", "one: oops")));
+        var problem = Load(t, "ann", Script);
+        t.Failures.Clear();
+        Assert.Contains("in the library tally,", problem, StringComparison.Ordinal);
+        Assert.Null(Load(t, "tally", Library("1.0.0", "one: () => 1")));
+        Assert.Null(Load(t, "ann", Script));
+        Assert.Empty((await ScriptTrial.RunAsync(t.App, "ann")).Problems);
+    });
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("1.0.0", false)]
+    [InlineData("2.0", true)]
+    [InlineData("2.0.1", true)]
+    public void A_needed_version_has_to_be_known_here_and_on_the_site(string version, bool works) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        var library = Library(version, "one: () => 1");
+        var script = User("ann", "1.0.0", "2.0.0");
+        Offer(("tally", library), ("ann", script));
+        Assert.Equal(works, await Type(t, "/script install ann"));
+        if (!works)
+        {
+            Assert.Contains(version.Length == 0 ? "without a version" : "has only " + version, Said(t), StringComparison.Ordinal);
+        }
+
+        Assert.Null(Load(t, "tally", library));
+        var problem = Load(t, "ann", script);
+        if (works)
+        {
+            Assert.Null(problem);
+        }
+        else
+        {
+            Assert.Contains("/script update tally", problem, StringComparison.Ordinal);
+        }
+    });
+
+    [Fact]
     public void A_script_brings_its_library_along_and_the_last_one_lets_it_go() => OneThread.Run(async () =>
     {
         await using var t = App();
@@ -138,6 +226,22 @@ public sealed class LibraryTests : IDisposable
         Assert.Contains("/script remove tally", Said(t), StringComparison.Ordinal);
         Assert.True(await Type(t, "/script remove tally"));
         Assert.Empty(t.App.Extensions.Available(isPlugin: false));
+    });
+
+    [Fact]
+    public void When_a_new_script_fails_its_previous_library_comes_back_too() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Offer(("tally", Library("1.0.0", "one: () => 1")), ("ann", User("ann", "1.0.0", "1.0.0")));
+        Assert.True(await Type(t, "/script install ann"));
+        Offer(("tally", Library("1.1.0", "one: () => 2")), ("ann", User("ann", "1.1.0", "1.1.0") + "\nmissing();"));
+        Assert.False(await Type(t, "/script update ann"));
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Equal("1.0.0", t.App.Extensions.InfoOf("tally", false).Version);
+        Assert.Equal("1.0.0", t.App.Extensions.InfoOf("ann", false).Version);
+        Assert.True(await Type(t, "/ann"));
+        Assert.Equal("1", Last(t));
     });
 
     [Fact]
@@ -321,11 +425,15 @@ public sealed class LibraryTests : IDisposable
     {
         await using var t = App();
         Assert.Null(Load(t, "quiz", Quiz));
-        string[] Offered(params string[] words) => [.. t.App.Extensions.Commands.First(c => c.Command.Name == "quiz").Complete!(t.Network.Server, words) ?? []];
-        Assert.Equal(["time", "about", "stop", "add", "level", "in"], Offered(""));
-        Assert.Equal(["Easy", "Hard"], Offered("level", ""));
-        Assert.Equal(["-quiet"], Offered("level", "easy", ""));
-        Assert.Equal(["about"], Offered("5", "time", "20", ""));
+        string[] Offered(string text) => [.. Completion.Start(t.Network.Server, text, text.Length)?.Choices ?? []];
+        Assert.Equal(["time", "about", "stop", "add", "level", "in"], Offered("/quiz "));
+        Assert.Equal(["Easy", "Hard"], Offered("/quiz level "));
+        Assert.Equal(["-quiet"], Offered("/quiz level easy "));
+        Assert.Equal(["about"], Offered("/quiz 5 time 20 "));
+        string[] Suggested(string text) => [.. Completion.Suggest(t.Network.Server, text, text.Length)?.Choices ?? []];
+        Assert.Equal(["level"], Suggested("/quiz le"));
+        Assert.Equal(["Hard"], Suggested("/quiz level h"));
+        Assert.Equal(["-quiet"], Suggested("/quiz level hard -q"));
         Assert.True(await Type(t, "/help quiz"));
         Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("/quiz stop: ends it", StringComparison.Ordinal));
         Assert.Contains("Two of the capitals", Load(t, "bad", "applecat.command('a', { forms: { 'A [A]': () => {} } });"), StringComparison.Ordinal);
@@ -348,21 +456,41 @@ public sealed class LibraryTests : IDisposable
     [InlineData("99999999 weeks", null)]
     public void Times_are_read(string text, int? seconds) => Assert.Equal(seconds, Phrases.ReadDuration(text)?.TotalSeconds);
 
+    [Theory]
+    [InlineData("3")]
+    [InlineData("15")]
+    [InlineData("NaN")]
+    [InlineData("16.5")]
+    public void A_message_needs_room_for_a_whole_letter(string room) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Assert.Contains("at least 16 bytes", Load(t, "pack", $"applecat.messages('🐈', {room});"), StringComparison.Ordinal);
+        t.Failures.Clear();
+    });
+
+    [Fact]
+    public void A_letter_too_long_for_one_message_is_reported_whole() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Assert.Contains("one letter", Load(t, "pack", "applecat.messages('👩‍👩‍👧‍👦', 16);"), StringComparison.Ordinal);
+        t.Failures.Clear();
+    });
+
     [Fact]
     public void Sentences_go_into_messages_that_fit() => OneThread.Run(async () =>
     {
         await using var t = App();
         Assert.Null(Load(t, "says", """
-            applecat.command("pack", (text, where) => where.print(JSON.stringify(applecat.messages(text.split("|"), 12))));
+            applecat.command("pack", (text, where) => where.print(JSON.stringify(applecat.messages(text.split("|"), 16))));
             """));
         async Task<string> Packed(string text) => await Type(t, "/pack " + text) ? Last(t) : "";
         Assert.Equal("""["one. two.","three four."]""", await Packed("one.|two.||three four."));
-        Assert.Equal("""["one two","three four","five"]""", await Packed("one two three four five"));
-        Assert.Equal("""["abcdefghijkl","mno p"]""", await Packed("abcdefghijklmno p"));
+        Assert.Equal("""["one two three","four five"]""", await Packed("one two three four five"));
+        Assert.Equal("""["abcdefghijklmnop","q p"]""", await Packed("abcdefghijklmnopq p"));
 
         // Servers count bytes, and letters with more of them are never cut in two.
-        Assert.Equal("""["äöüäöü","äö"]""", await Packed("äöüäöüäö"));
-        Assert.Equal("""["🐈🐈🐈","🐈"]""", await Packed("🐈🐈🐈🐈"));
+        Assert.Equal("""["äöüäöüäö","äö"]""", await Packed("äöüäöüäöäö"));
+        Assert.Equal("""["🐈🐈🐈🐈","🐈"]""", await Packed("🐈🐈🐈🐈🐈"));
     });
 
     private static MessageEvent In(string channel, string nick, string text) => new()
@@ -373,6 +501,25 @@ public sealed class LibraryTests : IDisposable
         Text = text,
         Kind = MessageKind.Message,
     };
+
+    [Fact]
+    public void A_script_waiting_for_an_answer_ignores_old_nick_changes() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        t.Network.Handle(new JoinedEvent("#cats", new UserInfo("me"), IsSelf: true));
+        Assert.Null(Load(t, "asks", """
+            applecat.command("ask", async (nick, where) => {
+              const answer = await applecat.waitFor(applecat.networks[0].find("#cats"), { from: nick });
+              where.print(answer.text);
+            });
+            """));
+        var asked = Type(t, "/ask ann");
+        t.Network.Handle(new NickChangedEvent("ann", "anna", ["#cats"], false) { IsHistory = true });
+        t.Network.Handle(In("#cats", "anna", "from another person"));
+        t.Network.Handle(In("#cats", "ann", "from ann"));
+        Assert.True(await asked.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Equal("from ann", Last(t));
+    });
 
     [Fact]
     public void Scripts_limit_themselves_and_wait_for_answers() => OneThread.Run(async () =>

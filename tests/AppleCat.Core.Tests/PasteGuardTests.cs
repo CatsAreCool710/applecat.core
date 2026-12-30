@@ -21,6 +21,234 @@ public sealed class PasteGuardTests
 {
     private static string Lines(int count) => string.Join('\n', Enumerable.Range(1, count).Select(i => $"line {i}"));
 
+    private sealed class SlowSite : HttpMessageHandler
+    {
+        public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Ready.Task.WaitAsync(TimeSpan.FromSeconds(40), cancellationToken);
+            return new(System.Net.HttpStatusCode.Created) { Content = new StringContent("https://p.example/x1") };
+        }
+    }
+
+    private sealed class Saved : IDisposable
+    {
+        private readonly string _folder = Directory.CreateTempSubdirectory("applecat-paste-").FullName;
+
+        public SettingsStore Store => new(_folder);
+
+        public string FileName => Path.Combine(_folder, "settings.json");
+
+        public ChatApp Open(HttpMessageHandler site, Settings settings) =>
+            new(settings, Store, new MemorySecretStore(), new Irc.Net.MemorySecurePromiseStore(), new HistoryStore(null), new Listener())
+            {
+                DataFolder = _folder,
+                UsualLogFolder = _folder,
+                MayCheckForUpdates = false,
+                IsActive = true,
+                WebHandler = site,
+                Pace = Irc.Net.SendPace.None,
+            };
+
+        public void Dispose() => Directory.Delete(_folder, recursive: true);
+    }
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "")]
+    [InlineData(false, "next")]
+    [InlineData(true, "next")]
+    public void A_text_still_on_its_way_returns_after_a_restart(bool asFile, string next) => OneThread.Run(async () =>
+    {
+        using var saved = new Saved();
+        using var server = new ScriptedServer();
+        using var site = new SlowSite();
+        var config = server.Config();
+        config.ConnectAtStart = false;
+        var texts = new List<Task<bool>>();
+        try
+        {
+            await using var app = saved.Open(site, new Settings { Networks = [config] });
+            app.Preferences.UserModes = "+i";
+            app.Preferences.UploadSite = "https://files.example/up";
+            app.Preferences.PasteSite = "paste.rs";
+            app.Uploads.Finished += (_, _) => { };
+            var network = app.Networks[0];
+            try
+            {
+                await network.ConnectAsync();
+                await server.Accept();
+                await server.Expect("MODE me +i");
+                var ann = network.OpenChat("ann");
+                texts.Add(asFile ? app.Uploads.SendTextAsync(ann, Lines(8)) : app.Uploads.PasteAsync(ann, Lines(8)));
+                if (next.Length > 0)
+                {
+                    texts.Add(app.Uploads.PasteAsync(ann, "second"));
+                    ann.Draft = next;
+                    ann.IsDraftTyped = true;
+                }
+
+                Assert.Equal(texts.Count, app.Uploads.Running.Count);
+                Assert.Null(await app.SaveNowAsync());
+                Assert.Equal(next, ann.Draft);
+            }
+            finally
+            {
+                server.Hang();
+            }
+        }
+        finally
+        {
+            site.Ready.SetResult();
+            await Task.WhenAll(texts);
+        }
+
+        await using var again = saved.Open(site, saved.Store.Load());
+        var draft = again.Networks[0].OpenChat("ann");
+        Assert.Equal(next.Length == 0 ? Lines(8) : Lines(8) + "\nsecond\nnext", draft.Draft);
+        Assert.False(draft.IsDraftTyped);
+    });
+
+    [Fact]
+    public void Only_texts_that_cannot_be_saved_need_a_question_when_closing() => OneThread.Run(async () =>
+    {
+        using var saved = new Saved();
+        using var site = new SlowSite();
+        await using var app = saved.Open(site, new Settings { Networks = [new NetworkConfig { Name = "Net", ConnectAtStart = false }] });
+        app.Preferences.PasteSite = "paste.rs";
+        app.Uploads.Finished += (_, _) => { };
+        var network = app.Networks[0];
+        var ann = network.OpenChat("ann");
+        ann.IsKept = false;
+        var bob = network.OpenChat("bob");
+        var first = app.Uploads.PasteAsync(ann, Lines(5));
+        var second = app.Uploads.PasteAsync(bob, "keep this");
+        try
+        {
+            Assert.Same(ann, Assert.Single(app.Uploads.UnsavedTexts).Where);
+            Assert.Null(await app.SaveNowAsync());
+            Assert.DoesNotContain("line 1", await File.ReadAllTextAsync(saved.FileName, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+            Assert.Equal("keep this", saved.Store.Load().Networks[0].Conversations.Single(c => c.Name == "bob").Draft);
+            Assert.Null(await app.RemoveNetworkAsync(network, forgetsHistory: false));
+            Assert.Equal(2, app.Uploads.UnsavedTexts.Count);
+            Assert.Null(await app.SaveNowAsync());
+            Assert.DoesNotContain("keep this", await File.ReadAllTextAsync(saved.FileName, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        }
+        finally
+        {
+            site.Ready.SetResult();
+            await Task.WhenAll(first, second);
+        }
+
+        Assert.Empty(app.Uploads.UnsavedTexts);
+    });
+
+    [Fact]
+    public void A_text_is_only_in_the_saved_draft_until_it_arrives() => OneThread.Run(async () =>
+    {
+        using var saved = new Saved();
+        using var site = new SlowSite();
+        await using var app = saved.Open(site, new Settings { Networks = [new NetworkConfig { Name = "Net", ConnectAtStart = false }] });
+        app.Preferences.PasteSite = "paste.rs";
+        app.Uploads.Finished += (_, _) => { };
+        var network = app.Networks[0];
+        var ann = network.OpenChat("ann");
+        var sending = app.Uploads.PasteAsync(ann, Lines(5));
+        try
+        {
+            var changed = network.Config.Copy();
+            changed.Name = "Other";
+            app.ChangeNetwork(network, changed);
+            Assert.Null(await app.SaveNowAsync());
+            Assert.Equal(Lines(5), saved.Store.Load().Networks[0].Conversations.Single(c => c.Name == "ann").Draft);
+            await network.CloseAsync(ann);
+            var back = network.OpenChat("ann");
+            Assert.Empty(back.Draft);
+            back.Draft = "next";
+            Assert.Null(await app.SaveNowAsync());
+            Assert.Equal(Lines(5) + "\nnext", saved.Store.Load().Networks[0].Conversations.Single(c => c.Name == "ann").Draft);
+        }
+        finally
+        {
+            site.Ready.SetResult();
+            await sending;
+        }
+
+        Assert.True(await sending);
+        Assert.Null(await app.SaveNowAsync());
+        Assert.Equal("next", saved.Store.Load().Networks[0].Conversations.Single(c => c.Name == "ann").Draft);
+    });
+
+    [Theory]
+    [InlineData("utf8")]
+    [InlineData("windows-1252")]
+    [InlineData("\"utf-8\"")]
+    [InlineData("another-encoding")]
+    public void An_unusual_name_for_an_encoding_still_gives_the_link(string encoding) => OneThread.Run(async () =>
+    {
+        using var site = new Site { EncodingName = encoding };
+        await using var t = new TestApp(web: site);
+        t.App.Preferences.PasteSite = "paste.rs";
+        string? link = null;
+        t.App.Uploads.Finished += (_, text) => link = text;
+        Assert.True(await t.App.Uploads.PasteAsync(t.Network.OpenChat("ann"), Lines(6)));
+        Assert.Equal("https://p.example/x1", link);
+    });
+
+    [Fact]
+    public void An_unexpected_failure_is_reported_and_the_text_was_not_sent() => OneThread.Run(async () =>
+    {
+        using var site = new Site { Fails = true };
+        await using var t = new TestApp(web: site);
+        t.App.Preferences.PasteSite = "paste.rs";
+        Assert.False(await t.App.Uploads.PasteAsync(t.Network.OpenChat("ann"), Lines(5)));
+        Assert.Equal("no reply", Assert.Single(t.Failures).Message);
+        t.Failures.Clear();
+        Assert.Contains("wasn't sent", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Empty(t.App.Uploads.Running);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_link_is_told_in_a_buffer_that_is_still_there(bool removesNetwork) => OneThread.Run(async () =>
+    {
+        using var site = new SlowSite();
+        await using var t = new TestApp(web: site);
+        var network = t.Network;
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", ConnectAtStart = false });
+        t.App.Current = other.Server;
+        t.App.Preferences.PasteSite = "paste.rs";
+        var ann = network.OpenChat("ann");
+        var shown = false;
+        t.App.Uploads.Finished += (_, _) => shown = true;
+        var sending = t.App.Uploads.PasteAsync(ann, Lines(5));
+        try
+        {
+            if (removesNetwork)
+            {
+                Assert.Null(await t.App.RemoveNetworkAsync(network, forgetsHistory: false));
+            }
+            else
+            {
+                await network.CloseAsync(ann);
+            }
+        }
+        finally
+        {
+            site.Ready.SetResult();
+            await sending;
+        }
+
+        Assert.True(await sending);
+        Assert.False(shown);
+        var target = removesNetwork ? other.Server : network.Server;
+        Assert.Contains(target.Lines, l => l.Text.Contains("https://p.example/x1", StringComparison.Ordinal));
+        Assert.Contains("https://p.example/x1", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Same(other.Server, t.App.Current);
+    });
+
     [Fact]
     public void Asks_by_how_many_messages_it_makes() => OneThread.Run(async () =>
     {
@@ -239,6 +467,10 @@ public sealed class PasteGuardTests
     {
         public string Answer { get; set; } = "https://p.example/x1\n";
 
+        public string? EncodingName { get; set; }
+
+        public bool Fails { get; set; }
+
         public string Got { get; private set; } = "";
 
         public string Address { get; private set; } = "";
@@ -249,7 +481,18 @@ public sealed class PasteGuardTests
         {
             Assert.Contains("AppleCat", request.Headers.UserAgent.ToString(), StringComparison.Ordinal);
             (Got, Address) = (await request.Content!.ReadAsStringAsync(cancellationToken), request.RequestUri!.AbsoluteUri);
-            return new(Says) { Content = new StringContent(Answer) };
+            if (Fails)
+            {
+                throw new InvalidOperationException("no reply");
+            }
+
+            var content = new StringContent(Answer);
+            if (EncodingName is not null)
+            {
+                content.Headers.ContentType!.CharSet = EncodingName;
+            }
+
+            return new(Says) { Content = content };
         }
     }
 }

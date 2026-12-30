@@ -71,6 +71,9 @@ public sealed class ChatLine : ObservableObject
 
     internal ChatLine(Wording wording) => _wording = wording;
 
+    /// <summary>The row in the history once it is written, or zero if it was not kept.</summary>
+    internal Task<long>? StoredId { get; set; }
+
     public required DateTimeOffset Time { get; set; }
 
     public required LineKind Kind { get; init; }
@@ -98,10 +101,12 @@ public sealed class ChatLine : ObservableObject
     {
         get => _groupText ?? _text;
 
-        // Characters that turn the direction around can make a link look like it goes somewhere else.
-        init => _text = value.AsSpan().ContainsAny('\u202D', '\u202E')
-            ? value.Replace("\u202D", "", StringComparison.Ordinal).Replace("\u202E", "", StringComparison.Ordinal) : value;
+        init => _text = TextOf(value);
     }
+
+    // Characters that turn the direction around can make a link look like it goes somewhere else.
+    private static string TextOf(string value) => value.AsSpan().ContainsAny('\u202D', '\u202E')
+        ? value.Replace("\u202D", "", StringComparison.Ordinal).Replace("\u202E", "", StringComparison.Ordinal) : value;
 
     private string _text = "";
     private string? _groupText;
@@ -218,6 +223,8 @@ public sealed class ChatLine : ObservableObject
 
     public bool IsHistory { get; init; }
 
+    internal bool IsImported { get; set; }
+
     public long? SendId { get; init; }
 
     /// <summary>The network that <see cref="SendId"/> is from. Others count the same numbers.</summary>
@@ -267,6 +274,9 @@ public sealed class ChatLine : ObservableObject
     public string RelayedBy { get; init; } = "";
 
     public SendState SendState { get; private set; }
+
+    /// <summary>When this line of ours was kept, before the server gave it a time of its own.</summary>
+    internal DateTimeOffset? KeptAt { get; set; }
 
     /// <summary>It is the newest message of ours that the other one in a private chat has read.</summary>
     public bool IsRead
@@ -336,6 +346,8 @@ public sealed class ChatLine : ObservableObject
 
     private string? _plainText;
 
+    internal SpeechFormatting? SpokenFormatting { get; set; }
+
     /// <summary>The whole line in words, as it is spoken when it arrives.</summary>
     public string Spoken => _spoken ??= _wording.Line(this);
 
@@ -353,6 +365,22 @@ public sealed class ChatLine : ObservableObject
     {
         SendState = state;
         Trouble = trouble;
+        Changed();
+    }
+
+    /// <summary>The server can take formatting out or change words before passing a message on.</summary>
+    internal void Correct(string text)
+    {
+        if (IsSecret || _text.AsSpan().TrimEnd(' ').SequenceEqual(text.AsSpan().TrimEnd(' ')))
+        {
+            return;
+        }
+
+        _text = TextOf(text);
+        _plainText = null;
+        _shownText = RepliesTo is null ? null : Replies.WithoutQuote(Text, RepliesTo);
+        Preview = null;
+        MorePictures = [];
         Changed();
     }
 

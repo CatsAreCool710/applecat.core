@@ -91,6 +91,7 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Lines on their way to the server that were cleared from the screen. They must not come back when they arrive.</summary>
     private readonly Dictionary<long, ChatLine> _clearedWaiting = [];
     private readonly HashSet<ChatLine> _replayed = [];
+    private readonly HashSet<ChatLine> _unreadLines = [];
 
     /// <summary>The newest of our lines that a window took. The server's history has them too.</summary>
     private readonly Queue<ChatLine> _elsewhere = [];
@@ -125,6 +126,10 @@ public sealed partial class Conversation : ObservableObject
 
     /// <summary>A channel or a chat: somewhere to say things.</summary>
     public bool IsTalk => Kind is ConversationKind.Channel or ConversationKind.Chat or ConversationKind.Direct;
+
+    /// <summary>The conversation or the network it belongs to was closed.</summary>
+    public bool IsClosed => Kind == ConversationKind.Window ? !Network.App.Windows.Contains(this)
+        : !Network.App.Networks.Contains(Network) || !Network.Conversations.Contains(this);
 
     /// <summary>With one other person, through the server or straight.</summary>
     public bool IsPrivate => Kind is ConversationKind.Chat or ConversationKind.Direct;
@@ -341,6 +346,38 @@ public sealed partial class Conversation : ObservableObject
     [ObservableProperty]
     private int _mentions;
 
+    private readonly List<string> _waiting = [];
+
+    /// <summary>Text for the message box, kept apart from what the user is writing.</summary>
+    public IReadOnlyList<string> Waiting => _waiting;
+
+    /// <summary>A reply, link or other text is ready for the box of this conversation.</summary>
+    public event Action? TextWaiting;
+
+    /// <summary>Adds text after what is already in the message box, even if it isn't open yet.</summary>
+    public void Give(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length > 0)
+        {
+            _waiting.Add(text);
+            Network.App.Given(this);
+            TextWaiting?.Invoke();
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>What to append to the message box, once.</summary>
+    public string TakeWaiting()
+    {
+        var text = string.Join(' ', _waiting);
+        _waiting.Clear();
+        return text;
+    }
+
+    internal string WithWaiting(string draft) => _waiting.Count == 0 ? draft
+        : draft.Length == 0 ? string.Join(' ', _waiting) : string.Join(' ', _waiting.Prepend(draft));
+
     /// <summary>What the message box holds while another conversation is open.</summary>
     public string Draft { get; set; } = "";
 
@@ -399,7 +436,6 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
-    /// <summary>This channel is told when the user goes away with /away, and when they are back.</summary>
     public TypingNews Typing
     {
         get => Config?.Typing ?? TypingNews.Usual;
@@ -477,6 +513,7 @@ public sealed partial class Conversation : ObservableObject
 
     internal bool SpeaksAwayNow => Network.App.IsActive ? SpeaksAway : SpeaksAwayInBackground;
 
+    /// <summary>This channel is told when the user goes away with /away, and when they are back.</summary>
     public bool TellsAway
     {
         get => Kind == ConversationKind.Channel && Config?.TellsAway == true;
@@ -589,7 +626,7 @@ public sealed partial class Conversation : ObservableObject
                 ConversationKind.Direct when !IsIn => ", ended",
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 ConversationKind.Chat when Away is not null => ", " + Wording.Away(Away, Network.ServerTime),
-                ConversationKind.Window when _parts.Count > 0 => ": " + Wording.Names([.. _parts.Select(p => p.Title)]),
+                ConversationKind.Window when _parts.Count > 0 => ": " + Wording.Names([.. _parts.Select(p => p.TalkName)]),
                 _ => "",
             };
             if (Encryption is { Length: > 0 } encryption)
@@ -647,6 +684,35 @@ public sealed partial class Conversation : ObservableObject
         set => Change(r => r.Own = Own(value, Network.Preferences.SpeaksOwnMessages));
     }
 
+    /// <summary>Which formatting of messages is spoken here.</summary>
+    public SpeechFormatting SpokenFormatting
+    {
+        get => Rules?.Formatting ?? Network.Preferences.SpokenFormatting;
+        set
+        {
+            Change(r => r.Formatting = value);
+            RefreshFormatting();
+        }
+    }
+
+    private SpeechFormatting? _readAs;
+
+    internal void RefreshFormatting()
+    {
+        var now = SpokenFormatting;
+        if (_readAs == now)
+        {
+            return;
+        }
+
+        _readAs = now;
+        foreach (var line in Lines.Where(l => l.IsChat && l.SpokenFormatting != now))
+        {
+            line.SpokenFormatting = now;
+            line.Changed();
+        }
+    }
+
     /// <summary>Whether messages are counted here instead of read when many come at once.</summary>
     public bool SumsUp
     {
@@ -682,6 +748,64 @@ public sealed partial class Conversation : ObservableObject
     private SpeechRules? Rules => Window is not null ? Window.Spoken : Config?.Spoken;
 
     private SpeechRules? NetworkRules => Window is null ? Network.Config.Spoken : null;
+
+    /// <summary>Removes one choice of this buffer so it follows the network and later changes to the settings.</summary>
+    internal string? PutBack(NamedSetting<Conversation> setting)
+    {
+        if (setting.Owner is { } owner)
+        {
+            return owner.Extension.Change(owner.Setting, this, owner.Setting.Usual);
+        }
+
+        switch (setting.Name)
+        {
+            case "speech_formatting":
+                Change(r => r.Formatting = null);
+                RefreshFormatting();
+                return null;
+            case "speech_not_open":
+                Change(r => r.WhenNotOpen = null);
+                return null;
+            case "levels" when Window is null:
+                Remember().Levels = null;
+                return null;
+            case "smart_filter":
+                Remember().HidesIdleTraffic = null;
+                return null;
+            case "show_away" when Kind == ConversationKind.Channel:
+                Remember().ShowsAway = null;
+                return null;
+            case "speech_away" when Kind == ConversationKind.Channel:
+                Remember().SpeaksAway = null;
+                return null;
+            case "speech_away_background" when Kind == ConversationKind.Channel:
+                Remember().SpeaksAwayInBackground = null;
+                return null;
+        }
+
+        // Use the same changes as when typed, including their checks and notices.
+        var value = setting.Name switch
+        {
+            "speech" or "background_picture" => "default",
+            "speech_own" => OnOff(Network.Preferences.SpeaksOwnMessages),
+            "speech_summary" => OnOff(Network.Preferences.SumsUpBusyChannels),
+            "speech_background" => OnOff(NetworkRules?.InBackground ?? true),
+            "typing" => "usual",
+            "sounds" or "notifications" or "join_on_connect" => "on",
+            "muted" or "notify_all" or "away_announce" or "pinned" => "off",
+            "speech_levels" => LevelText.Write(Network.SpokenLevels),
+            "levels" => "NONE",
+            "hide_levels" => LevelText.Write(HiddenElsewhere),
+            "pictures" => OnOff(Network.App.Preferences.ShowsLinkPictures),
+            "number" => "0",
+            "history" => OnOff(KeptByDefault),
+            "log" => OnOff(LogsByDefault),
+            _ => "",
+        };
+        return setting.Write(this, value);
+
+        static string OnOff(bool on) => on ? "on" : "off";
+    }
 
     /// <summary>What is as it would be anyway goes on following the network and the settings.</summary>
     private static bool? Own(bool value, bool inherited) => value == inherited ? null : value;
@@ -783,7 +907,7 @@ public sealed partial class Conversation : ObservableObject
         if (IsMuted && Ending is { } end && end <= Network.App.Clock.GetUtcNow())
         {
             MutedUntil = null;
-            Network.App.Announcer.Personal($"{Title} no longer muted");
+            Network.App.Announcer.Personal(Network, $"{Title} no longer muted");
         }
     }
 
@@ -933,9 +1057,41 @@ public sealed partial class Conversation : ObservableObject
         return made;
     }
 
+    /// <summary>The name the channel took already had a buffer that was left open.</summary>
+    internal void TakeEarlierLines(Conversation earlier)
+    {
+        var index = 0;
+        foreach (var line in earlier.Lines)
+        {
+            if (line.IsSeparator || (line.MessageId is { } id && !_byId.TryAdd(id, line)))
+            {
+                continue;
+            }
+
+            if (line.SendId is { } sent)
+            {
+                _bySendId[sent] = line;
+            }
+
+            foreach (var one in line.Group)
+            {
+                if (one.MessageId is { } its)
+                {
+                    _byId.TryAdd(its, one);
+                }
+            }
+
+            Lines.Insert(index++, line);
+        }
+
+        RefreshDays();
+    }
+
     public ChatLine? Find(string? messageId) => messageId is null ? null : _byId.GetValueOrDefault(messageId);
 
     internal ChatLine? FindSent(long sendId) => _bySendId.GetValueOrDefault(sendId) ?? _clearedWaiting.GetValueOrDefault(sendId);
+
+    internal IEnumerable<ChatLine> WaitingForEcho => _bySendId.Values.Concat(_clearedWaiting.Values).Where(l => l.SendState == SendState.Sending);
 
     /// <summary>
     /// Puts a line where its time says, and returns false when it was there already. Lines that
@@ -1137,6 +1293,17 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Tells lines which one is above them. The first has none, so lines that went aren't kept.</summary>
     private void Link(NotifyCollectionChangedEventArgs e)
     {
+        if (e.NewItems is not null)
+        {
+            foreach (ChatLine line in e.NewItems)
+            {
+                if (line.IsChat)
+                {
+                    line.SpokenFormatting = SpokenFormatting;
+                }
+            }
+        }
+
         if (IsPart)
         {
             // In the buffer that it is shown in, others can be above.
@@ -1260,6 +1427,7 @@ public sealed partial class Conversation : ObservableObject
             foreach (var one in line.Group)
             {
                 _replayed.Remove(one);
+                _unreadLines.Remove(one);
                 if (one.MessageId is { } its)
                 {
                     _byId.Remove(its);
@@ -1267,12 +1435,103 @@ public sealed partial class Conversation : ObservableObject
             }
 
             _replayed.Remove(line);
+            _unreadLines.Remove(line);
             _place = _place == line ? null : _place;
             FirstUnread = FirstUnread == line ? Lines.FirstOrDefault(l => !l.IsSeparator) : FirstUnread;
             HasAllStored = false;
             HasAllFromServer = false;
             OldestStored = new StoredLine(Lines[0].Time, LineKind.Message, "", "") { Id = long.MaxValue };
         }
+    }
+
+    internal long ForgotThrough { get; private set; }
+
+    /// <summary>Leave newer messages and anything that has not made it to disk in place.</summary>
+    internal void ClearThrough(long lastId)
+    {
+        ForgotThrough = Math.Max(ForgotThrough, lastId);
+        bool Removed(ChatLine line) => line.StoredId is { IsCompletedSuccessfully: true, Result: > 0 } row && row.Result <= lastId;
+
+        foreach (var group in Lines.Where(l => !l.Group.IsEmpty && l.Group.Any(Removed)).ToList())
+        {
+            Spread(group);
+        }
+
+        var first = FirstUnread;
+        var replaceFirst = first is not null && Removed(first);
+        if (replaceFirst)
+        {
+            FirstUnread = null;
+        }
+
+        if (Place is { } place && Removed(place))
+        {
+            Place = null;
+        }
+
+        if (ReplyingTo is { } reply && Removed(reply))
+        {
+            ReplyingTo = null;
+        }
+
+        var needsDay = false;
+        for (var i = Lines.Count - 1; i >= 0; i--)
+        {
+            var line = Lines[i];
+            if (line.Kind == LineKind.Day)
+            {
+                if (!needsDay)
+                {
+                    Lines.RemoveAt(i);
+                }
+
+                needsDay = false;
+                continue;
+            }
+
+            if (!Removed(line))
+            {
+                if (line.RepliesTo is { } original && Removed(original))
+                {
+                    line.RepliesTo = null;
+                    line.Changed();
+                }
+
+                needsDay |= !line.IsSeparator;
+                continue;
+            }
+
+            Lines.RemoveAt(i);
+            if (line.MessageId is { } id)
+            {
+                _byId.Remove(id);
+            }
+
+            if (line.SendId is { } sendId)
+            {
+                _bySendId.Remove(sendId);
+            }
+
+            _replayed.Remove(line);
+            _unreadLines.Remove(line);
+        }
+
+        if (replaceFirst)
+        {
+            FirstUnread = Lines.FirstOrDefault(l => _unreadLines.Contains(l) || l.Group.Any(_unreadLines.Contains));
+        }
+
+        Unread = Math.Min(Unread, _unreadLines.Count);
+        Mentions = Math.Min(Mentions, _unreadLines.Count(l => l.IsMention || (l.IsChat && (l.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None)));
+        _hasMention &= _unreadLines.Any(l => l.IsMention);
+        _wasMissedSeen |= Unread == 0;
+        if (OldestStored?.Id <= lastId)
+        {
+            OldestStored = null;
+            HasAllStored = false;
+        }
+
+        OnPropertyChanged(nameof(Spoken));
     }
 
     /// <summary>Clears what is on screen. The history file keeps it.</summary>
@@ -1294,6 +1553,7 @@ public sealed partial class Conversation : ObservableObject
         Lines.Clear();
         _byId.Clear();
         _bySendId.Clear();
+        _unreadLines.Clear();
         _replayed.Clear();
     }
 
@@ -1343,6 +1603,7 @@ public sealed partial class Conversation : ObservableObject
 
     internal void CountUnread(ChatLine line)
     {
+        _unreadLines.Add(line);
         Unread++;
         if (line.IsMention || (line.IsChat && (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None))
         {
@@ -1396,6 +1657,7 @@ public sealed partial class Conversation : ObservableObject
             FirstUnread = rest.FirstOrDefault();
         }
 
+        _unreadLines.RemoveWhere(l => l.Time <= time);
         Unread = Math.Min(Unread, rest.Count);
         _wasMissedSeen |= Unread == 0;
         Mentions = Math.Min(Mentions, IsPrivate ? rest.Count : rest.Count(l => l.IsMention));
@@ -1411,6 +1673,7 @@ public sealed partial class Conversation : ObservableObject
             part.MarkAllRead();
         }
 
+        _unreadLines.Clear();
         Unread = 0;
         Mentions = 0;
         _hasMention = false;
@@ -1825,8 +2088,49 @@ public sealed partial class Conversation : ObservableObject
     /// whether it arrived, or this server doesn't confirm any.
     /// </summary>
     internal ChatLine? FindUnconfirmed(ChatLine line) => Find(line.MessageId) is not null ? null : Lines.FirstOrDefault(l => l is { IsOwn: true, MessageId: null }
-        && (l.SendState == SendState.Unknown || (l.SendState == SendState.Done && line.MessageId is not null)) && l.Kind == line.Kind && l.Text == line.Text
+        && !l.IsImported && (l.SendState == SendState.Unknown || (l.SendState == SendState.Done && line.MessageId is not null)) && l.Kind == line.Kind && l.Text == line.Text
         && (l.Time - line.Time).Duration() < TimeSpan.FromMinutes(10));
+
+    /// <summary>Those outside the buffer that the server might have in this page.</summary>
+    internal List<StoredLine>? EarlierImports { get; set; }
+
+    /// <summary>A log may have only the minute. Each server message uses one copy, even without an id.</summary>
+    internal bool MatchesImport(ChatLine line)
+    {
+        if (Find(line.MessageId) is not null)
+        {
+            return false;
+        }
+
+        bool Same(DateTimeOffset time, LineKind kind, string sender, string text) =>
+            kind == line.Kind && (time.ToUnixTimeSeconds() == line.Time.ToUnixTimeSeconds()
+                || (time.Second == 0 && time.ToUnixTimeSeconds() / 60 == line.Time.ToUnixTimeSeconds() / 60))
+            && Network.Names.Equals(sender, line.Sender) && text.Trim() == line.PlainText.Trim();
+
+        void Correct(StoredLine record) => Network.App.History.Confirm(Network.Config.Id, Network.HistoryKey(Name), record, line.Time, line.MessageId);
+
+        foreach (var other in Lines)
+        {
+            if (other is { IsImported: true, MessageId: null, IsDeleted: false } && !_replayed.Contains(other)
+                && Same(other.Time, other.Kind, other.Sender, other.PlainText))
+            {
+                _replayed.Add(other);
+                Correct(StoredLine.Of(other));
+                Confirm(other, line.Time, line.MessageId);
+                return true;
+            }
+        }
+
+        if (EarlierImports?.Find(l => Same(l.Time, l.Kind, l.Sender, Irc.Text.FormattedText.Strip(l.Text))) is { } earlier)
+        {
+            EarlierImports.Remove(earlier);
+            Correct(earlier);
+            line.IsImported = true;
+            line.StoredId = Task.FromResult(earlier.Id);
+        }
+
+        return false;
+    }
 
     /// <summary>Whether something that is played again is here from when it happened.</summary>
     internal bool HasSame(ChatLine line) => FindSame(line) is not null;

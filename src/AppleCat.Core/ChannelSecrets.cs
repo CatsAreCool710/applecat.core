@@ -48,8 +48,15 @@ public sealed partial class ChatNetwork
         }
 
         var masks = MasksOf(channel);
+        var ready = _readyAt;
+        var entered = where.EnteredAt;
         foreach (var command in Commands.SplitCommands(commands))
         {
+            if (!IsConnected || _readyAt != ready || !where.IsIn || where.IsClosed || where.EnteredAt != entered)
+            {
+                return;
+            }
+
             // Looked for each time, as the bot can leave while a command waits.
             var bot = BotIn(where, masks);
             if (bot is null && masks.Length > 0)

@@ -56,7 +56,7 @@ public static partial class Commands
 
                 if (here.Window is not null)
                 {
-                    var had = here.Parts.Select(p => p.Title).ToList();
+                    var had = here.Parts.Select(p => p.TalkName).ToList();
                     app.CloseWindow(here);
                     return Answer(c, $"{here.Name} closed{(had.Count == 0 ? "" : $". {Wording.Names(had)} {(had.Count == 1 ? "has its" : "have their")} own place in the list again")}");
                 }
@@ -68,7 +68,7 @@ public static partial class Commands
             case "REMOVE":
                 return RemovePart(c, here, rest.Trim());
             case "TALK":
-                return PartOf(c, here, rest.Trim()) is not { } wantedPart ? Problem(c, here.Parts.Count == 0 ? NoParts : $"{here.Name} doesn't have {rest.Trim()}")
+                return PartOf(c, here, rest.Trim(), next: true) is not { } wantedPart ? Problem(c, here.Parts.Count == 0 ? NoParts : $"{here.Name} doesn't have {rest.Trim()}")
                     : TalkTo(c, wantedPart);
             case "NEXT_CHANNEL" or "PREVIOUS_CHANNEL" or "PREV_CHANNEL":
                 return app.NeighborPart(what.StartsWith('n') || what.StartsWith('N') ? 1 : -1) is { } neighbor ? TalkTo(c, neighbor)
@@ -251,11 +251,48 @@ public static partial class Commands
 
     private const string NoParts = "This buffer has no channels or chats in it. /buffer add puts some in one that you made with /buffer new";
 
-    /// <summary>A channel or private chat that is open, by its name or a part of it. Those of this network go first.</summary>
-    private static Conversation? OpenTalk(CommandCall c, string name) =>
-        c.Network.Find(name) is { IsTalk: true } here ? here
-        : c.App.AllConversations.FirstOrDefault(o => o.IsTalk && o.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-        ?? c.App.Search(name).FirstOrDefault(o => o.IsTalk);
+    /// <summary>Prefer a part that isn't in this buffer yet, then the network in use or the one just left.</summary>
+    private static (Conversation? Part, string? Problem) OpenTalk(CommandCall c, string name, Conversation? buffer = null, ChatNetwork? network = null)
+    {
+        bool Fits(Conversation p) => p.IsTalk && (network is null || p.Network == network);
+        var found = c.App.AllConversations.Where(p => Fits(p) && p.Network.Names.Equals(p.Name, name)).ToList();
+        if (found.Count == 0)
+        {
+            found = c.App.Search(name).Where(Fits).ToList();
+        }
+
+        if (found.Count == 0)
+        {
+            return (null, $"{name} isn't open. Join the channel or open the chat first");
+        }
+
+        if (buffer is not null && found.Exists(p => p.Buffer != buffer))
+        {
+            found.RemoveAll(p => p.Buffer == buffer);
+        }
+
+        if (found.Count == 1)
+        {
+            return (found[0], null);
+        }
+
+        var here = c.Conversation.IsTalk || c.Conversation.Window is { Network.Length: > 0 } ? c.Network : null;
+        var previous = c.App.Previous?.Network;
+        var wanted = found.Find(p => p.Network == here) ?? found.Find(p => p.Network == previous);
+        if (wanted is not null)
+        {
+            return (wanted, null);
+        }
+
+        var networks = found.Select(p => p.Network.Title).Distinct().ToList();
+        if (networks.Count == 1)
+        {
+            return (found[0], null);
+        }
+
+        var example = networks[0].Contains(' ', StringComparison.Ordinal) ? $"\"{networks[0]}\"" : networks[0];
+        return (null, $"{name} is open on {Wording.Names(networks)}. /buffer add -network {example} {name}");
+    }
 
     private static Task<bool> AddParts(CommandCall c, Conversation here, string names)
     {
@@ -264,28 +301,68 @@ public static partial class Commands
             return Problem(c, "Only a buffer made with /buffer new can have channels in it. /buffer new NAME #CHANNEL makes one with a channel");
         }
 
-        var words = CommandCall.Words(names);
-        var parts = words.Select(w => (Word: w, Part: OpenTalk(c, w))).ToList();
-        return words.Length == 0 ? Problem(c, "/buffer add needs a channel or nick")
-            : parts.Find(p => p.Part is null) is { Word: { } missing } ? Problem(c, $"{missing} isn't open. Join the channel or open the chat first")
-            : Hold(c, here, [.. parts.Select(p => p.Part!)]) == 0 ? Problem(c, $"{Wording.Names([.. parts.Select(p => p.Part!.Title)])} {(parts.Count == 1 ? "is" : "are")} in {here.Name} already")
-            : Answer(c, $"{here.Name} has {Wording.Names([.. here.Parts.Select(p => p.Title)])}");
+        var typed = CommandOptions.Read(names, OpenOptions);
+        if (typed.Problem is { } problem)
+        {
+            return Problem(c, problem);
+        }
+
+        var network = typed.Has("network") ? NamedNetwork(c.App, typed["network"]) : null;
+        if (typed.Has("network") && network is null)
+        {
+            return Problem(c, $"There is no network {typed["network"]}");
+        }
+
+        List<Conversation> parts = [];
+        foreach (var word in typed.Words)
+        {
+            var (part, why) = OpenTalk(c, word, here, network);
+            if (part is null)
+            {
+                return Problem(c, why!);
+            }
+
+            parts.Add(part);
+        }
+
+        string Name(Conversation part) => network is not null && parts.Contains(part) ? $"{part.Title} on {network.Title}" : part.TalkName;
+        return parts.Count == 0 ? Problem(c, "/buffer add needs a channel or nick")
+            : Hold(c, here, parts) == 0 ? Problem(c, $"{Wording.Names([.. parts.Select(Name)])} {(parts.Count == 1 ? "is" : "are")} in {here.Name} already")
+            : Answer(c, $"{here.Name} has {Wording.Names([.. here.Parts.Select(Name)])}");
     }
 
     /// <summary>Puts them in, and gives how many weren't there yet.</summary>
     private static int Hold(CommandCall c, Conversation here, IReadOnlyList<Conversation> parts) => parts.Count(p => c.App.Hold(here, p));
 
-    private static Conversation? PartOf(CommandCall c, Conversation here, string name) =>
-        here.Parts.FirstOrDefault(p => p.Network == c.Network && p.Network.Names.Equals(p.Name, name))
-        ?? here.Parts.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-        ?? (name.Length == 0 ? null : here.Parts.FirstOrDefault(p => p.Name.Contains(name, StringComparison.OrdinalIgnoreCase)));
+    private static Conversation? PartOf(CommandCall c, Conversation here, string name, bool next = false)
+    {
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        if (here.Parts.FirstOrDefault(p => $"{p.Title} on {p.Network.Title}".Equals(name, StringComparison.OrdinalIgnoreCase)) is { } named)
+        {
+            return named;
+        }
+
+        var found = here.Parts.Where(p => p.Network.Names.Equals(p.Name, name)).ToList();
+        if (found.Count == 0)
+        {
+            return here.Parts.FirstOrDefault(p => p.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var at = found.IndexOf(c.Conversation);
+        return at < 0 ? found[0] : next ? found[(at + 1) % found.Count] : found[at];
+    }
 
     private static Task<bool> RemovePart(CommandCall c, Conversation here, string name)
     {
         var part = name.Length == 0 ? c.Conversation.IsPart ? c.Conversation : null : PartOf(c, here, name);
+        var title = part?.TalkName;
         return here.Parts.Count == 0 ? Problem(c, NoParts)
             : part is null || !c.App.Release(part) ? Problem(c, $"{here.Name} doesn't have {name}")
-            : Answer(c, $"{part.Title} has its own place in the list again");
+            : Answer(c, $"{title} has its own place in the list again");
     }
 
     private static Task<bool> TalkTo(CommandCall c, Conversation part)
@@ -293,7 +370,7 @@ public static partial class Commands
         // Going to one says which it is. Staying doesn't.
         if (c.App.Current == part)
         {
-            return Answer(c, $"To {part.Title}");
+            return Answer(c, $"To {part.TalkName}");
         }
 
         c.App.Current = part;
@@ -320,9 +397,10 @@ public static partial class Commands
             }
             else if (c.Network.Rules.IsChannel(words[count - 1]) || c.Network.Find(words[count - 1]) is { IsPrivate: true })
             {
-                if (OpenTalk(c, words[count - 1]) is not { } part)
+                var (part, why) = OpenTalk(c, words[count - 1]);
+                if (part is null)
                 {
-                    return Problem(c, $"{words[count - 1]} isn't open. Join it first");
+                    return Problem(c, why!);
                 }
 
                 parts.Insert(0, part);
@@ -349,7 +427,7 @@ public static partial class Commands
 
         c.App.Current = made;
         Hold(c, made, parts);
-        return Answer(c, made.Name + (parts.Count == 0 ? "" : $" has {Wording.Names([.. parts.Select(p => p.Title)])}") + (parts.Count > 0 && made.Levels == Levels.None ? "" : $", {LevelText.Write(made.Levels)}"));
+        return Answer(c, made.Name + (parts.Count == 0 ? "" : $" has {Wording.Names([.. parts.Select(p => p.TalkName)])}") + (parts.Count > 0 && made.Levels == Levels.None ? "" : $", {LevelText.Write(made.Levels)}"));
     }
 
     private static Task<bool> Change(CommandCall c, string text, Levels now, Action<Levels> keep, string title)

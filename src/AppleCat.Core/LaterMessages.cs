@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Irc.Session;
+
 namespace AppleCat.Core;
 
 /// <summary>A message that goes out at a time.</summary>
@@ -26,12 +28,24 @@ public sealed class LaterMessage
     /// <summary>The channel or person.</summary>
     public string Name { get; set; } = "";
 
+    /// <summary>Who the nick belonged to, as far as the server told us.</summary>
+    public string Account { get; set; } = "";
+
+    public string Address { get; set; } = "";
+
+    internal bool HasGone { get; set; }
+
+    // A nick can change or go away while we wait for an answer about it.
+    internal int Changes { get; set; }
+
     public string Text { get; set; } = "";
 
     public DateTimeOffset At { get; set; }
 
     /// <summary>It couldn't go out at its time, and waits for the user to say what becomes of it.</summary>
     public bool IsLate { get; set; }
+
+    public string Reason { get; set; } = "";
 }
 
 /// <summary>
@@ -44,7 +58,12 @@ public sealed class LaterMessages(ChatApp app)
     /// <summary>How late one may go out, such as when the connection was gone for a moment.</summary>
     public static readonly TimeSpan Latest = TimeSpan.FromMinutes(10);
 
+    private const string Gone = "It was sent or removed meanwhile";
+
     private bool _isSending;
+
+    // The numbers in /schedule belong to the last list that was shown.
+    internal IReadOnlyList<LaterMessage>? Shown { get; set; }
 
     /// <summary>Raised after one was added, changed, sent or removed.</summary>
     public event Action? Changed;
@@ -67,7 +86,11 @@ public sealed class LaterMessages(ChatApp app)
         // The longest that is a time, so that 9 pm isn't 9.
         foreach (var end in ends.Reverse())
         {
-            if (ReadTime(rest[..end], now, zone) is { } at)
+            var time = rest[..end];
+            var when = lead.Equals("at", StringComparison.OrdinalIgnoreCase)
+                ? TypedTime.Coming(time.All(char.IsAsciiDigit) ? time + ":00" : time, now, zone)
+                : ReadTime(time, now, zone);
+            if (when is { } at)
             {
                 return (at, rest[end..].Trim());
             }
@@ -110,7 +133,15 @@ public sealed class LaterMessages(ChatApp app)
             return problem;
         }
 
-        app.Settings.Later.Add(new LaterMessage { Network = where.Network.Config.Id, Name = where.Name, Text = text.Trim(), At = at });
+        var message = new LaterMessage { Network = where.Network.Config.Id, Name = where.Name, Text = text.Trim(), At = at };
+        if (where.Kind == ConversationKind.Chat)
+        {
+            var user = SeenInChannel(where.Network, where.Name);
+            message.Account = user?.Account ?? where.CameFrom?.Account ?? "";
+            message.Address = AddressOf(user) ?? where.CameFrom?.Address ?? "";
+        }
+
+        app.Settings.Later.Add(message);
         Save();
         return null;
     }
@@ -126,6 +157,11 @@ public sealed class LaterMessages(ChatApp app)
     public string? Edit(LaterMessage message, string text)
     {
         ArgumentNullException.ThrowIfNull(message);
+        if (!app.Settings.Later.Contains(message))
+        {
+            return Gone;
+        }
+
         if (WhyNot(PlaceOf(message), text) is { } problem)
         {
             return problem;
@@ -136,17 +172,115 @@ public sealed class LaterMessages(ChatApp app)
         return null;
     }
 
-    public void Move(LaterMessage message, DateTimeOffset at)
+    /// <summary>Changes the time. Returns why it can't be changed, or null.</summary>
+    public string? Move(LaterMessage message, DateTimeOffset at)
     {
         ArgumentNullException.ThrowIfNull(message);
-        (message.At, message.IsLate) = (at, false);
+        if (!app.Settings.Later.Contains(message))
+        {
+            return Gone;
+        }
+
+        (message.At, message.IsLate, message.Reason) = (at, false, "");
         Save();
+        return null;
     }
 
-    public void Remove(LaterMessage message)
+    /// <summary>Whether it was still waiting and could be removed.</summary>
+    public bool Remove(LaterMessage message)
     {
-        app.Settings.Later.Remove(message);
+        if (!app.Settings.Later.Remove(message))
+        {
+            return false;
+        }
+
         Save();
+        return true;
+    }
+
+    private static string? AddressOf(UserInfo? user) => user is { User.Length: > 0, Host.Length: > 0 } ? $"{user.User}@{user.Host}" : null;
+
+    private static UserInfo? SeenInChannel(ChatNetwork network, string nick) => network.Conversations
+        .Where(c => c.Kind == ConversationKind.Channel && c.IsIn)
+        .Select(c => c.FindPerson(nick)?.Member.User)
+        .FirstOrDefault(u => u?.Account is not null || AddressOf(u) is not null);
+
+    private static bool SamePerson(ChatNetwork network, LaterMessage message, string? account, string? address) =>
+        message.Account.Length > 0 && !string.IsNullOrEmpty(account) ? network.Names.Equals(account, message.Account)
+        : message.Address.Length > 0 && message.Address.Equals(address, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>An account or address that wasn't known when the message was made.</summary>
+    internal void Seen(ChatNetwork network, UserInfo user)
+    {
+        if (app.Settings.Later.Count == 0)
+        {
+            return;
+        }
+
+        var address = AddressOf(user);
+        var changed = false;
+        foreach (var message in app.Settings.Later)
+        {
+            if (network.Config.Id != message.Network || !network.Names.Equals(user.Nick, message.Name))
+            {
+                continue;
+            }
+
+            if ((message.HasGone || message.Account.Length > 0 || message.Address.Length > 0)
+                && !SamePerson(network, message, user.Account, address))
+            {
+                continue;
+            }
+
+            message.HasGone = false;
+            if (message.Account.Length == 0 && user.Account is { Length: > 0 } account)
+            {
+                message.Account = account;
+                changed = true;
+            }
+
+            if (message.Address.Length == 0 && address is not null)
+            {
+                message.Address = address;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Save();
+        }
+    }
+
+    internal void Left(ChatNetwork network, string? nick = null)
+    {
+        foreach (var message in app.Settings.Later)
+        {
+            if (message.Network == network.Config.Id && (nick is null || network.Names.Equals(nick, message.Name)))
+            {
+                message.HasGone = nick is not null || message.Account.Length > 0 || message.Address.Length > 0;
+                message.Changes++;
+            }
+        }
+    }
+
+    internal void Renamed(ChatNetwork network, string before, string now)
+    {
+        var changed = false;
+        foreach (var message in app.Settings.Later)
+        {
+            if (message.Network == network.Config.Id && network.Names.Equals(message.Name, before) && message.Name != now)
+            {
+                message.Name = now;
+                message.Changes++;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Save();
+        }
     }
 
     /// <summary>The network was removed.</summary>
@@ -162,7 +296,8 @@ public sealed class LaterMessages(ChatApp app)
     public string Describe(LaterMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return $"{(message.IsLate ? "Not sent, was for " : "")}{Wording.Coming(message.At, app.Clock.GetUtcNow())}, to {TitleOf(message)}: {message.Text}";
+        var why = message.Reason.Length > 0 ? $"Not sent, as {message.Reason}. It was to go out " : message.IsLate ? "Not sent. It was to go out " : "";
+        return $"{why}{Wording.Coming(message.At, app.Clock.GetUtcNow())}, to {TitleOf(message)}: {message.Text}";
     }
 
     private ChatNetwork? NetworkOf(LaterMessage message) => app.Networks.FirstOrDefault(n => n.Config.Id == message.Network);
@@ -189,13 +324,12 @@ public sealed class LaterMessages(ChatApp app)
             return $"Can't send it: {obstacle}";
         }
 
-        if (!app.Settings.Later.Remove(message))
+        // Out of the list first. Should AppleCat end just now, it is better lost than said twice.
+        if (!Remove(message))
         {
-            return "It isn't waiting any more";
+            return Gone;
         }
 
-        // Out of the list first. Should AppleCat end just now, it is better lost than said twice.
-        Save();
         var network = NetworkOf(message)!;
         var where = network.Find(message.Name) ?? network.Open(message.Name, ConversationKind.Chat);
         if (await app.DoKeptAsync(message.Text, () => Commands.DoAsync(app, where, message.Text)))
@@ -222,28 +356,54 @@ public sealed class LaterMessages(ChatApp app)
         _isSending = true;
         try
         {
-            var now = app.Clock.GetUtcNow();
-            foreach (var message in All.Where(m => !m.IsLate && m.At <= now).ToList())
+            foreach (var message in All)
             {
-                var isTooLate = now - message.At > Latest;
-                var why = isTooLate ? Obstacle(message) : null;
-                if (!isTooLate && Obstacle(message) is null)
-                {
-                    why = await SendAsync(message);
-                    if (why is null)
-                    {
-                        app.Announcer.Did($"Sent to {message.Name}: {message.Text}");
-                        continue;
-                    }
-                }
-                else if (!isTooLate)
+                // The user could have moved or removed this one while another went out.
+                var now = app.Clock.GetUtcNow();
+                if (message.IsLate || message.At > now || !app.Settings.Later.Contains(message))
                 {
                     continue;
                 }
 
+                var why = Obstacle(message);
+                if (now - message.At <= Latest)
+                {
+                    if (why is not null)
+                    {
+                        continue;
+                    }
+
+                    var network = NetworkOf(message)!;
+                    if (!network.Rules.IsChannel(message.Name) && (message.HasGone || message.Account.Length > 0 || message.Address.Length > 0))
+                    {
+                        var changes = message.Changes;
+                        var person = SeenInChannel(network, message.Name) ?? await network.LookUpAsync(message.Name);
+                        now = app.Clock.GetUtcNow();
+                        if (message.Changes != changes || message.IsLate || message.At > now || !app.Settings.Later.Contains(message) || !network.IsConnected)
+                        {
+                            continue;
+                        }
+
+                        why = person is null ? $"{message.Name} isn't there"
+                            : !SamePerson(network, message, person.Account, AddressOf(person)) ? $"{message.Name} isn't the same person as before"
+                            : null;
+                    }
+
+                    if (why is null && now - message.At <= Latest)
+                    {
+                        why = await SendAsync(message);
+                        if (why is null)
+                        {
+                            app.Announcer.Did($"Sent to {message.Name}: {message.Text}");
+                            continue;
+                        }
+                    }
+                }
+
                 message.IsLate = true;
+                message.Reason = why ?? "AppleCat wasn't running or connected then";
                 Save();
-                app.Announcer.Problem($"The message to {TitleOf(message)} for {Wording.Coming(message.At, now)} wasn't sent{(why is null ? ", as AppleCat wasn't running or connected then" : isTooLate ? $", as {why}" : "")}: {message.Text}. /schedule has it");
+                app.Announcer.Problem($"The message to {TitleOf(message)} that was to go out {Wording.Coming(message.At, now)} wasn't sent, as {message.Reason}: {message.Text}. /schedule has it");
             }
         }
         finally

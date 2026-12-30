@@ -35,7 +35,12 @@ public static partial class Commands
         new("mentions", "[goto NUMBER]", "Lists the latest mentions of you with their numbers, or goes to one", Mentioned),
         new("urls", "[COUNT]", "Lists the newest links here, with the numbers that /url takes", c =>
         {
-            var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 10;
+            var most = 10;
+            if (c.Rest.Length > 0 && (!int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out most) || most < 1))
+            {
+                return Usage(c, "urls");
+            }
+
             var links = LinksIn(c.Conversation).Reverse().Take(most).Index().Reverse().ToList();
             foreach (var (index, (_, line, link)) in links)
             {
@@ -178,12 +183,16 @@ public static partial class Commands
                 return await Problem(c, $"There is no mention {wanted}");
             }
 
-            if (await c.App.OpenAsync(found) is not { } line || c.App.Current is not { } where)
+            if (await c.App.OpenAsync(found, c.Asked) is not { } opened)
             {
                 return await Problem(c, "That message isn't in the history any more");
             }
 
-            c.App.GoToLine(where, line);
+            if (opened.Went)
+            {
+                c.App.GoToLine(opened.Where, opened.Line);
+            }
+
             return true;
         }
 

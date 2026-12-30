@@ -117,6 +117,31 @@ public class MessageCommandTests
         Assert.Equal("PRIVMSG bob :are you there?", await server.Expect("PRIVMSG"));
     });
 
+    [Theory]
+    [InlineData("/url 9")]
+    [InlineData("/url copy 9")]
+    [InlineData("/url goto 9")]
+    public void An_out_of_range_link_gives_the_number_here(string typed) => OneThread.Run(async () =>
+    {
+        await using var t = App(out var cats);
+        var went = false;
+        t.App.LineAsked += (_, _) => went = true;
+        t.App.WindowAsked += (_, _, _) => went = true;
+        async Task Says(string text)
+        {
+            Assert.True(await Type(t, typed).WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal(text, t.App.Announcer.Last);
+            Assert.Equal(text, cats.Lines[^1].Text);
+            Assert.False(went);
+        }
+
+        await Says("No links here");
+        Say(t, "ann", "#cats", "https://one.example/");
+        await Says("There is only 1 link here");
+        Say(t, "bob", "#cats", "https://two.example/ and https://three.example/");
+        await Says("There are only 3 links here");
+    });
+
     [Fact]
     public void Mentions_and_links_have_numbers_to_go_to() => OneThread.Run(async () =>
     {

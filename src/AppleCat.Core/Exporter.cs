@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using System.Globalization;
 using System.IO.Compression;
 using System.Net;
@@ -36,6 +37,9 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
     /// <summary>One of the histories, with the names that go with it. Read before, as only the program's own thread knows them.</summary>
     public sealed record Source(SavedConversation Saved, string Network, string Name, bool IsChannel, ServerRules Rules);
 
+    /// <summary>What was read, including lines left out by the choice of kinds.</summary>
+    internal sealed record ReadBuffer(SavedConversation Saved, HistoryEnd End, int Read);
+
     private const int Page = 2000;
     internal const string NothingKept = "No history for this buffer";
 
@@ -45,31 +49,48 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
     private int _files;
     private int _lines;
     private string? _problem;
+    private readonly List<ReadBuffer> _read = [];
+    private string? _reading;
+    private readonly HashSet<long> _seen = [];
+
+    internal IReadOnlyList<ReadBuffer> Read => _read;
 
     /// <summary>To one file, or into a folder when there are several, or into one zip file.</summary>
     public async Task<ExportResult> RunAsync(IReadOnlyList<Source> sources, string path, bool isFolder)
     {
         var buffers = 0;
-        var part = path + ".part";
+        string? part = null;
         try
         {
             path = Path.GetFullPath(path);
-            part = path + ".part";
             if (choice.MakesZip)
             {
-                _zip = new ZipArchive(Create(part), ZipArchiveMode.Create);
+                _zip = new ZipArchive(Create(path, out part), ZipArchiveMode.Create);
+            }
+
+            var ends = new Dictionary<Source, HistoryEnd>();
+            foreach (var source in sources)
+            {
+                stop.ThrowIfCancellationRequested();
+                _reading = source.Name;
+                ends[source] = source.Saved.End ?? await history.EndAsync(
+                    source.Saved.NetworkId, source.Saved.Name, choice.Since, choice.Until).ConfigureAwait(false);
             }
 
             foreach (var source in sources.Where(_ => choice.HidesNicks))
             {
-                await LearnNicksAsync(source).ConfigureAwait(false);
+                _reading = source.Name;
+                _seen.Clear();
+                await LearnNicksAsync(source, ends[source]).ConfigureAwait(false);
             }
 
             var isOne = sources.Count == 1 && !isFolder && choice.Files == ExportFiles.One;
             foreach (var source in sources)
             {
                 var before = _lines;
-                await WriteAsync(source, isOne && _zip is null ? path : null, _zip is null ? path : "", sources.Count == 1 && !isFolder).ConfigureAwait(false);
+                _reading = source.Name;
+                _seen.Clear();
+                await WriteAsync(source, ends[source], isOne && _zip is null ? path : null, _zip is null ? path : "", sources.Count == 1 && !isFolder).ConfigureAwait(false);
                 buffers += _lines > before ? 1 : 0;
             }
 
@@ -79,9 +100,15 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
                 _zip = null;
                 if (_files > 0)
                 {
-                    File.Move(part, path, overwrite: true);
+                    File.Move(part!, path, overwrite: true);
+                    part = null;
                 }
             }
+        }
+        catch (HistoryException e)
+        {
+            _problem = $"The history of {_reading} can't be read after {Wording.Count(_seen.Count, "line", "lines")}."
+                + (_zip is not null || _files == 0 ? " Nothing was exported. " : " Only complete files were kept. ") + e.Message;
         }
         catch (OperationCanceledException)
         {
@@ -111,7 +138,7 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
                 }
             }
 
-            if (choice.MakesZip)
+            if (part is not null)
             {
                 Delete(part);
             }
@@ -124,7 +151,7 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
 
     private static bool IsOfDisk(Exception e) => e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
-    private async Task WriteAsync(Source source, string? only, string folder, bool isAlone)
+    private async Task WriteAsync(Source source, HistoryEnd through, string? only, string folder, bool isAlone)
     {
         var name = $"{TextLog.FileName(source.Network)} {TextLog.FileName(NameOf(source))}";
         var end = _lines;
@@ -157,9 +184,10 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
         try
         {
             StoredLine? last = null;
-            while (await history.PageAsync(source.Saved.NetworkId, source.Saved.Name, choice.Since ?? DateTimeOffset.UnixEpoch, last, Page).ConfigureAwait(false) is { IsEmpty: false } page)
+            while (await NextAsync(source, through, last).ConfigureAwait(false) is { IsEmpty: false } page)
             {
                 stop.ThrowIfCancellationRequested();
+                Count(page);
                 foreach (var line in page.Where(choice.Has))
                 {
                     var here = choice.Here(line.Time);
@@ -199,17 +227,14 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
 
                 progress?.Report(_lines);
                 last = page[^1];
-
-                // What comes in while it is written is for the next time.
-                if (last.Time > now || last.Time >= choice.Until)
-                {
-                    break;
-                }
             }
 
+            stop.ThrowIfCancellationRequested();
+            CheckCount(through);
             await CloseAsync().ConfigureAwait(false);
+            _read.Add(new ReadBuffer(source.Saved, through, _seen.Count));
         }
-        catch (Exception e) when (e is OperationCanceledException || IsOfDisk(e))
+        catch (Exception e) when (e is OperationCanceledException or HistoryException || IsOfDisk(e))
         {
             // The lines of a file that isn't there were not written.
             _lines = end;
@@ -266,21 +291,27 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
             return (null, new StreamWriter(entry.Open(), encoding));
         }
 
-        return (whole + ".part", new StreamWriter(Create(whole + ".part"), encoding));
+        var stream = Create(whole, out var part);
+        return (part, new StreamWriter(stream, encoding));
     }
 
-    private static FileStream Create(string path)
+    private static FileStream Create(string path, out string part)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var name = $"{path}.{Guid.NewGuid():N}.new";
+        FileStream file;
         try
         {
-            return PrivateFile.Create(path);
+            file = PrivateFile.Create(name, replaces: false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException && !OperatingSystem.IsWindows())
         {
             // Some USB sticks know nothing about whose file it is. What really fails, fails again.
-            return new FileStream(path, FileMode.Create, FileAccess.Write);
+            file = new FileStream(name, FileMode.CreateNew, FileAccess.Write);
         }
+
+        part = name;
+        return file;
     }
 
     private static void Delete(string path)
@@ -306,12 +337,12 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
             case ExportFormat.Html:
                 await file.WriteLineAsync($$"""
                     <!DOCTYPE html>
-                    <html>
+                    <html lang="en">
                     <head>
                     <meta charset="utf-8">
                     <meta name="viewport" content="width=device-width">
                     <title>{{WebUtility.HtmlEncode(title)}}</title>
-                    <style>:root { color-scheme: light dark } body { font-family: system-ui, sans-serif; max-width: 60em; margin: 1em auto; padding: 0 1em; overflow-wrap: anywhere } p { margin: .2em 0 } .event { font-style: italic }</style>
+                    <style>:root { color-scheme: light } a { color: inherit; text-decoration: underline } body { color:#000000; background:#FFFFFF; font-family: system-ui, sans-serif; max-width: 60em; margin: 1em auto; padding: 0 1em; overflow-wrap: anywhere } p { margin: .2em 0 } .event { font-style: italic }</style>
                     </head>
                     <body>
                     <h1>{{WebUtility.HtmlEncode(title)}}</h1>
@@ -399,8 +430,12 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
         });
         foreach (var span in FormattedText.Parse(line.Text))
         {
-            var style = choice.KeepsFormatting ? StyleOf(span.Style) : "";
-            html.Append(style.Length > 0 ? $"<span style=\"{style}\">" : "");
+            var (style, hidden) = choice.KeepsFormatting ? StyleOf(span.Style) : ("", false);
+            if (style.Length > 0)
+            {
+                html.Append(hidden ? "<span title=\"Hidden text\"" : "<span").Append(" style=\"").Append(style).Append("\">");
+            }
+
             var at = 0;
             foreach (var link in Links.Find(span.Text, rules).Where(l => IsWeb(l.Target)).OrderBy(l => l.Start))
             {
@@ -417,23 +452,54 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
 
     private static bool IsWeb(string target) => Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 
-    private static string StyleOf(TextStyle style)
+    private static (string Style, bool Hidden) StyleOf(TextStyle style)
     {
-        var (front, back) = style.Reversed ? (style.Background, style.Foreground) : (style.Foreground, style.Background);
-        static string Color(TextColor color) => ReadableColors.From(color) is var c ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : "";
-        return string.Join(';', new[]
+        var front = style.Foreground is { } text ? ReadableColors.From(text) : Rgb.Black;
+        var back = style.Background is { } behind ? ReadableColors.From(behind) : Rgb.White;
+        if (style.Reversed)
+        {
+            (front, back) = (back, front);
+        }
+
+        var hidden = style.Foreground is not null && style.Background is not null && front == back;
+        var readable = ReadableColors.On(back, front);
+        var css = string.Join(';', new[]
         {
             style.Bold ? "font-weight:bold" : "",
             style.Italic ? "font-style:italic" : "",
             style.Underline || style.Strikethrough ? $"text-decoration:{(style.Underline ? "underline" : "")} {(style.Strikethrough ? "line-through" : "")}" : "",
             style.Monospace ? "font-family:monospace" : "",
-            front is { } text ? "color:" + Color(text) : "",
-            back is { } behind ? "background:" + Color(behind) : "",
+            style.Reversed || style.Foreground is not null || readable != Rgb.Black ? "color:" + ChatColors.Write(readable) : "",
+            style.Reversed || style.Background is not null ? "background:" + ChatColors.Write(back) : "",
         }.Where(s => s.Length > 0));
+        return (css, hidden);
+    }
+
+    private Task<ImmutableArray<StoredLine>> NextAsync(Source source, HistoryEnd through, StoredLine? after) =>
+        history.PageAsync(source.Saved.NetworkId, source.Saved.Name, choice.Since, choice.Until, through.LastId, after, Page);
+
+    // A late confirmation can move a line past the cursor. Seeing it twice would hide a missing one.
+    private void Count(ImmutableArray<StoredLine> page)
+    {
+        foreach (var line in page)
+        {
+            if (!_seen.Add(line.Id))
+            {
+                throw new HistoryException("The history changed while it was being exported");
+            }
+        }
+    }
+
+    private void CheckCount(HistoryEnd through)
+    {
+        if (_seen.Count != through.Count)
+        {
+            throw new HistoryException("The history changed while it was being exported");
+        }
     }
 
     /// <summary>All who are in it get their number first, so that they are also found in what was said before they spoke.</summary>
-    private async Task LearnNicksAsync(Source source)
+    private async Task LearnNicksAsync(Source source, HistoryEnd through)
     {
         if (!source.IsChannel)
         {
@@ -441,9 +507,10 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
         }
 
         StoredLine? last = null;
-        while (await history.PageAsync(source.Saved.NetworkId, source.Saved.Name, choice.Since ?? DateTimeOffset.UnixEpoch, last, Page).ConfigureAwait(false) is { IsEmpty: false } page)
+        while (await NextAsync(source, through, last).ConfigureAwait(false) is { IsEmpty: false } page)
         {
             stop.ThrowIfCancellationRequested();
+            Count(page);
             foreach (var line in page)
             {
                 foreach (var nick in line.Kind is LineKind.Message or LineKind.Action or LineKind.Notice ? [line.Sender, line.RelayedBy] : NamedIn(line.Text))
@@ -453,11 +520,9 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
             }
 
             last = page[^1];
-            if (last.Time > now || last.Time >= choice.Until)
-            {
-                break;
-            }
         }
+
+        CheckCount(through);
     }
 
     private string NickFor(string nick) => nick.Length == 0 ? "" : _nicks.TryGetValue(nick, out var its) ? its : _nicks[nick] = $"nick{_nicks.Count + 1}";

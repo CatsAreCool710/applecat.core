@@ -21,6 +21,93 @@ namespace AppleCat.Core.Tests;
 public class HelpTests
 {
     [Fact]
+    public void Each_link_on_a_commands_page_has_a_target() => OneThread.Run(async () =>
+    {
+        static void Check(string page)
+        {
+            var body = System.Xml.Linq.XElement.Parse("<div>" + page + "</div>");
+            var targets = body.Descendants().Select(e => e.Attribute("id")?.Value).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var links = body.Descendants("a").Select(a => a.Attribute("href")!.Value).ToList();
+            Assert.NotEmpty(links);
+            Assert.Empty(links.Where(l => !l.StartsWith('#') || !targets.Contains(l[1..])).Distinct());
+        }
+
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        {
+            Check(HelpPage.Commands(version));
+        }
+
+        await using var t = new TestApp();
+        var own = HelpPage.Commands(t.App);
+        Check(own);
+        Assert.Contains("href=\"#hilight\">/highlight</a>", own, StringComparison.Ordinal);
+        t.App.Kind = ClientKind.Cli;
+        Check(HelpPage.Commands(t.App));
+    });
+
+    [Fact]
+    public void Inline_commands_on_a_page_have_their_own_style()
+    {
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        {
+            var page = HelpPage.Commands(version);
+            var body = System.Xml.Linq.XElement.Parse("<div>" + page + "</div>");
+            Assert.Contains(body.Descendants("p").SelectMany(p => p.Elements("code")), c => c.Value == "/set keep_left_channels");
+            Assert.Contains(body.Descendants("li").SelectMany(p => p.Elements("code")), c => c.Value == "/help search");
+            Assert.DoesNotContain(body.DescendantNodes().OfType<System.Xml.Linq.XText>(), t => t.Parent?.Name != "code" && t.Value.Contains('`'));
+        }
+    }
+
+    [Theory]
+    [InlineData("part", "/set keep_left_channels")]
+    [InlineData("find", "/help search")]
+    public void Help_reads_the_command_without_the_marks_around_it(string name, string example) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/help " + name));
+        Assert.Contains(example, t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain('`', t.Listener.Said[^1]);
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains(example, StringComparison.Ordinal));
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains('`'));
+    });
+
+    [Fact]
+    public void The_commands_page_explains_where_to_find_those_of_the_program() => OneThread.Run(async () =>
+    {
+        static void Check(string page, bool terminal)
+        {
+            var start = System.Xml.Linq.XElement.Parse("<div>" + page + "</div>").Elements("p").Select(p => p.Value);
+            Assert.Contains(terminal ? "/bind -list has those of the terminal." : "Everything in the menus is a command too. /bind -list lists them.", start);
+        }
+
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        {
+            Check(HelpPage.Commands(version), version.IsTerminal);
+        }
+
+        await using var t = new TestApp();
+        Check(HelpPage.Commands(t.App), terminal: false);
+        t.App.Kind = ClientKind.Cli;
+        Check(HelpPage.Commands(t.App), terminal: true);
+    });
+
+    [Theory]
+    [InlineData("0.1.0-dev.57", true)]
+    [InlineData("0.1.0", false)]
+    public void The_update_setting_starts_with_the_kind_of_build_installed(string build, bool dev)
+    {
+        Assert.Equal(dev, new Preferences().TakesDev(build));
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Mac })
+        {
+            var body = System.Xml.Linq.XElement.Parse("<div>" + HelpPage.Settings(version, []) + "</div>");
+            var setting = Assert.Single(body.Descendants("li"), e => e.Element("b")?.Value == "update_channel");
+            Assert.Contains("It comes as the kind of build you installed", setting.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("It comes as stable", setting.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("It comes as dev", setting.Value, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void Every_command_has_help_with_an_example()
     {
         var missing = string.Join("\n", Commands.All.Where(c => Help.For(c) is not { Examples.Length: > 0 }).Select(c => $"{c.Name} {c.Usage}: {c.About}"));
@@ -72,6 +159,21 @@ public class HelpTests
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     }
 
+    [Theory]
+    [InlineData("windows", "%APPDATA%")]
+    [InlineData("linux", "~/.config")]
+    [InlineData("mac", "~/Library/Application Support")]
+    public void Import_names_only_the_folder_for_this_system(string system, string expected)
+    {
+        string[] folders = ["%APPDATA%", "~/.config", "~/Library/Application Support"];
+        foreach (var program in new[] { "desktop", "terminal" })
+        {
+            var help = Help.Read("help.md", program, system).SelectMany(c => c.Sections).Single(s => s.Name == "import");
+            var text = string.Join(' ', help.Paragraphs);
+            Assert.Equal(expected, Assert.Single(folders, folder => text.Contains(folder, StringComparison.Ordinal)));
+        }
+    }
+
     [Fact]
     public void Marks_leave_whole_sentences()
     {
@@ -112,6 +214,25 @@ public class HelpTests
         {
             Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set " + name), name);
         }
+    });
+
+    [Fact]
+    public void The_example_of_a_received_message_goes_to_the_channel() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        await server.Send(":me!u@h JOIN #cats");
+        await t.Until(() => t.Network.Find("#cats")?.IsIn == true, "in #cats");
+        var cats = t.Conversation("#cats");
+        var example = Assert.Single(Help.Categories.SelectMany(c => c.Sections).Single(s => s.Name == "recv").Examples,
+            e => e.Text.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.True(await Commands.TypedAsync(t.App, cats, example.Text));
+        await t.Until(() => t.App.Conversations.Any(c => c.Lines.Any(l => l.PlainText == "Hello")), "Hello");
+        Assert.Contains(cats.Lines, l => l.PlainText == "Hello");
+        Assert.Null(t.Network.Find("ann"));
     });
 
     [Fact]

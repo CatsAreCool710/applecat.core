@@ -189,9 +189,19 @@ internal static partial class CommandCompletion
             case "buffer" when Word(1) is "GOTO" or "BESIDE" or "BELOW":
                 return Rest(app.AllConversations.Select(c => c.Title), words, 2);
             case "buffer" when Word(1) == "ADD":
-                return here.Network.Conversations.Where(c => c.IsTalk && c.Buffer != here.Buffer).Select(c => c.Name);
+                var addWords = CommandOptions.SplitWords(string.Join(' ', words.Skip(2)));
+                var networkAt = addWords.FindIndex(w => !w.IsQuoted && w.Text.Equals("-network", StringComparison.OrdinalIgnoreCase));
+                if (networkAt >= 0 && networkAt == addWords.Count - 1)
+                {
+                    return networks.Select(n => n.Contains(' ', StringComparison.Ordinal) ? $"\"{n}\"" : n);
+                }
+
+                var on = networkAt >= 0 ? addWords[networkAt + 1].Text : null;
+                var open = app.AllConversations.Where(c => c.IsTalk && c.Buffer != here.Buffer
+                    && (on is null || c.Network.Title.Equals(on, StringComparison.OrdinalIgnoreCase))).Select(c => c.Name).Distinct();
+                return at == 2 ? open.Append("-network") : open;
             case "buffer" when Word(1) is "REMOVE" or "TALK":
-                return here.Buffer.Parts.Select(c => c.Name);
+                return Rest(here.Buffer.Parts.Select(c => c.TalkName), words, 2);
             case "buffer" when Word(1) is "MOVE" or "ORDER":
                 return at != 2 ? [] : Word(1) == "ORDER" ? ["up", "down", "first", "last", "name"] : ["up", "down", "first", "last"];
             case "layout" when at == 1:
@@ -298,9 +308,14 @@ internal static partial class CommandCompletion
                 return Verbs.Of(name);
             case "dcc" when Word(1) == "SEND" && at >= 3:
                 return Files(string.Concat(words.Skip(3).Select(w => w + " ")), word);
+            case "dcc" when Word(1) == "GET" && Word(2) == "-NEW":
+                var waiting = app.Files.All.Where(t => t.State == TransferState.Offered && t.Network == here.Network);
+                return at == 3 ? waiting.Select(t => t.Nick).Distinct(here.Network.Names)
+                    : Rest(waiting.Where(t => here.Network.Names.Equals(t.Nick, words[3])).Select(t => t.Name), words, 4);
             case "dcc" when at == 2 && Word(1) is "GET" or "CLOSE":
-                return app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Nick)
+                var nicks = app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Nick)
                     .Concat(app.DirectChats.All.Where(d => d.Network == here.Network).Select(d => d.Nick)).Distinct(here.Network.Names);
+                return Word(1) == "GET" ? nicks.Append("-new") : nicks;
             case "dcc" when Word(1) is "GET" or "CLOSE":
                 return Rest(app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Name), words, 3);
             case "dcc" when at == 2 && Word(1) == "TRUST":
@@ -398,6 +413,7 @@ internal static partial class CommandCompletion
     /// <summary>What is in the folder of the path being typed. Paths can have spaces, so only what comes after the last of those is a choice.</summary>
     private static List<string> Files(string before, string word)
     {
+        var quote = before.Length == 0 && word.StartsWith('"') ? "\"" : "";
         var typed = (before + word).TrimStart('"');
         var skipped = before.TrimStart('"').Length;
         var end = typed.LastIndexOfAny(['/', '\\']) + 1;
@@ -409,7 +425,7 @@ internal static partial class CommandCompletion
                 .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(i => folder + i.Name + (i is DirectoryInfo ? Path.DirectorySeparatorChar : ""))
                 .Where(f => f.StartsWith(typed, StringComparison.OrdinalIgnoreCase) && f.Length > skipped)
-                .Select(f => f[skipped..])];
+                .Select(f => quote + f[skipped..])];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
         {

@@ -72,6 +72,275 @@ public sealed class ExtensionTests : IDisposable
     private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
 
     [Fact]
+    public void A_working_update_loads_an_enabled_script_even_after_a_failure() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(all.ScriptFolder);
+        File.WriteAllText(all.ScriptPath("own"), "missing();");
+        t.App.Settings.Extensions["own"] = new() { IsOn = true };
+        all.Start();
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Null(all.Find("own"));
+
+        var file = Path.Combine(_folder, "own.js");
+        File.WriteAllText(file, "applecat.command('hello', () => applecat.speak('fixed'));");
+        Assert.Null(all.Install(ExtensionPackage.OfScript(file), loads: false));
+        Assert.True(await Type(t, "/hello"));
+        Assert.Equal("fixed", Said(t)[^1]);
+    });
+
+    [Fact]
+    public void When_a_script_update_fails_the_old_script_and_its_files_come_back() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "own")).FullName;
+        ExtensionPackage Make(string version, string start = "")
+        {
+            var file = Path.Combine(_folder, "own.js");
+            File.WriteAllText(Path.Combine(folder, "words.txt"), version);
+            File.WriteAllText(file, $"// @version {version}\n// @file words.txt Words\n{start}\napplecat.command('hello', () => applecat.speak('{version}'));");
+            return ExtensionPackage.OfScript(file);
+        }
+
+        Assert.Null(all.Install(Make("1.0"), loads: true));
+        var problem = all.Install(Make("1.1", "missing();"), loads: false);
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Contains("from before is still there", problem, StringComparison.Ordinal);
+        Assert.Equal("1.0", all.InfoOf("own", false).Version);
+        Assert.Equal("1.0", File.ReadAllText(Path.Combine(all.ScriptFolder, "own", "words.txt")));
+        Assert.True(await Type(t, "/hello"));
+        Assert.Equal("1.0", Said(t)[^1]);
+        Assert.Null(all.Install(Make("1.2"), loads: false));
+        Assert.True(await Type(t, "/hello"));
+        Assert.Equal("1.2", Said(t)[^1]);
+    });
+
+    [Fact]
+    public void A_typing_mistake_keeps_the_previous_script_running() => OneThread.Run(async () =>
+    {
+        await using var t = Start("applecat.command('hello', () => applecat.speak('still here'));");
+        Assert.Contains("line 1", Load(t, "own", "let = ;"), StringComparison.Ordinal);
+        t.Failures.Clear();
+        Assert.True(await Type(t, "/hello"));
+        Assert.Equal("still here", Said(t)[^1]);
+    });
+
+    [Theory]
+    [InlineData("needs 0.1.0, API 99", "needs a newer AppleCat")]
+    [InlineData("systems Elsewhere", "works only on Elsewhere")]
+    public void A_script_that_would_not_work_is_not_loaded(string need, string message) => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(all.ScriptFolder);
+        File.WriteAllText(all.ScriptPath("own"), "// @" + need);
+        Assert.False(await Type(t, "/script load own"));
+        Assert.Contains(message, Said(t)[^1], StringComparison.Ordinal);
+        Assert.Null(all.Find("own"));
+    });
+
+    [Fact]
+    public void An_unloaded_script_can_be_turned_off_after_it_failed_at_the_start() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(all.ScriptFolder);
+        File.WriteAllText(all.ScriptPath("own"), "missing();");
+        t.App.Settings.Extensions["own"] = new() { IsOn = true };
+        all.Start();
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.False(await Type(t, "/plugin unload own"));
+        Assert.True(await Type(t, "/script unload OWN"));
+        Assert.Equal("own won't be loaded at the start any more", Said(t)[^1]);
+        Assert.False(t.App.Settings.Extensions["own"].IsOn);
+        all.Start();
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
+    public void A_failed_script_leaves_no_capability_to_be_asked_for() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), folder: _folder) { Server = server };
+        Assert.Contains("missing", Load(t, "own", "applecat.wantCapability('example.org/badges'); missing();"), StringComparison.Ordinal);
+        t.Failures.Clear();
+        await t.App.StartAsync();
+        await server.Accept("message-tags example.org/badges");
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.DoesNotContain(await server.Rest(t), line => line.StartsWith("CAP REQ", StringComparison.Ordinal) && line.Contains("example.org/badges", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Two_mistakes_that_take_turns_are_told_once_each() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider();
+        await using var t = Start("", clock);
+        var all = t.App.Extensions;
+        void Tell(string text) => all.Report(all.Find("own")!, new InvalidOperationException(text));
+        for (var i = 0; i < 20; i++)
+        {
+            Tell("first");
+            Tell("second");
+        }
+
+        var count = t.Failures.Count;
+        t.Failures.Clear();
+        Assert.Equal(2, count);
+        Assert.Equal(["own: first", "own: second"], Said(t));
+        Tell("third");
+        Tell("fourth");
+        Assert.Single(t.Failures);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Tell("first");
+        Assert.Equal(2, t.Failures.Count);
+        Assert.Null(all.Load("own", false));
+        Tell("first");
+        Assert.Equal(3, t.Failures.Count);
+        t.Failures.Clear();
+    });
+
+    [Fact]
+    public void A_draft_remembers_the_script_that_was_open_before_typing() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var draft = new ScriptDraft(path);
+        Assert.Equal(DraftState.None, draft.State);
+        draft.Keep("first");
+        var kept = new ScriptDraft(path);
+        Assert.Equal(DraftState.There, kept.State);
+        Assert.Equal("first", kept.Text);
+
+        var time = File.GetLastWriteTimeUtc(path);
+        Assert.Null(t.App.Extensions.Save("own", "2"));
+        File.SetLastWriteTimeUtc(path, time);
+        draft.Keep("second");
+        var changed = new ScriptDraft(path);
+        Assert.Equal(DraftState.ScriptChanged, changed.State);
+        Assert.Equal("second", changed.Text);
+        changed.Keep("third");
+        Assert.Equal(DraftState.ScriptChanged, new ScriptDraft(path).State);
+        changed.Forget();
+        Assert.Equal(DraftState.None, new ScriptDraft(path).State);
+    });
+
+    [Theory]
+    [InlineData(-1, DraftState.ScriptChanged)]
+    [InlineData(1, DraftState.There)]
+    public void Older_drafts_are_compared_by_time(int days, DraftState expected) => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        File.WriteAllText(path + ".unsaved", "before");
+        File.SetLastWriteTimeUtc(path + ".unsaved", File.GetLastWriteTimeUtc(path).AddDays(days));
+        var draft = new ScriptDraft(path);
+        Assert.Equal(expected, draft.State);
+        Assert.Equal("before", draft.Text);
+    });
+
+    [Fact]
+    public void An_unreadable_draft_stays_even_when_the_new_changes_are_forgotten() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var old = path + ".unsaved";
+        File.WriteAllText(old, "unread");
+        ScriptDraft draft;
+        using (var held = File.Open(old, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            draft = new ScriptDraft(path);
+            Assert.Equal(DraftState.Unreadable, draft.State);
+            Assert.Equal(old, draft.FileName);
+        }
+
+        draft.Forget();
+        draft.Keep("new");
+        Assert.NotEqual(old, draft.FileName);
+        Assert.Equal("new", new ScriptDraft(path).Text);
+        draft.Forget();
+        Assert.Equal("unread", File.ReadAllText(old));
+        Assert.Equal("unread", new ScriptDraft(path).Text);
+    });
+
+    [Fact]
+    public void Two_editors_do_not_overwrite_each_others_drafts() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var original = new ScriptDraft(path);
+        original.Keep("initial");
+        var second = new ScriptDraft(path);
+        original.Keep("first");
+        second.Keep("second");
+        Assert.NotEqual(original.FileName, second.FileName);
+        Assert.Equal("first", File.ReadAllText(original.FileName));
+        var third = new ScriptDraft(path);
+        second.Keep("second again");
+        third.Keep("third");
+        second.Forget();
+        Assert.Equal("third", new ScriptDraft(path).Text);
+        third.Forget();
+        Assert.Equal("first", new ScriptDraft(path).Text);
+    });
+
+    [Fact]
+    public void An_unreadable_draft_marker_leaves_both_files_alone() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var original = new ScriptDraft(path);
+        original.Keep("first");
+        var mark = original.FileName + ".from";
+        var before = File.ReadAllText(mark);
+        using (var held = File.Open(mark, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var second = new ScriptDraft(path);
+            Assert.Equal(DraftState.Unreadable, second.State);
+            second.Keep("second");
+            Assert.NotEqual(original.FileName, second.FileName);
+            second.Forget();
+        }
+
+        Assert.Equal(before, File.ReadAllText(mark));
+        Assert.Equal("first", new ScriptDraft(path).Text);
+    });
+
+    [Fact]
+    public void A_script_gives_text_without_losing_the_draft() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("addwords", (text, where) => {
+              where.draft = text;
+              applecat.speak(where.draft);
+            });
+            """);
+        var ann = t.Conversation("ann");
+        ann.Draft = "started";
+        Assert.True(await Type(t, "/addwords more"));
+        Assert.Equal("started", ann.Draft);
+        Assert.Contains("started more", Said(t));
+        Assert.Equal("more", ann.TakeWaiting());
+    });
+
+    [Fact]
+    public void A_script_does_not_overwrite_the_open_box() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("addwords", (text, where) => { where.draft = text; });
+            """);
+        var client = new ExtensionWindowTests.Program { Input = "started" };
+        t.App.Client = client;
+        Assert.True(await Type(t, "/addwords more"));
+        Assert.Equal("started", client.Input);
+        Assert.Equal("more", t.Conversation("ann").TakeWaiting());
+    });
+
+    [Fact]
     public void What_a_plugin_needs_is_found_beside_it()
     {
         // No list of .NET says so in an app on a Mac.
@@ -87,6 +356,71 @@ public sealed class ExtensionTests : IDisposable
         Assert.Null(PluginRunner.LibraryIn(_folder, new("Other")));
         Assert.Equal(Path.Combine(_folder, native), PluginRunner.NativeIn(_folder, "purr"));
         Assert.Null(PluginRunner.NativeIn(_folder, "other"));
+    }
+
+    [Theory]
+    [InlineData(2, "where.fold('ann')", "e.isPublic", "where.keepsHistory", "fetch(url, { redirect: 'manual' })")]
+    [InlineData(3, "net.traffic")]
+    [InlineData(4, "net.host", "e.tags", "e.senderRoles", "e.note", "e.parameters", "applecat.on('serverReply', f)")]
+    [InlineData(4, "applecat.on('message', ({ tags, note }) => {})")]
+    [InlineData(5, "applecat.can('menus')")]
+    [InlineData(6, "where.loadOlder()", "line.replyTo")]
+    [InlineData(7, "where.line(id)", "net.keepsHistory(name)")]
+    [InlineData(8, "applecat.uuid()")]
+    [InlineData(10, "applecat.help('About')")]
+    [InlineData(11, "applecat.use('one')", "applecat.provide({})", "applecat.limit(2, 1)", "applecat.waitFor(here)",
+        "applecat.seconds('1h')", "applecat.messages(text)", "applecat.openLink(url)", "net.whisper(nick, text)",
+        "e.isTalk", "new URL(text)", "URL.canParse(text)", "applecat.command('a', { forms:{} })", "applecat.command('b', { words: {} })")]
+    [InlineData(11, "applecat.command('a', { forms })", "applecat.command('a', { words: choices, run })")]
+    public void The_script_check_knows_when_each_feature_came(int api, params string[] examples) =>
+        CheckFeatures(api, examples);
+
+    private void CheckFeatures(int api, params string[] examples)
+    {
+        Directory.CreateDirectory(_folder);
+        var file = Path.Combine(_folder, "own.js");
+        Assert.All(examples, example =>
+        {
+            List<string> Check(int needs)
+            {
+                File.WriteAllText(file, $"// A test.\n// @needs 0.1.0, API {needs}\n{example};");
+                return ExtensionCheck.Script(file);
+            }
+
+            Assert.Contains(Check(api - 1), line => line.Contains($"came with API {api}.", StringComparison.Ordinal));
+            Assert.DoesNotContain(Check(api), line => line.Contains("came with API", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public void The_check_covers_each_name_with_an_api_number_in_the_guide()
+    {
+        var guide = ScriptGuide();
+        var features = System.Text.RegularExpressions.Regex.Matches(guide, @"(?m)^- `(?:applecat\.)?(?<name>new URL|\w+)\b.*?Needs API (?<api>\d+)\.");
+        Assert.NotEmpty(features);
+        foreach (System.Text.RegularExpressions.Match feature in features)
+        {
+            var name = feature.Groups["name"].Value;
+            var api = int.Parse(feature.Groups["api"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var example = name switch
+            {
+                "new URL" => "new URL(text)",
+                "traffic" => "net.traffic",
+                "whisper" or "keepsHistory" => $"net.{name}(text)",
+                "loadOlder" or "line" => $"where.{name}(id)",
+                _ => $"applecat.{name}(text)",
+            };
+            CheckFeatures(api, example);
+        }
+    }
+
+    [Fact]
+    public void Words_and_host_can_also_be_names_of_the_scripts_own()
+    {
+        Directory.CreateDirectory(_folder);
+        var file = Path.Combine(_folder, "own.js");
+        File.WriteAllText(file, "// A test.\nconst words = [], host = 'localhost', forms = {}, note = 'later';");
+        Assert.DoesNotContain(ExtensionCheck.Script(file), line => line.Contains("came with API", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -153,6 +487,38 @@ public sealed class ExtensionTests : IDisposable
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static async Task Close(TestApp t) => await t.Network.CloseAsync(t.Network.Find("#Cats")!);
+    });
+
+    [Fact]
+    public void Scripts_see_the_same_sender_and_text_as_the_channel_behind_a_bridge() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            let heard;
+            applecat.on("message", e => {
+              heard = [e.sender.name, e.relayedBy, e.text, e.isTalk, e.account ?? "none", e.senderRoles.length].join(" ");
+            });
+            applecat.command("heard", (_, where) => {
+              const line = applecat.networks[0].find("#cats").lines(1)[0];
+              where.print(heard + " / " + [line.sender, line.relayedBy, line.text].join(" "));
+            });
+            """);
+        t.Network.Handle(new JoinedEvent("#cats", new UserInfo("me"), IsSelf: true));
+        Assert.True(await Type(t, "/bridge relay"));
+        t.Network.Handle(From("relay", "<zed> paris") with
+        {
+            Conversation = "#cats",
+            IsFromBot = true,
+            Account = "thebridge",
+            SenderRoles = ["bot"],
+        });
+        Assert.True(await Type(t, "/heard"));
+        Assert.Equal("zed relay paris true none 0 / zed relay paris", Texts(t)[^1]);
+
+        t.Network.SetIgnored("relay", true);
+        t.Network.Handle(From("relay", "<zed> hidden") with { Conversation = "#cats" });
+        Assert.DoesNotContain("hidden", Texts(t, "#cats"));
+        Assert.True(await Type(t, "/heard"));
+        Assert.Equal("zed relay paris true none 0 / zed relay paris", Texts(t)[^1]);
     });
 
     [Fact]
@@ -284,6 +650,29 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Examples_in_script_help_are_plain_and_name_the_scripts_settings() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.help(`
+            - \`/set own.show off\`: \`/set own.show on\` turns it on again
+            - \`/set own.size 3\`: changes it here
+            - \`/set own.\`: lists this script's settings
+            - \`/set other.show off\`: turns it off elsewhere
+
+            ## show
+            - \`/set OWN.sho on\`: turns it on
+            - \`/set own.SHOW off\`: turns it off
+            `);
+            applecat.conversationSetting("size", { about: "Size", default: 2, least: 1, most: 4 });
+            applecat.setting("show", { about: "Show it", default: true });
+            """);
+        Assert.True(await Type(t, "/help script own"));
+        var examples = t.App.Extensions.Check("own", isPlugin: false).Where(s => s.Contains("/set ", StringComparison.Ordinal));
+        Assert.Contains("OWN.sho", Assert.Single(examples), StringComparison.Ordinal);
+        Assert.Contains("For example, /set own.show off: /set own.show on turns it on again", Texts(t));
+    });
+
+    [Fact]
     public void Its_help_has_its_commands_settings_texts_and_variables() => OneThread.Run(async () =>
     {
         await using var t = Start("""
@@ -358,6 +747,33 @@ public sealed class ExtensionTests : IDisposable
 
         // Those two faces have no words for what they are.
         Assert.Equal(2, ExtensionHelp.Missing(t.App.Extensions.Find("own")!).Count);
+    });
+
+    [Fact]
+    public void A_script_can_change_its_settings_and_gets_a_reason_when_it_cannot() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            const loud = applecat.setting("loud", { default: false });
+            const size = applecat.setting("size", { about: "How big", default: 2, least: 1, most: 5 });
+            const shape = applecat.setting("shape", { default: "round", choices: ["round", "square"] });
+            applecat.command("change", (_, where) => {
+              loud.value = true;
+              size.value = 4;
+              shape.value = "square";
+              try { size.value = 6; } catch (error) { where.print(error.message); }
+              where.print([loud.value, size.value, shape.value].join(" "));
+            });
+            """);
+        Assert.True(await Type(t, "/change"));
+        Assert.Equal("true 4 square", Texts(t)[^1]);
+        Assert.Contains(Texts(t), line => line.Contains("How big", StringComparison.Ordinal) && line.Contains('5'));
+
+        var settings = new SettingsStore(_folder);
+        settings.Save(t.App.Settings);
+        var kept = settings.Load().Extensions["own"].Values;
+        Assert.Equal("on", kept["loud"]);
+        Assert.Equal("4", kept["size"]);
+        Assert.Equal("square", kept["shape"]);
     });
 
     [Fact]
@@ -449,6 +865,230 @@ public sealed class ExtensionTests : IDisposable
         // Stopped, it is done with. Let through, there is no connection to send it on.
         Assert.True(await Type(t, "no"));
         Assert.False(await Type(t, "yes"));
+    });
+
+    [Theory]
+    [InlineData("where.print('between')")]
+    [InlineData("where.network.server.loadOlder()")]
+    public void A_wait_in_a_script_goes_on_only_after_the_whole_call(string between) => OneThread.Run(async () =>
+    {
+        await using var t = Start($$"""
+            applecat.on("line", () => {});
+            applecat.command("order", (text, where) => {
+                let words = "first";
+                const done = (async () => { await Promise.resolve(); words += " third"; })();
+                {{between}};
+                words += " second";
+                return done.then(() => { applecat.speak(words); });
+            });
+            """);
+        Assert.True(await Type(t, "/order").WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Contains("first second third", Said(t));
+    });
+
+    [Fact]
+    public void Waiting_parts_of_a_starting_script_see_all_of_its_work() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.on("line", () => {});
+            let words = "first";
+            Promise.resolve().then(() => applecat.speak(words));
+            applecat.print("between");
+            words += " second";
+            """);
+        Assert.Contains("first second", Said(t));
+    });
+
+    private sealed class AdjustedClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public TimeSpan Passed { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Passed.Ticks;
+    }
+
+    [Fact]
+    public void Setting_the_clock_back_does_not_extend_a_scripts_wait() => OneThread.Run(async () =>
+    {
+        var clock = new AdjustedClock();
+        await using var t = Start("""
+            const limit = applecat.limit(1, 10);
+            applecat.command("allowed", () => {
+                applecat.speak(limit.left() + " " + limit.allows());
+            });
+            """, clock);
+        Assert.True(await Type(t, "/allowed"));
+        clock.Now = clock.Now.AddHours(-2);
+        clock.Passed = TimeSpan.FromSeconds(3);
+        Assert.True(await Type(t, "/allowed"));
+        clock.Passed = TimeSpan.FromSeconds(10);
+        Assert.True(await Type(t, "/allowed"));
+        Assert.Equal(["0 true", "7 false", "0 true"], Said(t));
+    });
+
+    [Fact]
+    public void A_script_can_wait_thirty_days_and_repeat_after_thirty_more() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = Start("""
+            applecat.after(30 * 86400, () => applecat.print("once"));
+            applecat.every(30 * 86400, () => applecat.print("again"));
+            """, clock);
+        void Days(int count)
+        {
+            clock.Advance(TimeSpan.FromDays(count));
+            t.App.Extensions.Tick();
+        }
+
+        Days(25);
+        Assert.Empty(Texts(t));
+        Days(5);
+        Assert.Equal(["once", "again"], Texts(t));
+        Days(25);
+        Assert.Equal(["once", "again"], Texts(t));
+        Days(5);
+        Assert.Equal(["once", "again", "again"], Texts(t));
+    });
+
+    [Theory]
+    [InlineData("after", "NaN")]
+    [InlineData("every", "NaN")]
+    [InlineData("after", "Infinity")]
+    [InlineData("every", "1e50")]
+    public void An_impossible_time_names_the_timer(string timer, string value) => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var problem = Load(t, "late", $"applecat.{timer}({value}, () => {{}});");
+        Assert.NotNull(problem);
+        Assert.Contains(timer, problem, StringComparison.Ordinal);
+        Assert.Contains(timer, Assert.Single(t.Failures).Message, StringComparison.Ordinal);
+        t.Failures.Clear();
+        Assert.Null(t.App.Extensions.Find("late"));
+    });
+
+    [Fact]
+    public void An_unloaded_script_cannot_leave_a_variable_or_add_new_commands() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("goneafter", (_, where) => {
+                where.run("/script unload own");
+                for (const add of [
+                    () => applecat.variable("mood", "old"),
+                    () => applecat.command("stale", () => {}),
+                    () => applecat.action("late", {title: "Late", run: () => {}}),
+                ]) {
+                    try { add(); } catch (e) { applecat.speak(e.message); }
+                }
+            });
+            """);
+        var old = Assert.Single(t.App.Extensions.Loaded);
+        _ = await Type(t, "/goneafter").WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.True(old.IsUnloaded);
+        Assert.False(t.App.HasVariable("own.mood"));
+        Assert.Empty(old.Actions);
+        Assert.Empty(old.Commands);
+        Assert.Equal(3, Said(t).Count(s => s.Contains("unloaded", StringComparison.Ordinal) && s != "own unloaded"));
+        Assert.Null(Load(t, "own", "applecat.variable('mood', 'new');"));
+        Assert.Equal("new", Variables.Fill("$own.mood", t.Network, t.App.Current!));
+    });
+
+    [Fact]
+    public void A_callback_cannot_add_things_to_an_unloaded_extension() => OneThread.Run(async () =>
+    {
+        await using var t = Start("");
+        var old = Assert.Single(t.App.Extensions.Loaded);
+        t.App.Extensions.Unload(old);
+        Assert.Throws<InvalidOperationException>(() => old.AddVariable("color", "a color", () => "red"));
+        Assert.Throws<InvalidOperationException>(() => old.AddSetting(new ExtensionSetting("color", "a color", "red")));
+        Assert.Throws<InvalidOperationException>(() => old.AddConversationSetting(new ExtensionSetting("color", "a color", "red")));
+        Assert.Throws<InvalidOperationException>(() => old.AddTimer(TimeSpan.Zero, () => { }, false));
+        Assert.Throws<InvalidOperationException>(() => old.OnTyped((_, s) => s));
+        Assert.Throws<InvalidOperationException>(() => old.OnFile(_ => { }));
+        Assert.Throws<InvalidOperationException>(() => old.SetStatus("test", "old"));
+    });
+
+    [Theory]
+    [InlineData("{broken")]
+    [InlineData(null)]
+    [InlineData("null")]
+    public void A_damaged_store_keeps_the_original_and_uses_the_last_good_copy(string? damaged) => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var folder = Directory.CreateDirectory(Path.Combine(t.App.Extensions.ScriptFolder, "data", "own"));
+        var file = Path.Combine(folder.FullName, "store.json");
+        if (damaged is not null)
+        {
+            File.WriteAllText(file, damaged);
+        }
+
+        File.WriteAllText(file + ".old", """{"count":"7"}""");
+        const string Source = """
+            applecat.variable("count", String(store.get("count")));
+            store.set("count", store.get("count") + 1);
+            """;
+        Assert.Null(Load(t, "own", Source));
+        Assert.Equal("7", Variables.Fill("$own.count", t.Network, t.App.Current!));
+        Assert.Single(Said(t), s => s.Contains("store.json.old", StringComparison.Ordinal));
+        if (damaged is not null)
+        {
+            Assert.Equal(damaged, File.ReadAllText(file + ".broken"));
+        }
+
+        Assert.Equal("""{"count":"7"}""", File.ReadAllText(file + ".old"));
+        Assert.Null(Load(t, "own", Source));
+        Assert.Equal("8", Variables.Fill("$own.count", t.Network, t.App.Current!));
+        Assert.Single(Said(t), s => s.Contains("store.json.old", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Two_damaged_stores_are_left_alone_and_the_script_is_told() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var folder = Directory.CreateDirectory(Path.Combine(t.App.Extensions.ScriptFolder, "data", "own"));
+        var file = Path.Combine(folder.FullName, "store.json");
+        File.WriteAllText(file, "{broken");
+        File.WriteAllText(file + ".old", "{also broken");
+        var problem = Load(t, "own", "store.set('key', 1);");
+        Assert.NotNull(problem);
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Contains("store.json.old", problem, StringComparison.Ordinal);
+        Assert.Equal("{broken", File.ReadAllText(file));
+        Assert.Equal("{also broken", File.ReadAllText(file + ".old"));
+    });
+
+    [Fact]
+    public void Only_the_script_keeps_names_of_old_channels_it_still_knows() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var extension = new Extension(t.App.Extensions, "test", isPlugin: false, _folder);
+        using var runner = new ScriptRunner(extension, "let first;");
+        runner.Start();
+        for (var i = 0; i < 300; i++)
+        {
+            var channel = t.Network.Open("#channel" + i, ConversationKind.Channel);
+            runner.Evaluate((i == 0 ? "first = " : "") + $"applecat.conversation('{channel.Name}')");
+            await t.Network.CloseAsync(channel);
+            if (i is 90 or 190 or 290)
+            {
+                await Task.Delay(5);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+
+        var field = typeof(ScriptRunner).GetField("_known", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var names = (System.Collections.IDictionary)field.GetValue(runner)!;
+        Assert.True(names.Count < 100, $"{names.Count} names kept");
+        Assert.Equal($"#channel0 channel {t.Network.Title} 0 0 false", runner.Evaluate("""
+            first.print("gone");
+            [first.title, first.kind, first.network.name, first.people.length, first.lines().length, first.isCurrent].join(" ")
+            """));
     });
 
     [Fact]
@@ -792,8 +1432,7 @@ public sealed class ExtensionTests : IDisposable
         Assert.Same(message, t.App.Extensions.Filter(t.Network, message));
     });
 
-    [Fact]
-    public void Every_event_is_in_the_guide()
+    private static string ScriptGuide()
     {
         // These tests also run where there is no source.
         var at = new DirectoryInfo(AppContext.BaseDirectory);
@@ -803,11 +1442,69 @@ public sealed class ExtensionTests : IDisposable
         }
 
         Assert.SkipWhen(at is null, "The guide isn't beside these tests");
-        var guide = File.ReadAllText(Path.Combine(at!.FullName, "docs", "scripting.md"));
-        Assert.All(EventKinds.All, k => Assert.Contains($"- `{k}`:", guide, StringComparison.Ordinal));
-        var told = System.Text.RegularExpressions.Regex.Matches(guide[guide.IndexOf("### From networks", StringComparison.Ordinal)..guide.IndexOf("## Everything a script has", StringComparison.Ordinal)], @"(?m)^- `(\w+)`:").Select(m => m.Groups[1].Value);
-        Assert.Empty(told.Except(EventKinds.All));
+        return File.ReadAllText(Path.Combine(at!.FullName, "docs", "scripting.md"));
     }
+
+    [Fact]
+    public void Every_event_is_in_the_guide()
+    {
+        var guide = ScriptGuide();
+        var events = guide[guide.IndexOf("### From networks", StringComparison.Ordinal)..guide.IndexOf("## Everything a script has", StringComparison.Ordinal)];
+        var told = System.Text.RegularExpressions.Regex.Matches(events, @"(?m)^- `(\w+)`:.*").ToDictionary(m => m.Groups[1].Value, m => m.Value, StringComparer.Ordinal);
+        Assert.Empty(told.Keys.Except(EventKinds.All));
+        var missing = new List<string>();
+        foreach (var kind in EventKinds.All)
+        {
+            Assert.True(told.TryGetValue(kind, out var line), kind);
+            foreach (var property in EventKinds.Find(kind)!.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                var name = ScriptValues.Lower(property.Name);
+                if (property.CanRead && !line.Contains($"`{name}`", StringComparison.Ordinal) && !events.Contains($"`e.{name}`", StringComparison.Ordinal))
+                {
+                    missing.Add($"{kind}.{name}");
+                }
+            }
+        }
+
+        Assert.True(missing.Count == 0, string.Join(", ", missing));
+    }
+
+    [Fact]
+    public void The_names_a_script_sees_are_in_the_guide() => OneThread.Run(async () =>
+    {
+        var guide = ScriptGuide();
+        await using var t = Start("""
+            applecat.command("names", (text, where) => {
+              const names = Object.getOwnPropertyNames;
+              const all = value => [...names(value), ...names(Object.getPrototypeOf(value))].filter(n => n !== "constructor");
+              const url = new URL("https://example.org/");
+              const lists = [names(applecat), all(where.network), all(where), names(where.lines(1)[0]), [...all(url), "canParse"]];
+              lists.forEach(list => where.print(list.join(" ")));
+            });
+            """);
+        t.Network.Handle(From("ann", "one"));
+        Assert.True(await Type(t, "/names"));
+        var lines = Texts(t).TakeLast(5).ToArray();
+        var missing = new List<string>();
+        void Check(int index, string kind, string section)
+        {
+            foreach (var name in lines[index].Split(' '))
+            {
+                if (name != "password" && !System.Text.RegularExpressions.Regex.IsMatch(section, $@"`(?:applecat\.|URL\.)?{name}(?:`|\()"))
+                {
+                    missing.Add($"{kind}.{name}");
+                }
+            }
+        }
+
+        string Part(string start, string end) => guide[guide.IndexOf(start, StringComparison.Ordinal)..guide.IndexOf(end, StringComparison.Ordinal)];
+        Check(0, "applecat", guide);
+        Check(1, "network", Part("### A network", "### A buffer"));
+        Check(2, "buffer", Part("### A buffer", "### Servers with more to them"));
+        Check(3, "line", Part("- `lines(count)`", "- `line(id)`"));
+        Check(4, "URL", Part("- `new URL(", "- `programs.run"));
+        Assert.True(missing.Count == 0, string.Join(", ", missing));
+    });
 
     [Fact]
     public void Scripts_leave_messages_whole_and_hear_nothing_of_the_ignored() => OneThread.Run(async () =>
@@ -891,6 +1588,37 @@ public sealed class ExtensionTests : IDisposable
         Assert.False(t.App.Settings.Extensions["broken"].IsOn);
         Assert.Equal(4, t.Failures.Count);
         t.Failures.Clear();
+    });
+
+    [Fact]
+    public void A_menu_can_run_its_own_command_despite_an_alias_and_another_extension() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("clear", (_, where) => where.print("script"));
+            applecat.command("mine", (_, where) => where.run("/clear", { own: true }));
+            applecat.command("aliased", (_, where) => where.print("alias"));
+            """);
+        var folder = Path.Combine(t.App.Extensions.PluginFolder, "AppleCat.TestPlugin");
+        Directory.CreateDirectory(folder);
+        var built = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!, "AppleCat.TestPlugin.dll");
+        File.Copy(built, Path.Combine(folder, "AppleCat.TestPlugin.dll"));
+        Assert.True(await Type(t, "/plugin load applecat.testplugin"));
+        var plugin = t.App.Extensions.Find("AppleCat.TestPlugin")!;
+        var count = 0;
+        plugin.AddCommand("clear", "", "Counts", _ =>
+        {
+            count++;
+            return Task.FromResult(true);
+        });
+        t.App.Settings.Aliases["clear"] = "/aliased";
+        Assert.True(await Type(t, "/clear"));
+        Assert.Equal("alias", Texts(t)[^1]);
+        Assert.True(await Type(t, "/mine"));
+        Assert.Equal("script", Texts(t)[^1]);
+        Assert.True(await plugin.RunOwnAsync(t.App.Current!, "clear", ""));
+        Assert.Equal(1, count);
+        Assert.True(await Commands.RunOwnAsync(t.App, t.App.Current!, "clear", ""));
+        Assert.Empty(Texts(t));
     });
 
     [Fact]
@@ -981,6 +1709,85 @@ public sealed class ExtensionTests : IDisposable
         Assert.True(await Type(t, "/alarm"));
         Assert.Contains(t.Alerts, a => a.Kind == AlertKind.Script && a.Text == "Wake up");
     });
+
+    [Fact]
+    public void Scripts_use_the_apps_web_handler_for_both_kinds_of_fetch() => OneThread.Run(async () =>
+    {
+        using var site = new ScriptSite();
+        await using var t = new TestApp(folder: _folder, web: site);
+        t.Network.OpenChat("ann");
+        t.App.Current = t.Network.Find("ann");
+        Assert.Null(Load(t, "own", """
+            async function read() {
+              const first = await fetch("http://127.0.0.1:0/first");
+              const second = await fetch("http://127.0.0.1:0/second", { redirect: "manual" });
+              applecat.print("Read " + await first.text() + " and " + await second.text());
+            }
+            read().catch(() => applecat.print("Read failed"));
+            """));
+        await t.Until(() => Texts(t).Any(line => line.StartsWith("Read ", StringComparison.Ordinal)), "the two answers");
+        Assert.Contains("Read /first and /second", Texts(t));
+    });
+
+    private sealed class ScriptSite : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage { Content = new StringContent(request.RequestUri!.AbsolutePath) });
+    }
+
+    [Theory]
+    [InlineData("reply")]
+    [InlineData("page")]
+    [InlineData("question")]
+    [InlineData("program")]
+    public void Unloading_a_script_ends_its_waiting_command(string kind) => OneThread.Run(async () =>
+    {
+        using var site = new WaitingSite();
+        var question = new TaskCompletionSource<IReadOnlyList<string>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var program = new ExtensionWindowTests.Program { Pending = question.Task };
+        await using var t = new TestApp(folder: _folder, web: site);
+        t.App.Client = program;
+        t.App.Current = t.Network.Server;
+        var work = kind switch
+        {
+            "reply" => "applecat.waitFor(where)",
+            "page" => "fetch('http://127.0.0.1:0/wait')",
+            "question" => "applecat.ask('Who?')",
+            _ => OperatingSystem.IsWindows()
+                ? $"programs.run({System.Text.Json.JsonSerializer.Serialize(Path.Combine(Environment.SystemDirectory, "cmd.exe"))}, '/d', '/c', 'for /l %i in (1,1,5000) do @echo %i')"
+                : "programs.run('/bin/sleep', '5')",
+        };
+        Assert.Null(Load(t, "own", $$"""
+            applecat.command("waiting", async (_, where) => {
+              const answer = {{work}};
+              where.print("Waiting");
+              await answer;
+              where.print("Done");
+            });
+            """));
+        try
+        {
+            var pending = Type(t, "/waiting");
+            Assert.Contains(t.Network.Server.Lines, line => line.PlainText == "Waiting");
+            Assert.False(pending.IsCompleted);
+            t.App.Extensions.Unload(t.App.Extensions.Loaded.Single());
+            Assert.False(await pending.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.DoesNotContain(t.Network.Server.Lines, line => line.PlainText == "Done");
+        }
+        finally
+        {
+            question.TrySetResult(null);
+        }
+    });
+
+    private sealed class WaitingSite : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new HttpResponseMessage();
+        }
+    }
 
     [Fact]
     public void A_script_sends_a_form_with_a_file() => OneThread.Run(async () =>

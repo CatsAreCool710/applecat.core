@@ -35,6 +35,10 @@ public static class ProgramVersion
     public static bool IsNewer(string version, string than) =>
         NuGetVersion.TryParse(version, out var one) && NuGetVersion.TryParse(than, out var other) && one > other;
 
+    /// <summary>Whether the version is known to meet the minimum, including the minimum itself.</summary>
+    internal static bool IsAtLeast(string version, string least) =>
+        NuGetVersion.TryParse(version, out var one) && NuGetVersion.TryParse(least, out var other) && one >= other;
+
     /// <summary>
     /// What scripts and plugins can use, as a number that goes up when something is added after a
     /// version is out. The versions of AppleCat for each system count for themselves, and this is the

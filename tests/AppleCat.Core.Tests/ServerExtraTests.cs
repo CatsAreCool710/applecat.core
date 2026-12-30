@@ -42,6 +42,155 @@ public sealed class ServerExtraTests : IDisposable
     }
 
     [Fact]
+    public void A_message_follows_forty_channels_in_four_lines_and_the_last_channel_opens() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.Current = t.Network.Server;
+        t.App.Preferences.GoesToJoined = true;
+        var names = Enumerable.Range(1, 40).Select(i => "#cats" + i).ToArray();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/join " + string.Join(',', names)));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/msg bot after"));
+        await server.Expect("PRIVMSG bot after");
+        var lines = (await server.Rest(t)).Where(l => l.StartsWith("JOIN ", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.Equal(names, lines.SelectMany(l => l[5..].Split(',')));
+        Assert.True(server.Received.IndexOf(lines[^1]) < server.Received.IndexOf("PRIVMSG bot after"));
+        await server.Send(":me!u@h JOIN #cats1", ":me!u@h JOIN #cats40");
+        await t.Until(() => t.App.Current?.Name == "#cats40", "the last channel opens");
+    });
+
+    [Fact]
+    public void The_limit_on_friends_is_said_once_when_the_list_grows_past_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        const int limit = Irc.IrcNetwork.MostWatched;
+        string[] Warnings() => [.. t.Listener.Take().Where(l => l.Contains($"first {limit} friends", StringComparison.Ordinal))];
+        var n = t.Network;
+        n.SetFriends([.. Enumerable.Range(1, limit).Select(i => "friend" + i)], true);
+        Assert.Empty(Warnings());
+        n.SetFriend("extra", true);
+        Assert.Single(Warnings());
+        n.SetFriend("another", true);
+        Assert.Empty(Warnings());
+        n.SetFriends(["extra", "another"], false);
+        n.SetFriend("new", true);
+        Assert.Single(Warnings());
+    });
+
+    [Fact]
+    public void A_saved_friend_list_uses_the_same_limit_on_the_next_connection() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.Friends.AddRange(Enumerable.Range(1, Irc.IrcNetwork.MostWatched + 1).Select(i => "friend" + i));
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.ConnectedFor is not null, "connected");
+        Assert.Single(t.Listener.Take(), l => l.Contains($"first {Irc.IrcNetwork.MostWatched} friends", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void News_of_what_the_server_offers_cannot_be_turned_off() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("batch cap-notify");
+        await t.Until(() => t.Network.Can("cap-notify"), "capabilities");
+        var here = t.Network.Server;
+        Assert.False(await Commands.TypedAsync(t.App, here, "/cap off CAP-NOTIFY"));
+        Assert.Empty(config.UnwantedCapabilities);
+        Assert.DoesNotContain(ServerCapabilities.All, c => c.Names.Contains("cap-notify"));
+        Assert.NotNull(ServerCapabilities.TitleOf("cap-notify"));
+
+        config.UnwantedCapabilities.Add("cap-notify");
+        Assert.DoesNotContain("cap-notify", t.Network.BuildSettings(null).UnwantedCapabilities);
+        Assert.DoesNotContain("Turned off by you", ServerCapabilities.Page(t.Network), StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/cap"));
+        Assert.DoesNotContain(here.Lines, l => l.Text.StartsWith("Turned off by you", StringComparison.Ordinal));
+        await server.Send("PING :done");
+        await server.Expect("PONG");
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("CAP REQ -", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_capability_request_can_be_refused(bool showsChanges) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.UnwantedCapabilities = ["away-notify"];
+        await using var t = new TestApp(config) { Server = server };
+        t.App.Preferences.ShowsCapabilities = showsChanges;
+        await t.App.StartAsync();
+        await server.Accept("batch");
+        await server.Send(":s CAP me NEW :away-notify");
+        await t.Until(() => t.Network.OfferedCapabilities.ContainsKey("away-notify"), "offered");
+        var here = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/cap off batch"));
+        await server.Expect("CAP REQ -batch");
+        const string warning = "Without it, AppleCat can't ask for missed messages";
+        Assert.Contains(warning, ServerCapabilities.TitleOf("batch"), StringComparison.Ordinal);
+        Assert.Contains(here.Lines, l => l.Text.StartsWith("Asked the server to turn off batch", StringComparison.Ordinal) && l.Text.Contains(warning, StringComparison.Ordinal));
+        await server.Send(":s CAP me NAK :-batch");
+        await t.Until(() => here.Lines.Any(l => l.Text.Contains("refused to turn off batch", StringComparison.Ordinal)), "refused");
+        Assert.True(t.Network.Can("batch"));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/cap on away-notify"));
+        await server.Expect("CAP REQ away-notify");
+        Assert.Contains(here.Lines, l => l.Text.StartsWith("Asked the server to turn on away-notify", StringComparison.Ordinal));
+        await server.Send(":s CAP me NAK :away-notify", ":s NOTICE me :after");
+        await t.Until(() => here.Lines.Any(l => l.Text.Contains("after", StringComparison.Ordinal)), "after both refusals");
+        Assert.False(t.Network.Can("away-notify"));
+        Assert.Equal(2, here.Lines.Count(l => l.Text.Contains("refused", StringComparison.OrdinalIgnoreCase)));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_user_is_told_of_each_refusal_even_with_capability_news_off(bool showsChanges) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.UnwantedCapabilities = ["away-notify"];
+        await using var t = new TestApp(config) { Server = server };
+        t.App.Preferences.ShowsCapabilities = showsChanges;
+        await t.App.StartAsync();
+        await server.Accept("batch");
+        await server.Send(":s CAP me NEW :away-notify");
+        await t.Until(() => t.Network.OfferedCapabilities.ContainsKey("away-notify"), "offered");
+        var here = t.Network.Server;
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, here, "/cap on away-notify"));
+            await server.Expect("CAP REQ away-notify");
+        }
+
+        await server.Send(":s CAP me NAK :away-notify", ":s CAP me NAK :away-notify", ":s NOTICE me :both answers");
+        await t.Until(() => here.Lines.Any(l => l.Text.Contains("both answers", StringComparison.Ordinal)), "after the refusals");
+        Assert.Equal(2, here.Lines.Count(l => l.Text.Contains("refused", StringComparison.OrdinalIgnoreCase)));
+    });
+
+    [Fact]
+    public void A_reaction_needs_a_way_to_say_which_message_it_is_for() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("message-tags", "CLIENTTAGDENY=*,-draft/react ");
+        await t.Until(() => t.Network.Can("message-tags") && t.Network.Rules.Tokens.ContainsKey("CLIENTTAGDENY"), "the tag rules");
+        Assert.False(t.Network.CanReact);
+        await server.Send(":s 005 me CLIENTTAGDENY=*,-draft/react,-draft/reply :ok");
+        await t.Until(() => t.Network.CanReact, "both tags are allowed");
+    });
+
+    [Fact]
     public void A_script_says_more_about_a_message() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

@@ -214,7 +214,8 @@ public sealed partial class ChatApp
             return line with { Line = line.Line with { IsOwn = isOwn, IsMention = isMention, Level = level | HistoryStore.Imported } };
         }
 
-        var (added, known, isLost) = (0, 0, false);
+        var file = new HistoryStore.LogImport();
+        var (added, isLost) = (0, false);
         var isStopped = false;
         var problem = await WithLogAsync(
             async stop =>
@@ -222,13 +223,13 @@ public sealed partial class ChatApp
                 var piece = new List<LogLine>();
                 async Task PutAsync()
                 {
-                    if (await History.ImportAsync(id, key, piece, LogKey) is not { } count)
+                    if (await History.ImportAsync(id, key, piece, LogKey, file) is not { } count)
                     {
                         isLost = true;
                         return;
                     }
 
-                    (added, known) = (added + count, known + piece.Count - count);
+                    added += count;
                     piece.Clear();
                 }
 
@@ -259,7 +260,12 @@ public sealed partial class ChatApp
             await network.ShowImportedAsync(found.Buffer);
         }
 
-        return new(added, known, isStopped, isStopped ? null : isLost ? "It can't be put into the history" + (History.Problem is { } why ? ": " + why : "") : problem);
+        if (file.Missed > 0)
+        {
+            problem ??= $"{Wording.Count(file.Missed, "line", "lines")} couldn't be added because too many are alike at the same time";
+        }
+
+        return new(added, file.Known, isStopped, isStopped ? null : isLost ? "It can't be put into the history" + (History.Problem is { } why ? ": " + why : "") : problem);
     }
 
     /// <summary>Does something with a log on another thread, one at a time. Gives what went wrong, or null.</summary>

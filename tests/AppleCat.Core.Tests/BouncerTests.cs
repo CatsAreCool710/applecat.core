@@ -28,6 +28,103 @@ public sealed class BouncerTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    private static BouncerNetworkEvent Told(string id, string name) => new(new BouncerNetwork(id,
+        ImmutableSortedDictionary<string, string>.Empty.Add("name", name).Add("state", "connected")), IsRemoved: false);
+
+    [Theory]
+    [InlineData("libra", "")]
+    [InlineData("", "12")]
+    [InlineData("", "")]
+    public void The_bouncer_says_when_it_did_not_find_the_network_we_asked_for(string name, string id) => OneThread.Run(async () =>
+    {
+        var config = new NetworkConfig
+        {
+            Name = "Bouncer",
+            Nick = "me",
+            Host = "bnc.test",
+            ConnectAtStart = false,
+            Bouncer = BouncerKind.Soju,
+            BouncerNetwork = name,
+            BouncerNetworkId = id,
+        };
+        await using var t = new TestApp(config);
+        for (var i = 0; i < 2; i++)
+        {
+            t.Network.Handle(Told("1", "other"));
+            t.Network.Handle(Told("2", "libera"));
+            t.Network.Handle(new ReadyEvent(BouncerKind.Soju));
+            var answers = t.Listener.Take().Where(s => s.Contains("nothing can be joined or said here", StringComparison.Ordinal));
+            if (name.Length + id.Length == 0)
+            {
+                Assert.Empty(answers);
+            }
+            else
+            {
+                var answer = Assert.Single(answers);
+                Assert.Contains(name.Length > 0 ? name : id, answer, StringComparison.Ordinal);
+                Assert.Contains("/bouncer list", answer, StringComparison.Ordinal);
+                if (name.Length > 0)
+                {
+                    Assert.Contains("libera", answer, StringComparison.Ordinal);
+                }
+            }
+
+            t.Network.Handle(new Irc.Net.DisconnectedEvent(Irc.Net.DisconnectReason.Requested, "", null, null));
+        }
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void A_network_known_by_name_can_follow_a_rename_on_the_bouncer(bool taken, bool ambiguous) => OneThread.Run(async () =>
+    {
+        var config = new NetworkConfig
+        {
+            Name = "Bouncer",
+            Nick = "me",
+            Host = "bnc.test",
+            ConnectAtStart = false,
+            Bouncer = BouncerKind.Soju,
+            BouncerUser = "ann",
+        };
+        await using var t = new TestApp(config);
+        ChatNetwork Add(string name, string id, int port) => t.App.AddNetwork(new NetworkConfig
+        {
+            Name = name,
+            Host = config.Host,
+            Port = port,
+            Nick = config.Nick,
+            ConnectAtStart = false,
+            Bouncer = config.Bouncer,
+            BouncerUser = config.BouncerUser,
+            BouncerNetwork = "Libera",
+            BouncerNetworkId = id,
+        });
+
+        var here = Add("Here", "", 6697);
+        var elsewhere = Add("Elsewhere", "", 6698);
+        var known = taken ? Add("Already here", "7", 6697) : here;
+        var duplicate = ambiguous ? Add("Duplicate", "", 6697) : null;
+        t.Network.Handle(Told("7", "libera"));
+        if (duplicate is not null)
+        {
+            t.Network.Handle(Told("7", "renamed"));
+            Assert.Equal(("", "Libera"), (duplicate.Config.BouncerNetworkId, duplicate.Config.BouncerNetwork));
+            Assert.Equal(("", "Libera"), (here.Config.BouncerNetworkId, here.Config.BouncerNetwork));
+            return;
+        }
+
+        Assert.Equal("7", known.Config.BouncerNetworkId);
+        t.Network.Handle(Told("7", "renamed"));
+        Assert.Equal("renamed", known.Config.BouncerNetwork);
+        Assert.Equal(("", "Libera"), (elsewhere.Config.BouncerNetworkId, elsewhere.Config.BouncerNetwork));
+        if (taken)
+        {
+            Assert.Equal(("", "Libera"), (here.Config.BouncerNetworkId, here.Config.BouncerNetwork));
+        }
+    });
+
     [Fact]
     public void What_soju_is_told_is_quoted()
     {
@@ -117,6 +214,123 @@ public sealed class BouncerTests : IDisposable
         Assert.Contains("only does that on my net", t.App.Announcer.Last, StringComparison.Ordinal);
         Assert.True(Commands.HasSecret(t.App, t.Network.Server, "/bouncer login libera meow hunter2"));
         Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("hunter2", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("| 2  | MODE me | MODE me |", true)]
+    [InlineData("| ?  | MODE me | MODE me |", false)]
+    [InlineData("| 2", false)]
+    public void Taking_away_ZNC_commands_counts_them_and_removes_the_last_one_first(string second, bool complete) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Bouncer, config.BouncerUser, config.BouncerNetwork) = (BouncerKind.Znc, "me", "libera");
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        async Task Tell()
+        {
+            await server.Expect("PING applecat-networks");
+            await server.Send(":*status!znc@znc.in PRIVMSG me :| libera | Yes | irc.test | me!u@h | 12 |", ":s PONG s applecat-networks");
+        }
+
+        await Tell();
+        await t.Until(() => t.Network.BouncerNetworks.Count == 1, "the network");
+        var clear = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer commands libera none");
+        await Tell();
+        Assert.Equal("ZNC *perform List", await server.Expect("ZNC *perform "));
+        foreach (var line in new[]
+        {
+            "+----+---------+----------+", "| Id | Perform | Expanded |", "+----+---------+----------+",
+            "| 1  | WHOIS me | WHOIS me |", second, "+----+---------+----------+",
+        })
+        {
+            await server.Send($":*perform!znc@znc.in PRIVMSG me :{line}");
+        }
+
+        Assert.Equal(complete, await clear.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+        var lines = await server.Rest(t);
+        string[] expected = complete ? ["ZNC *perform List", "ZNC *perform :Del 2", "ZNC *perform :Del 1"] : ["ZNC *perform List"];
+        Assert.Equal(expected, lines.Where(l => l.StartsWith("ZNC *perform ", StringComparison.Ordinal)));
+        Assert.Contains(complete ? "2 commands" : "Nothing was changed", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("; ;")]
+    public void An_empty_request_cannot_clear_soju_commands(string extra) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(Soju["sasl ".Length..]);
+        await t.Until(() => t.Network.IsConnected, "connected");
+        (config.Bouncer, config.BouncerNetwork) = (BouncerKind.Soju, "libera");
+        t.Network.Handle(Told("7", "libera"));
+
+        var listed = Commands.TypedAsync(t.App, t.Network.Server, $"/bouncer commands libera {extra}");
+        await server.Expect("PING applecat-networks");
+        await server.Send(":s PONG s applecat-networks");
+
+        await listed.WaitAsync(TimeSpan.FromSeconds(25), TestContext.Current.CancellationToken);
+        var lines = await server.Rest(t);
+        Assert.DoesNotContain(lines, l => l.Contains("network update", StringComparison.Ordinal));
+        Assert.Contains("libera", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Asking_ZNC_for_the_commands_on_connect_leaves_them_alone() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Bouncer, config.BouncerUser, config.BouncerNetwork) = (BouncerKind.Znc, "me", "libera");
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        async Task Tell()
+        {
+            await server.Expect("PING applecat-networks");
+            await server.Send(":*status!znc@znc.in PRIVMSG me :| libera | Yes | irc.test | me!u@h | 12 |", ":s PONG s applecat-networks");
+        }
+
+        await Tell();
+        await t.Until(() => t.Network.BouncerNetworks.Count == 1, "the network");
+        var listed = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer commands libera");
+        await Tell();
+        Assert.True(await listed.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var lines = await server.Rest(t);
+        Assert.Equal(["ZNC *perform List"], lines.Where(l => l.StartsWith("ZNC *perform ", StringComparison.Ordinal)));
+        Assert.DoesNotContain(lines, l => l.Contains("LoadMod", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_command_typed_on_one_line_stays_one_command_on_soju() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(Soju["sasl ".Length..]);
+        await t.Until(() => t.Network.IsConnected, "connected");
+        (config.Bouncer, config.BouncerNetwork) = (BouncerKind.Soju, "libera");
+        t.Network.Handle(Told("7", "libera"));
+
+        var set = Commands.SetBouncerCommandsAsync(t.Network, "libera", ["/msg bot hello; there"]);
+        var sent = await server.Expect("PRIVMSG BouncerServ :network update ");
+        Assert.Equal("PRIVMSG BouncerServ :network update \"libera\" -connect-command \"PRIVMSG bot :hello; there\"", sent);
+        await server.Expect("PING applecat-networks");
+        await server.Send(":s PONG s applecat-networks");
+        Assert.True(await set.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        var clear = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer commands libera none");
+        await server.Expect("PING applecat-networks");
+        await server.Send(":s PONG s applecat-networks");
+        Assert.Equal("PRIVMSG BouncerServ :network update \"libera\" -connect-command \"\"", await server.Expect("PRIVMSG BouncerServ :network update "));
+        await server.Expect("PING applecat-networks");
+        await server.Send(":s PONG s applecat-networks");
+        Assert.True(await clear.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Contains("libera", t.App.Announcer.Last, StringComparison.Ordinal);
     });
 
     [Fact]

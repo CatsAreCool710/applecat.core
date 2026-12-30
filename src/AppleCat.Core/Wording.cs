@@ -21,6 +21,7 @@ using System.Text;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
+using AppleCat.Irc.Text;
 
 namespace AppleCat.Core;
 
@@ -28,6 +29,28 @@ namespace AppleCat.Core;
 public sealed class Wording(Func<Preferences> preferences)
 {
     private static CultureInfo Culture => CultureInfo.CurrentCulture;
+
+    /// <summary>For dates sent to others, the same year as $date, but names in the user's language.</summary>
+    internal static CultureInfo PlainDates
+    {
+        get
+        {
+            var culture = Culture;
+            if (culture.DateTimeFormat.Calendar is GregorianCalendar)
+            {
+                return culture;
+            }
+
+            if (culture.OptionalCalendars.OfType<GregorianCalendar>().FirstOrDefault() is not { } calendar)
+            {
+                return CultureInfo.InvariantCulture;
+            }
+
+            var plain = (CultureInfo)culture.Clone();
+            plain.DateTimeFormat.Calendar = calendar;
+            return plain;
+        }
+    }
 
     /// <summary>A line as one sentence, as it is spoken when it arrives.</summary>
     public string Line(ChatLine line) => Line(line, preferences().SpokenTime);
@@ -105,6 +128,11 @@ public sealed class Wording(Func<Preferences> preferences)
         if (line.Kind == LineKind.Action)
         {
             format = format.Replace("{nick}: ", "* {nick} ", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (format.Contains("[[{time}]]", StringComparison.OrdinalIgnoreCase) && Time(line).Length == 0)
+        {
+            format = format.Replace("[[{time}]]", "", StringComparison.OrdinalIgnoreCase);
         }
 
         return SpeechFormats.Fill(format, name => name switch
@@ -196,6 +224,11 @@ public sealed class Wording(Func<Preferences> preferences)
         if (channel.Length == 0)
         {
             channel = line.From;
+            if (network.Length > 0 && line.Source is { } source && channel.EndsWith($" on {source.Network.Title}", StringComparison.Ordinal)
+                && SpeechFormats.Has(format, "channel"))
+            {
+                network = "";
+            }
         }
 
         return AddTime(Body(line, format, time, channel, network, isPrivate, choice), format, time, place);
@@ -228,6 +261,28 @@ public sealed class Wording(Func<Preferences> preferences)
         return Time(time, choice.TimeFormat, choice.TimeHasSeconds, choice.TimePattern);
     }
 
+    /// <summary>One letter alone would mean something else in a standard date or time format.</summary>
+    private static string TimePattern(string pattern)
+    {
+        var own = pattern.Trim();
+        return own.Length == 1 ? "%" + own : own;
+    }
+
+    /// <summary>Why a pattern for the time of a message can't be used.</summary>
+    public static string? WhyNotTimePattern(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        try
+        {
+            _ = DateTime.UnixEpoch.ToString(TimePattern(pattern), Culture);
+            return null;
+        }
+        catch (FormatException)
+        {
+            return $"{pattern} isn't a pattern for a time";
+        }
+    }
+
     /// <summary>A time in some format. A pattern that means nothing gives the time as Windows is set.</summary>
     public static string Time(DateTimeOffset time, TimeFormat format, bool hasSeconds, string pattern)
     {
@@ -236,22 +291,29 @@ public sealed class Wording(Func<Preferences> preferences)
         {
             TimeFormat.Hours24 => hasSeconds ? "HH:mm:ss" : "HH:mm",
             TimeFormat.Hours12 => hasSeconds ? "h:mm:ss tt" : "h:mm tt",
-
-            // One letter alone would mean something else.
-            TimeFormat.Custom => pattern.Trim() is { Length: > 0 } own ? own.Length == 1 ? "%" + own : own : usual,
+            TimeFormat.Custom => TimePattern(pattern) is { Length: > 0 } own ? own : usual,
             _ => usual,
         };
         try
         {
-            return time.ToLocalTime().ToString(wanted, Culture).Trim();
+            return LocalTime(time, wanted).Trim();
         }
         catch (FormatException)
         {
-            return time.ToLocalTime().ToString(usual, Culture);
+            return LocalTime(time, usual);
         }
     }
 
-    public static string Day(DateTimeOffset time) => time.ToLocalTime().ToString("D", Culture);
+    private static string LocalTime(DateTimeOffset time, string format)
+    {
+        var local = time.ToLocalTime();
+        var culture = Culture;
+        var calendar = culture.DateTimeFormat.Calendar;
+        return local.ToString(format, local.DateTime < calendar.MinSupportedDateTime || local.DateTime > calendar.MaxSupportedDateTime
+            ? CultureInfo.InvariantCulture : culture);
+    }
+
+    public static string Day(DateTimeOffset time) => LocalTime(time, "D");
 
     private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice, bool addsRole = true, bool isInList = false)
     {
@@ -317,11 +379,22 @@ public sealed class Wording(Func<Preferences> preferences)
             said = said[(answered.Sender.Length + 2)..];
         }
 
-        if (isInList && line.IsFolded)
+        var skip = line.ShownPlainText.Length - said.Length;
+        var more = "";
+        if (isInList && line.IsFolded && said.Length > choice.FoldsMessagesAt)
         {
             var start = StartOf(said, choice.FoldsMessagesAt);
-            said = $"{start} {Count(Math.Max(1, said.Length - start.Length + 1), "more character", "more characters")}";
+            more = $"… {Count(Math.Max(1, said.Length - start.Length + 1), "more character", "more characters")}";
+            said = start[..^1];
         }
+
+        var how = line.SpokenFormatting ?? choice.SpokenFormatting;
+        if (!line.IsDeleted && how != SpeechFormatting.None && !ReferenceEquals(line.ShownPlainText, line.ShownText))
+        {
+            said = DescribeFormatting(FormattedText.Parse(line.ShownText), how, skip, said.Length);
+        }
+
+        said += more;
 
         var text = line.IsDeleted ? "deleted message" : SpokenText.Clean(said, choice);
         var isAction = line.Kind == LineKind.Action;
@@ -355,7 +428,7 @@ public sealed class Wording(Func<Preferences> preferences)
         };
     }
 
-    internal static string Capital(string text) => text.Length == 0 ? text : char.ToUpper(text[0], Culture) + text[1..];
+    internal static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     public static string Reactions(ImmutableArray<Reaction> reactions) =>
         string.Join(", ", reactions.Select(r => $"{r.Text} from {Names(r.Nicks)}"));
@@ -660,15 +733,20 @@ public sealed class Wording(Func<Preferences> preferences)
         _ => "Not connected",
     };
 
-    public static string Disconnected(DisconnectedEvent e)
+    public static string Disconnected(DisconnectedEvent e) => Disconnected(e, early: true, plain: false);
+
+    internal static string Disconnected(DisconnectedEvent e, bool early, bool plain)
     {
         var what = e.Reason switch
         {
             DisconnectReason.Requested => "Disconnected",
+            DisconnectReason.Unreachable when NoSuchHost(e.Detail) => "There is no server by that name, or no internet",
             DisconnectReason.Unreachable => "Couldn't reach the server",
             DisconnectReason.ProxyFailed => "Proxy connection failed",
             DisconnectReason.CertificateRefused => "The server's certificate can't be trusted",
+            DisconnectReason.EncryptionFailed when early => "The port may be the wrong one. Encrypted connections are usually on port 6697",
             DisconnectReason.EncryptionFailed => "Encryption couldn't be set up",
+            DisconnectReason.Lost when plain => "Connection lost. This port may be for encrypted connections",
             DisconnectReason.Lost => "Connection lost",
             DisconnectReason.TimedOut => "The server stopped answering",
             DisconnectReason.LoginFailed => "Login failed",
@@ -679,12 +757,19 @@ public sealed class Wording(Func<Preferences> preferences)
             _ => "AppleCat error",
         };
         what += Because(e.Detail);
-        return e.RetryIn is { } wait ? $"{what.TrimEnd('.')}. Trying again in {Duration(wait)}{(e.LeavesIPv6 ? ", over IPv4 if possible" : "")}" : what;
+        return e.RetryIn is { } wait ? $"{what.TrimEnd().TrimEnd('.')}. Trying again in {Duration(wait)}{(e.LeavesIPv6 ? ", over IPv4 if possible" : "")}" : what;
     }
 
     /// <summary>The server took the password without seeing it before, and wants to see it now.</summary>
     internal const string WantsPassword = "Not logged in: this server used to take your password without seeing it, and now wants the password itself. "
         + "Either the password is wrong, or something changed on the server, or it isn't the real one. If you trust it, type /network set sasl_method plain";
+
+    private static bool NoSuchHost(string detail) =>
+        detail.StartsWith("No such host", StringComparison.OrdinalIgnoreCase)
+        || detail.StartsWith("Resource temporarily unavailable", StringComparison.OrdinalIgnoreCase)
+        || detail.StartsWith("Name or service not known", StringComparison.OrdinalIgnoreCase)
+        || detail.StartsWith("Temporary failure in name resolution", StringComparison.OrdinalIgnoreCase)
+        || detail.StartsWith("nodename nor servname provided", StringComparison.OrdinalIgnoreCase);
 
     public static string LoginFailed(LoginFailedEvent e) => e.KnownMethod is not null ? WantsPassword : e.Failure switch
     {
@@ -716,55 +801,151 @@ public sealed class Wording(Func<Preferences> preferences)
 
     /// <summary>When something ends: the time, with the day when that isn't today.</summary>
     public static string Until(DateTimeOffset time, DateTimeOffset now) =>
-        time.ToLocalTime().ToString(time.ToLocalTime().Date == now.ToLocalTime().Date ? "t" : "f", Culture);
+        LocalTime(time, time.ToLocalTime().Date == now.ToLocalTime().Date ? "t" : "f");
 
     /// <summary>"on", "off" or "off until 14:30".</summary>
     public static string Muted(DateTimeOffset? until, DateTimeOffset now) =>
         until is not { } time ? "on" : time == DoNotDisturb.Always ? "off" : $"off until {Until(time, now)}";
 
+    /// <summary>The words of a message, with the formatting of each part in words too.</summary>
+    public static string DescribeFormatting(string text, SpeechFormatting how = SpeechFormatting.All)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return how == SpeechFormatting.None ? FormattedText.Strip(text) : DescribeFormatting(FormattedText.Parse(text), how, 0, text.Length);
+    }
+
+    private static string DescribeFormatting(ImmutableArray<TextSpan> parts, SpeechFormatting how, int skip, int left)
+    {
+        var words = new StringBuilder();
+        var needsSpace = false;
+        for (var i = 0; i < parts.Length && left > 0; i++)
+        {
+            var (text, style) = parts[i];
+            // At the usual setting a change of color or weight needn't break up what is struck out.
+            if (how == SpeechFormatting.StruckOut && style.Strikethrough && i + 1 < parts.Length && parts[i + 1].Style.Strikethrough)
+            {
+                var together = new StringBuilder(text);
+                while (i + 1 < parts.Length && parts[i + 1].Style.Strikethrough)
+                {
+                    together.Append(parts[++i].Text);
+                }
+
+                text = together.ToString();
+            }
+
+            if (text.Length <= skip)
+            {
+                skip -= text.Length;
+                continue;
+            }
+
+            var part = text.AsSpan(skip, Math.Min(text.Length - skip, left));
+            skip = 0;
+            left -= part.Length;
+            if (needsSpace && char.IsLetterOrDigit(part[0]))
+            {
+                words.Append(' ');
+            }
+
+            var end = part.TrimEnd();
+            words.Append(end);
+            var before = words.Length;
+            if (!end.IsEmpty)
+            {
+                if (how == SpeechFormatting.All)
+                {
+                    Describe(style);
+                }
+                else if (style.Strikethrough)
+                {
+                    words.Append(" struck out");
+                }
+            }
+
+            needsSpace = before < words.Length && end.Length == part.Length;
+            words.Append(part[end.Length..]);
+        }
+
+        return words.ToString();
+
+        void Describe(TextStyle style)
+        {
+            if (style.Strikethrough) words.Append(" struck out");
+            if (style.Bold) words.Append(" bold");
+            if (style.Italic) words.Append(" italic");
+            if (style.Underline) words.Append(" underlined");
+            if (style.Monospace) words.Append(" monospace");
+            if (style.Reversed) words.Append(" reversed");
+            if (style.Foreground is { } color && color == style.Background)
+            {
+                words.Append(" hidden");
+            }
+            else
+            {
+                if (style.Foreground is { } ink) words.Append(" in ").Append(Name(ink));
+                if (style.Background is { } paper) words.Append(" on ").Append(Name(paper));
+            }
+        }
+
+        static string Name(TextColor color) => color.IsExact ? $"#{color.Value:X6}" : ColorNames.All[color.Value].ToLowerInvariant();
+    }
+
     /// <summary>A line by itself: who wrote it for the title of a window, and what it says, what it answers, its reactions and when it came.</summary>
-    public static (string Title, string Text) Viewed(ChatLine line)
+    public static (string Title, string Text) Viewed(ChatLine line) => Viewed(line, out _);
+
+    /// <summary>The same, with each piece of the text and its style, in order.</summary>
+    public static (string Title, string Text) Viewed(ChatLine line, out ImmutableArray<TextSpan> parts)
     {
         ArgumentNullException.ThrowIfNull(line);
+        var spans = ImmutableArray.CreateBuilder<TextSpan>();
+        void Plain(string text) => spans.Add(new(text, default));
         if (!line.Group.IsEmpty)
         {
-            return ("Message", string.Join('\n', line.Group.Select(l => $"{l.Time.ToLocalTime().ToString("t", Culture)} {Irc.Text.FormattedText.Strip(l.OwnText)}")));
+            Plain(string.Join('\n', line.Group.Select(l => $"{LocalTime(l.Time, "t")} {FormattedText.Strip(l.OwnText)}")));
         }
-
-        if (!line.IsChat || line.IsDeleted)
+        else if (!line.IsChat || line.IsDeleted)
         {
-            return ("Message", line.IsSeparator || line.IsDeleted ? line.Listed : $"{line.PlainText}\n\n{Moment(line.Time)}");
+            Plain(line.IsSeparator || line.IsDeleted ? line.Listed : $"{line.PlainText}\n\n{Moment(line.Time)}");
         }
-
-        List<string> parts = [line.ShownPlainText];
-        if (line.RepliesTo is { } first)
+        else
         {
-            parts.Add($"Reply to {first.Sender}: {first.ShownPlainText}");
+            spans.AddRange(FormattedText.Parse(line.ShownText));
+            if (line.RepliesTo is { } first)
+            {
+                Plain($"\n\nReply to {first.Sender}: ");
+                if (!first.IsDeleted)
+                {
+                    spans.AddRange(FormattedText.Parse(first.ShownText));
+                }
+            }
+
+            if (line.Preview is { } preview)
+            {
+                Plain("\n\n" + Capital(preview.Spoken));
+            }
+
+            if (!line.Reactions.IsEmpty)
+            {
+                Plain("\n\nReactions: " + string.Join(", ", line.Reactions.Select(r => $"{r.Text} {And(r.Nicks)}")));
+            }
+
+            Plain("\n\n" + Moment(line.Time));
         }
 
-        if (line.Preview is { } preview)
-        {
-            parts.Add(Capital(preview.Spoken));
-        }
-
-        if (!line.Reactions.IsEmpty)
-        {
-            parts.Add("Reactions: " + string.Join(", ", line.Reactions.Select(r => $"{r.Text} {And(r.Nicks)}")));
-        }
-
-        parts.Add(Moment(line.Time));
+        parts = spans.ToImmutable();
         var kind = line.Kind switch { LineKind.Notice => "Notice", LineKind.Action => "Action", _ => "Message" };
-        return ($"{kind} from {(line.IsOwn ? "you" : line.Sender)}", string.Join("\n\n", parts));
+        var title = line.IsChat && !line.IsDeleted ? $"{kind} from {(line.IsOwn ? "you" : line.Sender)}" : "Message";
+        return (title, string.Concat(parts.Select(p => p.Text)));
     }
 
     /// <summary>"at 18:30" for today, "tomorrow at 09:00", or the whole day and time.</summary>
     public static string Coming(DateTimeOffset time, DateTimeOffset now)
     {
         var days = (time.ToLocalTime().Date - now.ToLocalTime().Date).Days;
-        return days is 0 or 1 ? $"{(days == 0 ? "" : "tomorrow ")}at {time.ToLocalTime().ToString("t", Culture)}" : Moment(time);
+        return days is 0 or 1 ? $"{(days == 0 ? "" : "tomorrow ")}at {LocalTime(time, "t")}" : Moment(time);
     }
 
-    public static string Moment(DateTimeOffset time) => time.ToLocalTime().ToString("f", Culture);
+    public static string Moment(DateTimeOffset time) => LocalTime(time, "f");
 
     /// <summary>What the server knows about someone, a line for each thing.</summary>
     /// <summary>!12345cats is one of several channels !cats, on networks with such channels. The first five signs only tell them apart.</summary>

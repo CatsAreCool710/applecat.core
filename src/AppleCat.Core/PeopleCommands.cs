@@ -133,7 +133,12 @@ public static partial class Commands
         }),
         new("catchup", "[NUMBER]", "Reads what you haven't read here, up to 20 messages or as many as you say", c =>
         {
-            var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 20;
+            var most = 20;
+            if (c.Rest.Length > 0 && (!int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out most) || most < 1))
+            {
+                return Usage(c, "catchup");
+            }
+
             var first = c.Conversation.Buffer.FirstUnread is { } unread ? c.Conversation.Buffer.Lines.IndexOf(unread) : -1;
             var lines = first < 0 ? [] : c.Conversation.Buffer.Lines.Skip(first).Where(l => l.IsChat).ToList();
             return lines.Count == 0 ? Answer(c, "Nothing unread here")
@@ -161,9 +166,9 @@ public static partial class Commands
                 : c.App.Bookmarks.Add(c.Conversation, line, hasNumber ? rest : c.Rest) is { } wrong ? Problem(c, wrong) : Answer(c, $"Bookmarked: {Wording.Shorten(c.App.Wording.Line(line, TimePlace.None), 80)}");
         }),
         new("bookmarks", "[TEXT, goto NUMBER, copy NUMBER, note NUMBER TEXT or remove NUMBER]", "Lists your bookmarks, the newest first, or goes to one or copies it", SavedMessages),
-        new("layout", "[save [NAME], load NAME, remove NAME, reset or list]",
-            "Saves the numbers of all windows, the pins and the windows of their own under a name, to go back to with load. save alone keeps every number as it is now, and reset lets them follow the list again", Layout),
-        new("count", "", "Counts the users here, and the ops and voices among them", c =>
+        new("layout", "[save [-yes] [NAME], load NAME, remove [-yes] NAME, reset or list]",
+            "Saves the numbers of all buffers, the pins and the windows of their own under a name, to go back to with load. save alone keeps every number as it is now, and reset lets them follow the list again", Layout),
+        Alone("count", "Counts the users here, and the ops and voices among them", c =>
         {
             var people = c.Conversation.People;
             string Many(char sign, string one, string many) => people.Count(p => p.Status.StartsWith(sign)) is > 0 and var n ? ", " + Wording.Count(n, one, many) : "";
@@ -221,7 +226,7 @@ public static partial class Commands
             return c.Rest.StartsWith(Typed, StringComparison.OrdinalIgnoreCase) ? await c.App.Uploads.PasteAsync(c.Conversation, c.Rest[Typed.Length..].Trim())
                 : await c.App.Uploads.PasteFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
-        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], show [NICK] [FILE], trust [[-remove] ACCOUNT], list, or clear]", "Talks straight to someone, or sends and receives files, over DCC. show opens the folder of a file. Alone, lists them", Files),
+        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [-new] [NICK] [FILE], close [chat] [NICK] [FILE], show [NICK] [FILE], trust [[-remove] ACCOUNT], list, or clear]", "Talks straight to someone, or sends and receives files, over DCC. show opens the folder of a file. Alone, lists them", Files),
         new("pin", "[up or down]", "Keeps this buffer above the others, or moves it among those that are", c => Pin(c, true)),
         new("unpin", "", "Puts this buffer back among the others", c => Pin(c, false)),
         new("invites", ExceptionUsage, "Lists the invite exceptions of a channel (+I), or adds or removes some", c => Exceptions(c, 'I', "invites"), "invexlist"),
@@ -251,6 +256,17 @@ public static partial class Commands
         .. Tables.ToServer.Select(s => new Command(s.Name, s.Usage, s.About, c =>
         {
             var words = CommandCall.Words(c.Rest);
+            if (s.Name == "accept" && words.Length == 0)
+            {
+                return c.Network.SendAsync("ACCEPT", "*");
+            }
+
+            if (s.Name == "monitor" && words is ["+" or "-", ..])
+            {
+                var names = string.Join(',', words.Skip(1).SelectMany(w => w.Split(',', StringSplitOptions.RemoveEmptyEntries)));
+                return names.Length == 0 ? Usage(c, s.Name) : c.Network.SendAsync("MONITOR", words[0], names);
+            }
+
             if (words.Length == 0 && s.Usage.Length > 0 && s.Usage[0] != '[')
             {
                 return Usage(c, s.Name);
@@ -332,6 +348,31 @@ public static partial class Commands
         return places is null || command.Length == 0 ? Usage(c, "foreach") : RunIn(c.With(command), "foreach", places, fills: true);
     }
 
+    private static Command? ForShown(ChatApp app, Conversation where, string text, ImmutableHashSet<string> within)
+    {
+        while (text.StartsWith("/^", StringComparison.Ordinal))
+        {
+            text = Bare(text);
+        }
+
+        var (name, rest) = CommandCall.Split(text[1..]);
+        if (AliasBody(app, name, within) is not { } body)
+        {
+            return Find(app, name) is { IsForShown: true } menu ? menu : null;
+        }
+
+        within = within.Add(name.ToUpperInvariant());
+        foreach (var part in SplitCommands(body))
+        {
+            if (ForShown(app, where, AliasPart(part, rest, where, within), within) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     private static async Task<bool> RunIn(CommandCall c, string name, IEnumerable<Conversation> places, bool fills = false)
     {
         if (c.Rest.Length == 0)
@@ -340,22 +381,30 @@ public static partial class Commands
         }
 
         var all = places.ToList();
-        if (all.Count > 0 && Find(c.App, CommandCall.Split(c.Rest.TrimStart('/', '^')).First) is { IsForShown: true } menu)
+        if (all.Count == 0)
         {
-            // It would do the same to the open one again and again.
-            return await Problem(c, $"/{menu.Name} is for the buffer that you are in, so it can't be done in others");
+            return await Problem(c, "There is nowhere to run it");
+        }
+
+        await c.App.Extensions.PrepareAsync(fills ? c.Rest : "");
+        var command = "/" + c.Rest.TrimStart('/');
+        var calls = all.Select(place => (Place: place, Text: fills ? FillTyped(command, place) : command)).ToList();
+        foreach (var (place, text) in calls)
+        {
+            // Check all the parts of an alias before doing the first one.
+            if (ForShown(c.App, place, text, []) is { } menu)
+            {
+                return await Problem(c, $"/{menu.Name} is for the buffer that you are in, so it can't be done in others");
+            }
         }
 
         var isDone = true;
-        await c.App.Extensions.PrepareAsync(fills ? c.Rest : "");
-        foreach (var place in all)
+        foreach (var (place, text) in calls)
         {
-            // A variable such as $C is what it is there.
-            var command = "/" + c.Rest.TrimStart('/');
-            isDone &= await DoAsync(c.App, place, fills ? FillTyped(command, place) : command);
+            isDone &= await DoAsync(c.App, place, text);
         }
 
-        return all.Count > 0 ? isDone : await Problem(c, "There is nowhere to run it");
+        return isDone;
     }
 
     private static Task<bool> Pin(CommandCall c, bool isPinned)
@@ -411,8 +460,21 @@ public static partial class Commands
             return Usage(c, "timer");
         }
 
+        text = Meant(text, c.App.Preferences);
+        if (!text.StartsWith('/'))
+        {
+            text = "/" + text;
+        }
+
+        var command = CommandCall.Split(Bare(text)[1..]).First;
+        if (Find(c.App, command) is null && !c.App.Settings.Aliases.Keys.Any(a => a.Equals(command, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Problem(c, "Which command? To say something, use /say TEXT");
+        }
+
+        var replaces = timers.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         c.App.StartTimer(name, text, TimeSpan.FromSeconds(every), count, c.Conversation);
-        return Answer(c, $"{name} is started");
+        return Answer(c, replaces ? $"{name} is started in place of the one before" : $"{name} is started");
     }
 
     private static Task<bool> Highlight(CommandCall c)
@@ -472,6 +534,12 @@ public static partial class Commands
             (isSecure, rest) = (true, after);
         }
 
+        var startsOver = verb.Equals("get", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(rest).First.Equals("-new", StringComparison.OrdinalIgnoreCase);
+        if (startsOver)
+        {
+            rest = CommandCall.Split(rest).After;
+        }
+
         var (nick, name) = CommandCall.Split(rest);
         name = name.Trim().Trim('"');
         var files = c.App.Files;
@@ -506,10 +574,10 @@ public static partial class Commands
             case "GET" or "RESUME":
                 if (files.Offered(c.Network, nick, name) is { } offered)
                 {
-                    return await files.AcceptAsync(offered);
+                    return await files.AcceptAsync(offered, startsOver);
                 }
 
-                if (name.Length == 0 && chats.Offered(c.Network, nick) is { } asked)
+                if (!startsOver && name.Length == 0 && chats.Offered(c.Network, nick) is { } asked)
                 {
                     _ = c.Network.WatchAsync(chats.AcceptAsync(asked));
                     return true;
@@ -561,13 +629,35 @@ public static partial class Commands
     {
         var (what, name) = CommandCall.Split(c.Rest);
         var layouts = c.App.Layouts;
-        switch (what.ToUpperInvariant())
+        var verb = what.ToUpperInvariant();
+        if (verb is "SAVE" or "REMOVE" && name.Length > 0)
+        {
+            var (first, after) = CommandCall.Split(name);
+            var isSure = first.Equals("-yes", StringComparison.OrdinalIgnoreCase);
+            if (isSure || first == "--")
+            {
+                name = after;
+                if (name.Length == 0)
+                {
+                    return Usage(c, "layout");
+                }
+            }
+
+            if (!isSure && layouts.Has(name))
+            {
+                return verb == "SAVE"
+                    ? Problem(c, $"Layout {name} is there already. /layout save -yes {name} writes over it")
+                    : Problem(c, $"/layout remove -yes {name} removes it for good");
+            }
+        }
+
+        switch (verb)
         {
             case "" or "LIST":
                 return Answer(c, layouts.Names.Count == 0 ? "No saved layouts" : string.Join(", ", layouts.Names));
             case "SAVE" when name.Length == 0:
                 layouts.KeepNumbers();
-                return Answer(c, "Every window keeps its number");
+                return Answer(c, "Every buffer keeps its number");
             case "SAVE":
                 layouts.Save(name);
                 return Answer(c, $"Layout {name} saved");
@@ -577,7 +667,7 @@ public static partial class Commands
                 return layouts.Remove(name) ? Answer(c, $"Layout {name} removed") : Problem(c, $"There is no layout {name}");
             case "RESET":
                 layouts.FreeNumbers();
-                return Answer(c, "Windows are numbered as in the list");
+                return Answer(c, "Buffers are numbered as in the list");
             default:
                 return Usage(c, "layout");
         }
@@ -586,11 +676,11 @@ public static partial class Commands
     private static async Task<bool> Schedule(CommandCall c)
     {
         var later = c.App.Later;
-        var all = later.All;
         var (what, rest) = CommandCall.Split(c.Rest);
         var verb = what.ToUpperInvariant();
         if (verb is "" or "LIST")
         {
+            var all = later.Shown = later.All;
             foreach (var (index, message) in all.Index())
             {
                 Show(c, $"{index + 1}. {later.Describe(message)}");
@@ -608,24 +698,28 @@ public static partial class Commands
                 return await Usage(c, "schedule");
             }
 
+            var all = later.Shown ?? later.All;
             if (number < 1 || number > all.Count)
             {
                 return await Problem(c, $"There is no message {number}");
             }
 
             var message = all[number - 1];
+            if (!c.App.Settings.Later.Contains(message))
+            {
+                return await Problem(c, $"Message {number} was sent already or removed");
+            }
+
             switch (verb)
             {
                 case "EDIT":
                     return later.Edit(message, after) is { } wrong ? await Problem(c, wrong) : await Answer(c, later.Describe(message));
                 case "MOVE" when LaterMessages.ReadTime(after, now) is { } time:
-                    later.Move(message, time);
-                    return await Answer(c, later.Describe(message));
+                    return later.Move(message, time) is { } gone ? await Problem(c, gone) : await Answer(c, later.Describe(message));
                 case "MOVE":
                     return await Problem(c, WhichTime);
                 case "REMOVE":
-                    later.Remove(message);
-                    return await Answer(c, $"Removed: {message.Text}");
+                    return later.Remove(message) ? await Answer(c, $"Removed: {message.Text}") : await Problem(c, "It was sent or removed meanwhile");
                 default:
                     return await later.SendAsync(message) is not { } problem || await Problem(c, problem);
             }
@@ -659,7 +753,7 @@ public static partial class Commands
             switch (what.ToUpperInvariant())
             {
                 case "GOTO":
-                    return await c.App.OpenAsync(bookmark.Found) is not null || await Problem(c, "The message isn't in the history any more. The bookmark still has it");
+                    return await c.App.OpenAsync(bookmark.Found, c.Asked) is not null || await Problem(c, "The message isn't in the history any more. The bookmark still has it");
                 case "COPY":
                     return await Ask(c.With(bookmark.ToString()), WindowRequest.Copy);
                 case "NOTE":

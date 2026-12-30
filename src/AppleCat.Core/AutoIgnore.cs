@@ -56,7 +56,7 @@ internal sealed class AutoIgnore(ChatNetwork network)
         }
 
         var until = network.App.Clock.GetUtcNow().AddMinutes(p.AutoIgnoreMinutes);
-        network.SetIgnored(who, true, $"{LevelText.Write(level)} {IgnoredLines.WriteUntil(until)}");
+        network.IgnoreForAWhile(who, $"{LevelText.Write(level)} {IgnoredLines.WriteUntil(until)}");
         network.Tell(null, LineKind.Info, Levels.ClientNotice, $"Ignoring {LevelText.Write(level)} from {from.Name} for {Phrases.Count(p.AutoIgnoreMinutes, "minute")}, for flooding. /unignore {who} ends it");
         return true;
     }

@@ -36,6 +36,7 @@ See: join, invite
 Alone, it shows the invitations you got.
 - `/invite ann`: invites ann to this channel
 - `/invite ann #cats`: invites ann to #cats
+- `/invite ann bob #cats`: invites both, one at a time
 See: join, invites, knock
 
 ## topic
@@ -78,6 +79,7 @@ Sends without opening the buffer.
 See: query, notice, say
 
 ## query
+- `/query ann,bob hello`: opens a private chat with each of them and sends hello to each
 - `/query ann`: opens a private chat with ann
 - `/query ann hello`: opens it and sends hello
 
@@ -284,6 +286,7 @@ See: history, clear
 - `/history list -closed`: only those that aren't open, such as channels that you left long ago
 - `/history open #cats`: opens a closed one to read it, without joining the channel
 - `/history open -network Example #cats`: the same for one on another network
+- `/history repair`: saves what can still be read from a damaged history in a new file. The old file stays beside it as `history.db.broken`, with a number if that name is taken. Repairing a long history can take a few minutes
 See: scrollback, playback, export, deletehistory
 
 ## playback
@@ -328,6 +331,7 @@ See: set, levels
 ## clear
 What is cleared stays in the history. Going up from the first message loads it again.
 - `/clear`: clears this buffer
+- `/clear #cats`: clears the buffer named #cats
 - `/clear -all`: clears every buffer
 See: scrollback
 
@@ -364,6 +368,9 @@ See: goto, close, levels, layout, splits, pin
 The numbers of the buffers, their order in the list, which are pinned,{desktop: which are in windows of their own,} and which are beside each other.
 - `/layout save`: every buffer keeps its number, also after a restart
 - `/layout save evening`: saves how it is now as evening
+- `/layout save -yes evening`: replaces the saved layout called evening
+- `/layout remove -yes evening`: removes it for good
+With save and remove, only `-yes` just before the name confirms the change. Use `--` before a name that starts with `-yes`.
 - `/layout load evening`: goes back to that
 - `/layout list`: lists the saved ones
 - `/layout reset`: numbers the buffers as in the list again
@@ -582,6 +589,7 @@ See: ignore, friend, set
 ## friend
 - `/friend ann`: tells you when ann goes online or offline
 - `/friend`: lists your friends and who is online
+AppleCat watches up to 1,000 nicks on each network. If it is trying to get your nick back, that nick comes first. When AppleCat connects, it names the friends already online in one announcement. After a short break you hear only new names.
 Most servers tell by themselves when a friend comes, goes or is away. The others are asked every `notify_check_time` and `notify_whois_time` minutes, which `/set` changes.
 See: unfriend, monitor
 
@@ -615,6 +623,7 @@ See: ignore
 
 ## speechignore
 - `/speechignore bot`: shows what bot says without speaking it
+- `/speechignore bot -time 30m -pattern results`: for half an hour, only for lines with results in them
 - `/speechignore`: lists whose messages aren't spoken
 - `/speechignore #cats`: nothing from #cats is spoken
 See: speechunignore, ignore, ftts
@@ -624,13 +633,16 @@ See: speechunignore, ignore, ftts
 See: speechignore
 
 ## filter
+The word here is text like any other. Use `-here` for this channel only.
 - `/filter free coins`: hides messages with that in them
 - `/filter -here *lottery*`: only in this channel, where mentions still show
 - `/filter -free coins`: takes the first away again
+- `/filter - here`: removes a filter for the word here
 - `/filter`: lists them
 See: speechfilter, ignore, hilight
 
 ## speechfilter
+As with `/filter`, `-here` means this buffer. The word here without a dash is text to look for.
 The messages stay in the list, and only aren't spoken. For a channel with a file server, for example, which says the same thing again and again.
 - `/speechfilter for my list of`: messages with that in them aren't spoken
 - `/speechfilter -here *queue*slots*`: only in this buffer, where mentions are still spoken. With a * it is what the whole message is like
@@ -689,6 +701,7 @@ See: monitor, friend
 ## monitor
 /friend does this for you. This is for asking the server yourself.
 - `/monitor + ann`: has the server tell when ann comes and goes
+- `/monitor + ann bob`: watches both
 - `/monitor L`: lists whom it watches
 See: friend, ison
 
@@ -766,7 +779,7 @@ See: away, back, chanset
 See: away, back, allserv
 
 ## back
-- `/back`: sets you back
+- `/back`: sets you back. If the connection broke, you are back when it connects again. Do not disturb stays on without marking you away again
 See: away
 
 ## setname
@@ -811,6 +824,7 @@ See: devoice, op, mute
 See: voice
 
 ## kick
+Put options before the reason. A reason can begin with a dash if you put `--` before it.
 - `/kick ann Please calm down`: removes ann, who can come back
 - `/kick #cats ann`: does it in another channel, without a reason
 - `/kick ann,bob Enough`: removes both
@@ -823,15 +837,18 @@ With a nick, AppleCat makes the mask: of the host, or what you choose with the s
 - `/ban -account ann`: bans ann's account, on servers that can
 - `/ban -normal ann`: bans the user name on any host of the same provider
 - `/ban -time 30m ann`: for half an hour
+- `/ban ann,bob -time 30m`: the same for both. Options can come before, between or after the names
 - `/ban *!*@spam.example.org`: bans a mask
 See: unban, bans, kickban, exceptions, masks, times
 
 ## unban
+When AppleCat can't tell whether a ban fits a nick, it leaves the ban in place and tells you which it is.
 - `/unban ann`: removes the bans that fit ann
 - `/unban 2`: removes the second that /bans lists
 See: ban, bans
 
 ## kickban
+As with `/kick`, put `--` before a reason that starts with a dash.
 - `/kickban ann Enough`: bans ann and then kicks. With `/set kick_first_on_kickban on` it is the other way round
 - `/kickban -time 30m ann Enough`: takes the ban away after half an hour
 - `/kickban ann,bob Enough`: does it with both
@@ -1007,6 +1024,7 @@ See: oper, stats
 # Networks
 
 ## connect
+For a server without a dot in its name, add its port, as in `/connect box 6697`. Both localhost and IPv6 addresses work without a port.
 - `/connect`: connects to this network
 - `/connect Libera`: connects to another of yours
 - `/connect irc.example.org`: connects to a server that isn't among your networks, and adds it
@@ -1020,6 +1038,7 @@ See: connect, rmreconns
 
 ## reconnect
 - `/reconnect`: disconnects and connects again
+- `/reconnect Work`: does that on the network called Work
 See: connect, rmreconns, connecting
 
 ## rmrejoins
@@ -1054,6 +1073,8 @@ A network has a name, one or more servers, and everything that is the same on al
 See: server, channel, connect, bouncer, set, login, register, chanset
 
 ## import
+Choose the file with the list of servers.{windows: Type %APPDATA% in the address bar of File Explorer and look in the folder named after the program.}{linux: Look in ~/.config or in a folder whose name starts with a dot in your home folder.}{mac: Look in ~/Library/Application Support or in a folder whose name starts with a dot in your home folder.} Highlights, aliases and ignored people don't come along.
+
 Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Networks that connect at the start there do it here too, and connect right after importing.
 
 A network that you have already isn't added a second time. It keeps what you set and gets what it lacks, such as channels, servers or a password. One that goes through ZNC or soju there does so here, and never around it, so one that you reached directly goes through the bouncer from then on. That also works when the bouncer is listed as a server of the network itself. AppleCat knows it by its login, such as ann/libera:password, or because several networks in the file go to one server that isn't theirs.
@@ -1075,6 +1096,7 @@ See: network, server, bouncer
 
 ## server
 The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.example.org/+6697, and links such as ircs://irc.example.org work too. Without one it is 6697, and the connection is encrypted unless you say -notls. A network can have several servers, which are tried in turn when one can't be reached. The options for add and modify are -network, -password for the server's own password, -first for the one to try first, -port, -4 or -6 for only that kind of address, -host for the address of this computer to use, -tls_cert and -tls_pass for a certificate of your own, -tls_pinned_cert for a fingerprint to trust, and those of /network that start with cmd, -auto, -noauto and -noproxy, which count for the whole network. A - for the password takes it away.
+- `/server box 6697`: adds the port for a server without a dot in its name. Both localhost and IPv6 addresses work without it
 - `/server irc.example.org`: connects to it, and adds it to your networks
 - `/server irc.example.org 6697 PASSWORD`: the same for a server with a password
 - `/server -notls irc.example.org`: connects without encryption, on port 6667
@@ -1091,6 +1113,7 @@ See: network, channel, connect, disconnect
 The channels that a network joins on connecting, with their keys and what to do after joining. Channels that you join are among them by themselves. A network whose name has spaces works with and without quotes, and the one you are in is meant when you leave it out.
 - `/channel list`: lists the channels of all networks
 - `/channel add #cats Example`: joins it whenever that network connects
+- `/channel add #cats,#dogs Example`: keeps each channel separately
 - `/channel add #cats Example KEY`: the same for a channel with a key
 - `/channel add -noauto #cats Example`: keeps it without joining it
 - `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick, and without -bots such a command doesn't run
@@ -1234,9 +1257,11 @@ See: setname
 What a server offers besides plain IRC, such as message history or typing notices. AppleCat uses all that it knows, unless you turn some off. To see them as lines whenever you connect, type `/set show_capabilities on`.
 - `/cap`: lists what is in use, turned off, refused, and offered but not used
 - `/cap info`: the same as a page that says what each does, and what the server supports
-- `/cap off echo-message`: doesn't use one on this network, now and later
-- `/cap on echo-message`: uses it again
+- `/cap off echo-message`: asks the server to turn one off and leaves it out when you connect again
+- `/cap on echo-message`: asks for it again
 - `/cap request draft/example`: asks for one until you disconnect
+
+AppleCat tells you if the server refuses. You can't turn off `cap-notify`, the news of what the server offers. Without `batch`, AppleCat can't ask for missed messages.
 See: raw, set
 
 ## raw
@@ -1255,6 +1280,9 @@ For the networks, channels and users of soju or ZNC. It works on any network, an
 - `/bouncer remove Example`: says what goes with it. With -yes, removes it from the bouncer
 - `/bouncer import Example`: adds one that the bouncer has to AppleCat
 - `/bouncer off Example`: disconnects the bouncer from it
+- `/bouncer commands Example`: asks ZNC to list the commands it sends when it connects. You need the perform module. Soju can't list them
+- `/bouncer commands Example /msg bot hello`: replaces those commands. Separate commands with a semicolon
+- `/bouncer commands Example none`: removes all of them
 - `/bouncer away Example off`: on soju, no longer marks you as away there while none of your programs is connected
 - `/bouncer trust Example 54:39:3F…`: accepts the certificate with this fingerprint from its server, even when it has expired or signed itself
 - `/bouncer trust Example none`: goes back to the usual check, on soju
@@ -1318,7 +1346,8 @@ Goes straight to the other person, without the server. You see each other's addr
 - `/dcc chat -secure ann`: asks for an encrypted one
 - `/dcc close chat ann`: ends or declines it
 - `/dcc send ann C:\Files\cat.jpg`: offers ann a file
-- `/dcc get ann`: takes the file that ann offers
+- `/dcc get ann`: takes the file that ann offers. If you have part of it already, AppleCat asks to go on from there. If there is no answer, the part stays.
+- `/dcc get -new ann cat.jpg`: takes the file from the beginning, beside the part you have
 - `/dcc trust ann`: takes files up to 1 GB from the account ann without asking. Without a name, it lists those accounts
 - `/dcc trust -remove ann`: asks again
 - `/dcc show ann`: opens the folder with the last file from or for ann
@@ -1332,6 +1361,7 @@ See: upload
 See: export, lastlog, levels
 
 ## export
+Choose one buffer with `-buffer` or a group with `-all` or `-closed`. Use either `-days` or `-from` for the start.
 - `/export`: writes everything kept from here to a text file in the logs folder, and says where
 - `/export cats.txt`: writes it to a file in your own folder, where Documents is too
 - `/export C:\Logs\cats.txt`: writes it to that file
@@ -1590,6 +1620,7 @@ See: allserv, amsg
 See: allchan, connect
 
 ## timer
+The slash before the command is optional. To send a message, use `/say TEXT`.
 - `/timer tea 1 240 /speak Tea is ready`: runs a command once, in 4 minutes
 - `/timer tea off`: stops it
 - `/timer`: lists them
@@ -1597,10 +1628,12 @@ See: schedule, wait, alias, times
 
 ## schedule
 Sends a message to the open channel or chat later. AppleCat has to be running and connected then. When it wasn't, and more than 10 minutes have passed, the message isn't sent: you are told, and it stays in the list.
+
+A scheduled message follows a change of nick or channel name. If AppleCat knows who had the nick and can't find them or thinks someone else has it, the message waits in the list. Read the reason before sending it yourself.
 - `/schedule 10m Dinner is ready`: in 10 minutes. 1h30m and 2 days work as well
-- `/schedule 18:30 I'm home now`: at that time, tomorrow when it is over for today. 6:30pm works as well
+- `/schedule 18:30 I'm home now`: at that time, tomorrow when it is over for today. 6:30pm works as well. `at 9` means 9 in the morning, `in 9` means 9 minutes from now
 - `/schedule tomorrow 9:00 Good morning`: or a day, such as friday 18:00 or 2026-12-31 18:00
-- `/schedule`: lists them with their numbers
+- `/schedule`: lists them with their numbers. These stay the same until you ask for the list again
 - `/schedule move 1 20:00`: changes the time of the first
 - `/schedule edit 1 Good evening`: changes its text
 - `/schedule send 1`: sends it now
@@ -1612,7 +1645,7 @@ See: timer, msg
 See: timer, alias
 
 ## exec
-Runs a program or a command of the system's shell, with all that you may do on this computer, and doesn't ask first. Only you see and hear what it writes, unless you send it somewhere. Up to 20 lines are read to you, and of more you hear how many there are.
+Runs a program or a command of the system's shell, with all that you may do on this computer, and doesn't ask first. Only you see and hear what it writes, unless you send it somewhere. AppleCat reads up to 20 lines at a time. After three seconds of quiet or /exec -in, it starts counting again. The first two seconds of output are an answer to your command. After that, the speech settings of the buffer apply. When the program ends, AppleCat says how many lines weren't shown.
 
 Options go before the command and can be shortened, as -o for -out.
 
@@ -1623,13 +1656,13 @@ In an alias, on a key and on a timer, variables work too. Others can have writte
 - `/exec -msg ann whoami`: sends it to ann, and with -notice as notices
 - `/exec - COMMAND`: doesn't say that it ended
 - `/exec -name build COMMAND`: gives it a name, to use in place of its number
-- `/exec -quiet COMMAND`: shows nothing of what it writes
+- `/exec -quiet COMMAND`: tells how many lines it wrote without showing them
 - `/exec -nosh ./shout{windows:.exe} $topic`: in an alias, gives your own program the topic
 - `/exec -nosh COMMAND`: starts the program itself, without the shell. It is one that is installed, a whole path, or one in the folder of /set exec_folder with ./ before it
 - `/exec`: lists what is running, with numbers
 - `/exec -close`: ends everything that is running, and sends no more of it. `/exec -close %0` ends only number 0
 - `/exec -in %0 yes`: writes yes to it, as if you typed it there
-- `/exec -window %0`: shows its output here from now on
+- `/exec -window %0`: shows its output here from now on. When you close the buffer, new lines go to the server buffer
 - `/exec -int %0`: {windows:ends it, as -term, -kill, -hup and -stop do}{linux mac:sends it a signal, as with -term, -kill, -hup or -stop}
 
 Everything it writes goes out, however much that is: a few lines at once, and then one every two seconds, so that the server doesn't disconnect you.
@@ -1680,7 +1713,7 @@ See: debug, raw, log
 
 ## recv
 What your scripts, sounds and filters do then is real, and answers go out as always. So try it where nobody minds.
-- `/recv :ann!ann@example.org PRIVMSG $C :Hello`: as if ann wrote Hello here
+- `/recv :ann!ann@example.org PRIVMSG #cats :Hello`: as if ann wrote Hello in #cats
 - `/recv :ann!ann@example.org JOIN #cats`: as if she joined #cats
 See: raw, debug, rawlog
 
@@ -1731,9 +1764,11 @@ See: spam, ignore, unignore, levels
 A buffer that you make can show several channels and private chats together, take lines of some levels from elsewhere, or both.
 
 - `/buffer new pets #cats #dogs`: makes a buffer called pets with both channels. A nick with an open chat works too
-- `/buffer add #birds`: puts one more channel in the open one
+- `/buffer add #birds`: puts one more channel in the open one. When the same name is open on several networks, AppleCat looks first for one outside this buffer. It tries the network you type to, then the one you were on before
+- `/buffer add -network Example #birds`: chooses the one on Example. Put a network name with spaces in quotes
 - `/buffer next_channel`: goes to the next one to type to. `previous_channel` goes back
-- `/buffer talk #dogs`: types to #dogs from now on
+- `/buffer talk #dogs`: types to #dogs from now on. When two have the same name this goes to the next of them
+- `/buffer talk #dogs on Example`: types to the one on Example. You can use the same name with `/buffer remove`
 - `/buffer remove #dogs`: gives #dogs its own place in the list again. Without a name, it is the one you type to
 - `/buffer name animals`: gives the buffer another name
 - `/buffer new notices NOTICES SNOTES`: makes one that has all notices

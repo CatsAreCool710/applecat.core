@@ -15,10 +15,12 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace AppleCat.Core;
 
@@ -28,9 +30,37 @@ public sealed record BackupContents(bool HasHistory, bool HasScripts, bool HasPa
     /// <summary>The folders in it, as the user knows them. What is in those now is replaced as a whole.</summary>
     public string Folders { get; init; } = "";
 
+    public HistoryLimits Limits { get; init; } = new(0, 0, 0, 0);
+
+    private string Retention()
+    {
+        var text = HasHistory ? "" : " Your history stays.";
+        if (Limits.Days > 0)
+        {
+            text += $" The backup keeps history for {Wording.Count(Limits.Days, "day", "days")}.";
+        }
+
+        if (Limits.EventDays > 0)
+        {
+            text += $" It keeps events for {Wording.Count(Limits.EventDays, "day", "days")}.";
+        }
+
+        if (Limits.Megabytes > 0)
+        {
+            text += $" It keeps up to {Limits.Megabytes} MB of history.";
+        }
+
+        if (Limits.LogDays > 0)
+        {
+            text += $" It keeps text logs for {Wording.Count(Limits.LogDays, "day", "days")} after the last line.";
+        }
+
+        return text + (!HasHistory || Limits.LogDays > 0 ? " Shorter limits for files you keep here wait for your agreement." : "");
+    }
+
     /// <summary>What restoring it does, to say before.</summary>
     public string Replaces => $"This replaces: settings{(Folders.Length > 0 ? ", " + Folders : "")}{(HasHistory ? ", history" : "")}. "
-        + $"What you have now is kept in the folder {Backup.Replaced}, beside your settings, until the next time you restore.";
+        + $"What you have now is kept in the folder {Backup.Replaced}, beside your settings, until the next time you restore." + Retention();
 }
 
 /// <summary>The password isn't the one that the backup was made with.</summary>
@@ -95,7 +125,7 @@ public static class Backup
     {
         ArgumentNullException.ThrowIfNull(app);
         folder ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } documents && Directory.Exists(documents) ? documents : app.DataFolder;
-        var name = Path.Combine(folder, $"AppleCat backup {app.Clock.GetLocalNow():yyyy-MM-dd}");
+        var name = Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"AppleCat backup {app.Clock.GetLocalNow():yyyy-MM-dd}"));
         var path = name + ".zip";
         for (var number = 2; File.Exists(path); number++)
         {
@@ -109,21 +139,56 @@ public static class Backup
     public static string LeftOut(int certificates) => certificates == 0 ? ""
         : $", but without {Wording.Count(certificates, "certificate", "certificates")} whose key isn't protected. Only a backup with a password can have {(certificates == 1 ? "it" : "them")}";
 
+    private static string CommandsLeftOut(Settings original, Settings copy)
+    {
+        var networks = original.Networks.Zip(copy.Networks).Where(pair => pair.First.CommandsOnConnect.Count > pair.Second.CommandsOnConnect.Count)
+            .Select(pair => pair.First.ToString()).ToList();
+        var aliases = original.Aliases.Count - copy.Aliases.Count;
+        var keys = original.Preferences.CommandKeys.Count - copy.Preferences.CommandKeys.Count;
+        List<string> missing = [];
+        if (networks.Count > 0)
+        {
+            missing.Add("the commands of " + Wording.And(networks));
+        }
+
+        if (aliases > 0)
+        {
+            missing.Add(Wording.Count(aliases, "alias", "aliases"));
+        }
+
+        if (keys > 0)
+        {
+            missing.Add(Wording.Count(keys, "key", "keys"));
+        }
+
+        return missing.Count == 0 ? "" : $". To include {Wording.And(missing)}, make a backup with a password";
+    }
+
     /// <summary>
     /// Makes a backup. Without a <paramref name="password"/> there are no passwords in it, and no
     /// certificates whose key is open in their file. Returns how many of those were left out.
     /// </summary>
-    public static async Task<int> CreateAsync(ChatApp app, string path, bool hasHistory, string? password)
+    public static async Task<int> CreateAsync(ChatApp app, string path, bool hasHistory, string? password) =>
+        (await CreateWithReportAsync(app, path, hasHistory, password)).Certificates;
+
+    /// <summary>Makes a backup and gives the words to add to the answer about anything left out.</summary>
+    public static async Task<(int Certificates, string LeftOut)> CreateWithReportAsync(ChatApp app, string path, bool hasHistory, string? password)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentException.ThrowIfNullOrEmpty(path);
-        app.SaveNow();
+        if (await app.SaveNowAsync() is { } problem)
+        {
+            app.TellProblem("Settings couldn't be saved: " + problem);
+        }
+
         // What has passwords in it goes with the passwords, as in the file of the settings.
         var settings = app.WithoutSecrets();
         settings.IsRunning = false;
         var secrets = string.IsNullOrEmpty(password) ? null
             : app.Secrets.Names.Select(n => (Name: n, Secret: app.Secrets.Find(n))).Where(s => s.Secret is not null).ToDictionary(s => s.Name, s => s.Secret!);
         var leftOut = 0;
+        var commands = secrets is null ? CommandsLeftOut(app.Settings, settings) : "";
+        List<string> missing = [];
 
         // Beside the backup, where there is room for it, under names that nobody else has there.
         var mark = $"{path}.{Guid.NewGuid():N}";
@@ -150,6 +215,7 @@ public static class Backup
                 }
 
                 leftOut = secrets is null ? open.Count : 0;
+                var partial = false;
                 using (var zip = new ZipArchive(PrivateFile.Create(newer, replaces: false), ZipArchiveMode.Create))
                 {
                     using (var entry = zip.CreateEntry(SettingsName).Open())
@@ -157,11 +223,21 @@ public static class Backup
                         SettingsStore.Write(entry, settings);
                     }
 
+                    var buffer = new byte[81920];
                     foreach (var folder in _folders.Select(f => Path.Combine(app.DataFolder, f)).Where(Directory.Exists))
                     {
                         foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(f => !open.Contains(f)))
                         {
-                            zip.CreateEntryFromFile(file, Path.GetRelativePath(app.DataFolder, file).Replace('\\', '/'));
+                            var name = Path.GetRelativePath(app.DataFolder, file).Replace('\\', '/');
+                            if (!IsScript(name))
+                            {
+                                zip.CreateEntryFromFile(file, name);
+                            }
+                            else if (!AddFile(zip, file, name, buffer, out var started))
+                            {
+                                missing.Add(name);
+                                partial |= started;
+                            }
                         }
                     }
 
@@ -177,6 +253,16 @@ public static class Backup
                     }
                 }
 
+                // A file that stopped reading part way through mustn't be restored in pieces.
+                if (partial)
+                {
+                    using var clean = ZipFile.Open(newer, ZipArchiveMode.Update);
+                    foreach (var name in missing)
+                    {
+                        clean.GetEntry(name)?.Delete();
+                    }
+                }
+
                 File.Move(newer, path, overwrite: true);
             });
         }
@@ -186,7 +272,68 @@ public static class Backup
             File.Delete(newer);
         }
 
-        return leftOut;
+        var files = missing.Count == 0 ? "" : $". AppleCat couldn't read {Wording.And(missing)} and left {(missing.Count == 1 ? "it" : "them")} out";
+        return (leftOut, LeftOut(leftOut) + commands + files);
+    }
+
+    // A script may still be writing to its files. Only a problem reading one of those
+    // can leave it out. A problem writing to the backup must always stop the whole thing.
+    private static bool AddFile(ZipArchive zip, string path, string name, byte[] buffer, out bool started)
+    {
+        started = false;
+        FileStream source;
+        DateTime time;
+        try
+        {
+            time = File.GetLastWriteTime(path);
+            source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        using (source)
+        {
+            var entry = zip.CreateEntry(name);
+            started = true;
+            if (time.Year is >= 1980 and <= 2107)
+            {
+                entry.LastWriteTime = time;
+            }
+
+            using var to = entry.Open();
+            // A file in use can keep growing while we read it.
+            long left = -1;
+            do
+            {
+                int read;
+                try
+                {
+                    if (left < 0)
+                    {
+                        left = source.Length;
+                    }
+
+                    read = source.Read(buffer, 0, (int)Math.Min(left, buffer.Length));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    return false;
+                }
+
+                if (read == 0)
+                {
+                    return left == 0;
+                }
+
+                to.Write(buffer, 0, read);
+                left -= read;
+            }
+            while (left > 0);
+
+            return true;
+        }
     }
 
     /// <summary>Marks a file among the passwords.</summary>
@@ -223,13 +370,37 @@ public static class Backup
         }
     }
 
+    private static HistoryLimits LimitsOf(ZipArchiveEntry settings)
+    {
+        try
+        {
+            using var stream = settings.Open();
+            using var json = JsonDocument.Parse(stream);
+            if (json.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException("Its settings can't be read");
+            }
+
+            json.RootElement.TryGetProperty(nameof(Settings.Preferences), out var p);
+            int Number(string name) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var count) ? count : 0;
+            return new(Number(nameof(Preferences.HistoryDays)), Number(nameof(Preferences.EventDays)),
+                Number(nameof(Preferences.HistoryMegabytes)), Number(nameof(Preferences.LogDays)));
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException("Its settings can't be read", e);
+        }
+    }
+
     /// <summary>What is in a file. Throws an <see cref="InvalidDataException"/> when it isn't a backup.</summary>
     public static BackupContents Look(string path)
     {
         using var zip = ZipFile.OpenRead(path);
-        return zip.GetEntry(SettingsName) is null ? throw new InvalidDataException("It isn't an AppleCat backup")
+        return zip.GetEntry(SettingsName) is not { } settings ? throw new InvalidDataException("It isn't an AppleCat backup")
             : new(zip.GetEntry(HistoryName) is not null, zip.Entries.Any(e => IsScript(NameOf(e))), zip.GetEntry(PasswordsName) is not null)
             {
+                Limits = settings.Length == 0 ? new(0, 0, 0, 0) : LimitsOf(settings),
                 Folders = string.Join(", ", _folderNames.Where(f => zip.Entries.Any(e => NameOf(e).StartsWith(f.Folder + "/", StringComparison.Ordinal))).Select(f => f.Name)),
             };
     }
@@ -242,7 +413,8 @@ public static class Backup
     /// <param name="dataFolder">Where AppleCat keeps its data.</param>
     /// <param name="password">What the passwords in it are encrypted with, or null to leave them.</param>
     /// <param name="protect">Makes what keeps passwords in a folder on this computer.</param>
-    public static Task PrepareAsync(string path, string dataFolder, string? password, Func<string, ISecretStore> protect)
+    /// <param name="current">The limits agreed to here, or null to keep everything here until asked.</param>
+    public static Task PrepareAsync(string path, string dataFolder, string? password, Func<string, ISecretStore> protect, HistoryLimits? current = null)
     {
         ArgumentNullException.ThrowIfNull(protect);
         return Task.Run(() =>
@@ -259,11 +431,21 @@ public static class Backup
                 Directory.CreateDirectory(ready);
                 var passwords = Unpack(path, ready);
                 var store = new SettingsStore(ready);
-                _ = store.Load();
+                var restored = store.Load();
                 if (store.Problem is { } problem)
                 {
                     throw new InvalidDataException("Its settings can't be read: " + problem);
                 }
+
+                // Text logs stay here. Only the history that came with the backup can keep its own limits.
+                var here = current ?? new HistoryLimits(0, 0, 0, 0);
+                var agreed = File.Exists(Path.Combine(ready, HistoryName))
+                    ? (restored.AgreedLimits ?? HistoryLimits.Of(restored.Preferences)) with { LogDays = here.LogDays }
+                    : here;
+                var file = Path.Combine(ready, SettingsName);
+                var all = JsonNode.Parse(File.ReadAllText(file)) as JsonObject ?? throw new InvalidDataException("Its settings can't be read");
+                all[nameof(Settings.AgreedLimits)] = JsonSerializer.SerializeToNode(agreed, SettingsJson.Default.HistoryLimits);
+                File.WriteAllText(file, all.ToJsonString(SettingsJson.Default.Options));
 
                 if (passwords is not null && !string.IsNullOrEmpty(password))
                 {
@@ -286,19 +468,47 @@ public static class Backup
                     }
                 }
 
-                // What an earlier one replaced goes now, and not when this one is put in place:
-                // that can be broken off, and then what it did already must stay.
-                var replaced = Path.Combine(dataFolder, Replaced);
-                if (Directory.Exists(replaced) && !IsWaiting(replaced) && Directory.EnumerateFileSystemEntries(replaced).Any())
+                // Move a previous restore aside in one piece until the new one is ready.
+                var unfinished = IsWaiting(waiting);
+                var previous = waiting + $"-{Guid.NewGuid():N}";
+                if (Directory.Exists(waiting))
                 {
-                    // It may be a folder of the user's own, so it stays, under another name.
-                    Directory.Move(replaced, $"{replaced}-{Guid.NewGuid():N}");
+                    Move(waiting, previous);
                 }
 
-                Clear(replaced, waiting);
+                try
+                {
+                    var replaced = Path.Combine(dataFolder, Replaced);
+                    if (Directory.Exists(replaced) && (unfinished || !IsWaiting(replaced)) && Directory.EnumerateFileSystemEntries(replaced).Any())
+                    {
+                        // The only copy of a file can be here, or the whole folder can be the user's own.
+                        Move(replaced, $"{replaced}-{Guid.NewGuid():N}");
+                    }
+                    else
+                    {
+                        Clear(replaced);
+                    }
 
-                // All of it is there from this moment on.
-                Directory.Move(ready, waiting);
+                    Move(ready, waiting);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (Directory.Exists(previous))
+                    {
+                        Move(previous, waiting);
+                    }
+
+                    throw;
+                }
+
+                try
+                {
+                    Clear(previous);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The new one is in place. What was left of the old one stays under its other name.
+                }
             }
             finally
             {
@@ -433,22 +643,97 @@ public static class Backup
         Directory.CreateDirectory(replaced);
 
         // The settings come last: as long as they are there, it isn't finished.
-        foreach (var from in Directory.EnumerateFileSystemEntries(waiting).OrderBy(f => Path.GetFileName(f) == SettingsName).ToList())
+        var moved = new Stack<(string From, string To)>();
+        void Put(string from, string to)
         {
-            var name = Path.GetFileName(from);
-            foreach (var part in name == HistoryName ? [name, name + "-wal", name + "-shm"] : name == SettingsName ? [name, name + ".old"] : new[] { name })
+            Move(from, to);
+            moved.Push((from, to));
+        }
+
+        try
+        {
+            foreach (var from in Directory.EnumerateFileSystemEntries(waiting).OrderBy(f => Path.GetFileName(f) == SettingsName).ToList())
             {
-                var old = Path.Combine(dataFolder, part);
-                if (Path.Exists(old))
+                var name = Path.GetFileName(from);
+                string[] parts = name switch
                 {
-                    Directory.Move(old, Path.Combine(replaced, part));
+                    HistoryName => ["", "-wal", "-shm"],
+                    SettingsName => ["", ".old"],
+                    _ => [""],
+                };
+                var place = PlaceFor(Path.Combine(replaced, name), parts);
+                foreach (var part in parts)
+                {
+                    var old = Path.Combine(dataFolder, name + part);
+                    if (Path.Exists(old))
+                    {
+                        Put(old, place + part);
+                    }
+                }
+
+                Put(from, Path.Combine(dataFolder, name));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The program will start anyway. Give it back its settings and history together.
+            Exception? problem = null;
+            while (moved.TryPop(out var step))
+            {
+                try
+                {
+                    Move(step.To, step.From);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    problem ??= error;
                 }
             }
 
-            Directory.Move(from, Path.Combine(dataFolder, name));
+            if (problem is not null)
+            {
+                throw new IOException($"{e.Message} Some files couldn't be put back: {problem.Message}", e);
+            }
+
+            throw;
         }
 
         Directory.Delete(waiting);
+    }
+
+    // What is here already is the original. A start in between may have written another copy.
+    private static string PlaceFor(string path, string[] parts)
+    {
+        bool Taken(string name) => parts.Any(part => Path.Exists(name + part));
+        if (!Taken(path))
+        {
+            return path;
+        }
+
+        var place = path + ".between";
+        for (var number = 2; Taken(place); number++)
+        {
+            place = $"{path}.between.{number}";
+        }
+
+        return place;
+    }
+
+    private static void Move(string from, string to)
+    {
+        var start = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && TimeProvider.System.GetElapsedTime(start) < TimeSpan.FromSeconds(2))
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 
     /// <summary>Its name with /, as Windows takes both. One that leads elsewhere by dots isn't from us, and could pass for something else.</summary>

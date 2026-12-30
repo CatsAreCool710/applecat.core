@@ -51,6 +51,93 @@ public sealed class ImportCasesTests
     /// <summary>A file with one server entry and what else goes in.</summary>
     private static ImportedNetwork One(string server, string more = "") => Assert.Single(Importing.Read($"servers = ( {{ {server} }} );\n{more}"));
 
+    private const string ServerList = """
+        [servers]
+        n0=AlphaSERVER:alpha.example
+        n1=BetaSERVER:[2001:db8::1]:+7000
+        n2=GammaSERVER:[2001:db8::2]
+        n3=DeltaSERVER:delta.example:+
+        n4=BadSERVER:bad.example:6667x
+        n5=Also badSERVER:other.example:unknown
+        n6=Too highSERVER:last.example:90000
+        """;
+
+    [Fact]
+    public void A_list_takes_servers_without_a_port_and_with_brackets()
+    {
+        var all = Importing.Read(ServerList);
+        Assert.Equal([("alpha.example", 6667, false), ("2001:db8::1", 7000, true), ("2001:db8::2", 6667, false), ("delta.example", 6697, true)],
+            all.Select(n => (n.Config.Host, n.Config.Port, n.Config.UseTls)));
+    }
+
+    [Theory]
+    [InlineData("servers.ini", "3 servers couldn't be read")]
+    [InlineData("settings.ini", "servers.ini")]
+    public void Import_names_the_file_with_the_servers_or_counts_what_it_could_not_read(string chosen, string answer) => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-import-");
+        try
+        {
+            await using var t = new TestApp(Mine, folder: folder.FullName);
+            string Here(string file) => Path.Combine(folder.FullName, file);
+            File.WriteAllText(Here("settings.ini"), "[settings]\nnick=ann");
+            File.WriteAllText(Here("servers.ini"), ServerList);
+            await Commands.TypedAsync(t.App, t.Network.Server, $"/import -list {Here(chosen)}");
+            Assert.Contains(answer, t.Listener.Said[^1], StringComparison.Ordinal);
+            Assert.Contains(answer, t.Network.Server.Lines[^1].Text, StringComparison.Ordinal);
+            Assert.Single(t.App.Networks);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
+    [Fact]
+    public void An_existing_bouncer_settles_ambiguous_names_on_each_import() => OneThread.Run(async () =>
+    {
+        var first = Importing.Read(Znc)[0].Config;
+        var entry = new NetworkConfig
+        {
+            Name = "Mine",
+            Host = first.Host,
+            Port = first.Port,
+            Bouncer = BouncerKind.Soju,
+            BouncerUser = first.BouncerUser,
+            Nick = "me",
+            ConnectAtStart = false,
+        };
+        await using var t = new TestApp(entry);
+        for (var count = 0; count < 2; count++)
+        {
+            Importing.AddAll(t.App, Importing.Read(Znc), ImportConnect.None);
+            Assert.Equal(4, t.App.Networks.Count);
+            Assert.All(t.App.Networks, n => Assert.Equal(BouncerKind.Soju, n.Config.Bouncer));
+            Assert.Equal(["libera", "oftc", "tilde"], t.App.Networks.Skip(1).Select(n => n.Config.BouncerNetwork));
+            Assert.Equal("irssi", t.App.Networks[^1].Config.Device);
+        }
+    });
+
+    [Theory]
+    [InlineData("elsewhere.example", 0, "")]
+    [InlineData("", 1111, "")]
+    [InlineData("", 0, "notAnn")]
+    public void Bouncer_names_do_not_follow_another_host_port_or_user(string host, int port, string user) => OneThread.Run(async () =>
+    {
+        var first = Importing.Read(Znc)[0].Config;
+        await using var t = new TestApp(new NetworkConfig
+        {
+            Name = "Mine",
+            Host = host.Length == 0 ? first.Host : host,
+            Port = port == 0 ? first.Port : port,
+            Bouncer = BouncerKind.Soju,
+            BouncerUser = user.Length == 0 ? first.BouncerUser : user,
+            Nick = "me",
+            ConnectAtStart = false,
+        });
+        Assert.Equal(BouncerKind.Znc, Importing.Add(t.App, Importing.Read(Znc)[0]).Config.Bouncer);
+    });
+
     [Fact]
     public void Each_network_of_a_bouncer_stays_one() => OneThread.Run(async () =>
     {

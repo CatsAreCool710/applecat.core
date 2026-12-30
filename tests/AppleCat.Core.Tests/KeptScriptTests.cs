@@ -368,8 +368,9 @@ public sealed class KeptScriptTests : IDisposable
         Assert.Equal(mine, Read(t, "purr"));
         File.Delete(kept);
 
-        // A folder with the name of the new file stops it after the copy was made.
-        Directory.CreateDirectory(t.App.Extensions.ScriptPath("purr") + ".new");
+        // A file with the name of the new folder stops it after the copy was made.
+        var inTheWay = Path.Combine(t.App.Extensions.ScriptFolder, "purr.new");
+        File.WriteAllText(inTheWay, "in the way");
         Assert.False(await Type(t, "/script update purr -yes"));
         Assert.Contains("couldn't be installed", Last(t), StringComparison.Ordinal);
         Assert.Equal((mine, "cat"), (Read(t, "purr"), File.ReadAllText(Path.Combine(t.App.Extensions.ScriptFolder, "purr", "words.txt"))));
@@ -377,7 +378,7 @@ public sealed class KeptScriptTests : IDisposable
         Assert.Equal(["purr"], t.App.Catalog.UpdatesToAsk.Select(i => i.Info.Name));
 
         // The next time works, and the same files aren't kept twice.
-        Directory.Delete(t.App.Extensions.ScriptPath("purr") + ".new");
+        File.Delete(inTheWay);
         Assert.True(await Type(t, "/script update purr -yes"));
         Assert.Single(Directory.EnumerateDirectories(kept));
         t.Failures.Clear();

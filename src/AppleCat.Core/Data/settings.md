@@ -176,6 +176,14 @@ See: bouncer, network
 Off, nothing that arrives is spoken. What you do yourself is still answered.
 See: chanset
 
+## speech_formatting
+- none: just the words
+- struck_out: says which words are struck out, the usual choice
+- all: also says which words are bold, italic, underlined, in another color or hidden
+
+For one network use /network set speech_formatting, for one buffer /chanset speech_formatting.
+- `/set speech_formatting all`: reads “free cookies” in bold as “free cookies bold”
+
 ## speech_levels
 - `/set speech_levels ALL -JOINS -PARTS -QUITS`: speaks everything but who comes and goes
 See: levels
@@ -624,7 +632,7 @@ See: variables
 ## away_nick
 Many channels don't like it when nicks change often, and the server can refuse it. People who write your usual nick still mention you. On networks where nicks are registered, add this one to your account too, or services may take it away.
 - `/set away_nick $N|away`: ann is ann|away while she is away, and ann again when she is back
-- `/set away_nick -clear`: keeps your nick
+- `/set -clear away_nick`: keeps your nick
 - `/network set away_nick $N_afk`: another one for this network
 - `/network set away_nick $N`: keeps your nick on this network
 
@@ -642,7 +650,7 @@ See: awaytell
 
 ## back_announce_text
 $awaytime is how long you were away.
-- `/set back_announce_text /me is back[ after $awaytime]`: "ann is back after 2 hours"
+- `/set back_announce_text /me is back[ after $awaytime]`: "ann is back after 2h 5m"
 
 ## ban_type
 - host: *!*@example.org, everyone from that address

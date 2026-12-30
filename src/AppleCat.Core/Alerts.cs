@@ -53,6 +53,11 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
     public bool CanReply => Kind is AlertKind.Mention or AlertKind.PrivateMessage or AlertKind.Message && Conversation.IsTalk && Line.IsChat
         && (!Line.IsEncrypted || Conversation.Network.Preferences.NotifiesEncrypted);
 
+    /// <summary>It can be taken out of the list of notifications.</summary>
+    public bool IsOver => Kind != AlertKind.Test && (Conversation.IsClosed || (Conversation.IsTalk
+        ? (Conversation.Unread == 0 && Kind != AlertKind.Reaction) || Conversation.Network.App.Sees(Conversation)
+        : Conversation.Network.App.IsActive));
+
     public string Title => Kind switch
     {
         AlertKind.Mention or AlertKind.Message when Line.IsChat && !Conversation.IsPrivate => $"{Wording.Shorten(Line.Sender)} in {Conversation.Title}",
@@ -69,23 +74,59 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
     public async Task<bool> ReplyAsync(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        var network = Conversation.Network;
+        var app = network.App;
         var where = Conversation;
+        Conversation Open() => where.IsPrivate ? network.OpenChat(where.Name) : network.OpenLeft(where.Name);
         if (text.Trim().Length == 0)
         {
-            where.MarkAllRead();
+            if (!where.IsClosed)
+            {
+                where.MarkAllRead();
+            }
+
             return false;
         }
 
-        if (await where.Network.App.AsUserAsync(() => where.IsPrivate ? where.Network.SayAsync(where, text)
-            : where.Network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId)))
+        if (where.IsClosed && app.Networks.Contains(network))
         {
-            where.MarkAllRead();
+            where = Open();
+        }
+
+        if (app.Networks.Contains(network) && await app.AsUserAsync(() => where.IsPrivate ? network.SayAsync(where, text)
+            : network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId)))
+        {
+            if (!where.IsClosed)
+            {
+                where.MarkAllRead();
+            }
+
             return true;
         }
 
         // It was typed outside the message box, and would be gone.
-        where.Draft = where.Draft.Length == 0 ? text : $"{where.Draft.TrimEnd()} {text}";
-        where.Network.App.Announcer.Say($"What you wrote is in the message box of {where.SpokenTitle}");
+        if (!app.Networks.Contains(network))
+        {
+            var answer = $"Not sent to {where.SpokenTitle}, because {network.Title} was removed: {text}";
+            if ((app.Current?.Network ?? app.Networks.FirstOrDefault()) is { } other)
+            {
+                app.Reply(other.Server, answer);
+            }
+            else
+            {
+                app.Announcer.Say(answer);
+            }
+
+            return false;
+        }
+
+        if (where.IsClosed)
+        {
+            where = Open();
+        }
+
+        where.Give(text);
+        app.Announcer.Say($"What you wrote is in the message box of {where.SpokenTitle}");
         return false;
     }
 }
@@ -118,7 +159,8 @@ public sealed partial class ChatApp
         if (isWanted && !where.IsMuted && !IsQuiet && !where.MutesNotifications
             && !(p.QuietStopsNotifications && Quiet.Holds(from ?? line.Sender, from is not null || kind == AlertKind.PrivateMessage || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None)))
         {
-            Alerted?.Invoke(new Alert(kind, where, line, IsReading(where), isSpoken && Announcer.IsHeard));
+            var alert = new Alert(kind, where, line, Sees(where), isSpoken && Announcer.IsHeard);
+            Notify(Alerted, listener => listener(alert));
         }
     }
 
@@ -144,8 +186,9 @@ public sealed partial class ChatApp
         if (_testAlert is { } test && Clock.GetElapsedTime(test.From) >= TestAlertAfter)
         {
             _testAlert = null;
-            Alerted?.Invoke(new Alert(AlertKind.Test, test.Network.Server,
-                test.Network.NewLine(LineKind.Info, Levels.ClientNotice, "This is a test notification", Clock.GetUtcNow()), IsSeen: false));
+            var alert = new Alert(AlertKind.Test, test.Network.Server,
+                test.Network.NewLine(LineKind.Info, Levels.ClientNotice, "This is a test notification", Clock.GetUtcNow()), IsSeen: false);
+            Notify(Alerted, listener => listener(alert));
         }
     }
 

@@ -28,6 +28,40 @@ public sealed class NamesTests
     private static ImmutableArray<ChannelMember> Members(params string[] nicks) =>
         [.. nicks.Select(n => new ChannelMember(new UserInfo(n.TrimStart('@', '%', '+')), n[..^n.TrimStart('@', '%', '+').Length]))];
 
+    [Theory]
+    [InlineData("zoë", false, true)]
+    [InlineData("ann!", false, true)]
+    [InlineData("1ann", true, false)]
+    [InlineData("ann^", false, false)]
+    [InlineData("ann b", true, false)]
+    [InlineData("-ann", true, false)]
+    [InlineData("Al_7[]\\`^{|}-", false, false)]
+    public void A_nick_can_be_impossible_or_just_unusual(string nick, bool impossible, bool doubtful)
+    {
+        var (problem, question) = Nicks.WhyDoubtful(nick);
+        Assert.Equal(impossible, problem is not null);
+        Assert.Equal(doubtful, question is not null);
+    }
+
+    [Theory]
+    [InlineData("bob[m]")]
+    [InlineData("bob^")]
+    [InlineData("bob\\away")]
+    [InlineData("bob{work}")]
+    [InlineData("[bob]")]
+    [InlineData("away]bob")]
+    public void A_longer_nick_counts_only_when_someone_has_it(string longer)
+    {
+        var mapping = CaseMapping.Rfc1459;
+        bool Taken(string name) => mapping.Fold(name) == mapping.Fold(longer);
+        Assert.False(Mentions.IsFor(longer + ": hello", "bob", mapping, Taken));
+        Assert.False(Mentions.IsFor("hi @" + longer.ToUpperInvariant(), "bob", mapping, Taken));
+        Assert.True(Mentions.IsFor("bob: hello", "bob", mapping, Taken));
+        Assert.True(Mentions.IsFor(longer + ": hello", "bob", mapping, _ => false));
+        Assert.True(Mentions.IsFor("[bob] hello", "bob", mapping, _ => false));
+        Assert.True(Mentions.IsFor(longer + ": hello", longer, mapping, _ => false));
+    }
+
     [Fact]
     public void Nicks_are_in_columns_that_fit_with_ops_first()
     {

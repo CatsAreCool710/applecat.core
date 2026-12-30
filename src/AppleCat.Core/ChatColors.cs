@@ -97,6 +97,15 @@ public static class ChatColors
         return ReadableColors.On(background, OwnOf(preferences, color.Name) ?? (isDark ? color.Dark : color.Light), preferences.HasHighContrast ? ReadableColors.Strong : ReadableColors.Enough);
     }
 
+    /// <summary>The color of chat text on ordinary, selected, shaded and mention rows.</summary>
+    public static Rgb Of(Preferences preferences, ChatColor color, WindowColors colors)
+    {
+        ArgumentNullException.ThrowIfNull(colors);
+        var made = Of(preferences, color, colors.IsDark, colors.Hardest);
+        var enough = preferences.HasHighContrast ? ReadableColors.Strong : ReadableColors.Enough;
+        return ReadableColors.Contrast(made, colors.HardestFor(made)) >= enough ? made : colors.Text;
+    }
+
     /// <summary>The color of a conversation in which something is new, that can be read on the background and on what is selected. Null for none.</summary>
     public static Rgb? OfActivity(Preferences preferences, ActivityKind kind, WindowColors colors)
     {

@@ -91,21 +91,21 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
 
         Answered?.Invoke(text);
-        Say(text, interrupts: true, about);
+        Say(text, interrupts: true, about, shown: text);
     }
 
     /// <summary>The same, spoken as it stands in the message list, such as with its time.</summary>
     internal void AnswerAs(string text, string spoken)
     {
         Answered?.Invoke(text);
-        Say(spoken, interrupts: true);
+        Say(spoken, interrupts: true, shown: text);
     }
 
     /// <summary>What was spoken last, whether an answer or something that happened.</summary>
     public string Last { get; private set; } = "";
 
     private const int MostSaid = 50;
-    private readonly List<string> _said = [];
+    private readonly List<(string Spoken, string Shown)> _said = [];
 
     /// <summary>Speaks again what was spoken that many back, 1 for the last. False when there wasn't so much.</summary>
     public bool Again(int back = 1)
@@ -115,7 +115,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return false;
         }
 
-        speaker.Say(_said[^back], interrupts: true, null);
+        var (spoken, shown) = _said[^back];
+        Repeat(spoken, shown);
         return true;
     }
 
@@ -152,7 +153,16 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     public void Repeat()
     {
         _back = 0;
-        speaker.Say(Last.Length > 0 ? Last : "Nothing yet", interrupts: true);
+        if (!Again())
+        {
+            Repeat("Nothing yet");
+        }
+    }
+
+    private void Repeat(string spoken, string? shown = null)
+    {
+        Answered?.Invoke(shown ?? spoken);
+        speaker.Say(spoken, interrupts: true);
     }
 
     /// <summary>How far back the user went, or 0. What is spoken meanwhile moves it on, so that nothing is said twice or left out.</summary>
@@ -170,7 +180,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         if (_said.Count == 0 || !Again(_back))
         {
             _back = Math.Max(1, _said.Count);
-            speaker.Say(_said.Count > 0 ? "Nothing earlier" : "Nothing yet", interrupts: true);
+            Repeat(_said.Count > 0 ? "Nothing earlier" : "Nothing yet");
         }
     }
 
@@ -284,9 +294,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         _joinedAt = app.Clock.GetTimestamp();
     }
 
-    internal void Personal(string text)
+    internal void Personal(ChatNetwork network, string text)
     {
-        if (Preferences.Speaks && Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && network.Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text, interrupts: false);
         }
@@ -307,7 +317,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         Answered?.Invoke(text);
         if (Preferences.Speaks && (app.IsActive || Preferences.SpeaksInBackground))
         {
-            Say(text, interrupts: false, about);
+            Say(text, interrupts: false, about, shown: text);
         }
     }
 
@@ -381,7 +391,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         {
             foreach (var network in _joined.Where(c => c.IsIn).Distinct().GroupBy(c => c.Network))
             {
-                var names = network.Select(c => c.Name).ToList();
+                var names = network.Select(c => c.SpokenTitle).ToList();
                 Connection(network.Key, names.Count > 5 ? $"joined {names.Count} channels" : "joined " + string.Join(", ", names));
             }
 
@@ -416,7 +426,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>What was said last was this line, and nothing since.</summary>
     private ChatLine? _saidLine;
 
-    private void Say(string text, bool interrupts, ChatLine? about = null)
+    private void Say(string text, bool interrupts, ChatLine? about = null, string? shown = null)
     {
         // Most answers don't say what they are about, and then it can be anything in the open conversation.
         var isSecret = app.HidesFromScripts && (about?.IsSecret ?? app.Current?.HasSecrets ?? false);
@@ -428,7 +438,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         _saidLine = about;
         text = app.AutoAway.IsLocked && about is { IsSecret: true, IsChat: true } ? $"Encrypted message from {about.Sender}" : changed;
         Last = text;
-        _said.Add(text);
+        _said.Add((text, shown ?? text));
         _back += _back > 0 ? 1 : 0;
         if (_said.Count > MostSaid)
         {

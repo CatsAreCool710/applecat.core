@@ -45,6 +45,43 @@ public sealed class OperatorTests
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
 
     [Fact]
+    public void Accept_asks_for_the_list_when_there_is_no_name() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                var asked = Type(t, "/accept");
+                Assert.Equal("ACCEPT *", await server.Expect("ACCEPT"));
+                await server.Send(":s 281 me :ann bob", ":s 282 me :End");
+                Assert.True(await asked);
+                await t.Until(() => t.App.Conversations.SelectMany(c => c.Lines).Any(l =>
+                    l.Text.Contains("ann", StringComparison.Ordinal) && l.Text.Contains("bob", StringComparison.Ordinal)), "the list");
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("/monitor + ann bob", "MONITOR + ann,bob")]
+    [InlineData("/monitor - ann,bob carol", "MONITOR - ann,bob,carol")]
+    [InlineData("/invite ann bob #cats", "INVITE ann #cats", "INVITE bob #cats")]
+    [InlineData("/invite ann,bob", "INVITE ann #a", "INVITE bob #a")]
+    public void All_the_names_reach_the_server(string text, params string[] expected) => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                var start = server.Received.Count;
+                Assert.True(await Type(t, text));
+                Assert.Equal(expected, (await server.Rest(t, start)).Where(l => l.StartsWith("MONITOR ", StringComparison.Ordinal) || l.StartsWith("INVITE ", StringComparison.Ordinal)));
+            }
+        }
+    });
+
+    [Fact]
     public void A_window_can_show_and_change_modes_and_bans() => OneThread.Run(async () =>
     {
         var (server, t) = await In();
@@ -116,9 +153,134 @@ public sealed class OperatorTests
                 await Type(t, "/list cats");
                 Assert.Equal([(WindowRequest.Browse, "https://a.example/2"), (WindowRequest.Copy, "https://a.example/1"), (WindowRequest.ChannelList, "cats")], asked);
                 await Type(t, "/url 3");
-                Assert.Equal("No links here", t.App.Announcer.Last);
+                Assert.Equal("There are only 2 links here", t.App.Announcer.Last);
             }
         }
+    });
+
+    [Fact]
+    public void Unban_leaves_and_names_bans_it_cannot_judge() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                await server.Send(":s 367 me #a ann!*@* me 1", ":s 367 me #a $~j:#members me 1", ":s 367 me #a $~z me 1", ":s 367 me #a U:* me 1", ":s 368 me #a :End");
+                await t.Until(() => t.Conversation("#a").Listings.ContainsKey('b'), "listed");
+                Assert.True(await Type(t, "/unban ann"));
+                var sent = await server.Rest(t);
+                Assert.Equal("MODE #a -b ann!*@*", Assert.Single(sent, l => l.StartsWith("MODE #a -", StringComparison.Ordinal)));
+                Assert.Contains("3 bans can't be judged and stay: $~j:#members, $~z, U:*", t.Listener.Said[^1], StringComparison.Ordinal);
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("-time 30m -nick ann bob")]
+    [InlineData("ann -nick -time 30m bob")]
+    [InlineData("ann bob -nick -time 30m")]
+    [InlineData("-nick ann,bob -time 30m")]
+    public void Ban_options_apply_to_each_nick_in_any_position(string options) => OneThread.Run(async () =>
+    {
+        var (server, t) = await In(prefer: p => p.BanType = BanKind.Nick);
+        using (server)
+        {
+            await using (t)
+            {
+                Assert.True(await Type(t, "/ban " + options));
+                Assert.Equal("MODE #a +bb ann!*@* bob!*@*", Assert.Single(await server.Rest(t), l => l.StartsWith("MODE #a +b", StringComparison.Ordinal)));
+                Assert.Equal(2, t.Network.Config.TimedModes.Count);
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("/ban -nick ann -tiem 30m")]
+    [InlineData("/ban ann -99")]
+    [InlineData("/op ann -yess")]
+    [InlineData("/kick ann -yess")]
+    [InlineData("/kickban -nick ann -tiem 30m")]
+    public void An_unknown_option_changes_nothing(string text) => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                var start = server.Received.Count;
+                Assert.False(await Type(t, text));
+                Assert.Contains("no option", t.Listener.Said[^1], StringComparison.Ordinal);
+                Assert.DoesNotContain(await server.Rest(t, start), line => line.StartsWith("MODE #a +", StringComparison.Ordinal) || line.StartsWith("KICK ", StringComparison.Ordinal));
+                Assert.Empty(t.Network.Config.TimedModes);
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("/kick ann -yes no -more", "KICK #a ann :no -more")]
+    [InlineData("/kick ann -- -yes", "KICK #a ann -yes")]
+    [InlineData("/op ann -yes bob", "MODE #a +oo ann bob")]
+    [InlineData("/kickban -nick ann -time 30m -- -last chance", "KICK #a ann :-last chance")]
+    [InlineData("/kickban -nick ann enough -time 30m", "KICK #a ann :enough -time 30m")]
+    public void Only_options_before_a_reason_count(string text, string line) => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                Assert.True(await Type(t, text));
+                Assert.Contains(line, await server.Rest(t));
+            }
+        }
+    });
+
+    [Fact]
+    public void Query_opens_each_nick_and_writes_to_each_one() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                Assert.True(await Type(t, "/query ann,bob hello"));
+                var sent = await server.Rest(t);
+                Assert.Contains("PRIVMSG ann hello", sent);
+                Assert.Contains("PRIVMSG bob hello", sent);
+                Assert.Null(t.Network.Find("ann,bob"));
+                Assert.Same(t.Conversation("bob"), t.App.Current);
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("/ignore -tiem ann")]
+    [InlineData("/ignore -patterned stuff")]
+    [InlineData("/speechignore ann -tiem 20")]
+    [InlineData("/speechignore ann WRONG")]
+    public void An_unknown_ignore_option_or_level_does_not_hide_anything(string line) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        Assert.False(await Type(t, line));
+        Assert.Empty(t.Network.Config.Ignored);
+        Assert.Contains("There is no", t.Listener.Said[^1], StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_speech_ignore_can_have_a_time_and_pattern() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        Assert.True(await Type(t, "/speechignore ann -time 30m -pattern with -words"));
+        var said = Assert.Single(t.Listener.Take());
+        Assert.Contains("Not speaking ann", said, StringComparison.Ordinal);
+        Assert.Contains("NO_SPEECH", said, StringComparison.Ordinal);
+        Assert.Contains("with -words", said, StringComparison.Ordinal);
+        Assert.Contains("until", said, StringComparison.Ordinal);
+        Assert.Contains("Net", said, StringComparison.Ordinal);
+        Assert.False(t.Network.IsIgnored(new IrcSource("ann")));
     });
 
     [Fact]

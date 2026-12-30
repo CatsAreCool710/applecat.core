@@ -193,6 +193,7 @@ public static class Options
             Number<Preferences>("speech_busy_seconds", "The seconds they are counted in", p => p.BusySeconds, (p, v) => p.BusySeconds = v, 1, 120),
             .. SpeechFormats.Speech.All.Select(f => new NamedSetting<Preferences>($"speech_format.{f.Name}", $"Speech format, {f.Label.ToLowerInvariant()}. Nothing for the default, {f.Default}", [],
                 p => f.Read(p.SpeechFormats), (p, v) => SpeechFormats.WhyNot(v) ?? Done(() => f.Write(p.SpeechFormats, v)))),
+            Choice<Preferences, SpeechFormatting>("speech_formatting", "Which formatting of messages is spoken", p => p.SpokenFormatting, (p, v) => p.SpokenFormatting = v),
             Choice<Preferences, SpokenEmoji>("speech_emoji", "Emoji in messages: all, count_repeats or none", p => p.SpokenEmoji, (p, v) => p.SpokenEmoji = v),
             Choice<Preferences, SpokenLinks>("speech_links", "Links in messages: whole, only the site, or only the word link", p => p.SpokenLinks, (p, v) => p.SpokenLinks = v),
             Switch<Preferences>("speech_nick_once", "Says a nick only once when the same person writes several messages in a row", p => p.SpeaksNickOnce, (p, v) => p.SpeaksNickOnce = v),
@@ -239,13 +240,9 @@ public static class Options
                 };
                 if (format == TimeFormat.Custom)
                 {
-                    try
+                    if (Wording.WhyNotTimePattern(v) is { } problem)
                     {
-                        _ = DateTime.UnixEpoch.ToString(v, CultureInfo.CurrentCulture);
-                    }
-                    catch (FormatException)
-                    {
-                        return $"{v} isn't a pattern for a time";
+                        return problem;
                     }
 
                     p.TimePattern = v;
@@ -619,7 +616,7 @@ public static class Options
             Text<Preferences>("kick_message", "The reason for a kick when you type none", p => p.KickMessage, (p, v) => p.KickMessage = v),
             Text<Preferences>("away_message", "What others see when you are away and typed no reason", p => p.AwayMessage, (p, v) => p.AwayMessage = v),
             new("away_nick", "The nick to have while you are away, where $N is your usual one, or empty to keep it", [], p => p.AwayNick,
-                (p, v) => v.Any(char.IsWhiteSpace) ? "A nick has no spaces" : Done(() => p.AwayNick = v)),
+                (p, v) => Variables.WhyNotAwayNick(v) ?? Done(() => p.AwayNick = v)),
             Text<Preferences>("autoaway_message", "What others see when AppleCat marks you away by itself, or nothing for the same", p => p.AutoAwayMessage, (p, v) => p.AutoAwayMessage = v),
             Number<Preferences>("auto_away", "After how many minutes without the keyboard or mouse you are marked away, or 0 for never", p => p.AutoAwayMinutes, (p, v) => p.AutoAwayMinutes = v, 0, 1440),
             Switch<Preferences>("away_on_lock", "Marks you away while the computer is locked", p => p.IsAwayWhenLocked, (p, v) => p.IsAwayWhenLocked = v),
@@ -650,7 +647,10 @@ public static class Options
             Choice<Preferences, ClosedHistory>("history_closed", "What becomes of a buffer's history on this computer when you close it: keep, delete, or ask each time", p => p.ClosedHistory, (p, v) => p.ClosedHistory = v),
             Switch<Preferences>("history_messages_only", "Brings only what people said when you go back in a buffer, and not joins, parts and the like", p => p.LoadsOnlyMessages, (p, v) => p.LoadsOnlyMessages = v),
             Switch<Preferences>("upload_clean_pictures", "Removes what is hidden in JPEG, PNG and GIF pictures before they are uploaded: where and when they were taken, with what, and the like. Other pictures and films that have such data aren't sent until you say so", p => p.CleansPictures, (p, v) => p.CleansPictures = v),
-            Text<Preferences>("upload_site", "A web address that takes files on networks that don't, and answers with the link. It gets the files and sees your address, or that of your proxy", p => p.UploadSite, (p, v) => p.UploadSite = v),
+            new("upload_site", "A web address that takes files on networks that don't, and answers with the link. It gets the files and sees your address, or that of your proxy", [], p => p.UploadSite, (p, v) =>
+                v.Length == 0 || Uri.TryCreate(v.Trim(), UriKind.Absolute, out var site) && site.Scheme == "https"
+                    ? Done(() => p.UploadSite = v)
+                    : "upload_site has to be an address that starts with https"),
             Text<Preferences>("upload_field", "What that site calls the file in its form", p => p.UploadField, (p, v) => p.UploadField = v),
             Number<Preferences>("history_fetch", "How many messages of each buffer to ask the server for after you were away, or 0 for none", p => p.HistoryFetch, (p, v) => p.HistoryFetch = v, 0, 10000),
             Switch<Preferences>("keep_encrypted", "Keeps messages of encrypted channels and chats too, as text that anyone with your files can read", p => p.KeepsEncrypted, (p, v) => p.KeepsEncrypted = v) with { IsForUser = true },
@@ -721,7 +721,7 @@ public static class Options
     [
         .. new[]
         {
-            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_away", "speech_away_background", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
+            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_formatting", "speech_connection", "speech_friends", "speech_typing", "speech_away", "speech_away_background", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
             "highlight_nick", "notify_mentions", "notify_private", "notify_login", "notify_reconnect", "invite_ask", "show_topic_on_join", "away_reply_once", "history_fetch", "ip_version", "ipv4_fallback", "local_address", "connect_timeout", "reconnect_seconds", "reconnect_longest", "reconnect_tries", "rejoin_channels", "ping_seconds", "ping_timeout", "send_delay", "send_at_once", "smart_filter",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_away_message", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "autofocus_query", "focus_joined", "join_on_invite", "rejoin_after_kick",
@@ -783,7 +783,8 @@ public static class Options
         Text<NetworkConfig>("proxy_user", "Your user name on the proxy", c => c.ProxyUser, (c, v) => c.ProxyUser = v),
         Text<NetworkConfig>("user_modes", "Your own modes to set after connecting, such as +ix", c => c.UserModes, (c, v) => c.UserModes = v),
         Texts<NetworkConfig>("commands", "What to do after connecting, with ; between commands", c => c.CommandsOnConnect, (c, v) => Done(() => c.CommandsOnConnect = v)),
-        Text<NetworkConfig>("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", c => c.OldEncoding, (c, v) => c.OldEncoding = v),
+        new("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", [], c => c.OldEncoding,
+            (c, v) => ChatNetwork.WhyNotEncoding(v) ?? Done(() => c.OldEncoding = v)),
         Switch<NetworkConfig>("encoding_out", "Writes messages in that too, where others can't read UTF-8", c => c.SendsOldEncoding, (c, v) => c.SendsOldEncoding = v),
         Text<NetworkConfig>("spoken_name", "What the network is called in speech, or nothing for its name", c => c.SpokenName, (c, v) => c.SpokenName = v),
         new("color", "A color that marks the network and its buffers in lists: a name such as blue, or a number such as #0080FF. Nothing for none", [], c => c.Color,
@@ -815,7 +816,7 @@ public static class Options
         Text<NetworkConfig>("kick_message", "The reason for a kick there when you type none", c => c.KickMessage, (c, v) => c.KickMessage = v),
         Text<NetworkConfig>("away_message", "What others there see when you are away and typed no reason", c => c.AwayMessage, (c, v) => c.AwayMessage = v),
         new("away_nick", "The nick to have there while you are away, where $N is your usual one, or empty for the same as elsewhere", [], c => c.AwayNick,
-            (c, v) => v.Any(char.IsWhiteSpace) ? "A nick has no spaces" : Done(() => c.AwayNick = v)),
+            (c, v) => Variables.WhyNotAwayNick(v) ?? Done(() => c.AwayNick = v)),
         .. CtcpReplies.Known.Where(n => n != "CLIENTINFO").Select(n => new NamedSetting<NetworkConfig>(
             CtcpText.SettingOf(n), $"The reply to CTCP {n} there, nothing for none, or default", ["default"], c => c.CtcpReplies.GetValueOrDefault(n) ?? "default",
             (c, v) => Done(() => c.CtcpReplies = v.Equals("default", StringComparison.OrdinalIgnoreCase) ? c.CtcpReplies.Remove(n) : c.CtcpReplies.SetItem(n, v)))),
@@ -844,7 +845,10 @@ public static class Options
 
                 return o.Write(usual, v) ?? Done(() => c.Own[o.Name] = o.Read(usual));
             })
-        { IsForUser = o.IsForUser }),
+            {
+                IsForUser = o.IsForUser,
+                TakesLevels = o.TakesLevels,
+            }),
     ];
 
     /// <summary>Those of <see cref="Here"/>, and those that scripts and plugins have for this conversation.</summary>
@@ -867,6 +871,7 @@ public static class Options
             IsFixed = true,
         },
         Switch<Conversation>("speech_own", "Speaks your own messages there", c => c.SpeaksOwn, (c, v) => c.SpeaksOwn = v),
+        Choice<Conversation, SpeechFormatting>("speech_formatting", "Which formatting of messages is spoken there", c => c.SpokenFormatting, (c, v) => c.SpokenFormatting = v),
         Switch<Conversation>("speech_summary", "Counts messages there instead of reading them when many come at once", c => c.SumsUp, (c, v) => c.SumsUp = v),
         Switch<Conversation>("speech_background", "Speech while AppleCat is in the background, if it is on in the settings", c => c.SpeaksInBackground, (c, v) => c.SpeaksInBackground = v),
         Switch<Conversation>("speech_not_open", "Speech while another buffer is open", c => c.SpeaksWhenNotOpen, (c, v) => c.SpeaksWhenNotOpen = v),

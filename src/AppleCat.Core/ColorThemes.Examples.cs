@@ -50,5 +50,5 @@ public static class ColorThemeExample
         ];
     }
 
-    private static Rgb Color(Preferences look, WindowColors window, string name) => ChatColors.Of(look, ChatColors.All.First(c => c.Name == name), window.IsDark, window.Selected);
+    private static Rgb Color(Preferences look, WindowColors window, string name) => ChatColors.Of(look, ChatColors.All.First(c => c.Name == name), window);
 }

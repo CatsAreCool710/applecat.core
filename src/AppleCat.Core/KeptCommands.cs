@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace AppleCat.Core;
 
@@ -29,23 +30,30 @@ public static partial class Commands
 
     private static ImmutableArray<Command> KeptCommands() =>
     [
-        new("history", "[list [-closed] [TEXT], or open [-network NAME] BUFFER]", "Loads older messages, lists all buffers that something is kept from, or opens a closed one to read it, without joining the channel", async c =>
+        new("history", "[list [-closed] [TEXT], open [-network NAME] BUFFER, or repair]", "Loads older messages, lists all buffers that something is kept from, or opens a closed one to read it, without joining the channel", async c =>
         {
             var (word, rest) = CommandCall.Split(c.Rest);
             return word.Length == 0 ? await LoadOlderAsync(c.App, c.Conversation) >= 0
                 : word.Equals("list", StringComparison.OrdinalIgnoreCase) ? await ListKept(c, rest)
                 : word.Equals("open", StringComparison.OrdinalIgnoreCase) ? await OpenKept(c, rest)
+                : word.Equals("repair", StringComparison.OrdinalIgnoreCase) && rest.Length == 0 ? await RepairHistory(c)
                 : await Usage(c, "history");
         }),
         new("export", "[-buffer NAME, -all or -closed] [-network NAME] [-from DAY] [-to DAY] [-days NUMBER] [-only KINDS] [-messages] [-nohosts] [-nonicks] [-format NAME] [-files one, year, month or day] [-time FORMAT] [-utc] [-colors] [-header] [-day_lines] [-zip] [-password PASSWORD] [FILE or FOLDER]", "Writes what is kept from buffers to files: as text, as a web page, for a spreadsheet, or for other programs", Export),
         new("deletehistory", "[-network NAME] [BUFFER] [-yes]", "Deletes a buffer's history from this computer. Text logs and bookmarks stay. Without -yes it only says how much there is", DeleteHistory),
     ];
 
+    private static async Task<bool> RepairHistory(CommandCall c)
+    {
+        var (worked, answer) = await c.App.History.RepairAsync();
+        return worked ? await Answer(c, answer) : await Problem(c, answer);
+    }
+
     private static async Task<bool> ListKept(CommandCall c, string text)
     {
         var isClosed = CommandCall.Split(text) is var (first, after) && first.Equals("-closed", StringComparison.OrdinalIgnoreCase);
         text = isClosed ? after : text;
-        var all = (await c.App.KeptAsync()).Where(s => !isClosed || !c.App.IsOpen(s)).Select(s => (Saved: s, Text: c.App.Describe(s))).Where(s => s.Text.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var all = (await c.App.ReadKeptAsync()).Where(s => !isClosed || !c.App.IsOpen(s)).Select(s => (Saved: s, Text: c.App.Describe(s))).Where(s => s.Text.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
         if (all.Count == 0)
         {
             return await Problem(c, text.Length == 0 ? isClosed ? "No closed buffer has history" : "No history is saved" : $"No history for {text}");
@@ -87,7 +95,7 @@ public static partial class Commands
             return [network.Config.Id];
         }
 
-        var gone = (await app.KeptAsync()).Where(s => app.NetworkOf(s) is null).Select(s => s.NetworkId).Distinct().ToList();
+        var gone = (await app.ReadKeptAsync()).Where(s => app.NetworkOf(s) is null).Select(s => s.NetworkId).Distinct().ToList();
         return typed.Equals(RemovedNetworks, StringComparison.OrdinalIgnoreCase) ? gone
             : typed.Length < 4 ? [] : [.. gone.Where(i => i.StartsWith(typed, StringComparison.OrdinalIgnoreCase))];
     }
@@ -101,7 +109,7 @@ public static partial class Commands
             return (null, $"There is no network {network}");
         }
 
-        var found = (await c.App.KeptAsync()).Where(s => networks.Contains(s.NetworkId) && c.App.IsNamed(s, name)).ToList();
+        var found = (await c.App.ReadKeptAsync()).Where(s => networks.Contains(s.NetworkId) && c.App.IsNamed(s, name)).ToList();
         return found switch
         {
             [] => (null, $"No history for {name}"),
@@ -178,7 +186,7 @@ public static partial class Commands
             }
 
             var at = ExportChoice.DayOf(typed[option], isEnd: option == "to", typed.Has("utc"), now);
-            problem ??= at is null ? $"-{option} takes a day such as {app.Clock.GetLocalNow():yyyy-MM-dd}" : null;
+            problem ??= at is null ? string.Create(CultureInfo.InvariantCulture, $"-{option} takes a day such as {app.Clock.GetLocalNow():yyyy-MM-dd}") : null;
             return at;
         }
 
@@ -226,7 +234,9 @@ public static partial class Commands
     private static async Task<bool> Export(CommandCall c)
     {
         var here = c.Conversation;
-        var typed = CommandOptions.Read(c.Rest, ExportOptions);
+        var typed = CommandOptions.Read(c.Rest, ExportOptions,
+            ("all", "buffer"), ("all", "conversation"), ("closed", "buffer"), ("closed", "conversation"),
+            ("all", "closed"), ("buffer", "conversation"), ("days", "from"), ("messages", "only"));
         var (choice, wrong) = ReadExport(c.App, typed);
         if (wrong is not null)
         {
@@ -245,7 +255,7 @@ public static partial class Commands
                 return await Problem(c, $"There is no network {network}");
             }
 
-            which = [.. (await c.App.KeptAsync()).Where(s => (isEverywhere || networks.Contains(s.NetworkId)) && (!typed.Has("closed") || !c.App.IsOpen(s)))];
+            which = [.. (await c.App.ReadKeptAsync()).Where(s => (isEverywhere || networks.Contains(s.NetworkId)) && (!typed.Has("closed") || !c.App.IsOpen(s)))];
             if (which.Count == 0)
             {
                 return await Problem(c, typed.Has("closed") ? "No closed buffer has history" : "No history is saved");
@@ -313,12 +323,15 @@ public static partial class Commands
         var where = network is null ? name : $"{name} on {c.App.NetworkOf(found) ?? ChatApp.RemovedNetwork}";
         if (!typed.Has("yes"))
         {
+            c.App.AskedToDelete(found);
             var again = network is null ? name : $"-network {CommandOptions.Quoted(network)} {name}";
             return await Answer(c, $"{where} has {Wording.Count(found.Count, "line", "lines")} in the history. To delete them for good, type /deletehistory {again} -yes. Text logs and bookmarks stay");
         }
 
-        return await c.App.DeleteHistoryAsync(found.NetworkId, found.Name) is null
+        var asked = c.App.ConfirmedDeletion(found);
+        var count = await c.App.DeleteHistoryAsync(asked);
+        return count is null
             ? await Problem(c, $"The history of {where} couldn't be deleted{(c.App.History.Problem is { } why ? ": " + why : "")}")
-            : await Answer(c, $"{Wording.Count(found.Count, "line", "lines")} deleted from the history of {where}");
+            : await Answer(c, $"{Wording.Count(count.Value, "line", "lines")} deleted from the history of {where}{await c.App.NewerLinesAsync(asked)}");
     }
 }

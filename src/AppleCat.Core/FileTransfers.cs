@@ -129,6 +129,10 @@ public sealed class FileTransfer
 
     internal CancellationTokenSource Stop { get; } = new();
 
+    internal bool StoppedByUser { get; set; }
+
+    internal TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     internal int SaidPercent { get; set; }
 
     internal long SaidAt { get; set; }
@@ -264,7 +268,9 @@ public sealed class FileTransfers(ChatApp app)
         return ($"{nick} offers you {transfer.Name}, {transfer.SizeText}{(transfer.IsSecure ? ", encrypted" : "")}", true);
     }
 
-    public async Task<bool> AcceptAsync(FileTransfer transfer)
+    public Task<bool> AcceptAsync(FileTransfer transfer) => AcceptAsync(transfer, startsOver: false);
+
+    internal async Task<bool> AcceptAsync(FileTransfer transfer, bool startsOver)
     {
         if (transfer is not { State: TransferState.Offered, Offer: { } offer })
         {
@@ -277,7 +283,7 @@ public sealed class FileTransfers(ChatApp app)
         }
 
         FileStream? file = null;
-        var partial = Known(transfer);
+        var partial = startsOver ? null : Known(transfer);
         try
         {
             var proxy = transfer.Network.Proxy;
@@ -292,8 +298,13 @@ public sealed class FileTransfers(ChatApp app)
             transfer.Path = file.Name;
             if (partial is not null)
             {
-                var start = await AskForRestAsync(transfer, offer, file.Length);
-                file.SetLength(start);
+                if (await AskForRestAsync(transfer, offer, file.Length) is not { } start)
+                {
+                    await file.DisposeAsync();
+                    return Fail(transfer, $"{transfer.Nick} didn't say whether they can go on with {transfer.Name}. What you have of it stays. "
+                        + $"When it's offered again, /dcc get -new {transfer.Nick} {transfer.Name} starts a new file beside it");
+                }
+
                 file.Position = start;
                 transfer.Moved = start;
             }
@@ -304,7 +315,18 @@ public sealed class FileTransfers(ChatApp app)
             await using (connection = await SecureAsync(transfer, connection, hasListened: offer.IsPassive))
             {
                 To(transfer, TransferState.Running);
-                await DccConnection.ReceiveAsync(connection, file, transfer.Size, MostUnknown, offer.IsTurbo, n => transfer.Moved = n, transfer.Stop.Token);
+                var previous = file.Length;
+                await DccConnection.ReceiveAsync(connection, file, transfer.Size, MostUnknown, offer.IsTurbo, n =>
+                {
+                    // A peer can begin a little earlier. Leave the old part intact until the first write succeeds.
+                    if (previous > n)
+                    {
+                        file.SetLength(n);
+                    }
+
+                    previous = 0;
+                    transfer.Moved = n;
+                }, transfer.Stop.Token);
             }
 
             transfer.Moved = file.Length;
@@ -317,34 +339,39 @@ public sealed class FileTransfers(ChatApp app)
             transfer.Path = Finish(file.Name, transfer.Name);
             file = null;
             Forget(partial);
-            Received?.Invoke(transfer.Path);
+            app.Notify(Received, listener => listener(transfer.Path));
             To(transfer, TransferState.Done);
-            Tell(transfer, $"Received {transfer.Name} from {transfer.Nick}", SoundEvent.DccDone);
+            Tell(transfer, transfer.Size is null ? $"Received {Uploads.Size(transfer.Moved)} of {transfer.Name}. Its size wasn't told"
+                : $"Received {transfer.Name} from {transfer.Nick}", SoundEvent.DccDone);
             return true;
         }
         catch (Exception e) when (IsTrouble(e))
         {
-            await Keep(transfer, file, partial, isStopped: e is OperationCanceledException);
+            await Keep(transfer, file, partial);
             return Fail(transfer, e is OperationCanceledException ? "Stopped" : e.Message, isStopped: e is OperationCanceledException);
+        }
+        finally
+        {
+            transfer.Closed.TrySetResult();
         }
     }
 
-    /// <summary>Asks for what is still missing. Returns where to go on from: the beginning, when they can't do that.</summary>
-    private async Task<long> AskForRestAsync(FileTransfer transfer, DccMessage offer, long have)
+    /// <summary>Where to go on from. Without an answer we don't know which bytes would come.</summary>
+    private async Task<long?> AskForRestAsync(FileTransfer transfer, DccMessage offer, long have)
     {
         if (!await SendAsync(transfer, offer with { Kind = DccKind.Resume, Size = have }))
         {
-            return 0;
+            return null;
         }
 
         try
         {
             var from = await transfer.Resumed.Task.WaitAsync(ResumeWithin, app.Clock, transfer.Stop.Token);
-            return from <= have ? from : 0;
+            return from <= have ? from : null;
         }
         catch (TimeoutException)
         {
-            return 0;
+            return null;
         }
     }
 
@@ -354,16 +381,29 @@ public sealed class FileTransfers(ChatApp app)
         {
             _all.Remove(transfer);
             _ = transfer.Network.SendAsync("NOTICE", transfer.Nick, $"\u0001DCC REJECT SEND {transfer.Offer!.Name.Replace('\u0001', ' ')}\u0001");
-            Changed?.Invoke();
+            app.Notify(Changed, static listener => listener());
         }
     }
 
     /// <summary>They don't want what we offered.</summary>
-    internal bool Declined(ChatNetwork network, string nick)
+    internal bool Declined(ChatNetwork network, string nick, string name)
     {
-        if (_all.LastOrDefault(t => t is { IsSending: true, State: TransferState.Waiting } && t.Network == network && network.Names.Equals(t.Nick, nick)) is not { } transfer)
+        var waiting = _all.Where(t => t is { IsSending: true, State: TransferState.Waiting } && t.Network == network && network.Names.Equals(t.Nick, nick)).ToList();
+        if (waiting.Count == 0)
         {
             return false;
+        }
+
+        if (waiting.Count > 1)
+        {
+            // The name as it appeared in the offer.
+            waiting.RemoveAll(t => string.Concat(t.Name.Select(c => c == '"' || char.IsControl(c) ? '_' : c)) != name);
+        }
+
+        if (waiting is not [var transfer])
+        {
+            network.Tell(null, LineKind.Info, Levels.Dcc, $"{nick} declined a file");
+            return true;
         }
 
         transfer.Problem = "Declined.";
@@ -444,6 +484,10 @@ public sealed class FileTransfers(ChatApp app)
             return Fail(transfer, transfer.Problem.Length > 0 ? transfer.Problem
                 : isStopped ? "Stopped" : e is TimeoutException ? "They didn't answer." : e.Message, isStopped);
         }
+        finally
+        {
+            transfer?.Closed.TrySetResult();
+        }
     }
 
     /// <summary>Encrypts the connection when that was agreed on, and tells what both people can compare.</summary>
@@ -503,17 +547,28 @@ public sealed class FileTransfers(ChatApp app)
         {
             Decline(transfer);
         }
-        else if (!transfer.IsOver)
+        else if (!transfer.IsOver && !transfer.Stop.IsCancellationRequested)
         {
+            transfer.StoppedByUser = true;
             transfer.Stop.Cancel();
         }
     }
 
-    internal void StopAll()
+    internal async Task StopAllAsync(ChatNetwork? network = null)
     {
-        foreach (var transfer in _all.Where(t => t.State is TransferState.Waiting or TransferState.Running).ToList())
+        var active = _all.Where(t => (network is null || network == t.Network) && t.State is TransferState.Waiting or TransferState.Running).ToList();
+        foreach (var transfer in active)
         {
             transfer.Stop.Cancel();
+        }
+
+        try
+        {
+            await Task.WhenAll(active.Select(t => t.Closed.Task)).WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (TimeoutException e)
+        {
+            app.Report(e);
         }
     }
 
@@ -521,7 +576,7 @@ public sealed class FileTransfers(ChatApp app)
     public void Clear()
     {
         _all.RemoveAll(t => t.IsOver);
-        Changed?.Invoke();
+        app.Notify(Changed, static listener => listener());
     }
 
     internal void Renamed(ChatNetwork network, string old, string now)
@@ -560,7 +615,7 @@ public sealed class FileTransfers(ChatApp app)
             _all.Remove(old);
         }
 
-        Changed?.Invoke();
+        app.Notify(Changed, static listener => listener());
         app.Extensions.OnFile(transfer);
     }
 
@@ -568,7 +623,7 @@ public sealed class FileTransfers(ChatApp app)
     {
         transfer.State = state;
         (transfer.SaidAt, transfer.SaidPercent) = (app.Clock.GetTimestamp(), transfer.Percent ?? 0);
-        Changed?.Invoke();
+        app.Notify(Changed, static listener => listener());
         app.Extensions.OnFile(transfer);
     }
 
@@ -743,7 +798,7 @@ public sealed class FileTransfers(ChatApp app)
     }
 
     /// <summary>Keeps what came of a file that broke off, but not of one that the user stopped.</summary>
-    private async Task Keep(FileTransfer transfer, FileStream? file, PartialFile? partial, bool isStopped)
+    private async Task Keep(FileTransfer transfer, FileStream? file, PartialFile? partial)
     {
         if (file is null)
         {
@@ -753,13 +808,18 @@ public sealed class FileTransfers(ChatApp app)
         try
         {
             await file.DisposeAsync();
+            if (partial is not null && !transfer.StoppedByUser)
+            {
+                return;
+            }
+
             var have = new FileInfo(file.Name) is { Exists: true } info ? info.Length : 0;
-            if (isStopped || transfer.Size is not { } size || have == 0 || have >= size)
+            if (transfer.StoppedByUser || transfer.Size is not { } size || have == 0 || have >= size)
             {
                 Forget(partial);
                 File.Delete(file.Name);
             }
-            else if (partial is null)
+            else
             {
                 app.Settings.PartialFiles.Add(new PartialFile { Network = transfer.Network.Config.Id, Nick = transfer.Nick, Name = transfer.Name, Size = size, Path = file.Name });
                 app.SaveSoon();

@@ -131,6 +131,20 @@ public static class CommonNetworks
     internal static bool IsUnused(ChatNetwork network) =>
         !network.IsShown && !network.Config.ConnectAtStart && Hosts.Contains(network.Config.Host) && Importing.IsUntouched(network);
 
+    /// <summary>The original settings for that network, with the same id for comparison.</summary>
+    internal static NetworkConfig? Original(NetworkConfig network)
+    {
+        var at = Array.FindIndex(All, n => n.Host.TrimStart('*').Equals(network.Host, StringComparison.OrdinalIgnoreCase));
+        if (at < 0)
+        {
+            return null;
+        }
+
+        var original = Make(All[at]);
+        original.Id = network.Id;
+        return original;
+    }
+
     /// <summary>Adds those that aren't there, once. Any that the user removes later stay away.</summary>
     internal static Settings AddTo(Settings settings)
     {
@@ -182,11 +196,20 @@ public static class CommonNetworks
             || (host is { Length: > 0 } && (entry.Servers.Any(s => s.Host.Equals(host, StringComparison.OrdinalIgnoreCase)) || (isCommon && IsUnder(host, Domain(entry.Host)))));
     }
 
+    internal static bool SameKnownNetwork(string first, string second) => Hosts.Any(host =>
+    {
+        var common = new NetworkConfig { Host = host };
+        return IsNetwork(common, "", first) && IsNetwork(common, "", second);
+    });
+
     /// <summary>Whether it is one of the well-known networks, at its usual server.</summary>
     internal static bool IsCommon(NetworkConfig entry) => Hosts.Contains(entry.Host);
 
     /// <summary>Whether it is what people call a well-known network.</summary>
     internal static bool IsCommonName(string name) => All.Any(c => IsNetwork(new NetworkConfig { Name = c.Name, Host = c.Host.TrimStart('*') }, name, null));
+
+    /// <summary>The well-known network at this server, even if another server is in the list.</summary>
+    internal static NetworkConfig? KnownAt(string host) => All.Select(Make).FirstOrDefault(c => IsNetwork(c, "", host));
 
     /// <summary>Whether a server is one of a well-known network.</summary>
     internal static bool IsCommonHost(string host) => Hosts.Any(h => IsNetwork(new NetworkConfig { Host = h }, "", host));

@@ -65,6 +65,152 @@ public sealed class TrialTests : IDisposable
         """;
 
     [Fact]
+    public void Three_timers_are_not_answers_to_a_bot() => OneThread.Run(async () =>
+    {
+        var result = await Try("""
+            applecat.command("guess", (_, where) => {
+              for (const seconds of [3, 6, 9]) applecat.after(seconds, () => where.say("Time " + seconds));
+              where.print("Started");
+            });
+            """);
+        Assert.Contains(result.Said, l => l.Contains("a bot talks", StringComparison.Ordinal) && l.EndsWith("Time 9", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Problems, p => p.Contains("answers a bot", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("if (;", false)]
+    [InlineData("applecat.command('guess', (_, where) => where.print('Hello'));", true)]
+    public void The_trial_names_only_what_it_tried(string source, bool loaded) => OneThread.Run(async () =>
+    {
+        var result = await Try(source, isCommand: true);
+        var lines = string.Join('\n', result.Problems);
+        Assert.DoesNotContain("a bot", lines, StringComparison.Ordinal);
+        Assert.DoesNotContain("a new nick", lines, StringComparison.Ordinal);
+        Assert.DoesNotContain("leaving", lines, StringComparison.Ordinal);
+        Assert.Equal(loaded, lines.Contains("people who talk", StringComparison.Ordinal));
+        Assert.Equal(loaded, lines.Contains("a lost connection", StringComparison.Ordinal));
+        Assert.Equal(loaded, lines.Contains("unloading", StringComparison.Ordinal));
+        Assert.Contains(loaded ? "1 example" : "couldn't be loaded", lines, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_repeating_timer_does_not_hide_a_game() => OneThread.Run(async () =>
+    {
+        var result = await Try("""
+            applecat.every(600, () => {});
+            applecat.command("guess", (text, where) => {
+              if (!text) applecat.after(10, () => where.say("Time to play"));
+              where.print("OK");
+            });
+            """);
+        Assert.Contains(result.Said, l => l.Contains("a bot talks after /guess", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_trial_stops_when_a_script_takes_too_long(bool afterCommand) => OneThread.Run(async () =>
+    {
+        var source = afterCommand
+            ? Good.Replace("const game = isTalk", "if (games.size) { while (true) {} } const game = isTalk", StringComparison.Ordinal)
+            : "applecat.on('message', () => { while (true) {} });";
+        var result = await Try(source).WaitAsync(TimeSpan.FromSeconds(45), TestContext.Current.CancellationToken);
+        var problem = Assert.Single(result.Problems, p => p.Contains("too long", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(afterCommand ? "/guess" : "others talk", problem, StringComparison.Ordinal);
+        Assert.Equal(afterCommand ? 1 : 0, result.Examples);
+        Assert.DoesNotContain(result.Problems, p => p.Contains("/guess stop", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_word_list_is_copied_once_or_named_as_missing(bool present) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var folder = Directory.CreateDirectory(Path.Combine(t.App.Extensions.ScriptFolder, "guess"));
+        if (present)
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "words.txt"), "cat", TestContext.Current.CancellationToken);
+        }
+
+        const string Source = """
+            // Guess a number
+            // @version 1.0.0
+            // @author A
+            // @license MIT
+            // @needs 0.1.0, API 11
+            // @file words.txt Words
+            // @file words.txt Words again
+            applecat.command("guess", async (_, where) => where.print(await files.read("words.txt")));
+            """;
+        await File.WriteAllTextAsync(t.App.Extensions.ScriptPath("guess"), Source, TestContext.Current.CancellationToken);
+        Assert.Equal("Words", Assert.Single(ExtensionInfo.OfScript("guess", Source).Files).About);
+        var result = await ScriptTrial.RunAsync(t.App, "guess").WaitAsync(TimeSpan.FromSeconds(45), TestContext.Current.CancellationToken);
+        Assert.Equal(!present, result.Problems.Any(p => p.Contains("words.txt", StringComparison.Ordinal)));
+        if (present)
+        {
+            Assert.Empty(result.Problems);
+            Assert.Equal(1, result.Examples);
+        }
+    });
+
+    [Fact]
+    public async Task The_trial_server_remembers_who_is_still_in_the_channel()
+    {
+        Directory.CreateDirectory(_folder);
+        using var server = new TrialServer();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync(System.Net.IPAddress.Loopback, server.Port, limit.Token);
+        var stream = client.GetStream();
+        using var reader = new StreamReader(stream);
+        await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)) { AutoFlush = true, NewLine = "\r\n" };
+        async Task<string?> Next() => await reader.ReadLineAsync(limit.Token);
+        async Task Check(string here, string gone)
+        {
+            await writer.WriteLineAsync("WHOIS " + here);
+            Assert.Contains($"311 me {here} ", await Next(), StringComparison.Ordinal);
+            Assert.Contains("318 me ", await Next(), StringComparison.Ordinal);
+            await writer.WriteLineAsync("WHOIS " + gone);
+            Assert.Contains($"401 me {gone} ", await Next(), StringComparison.Ordinal);
+            Assert.Contains("318 me ", await Next(), StringComparison.Ordinal);
+            await writer.WriteLineAsync("NAMES #test");
+            var names = (await Next())!.Split(' ');
+            Assert.Contains(here, names);
+            Assert.DoesNotContain(gone, names);
+            Assert.Contains("366 me #test", await Next(), StringComparison.Ordinal);
+        }
+
+        await writer.WriteLineAsync("PING :ready");
+        Assert.Contains("PONG", await Next(), StringComparison.Ordinal);
+        await server.RenameAsync("ann", "anna");
+        Assert.Contains("NICK :anna", await Next(), StringComparison.Ordinal);
+        await Check("anna", "ann");
+        await server.QuitAsync("carol");
+        Assert.Contains("QUIT", await Next(), StringComparison.Ordinal);
+        await Check("anna", "carol");
+        await server.JoinAsync("carol");
+        Assert.Contains("JOIN", await Next(), StringComparison.Ordinal);
+        await Check("carol", "ann");
+        await server.RenameAsync("anna", "ann");
+        Assert.Contains("NICK :ann", await Next(), StringComparison.Ordinal);
+        await Check("ann", "anna");
+    }
+
+    [Fact]
+    public void An_unload_on_a_join_ends_the_trial_before_the_disconnect() => OneThread.Run(async () =>
+    {
+        var result = await Try(Good + """
+
+            applecat.on("joined", ({ user }) => { if (user.nick === "carol") { while (true) {} } });
+            """).WaitAsync(TimeSpan.FromSeconds(45), TestContext.Current.CancellationToken);
+        Assert.Contains(result.Problems, p => p.Contains("too long", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("a new nick", result.Tried);
+        Assert.DoesNotContain("a lost connection", result.Tried);
+    });
+
+    [Fact]
     public void A_good_one_has_nothing_to_mend() => OneThread.Run(async () =>
     {
         var result = await Try(Good);
@@ -80,7 +226,8 @@ public sealed class TrialTests : IDisposable
         var result = await Try(Good.Replace("return \"This is for channels\"", "return false", StringComparison.Ordinal), isCommand: true);
         Assert.Contains("guess: 2 things to mend", result.Problems);
         Assert.Contains(result.Problems, l => l.StartsWith("/guess does nothing in ann, and doesn't say why", StringComparison.Ordinal) || l.StartsWith("/guess stop does nothing in ann", StringComparison.Ordinal));
-        Assert.Contains(result.Problems, l => l.StartsWith("It was tried with 2 examples", StringComparison.Ordinal));
+        Assert.Contains(result.Problems, l => l.StartsWith("It was tried with 2 examples", StringComparison.Ordinal)
+            && l.Contains("a bot", StringComparison.Ordinal) && l.Contains("a new nick", StringComparison.Ordinal) && l.Contains("leaving", StringComparison.Ordinal));
     });
 
     [Theory]

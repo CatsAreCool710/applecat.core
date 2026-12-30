@@ -117,6 +117,8 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>For logs that a test writes without saying where.</summary>
     private readonly string _logs = Path.Combine(Path.GetTempPath(), $"applecat-tests-logs-{Guid.NewGuid():N}");
 
+    private readonly string? _ownFolder;
+
     public TestApp(NetworkConfig? config = null, HistoryStore? history = null, TimeProvider? clock = null, Settings? settings = null, string? folder = null,
         HttpMessageHandler? web = null, bool checksForUpdates = false, Irc.Net.SendPace? pace = null, ISecretStore? secrets = null)
     {
@@ -126,6 +128,7 @@ internal sealed class TestApp : IAsyncDisposable
             throw new InvalidOperationException("Tests with an app run in OneThread.Run");
         }
 
+        _ownFolder = folder is null ? Path.Combine(Path.GetTempPath(), $"applecat-tests-data-{Guid.NewGuid():N}") : null;
         settings ??= new Settings { Networks = [config ?? new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" }] };
         App = new ChatApp(settings, null, secrets ?? Secrets, new Irc.Net.MemorySecurePromiseStore(), history ?? new HistoryStore(null), Listener, clock)
         {
@@ -134,7 +137,7 @@ internal sealed class TestApp : IAsyncDisposable
             WebHandler = web,
             ConnectionClock = clock is null ? null : new SameTime(clock),
             MayCheckForUpdates = checksForUpdates,
-            DataFolder = folder ?? Path.Combine(Path.GetTempPath(), "applecat-tests-none"),
+            DataFolder = folder ?? _ownFolder!,
             UsualLogFolder = _logs,
         };
         // The time is another one each time that a test runs.
@@ -185,10 +188,21 @@ internal sealed class TestApp : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Server?.Hang();
-        await App.DisposeAsync();
-        if (Directory.Exists(_logs))
+        try
         {
-            Directory.Delete(_logs, recursive: true);
+            await App.DisposeAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(_logs))
+            {
+                Directory.Delete(_logs, recursive: true);
+            }
+
+            if (Directory.Exists(_ownFolder))
+            {
+                Directory.Delete(_ownFolder, recursive: true);
+            }
         }
 
         Assert.Empty(Failures);
@@ -231,12 +245,32 @@ internal sealed class ScriptedServer : IDisposable
         return config;
     }
 
+    /// <summary>Only what Expect has read so far. To check that nothing followed it, wait for Rest.</summary>
     public List<string> Received { get; } = [];
+
+    /// <summary>What the client sent from the given position through the last line queued before this call.</summary>
+    public async Task<IReadOnlyList<string>> Rest(TestApp t, int since = 0)
+    {
+        // A reply to a ping jumps the queue. Tags, including read receipts, wait even for user commands.
+        const string Tag = "example.org/end";
+        if (t.Network.Can("message-tags") && t.Network.Rules.AllowsTag(Tag))
+        {
+            Assert.True(await t.Network.SendAsync(irc => irc.SendTagAsync(t.Network.Nick, Tag, "1")));
+            await Expect("@+" + Tag + "=1 TAGMSG ");
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+            await Expect("END");
+        }
+
+        return Received.GetRange(since, Received.Count - since - 1);
+    }
 
     /// <summary>The name and password that the client logged in with.</summary>
     public string Login { get; private set; } = "";
 
-    public async Task Accept(string capabilities = "", string tokens = "", string nick = "me")
+    public async Task Accept(string capabilities = "", string tokens = "", string nick = "me", bool? persistence = null)
     {
         _client?.Dispose();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
@@ -267,7 +301,13 @@ internal sealed class ScriptedServer : IDisposable
             await Send(":s 900 me me!u@h me :You are logged in", ":s 903 me :Done");
         }
 
-        await Send($":s 001 {nick} :Welcome {nick}!u@h", $":s 005 {nick} {tokens}CHANTYPES=# PREFIX=(ov)@+ MODES=4 :ok", $":s 376 {nick} :End");
+        await Send($":s 001 {nick} :Welcome {nick}!u@h", $":s 005 {nick} {tokens}CHANTYPES=# PREFIX=(ov)@+ MODES=4 :ok");
+        if (persistence is bool on)
+        {
+            await Send($":s PERSISTENCE STATUS DEFAULT {(on ? "ON" : "OFF")}");
+        }
+
+        await Send($":s 376 {nick} :End");
     }
 
     public async Task Send(params string[] lines)

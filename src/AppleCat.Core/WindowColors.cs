@@ -26,6 +26,27 @@ namespace AppleCat.Core;
 /// <param name="Shade">Behind every other message, when those are shaded.</param>
 public sealed record WindowColors(bool IsDark, Rgb Back, Rgb Text, Rgb Dim, Rgb Selected, Rgb Line, Rgb Accent, Rgb AccentText, Rgb Mention, Rgb Shade)
 {
+    /// <summary>The row on which ordinary text is hardest to read. Found words have their own text color.</summary>
+    public Rgb Hardest => HardestFor(Text);
+
+    internal Rgb HardestFor(Rgb text) => HardestOf(text, Back, Selected, Shade, Mention);
+
+    private static Rgb HardestOf(Rgb text, params ReadOnlySpan<Rgb> backgrounds)
+    {
+        var least = double.MaxValue;
+        var hardest = backgrounds[0];
+        foreach (var back in backgrounds)
+        {
+            var contrast = ReadableColors.Contrast(back, text);
+            if (contrast < least)
+            {
+                (hardest, least) = (back, contrast);
+            }
+        }
+
+        return hardest;
+    }
+
     /// <summary>Behind words that were found.</summary>
     public Rgb Found { get; init; } = Rgb.From(0xFFA733);
 
@@ -100,9 +121,20 @@ public sealed record WindowColors(bool IsDark, Rgb Back, Rgb Text, Rgb Dim, Rgb 
             return ReadableColors.Contrast(its, text) < enough ? back : its;
         }
 
-        return new(isDark, back, text, preferences.HasFullContrast ? text : ReadableColors.On(selected, own is null ? usual.Dim : ReadableColors.Mix(text, back, 0.25), enough), selected,
-            Behind("lines", usual.Line, text, 0.5), accent, ReadableColors.On(accent, usual.AccentText, enough),
-            UnderText(Behind("mention_background", usual.Mention, Rgb.From(0xFFC800), 0.2)), UnderText(Behind("shade", usual.Shade, text, 0.06)))
+        var mention = UnderText(Behind("mention_background", usual.Mention, Rgb.From(0xFFC800), 0.2));
+        var shade = UnderText(Behind("shade", usual.Shade, text, 0.06));
+        var hardest = HardestOf(text, back, selected, shade, mention);
+        Rgb Across(Rgb color, double contrast)
+        {
+            var made = ReadableColors.On(hardest, ReadableColors.On(back, color, contrast), contrast);
+            // Both black and white can be read on gray, but not on the same rows beside it.
+            return ReadableColors.Contrast(HardestOf(made, back, selected, shade, mention), made) >= contrast ? made : text;
+        }
+
+        var dim = preferences.HasFullContrast ? text : Across(own is null ? usual.Dim : ReadableColors.Mix(text, back, 0.25), enough);
+        var line = Across(Behind("lines", usual.Line, text, 0.5), ReadableColors.Mark);
+        accent = Across(accent, ReadableColors.Mark);
+        return new(isDark, back, text, dim, selected, line, accent, ReadableColors.On(accent, usual.AccentText, enough), mention, shade)
         {
             Found = Own("found") ?? usual.Found,
         };

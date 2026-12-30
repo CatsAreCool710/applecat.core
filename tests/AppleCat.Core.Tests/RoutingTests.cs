@@ -82,6 +82,22 @@ public sealed class RoutingTests
     }
 
     [Fact]
+    public void Getting_back_in_after_a_kick_uses_the_servers_spelling_rules() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(clock: _clock);
+        t.Network.Handle(new JoinedEvent("#a[b]", new("me"), true));
+        var channel = t.Conversation("#a[b]");
+        t.Network.Handle(new KickedEvent("#a{b}", "me", new IrcSource("ann"), "out", true));
+        Assert.False(channel.IsIn);
+        t.Network.Handle(new JoinedEvent("#a[b]", new("me"), true));
+        Assert.True(channel.IsIn);
+
+        channel.IsIn = false;
+        t.Network.Handle(new ReadyEvent());
+        Assert.DoesNotContain(channel.Lines, line => line.Text.Contains("Not joined again", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void A_window_takes_lines_that_have_no_place_of_their_own() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);
@@ -152,7 +168,7 @@ public sealed class RoutingTests
     {
         await using var t = InChannel(out var a);
         Assert.True(await Type(t, "/ignore ann JOINS PARTS"));
-        Assert.Equal(["! Ignoring ann, JOINS PARTS"], t.Listener.Take());
+        Assert.Equal(["! Ignoring ann, JOINS PARTS, on Net"], t.Listener.Take());
         Assert.True(await Type(t, "/ignore #a PUBLIC -pattern type*for my list"));
         Assert.True(await Type(t, "/ignore bob NO_ACT"));
         Assert.False(await Type(t, "/ignore cy CATS"));

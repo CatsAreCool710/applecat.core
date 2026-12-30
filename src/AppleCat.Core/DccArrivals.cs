@@ -122,11 +122,13 @@ internal sealed class DccArrivals(ChatApp app)
     /// <param name="again">What the user types to let someone in who was turned away.</param>
     /// <param name="door">Where they come in.</param>
     /// <param name="stop">Stops waiting.</param>
+    /// <param name="looks">Gets what ends when their address is known. Whoever connects before waits until then.</param>
     public async Task<(NetworkStream Connection, string Note)> WaitAsync(
-        ChatNetwork network, string nick, IPAddress? offered, IPAddress own, string what, string again, DccDoor door, CancellationToken stop)
+        ChatNetwork network, string nick, IPAddress? offered, IPAddress own, string what, string again, DccDoor door, CancellationToken stop, Action<Task>? looks = null)
     {
         // An address inside someone's own network isn't the one that they come from.
         var looking = FileTransfers.IsPublic(offered) ? Task.FromResult<IReadOnlyList<IPAddress>>([DccDoor.Plain(offered!)]) : LookAsync(network, nick, own.AddressFamily);
+        looks?.Invoke(looking);
         _turnedAway.RemoveAll(t => app.Clock.GetElapsedTime(t.At) > Remembers);
         var before = _turnedAway.Where(t => t.Network == network && network.Names.Equals(t.Nick, nick)).Select(t => t.From).Distinct().ToList();
         _turnedAway.RemoveAll(t => t.Network == network && network.Names.Equals(t.Nick, nick));

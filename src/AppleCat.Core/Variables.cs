@@ -104,6 +104,31 @@ public static partial class Variables
         return values.Count == 0 ? group.Value : values.Contains("") ? "" : group.Value[1..^1];
     });
 
+    /// <summary>Try a letter for each variable. As in AwayNick, $N can have a suffix without braces.</summary>
+    internal static string? WhyNotAwayNick(string text)
+    {
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        if (text.Any(char.IsWhiteSpace))
+        {
+            return "A nick has no spaces";
+        }
+
+        var nick = Names().Replace(text.Replace("$N", "N", StringComparison.Ordinal),
+            m => NameIn(m.Value).Split(':')[0] switch { "" => "$", "K" => "/", _ => "N" });
+        return WhyNotNick(nick);
+    }
+
+    /// <summary>The values of variables can change between setting an away nick and using it.</summary>
+    internal static string? WhyNotNick(string nick) =>
+        nick.Length == 0 ? "The nick is empty"
+            : char.IsAsciiDigit(nick[0]) || nick[0] == '-' ? "A nick can't start with a number or a dash"
+            : nick.Any(c => char.IsControl(c) || (char.IsAscii(c) && !char.IsAsciiLetterOrDigit(c) && !@"-[]\~^_{}|`".Contains(c, StringComparison.Ordinal)))
+                ? "Type a nick, such as $N|away" : null;
+
     /// <summary>The names in a text, without what says how to write them.</summary>
     internal static IEnumerable<string> NamesIn(string text) => Names().Matches(text).Where(m => m.Value != "$$").Select(m => NameIn(m.Value).Split(':')[0]);
 
@@ -128,19 +153,23 @@ public static partial class Variables
             return Plain(name, network, where, space);
         }
 
+        if (format.All(char.IsAsciiDigit))
+        {
+            return int.TryParse(format, NumberStyles.None, CultureInfo.InvariantCulture, out var most) && most > 0 ? Wording.Shorten(value, most) : value;
+        }
+
         DateTimeOffset? moment = name switch
         {
             "time" or "date" or "day" or "Z" => Now(network),
-            "F" => Now(network) - network.App.Clock.GetElapsedTime(network.App.StartedAt),
+            "F" => Started(network),
             _ => null,
         };
         try
         {
-            return moment is { } time ? time.ToString(format, CultureInfo.CurrentCulture)
+            return moment is { } time ? time.ToString(format, Wording.PlainDates)
                 : format.Equals("upper", StringComparison.OrdinalIgnoreCase) ? value.ToUpper(CultureInfo.CurrentCulture)
                 : format.Equals("lower", StringComparison.OrdinalIgnoreCase) ? value.ToLower(CultureInfo.CurrentCulture)
-                : decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number.ToString(format, CultureInfo.CurrentCulture)
-                : int.TryParse(format, NumberStyles.None, CultureInfo.InvariantCulture, out var most) && most > 0 ? Wording.Shorten(value, most) : value;
+                : decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number.ToString(format, CultureInfo.CurrentCulture) : value;
         }
         catch (FormatException)
         {
@@ -157,7 +186,7 @@ public static partial class Variables
         "J" => ChatApp.Version,
         "app" => "AppleCat " + ChatApp.Version,
         "running" => Length(network.App.Clock.GetElapsedTime(network.App.StartedAt)),
-        "F" => (Now(network) - network.App.Clock.GetElapsedTime(network.App.StartedAt)).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+        "F" => Started(network).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
         "K" => "/",
         "R" => network.ServerSoftware,
         "connected" => network.ConnectedFor is { } time ? Length(time) : "",
@@ -222,6 +251,9 @@ public static partial class Variables
     /// <summary>The time here. A proxy is there to hide where we are, so then it is UTC.</summary>
     private static DateTimeOffset Now(ChatNetwork network) =>
         network.App.Clock.GetUtcNow() is var now && network.UsesProxy ? now : now.ToLocalTime();
+
+    private static DateTimeOffset Started(ChatNetwork network) =>
+        network.UsesProxy ? network.App.StartedOn : network.App.StartedOn.ToLocalTime();
 
     private static string Length(TimeSpan time) => time.Days > 0 ? $"{time.Days}d {time.Hours}h" : time.Hours > 0 ? $"{time.Hours}h {time.Minutes}m" : $"{time.Minutes}m";
 

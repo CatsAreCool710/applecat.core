@@ -15,6 +15,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
+using AppleCat.Core.Extensions;
+
 namespace AppleCat.Core;
 
 /// <summary>What is kept from one conversation: writing it to a file, and deleting it.</summary>
@@ -24,8 +27,9 @@ public sealed partial class ChatApp
     public string NameOf(SavedConversation saved)
     {
         ArgumentNullException.ThrowIfNull(saved);
+        var network = Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId);
         return OpenOf(saved.NetworkId, saved.Name)?.Name
-            ?? Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId)?.Config.Conversations.Find(c => c.Name.Equals(saved.Name, StringComparison.OrdinalIgnoreCase))?.Name
+            ?? network?.Config.Conversations.Find(c => network.Names.Equals(c.Name, saved.Name))?.Name
             ?? saved.Name;
     }
 
@@ -40,8 +44,21 @@ public sealed partial class ChatApp
     public const string RemovedNetwork = "a removed network";
 
     /// <summary>All that something is kept from, by network and name.</summary>
-    public async Task<IReadOnlyList<SavedConversation>> KeptAsync() =>
-        [.. (await History.ListAsync()).OrderBy(s => NetworkOf(s) ?? RemovedNetwork, StringComparer.CurrentCultureIgnoreCase).ThenBy(NameOf, StringComparer.CurrentCultureIgnoreCase)];
+    public async Task<IReadOnlyList<SavedConversation>> KeptAsync()
+    {
+        try
+        {
+            return await ReadKeptAsync();
+        }
+        catch (HistoryException e)
+        {
+            TellProblem("The history can't be read: " + e.Message);
+            return [];
+        }
+    }
+
+    internal async Task<IReadOnlyList<SavedConversation>> ReadKeptAsync() =>
+        [.. (await History.ReadListAsync()).OrderBy(s => NetworkOf(s) ?? RemovedNetwork, StringComparer.CurrentCultureIgnoreCase).ThenBy(NameOf, StringComparer.CurrentCultureIgnoreCase)];
 
     /// <summary>A kept conversation in one line, with how much there is of it.</summary>
     public string Describe(SavedConversation saved)
@@ -71,8 +88,15 @@ public sealed partial class ChatApp
     /// <summary>Writes each conversation of a network, or of all, to a file of its own in a folder.</summary>
     public async Task<(int Files, string? Problem)> ExportAllAsync(string? networkId, string folder, ExportChoice? choice = null)
     {
-        var result = await ExportAsync([.. (await History.ListAsync()).Where(s => networkId is null || s.NetworkId == networkId)], folder, choice, isFolder: true);
-        return (result.Files, result.Problem);
+        try
+        {
+            var result = await ExportAsync([.. (await History.ReadListAsync()).Where(s => networkId is null || s.NetworkId == networkId)], folder, choice, isFolder: true);
+            return (result.Files, result.Problem);
+        }
+        catch (HistoryException e)
+        {
+            return (0, "The history can't be read: " + e.Message);
+        }
     }
 
     /// <summary>
@@ -80,15 +104,18 @@ public sealed partial class ChatApp
     /// of one conversation when not each day or month has its own. Otherwise it is a folder. A file
     /// that was chosen is replaced, but none that is in a folder already.
     /// </summary>
-    public Task<ExportResult> ExportAsync(IReadOnlyList<SavedConversation> which, string path, ExportChoice? choice = null, bool isFolder = false, IProgress<int>? progress = null, CancellationToken stop = default)
+    public async Task<ExportResult> ExportAsync(IReadOnlyList<SavedConversation> which, string path, ExportChoice? choice = null, bool isFolder = false, IProgress<int>? progress = null, CancellationToken stop = default) =>
+        (await WriteHistoryAsync(which, path, choice ?? new(), isFolder, progress, beforeDeletion: false, stop)).Result;
+
+    private Task<(ExportResult Result, IReadOnlyList<Exporter.ReadBuffer> Read)> WriteHistoryAsync(
+        IReadOnlyList<SavedConversation> which, string path, ExportChoice choice, bool isFolder, IProgress<int>? progress, bool beforeDeletion, CancellationToken stop)
     {
         ArgumentNullException.ThrowIfNull(which);
-        choice ??= new ExportChoice();
         var sources = which.Select(s =>
         {
             var network = Networks.FirstOrDefault(n => n.Config.Id == s.NetworkId);
             var rules = network?.Rules ?? Irc.Protocol.ServerRules.Default;
-            return new Exporter.Source(s, network?.Title ?? s.NetworkId, NameOf(s), rules.IsChannel(s.Name), rules);
+            return new Exporter.Source(beforeDeletion ? s : s with { End = null }, network?.Title ?? RemovedNetwork, NameOf(s), rules.IsChannel(s.Name), rules);
         }).ToList();
         var now = Clock.GetUtcNow();
 
@@ -97,7 +124,8 @@ public sealed partial class ChatApp
             async () =>
             {
                 using var exporter = new Exporter(History, choice, now, progress, stop);
-                return await exporter.RunAsync(sources, path, isFolder).ConfigureAwait(false);
+                var result = await exporter.RunAsync(sources, path, isFolder).ConfigureAwait(false);
+                return (result, exporter.Read);
             },
             CancellationToken.None);
     }
@@ -110,25 +138,264 @@ public sealed partial class ChatApp
         var ending = choice.MakesZip ? ".zip" : !isFolder && choice.Files == ExportFiles.One && which.Count == 1 ? choice.Ending : "";
         return Path.ChangeExtension(which.Count == 1 && !(choice.HidesNicks && !Irc.Protocol.ServerRules.Default.IsChannel(which[0].Name))
             ? ExportPath(NetworkOf(which[0]) ?? RemovedNetwork, NameOf(which[0]))
-            : Path.Combine(LogFolder, $"Export {Clock.GetLocalNow():yyyy-MM-dd HH.mm}.txt"), null) + ending;
+            : Path.Combine(LogFolder, string.Create(CultureInfo.InvariantCulture, $"Export {Clock.GetLocalNow():yyyy-MM-dd HH.mm}.txt")), null) + ending;
     }
 
     /// <summary>What was chosen for the last export, for the next one. Without the password.</summary>
     public ExportChoice LastExport { get; set => field = value with { Password = "", Since = null, Until = null }; } = new();
 
-    /// <summary>Deletes everything that is kept from a conversation, and clears it if it is open. Text logs, and what the server keeps, stay.</summary>
-    public void DeleteHistory(string networkId, string key) => _ = DeleteHistoryAsync(networkId, key);
+    private sealed record ClosingHistory(ChatNetwork Network, string Title, string Key, Task<HistoryEnd> End, ChatLine[] Waiting);
 
-    /// <summary>The same, and gives how many lines were deleted, or null when the disk didn't let it. Then nothing is cleared.</summary>
-    public async Task<int?> DeleteHistoryAsync(string networkId, string key)
+    private readonly List<ClosingHistory> _closingHistories = [];
+    private bool _askingAboutHistory;
+
+    internal void HistoryOnClosing(ChatNetwork network, Conversation closed)
     {
-        var count = await History.ForgetAsync(networkId, key);
-        if (count is not null)
+        if (Preferences.ClosedHistory == ClosedHistory.Keep)
         {
-            OpenOf(networkId, key)?.Clear();
+            return;
         }
 
-        return count;
+        // Get in the queue before the first line of a reopened chat.
+        var key = network.HistoryKey(closed.Name);
+        var item = new ClosingHistory(network, closed.Title, key, History.EndAsync(network.Config.Id, key), network.WaitingIn(key));
+        if (Preferences.ClosedHistory == ClosedHistory.Delete)
+        {
+            _ = network.WatchAsync(DecideAsync([item]));
+            return;
+        }
+
+        _closingHistories.Add(item);
+        if (!_askingAboutHistory)
+        {
+            _ = network.WatchAsync(AskAboutHistoryAsync());
+        }
+    }
+
+    private async Task AskAboutHistoryAsync()
+    {
+        _askingAboutHistory = true;
+        try
+        {
+            while (_closingHistories.Count > 0)
+            {
+                if (Preferences.ClosedHistory == ClosedHistory.Ask)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(500), Clock);
+                }
+
+                var closed = _closingHistories.ToArray();
+                _closingHistories.Clear();
+                await DecideAsync(closed);
+            }
+        }
+        finally
+        {
+            _askingAboutHistory = false;
+        }
+    }
+
+    private async Task DecideAsync(ClosingHistory[] closed)
+    {
+        List<(ClosingHistory Buffer, SavedConversation Saved)> histories = [];
+        foreach (var item in closed)
+        {
+            try
+            {
+                var end = await item.End;
+                if (end.Count > 0)
+                {
+                    var id = item.Network.Config.Id;
+                    histories.RemoveAll(h => h.Saved.NetworkId == id && h.Saved.Name == item.Key);
+                    histories.Add((item, new SavedConversation(id, item.Key, end.Count, default, default) { End = end }));
+                }
+            }
+            catch (HistoryException e)
+            {
+                item.Network.Tell($"The history of {item.Title} is kept because it couldn't be read: {e.Message}");
+            }
+        }
+
+        if (histories.Count == 0 || Preferences.ClosedHistory == ClosedHistory.Keep)
+        {
+            return;
+        }
+
+        var export = false;
+        var remember = false;
+        if (Preferences.ClosedHistory == ClosedHistory.Ask)
+        {
+            var first = histories[0].Buffer;
+            var start = histories.Count == 1 ? $"{first.Title} is closed. Its" : $"{Wording.Count(histories.Count, "buffer", "buffers")} are closed. Their";
+            var amount = Wording.Count(histories.Sum(h => h.Saved.Count), "line", "lines");
+            if (Client is not { } client || await client.AskAsync(new Question("History of closed buffers",
+                $"{start} history of {amount} is still on this computer. Deleting it can't be undone, but text logs and bookmarks stay.",
+            [
+                new("what", "What to do with it", "keep")
+                {
+                    Kind = ExtensionSettingKind.Choice,
+                    Choices = ["keep", "delete", "export"],
+                    ChoiceLabels = ["Keep it", "Delete it", "Export it to a text file, then delete it"],
+                },
+                new("always", "Always keep or delete it from now on, without asking", "off") { Kind = ExtensionSettingKind.Switch },
+            ])) is not [var what, var always])
+            {
+                return;
+            }
+
+            export = what == "export";
+            remember = always == "on";
+            if (export && remember)
+            {
+                first.Network.Tell("Always works only for keeping and deleting, so AppleCat asks again the next time");
+                remember = false;
+            }
+
+            if (!export && what != "delete")
+            {
+                if (remember && what == "keep")
+                {
+                    Preferences.ClosedHistory = ClosedHistory.Keep;
+                    SaveSoon();
+                }
+
+                return;
+            }
+        }
+
+        foreach (var (buffer, saved) in histories)
+        {
+            await DeleteClosedAsync(buffer, saved, export);
+        }
+
+        if (remember)
+        {
+            Preferences.ClosedHistory = ClosedHistory.Delete;
+            SaveSoon();
+        }
+    }
+
+    private async Task DeleteClosedAsync(ClosingHistory buffer, SavedConversation saved, bool export)
+    {
+        var title = buffer.Title;
+        var prefix = "";
+        if (export)
+        {
+            var usual = ExportPath([saved], new());
+            var path = usual;
+            for (var number = 2; File.Exists(path); number++)
+            {
+                path = Path.ChangeExtension(usual, null) + $" {number}{Path.GetExtension(usual)}";
+            }
+
+            var (result, read) = await WriteHistoryAsync([saved], path, new(), false, null, beforeDeletion: true, default);
+            if (result.Problem is { } problem)
+            {
+                buffer.Network.Tell($"The history of {title} is kept, because it couldn't be exported: {problem}");
+                return;
+            }
+
+            if (read is not [var one] || one.End != saved.End || one.Read != saved.Count || result.Lines != saved.Count)
+            {
+                buffer.Network.Tell($"The history of {title} was exported, but not deleted, as it changed meanwhile");
+                return;
+            }
+
+            prefix = $"{Wording.Count(result.Lines, "line", "lines")} of {title} exported to {path}, ";
+        }
+
+        if (await DeleteHistoryAsync(saved) is null)
+        {
+            buffer.Network.Tell(prefix + (export ? "but its history couldn't be deleted. The error log says why" : $"The history of {title} couldn't be deleted. The error log says why"));
+        }
+        else
+        {
+            buffer.Network.ForgetWaiting(buffer.Waiting);
+            var rest = await NewerLinesAsync(saved);
+            if (rest.Length > 0)
+            {
+                buffer.Network.Tell(prefix + (export ? "and its history up to when you closed it is deleted" : $"The history of {title} up to when you closed it is deleted") + rest);
+            }
+            else if (export)
+            {
+                buffer.Network.Tell(prefix + "and its history is deleted");
+            }
+        }
+    }
+
+    // The number in /deletehistory's answer and what its confirmation can remove belong together.
+    private readonly Dictionary<(string Network, string Name), SavedConversation> _deleteQuestions = [];
+
+    internal void AskedToDelete(SavedConversation saved) => _deleteQuestions[(saved.NetworkId, saved.Name)] = saved;
+
+    internal SavedConversation ConfirmedDeletion(SavedConversation saved) =>
+        _deleteQuestions.Remove((saved.NetworkId, saved.Name), out var asked) ? asked : saved;
+
+    /// <summary>Deletes the lines kept so far. Text logs, and what the server keeps, stay.</summary>
+    public void DeleteHistory(string networkId, string key) => _ = TellDeletionAsync(networkId, key);
+
+    private async Task TellDeletionAsync(string networkId, string key)
+    {
+        if (await DeleteHistoryAsync(networkId, key) is null)
+        {
+            var text = $"The history of {key} couldn't be deleted. The error log says why";
+            if (Networks.FirstOrDefault(n => n.Config.Id == networkId) is { } network)
+            {
+                network.Tell(text);
+            }
+            else
+            {
+                Announcer.Say(text);
+            }
+        }
+    }
+
+    /// <summary>The number of lines deleted, or null when the disk didn't let it.</summary>
+    public Task<int?> DeleteHistoryAsync(string networkId, string key) =>
+        DeleteHistoryAsync(new SavedConversation(networkId, key, 0, default, default));
+
+    /// <summary>Deletes only the history counted for the question. Newer messages stay in the buffer.</summary>
+    public async Task<int?> DeleteHistoryAsync(SavedConversation saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        try
+        {
+            var network = saved.End is null ? Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId) : null;
+            var waiting = network?.WaitingIn(saved.Name);
+            var end = saved.End ?? await History.EndAsync(saved.NetworkId, saved.Name);
+            var count = await History.ForgetAsync(saved.NetworkId, saved.Name, end.LastId);
+            if (count is not null)
+            {
+                OpenOf(saved.NetworkId, saved.Name)?.ClearThrough(end.LastId);
+                network?.ForgetWaiting(waiting!);
+            }
+
+            return count;
+        }
+        catch (HistoryException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What is still there after deleting a history that was counted earlier.</summary>
+    public async Task<string> NewerLinesAsync(SavedConversation saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        try
+        {
+            var end = await History.EndAsync(saved.NetworkId, saved.Name);
+            return end.Count switch
+            {
+                0 => "",
+                1 => ". 1 newer line stays",
+                _ => $". {Wording.Count(end.Count, "newer line", "newer lines")} stay",
+            };
+        }
+        catch (HistoryException e)
+        {
+            return $". The rest of the history couldn't be counted: {e.Message}";
+        }
     }
 
     /// <summary>Whether a kept conversation is in the list of buffers now.</summary>

@@ -105,11 +105,8 @@ public static partial class Commands
             var waiting = c.App.Networks.SelectMany(n => n.StopRejoining()).ToList();
             return Answer(c, waiting.Count == 0 ? "No channel is waiting to be joined again" : $"Not going back to {Phrases.Join(waiting)}");
         }),
-        new("save", "", "Saves all settings now. AppleCat does that by itself too, a moment after each change", c =>
-        {
-            c.App.SaveNow();
-            return Answer(c, "Settings saved");
-        }),
+        Alone("save", "Saves all settings now. AppleCat does that by itself too, a moment after each change", async c =>
+            await c.App.SaveNowAsync() is { } problem ? await Problem(c, "Settings couldn't be saved: " + problem) : await Answer(c, "Settings saved")),
         new("beep", "[SOUND]", "Plays a sound, such as in an alias or a timer. Alone, it is the one for mentions", c =>
             PlaySounds(c, c.Rest.Length > 0 ? c.Rest : Sounds.All.First(s => s.Event == SoundEvent.Mention).File)),
         new("cat", "[-all] FILE", "Shows a text file here that only you see", Cat),
@@ -128,6 +125,11 @@ public static partial class Commands
 
     private static async Task<bool> LagAsync(CommandCall c)
     {
+        if (c.Rest.Length > 0 && !IsAll(c.Rest))
+        {
+            return await Usage(c, "lag");
+        }
+
         var networks = IsAll(c.Rest) ? c.App.Networks.Where(n => n.IsConnected).ToList() : [c.Network];
         var lags = await Task.WhenAll(networks.Select(async n => (Network: n, Lag: await n.MeasureLagAsync())));
         return lags.Length == 0 ? await Problem(c, "Not connected")
@@ -235,8 +237,19 @@ public static partial class Commands
             return Usage(c, "url");
         }
 
-        var found = LinksIn(c.Conversation).Reverse().Skip(back - 1).ToList();
-        return isGoing && found.Count > 0 ? GoTo(c, (found[0].Where, found[0].Line), "")
-            : found.Count > 0 && found[0].Link is var wanted ? Ask(c.With(wanted), copies ? WindowRequest.Copy : WindowRequest.Browse) : Answer(c, "No links here");
+        var found = LinksIn(c.Conversation).ToList();
+        if (back > found.Count)
+        {
+            return Answer(c, found.Count switch
+            {
+                0 => "No links here",
+                1 => "There is only 1 link here",
+                _ => $"There are only {found.Count} links here",
+            });
+        }
+
+        var wanted = found[^back];
+        return isGoing ? GoTo(c, (wanted.Where, wanted.Line), "")
+            : Ask(c.With(wanted.Link), copies ? WindowRequest.Copy : WindowRequest.Browse);
     }
 }

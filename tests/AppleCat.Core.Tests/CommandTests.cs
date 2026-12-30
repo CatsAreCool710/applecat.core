@@ -48,7 +48,7 @@ public sealed class CommandTests
             })), $"No command changes {property.Name}");
         }
 
-        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "150", "300", Path.GetTempPath(), typeof(CommandTests).Assembly.Location, "cat", "JOINS", "0", "5000-5010", "203.0.113.5", "{name}.txt", "22:00-07:00", "ann = private", "/!", "custom nick"];
+        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "150", "300", Path.GetTempPath(), typeof(CommandTests).Assembly.Location, "https://files.example/upload", "cat", "JOINS", "0", "5000-5010", "203.0.113.5", "{name}.txt", "22:00-07:00", "ann = private", "/!", "custom nick"];
         static bool Same(object? a, object? b) => a is List<string> x && b is List<string> y ? x.SequenceEqual(y) : Equals(a, b);
     }
 
@@ -89,6 +89,12 @@ public sealed class CommandTests
             return t.App.Announcer.Last;
         }
 
+        const string Site = "https://files.example/upload";
+        Assert.Equal("upload_site: " + Site, await Type("/set upload_site " + Site));
+        Assert.Equal(Site, t.App.Preferences.UploadSite);
+        Assert.Equal("upload_site: " + Site, await Type("/set upload_site"));
+        Assert.Equal("upload_site: nothing", await Type("/set -default upload_site"));
+        Assert.Empty(t.App.Preferences.UploadSite);
         Assert.Equal("zoom: 120", await Type("/set zoom 120"));
         Assert.Equal(1.2, t.App.Preferences.TextScale);
         Assert.Equal("message_size: 150", await Type("/set messagesize 150"));
@@ -108,6 +114,61 @@ public sealed class CommandTests
         Assert.StartsWith("/kb stands for /kickban $*. /kickban [-host, -nick, -user, -domain, -normal or -account", await Type("/help kb"), StringComparison.Ordinal);
     });
 
+    [Theory]
+    [InlineData("/colors extra")]
+    [InlineData("/lag extra")]
+    [InlineData("/count extra")]
+    [InlineData("/urls extra")]
+    [InlineData("/catchup extra")]
+    [InlineData("/save extra")]
+    [InlineData("/cancel extra")]
+    [InlineData("/toggle speech extra")]
+    [InlineData("/nick bad nick")]
+    public void An_extra_word_gets_the_usage_instead_of_being_ignored(string text) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.Server;
+        Assert.False(await Commands.TypedAsync(t.App, here, text));
+        Assert.StartsWith(text.Split(' ')[0], here.Lines[^1].Text, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("#dogs", true)]
+    [InlineData("#dog", false)]
+    public void Clear_only_empties_the_named_buffer(string name, bool present) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var cats = t.App.Current = t.Network.Open("#cats", ConversationKind.Channel);
+        var dogs = t.Network.Open("#dogs", ConversationKind.Channel);
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/echo meow"));
+        Assert.True(await Commands.TypedAsync(t.App, dogs, "/echo woof"));
+        Assert.Equal(present, await Commands.TypedAsync(t.App, cats, "/clear " + name));
+        Assert.Contains(cats.Lines, l => l.Text == "meow");
+        Assert.Equal(!present, dogs.Lines.Any(l => l.Text == "woof"));
+        Assert.Same(cats, t.App.Current);
+    });
+
+    [Theory]
+    [InlineData("Other Network", true)]
+    [InlineData("Missing", false)]
+    public void Reconnect_uses_the_network_that_was_named(string name, bool present) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        var settings = server.Config();
+        settings.Name = "Other Network";
+        var other = t.App.AddNetwork(settings);
+        Assert.Equal(present, await Commands.TypedAsync(t.App, t.Network.Server, "/reconnect " + name));
+        if (present)
+        {
+            await server.Accept();
+            await t.Until(() => other.IsConnected || t.Network.IsConnected, "the connection");
+            Assert.True(other.IsConnected);
+        }
+
+        Assert.Equal(Irc.Net.ConnectionState.Disconnected, t.Network.State);
+    });
+
     [Fact]
     public void Adds_changes_and_removes_networks() => OneThread.Run(async () =>
     {
@@ -124,6 +185,36 @@ public sealed class CommandTests
         Assert.False(await Commands.TypedAsync(t.App, here, "/network remove My"));
         Assert.True(await Commands.TypedAsync(t.App, here, "/network remove My net"));
         Assert.Equal(count, t.App.Networks.Count);
+    });
+
+    [Fact]
+    public void For_each_still_runs_an_alias_that_calls_itself() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.OpenChat("ann");
+        t.App.Settings.Aliases["echo"] = "echo again $*";
+        Assert.True(await Commands.TypedAsync(t.App, here, "/foreach query echo hello"));
+        Assert.Equal("again hello", here.Lines[^1].Text);
+    });
+
+    [Theory]
+    [InlineData("larger")]
+    [InlineData("echo first; /larger")]
+    [InlineData("/other")]
+    [InlineData("/^larger")]
+    [InlineData("/$0")]
+    public void An_alias_cannot_run_a_menu_command_in_other_buffers(string body) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var client = new Client();
+        t.App.Client = client;
+        var here = t.App.Current = t.Network.OpenChat("ann");
+        t.App.Settings.Aliases["mine"] = body;
+        t.App.Settings.Aliases["other"] = "larger";
+        Assert.False(await Commands.TypedAsync(t.App, here, "/foreach buffer /mine larger"));
+        Assert.Equal(0, client.Count);
+        Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), line => line.Text.StartsWith("first", StringComparison.Ordinal));
+        Assert.StartsWith("/larger is for the buffer", here.Lines[^1].Text, StringComparison.Ordinal);
     });
 
     [Fact]
@@ -146,6 +237,17 @@ public sealed class CommandTests
         Assert.True(await Commands.TypedAsync(t.App, here, "/bind larger none"));
         Assert.Equal("larger: no shortcut", t.App.Announcer.Last);
         Assert.Equal("/larger ", Complete(here, "/larg"));
+    });
+
+    [Theory]
+    [InlineData("ctrl+n", "Ctrl+N")]
+    [InlineData("ctrl+k,   c", "Ctrl+K, C")]
+    public void A_command_on_a_key_keeps_its_spaces(string typed, string kept) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Client = new KeyClient(t.App);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/bind " + typed + "  /say a  b"));
+        Assert.Equal("/say a  b", t.App.Preferences.CommandKeys[kept]);
     });
 
     [Fact]
@@ -335,6 +437,79 @@ public sealed class CommandTests
         // Nothing to offer means that Tab goes on to the next control.
         Assert.Null(Complete(here, ""));
         Assert.Null(Complete(here, "/set nothing_like_it "));
+    });
+
+    [Theory]
+    [InlineData("speak x")]
+    [InlineData("/speak x")]
+    [InlineData("tellme x")]
+    public void A_timer_runs_its_command_with_or_without_a_slash(string command) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "joined");
+        var here = t.Conversation("#a");
+        t.App.Settings.Aliases["Tellme"] = "/speak $*";
+        Assert.True(await Commands.TypedAsync(t.App, here, $"/timer tea 1 60 {command}"));
+        t.Listener.Take();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Tick();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+        await server.Expect("END");
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+        Assert.Contains(here.Lines, l => l.Text == "x");
+        Assert.Contains(t.Listener.Take(), l => l.EndsWith('x'));
+    });
+
+    [Theory]
+    [InlineData("hello all")]
+    [InlineData("/noSuchCommand x")]
+    [InlineData("//speak x")]
+    public void A_timer_needs_a_command(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.Network.OpenChat("ann");
+        Assert.False(await Commands.TypedAsync(t.App, here, $"/timer tea 1 60 {command}"));
+        Assert.Equal("Which command? To say something, use /say TEXT", here.Lines[^1].Text);
+        Assert.Empty(t.App.Timers);
+    });
+
+    [Fact]
+    public void A_timer_returns_to_a_channel_that_opens_again() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock);
+        var first = t.Network.Open("#a", ConversationKind.Channel);
+        Assert.True(await Commands.TypedAsync(t.App, first, "/timer tea 0 60 /echo Tea"));
+        await t.Network.CloseAsync(first);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Tick();
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "Tea");
+        var again = t.Network.Open("#A", ConversationKind.Channel);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Tick();
+        Assert.Contains(again.Lines, l => l.Text == "Tea");
+        Assert.Single(t.Network.Server.Lines, l => l.Text == "Tea");
+    });
+
+    [Fact]
+    public void A_timer_stops_when_its_own_buffer_closes() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock);
+        var here = t.App.AddWindow("Pets", Levels.None)!;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/timer tea 0 60 /echo Tea"));
+        t.App.CloseWindow(here);
+        t.Listener.Take();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Tick();
+        Assert.Empty(t.App.Timers);
+        Assert.DoesNotContain(here.Lines, l => l.Text == "Tea");
+        Assert.Contains(t.Listener.Take(), l => l.Contains("tea stopped", StringComparison.Ordinal));
     });
 
     [Fact]

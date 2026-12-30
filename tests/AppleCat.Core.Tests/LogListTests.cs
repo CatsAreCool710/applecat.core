@@ -23,6 +23,49 @@ namespace AppleCat.Core.Tests;
 public sealed class LogListTests
 {
     [Fact]
+    public void A_file_added_during_an_import_is_ready_afterwards() => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-logs").FullName;
+        try
+        {
+            await using var t = new TestApp(folder: folder);
+            var first = Path.Combine(folder, "#cats.log");
+            var next = Path.Combine(folder, "#dogs.log");
+            File.WriteAllText(first, "2019-03-01 10:00:00 <ann> hello");
+            File.WriteAllText(next, "2019-03-01 10:00:05 <bob> hi");
+            var list = new LogList(t.App);
+            Assert.Equal("1 log, 1 ready to import", await list.AddAsync([first]));
+
+            // Let a search hold up the history until the second log is in the list.
+            using var added = new ManualResetEventSlim();
+            var history = t.App.History;
+            history.Add(t.Network.Config.Id, "#birds", new StoredLine(t.App.Clock.GetUtcNow(), LineKind.Message, "ann", "hi"));
+            var search = history.FindAsync(t.Network.Config.Id, "#birds", _ => added.Wait(TimeSpan.FromSeconds(10)), null, 0, 0, 1);
+            var importing = list.ImportAsync();
+            try
+            {
+                await list.AddAsync([next]);
+                Assert.True(list.IsImporting);
+                Assert.Null(list.Logs[1].Found);
+            }
+            finally
+            {
+                added.Set();
+                await search;
+            }
+
+            Assert.Equal("1 line added to the history", await importing);
+            Assert.True(list.Logs[1].IsReady);
+            Assert.Equal("1 line added to the history", await list.ImportAsync());
+            Assert.All(list.Logs, log => Assert.Equal(1, log.Done?.Added));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    });
+
+    [Fact]
     public void A_folder_of_logs_is_read_changed_and_imported() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

@@ -108,6 +108,373 @@ public sealed class FileTests : IDisposable
         Assert.Equal(expected, FileTransfers.IsPublic(IPAddress.Parse(address)));
 
     [Fact]
+    public void A_file_fails_when_the_proxy_cannot_be_reached() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        using var peer = DccListener.Open(0, 0);
+        var config = t.Network.Config;
+        config.ProxyUse = ProxyUse.On;
+        config.ProxyHost = "127.0.0.1";
+        using (var closed = DccListener.Open(0, 0))
+        {
+            config.ProxyPort = closed.Port;
+        }
+
+        await server.Send(Dcc($"SEND cat.png 2130706433 {peer.Port} 10"));
+        await t.Until(() => t.App.Files.Offered(t.Network) is not null, "offered");
+        var file = t.App.Files.Offered(t.Network)!;
+        Assert.False(await t.App.Files.AcceptAsync(file).WaitAsync(TimeSpan.FromSeconds(10), Stop));
+        Assert.Equal(TransferState.Failed, file.State);
+        Assert.NotEmpty(file.Problem);
+        Assert.Contains(SoundEvent.DccFailed, t.Sounds);
+    });
+
+    private async Task<PartialFile> BeginPartAsync(ChatApp app, int length)
+    {
+        var path = Path.Combine(_folder, "cat.png.part");
+        await File.WriteAllBytesAsync(path, Content(length), Stop);
+        var part = new PartialFile { Name = "cat.png", Network = app.Networks[0].Config.Id, Nick = "ann", Path = path, Size = 500_000 };
+        app.Settings.PartialFiles.Add(part);
+        return part;
+    }
+
+    [Theory]
+    [InlineData("quit")]
+    [InlineData("remove")]
+    [InlineData("stop")]
+    public void A_partial_file_survives_leaving_unless_the_user_stopped_it(string why) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        using var peer = DccListener.Open(0, 0);
+        var settings = new Settings { Networks = [server.Config()] };
+        var store = new SettingsStore(_folder);
+        var app = new ChatApp(settings, store, new MemorySecretStore(), new Irc.Net.MemorySecurePromiseStore(), new HistoryStore(null), new Listener())
+        {
+            DataFolder = _folder,
+            UsualLogFolder = _folder,
+            MayCheckForUpdates = false,
+            Pace = Irc.Net.SendPace.None,
+        };
+        var network = app.Networks[0];
+        app.Files.AllowsThisComputer = true;
+        app.Files.UsualFolder = _folder;
+        var part = await BeginPartAsync(app, 196_608);
+        var content = Content(500_000);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        Task<bool> taking;
+        Stream? connection = null;
+        try
+        {
+            await using (app)
+            {
+                var offered = new TaskCompletionSource<FileTransfer>(TaskCreationOptions.RunContinuationsAsynchronously);
+                app.Files.Changed += () =>
+                {
+                    if (app.Files.Offered(network) is { } offer)
+                    {
+                        offered.TrySetResult(offer);
+                    }
+                };
+
+                await app.StartAsync();
+                await server.Accept();
+                await server.Send(Dcc($"SEND cat.png 2130706433 {peer.Port} 500000"));
+                var file = await offered.Task.WaitAsync(limit.Token);
+                taking = app.Files.AcceptAsync(file);
+                await server.Expect("PRIVMSG ann :\u0001DCC RESUME");
+                await server.Send(Dcc($"ACCEPT cat.png {peer.Port} 196608"));
+                connection = await peer.AcceptAsync(limit.Token);
+                await connection.WriteAsync(content.AsMemory(196_608, 65_536), limit.Token);
+                while (file.Moved < 262_144)
+                {
+                    await connection.ReadExactlyAsync(new byte[4], limit.Token);
+                }
+
+                server.Hang();
+                if (why == "stop")
+                {
+                    app.Files.Stop(file);
+                    Assert.False(await taking.WaitAsync(limit.Token));
+                }
+                else if (why == "remove")
+                {
+                    await app.RemoveNetworkAsync(network, forgetsHistory: false);
+                    Assert.True(taking.IsCompleted);
+                }
+            }
+        }
+        finally
+        {
+            if (connection is not null)
+            {
+                await connection.DisposeAsync();
+            }
+        }
+
+        Assert.False(await taking.WaitAsync(limit.Token));
+        var kept = store.Load().PartialFiles;
+        if (why == "stop")
+        {
+            Assert.False(File.Exists(part.Path));
+            Assert.Empty(kept);
+        }
+        else
+        {
+            Assert.Equal(part.Path, Assert.Single(kept).Path);
+            Assert.Equal(content[..262_144], await File.ReadAllBytesAsync(part.Path, Stop));
+        }
+    });
+
+    [Fact]
+    public void A_new_copy_completes_the_nick_then_the_name() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        using var peer = DccListener.Open(0, 0);
+        await server.Send(Dcc($"SEND cat.png 2130706433 {peer.Port} 500000"));
+        await t.Until(() => t.App.Files.Offered(t.Network) is not null, "offered");
+        var here = t.Network.Server;
+        Assert.Contains("-new", CommandCompletion.After(here, ["dcc", "get"], "-") ?? []);
+        Assert.Equal(["ann"], CommandCompletion.After(here, ["dcc", "get", "-new"], ""));
+        Assert.Equal(["cat.png"], CommandCompletion.After(here, ["dcc", "get", "-new", "ann"], ""));
+    });
+
+    private sealed class ResumeClock() : Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow)
+    {
+        public bool IsWaiting { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            IsWaiting |= dueTime == TimeSpan.FromSeconds(15);
+            return timer;
+        }
+    }
+
+    [Theory]
+    [InlineData("silent")]
+    [InlineData("late")]
+    [InlineData("gone")]
+    [InlineData("smaller")]
+    [InlineData("new")]
+    public void The_part_stays_until_an_answer_and_new_bytes_arrive(string reply) => OneThread.Run(async () =>
+    {
+        var clock = new ResumeClock();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        t.App.Files.AllowsThisComputer = true;
+        t.App.Files.UsualFolder = _folder;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var part = await BeginPartAsync(t.App, 131_072);
+        using var peer = DccListener.Open(0, 0);
+        var port = peer.Port;
+        if (reply is "silent" or "smaller" or "gone")
+        {
+            peer.Dispose();
+        }
+
+        await server.Send(Dcc($"SEND cat.png 2130706433 {port} 500000"));
+        await t.Until(() => t.App.Files.Offered(t.Network) is not null, "offered");
+        var file = t.App.Files.Offered(t.Network)!;
+        if (reply == "gone")
+        {
+            server.Hang();
+            await t.Until(() => !t.Network.IsConnected, "lost");
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        if (reply == "new")
+        {
+            var fresh = Commands.TypedAsync(t.App, t.Network.Server, "/dcc get -new ann cat.png");
+            Assert.True(file.State is TransferState.Waiting or TransferState.Running);
+            await using (var sender = await peer.AcceptAsync(limit.Token))
+            {
+                await DccConnection.SendAsync(sender, new MemoryStream(Content(500_000)), null, limit.Token);
+            }
+
+            Assert.True(await fresh.WaitAsync(limit.Token));
+            Assert.NotEqual(part.Path, file.Path);
+            Assert.Equal(Content(500_000), await File.ReadAllBytesAsync(file.Path, Stop));
+        }
+        else
+        {
+            var taking = t.App.Files.AcceptAsync(file);
+            if (reply != "gone")
+            {
+                await server.Expect("PRIVMSG ann :\u0001DCC RESUME");
+                if (reply == "smaller")
+                {
+                    await server.Send(Dcc($"ACCEPT cat.png {port} 65536"));
+                }
+                else
+                {
+                    await t.Until(() => clock.IsWaiting, "waiting for ACCEPT", seconds: 5);
+                    clock.Advance(TimeSpan.FromSeconds(16));
+                }
+            }
+
+            if (reply == "late")
+            {
+                await server.Send(Dcc($"ACCEPT cat.png {port} 131072"));
+                await t.Until(() => file.State != TransferState.Waiting, "the answer was late", seconds: 5);
+                var state = file.State;
+                if (!file.IsOver)
+                {
+                    t.App.Files.Stop(file);
+                    await taking.WaitAsync(limit.Token);
+                }
+
+                Assert.Equal(TransferState.Failed, state);
+            }
+
+            Assert.False(await taking.WaitAsync(limit.Token));
+            if (reply != "smaller")
+            {
+                Assert.Contains("didn't say whether", file.Problem, StringComparison.Ordinal);
+                Assert.Contains("/dcc get -new ann cat.png", file.Problem, StringComparison.Ordinal);
+            }
+        }
+
+        Assert.Same(part, Assert.Single(t.App.Settings.PartialFiles));
+        Assert.Equal(Content(131_072), await File.ReadAllBytesAsync(part.Path, Stop));
+    });
+
+    [Fact]
+    public void An_earlier_position_is_used_once_bytes_arrive() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        var part = await BeginPartAsync(t.App, 131_072);
+        var content = Content(500_000);
+        Array.Fill(content, (byte)7, 65_536, 65_536);
+        using var peer = DccListener.Open(0, 0);
+        await server.Send(Dcc($"SEND cat.png 2130706433 {peer.Port} 500000"));
+        await t.Until(() => t.App.Files.Offered(t.Network) is not null, "offered");
+        var file = t.App.Files.Offered(t.Network)!;
+        var taking = t.App.Files.AcceptAsync(file);
+        await server.Expect("PRIVMSG ann :\u0001DCC RESUME");
+        await server.Send(Dcc($"ACCEPT cat.png {peer.Port} 65536"));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        long before;
+        await using (var sender = await peer.AcceptAsync(limit.Token))
+        {
+            before = new FileInfo(part.Path).Length;
+            await DccConnection.SendAsync(sender, new MemoryStream(content) { Position = 65_536 }, null, limit.Token);
+        }
+
+        Assert.True(await taking.WaitAsync(limit.Token));
+        Assert.Equal(131_072, before);
+        Assert.Empty(t.App.Settings.PartialFiles);
+        Assert.Equal(content, await File.ReadAllBytesAsync(file.Path, Stop));
+    });
+
+    [Theory]
+    [InlineData("a.txt", "a.txt")]
+    [InlineData("a b.txt", "\"a b.txt\"")]
+    [InlineData("a.txt", "")]
+    [InlineData("a.txt", "other.txt")]
+    public void Declining_a_file_leaves_the_other_offer_alone(string name, string answer) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        var a = Path.Combine(_folder, name);
+        var b = Path.Combine(_folder, "b.txt");
+        await File.WriteAllBytesAsync(a, Content(10), Stop);
+        await File.WriteAllBytesAsync(b, Content(20), Stop);
+        var files = t.App.Files;
+        var first = files.OfferAsync(t.Network, "ann", a);
+        await server.Expect("PRIVMSG ann");
+        var second = files.OfferAsync(t.Network, "ann", b);
+        await server.Expect("PRIVMSG ann");
+        var target = answer.Length > 0 ? " " + answer : "";
+        await server.Send($":ann!u@h NOTICE me :\u0001DCC REJECT SEND{target}\u0001", ":s NOTICE me :after");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("after", StringComparison.Ordinal)), "the answer");
+        if (answer.Trim('"') == name)
+        {
+            await t.Until(() => first.IsCompleted || second.IsCompleted, "declined");
+            Assert.True(first.IsCompleted);
+            Assert.Equal("Declined.", files.All[0].Problem);
+        }
+        else
+        {
+            Assert.Contains(t.Network.Server.Lines, l => l.Text == "ann declined a file");
+            Assert.Equal(TransferState.Waiting, files.All[0].State);
+        }
+
+        Assert.Equal(TransferState.Waiting, files.All[1].State);
+        foreach (var file in files.All)
+        {
+            files.Stop(file);
+        }
+
+        Assert.False(await first.WaitAsync(TimeSpan.FromSeconds(10), Stop));
+        Assert.False(await second.WaitAsync(TimeSpan.FromSeconds(10), Stop));
+    });
+
+    [Fact]
+    public void A_file_of_unknown_size_waits_even_for_a_trusted_account() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        t.Network.Config.TrustedSenders = ["ann"];
+        using var peer = DccListener.Open(0, 0);
+        await server.Send("@account=ann " + Dcc($"SEND cat.png 2130706433 {peer.Port}"));
+        await t.Until(() => t.App.Files.All.Count == 1, "offered");
+        var file = Assert.Single(t.App.Files.All);
+        Assert.Equal(TransferState.Offered, file.State);
+        Assert.Null(file.Size);
+        Assert.Contains("of unknown size", file.ToString(), StringComparison.Ordinal);
+        var content = Content(2_000_000);
+        var taking = t.App.Files.AcceptAsync(file);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        await using (var sender = await peer.AcceptAsync(limit.Token))
+        {
+            await DccConnection.SendAsync(sender, new MemoryStream(content), null, limit.Token);
+        }
+
+        Assert.True(await taking.WaitAsync(limit.Token));
+        Assert.Equal(content, await File.ReadAllBytesAsync(file.Path, Stop));
+        Assert.Contains("Received 2 MB of cat.png. Its size wasn't told", t.Listener.Said);
+    });
+
+    [Fact]
+    public void A_listener_that_fails_does_not_change_a_completed_transfer() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        string? path = null;
+        t.App.Files.Received += _ => throw new IOException("listener");
+        t.App.Files.Received += value => path = value;
+        using var peer = DccListener.Open(0, 0);
+        await server.Send(Dcc($"SEND cat.png 2130706433 {peer.Port} 20"));
+        await t.Until(() => t.App.Files.Offered(t.Network) is not null, "offered");
+        var file = Assert.Single(t.App.Files.All);
+        var taking = t.App.Files.AcceptAsync(file);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        await using (var sender = await peer.AcceptAsync(limit.Token))
+        {
+            await DccConnection.SendAsync(sender, new MemoryStream(Content(20)), null, limit.Token);
+        }
+
+        var result = await taking.WaitAsync(limit.Token);
+        var error = Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Equal("listener", error.Message);
+        Assert.True(result);
+        Assert.Equal(file.Path, path);
+        Assert.Equal(TransferState.Done, file.State);
+        Assert.Equal(Content(20), await File.ReadAllBytesAsync(file.Path, Stop));
+    });
+
+    [Fact]
     public void Takes_a_file_only_when_told_to_and_goes_on_where_it_broke_off() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

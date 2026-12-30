@@ -150,6 +150,13 @@ public static partial class Commands
             case "UNLOAD":
                 if (all.Find(name) is not { } loaded || loaded.IsPlugin != isPlugin)
                 {
+                    if (all.Find(name) is null && all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } off
+                        && c.App.Settings.Extensions.GetValueOrDefault(off) is { IsOn: true })
+                    {
+                        all.TurnOff(off);
+                        return Answer(c, $"{off} won't be loaded at the start any more");
+                    }
+
                     return Problem(c, $"{name} isn't loaded");
                 }
 

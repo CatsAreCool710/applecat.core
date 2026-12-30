@@ -63,7 +63,7 @@ public static class ExtensionHelp
 
     internal static IEnumerable<string> Lines(HelpSection? section) => section is null ? [] :
         section.Paragraphs.Select(p => (p.StartsWith("- ", StringComparison.Ordinal) ? p[2..] : p).Replace("`", "", StringComparison.Ordinal))
-            .Concat(section.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About}"));
+            .Concat(section.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About.Replace("`", "", StringComparison.Ordinal)}"));
 
     /// <summary>Everything about it, for /help and its name.</summary>
     internal static IReadOnlyList<string> Of(Extension of, Conversation? where)
@@ -141,8 +141,13 @@ public static class ExtensionHelp
     public static IReadOnlyList<string> Missing(Extension of)
     {
         ArgumentNullException.ThrowIfNull(of);
-        var (_, parts) = Written(of);
+        var (whole, parts) = Written(of);
         var settings = of.OwnSettings.Concat(of.ConversationSettings).ToList();
+        var prefix = of.Name + ".";
+        var examples = parts.Prepend(whole).SelectMany(p => p.Examples).Select(e => e.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(words => words.Length > 1 && words[0].Equals("/set", StringComparison.OrdinalIgnoreCase))
+            .Select(words => words.Skip(1).FirstOrDefault(w => !w.StartsWith('-'))).OfType<string>()
+            .Where(name => name.Length > prefix.Length && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase);
         var known = of.Commands.Select(c => "/" + c.Command.Name).Concat(settings.Select(s => s.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return
         [
@@ -151,6 +156,8 @@ public static class ExtensionHelp
                 && OfSetting(of, s)?.Examples is not { Length: > 0 }).Select(s => $"The help has no example for the setting {s.Name}"),
             .. settings.Where(s => s.Kind == ExtensionSettingKind.Choice).SelectMany(s => s.Choices.Where((c, i) => !(s.ChoiceLabels.Length > i && s.ChoiceLabels[i].Length > 0)
                 && OfSetting(of, s)?.Paragraphs.Any(p => p.Contains(c, StringComparison.OrdinalIgnoreCase)) != true).Select(c => $"The help doesn't say what {c} is for the setting {s.Name}")),
+            .. examples.Where(name => !settings.Any(s => s.Name.Equals(name[prefix.Length..], StringComparison.OrdinalIgnoreCase)))
+                .Select(name => $"The help uses /set {name}, but it has no such setting"),
             .. parts.Where(p => !known.Contains(p.Name)).Select(p => $"The help tells about {p.Name}, which it doesn't have"),
         ];
     }

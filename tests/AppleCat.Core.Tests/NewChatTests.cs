@@ -22,6 +22,42 @@ namespace AppleCat.Core.Tests;
 
 public sealed class NewChatTests
 {
+    [Theory]
+    [InlineData(ClosedHistory.Keep)]
+    [InlineData(ClosedHistory.Delete)]
+    public void An_echo_does_not_open_a_chat_that_was_closed(ClosedHistory history) => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-chat-");
+        try
+        {
+            await using var t = new TestApp(history: new HistoryStore(Path.Combine(folder.FullName, "history.db")));
+            t.App.Preferences.ClosedHistory = history;
+            var chat = t.Network.OpenChat("ann");
+            await chat.Loading.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            t.Network.Handle(new MessageQueuedEvent(1, "ann", "bye", MessageKind.Message));
+            var waiting = Assert.Single(chat.Lines, l => l.SendState == SendState.Sending);
+            await t.Network.CloseAsync(chat).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Assert.Null(t.Network.Find("ann"));
+            var echo = ModelTests.Said("me", "bye", "ann", "one", isOwn: true) with { SendId = waiting.SendId };
+            t.Network.Handle(echo);
+            Assert.Null(t.Network.Find("ann"));
+            var lines = await t.App.History.LatestAsync(t.Network.Config.Id, "ann", 10).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            if (history == ClosedHistory.Keep)
+            {
+                var line = Assert.Single(lines);
+                Assert.Equal(("bye", "one", echo.Time), (line.Text, line.MessageId, line.Time));
+            }
+            else
+            {
+                Assert.Empty(lines);
+            }
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
     private static MessageEvent From(string nick, string text, bool isHistory = false) => new()
     {
         Sender = new IrcSource(nick, "u", "example.org"),
@@ -39,6 +75,23 @@ public sealed class NewChatTests
         t.Network.Handle(From("ann", "hello"));
         Assert.NotNull(t.Network.Find("ann"));
         Assert.Equal(t.Network.Server, t.App.Current);
+    });
+
+    [Fact]
+    public void After_a_chat_opens_by_itself_the_last_chat_key_leads_back() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Open("#cats", ConversationKind.Channel);
+        t.Network.OpenChat("ann");
+        t.App.Preferences.GoesToNewChats = true;
+        t.Network.Handle(From("bob", "hello too") with { Time = t.Network.Present });
+        Assert.Equal("bob", t.App.Current?.Name);
+        t.App.Current = t.App.NextQuery();
+        Assert.Equal("ann", t.App.Current?.Name);
+        t.App.Current = t.App.NextQuery();
+        Assert.Equal("#cats", t.App.Current?.Name);
+        t.App.Current = t.App.NextQuery();
+        Assert.Equal("bob", t.App.Current?.Name);
     });
 
     [Fact]
@@ -76,6 +129,70 @@ public sealed class NewChatTests
         t.App.Preferences.HoldsStrangers = true;
         t.Network.Handle(From("bob", "buy this"));
         Assert.Equal(t.Network.Server, t.App.Current);
+    });
+
+    [Fact]
+    public void A_channel_closed_before_the_server_allows_the_join_stays_closed() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#cats")) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Expect("JOIN #cats");
+        await t.Network.CloseAsync(t.Conversation("#cats"));
+        await server.Rest(t);
+        t.Listener.Take();
+        t.Sounds.Clear();
+        await server.Send(":me!u@h JOIN #cats");
+        await server.Expect("PART #cats");
+        await server.Send(":me!u@h PART #cats", ":ann!u@h PRIVMSG me :after");
+        await t.Until(() => t.Network.Find("ann") is not null, "a message after parting");
+        Assert.Null(t.Network.Find("#cats"));
+        Assert.Empty(t.Network.Config.Channels);
+        Assert.DoesNotContain(t.Sounds, s => s is SoundEvent.OwnJoin or SoundEvent.OwnPart);
+        Assert.DoesNotContain(t.Listener.Take(), line => line.Contains("#cats", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Neither_a_join_nor_a_chat_opens_behind_a_dialog() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.GoesToNewChats = true;
+        t.App.Preferences.GoesToJoined = true;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.Current = t.Network.Server;
+        await t.App.JoinAsync(t.Network, "#cats");
+        await server.Expect("JOIN #cats");
+        t.App.HasDialog = true;
+        await server.Send(":me!u@h JOIN #cats");
+        await t.Until(() => t.Network.Find("#cats")?.IsIn == true, "joined");
+        Assert.Same(t.Network.Server, t.App.Current);
+        t.Network.Handle(From("ann", "hello"));
+        Assert.NotNull(t.Network.Find("ann"));
+        Assert.Same(t.Network.Server, t.App.Current);
+    });
+
+    [Fact]
+    public void Joining_after_the_user_moved_on_does_not_take_them_back() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.Current = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/join #cats"));
+        await server.Expect("JOIN #cats");
+        var ann = t.Network.OpenChat("ann");
+        t.App.Current = ann;
+        t.Listener.Take();
+        await server.Send(":me!u@h JOIN #cats");
+        await t.Until(() => t.Network.Find("#cats")?.IsIn == true, "joined");
+        Assert.Same(ann, t.App.Current);
+        Assert.Single(t.Listener.Take(), s => s.Contains("Joined #cats", StringComparison.Ordinal));
     });
 
     [Fact]

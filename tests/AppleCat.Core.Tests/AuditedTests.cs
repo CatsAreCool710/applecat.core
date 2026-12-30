@@ -163,7 +163,7 @@ public sealed class AuditedTests : IDisposable
                 Assert.Contains("No ban in #a", t.App.Announcer.Last, StringComparison.Ordinal);
 
                 Assert.False(await Type(t, a, "/kickban *!*@host.example"));
-                Assert.DoesNotContain(server.Received, l => l.StartsWith("KICK", StringComparison.Ordinal));
+                Assert.DoesNotContain(await server.Rest(t), l => l.StartsWith("KICK", StringComparison.Ordinal));
             }
         }
     });

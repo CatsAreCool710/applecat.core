@@ -116,6 +116,41 @@ public sealed class WindowLookTests
         }
     }
 
+    private sealed class Reader : IClientActions
+    {
+        public IReadOnlyList<ClientAction> Actions => [];
+
+        public string Input { get; set; } = "";
+
+        public string? Bind(string action, string? keys) => null;
+
+        public Task<string?> CheckBackgroundAsync(string path) => Task.FromResult<string?>(Path.GetExtension(path) == ".txt" ? "That file can't be read as a picture" : null);
+    }
+
+    [Theory]
+    [InlineData("set")]
+    [InlineData("chanset")]
+    public void The_program_checks_the_background_picture_for_a_command_too(string command) => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-background");
+        try
+        {
+            await using var t = new TestApp();
+            t.App.Client = new Reader();
+            var here = t.App.Current = t.Network.Open("#cats", ConversationKind.Channel);
+            var path = Path.Combine(folder.FullName, "notes.txt");
+            await File.WriteAllTextAsync(path, "tea", TestContext.Current.CancellationToken);
+            Assert.False(await Commands.TypedAsync(t.App, here, $"/{command} background_picture {path}"));
+            Assert.Equal("That file can't be read as a picture", here.Lines[^1].Text);
+            Assert.Empty(here.BackgroundPicture);
+            Assert.False(here.HasOwnBackground);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
     [Fact]
     public void All_of_it_can_be_set_by_command() => OneThread.Run(async () =>
     {

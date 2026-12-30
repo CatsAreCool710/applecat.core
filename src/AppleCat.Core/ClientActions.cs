@@ -119,6 +119,9 @@ public interface IClientActions
     /// </summary>
     string? DescribeNotifications() => null;
 
+    /// <summary>Whether this program can read the picture behind messages. Null when nothing is wrong.</summary>
+    Task<string?> CheckBackgroundAsync(string path) => Task.FromResult<string?>(null);
+
     /// <summary>What is in the message box now.</summary>
     string Input { get; set; }
 

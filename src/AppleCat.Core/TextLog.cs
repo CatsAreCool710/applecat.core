@@ -31,10 +31,19 @@ internal sealed class TextLog : IAsyncDisposable
     private readonly Channel<Entry> _work = Channel.CreateUnbounded<Entry>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _worker;
     private string? _problem;
+    private int _caughtUp;
+    private int _wasFull;
+
+    // One queue per log, so one file that stays locked can't hold up another.
+    private readonly Dictionary<string, Queue<(string Text, long MostBytes, int Lines)>> _waiting = new(StringComparer.OrdinalIgnoreCase);
+    private int _lines;
 
     public TextLog() => _worker = Task.Run(WorkAsync);
 
-    private readonly record struct Entry(string Conversation, string Path, string Text, DateTime Day, bool HasMarks, long MostBytes, DateTimeOffset? ForgetsBefore = null);
+    private readonly record struct Entry(string Conversation, string Path, string Text, DateTime Day, bool HasMarks, long MostBytes, DateTimeOffset? ForgetsBefore = null,
+        TaskCompletionSource<Plan>? Count = null, Plan? Deletes = null);
+
+    internal sealed record Plan(DateTimeOffset Before, string[] Paths);
 
     /// <summary>The logs that are open, with the newest day in each. Only the writer uses it.</summary>
     private readonly Dictionary<string, (DateTime Day, bool HasMarks)> _open = new(StringComparer.OrdinalIgnoreCase);
@@ -54,14 +63,27 @@ internal sealed class TextLog : IAsyncDisposable
     /// <summary>Deletes the files that had no new line since then. Never one that wasn't written here.</summary>
     public void Forget(DateTimeOffset before) => _work.Writer.TryWrite(new Entry("", "", "", default, false, 0, before));
 
+    internal Task<Plan> CountAsync(DateTimeOffset before)
+    {
+        var answer = new TaskCompletionSource<Plan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_work.Writer.TryWrite(new Entry("", "", "", default, false, 0, before, answer)))
+        {
+            answer.SetException(new HistoryException("The log is closed"));
+        }
+
+        return answer.Task;
+    }
+
+    internal void Forget(Plan plan) => _work.Writer.TryWrite(new Entry("", "", "", default, false, 0, plan.Before, Deletes: plan));
+
     private HashSet<string> Written()
     {
         if (_written is null)
         {
-            _written = new(StringComparer.OrdinalIgnoreCase);
+            var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (ListPath is { } list && File.Exists(list))
             {
-                _written.UnionWith(File.ReadAllLines(list).Where(l => l.Length > 0));
+                written.UnionWith(File.ReadAllLines(list).Where(l => l.Length > 0));
             }
             else if (OldListPath is { } older && File.Exists(older))
             {
@@ -69,17 +91,29 @@ internal sealed class TextLog : IAsyncDisposable
                 File.WriteAllLines(ListPath!, []);
                 File.Delete(older);
             }
+
+            _written = written;
         }
 
         return _written;
     }
 
-    private void DeleteOld(DateTimeOffset before)
+    private void DeleteOld(Entry request)
     {
         try
         {
             var written = Written();
-            var gone = written.Where(f => !File.Exists(f) || File.GetLastWriteTimeUtc(f) < before.UtcDateTime).ToList();
+            var before = request.ForgetsBefore!.Value;
+            bool IsOld(string path) => File.Exists(path) && File.GetLastWriteTimeUtc(path) < before.UtcDateTime;
+            if (request.Count is { } answer)
+            {
+                answer.SetResult(new Plan(before, written.Where(IsOld).ToArray()));
+                return;
+            }
+
+            // A log may have been added to since the question was asked.
+            var gone = request.Deletes is { } plan ? plan.Paths.Where(f => written.Contains(f) && IsOld(f)).ToList()
+                : written.Where(f => !File.Exists(f) || IsOld(f)).ToList();
             foreach (var file in gone)
             {
                 try
@@ -109,12 +143,25 @@ internal sealed class TextLog : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            _problem = e.Message;
+            if (request.Count is { } answer)
+            {
+                answer.SetException(new HistoryException(e.Message));
+            }
+            else
+            {
+                _problem = e.Message;
+            }
         }
     }
 
     /// <summary>What went wrong since this was last asked, or null.</summary>
-    public string? TakeProblem() => Interlocked.Exchange(ref _problem, null);
+    public string? TakeProblem()
+    {
+        var problem = Interlocked.Exchange(ref _problem, null);
+        return Interlocked.Exchange(ref _wasFull, 0) != 0 ? "10,000 lines had to wait. Further lines couldn't be kept" : problem;
+    }
+
+    public bool TakeRecovery() => Interlocked.Exchange(ref _caughtUp, 0) != 0;
 
     public void Add(LogStyle style, string network, string conversation, StoredLine line) =>
         _work.Writer.TryWrite(new Entry(
@@ -185,13 +232,13 @@ internal sealed class TextLog : IAsyncDisposable
         {
             var texts = new Dictionary<string, StringBuilder>(StringComparer.OrdinalIgnoreCase);
             var most = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            DateTimeOffset? forgetsBefore = null;
+            Entry? request = null;
             for (var i = 0; i < 1000 && _work.Reader.TryRead(out var entry); i++)
             {
-                if (entry.ForgetsBefore is { } before)
+                if (entry.ForgetsBefore is not null)
                 {
-                    forgetsBefore = before;
-                    continue;
+                    request = entry;
+                    break;
                 }
 
                 StringBuilder TextOf(string path)
@@ -209,17 +256,23 @@ internal sealed class TextLog : IAsyncDisposable
                 TextOf(entry.Path).Append(entry.Text).Append(Environment.NewLine);
             }
 
+            if (texts.Count > 0)
+            {
+                await RetryAsync().ConfigureAwait(false);
+            }
+
             foreach (var (path, text) in texts)
             {
                 await AppendAsync(path, text.ToString(), most.GetValueOrDefault(path)).ConfigureAwait(false);
             }
 
-            if (forgetsBefore is { } then)
+            if (request is { } pending)
             {
-                DeleteOld(then);
+                DeleteOld(pending);
             }
         }
 
+        await RetryAsync().ConfigureAwait(false);
         foreach (var (path, _) in _open.Where(o => o.Value.HasMarks))
         {
             await AppendAsync(path, $"--- Log closed {MarkTime(DateTime.Now)}{Environment.NewLine}", 0).ConfigureAwait(false);
@@ -286,8 +339,69 @@ internal sealed class TextLog : IAsyncDisposable
         return Part(part);
     }
 
+    private async Task RetryAsync()
+    {
+        if (_lines == 0)
+        {
+            return;
+        }
+
+        foreach (var (path, parts) in _waiting.ToList())
+        {
+            while (parts.TryPeek(out var part) && await TryAppendAsync(path, part.Text, part.MostBytes).ConfigureAwait(false))
+            {
+                parts.Dequeue();
+                _lines -= part.Lines;
+            }
+
+            if (parts.Count == 0)
+            {
+                _waiting.Remove(path);
+            }
+        }
+
+        if (_lines == 0)
+        {
+            Interlocked.Exchange(ref _caughtUp, 1);
+        }
+    }
+
     private async Task AppendAsync(string path, string text, long mostBytes)
     {
+        const int MostLines = 10_000;
+        if (!_waiting.TryGetValue(path, out var parts) && await TryAppendAsync(path, text, mostBytes).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _caughtUp, 0);
+        var lines = text.AsSpan().Count('\n');
+        if (_lines + lines > MostLines)
+        {
+            Interlocked.Exchange(ref _wasFull, 1);
+            if (_lines == MostLines)
+            {
+                return;
+            }
+
+            lines = MostLines - _lines;
+            var end = 0;
+            for (var i = 0; i < lines; i++)
+            {
+                end = text.IndexOf('\n', end) + 1;
+            }
+
+            text = text[..end];
+        }
+
+        parts ??= _waiting[path] = new();
+        parts.Enqueue((text, mostBytes, lines));
+        _lines += lines;
+    }
+
+    private async Task<bool> TryAppendAsync(string path, string text, long mostBytes)
+    {
+        var wrote = false;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -299,6 +413,7 @@ internal sealed class TextLog : IAsyncDisposable
             }
 
             await File.AppendAllTextAsync(file, text).ConfigureAwait(false);
+            wrote = true;
 
             // A file that was there before has something in it that isn't from here, so it is never deleted.
             if (isNew && Written().Add(file) && ListPath is { } list && Directory.Exists(Path.GetDirectoryName(list)))
@@ -310,6 +425,9 @@ internal sealed class TextLog : IAsyncDisposable
         {
             _problem = e.Message;
         }
+
+        // A failure writing the list of files mustn't put the same lines in the log twice.
+        return wrote;
     }
 }
 
@@ -371,9 +489,11 @@ public static class TypedTime
     /// 14:05, 2:05 pm, 2026-11-30, 11-30, today, yesterday, a day of the week, or a day and a time.
     /// Those without a year or a day are the last that were, before <paramref name="now"/>.
     /// </summary>
-    public static DateTimeOffset? Parse(string text, DateTimeOffset now, TimeZoneInfo? zone = null)
+    public static DateTimeOffset? Parse(string text, DateTimeOffset now, TimeZoneInfo? zone = null) => Parse(text, now, zone ?? TimeZoneInfo.Local, out _);
+
+    internal static DateTimeOffset? Parse(string text, DateTimeOffset now, TimeZoneInfo zone, out bool hasTime)
     {
-        zone ??= TimeZoneInfo.Local;
+        hasTime = true;
         text = text.Trim();
         var here = TimeZoneInfo.ConvertTime(now, zone).DateTime;
         if (TimeOf(text) is { } only)
@@ -384,6 +504,7 @@ public static class TypedTime
 
         if (DayOf(text) is { } whole)
         {
+            hasTime = false;
             return Make(whole);
         }
 
@@ -395,7 +516,13 @@ public static class TypedTime
             }
         }
 
-        return DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var other) ? Make(other) : null;
+        if (!DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var other))
+        {
+            return null;
+        }
+
+        hasTime = other.TimeOfDay != TimeSpan.Zero || text.Contains(':', StringComparison.Ordinal);
+        return Make(other);
 
         // An hour that the clocks skipped in spring is taken as if they hadn't.
         DateTimeOffset Make(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Unspecified), zone.GetUtcOffset(at));

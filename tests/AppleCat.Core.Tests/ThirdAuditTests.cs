@@ -314,7 +314,7 @@ public sealed class ThirdAuditTests : IDisposable
         await server.Send($":s 367 me #a x!*@* bob!u@h {now.AddSeconds(30).ToUnixTimeSeconds()}", ":s 368 me #a :End");
         await t.Until(() => t.Network.Config.TimedModes.Count == 0, "forgotten");
         Assert.Contains(t.Listener.Said, s => s.EndsWith("bob set it again since, so it stays", StringComparison.Ordinal));
-        Assert.DoesNotContain(server.Received, r => r.Contains("-b", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), r => r.Contains("-b", StringComparison.Ordinal));
     });
 
     [Fact]

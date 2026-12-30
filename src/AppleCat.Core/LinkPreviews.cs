@@ -202,7 +202,7 @@ public sealed class LinkPreviews(ChatApp app)
             return "There is no link to a page in this message";
         }
 
-        var found = await LookAsync(target, where.Network.Proxy, isWithPicture: true);
+        var found = await LookAsync(target, where.Network.Proxy, isWithPicture: true, isAsked: true);
         if (found is null)
         {
             return $"No title found for {target}";
@@ -326,7 +326,7 @@ public sealed class LinkPreviews(ChatApp app)
     }
 
     /// <summary>What a link goes to, or null when it can't be told.</summary>
-    internal async Task<LinkPreview?> LookAsync(string target, ProxySettings? proxy, bool isWithPicture)
+    internal async Task<LinkPreview?> LookAsync(string target, ProxySettings? proxy, bool isWithPicture, bool isAsked = false)
     {
         if (PlaceOf(target) is not { } place)
         {
@@ -334,7 +334,8 @@ public sealed class LinkPreviews(ChatApp app)
         }
 
         // Many people can send the same link at once.
-        if (_known.TryGetValue(target, out var known) && !(_failedAt.TryGetValue(target, out var failed) && app.Clock.GetElapsedTime(failed) > TryAgainAfter) && (known is null || !isWithPicture || known.Picture is null))
+        var triesAgain = _failedAt.TryGetValue(target, out var failed) && (isAsked || app.Clock.GetElapsedTime(failed) > TryAgainAfter);
+        if (!triesAgain && _known.TryGetValue(target, out var known) && (known is null || !isWithPicture || known.Picture is null))
         {
             return known;
         }
@@ -352,7 +353,7 @@ public sealed class LinkPreviews(ChatApp app)
                 found = found with { Image = await PictureAsync(web, picture, proxy, stop.Token) };
             }
 
-            Remember(target, found is null ? null : found with { Image = default });
+            Remember(target, found is { Spoken.Length: > 0 } ? found with { Image = default } : null);
             return found is { Spoken.Length: > 0 } ? found : null;
         }
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or SocketException or DomException
@@ -401,6 +402,12 @@ public sealed class LinkPreviews(ChatApp app)
     private static async Task<LinkPreview?> PageAsync(HttpClient web, string target, Uri place, ProxySettings? proxy, CancellationToken stop)
     {
         using var answer = await GetAsync(web, place, proxy, "text/html, image/*;q=0.9, */*;q=0.1", stop);
+        if (answer is not null && (int)answer.StatusCode is 408 or 425 or 429 or >= 500)
+        {
+            // A busy page can be tried again, just like a failed connection.
+            answer.EnsureSuccessStatusCode();
+        }
+
         if (answer is not { IsSuccessStatusCode: true, Content.Headers.ContentType: { MediaType: { } type } kind })
         {
             return null;
@@ -433,6 +440,15 @@ public sealed class LinkPreviews(ChatApp app)
     private static AngleSharp.Html.Dom.IHtmlHeadElement? HeadOf(byte[] page, string? letters)
     {
         var parser = new HtmlParser();
+        // A mark in the page itself takes precedence over the header.
+        foreach (var encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            if (page.AsSpan().StartsWith(encoding.Preamble))
+            {
+                return parser.ParseHead(encoding.GetString(page.AsSpan(encoding.Preamble.Length)));
+            }
+        }
+
         try
         {
             if (letters is { Length: > 0 })

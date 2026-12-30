@@ -59,6 +59,77 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
+    public void Two_installs_wait_for_each_other_and_leave_the_window_free() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var all = t.App.Extensions;
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "game")).FullName;
+        ExtensionPackage Make(string version)
+        {
+            File.WriteAllText(Path.Combine(folder, "words.txt"), version);
+            return ExtensionPackage.Open(Pack("game", $"// @version {version}\n// @file words.txt Words"));
+        }
+
+        Assert.Null(await t.App.Catalog.InstallAsync(Make("1.0"), loads: true));
+        var path = Path.Combine(all.ScriptFolder, "game", "words.txt");
+        var one = Make("1.1");
+        var two = Make("1.2");
+        var thread = Environment.CurrentManagedThreadId;
+        var changes = new List<(int Thread, string Version)>();
+        all.Changed += () =>
+        {
+            if (all.Find("game") is not null)
+            {
+                changes.Add((Environment.CurrentManagedThreadId, all.InfoOf("game", false).Version));
+            }
+        };
+
+        Task<string?> first, second;
+        using (var held = File.OpenRead(path))
+        {
+            first = t.App.Catalog.InstallAsync(one, loads: false);
+            second = t.App.Catalog.InstallAsync(two, loads: false);
+            if (OperatingSystem.IsWindows())
+            {
+                await Task.Delay(500, TestContext.Current.CancellationToken);
+                Assert.False(first.IsCompleted);
+                Assert.False(second.IsCompleted);
+            }
+        }
+
+        Assert.Null(await first.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Null(await second.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal([(thread, "1.1"), (thread, "1.2")], changes);
+        Assert.Equal("1.2", File.ReadAllText(path));
+    });
+
+    [Fact]
+    public void A_script_keeps_its_name_on_disk_when_the_update_spells_it_differently() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var all = t.App.Extensions;
+        Assert.Null(await all.InstallAsync(ExtensionPackage.Open(Pack("Hello", "// @version 1.0")), loads: true));
+        Assert.Null(await all.InstallAsync(ExtensionPackage.Open(Pack("hello", "// @version 1.1")), loads: false));
+        Assert.Equal("Hello", Assert.Single(all.Loaded).Name);
+        Assert.Equal("Hello", Assert.Single(all.Available(false)));
+        Assert.Equal("1.1", all.InfoOf("Hello", false).Version);
+        Assert.True(t.App.Settings.Extensions["Hello"].IsOn);
+        Assert.DoesNotContain("hello", t.App.Settings.Extensions.Keys);
+    });
+
+    [Fact]
+    public void A_late_install_does_not_load_a_script_after_the_window_has_closed() => OneThread.Run(async () =>
+    {
+        var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var all = t.App.Extensions;
+        var package = ExtensionPackage.Open(Pack("hello", Hello));
+        await t.DisposeAsync();
+        Assert.NotNull(await all.InstallAsync(package, loads: true));
+        Assert.Null(all.Find("hello"));
+        Assert.False(all.Has(package));
+    });
+
+    [Fact]
     public void Files_that_come_with_it_are_named_and_say_where_they_are_from() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Path.Combine(_folder, "data"));

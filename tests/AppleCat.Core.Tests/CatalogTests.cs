@@ -357,6 +357,15 @@ public sealed class CatalogTests : IDisposable
     public void What_it_needs_is_told_in_words(string needs, string words) =>
         Assert.Equal(words, new ExtensionInfo { Name = "x", Needs = needs }.NeedsInWords);
 
+    [Theory]
+    [InlineData("", "2.0.0", false)]
+    [InlineData("1.0.0", "2.0.0", false)]
+    [InlineData("2.0.0", "2.0", true)]
+    [InlineData("2.0.1", "2.0.0", true)]
+    [InlineData("2.0.1", "unknown", false)]
+    public void A_library_meets_a_known_minimum(string version, string least, bool works) =>
+        Assert.Equal(works, ProgramVersion.IsAtLeast(version, least));
+
     [Fact]
     public void What_works_elsewhere_says_so() => OneThread.Run(async () =>
     {

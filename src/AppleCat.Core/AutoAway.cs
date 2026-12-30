@@ -29,24 +29,26 @@ internal sealed class AutoAway(ChatApp app)
     /// <summary>The networks that it marked away, and when.</summary>
     private readonly Dictionary<ChatNetwork, long> _away = [];
     private readonly Dictionary<ChatNetwork, DateTimeOffset> _until = [];
+    private readonly HashSet<ChatNetwork> _returning = [];
     private bool _isLocked;
 
     /// <summary>The computer is locked now.</summary>
     public bool IsLocked => _isLocked;
 
     /// <summary>The user goes away on a network, for a time or until they say so.</summary>
-    public void ReturnAfter(ChatNetwork network, TimeSpan? time)
+    public DateTimeOffset? ReturnAfter(ChatNetwork network, TimeSpan? time)
     {
         _away.Remove(network);
         if (time is { } wait)
         {
-            _until[network] = app.Clock.GetUtcNow() + wait;
+            return _until[network] = app.Clock.GetUtcNow() + wait;
         }
-        else
-        {
-            _until.Remove(network);
-        }
+
+        _until.Remove(network);
+        return null;
     }
+
+    public bool IsOver(ChatNetwork network) => _until.TryGetValue(network, out var until) && until <= app.Clock.GetUtcNow();
 
     /// <summary>How much of a set time is left, in whole minutes, or null for none.</summary>
     public TimeSpan? LeftOf(ChatNetwork network) =>
@@ -54,32 +56,70 @@ internal sealed class AutoAway(ChatApp app)
 
     public void Returned(ChatNetwork network) => _until.Remove(network);
 
+    public void Forget(ChatNetwork network)
+    {
+        _away.Remove(network);
+        _until.Remove(network);
+        _returning.Remove(network);
+    }
+
+    private async Task ReturnAsync(ChatNetwork network, DateTimeOffset until)
+    {
+        try
+        {
+            if (await network.ComeBackAsync() && _until.GetValueOrDefault(network) == until)
+            {
+                _until.Remove(network);
+            }
+        }
+        finally
+        {
+            _returning.Remove(network);
+        }
+    }
+
     public void Locked(bool isLocked)
     {
         _isLocked = isLocked;
         Tick();
     }
 
+    private bool IsTime => (_isLocked && app.Preferences.IsAwayWhenLocked)
+        || (app.Preferences.AutoAwayMinutes is > 0 and var minutes && app.Client?.IdleTime >= TimeSpan.FromMinutes(minutes));
+
+    private async Task MarkAsync(ChatNetwork network, long at)
+    {
+        var message = await network.AutoAwayMessageAsync();
+        if (!_away.TryGetValue(network, out var asked) || asked != at)
+        {
+            return;
+        }
+
+        if (message is null || !IsTime || network.IsAway || !await network.SendAsync("AWAY", message))
+        {
+            _away.Remove(network);
+        }
+    }
+
     public void Tick()
     {
-        foreach (var (network, _) in _until.Where(u => u.Value <= app.Clock.GetUtcNow() && u.Key.IsConnected).ToList())
+        foreach (var (network, until) in _until.Where(u => u.Value <= app.Clock.GetUtcNow()).ToList())
         {
-            _until.Remove(network);
-            if (network.IsAway)
+            // The greeting can finish before the answer to AWAY arrives.
+            if (network is { IsConnected: true, IsAway: true } && _returning.Add(network))
             {
-                _ = network.ComeBackAsync();
+                _ = network.WatchAsync(ReturnAsync(network, until));
             }
         }
 
-        var minutes = app.Preferences.AutoAwayMinutes;
-        if ((_isLocked && app.Preferences.IsAwayWhenLocked) || (minutes > 0 && app.Client?.IdleTime >= TimeSpan.FromMinutes(minutes)))
+        if (IsTime)
         {
             // Others who use the same bouncer from elsewhere aren't away.
             foreach (var network in app.Networks.Where(n => n is { IsConnected: true, IsAway: false } && !_away.ContainsKey(n)
                 && ((n.Config.Bouncer == BouncerKind.None && n.FoundBouncer == BouncerKind.None) || app.Preferences.AutoAwayOnBouncers)))
             {
                 _away[network] = app.Clock.GetTimestamp();
-                _ = network.SendAsync("AWAY", app.Preferences.AutoAwayMessage is { Length: > 0 } own ? own : network.AwayMessage);
+                _ = network.WatchAsync(MarkAsync(network, _away[network]));
             }
         }
         else

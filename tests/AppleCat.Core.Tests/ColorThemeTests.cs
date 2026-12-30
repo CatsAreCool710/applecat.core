@@ -19,14 +19,118 @@ using AppleCat.Core;
 
 namespace AppleCat.Core.Tests;
 
+[CollectionDefinition(nameof(ColorThemeTests), DisableParallelization = true)]
+public sealed class ColorThemeGroup;
+
+[Collection(nameof(ColorThemeTests))]
 public sealed class ColorThemeTests : IDisposable
 {
+    private readonly Rgb? _before = Accents.System;
+
     private readonly string _folder = Directory.CreateTempSubdirectory("applecat-themes-").FullName;
 
     public void Dispose()
     {
-        Accents.System = null;
+        Accents.System = _before;
         Directory.Delete(_folder, recursive: true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_row_keeps_its_text_readable(bool strong)
+    {
+        foreach (var theme in ColorThemes.Own.Cast<ColorTheme?>().Append(null))
+        {
+            foreach (var dark in new[] { false, true })
+            {
+                var p = new Preferences { ColorTheme = theme, HasHighContrast = strong, ShadesRows = true };
+                var c = WindowColors.Of(p, dark);
+                var enough = strong ? ReadableColors.Strong : ReadableColors.Enough;
+                foreach (var back in new[] { c.Back, c.Selected, c.Shade, c.Mention })
+                {
+                    foreach (var color in ChatColors.All.Concat(ChatColors.Numbered))
+                    {
+                        var front = ChatColors.Of(p, color, c);
+                        Assert.True(ReadableColors.Contrast(front, back) >= enough, $"{theme?.Name} {color.Name}: {front} on {back}");
+                    }
+
+                    Assert.True(ReadableColors.Contrast(c.Text, back) >= enough);
+                    Assert.True(ReadableColors.Contrast(c.Dim, back) >= enough);
+                    Assert.True(ReadableColors.Contrast(c.Accent, back) >= ReadableColors.Mark);
+                    Assert.True(ReadableColors.Contrast(c.Line, back) >= ReadableColors.Mark);
+                }
+
+                Assert.True(ReadableColors.Contrast(c.FoundText, c.Found) >= enough);
+                Assert.True(ReadableColors.Contrast(c.AccentText, c.Accent) >= enough);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("#FFFFFF")]
+    [InlineData("#111111")]
+    public void Frames_and_focus_can_be_seen_on_each_row(string color)
+    {
+        var p = new Preferences { Colors = new() { ["background"] = color, ["lines"] = color, ["accent"] = color } };
+        var c = WindowColors.Of(p, false);
+        foreach (var back in new[] { c.Back, c.Selected, c.Shade, c.Mention })
+        {
+            Assert.True(ReadableColors.Contrast(c.Line, back) >= ReadableColors.Mark);
+            Assert.True(ReadableColors.Contrast(c.Accent, back) >= ReadableColors.Mark);
+        }
+    }
+
+    [Theory]
+    [InlineData("#FFFFFF", "#757575")]
+    [InlineData("#757575", "#FFFFFF")]
+    public void White_on_gray_must_still_show_on_white(string background, string selected)
+    {
+        var p = new Preferences
+        {
+            Colors = new()
+            {
+                ["background"] = background,
+                ["window_text"] = "#000000",
+                ["selected"] = selected,
+                ["lines"] = "#FFFFFF",
+                ["accent"] = "#FFFFFF",
+                ["irc0"] = "#FFFFFF",
+            },
+        };
+        var c = WindowColors.Of(p, false);
+        var white = ChatColors.Of(p, ChatColors.Numbered[0], c);
+        Assert.True(ReadableColors.Contrast(white, Rgb.White) >= ReadableColors.Enough);
+        Assert.True(ReadableColors.Contrast(c.Line, Rgb.White) >= ReadableColors.Mark);
+        Assert.True(ReadableColors.Contrast(c.Accent, Rgb.White) >= ReadableColors.Mark);
+    }
+
+    [Fact]
+    public void Long_names_that_start_alike_keep_two_themes()
+    {
+        var start = new string('Я', 59);
+        foreach (var letter in "аб")
+        {
+            ColorThemes.Save(_folder, new() { Name = start + letter, Colors = new() { ["text"] = "#000000" } });
+        }
+
+        Assert.Equal(start + "а", ColorThemes.Find(_folder, start + "А")?.Name);
+        Assert.Equal(start + "б", ColorThemes.Find(_folder, start + "б")?.Name);
+        ColorThemes.Remove(_folder, start + "А");
+        Assert.Null(ColorThemes.Find(_folder, start + "а"));
+        Assert.NotNull(ColorThemes.Find(_folder, start + "б"));
+    }
+
+    [Fact]
+    public void Reading_an_old_color_theme_still_gives_the_whole_file()
+    {
+        var path = Path.Combine(_folder, "theme.json");
+        File.WriteAllText(path, "old");
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        ColorThemes.Write(new() { Name = "New", Colors = new() { ["text"] = "#123456" } }, path);
+        Assert.Equal("old", reader.ReadToEnd());
+        Assert.Equal("New", ColorThemes.Read(path).Name);
     }
 
     [Fact]

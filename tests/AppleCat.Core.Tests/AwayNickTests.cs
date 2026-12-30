@@ -71,7 +71,7 @@ public sealed class AwayNickTests
         await server.Expect("NICK me");
         await server.Send($":{expected}!u@h NICK me");
         await t.Until(() => t.Network.Nick == "me", "the usual nick");
-        Assert.Equal(2, server.Received.Count(l => l.StartsWith("NICK ", StringComparison.Ordinal)) - 1);
+        Assert.Equal(2, (await server.Rest(t)).Count(l => l.StartsWith("NICK ", StringComparison.Ordinal)) - 1);
     });
 
     [Theory]
@@ -87,7 +87,7 @@ public sealed class AwayNickTests
         await Type(t, "/back");
         await server.Send(":s 305 me :Back");
         await t.Until(() => !t.Network.IsAway, "back");
-        Assert.Single(server.Received, l => l.StartsWith("NICK ", StringComparison.Ordinal));
+        Assert.Single(await server.Rest(t), l => l.StartsWith("NICK ", StringComparison.Ordinal));
     });
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class AwayNickTests
         await Type(t, "/back");
         await server.Send(":s 305 zoe :Back");
         await t.Until(() => !t.Network.IsAway, "back");
-        Assert.DoesNotContain("NICK me", server.Received.SkipWhile(l => !l.StartsWith("USER", StringComparison.Ordinal)));
+        Assert.DoesNotContain("NICK me", (await server.Rest(t)).SkipWhile(l => !l.StartsWith("USER", StringComparison.Ordinal)));
     });
 
     [Fact]
@@ -131,6 +131,26 @@ public sealed class AwayNickTests
         await server.Expect("NICK me");
         await server.Send(":me|away!u@h NICK me");
         await t.Until(() => t.Network.Nick == "me" && !t.Network.IsAway, "as before");
+    });
+
+    [Fact]
+    public void A_variable_that_changed_cannot_give_us_a_bad_nick() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, "");
+        var suffix = "out";
+        t.App.AddVariable("suffix", "After the nick", () => suffix);
+        Assert.True(await Type(t, "/set away_nick $N|$suffix"));
+        Assert.Equal("me|out", t.Network.AwayNick.Of("me"));
+        suffix = "out:today";
+        await Type(t, "/away");
+        await server.Expect("AWAY");
+        var start = server.Received.Count;
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => t.Network.IsAway, "away");
+        Assert.DoesNotContain(await server.Rest(t, start), l => l.StartsWith("NICK ", StringComparison.Ordinal));
+        Assert.Contains(t.Listener.Said, s => s.Contains("away nick", StringComparison.Ordinal));
+        Assert.Equal("me", t.Network.Nick);
     });
 
     [Fact]

@@ -16,10 +16,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace AppleCat.Core;
+
+/// <summary>Finish writing the new theme beside the old one before replacing it.</summary>
+internal static class ThemeFile
+{
+    public static void Write(string path, Action<string> write)
+    {
+        var next = Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetRandomFileName());
+        try
+        {
+            write(next);
+            if (File.Exists(path))
+            {
+                File.Replace(next, path, null);
+            }
+            else
+            {
+                File.Move(next, path);
+            }
+        }
+        finally
+        {
+            File.Delete(next);
+        }
+    }
+}
 
 /// <summary>Colors that go together. What it has none for keeps the usual one, light or dark.</summary>
 public sealed class ColorTheme
@@ -195,7 +222,8 @@ public static class ColorThemes
     public static void Remove(string dataFolder, string name) => File.Delete(FileOf(dataFolder, name));
 
     /// <summary>Writes one to a file, to give to others.</summary>
-    public static void Write(ColorTheme theme, string file) => File.WriteAllText(file, JsonSerializer.Serialize(theme, ColorThemeJson.Default.ColorTheme));
+    public static void Write(ColorTheme theme, string file) =>
+        ThemeFile.Write(file, next => File.WriteAllText(next, JsonSerializer.Serialize(theme, ColorThemeJson.Default.ColorTheme)));
 
     /// <summary>Reads one. Colors that AppleCat doesn't know are left out, and what isn't a theme is refused.</summary>
     public static ColorTheme Read(string file)
@@ -246,8 +274,17 @@ public static class ColorThemes
     }
 
     /// <summary>The names of files can have less in them than those of themes.</summary>
-    private static string FileOf(string dataFolder, string name) =>
-        Path.Combine(dataFolder, Folder, Uri.EscapeDataString(name.Trim().ToLowerInvariant()).Replace("*", "%2A", StringComparison.Ordinal) + ".json");
+    private static string FileOf(string dataFolder, string name)
+    {
+        var file = Uri.EscapeDataString(name.Trim().ToLowerInvariant()).Replace("*", "%2A", StringComparison.Ordinal);
+        if (file.Length > 250)
+        {
+            var ending = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(file)).AsSpan(0, 8));
+            file = file[..80] + "-" + ending;
+        }
+
+        return Path.Combine(dataFolder, Folder, file + ".json");
+    }
 
     private static (string, int)[] Apart() =>
     [

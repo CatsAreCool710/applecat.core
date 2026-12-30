@@ -163,7 +163,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
         await answer.Content.LoadIntoBufferAsync(LongestList, limit.Token);
 
         // Whoever could change the site still can't reach another folder with a name, or hide the rest with a long text.
-        return CatalogIndex.Read(await answer.Content.ReadAsStringAsync(limit.Token)).Items
+        return CatalogIndex.Read(await WebText.ReadAsync(answer.Content, limit.Token)).Items
             .Where(i => i is { Info: not null, Sha256: not null, Size: > 0 and <= MostBytes } && i.Info.Kind == kind)
             .Select(i => i with { Info = ExtensionInfo.Tidy(i.Info), Uses = i.Uses.IsDefault ? [] : i.Uses })
             .Where(i => ExtensionInfo.IsName(i.Info.Name))
@@ -226,9 +226,9 @@ public sealed class Catalog(ChatApp app) : IDisposable
                 return $"{name} needs the library {need}, which isn't on AppleCat's site";
             }
 
-            if (need.Version.Length > 0 && ProgramVersion.IsNewer(need.Version, item.Info.Version))
+            if (need.Version.Length > 0 && !ProgramVersion.IsAtLeast(item.Info.Version, need.Version))
             {
-                return $"{name} needs the library {need}, and AppleCat's site has only {item.Info.Version}";
+                return $"{name} needs the library {need}, and AppleCat's site has only {(item.Info.Version.Length > 0 ? item.Info.Version : "one without a version")}";
             }
 
             if ((all.WhyNot(item.Info) ?? all.Refusal(item.Info)) is { } why)
@@ -247,7 +247,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
         }
 
         // The last moment when it can be stopped. What comes now is done in one go.
-        return stop.IsCancellationRequested || _ending.IsCancellationRequested ? Canceled : all.Install(package, loads, libraries, replaces);
+        return stop.IsCancellationRequested || _ending.IsCancellationRequested ? Canceled : await all.InstallAsync(package, loads, libraries, replaces);
     }
 
     private const string Canceled = "Canceled. Nothing was installed";

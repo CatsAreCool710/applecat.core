@@ -257,6 +257,87 @@ public sealed class ImportingTests
     }
 
     [Fact]
+    public void Import_keeps_the_users_choices_before_the_first_connection() => OneThread.Run(async () =>
+    {
+        var config = new NetworkConfig
+        {
+            Name = "Mine",
+            Host = "irc.example",
+            Nick = "myself",
+            ConnectAtStart = false,
+            Color = "blue",
+            Friends = ["ann"],
+            MentionWords = ["hello"],
+            OtherServers = ["more.example +6697"],
+            Own = { ["beep"] = "off" },
+        };
+        await using var t = new TestApp(config);
+        var there = new NetworkConfig { Name = "Theirs", Host = config.Host, Nick = "elsewhere", Channels = [new() { Name = "#cats" }] };
+        var network = Importing.Add(t.App, new() { Config = there });
+        Assert.Same(t.Network, network);
+        var own = network.Config;
+        Assert.Equal(("Mine", "myself", "blue"), (own.Name, own.Nick, own.Color));
+        Assert.Equal(["ann"], own.Friends);
+        Assert.Equal(["hello"], own.MentionWords);
+        Assert.Equal(["more.example +6697"], own.OtherServers);
+        Assert.Equal("off", own.Own["beep"]);
+        Assert.Equal("#cats", Assert.Single(own.Channels).Name);
+    });
+
+    [Fact]
+    public void Even_one_friend_counts_as_using_a_common_network() => OneThread.Run(async () =>
+    {
+        var config = CommonNetworks.AddTo(new Settings()).Networks.Single(n => n.Host == "irc.libera.chat");
+        await using var t = new TestApp(config);
+        t.Network.IsShown = false;
+        Assert.True(CommonNetworks.IsUnused(t.Network));
+        config.Friends.Add("ann");
+        Assert.False(CommonNetworks.IsUnused(t.Network));
+    });
+
+    [Fact]
+    public void Only_a_common_network_as_it_came_is_taken_over_whole() => OneThread.Run(async () =>
+    {
+        var config = CommonNetworks.AddTo(new Settings()).Networks.Single(n => n.Host == "irc.libera.chat");
+        await using var t = new TestApp(config);
+        var network = Importing.Add(t.App, new() { Config = new() { Name = "Mine", Host = config.Host, Nick = "ann" } });
+        Assert.Same(t.Network, network);
+        Assert.Equal(("Mine", "ann"), (network.Title, network.Config.Nick));
+    });
+
+    [Theory]
+    [InlineData("localhost", BouncerKind.Soju, true, 2)]
+    [InlineData("127.0.0.1", BouncerKind.Soju, true, 2)]
+    [InlineData("bnc.example.org", BouncerKind.Znc, true, 2)]
+    [InlineData("localhost", BouncerKind.Soju, false, 1)]
+    public void Bouncers_on_the_same_computer_stay_apart(string host, BouncerKind kind, bool encrypted, int count) => OneThread.Run(async () =>
+    {
+        var first = new NetworkConfig
+        {
+            Name = "Cats",
+            Host = host,
+            Port = 7777,
+            UseTls = true,
+            Bouncer = BouncerKind.Soju,
+            BouncerNetwork = "cats",
+            BouncerUser = "ann",
+            Nick = "me",
+        };
+        await using var t = new TestApp(first);
+        var second = new ImportedNetwork
+        {
+            Config = new() { Name = "Cats", Host = host, Port = 8888, UseTls = encrypted, Bouncer = kind, BouncerNetwork = "cats", BouncerUser = "ann", Channels = [new() { Name = "#dogs" }] },
+        };
+        Importing.Add(t.App, second);
+        Assert.Equal(count, t.App.Networks.Count);
+        if (count > 1)
+        {
+            Assert.Empty(t.App.Networks[0].Config.Channels);
+            Assert.Equal("#dogs", Assert.Single(t.App.Networks[1].Config.Channels).Name);
+        }
+    });
+
+    [Fact]
     public void A_list_of_servers_is_read_once_for_each_network()
     {
         var its = Assert.Single(Importing.Read(Sections));

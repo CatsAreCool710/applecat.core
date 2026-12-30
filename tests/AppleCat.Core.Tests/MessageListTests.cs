@@ -44,6 +44,54 @@ public sealed class MessageListTests
     };
 
     [Fact]
+    public void A_message_by_itself_has_the_formatting_of_each_part()
+    {
+        var line = Line(Custom().Wording, text: "Meet at \u001efive\u001e \u0002six\u0002 \u000304red");
+        var first = Line(Custom().Wording, text: "\u001dWhen?");
+        line.RepliesTo = first;
+        var answer = Wording.Viewed(line, out var parts);
+        Assert.Equal(Wording.Viewed(line), answer);
+        Assert.StartsWith("Meet at five six red\n\nReply to ann: When?", answer.Text, StringComparison.Ordinal);
+        Assert.Equal(answer.Text, string.Concat(parts.Select(p => p.Text)));
+        Assert.Equal("five", Assert.Single(parts, p => p.Style.Strikethrough).Text);
+        Assert.Equal("six", Assert.Single(parts, p => p.Style.Bold).Text);
+        Assert.Equal("red", Assert.Single(parts, p => p.Style.Foreground?.Value == 4).Text);
+        Assert.Equal("When?", Assert.Single(parts, p => p.Style.Italic).Text);
+        Assert.Equal("Meet at five struck out six bold red in red", Wording.DescribeFormatting(line.ShownText));
+        first.Delete();
+        Assert.DoesNotContain("When?", Wording.Viewed(line, out var left).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(left, p => p.Text.Contains("When?", StringComparison.Ordinal));
+        line.Delete();
+        Assert.Equal(line.Listed, Wording.Viewed(line, out var gone).Text);
+        Assert.DoesNotContain(gone, p => p.Text.Contains("five", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Formatting_stops_where_a_message_is_folded_even_with_a_reply()
+    {
+        var (wording, preferences) = Custom();
+        preferences.FoldsMessagesAt = 10;
+        var first = Line(wording, text: "when?");
+        var answer = Line(wording, text: "\u0002ann: \u0002at \u001eseven\u001e");
+        answer.RepliesTo = first;
+        Assert.Contains("at seven struck out", answer.Listed, StringComparison.Ordinal);
+        Assert.DoesNotContain("more character", answer.Listed, StringComparison.Ordinal);
+        var longAnswer = Line(wording, text: "ann: at \u001eseven\u001e then \u001eeight");
+        longAnswer.RepliesTo = first;
+        Assert.Contains("at seven struck out… 11 more characters", longAnswer.Listed, StringComparison.Ordinal);
+        Assert.DoesNotContain("eight", longAnswer.Listed, StringComparison.Ordinal);
+        Assert.Contains("eight struck out", longAnswer.Spoken, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("\u001eat \u000304five\u000f", "at five struck out")]
+    [InlineData("\u001efive\u000304 \u000fsix", "five struck out six")]
+    [InlineData("Meet at \u001efive\u0002 \u000fsix", "Meet at five struck out six")]
+    [InlineData("\u001efive\u000fsix", "five struck out six")]
+    public void A_change_of_color_does_not_break_up_struck_out_words(string text, string said)
+        => Assert.Equal(said, Wording.DescribeFormatting(text, SpeechFormatting.StruckOut));
+
+    [Fact]
     public void What_lines_look_like_and_how_they_read_are_two_choices()
     {
         var (wording, preferences) = Custom();

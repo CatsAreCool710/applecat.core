@@ -15,6 +15,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
@@ -37,12 +40,16 @@ public static partial class NetworkEdits
         static bool IsBad(string text) => text.Length == 0 || text.Any(char.IsWhiteSpace);
         static bool IsPort(int port) => port is > 0 and < 65536;
         var hasBouncer = config.Bouncer != BouncerKind.None;
+        var parsed = TypedServer.Read(config.Host).Server;
         return config switch
         {
             _ when IsBad(config.Host) => new(nameof(config.Host), "Type the server's address, such as irc.libera.chat"),
+            _ when parsed?.Port is { } port => new(nameof(config.Host), $"Put {port} into the field for the port"),
+            _ when parsed is null || (config.Host != parsed.Host && config.Host != $"[{parsed.Host}]") => new(nameof(config.Host), "Type only the server's address, such as irc.libera.chat"),
             _ when !IsPort(config.Port) => new(nameof(config.Port), "The port is a number from 1 to 65535, usually 6697"),
             _ when config.ProxyUse == ProxyUse.On && IsBad(config.ProxyHost) => new(nameof(config.ProxyHost), "Type the proxy's address"),
             _ when config.ProxyUse == ProxyUse.On && !IsPort(config.ProxyPort) => new(nameof(config.ProxyPort), "The proxy port is a number from 1 to 65535"),
+            _ when ChatNetwork.WhyNotEncoding(config.OldEncoding) is { } problem => new(nameof(config.OldEncoding), problem),
             _ when IsBad(config.Nick) => new(nameof(config.Nick), "Type a nick, without spaces"),
             _ when hasBouncer && config.BouncerUser.Length == 0 => new(nameof(config.BouncerUser), "Type your username on the bouncer"),
             _ when !hasBouncer && config.Login is LoginKind.Password or LoginKind.NickServ && !hasPassword => new(Password, "Type the password"),
@@ -89,6 +96,90 @@ public static partial class NetworkEdits
         return !Of(a).Equals(Of(b)) || (a.Login == LoginKind.Certificate) != (b.Login == LoginKind.Certificate);
     }
 
+    /// <summary>Take the edits made since the window opened, keeping what changed on the network in the meantime.</summary>
+    public static bool Change(ChatNetwork network, NetworkConfig before, NetworkConfig after,
+        IReadOnlyDictionary<string, string> secrets, List<string>? trusted = null)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var now = network.Config;
+        var config = WithChanges(before, after, now, SettingsJson.Default.NetworkConfig);
+        config.Friends = Entries(before.Friends, after.Friends, now.Friends, s => s, network.Names);
+        config.Ignored = Entries(before.Ignored, after.Ignored, now.Ignored, IgnoreName, StringComparer.OrdinalIgnoreCase);
+        config.Channels = Entries(before.Channels, after.Channels, now.Channels, c => c.Name, network.Names,
+            SettingsJson.Default.ChannelConfig);
+        foreach (var channel in config.Channels)
+        {
+            if (JoinsOnConnect(before, channel.Name) == JoinsOnConnect(after, channel.Name))
+            {
+                SetJoinsOnConnect(config, channel.Name, JoinsOnConnect(now, channel.Name));
+            }
+        }
+
+        return Change(network, config, secrets, trusted);
+
+        static string IgnoreName(string entry)
+        {
+            var ignored = IgnoredLines.Parse(entry);
+            return $"{ignored.Mask}\n{ignored.Pattern}";
+        }
+    }
+
+    private static T WithChanges<T>(T before, T after, T now, JsonTypeInfo<T> type)
+    {
+        var original = JsonSerializer.SerializeToNode(before, type)!.AsObject();
+        var edits = JsonSerializer.SerializeToNode(after, type)!.AsObject();
+        var result = JsonSerializer.SerializeToNode(now, type)!.AsObject();
+        foreach (var (name, value) in edits)
+        {
+            if (!original.ContainsKey(name) || !JsonNode.DeepEquals(original[name], value))
+            {
+                result[name] = value?.DeepClone();
+            }
+        }
+
+        return result.Deserialize(type)!;
+    }
+
+    private static List<T> Entries<T>(List<T> before, List<T> after, List<T> now, Func<T, string> name,
+        IEqualityComparer<string> names, JsonTypeInfo<T>? type = null) where T : class
+    {
+        if (before.SequenceEqual(after))
+        {
+            return now;
+        }
+
+        var originals = before.ToLookup(name, names);
+        var present = now.ToLookup(name, names);
+        var kept = after.Select(name).ToHashSet(names);
+        List<T> result = [];
+        foreach (var edited in after)
+        {
+            var key = name(edited);
+            var current = present[key].FirstOrDefault();
+            if (originals[key].FirstOrDefault() is not { } original)
+            {
+                result.Add(edited);
+            }
+            else if (type is null ? Equals(original, edited)
+                : JsonNode.DeepEquals(JsonSerializer.SerializeToNode(original, type), JsonSerializer.SerializeToNode(edited, type)))
+            {
+                if (current is not null)
+                {
+                    result.Add(current);
+                }
+            }
+            else
+            {
+                result.Add(current is null || type is null ? edited : WithChanges(original, edited, current, type));
+            }
+        }
+
+        result.AddRange(now.Where(item => !originals.Contains(name(item)) && !kept.Contains(name(item))));
+        return result;
+    }
+
     /// <summary>
     /// Takes over changed settings with their secrets, and logs in again where that is enough. True
     /// when the network is connected with settings that only count after connecting again. The
@@ -108,7 +199,7 @@ public static partial class NetworkEdits
             Secrets.Server(old.Id), Secrets.Bouncer(old.Id), Secrets.Proxy(old.Id), Secrets.Certificate(old.Id),
         }.Any(IsNew);
         Keep(app, secrets);
-        if (!config.Host.Equals(old.Host, StringComparison.OrdinalIgnoreCase))
+        if (!config.Host.Equals(old.Host, StringComparison.OrdinalIgnoreCase) && !CommonNetworks.SameKnownNetwork(old.Host, config.Host))
         {
             // Another server has another NickServ.
             config.NickServAddress = "";
@@ -126,6 +217,7 @@ public static partial class NetworkEdits
             old.KnownLogin = "";
         }
 
+        network.MoveBouncer(config);
         app.ChangeNetwork(network, config);
         if (trusted is not null)
         {
@@ -295,11 +387,27 @@ public static partial class NetworkEdits
 /// <param name="Question">What to ask before going on.</param>
 public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNetwork? Network, string Question)
 {
+    /// <summary>Networks to choose from when more than one fits just as well.</summary>
+    public IReadOnlyList<ChatNetwork> Choices { get; init; } = [];
+
     public static LinkPlan For(ChatApp app, IrcLink link)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(link);
-        if (app.Networks.FirstOrDefault(n => n.Config.Host.Equals(link.Host, StringComparison.OrdinalIgnoreCase)) is not { } network)
+        var found = At(link.Port);
+        if (found.Count == 0 && CommonNetworks.KnownAt(link.Host) is { } common)
+        {
+            found = [.. app.Networks.Where(n => n.Config.Bouncer != BouncerKind.None
+                ? CommonNetworks.IsNetwork(common, n.Config.BouncerNetwork, null)
+                : n.Config.Servers.Any(s => CommonNetworks.IsNetwork(common, "", s.Host)))];
+        }
+
+        if (found.Count == 0)
+        {
+            found = At(null);
+        }
+
+        if (found.Count == 0)
         {
             var config = new NetworkConfig { Host = link.Host, Port = link.Port, UseTls = link.UseTls };
             if (link.Channel is not null)
@@ -310,12 +418,28 @@ public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNet
             return new(null, config, null, "");
         }
 
+        if (found.Count > 1)
+        {
+            var which = Wording.Or(found.Select(n => "on " + n.Title));
+            return new(null, null, null, $"Open {link.Channel ?? link.Host} {which}?") { Choices = found };
+        }
+
+        return For(found[0], link);
+
+        List<ChatNetwork> At(int? port) => [.. app.Networks.Where(n => n.Config.Servers.Any(s => s.IsAt(link.Host, port, n.Config.UseTls)))];
+    }
+
+    /// <summary>What to do on the network the user chose.</summary>
+    public static LinkPlan For(ChatNetwork network, IrcLink link)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(link);
         if (link.Channel is { } wanted && network.Find(wanted) is { IsIn: true } known)
         {
             return new(known, null, network, "");
         }
 
-        var key = link is { Channel: { } channel, Key.Length: > 0 } && app.Secrets.Find(Secrets.ChannelKey(network.Config.Id, channel)) is { Length: > 0 } saved && saved != link.Key
+        var key = link is { Channel: { } channel, Key.Length: > 0 } && network.App.Secrets.Find(Secrets.ChannelKey(network.Config.Id, channel)) is { Length: > 0 } saved && saved != link.Key
             ? " with the key from the link, and not the one that is saved" : "";
         return network.IsConnected && link.Channel is null ? new(network.Server, null, network, "")
             : new(null, null, network, (network.IsConnected, link.Channel) switch
@@ -333,7 +457,8 @@ public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNet
         return Network switch
         {
             null => Task.CompletedTask,
-            { IsConnected: true } => Network.App.JoinAsync(Network, link.Channel!, link.Key),
+            _ when !Network.App.Networks.Contains(Network) => Task.CompletedTask,
+            { IsConnected: true } => link.Channel is { } wanted ? Network.App.JoinAsync(Network, wanted, link.Key) : Task.CompletedTask,
             _ => link.Channel is { } channel ? Network.App.ConnectToJoinAsync(Network, channel, link.Key) : Network.ConnectAsync(),
         };
     }

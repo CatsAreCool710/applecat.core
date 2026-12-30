@@ -24,6 +24,213 @@ namespace AppleCat.Core.Tests;
 /// <summary>The app with a real connection, to a server that follows a script.</summary>
 public sealed class ConnectedTests
 {
+    [Theory]
+    [InlineData("hello (filtered)", "hello (filtered)")]
+    [InlineData("hello   ", "hello")]
+    public void A_message_has_the_words_the_server_sent_on(string returned, string expected) => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-echo-");
+        try
+        {
+            using var server = new ScriptedServer();
+            await using (var t = new TestApp(server.Config(), history: new HistoryStore(Path.Combine(folder.FullName, "history.db"))) { Server = server })
+            {
+                var preferences = t.App.Preferences;
+                (preferences.WritesLogs, preferences.LogFolder, preferences.LogsMarks) = (true, folder.FullName, false);
+                var ann = t.Network.OpenChat("ann");
+                t.App.Current = ann;
+                await t.App.StartAsync();
+                await server.Accept("message-tags batch labeled-response echo-message");
+                await t.Until(() => t.Network.IsConnected, "connected");
+                Assert.True(await Commands.TypedAsync(t.App, ann, "hello"));
+                var sent = await server.Expect("@");
+                Assert.Contains("PRIVMSG ann hello", sent, StringComparison.Ordinal);
+                var label = sent[(sent.IndexOf("label=", StringComparison.Ordinal) + 6)..].Split(';', ' ')[0];
+                await t.Until(() => ann.Lines.Any(l => l.SendState == SendState.Sending), "the line before the echo");
+                var line = Assert.Single(ann.Lines, l => l.IsChat);
+                Assert.Equal("hello", line.ShownPlainText);
+                Assert.Contains("hello", line.Spoken, StringComparison.Ordinal);
+                t.Listener.Take();
+                await server.Send($"@label={label};msgid=one :me!u@h PRIVMSG ann :{returned}");
+                await t.Until(() => line.MessageId == "one", "echo");
+                Assert.Same(line, Assert.Single(ann.Lines, l => l.IsChat));
+                Assert.Equal(expected, line.Text);
+                Assert.Equal(expected, line.ShownPlainText);
+                Assert.Contains(expected, line.Spoken, StringComparison.Ordinal);
+                Assert.Single(t.Listener.Said, text => text.Contains(expected, StringComparison.Ordinal));
+                var kept = await t.App.History.LatestAsync(t.Network.Config.Id, "ann", 10).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                Assert.Equal(expected, Assert.Single(kept, l => l.IsOwn).Text);
+            }
+
+            var lines = await File.ReadAllLinesAsync(Path.Combine(folder.FullName, "Net", "ann.log"), TestContext.Current.CancellationToken);
+            Assert.EndsWith(expected, Assert.Single(lines, l => l.Contains("hello", StringComparison.Ordinal)), StringComparison.Ordinal);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
+    [Fact]
+    public void Problems_showing_requests_or_files_do_not_stop_the_other_windows() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var heard = new List<string>();
+        t.App.RequestsChanged += () => throw new IOException("requests");
+        t.App.RequestsChanged += () => heard.Add("requests");
+        t.App.ChannelsListed += _ => throw new IOException("list");
+        t.App.ChannelsListed += _ => heard.Add("list");
+        t.App.Files.Changed += () => throw new IOException("files");
+        t.App.Files.Changed += () => heard.Add("files");
+        t.App.TellRequests();
+        t.App.TellListed(t.Network);
+        t.App.Files.Clear();
+        var errors = t.Failures.Select(e => e.Message).ToList();
+        t.Failures.Clear();
+        Assert.Equal(["requests", "list", "files"], errors);
+        Assert.Equal(errors, heard);
+    });
+
+    [Fact]
+    public void A_problem_with_the_report_itself_cannot_stop_the_other_listeners() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var heard = new List<string>();
+        t.App.Sounded += _ => throw new IOException("sound");
+        t.App.Failed += _ => throw new InvalidOperationException("report");
+        t.App.Failed += e => heard.Add(e.Message);
+        t.App.Sounded += _ => heard.Add("played");
+        try
+        {
+            t.App.Hear(SoundEvent.Connected);
+        }
+        finally
+        {
+            t.Failures.Clear();
+        }
+
+        Assert.Equal(["sound", "played"], heard);
+    });
+
+    [Fact]
+    public void Friends_already_online_are_heard_together_and_not_again_after_a_short_break() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock);
+        var n = t.Network;
+        t.App.Preferences.NotifiesFriends = true;
+        string[] friends = ["ann", "bob", "cat", "dan", "eve", "fay"];
+        n.SetFriends([.. friends, "gus", "hal"], true);
+
+        void Connect(bool returns = false)
+        {
+            n.Handle(new ConnectionStateEvent(ConnectionState.Connected));
+            t.Listener.Take();
+            t.Alerts.Clear();
+            t.Sounds.Clear();
+            n.Handle(new PresenceEvent(friends[0], true));
+            n.Handle(new ReadyEvent());
+            foreach (var name in friends.Skip(1))
+            {
+                n.Handle(new PresenceEvent(name, true));
+            }
+
+            if (returns)
+            {
+                n.Handle(new PresenceEvent("hal", true));
+            }
+
+            Assert.All(friends, name => Assert.Contains(name, n.OnlineFriends));
+            clock.Advance(TimeSpan.FromSeconds(5));
+            n.Tick();
+        }
+
+        string[] Onlines() => [.. t.Listener.Take().Where(l => l.Contains("online", StringComparison.Ordinal))];
+        Connect();
+        Assert.Equal(["6 friends are online: ann, bob, cat, dan, eve, fay"], Onlines());
+        Assert.Equal("6 friends are online: ann, bob, cat, dan, eve, fay", Assert.Single(t.Alerts, a => a.Kind == AlertKind.Friend).Line.Text);
+        Assert.Single(t.Sounds, s => s == SoundEvent.NotifyOnline);
+
+        n.Handle(new PresenceEvent("gus", true));
+        Assert.Equal(["gus is online"], Onlines());
+
+        void Lost()
+        {
+            n.Handle(new DisconnectedEvent(DisconnectReason.Lost, "", TimeSpan.FromSeconds(1), null));
+            n.Handle(new ConnectionStateEvent(ConnectionState.WaitingToReconnect));
+        }
+
+        Lost();
+        Connect();
+        Assert.Empty(Onlines());
+        Assert.DoesNotContain(t.Alerts, a => a.Kind == AlertKind.Friend);
+        Assert.DoesNotContain(SoundEvent.NotifyOnline, t.Sounds);
+
+        Lost();
+        Connect(returns: true);
+        Assert.Equal(["hal is online"], Onlines());
+        Assert.Single(t.Alerts, a => a.Kind == AlertKind.Friend);
+        Assert.Single(t.Sounds, s => s == SoundEvent.NotifyOnline);
+
+        Lost();
+        clock.Advance(TimeSpan.FromHours(1));
+        Connect();
+        Assert.Equal(["6 friends are online: ann, bob, cat, dan, eve, fay"], Onlines());
+    });
+
+    [Fact]
+    public void A_sound_that_fails_does_not_interrupt_connecting() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.UserModes = "+i";
+        t.App.Sounded += sound =>
+        {
+            if (sound == SoundEvent.Connected)
+            {
+                throw new IOException("Can't play this");
+            }
+        };
+        var other = new List<SoundEvent>();
+        t.App.Sounded += other.Add;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Failures.Count > 0, "reported");
+        var error = Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Equal("Can't play this", error.Message);
+        Assert.Contains("MODE me +i", await server.Rest(t));
+        Assert.Contains(SoundEvent.Connected, other);
+    });
+
+    [Fact]
+    public void Each_problem_playing_a_sound_or_sending_a_notification_is_told_once() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var app = t.App;
+        var heard = new List<string>();
+        app.Sounded += _ => throw new IOException("sound");
+        app.Sounded += _ => heard.Add("sound");
+        app.SoundTried += (_, _) => throw new IOException("theme");
+        app.SoundTried += (_, _) => heard.Add("theme");
+        app.FileSounded += (_, _) => throw new IOException("file");
+        app.FileSounded += (_, _) => heard.Add("file");
+        app.Alerted += _ => throw new IOException("notification");
+        app.Alerted += _ => heard.Add("notification");
+        for (var i = 0; i < 2; i++)
+        {
+            app.Hear(SoundEvent.Connected);
+            app.Hear(SoundEvent.Connected, new Dictionary<SoundEvent, string>());
+            Assert.True(app.SoundFile("example.wav", "test"));
+            app.Alert(AlertKind.Test, t.Network.Server, "test");
+        }
+
+        var errors = t.Failures.Select(e => e.Message).ToList();
+        t.Failures.Clear();
+        Assert.Equal(["sound", "theme", "file", "notification"], errors);
+        Assert.Equal(errors.Concat(errors), heard);
+    });
+
     [Fact]
     public void A_certificate_that_nobody_vouches_for_needs_the_user() => OneThread.Run(async () =>
     {
@@ -91,6 +298,155 @@ public sealed class ConnectedTests
         await server.Send(":me!u@h PART #a");
         await t.Until(() => t.Network.Config.Channels.Count == 0, "forgotten");
         Assert.Null(t.Secrets.Find(Secrets.ChannelKey(t.Network.Config.Id, "#a")));
+    });
+
+    [Fact]
+    public void History_and_search_stop_when_the_server_takes_back_batches() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("batch message-tags server-time draft/chathistory soju.im/search");
+        await server.Expect("CHATHISTORY TARGETS");
+        await server.Send(":s BATCH +t draft/chathistory-targets", ":s BATCH -t");
+        await t.Until(() => t.Network.CanSearch, "the server offers search");
+        await server.Send(":s CAP me DEL :batch");
+        await t.Until(() => !t.Network.Can("batch"), "batches taken back");
+        Assert.True(t.Network.Can("draft/chathistory"));
+        Assert.False(t.Network.CanSearch);
+
+        await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End", ":ann!u@h PRIVMSG #a :hello");
+        await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "hello"), "the server's own playback");
+        Assert.True(t.Conversation("#a").IsCaughtUp);
+        await server.Send("PING :end");
+        await server.Expect("PONG");
+        Assert.Single(server.Received, l => l.StartsWith("CHATHISTORY", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void User_modes_sent_before_the_end_of_the_greeting_last_for_that_connection() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var n = t.Network;
+        n.Handle(new ConnectionStateEvent(ConnectionState.Connected));
+        // 221 with the modes, then 422 at the end of the greeting.
+        n.Handle(new OwnModeChangedEvent(Irc.Protocol.ModeChange.ParseUser("+iw")));
+        n.Handle(new ReadyEvent());
+        Assert.True(await Commands.TypedAsync(t.App, n.Server, "/umode"));
+        Assert.Equal("Your modes: +iw", t.App.Announcer.Last);
+        Assert.Contains(n.Server.Lines, l => l.Text == "Your modes: +iw");
+        n.Handle(new ConnectionStateEvent(ConnectionState.Disconnected));
+        n.Handle(new ConnectionStateEvent(ConnectionState.Connected));
+        n.Handle(new ReadyEvent());
+        Assert.True(await Commands.TypedAsync(t.App, n.Server, "/umode"));
+        Assert.Equal("You have no modes", n.Server.Lines[^1].Text);
+    });
+
+    [Fact]
+    public void Reconnecting_before_the_server_closes_sends_the_ignores_again() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.IgnoresOnServer = true;
+        t.Network.SetIgnored("bob", true);
+        await t.App.StartAsync();
+        await server.Accept(tokens: "SILENCE=3 ");
+        await server.Expect("SILENCE +bob!*@*");
+        var leaving = t.Network.DisconnectAsync();
+        await server.Expect("QUIT");
+        await t.Network.ConnectAsync();
+        await server.Accept(tokens: "SILENCE=3 ");
+        await leaving.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await server.Expect("SILENCE +bob!*@*");
+    });
+
+    [Theory]
+    [InlineData(true, true, "JOIN #new")]
+    [InlineData(true, false, "JOIN #a,#b,#new")]
+    [InlineData(false, false, "JOIN #a,#b,#new")]
+    public void Channels_left_on_another_device_stay_left(bool kept, bool restored, string joins) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using (var before = new TestApp())
+        {
+            foreach (var name in new[] { "#a", "#b", "#left", "#skip" })
+            {
+                before.Network.Handle(new JoinedEvent(name, new("me"), true));
+            }
+
+            config.Channels = before.Network.Config.Copy().Channels;
+        }
+
+        config.Channels[2].IsLeft = true;
+        config.Conversations.Add(new() { Name = "#skip", SkipsJoin = true });
+        config.Channels.Add(new() { Name = "#new" });
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(persistence: kept);
+        if (kept)
+        {
+            var ping = await server.Expect("PING ");
+            if (restored)
+            {
+                await server.Send(":me!u@h JOIN #B");
+            }
+
+            await server.Send(":s PONG :" + ping[5..]);
+        }
+
+        Assert.Equal(joins, await server.Expect("JOIN "));
+        await server.Send(":me!u@h JOIN #new");
+        await t.Until(() => t.Network.Find("#new")?.IsIn == true, "joined the new channel");
+        Assert.Equal(restored ? ["#b", "#left", "#skip", "#new"] : new[] { "#a", "#b", "#left", "#skip", "#new" }, t.Network.Config.Channels.Select(c => c.Name));
+        Assert.Single(await server.Rest(t), l => l.StartsWith("JOIN ", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Channel_commands_stop_when_we_leave_or_the_connection_breaks(bool reconnect) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var config = server.Config("#a");
+        config.Reconnects = false;
+        await using var t = new TestApp(config, clock: clock) { Server = server };
+        t.Network.KeepChannel("#a", null, null, null, "/msg bot one; /wait 6; /msg bot two");
+        await t.App.StartAsync();
+
+        async Task Join()
+        {
+            await server.Accept();
+            await server.Expect("JOIN #a");
+            await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me bot", ":s 366 me #a :End");
+            await server.Expect("PRIVMSG bot one");
+        }
+
+        await Join();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        if (reconnect)
+        {
+            server.Hang();
+            await t.Until(() => t.Network.State == ConnectionState.Disconnected, "the connection broke");
+            await t.Network.ConnectAsync();
+            await Join();
+        }
+        else
+        {
+            await server.Send(":me!u@h PART #a");
+            await t.Until(() => !t.Conversation("#a").IsIn, "left the channel");
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(6));
+        await Task.Yield();
+        if (reconnect)
+        {
+            await server.Expect("PRIVMSG bot two");
+        }
+
+        var sent = (await server.Rest(t)).Where(l => l.StartsWith("PRIVMSG bot ", StringComparison.Ordinal));
+        Assert.Equal(reconnect ? ["PRIVMSG bot one", "PRIVMSG bot one", "PRIVMSG bot two"] : new[] { "PRIVMSG bot one" }, sent);
     });
 
     [Fact]

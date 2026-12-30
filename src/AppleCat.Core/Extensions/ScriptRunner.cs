@@ -66,9 +66,6 @@ internal sealed class ScriptRunner : IDisposable
     private sealed record Known(string Name, string Key, string Title, string Kind, JsValue Network);
     private int _last;
     private readonly Dictionary<JsValue, JsValue> _refused = new(ReferenceEqualityComparer.Instance);
-
-    /// <summary>The commands that still run, as they can wait for something.</summary>
-    private readonly HashSet<TaskCompletionSource<bool>> _commands = [];
     private Dictionary<string, string>? _store;
     private JsValue _show = JsValue.Undefined;
     private bool _isUnloaded;
@@ -112,13 +109,16 @@ internal sealed class ScriptRunner : IDisposable
 
         _show = api.Get("show");
         _engine.Execute(_source, _extension.Name + ".js");
+        FinishCall();
     }
 
     /// <summary>Runs something else in it, and gives the result as text.</summary>
     public string Evaluate(string text)
     {
         using var run = _limit.Begin();
-        return Call(_show, _engine.Evaluate(text, "eval")).ToString();
+        var shown = Call(_show, _engine.Evaluate(text, "eval")).ToString();
+        FinishCall();
+        return shown;
     }
 
     /// <summary>
@@ -136,7 +136,7 @@ internal sealed class ScriptRunner : IDisposable
             throw new ArgumentException($"Write // @uses {name} and its version at the start of the script, so that it is installed together with it");
         }
 
-        if (all.WhyNoLibrary(needs.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? new(name, "")) is { } problem)
+        if (all.WhyNoLibrary(needs.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? new(name, ""), out var known) is { } problem)
         {
             throw new ArgumentException(problem);
         }
@@ -145,7 +145,7 @@ internal sealed class ScriptRunner : IDisposable
         try
         {
             // On the first line of its own, so that the lines of mistakes are right.
-            var read = _engine.Evaluate($"(function () {{ \"use strict\"; {File.ReadAllText(all.ScriptPath(name)).TrimStart('\uFEFF')}\n}})", LibraryMark + name);
+            var read = _engine.Evaluate($"(function () {{ \"use strict\"; {File.ReadAllText(all.ScriptPath(known)).TrimStart('\uFEFF')}\n}})", LibraryMark + known);
             _engine.Call(read);
         }
         finally
@@ -166,14 +166,6 @@ internal sealed class ScriptRunner : IDisposable
         _isUnloaded = true;
         _ending.Cancel();
         _ending.Dispose();
-
-        // Nothing of the script runs anymore, so it can't end them itself.
-        foreach (var command in _commands.ToList())
-        {
-            command.TrySetResult(false);
-        }
-
-        _commands.Clear();
     }
 
     /// <summary>What went wrong in a script, with the line, or null when it was something else.</summary>
@@ -208,6 +200,8 @@ internal sealed class ScriptRunner : IDisposable
         private long _startedAt;
 
         public override bool IsAmortizable => true;
+
+        public bool IsOutermost => _depth == 1;
 
         public Run Begin()
         {
@@ -358,8 +352,12 @@ internal sealed class ScriptRunner : IDisposable
         });
         Give("addSetting", a =>
         {
-            var read = _extension.AddSetting(SettingOf(a));
-            return new ClrFunction(_engine, "read", (_, _) => read());
+            var setting = SettingOf(a);
+            var read = _extension.AddSetting(setting);
+            return List([
+                new ClrFunction(_engine, "read", (_, _) => read()),
+                new ClrFunction(_engine, "change", (_, of) => _extension.Change(setting, of[0].ToString()) is { } problem ? problem : JsValue.Null),
+            ]);
         });
         Give("addKey", a =>
         {
@@ -397,7 +395,18 @@ internal sealed class ScriptRunner : IDisposable
         Do("setVariable", a => _extension.SetVariable(Text(a, 0), a[1].IsNull() ? null : Text(a, 1), Text(a, 2)));
         Give("fill", a => Thing<Conversation>(a[1]) is var where && IsHidden(where) ? throw new ArgumentException("That buffer is hidden from scripts")
             : FillFor(where, Text(a, 0)));
-        Give("addTimer", a => _extension.AddTimer(TimeSpan.FromMilliseconds(Math.Min(TypeConverter.ToNumber(a[0]), int.MaxValue)), () => Call(a[1]), a[2].AsBoolean()));
+        Give("elapsed", _ => App.Clock.GetElapsedTime(App.StartedAt).TotalMilliseconds);
+        Give("addTimer", a =>
+        {
+            var delay = TypeConverter.ToNumber(a[0]);
+            var repeats = a[2].AsBoolean();
+            if (!double.IsFinite(delay) || delay >= TimeSpan.MaxValue.TotalMilliseconds)
+            {
+                throw new ArgumentException($"{(repeats ? "every" : "after")} needs a number of seconds that fits");
+            }
+
+            return _extension.AddTimer(TimeSpan.FromMilliseconds(Math.Max(0, delay)), () => Call(a[1]), repeats);
+        });
         Do("stopTimer", a => _extension.StopTimer(TypeConverter.ToInt32(a[0])));
 
         Give("networks", _ => List(App.Networks.Select(Number)));
@@ -429,25 +438,15 @@ internal sealed class ScriptRunner : IDisposable
         Give("networkKeepsHistory", a => Thing<ChatNetwork>(a[0]).KeepsHistory(Text(a, 1)));
         Give("gone", _ =>
         {
-            var gone = List(_gone.Select(g => (JsValue)g));
+            var gone = List(_gone.Select(g => _known.Remove(g, out var was)
+                ? List([g, new ClrFunction(_engine, "closed", (_, a) => Get(was, Text(a, 0)))]) : List([g])));
             _gone.Clear();
             return gone;
         });
         Give("conversationLoadOlder", a => Later(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? Task.FromResult(0) : where.Network.LoadOlderAsync(where), count => (double)count));
         Do("conversationOpen", a => App.Current = Thing<Conversation>(a[0]));
         Do("conversationClose", a => Watch(Thing<Conversation>(a[0]).Network.CloseAsync(Thing<Conversation>(a[0]))));
-        Do("setDraft", a =>
-        {
-            var where = Thing<Conversation>(a[0]);
-            if (where == App.Current && App.Client is { } client)
-            {
-                client.Input = Text(a, 1);
-            }
-            else
-            {
-                where.Draft = Text(a, 1);
-            }
-        });
+        Do("setDraft", a => Thing<Conversation>(a[0]).Give(Text(a, 1)));
         Do("print", a =>
         {
             if (Kept(a[0]) is { } where)
@@ -462,7 +461,18 @@ internal sealed class ScriptRunner : IDisposable
             // One that was stopped for running on and on may not have noticed yet.
             if (!_extension.IsUnloaded)
             {
-                Watch(App.AsScriptAsync(() => Commands.DoAsync(App, Thing<Conversation>(a[0]), Text(a, 1))));
+                var where = Thing<Conversation>(a[0]);
+                var text = Text(a, 1);
+                if (a[2].AsBoolean())
+                {
+                    text = text.TrimEnd();
+                    var (name, rest) = CommandCall.Split(text.StartsWith('/') ? text[1..] : text);
+                    Watch(App.AsScriptAsync(() => _extension.RunOwnAsync(where, name, rest)));
+                }
+                else
+                {
+                    Watch(App.AsScriptAsync(() => Commands.DoAsync(App, where, text)));
+                }
             }
         });
 
@@ -540,7 +550,24 @@ internal sealed class ScriptRunner : IDisposable
         Do("setOption", a =>
         {
             var option = Option(Text(a, 0));
-            if ((Commands.OnlyUser(option, "/set", Text(a, 1) is "false" ? "off" : Text(a, 1)) ?? option.Write(App.Preferences, Text(a, 1))) is { } problem)
+            var text = Text(a, 1);
+            if (Commands.OnlyUser(option, "/set", text is "false" ? "off" : text) is { } refused)
+            {
+                throw new ArgumentException(refused);
+            }
+
+            if (option.Name is "history_days" or "event_days" or "history_size" or "log_days"
+                && int.TryParse(text, out var value) && option.Write(new Preferences(), text) is null)
+            {
+                var before = HistoryLimits.Of(App.Preferences);
+                var after = before.With(option.Name, value);
+                if (after.KeepAtLeast(before) != after)
+                {
+                    throw new ArgumentException($"Only you can choose to keep less. /set {option.Name} {text} -yes does it");
+                }
+            }
+
+            if (option.Write(App.Preferences, text) is { } problem)
             {
                 throw new ArgumentException(problem);
             }
@@ -602,6 +629,7 @@ internal sealed class ScriptRunner : IDisposable
 
     private void Listen(string name, JsValue handler, int priority)
     {
+        _extension.CheckLoaded();
         _extension.ListensTo.Add(name);
 
         // Each handler has an object that it can change, and says whether to go on.
@@ -801,33 +829,58 @@ internal sealed class ScriptRunner : IDisposable
     {
         using var limit = _limit.Begin();
         var result = _engine.Call(run, given);
-        _engine.Advanced.ProcessTasks();
+        FinishCall();
         return result;
     }
 
-    private Task<bool> Command(JsValue run, CommandCall call)
+    // Settling a promise can itself run other waiting functions in Jint.
+    private readonly Queue<Action> _replies = [];
+
+    // A print can call the script again. What waits for an answer must see the whole change.
+    private void FinishCall()
     {
-        var done = new TaskCompletionSource<bool>();
-        _commands.Add(done);
+        if (_limit.IsOutermost)
+        {
+            do
+            {
+                while (_replies.TryDequeue(out var reply))
+                {
+                    reply();
+                }
+
+                _engine.Advanced.ProcessTasks();
+            }
+            while (_replies.Count > 0);
+        }
+    }
+
+    private async Task<bool> Command(JsValue run, CommandCall call)
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Unloading takes away the timers and listeners that could finish the command.
+        using var ending = _ending.Token.Register(() => done.TrySetResult(false));
         Call(run, call.Rest, Number(call.Conversation),
             new ClrFunction(_engine, "done", (_, given) =>
             {
-                _commands.Remove(done);
                 done.TrySetResult(given[0].AsBoolean());
                 return JsValue.Undefined;
             }),
             new ClrFunction(_engine, "fail", (_, given) =>
             {
                 _extension.Report(new InvalidOperationException(Mistake(given[0])));
-                _commands.Remove(done);
                 done.TrySetResult(false);
                 return JsValue.Undefined;
             }));
-        return done.Task;
+        return await done.Task;
     }
 
     private void OnRejected(object? sender, PromiseRejectionTrackerEventArgs e)
     {
+        if (_isUnloaded || _extension.IsUnloaded)
+        {
+            return;
+        }
+
         if (e.Operation == PromiseRejectionOperation.Handle)
         {
             _refused.Remove(e.Promise);
@@ -960,7 +1013,7 @@ internal sealed class ScriptRunner : IDisposable
         "isCurrent" => where == App.Current,
         "isEncrypted" => where.IsEncrypted,
         "network" => Number(where.Network),
-        "draft" => IsHidden(where) ? "" : (where == App.Current && App.Client is { } client ? client.Input : where.Draft) is var draft && Commands.HasSecret(App, where, draft) ? "" : draft,
+        "draft" => IsHidden(where) ? "" : where.WithWaiting(where == App.Current && App.Client is { } client ? client.Input : where.Draft) is var draft && Commands.HasSecret(App, where, draft) ? "" : draft,
         "keepsHistory" => where.IsKept,
         "people" => List(where.People.Select(p =>
         {
@@ -1097,17 +1150,24 @@ internal sealed class ScriptRunner : IDisposable
             {
                 // The time that the script waited isn't time that it took.
                 using var limit = _limit.Begin();
-                _engine.Constraints.Reset();
-                if (wrong is null)
+                if (_limit.IsOutermost)
                 {
-                    promise.Resolve(with(result));
-                }
-                else
-                {
-                    promise.Reject(_engine.Intrinsics.Error.Construct(wrong));
+                    _engine.Constraints.Reset();
                 }
 
-                _engine.Advanced.ProcessTasks();
+                _replies.Enqueue(() =>
+                {
+                    if (wrong is null)
+                    {
+                        promise.Resolve(with(result));
+                    }
+                    else
+                    {
+                        promise.Reject(_engine.Intrinsics.Error.Construct(wrong));
+                    }
+                });
+
+                FinishCall();
                 return true;
             }, false);
         }
@@ -1213,7 +1273,7 @@ internal sealed class ScriptRunner : IDisposable
             using var answer = await (own ?? Web.Value).SendAsync(request, _ending.Token);
             if (!isFollowed || steps == MostSteps || NextOf(answer, uri) is not { } next)
             {
-                return ((int)answer.StatusCode, uri.ToString(), await answer.Content.ReadAsStringAsync(_ending.Token),
+                return ((int)answer.StatusCode, uri.ToString(), await WebText.ReadAsync(answer.Content, _ending.Token),
                     [.. answer.Headers.Concat(answer.Content.Headers).Select(h => (h.Key, string.Join(", ", h.Value)))]);
             }
 
@@ -1335,8 +1395,53 @@ internal sealed class ScriptRunner : IDisposable
 
     private string StorePath => Path.Combine(_extension.DataFolder, "store.json");
 
-    private Dictionary<string, string> Store => _store ??= File.Exists(StorePath)
-        ? JsonSerializer.Deserialize(File.ReadAllText(StorePath), StoreJson.Default.DictionaryStringString) ?? [] : [];
+    private Dictionary<string, string> Store => _store ??= ReadStore();
+
+    private Dictionary<string, string> ReadStore()
+    {
+        var path = StorePath;
+        var old = path + ".old";
+        try
+        {
+            return Read(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            var missing = e is FileNotFoundException or DirectoryNotFoundException;
+            Dictionary<string, string> saved;
+            try
+            {
+                saved = Read(old);
+            }
+            catch (Exception other) when (other is IOException or UnauthorizedAccessException or JsonException)
+            {
+                if (missing && other is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    return [];
+                }
+
+                throw new IOException($"{_extension.Name}: Neither store.json nor store.json.old could be read. {e.Message}", e);
+            }
+
+            if (!missing)
+            {
+                var broken = path + ".broken";
+                for (var next = 2; File.Exists(broken); next++)
+                {
+                    broken = $"{path}.broken-{next}";
+                }
+
+                File.Move(path, broken);
+            }
+
+            File.Copy(old, path);
+            App.Announcer.Answer($"{_extension.Name}: Couldn't read store.json. Used the earlier copy, store.json.old");
+            return saved;
+        }
+
+        static Dictionary<string, string> Read(string path) =>
+            JsonSerializer.Deserialize(File.ReadAllText(path), StoreJson.Default.DictionaryStringString) ?? throw new JsonException("Expected a set of names and values");
+    }
 
     private void Keep(string key, string? text)
     {

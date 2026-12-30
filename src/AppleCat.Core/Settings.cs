@@ -16,10 +16,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Session;
@@ -242,6 +244,9 @@ public sealed class SpeechRules
 
     /// <summary>Counting messages instead of reading them when many come at once.</summary>
     public bool? Summary { get; set; }
+
+    /// <summary>Which formatting of a message is spoken.</summary>
+    public SpeechFormatting? Formatting { get; set; }
 }
 
 /// <summary>What is spoken in one conversation.</summary>
@@ -304,10 +309,16 @@ public enum ThemeChoice
 /// <summary>A channel to be in.</summary>
 public sealed class ChannelConfig
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     public string Name { get; set; } = "";
 
     /// <summary>It has a key, which is kept with the passwords.</summary>
     public bool HasKey { get; set; }
+
+    /// <summary>We were in this channel. A server that keeps us connected may have taken us out since.</summary>
+    public bool WasJoined { get; set; }
 
     /// <summary>We left it, and it only stays open.</summary>
     public bool IsLeft { get; set; }
@@ -323,6 +334,9 @@ public sealed class ChannelConfig
 /// <summary>What is remembered about one conversation.</summary>
 public sealed class ConversationConfig
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     public string Name { get; set; } = "";
 
     /// <summary>Nothing of it is heard, mentions included.</summary>
@@ -470,6 +484,9 @@ public enum ProxyUse
 /// <summary>Everything about a network except its passwords.</summary>
 public sealed class NetworkConfig
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     /// <summary>The settings for everywhere, while one here is being changed that starts from them.</summary>
     [JsonIgnore]
     internal Preferences? Usual { get; set; }
@@ -762,6 +779,9 @@ public sealed class NetworkConfig
 /// <summary>Everything the user can choose, apart from networks.</summary>
 public sealed class Preferences : ISoundChoice
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     internal const Levels UsualSpokenLevels = Levels.All;
 
     internal const Levels UsualActivityLevels =
@@ -793,7 +813,6 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Who is ignored on every network.</summary>
     public List<string> Ignored { get; set; } = [];
 
-    /// <summary>Joins a channel again after a kick.</summary>
     /// <summary>A copy, for a network that has some settings of its own.</summary>
     internal Preferences Copy() => JsonSerializer.Deserialize(JsonSerializer.Serialize(this, SettingsJson.Default.Preferences), SettingsJson.Default.Preferences)!;
 
@@ -904,6 +923,7 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Asks before AppleCat closes while it is connected.</summary>
     public bool AsksBeforeExit { get; set; }
 
+    /// <summary>Joins a channel again after a kick.</summary>
     public bool RejoinsAfterKick { get; set; }
 
     /// <summary>A channel that was left stays open until it is closed.</summary>
@@ -1050,6 +1070,8 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The lines that are spoken in the conversation that is open. Mentions always are.</summary>
     [JsonConverter(typeof(LevelsConverter))]
     public Levels SpokenLevels { get; set; } = UsualSpokenLevels;
+
+    public SpeechFormatting SpokenFormatting { get; set; } = SpeechFormatting.StruckOut;
 
     public bool SpeaksConnection { get; set; } = true;
 
@@ -2158,9 +2180,38 @@ public sealed class WindowPlace
     internal WindowPlace Copy() => (WindowPlace)MemberwiseClone();
 }
 
+/// <summary>How long to keep history and text logs. Zero leaves that limit open.</summary>
+public sealed record HistoryLimits(int Days, int EventDays, int Megabytes, int LogDays)
+{
+    public static HistoryLimits Of(Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return new(preferences.HistoryDays, preferences.EventDays, preferences.HistoryMegabytes, preferences.LogDays);
+    }
+
+    internal HistoryLimits KeepAtLeast(HistoryLimits other)
+    {
+        static int Longer(int a, int b) => a == 0 || b == 0 ? 0 : Math.Max(a, b);
+        return new(Longer(Days, other.Days), Longer(EventDays, other.EventDays),
+            Longer(Megabytes, other.Megabytes), Longer(LogDays, other.LogDays));
+    }
+
+    internal HistoryLimits With(string name, int value) => name switch
+    {
+        "history_days" => this with { Days = value },
+        "event_days" => this with { EventDays = value },
+        "history_size" => this with { Megabytes = value },
+        "log_days" => this with { LogDays = value },
+        _ => this,
+    };
+}
+
 /// <summary>What is saved in settings.json.</summary>
 public sealed class Settings
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     /// <summary>Goes up when what is usual changes for those who never chose something else.</summary>
     public int Version { get; set; } = 1;
 
@@ -2219,6 +2270,9 @@ public sealed class Settings
 
     public Preferences Preferences { get; set; } = new();
 
+    /// <summary>The limits the user agreed to. In older files these are the ones in the preferences.</summary>
+    public HistoryLimits? AgreedLimits { get; set; }
+
     public WindowPlace Window { get; set; } = new();
 
     /// <summary>Where conversations with a window of their own have it, and those that had one.</summary>
@@ -2250,6 +2304,32 @@ internal sealed partial class SettingsJson : JsonSerializerContext;
 /// <summary>Reads and writes a file so that a crash or a full disk can't leave half of one.</summary>
 internal static class SafeFile
 {
+    /// <summary>A backup or a virus scanner can have the file for a moment. Share the wait among the files opened at startup.</summary>
+    internal static async Task<(string? Text, string? Problem)> ReadAsync(string path, long? started = null)
+    {
+        while (true)
+        {
+            try
+            {
+                return (await File.ReadAllTextAsync(path).ConfigureAwait(false), null);
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return (null, null);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                var left = started is { } start ? 2000 - Stopwatch.GetElapsedTime(start).TotalMilliseconds : 0;
+                if (left <= 0)
+                {
+                    return (null, e.Message);
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(100, Math.Ceiling(left)))).ConfigureAwait(false);
+            }
+        }
+    }
+
     public static void Write(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -2284,9 +2364,36 @@ public sealed partial class SettingsStore(string folder)
     /// <summary>The file couldn't be read, but the one saved before it could.</summary>
     public bool IsOlder { get; private set; }
 
-    public Settings Load()
+    /// <summary>True only if the unreadable file was copied to settings.json.broken.</summary>
+    public bool HasCopy { get; private set; }
+
+    private readonly List<string> _toCopy = [];
+    private string? _skippedIn;
+
+    internal string? SkippedText => Skipped.Count == 0 ? null
+        : $"{Wording.Count(Skipped.Count, "setting", "settings")} couldn't be read as written: {string.Join(", ", Skipped.Take(5))}."
+            + (_skippedIn is null ? "" : $" The file from before is {_skippedIn}");
+
+    public Settings Load() => LoadAsync().GetAwaiter().GetResult();
+
+    public Task<Settings> LoadAsync() => Task.Run(() => ReadAsync(Stopwatch.GetTimestamp()));
+
+    /// <summary>Opens both files together, so that a busy folder holds up the start only once.</summary>
+    public Task<(Settings Settings, PromiseStore Promises)> LoadForStartAsync() => Task.Run(async () =>
     {
-        var settings = CommonNetworks.AddTo(Read());
+        var started = Stopwatch.GetTimestamp();
+        var promises = PromiseStore.OpenAsync(Path.GetDirectoryName(_path)!, started);
+        return (await ReadAsync(started), await promises);
+    });
+
+    private async Task<Settings> ReadAsync(long started)
+    {
+        HasUnreadableIgnoreTimes = false;
+        HasCopy = IsOlder = false;
+        Skipped = [];
+        Problem = _skippedIn = null;
+        _toCopy.Clear();
+        var settings = CommonNetworks.AddTo(await ReadFilesAsync(started));
         if (settings.Version < 3)
         {
             // Three in ten seconds was too few for an ordinary private chat.
@@ -2335,51 +2442,71 @@ public sealed partial class SettingsStore(string folder)
     /// <summary>Settings with a value that this version doesn't know, which have their usual one now.</summary>
     public IReadOnlyList<string> Skipped { get; private set; } = [];
 
-    private Settings Read()
+    private async Task<Settings> ReadFilesAsync(long started)
     {
         foreach (var path in new[] { _path, _path + ".old" })
         {
+            var (text, problem) = await SafeFile.ReadAsync(path, started);
+            if (problem is not null)
+            {
+                Problem ??= problem;
+                _toCopy.Add(path);
+                continue;
+            }
+
+            if (text is null)
+            {
+                continue;
+            }
+
+            Settings settings;
             try
             {
-                if (File.Exists(path) && ReadAll(TextOf(path)) is { } settings)
-                {
-                    if (Skipped.Count > 0)
-                    {
-                        File.Copy(path, path + ".broken", overwrite: true);
-                    }
-
-                    IsOlder = Problem is not null;
-                    return Clean(settings);
-                }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && path == _path && File.Exists(path + ".old"))
-            {
-                Problem = e.Message;
+                settings = ReadAll(text) ?? throw new JsonException("The settings are empty");
             }
             catch (JsonException e)
             {
-                Problem = e.Message;
-                // Keep what is there: it may be possible to mend it by hand.
-                File.Copy(path, path + ".broken", overwrite: true);
+                Problem ??= e.Message;
+                TryCopy(path);
+                continue;
             }
+
+            if (Skipped.Count > 0 && TryCopy(path))
+            {
+                _skippedIn = Path.GetFileName(path) + ".broken";
+            }
+
+            IsOlder = path != _path;
+            return Clean(settings);
         }
 
         return new Settings();
     }
 
-    /// <summary>A virus scanner or a backup can have the file for a moment.</summary>
-    private static string TextOf(string path)
+    private bool TryCopy(string path)
     {
-        for (var attempt = 1; ; attempt++)
+        try
         {
-            try
-            {
-                return File.ReadAllText(path);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 20)
-            {
-                Thread.Sleep(100);
-            }
+            KeepFile(path);
+            return true;
+        }
+        catch (IOException)
+        {
+            _toCopy.Add(path);
+            return false;
+        }
+    }
+
+    private void KeepFile(string path)
+    {
+        try
+        {
+            File.Copy(path, path + ".broken", overwrite: true);
+            HasCopy |= path == _path;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"AppleCat couldn't keep a copy of {Path.GetFileName(path)}. {e.Message}", e);
         }
     }
 
@@ -2389,33 +2516,114 @@ public sealed partial class SettingsStore(string folder)
     /// </summary>
     private Settings? ReadAll(string text)
     {
-        List<string> skipped = [];
-        JsonNode? all = null;
+        using var document = JsonDocument.Parse(text);
+        var reading = new Reading();
+        var all = reading.Nodes(document.RootElement, SettingsJson.Default.Settings, "$");
         while (true)
         {
             try
             {
-                var settings = all is null ? JsonSerializer.Deserialize(text, SettingsJson.Default.Settings) : all.Deserialize(SettingsJson.Default.Settings);
-                Skipped = skipped;
+                var settings = all.Deserialize(SettingsJson.Default.Settings);
+                Skipped = reading.Skipped;
                 return settings;
             }
-            catch (JsonException e) when (skipped.Count < 100 && e.Path is { } path)
+            catch (JsonException e) when (e.Path is { } path)
             {
-                all ??= JsonNode.Parse(text);
                 if (all is null || !Remove(all, path))
                 {
                     throw;
                 }
 
-                skipped.Add(path.TrimStart('$', '.'));
+                reading.Skip(path);
             }
+        }
+    }
+
+    private sealed class Reading
+    {
+        private readonly Dictionary<Type, Dictionary<string, JsonPropertyInfo>> _properties = [];
+        private readonly HashSet<string> _kinds = [];
+
+        internal List<string> Skipped { get; } = [];
+
+        internal void Skip(string path)
+        {
+            // One new choice on a hundred networks is only one unfamiliar setting.
+            var kind = string.Join('.', PathPart().Matches(path).Where(m => m.Groups[3].Success).Select(m => m.Groups[3].Value));
+            if (Skipped.Count >= 10_000 || (_kinds.Add(kind) && _kinds.Count > 100))
+            {
+                throw new JsonException("Too many of the settings couldn't be read");
+            }
+
+            Skipped.Add(path.TrimStart('$', '.'));
+        }
+
+        internal JsonNode? Nodes(JsonElement value, JsonTypeInfo? type, string path)
+        {
+            var item = type?.ElementType is { } element ? SettingsJson.Default.GetTypeInfo(element) : null;
+            if (value.ValueKind == JsonValueKind.Array)
+            {
+                var list = new JsonArray();
+                var index = 0;
+                foreach (var entry in value.EnumerateArray())
+                {
+                    var at = $"{path}[{index++}]";
+                    if (entry.ValueKind == JsonValueKind.Null && item is not null && Nullable.GetUnderlyingType(item.Type) is null)
+                    {
+                        Skip(at);
+                    }
+                    else
+                    {
+                        list.Add(Nodes(entry, item, at));
+                    }
+                }
+
+                return list;
+            }
+
+            if (value.ValueKind != JsonValueKind.Object)
+            {
+                return JsonValue.Create(value);
+            }
+
+            Dictionary<string, JsonPropertyInfo>? properties = null;
+            if (type?.Kind == JsonTypeInfoKind.Object && !_properties.TryGetValue(type.Type, out properties))
+            {
+                _properties[type.Type] = properties = type.Properties.ToDictionary(p => p.Name);
+            }
+
+            var some = new JsonObject();
+            foreach (var entry in value.EnumerateObject())
+            {
+                var name = entry.Name;
+                var at = item is null ? $"{path}.{name}" : $@"{path}['{name.Replace(@"\", @"\\", StringComparison.Ordinal).Replace("'", @"\'", StringComparison.Ordinal)}']";
+                var property = properties?.GetValueOrDefault(name);
+                if (some.Remove(name))
+                {
+                    Skip(at);
+                }
+
+                if (entry.Value.ValueKind == JsonValueKind.Null
+                    && (property is { IsSetNullable: false } || item is not null && Nullable.GetUnderlyingType(item.Type) is null))
+                {
+                    Skip(at);
+                    continue;
+                }
+
+                var child = property is null ? item : SettingsJson.Default.GetTypeInfo(property.PropertyType);
+                some[name] = Nodes(entry.Value, child, at);
+            }
+
+            return some;
         }
     }
 
     /// <summary>Takes away what is at a path such as $.Networks[0].Kind or $.Keys['a b'].</summary>
     private static bool Remove(JsonNode root, string path)
     {
-        var parts = PathPart().Matches(path).Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value).ToList();
+        var parts = PathPart().Matches(path).Select(m => m.Groups[1].Success
+            ? m.Groups[1].Value.Replace(@"\'", "'", StringComparison.Ordinal).Replace(@"\\", @"\", StringComparison.Ordinal)
+            : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value).ToList();
         JsonNode? at = root;
         for (var i = 0; i < parts.Count; i++)
         {
@@ -2444,7 +2652,7 @@ public sealed partial class SettingsStore(string folder)
         return false;
     }
 
-    [GeneratedRegex(@"\['((?:[^'])*)'\]|\[(\d+)\]|\.([^.\[]+)")]
+    [GeneratedRegex(@"\['((?:\\.|[^'\\]|'(?!\]))*)'\]|\[(\d+)\]|\.([^.\[]+)")]
     private static partial Regex PathPart();
 
     private readonly Lock _writing = new();
@@ -2464,29 +2672,53 @@ public sealed partial class SettingsStore(string folder)
         return Task.Run(() => Write(text, turn));
     }
 
-    private void Write(string text, long turn)
+    internal void Write(string text, long turn)
     {
         lock (_writing)
         {
             // One that was asked for later can get here first, and stays.
             if (turn > _written)
             {
+                foreach (var path in _toCopy)
+                {
+                    KeepFile(path);
+                }
+
+                _toCopy.Clear();
                 SafeFile.Write(_path, text);
                 _written = turn;
             }
         }
     }
 
-    /// <summary>A file edited by hand can have nulls and doubles where there should be none.</summary>
-    private static Settings Clean(Settings settings)
+    internal bool HasUnreadableIgnoreTimes { get; private set; }
+
+    private List<string> CleanIgnored(List<string>? list)
     {
-        settings.Networks ??= [];
-        settings.Preferences ??= new Preferences();
+        List<string> cleaned = [];
+        var year = DateTime.UtcNow.Year;
+        foreach (var entry in list ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(entry))
+            {
+                continue;
+            }
+
+            if (IgnoredLines.Repair(entry, year, out var unreadable) is { } kept)
+            {
+                cleaned.Add(kept);
+            }
+
+            HasUnreadableIgnoreTimes |= unreadable;
+        }
+
+        return cleaned;
+    }
+
+    /// <summary>Check values and bring older settings up to date.</summary>
+    private Settings Clean(Settings settings)
+    {
         settings.Preferences.Keys ??= [];
-        settings.Preferences.CommandKeys ??= [];
-        settings.Preferences.SpellingWords ??= [];
-        settings.Preferences.SpellingLanguage ??= "";
-        settings.Preferences.MentionWords ??= [];
         settings.Preferences.TextScale = Math.Clamp(settings.Preferences.TextScale, 0.5, 4);
         settings.Preferences.FoldsMessagesAt = settings.Preferences.FoldsMessagesAt <= 0 ? 0 : Math.Max(100, settings.Preferences.FoldsMessagesAt);
         settings.Preferences.LineHeight = Math.Clamp(settings.Preferences.LineHeight, 100, 250);
@@ -2495,12 +2727,9 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.BoxSize = Math.Clamp(settings.Preferences.BoxSize, 50, 300);
         settings.Preferences.TreeSize = Math.Clamp(settings.Preferences.TreeSize, 50, 300);
         settings.Preferences.SoundVolume = Math.Clamp(settings.Preferences.SoundVolume, 0, 100);
-        settings.Preferences.SoundSwitches ??= [];
         settings.Preferences.OfSystem = (settings.Preferences.OfSystem ?? []).Where(o => o.Value is not null).ToDictionary(o => o.Key, o => o.Value);
         Options.CheckNumbers(settings.Preferences);
-        settings.Preferences.SoundProfile ??= "";
         settings.Preferences.OwnSoundProfiles = (settings.Preferences.OwnSoundProfiles ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
-        settings.Preferences.SoundFiles ??= [];
         settings.Preferences.SoundsOfPeople = [.. (settings.Preferences.SoundsOfPeople ?? []).Where(p => p is { Who.Length: > 0, Sound.Length: > 0, Channels: not null, Network: not null })];
         foreach (var (who, sound) in settings.Preferences.OldPersonSounds ?? [])
         {
@@ -2512,12 +2741,9 @@ public sealed partial class SettingsStore(string folder)
 
         settings.Preferences.OldPersonSounds = null;
         NumberKeyUses.Check(settings.Preferences);
-        settings.Preferences.LocalAddress ??= "";
         settings.Preferences.ProxyHost ??= "";
         settings.Preferences.ProxyUser ??= "";
         settings.Preferences.LinkPictureWidth = Math.Clamp(settings.Preferences.LinkPictureWidth, 80, 1200);
-        settings.Preferences.WindowFont ??= "";
-        settings.Preferences.BackgroundPicture ??= "";
         settings.Preferences.QuietHours = DoNotDisturb.WhyNotHours(settings.Preferences.QuietHours ?? "") is null ? settings.Preferences.QuietHours! : "";
         settings.Layouts = (settings.Layouts ?? []).Where(l => l.Value is { Places: not null, OwnWindows: not null }).ToDictionary(l => l.Key, l => l.Value);
         settings.Splits = SavedSplits.Checked(settings.Splits);
@@ -2527,20 +2753,9 @@ public sealed partial class SettingsStore(string folder)
             layout.Splits = SavedSplits.Checked(layout.Splits);
         }
 
-        settings.Preferences.TimePattern ??= "";
         settings.Preferences.CtcpReplies = CtcpText.Checked(settings.Preferences.CtcpReplies ?? CtcpText.Usual);
-        settings.Preferences.QuitMessage ??= "";
-        settings.Preferences.PartMessage ??= "";
-        settings.Preferences.KickMessage ??= "";
-        settings.Preferences.AwayMessage ??= "";
-        settings.Preferences.AwayNick ??= "";
-        settings.Preferences.AutoAwayMessage ??= "";
-        settings.Preferences.AwayNews ??= "";
-        settings.Preferences.BackNews ??= "";
-        settings.Preferences.AwayAnswer ??= "";
         settings.Preferences.LogName = LogStyle.WhyNotName(settings.Preferences.LogName ?? "") is null ? settings.Preferences.LogName! : LogStyle.UsualName;
-        settings.Preferences.ExtraLogs ??= [];
-        settings.Preferences.Ignored ??= [];
+        settings.Preferences.Ignored = CleanIgnored(settings.Preferences.Ignored);
         settings.Preferences.TrustedSites ??= [];
 
         // The names of actions had hyphens in earlier versions.
@@ -2550,11 +2765,7 @@ public sealed partial class SettingsStore(string folder)
             (settings.Preferences.ClosedHistory, settings.Preferences.DeletesClosedHistory) = (ClosedHistory.Delete, false);
         }
 
-        settings.Preferences.UnwantedSites ??= [];
         settings.Preferences.LogTime = LogStyle.WhyNotTime(settings.Preferences.LogTime ??= "") is null ? settings.Preferences.LogTime : LogStyle.UsualTime;
-        settings.Window ??= new WindowPlace();
-        settings.Windows ??= [];
-        settings.Aliases ??= [];
         settings.ScriptCommands ??= [];
         settings.CatalogTrouble ??= new();
         settings.ProgramTrouble ??= new();
@@ -2565,7 +2776,6 @@ public sealed partial class SettingsStore(string folder)
         }
 
         settings.Windows.RemoveAll(w => w is null || string.IsNullOrWhiteSpace(w.Name));
-        settings.Windows.ForEach(w => w.Network ??= "");
         settings.Networks.RemoveAll(n => n is null);
         foreach (var network in settings.Networks)
         {
@@ -2586,34 +2796,15 @@ public sealed partial class SettingsStore(string folder)
             }
 
             (network.OldAddressKind, network.OldLocalAddress, network.OldUseProxy) = (null, null, null);
-            network.OtherNicks ??= [];
-            network.Channels ??= [];
-            network.CommandsOnConnect ??= [];
             network.CertificateFile = OwnCertificate.PathFor(network.CertificateFile ?? "");
-            network.UserModes ??= "";
             network.LogName = LogStyle.WhyNotName(network.LogName ?? "") is null ? network.LogName : null;
-            network.TimedModes ??= [];
-            network.Friends ??= [];
-            network.Bridges ??= [];
             network.OtrKeys ??= [];
             network.OtrFingerprint ??= "";
             network.OtrChats = [.. (network.OtrChats ?? []).Where(c => !string.IsNullOrEmpty(c?.Nick))];
-            network.UploadHosts ??= [];
-            network.Ignored ??= [];
-            network.Conversations ??= [];
+            network.Ignored = CleanIgnored(network.Ignored);
             network.Conversations.RemoveAll(c => c?.Name is null);
             network.AcceptedCertificates ??= [];
-            network.MentionWords ??= [];
-            network.Filters ??= [];
-            network.SpeechFilters ??= [];
-            network.SpokenName ??= "";
-            network.QuitMessage ??= "";
-            network.PartMessage ??= "";
-            network.KickMessage ??= "";
-            network.AwayMessage ??= "";
-            network.AwayNick ??= "";
             network.CtcpReplies = CtcpText.Checked(network.CtcpReplies ?? CtcpText.None);
-            network.Conversations.ForEach(c => c.MentionWords ??= []);
         }
 
         return settings;
@@ -2715,16 +2906,43 @@ public sealed class PromiseStore : ISecurePromiseStore
     private readonly Lock _lock = new();
     private readonly Dictionary<string, SecurePromise> _promises = new(StringComparer.OrdinalIgnoreCase);
 
-    public PromiseStore(string folder)
+    // If the file couldn't be read at first, keep track of any changes made in the meantime.
+    private HashSet<string>? _changed;
+
+    private static string PathOf(string folder) => Path.Combine(folder, "secure-servers.json");
+
+    public PromiseStore(string folder) : this(folder, SafeFile.ReadAsync(PathOf(folder), Stopwatch.GetTimestamp()).GetAwaiter().GetResult())
     {
-        _path = Path.Combine(folder, "secure-servers.json");
+    }
+
+    internal static async Task<PromiseStore> OpenAsync(string folder, long started) =>
+        new(folder, await SafeFile.ReadAsync(PathOf(folder), started));
+
+    private PromiseStore(string folder, (string? Text, string? Problem) read)
+    {
+        _path = PathOf(folder);
+        Load(read);
+    }
+
+    private void Load((string? Text, string? Problem) read)
+    {
+        var (text, problem) = read;
+        if (problem is not null)
+        {
+            _changed ??= new(StringComparer.OrdinalIgnoreCase);
+            return;
+        }
+
         try
         {
-            if (File.Exists(_path) && JsonSerializer.Deserialize(File.ReadAllText(_path), SettingsJson.Default.Promises) is { } saved)
+            if (text is not null && JsonSerializer.Deserialize(text, SettingsJson.Default.Promises) is { } saved)
             {
                 foreach (var (host, promise) in saved)
                 {
-                    _promises[host] = promise;
+                    if (_changed?.Contains(host) != true)
+                    {
+                        _promises[host] = promise;
+                    }
                 }
             }
         }
@@ -2732,6 +2950,8 @@ public sealed class PromiseStore : ISecurePromiseStore
         {
             // Servers say it again each time.
         }
+
+        _changed = null;
     }
 
     public SecurePromise? Find(string host)
@@ -2753,6 +2973,16 @@ public sealed class PromiseStore : ISecurePromiseStore
             else
             {
                 _promises[host] = promise;
+            }
+
+            if (_changed is not null)
+            {
+                _changed.Add(host);
+                Load(SafeFile.ReadAsync(_path).GetAwaiter().GetResult());
+                if (_changed is not null)
+                {
+                    return;
+                }
             }
 
             try

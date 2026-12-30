@@ -351,7 +351,8 @@ public sealed class ModelTests
     [Fact]
     public void Follows_our_own_messages() => OneThread.Run(async () =>
     {
-        await using var t = InChannel(out var a);
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = InChannel(out var a, clock);
         t.Network.Handle(new MessageQueuedEvent(1, "#a", "one", MessageKind.Message) { Time = Noon });
         t.Network.Handle(new MessageQueuedEvent(2, "#a", "two", MessageKind.Message) { Time = Noon });
         Assert.Equal(["me: one, sending", "me: two, sending"], Texts(a));
@@ -359,6 +360,8 @@ public sealed class ModelTests
         t.App.Preferences.SoundSwitches[SoundEvent.SendFailed] = true;
         t.Network.Handle(new SendFailedEvent(2, "#a", "two", "You are muted", false));
         Assert.Equal(["me: one", "Not sent: me: two, You are muted"], Texts(a));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        t.App.Tick();
         Assert.Equal(["me: one", "Not sent: me: two, You are muted"], t.Listener.Take());
         Assert.Equal(1, t.Sounds.Count(e => e == SoundEvent.SendFailed));
         Assert.Equal("1", a.Lines[1].MessageId);

@@ -151,8 +151,8 @@ public static partial class SettingHelp
     private static List<string> Describe<T>(ChatApp app, NamedSetting<T> setting, T? on, T usual, string command) where T : class
     {
         var written = WrittenAbout(Written(app), setting, command);
-        var lines = new List<string> { $"{setting.Name}: {setting.About}" };
-        lines.AddRange(Details(setting, command, Help.Here(app)));
+        var lines = new List<string> { $"{setting.Name}: {Help.Plain(setting.About)}" };
+        lines.AddRange(Details(setting, command, Help.Here(app)).Select(Help.Plain));
         if (on is not null && !setting.IsSecret)
         {
             var (now, came) = (Commands.Shown(setting, on), setting.Usual ?? (setting.Read(usual) is { Length: > 0 } text ? text : "nothing"));
@@ -161,13 +161,17 @@ public static partial class SettingHelp
 
         if (written is { Examples.Length: > 0 })
         {
-            lines.AddRange(written.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {e.About}"));
+            lines.AddRange(written.Examples.Select((e, i) => $"{(i == 0 ? "For example, " : "")}{e.Text}: {Help.Plain(e.About)}"));
         }
         else if (setting.Owner is { Setting: { Presets.IsEmpty: false } offers })
         {
             // One of its texts shows best how such a text is written. A short one, since some have everything.
             var preset = offers.Presets.Where(p => p.Value != offers.Usual && p.Value.Contains('$', StringComparison.Ordinal)).DefaultIfEmpty(offers.Presets[0]).MinBy(p => Math.Abs(p.Value.Length - 40));
             lines.Add($"For example, {command} {setting.Name} {preset.Value}: that is {preset.Name}, one of those texts");
+        }
+        else if (setting.Owner is { Setting: { Kind: ExtensionSettingKind.Number } number })
+        {
+            lines.Add($"For example, {command} {setting.Name} {number.Usual}");
         }
         else if (setting.IsSwitch)
         {

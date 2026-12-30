@@ -31,7 +31,7 @@ public sealed partial class ChatNetwork
     /// <summary>Says that the newest message of the open chat was read. Once for each.</summary>
     private void TellThatRead()
     {
-        if (!App.Preferences.SendsReadReceipts || App.Current is not { Kind: ConversationKind.Chat } chat || chat.Network != this || !App.IsReading(chat) || !IsConnected
+        if (!App.Preferences.SendsReadReceipts || App.Current is not { Kind: ConversationKind.Chat } chat || chat.Network != this || !App.Sees(chat) || !IsConnected
             || chat.Lines.LastOrDefault(l => l is { IsChat: true, IsOwn: false, MessageId: not null }) is not { MessageId: { } id } line
             || id == chat.ToldRead || !line.Sender.Equals(chat.Name, StringComparison.OrdinalIgnoreCase))
         {

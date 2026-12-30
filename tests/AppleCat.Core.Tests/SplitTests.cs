@@ -95,6 +95,26 @@ public class SplitTests
     });
 
     [Fact]
+    public void The_first_row_keeps_its_height_even_when_only_one_buffer_is_saved() => OneThread.Run(async () =>
+    {
+        await using var t = App("#a", "#b", "#c");
+        Assert.True(await Type(t, "/buffer grid on"));
+        Assert.True(await Type(t, "/buffer beside #a"));
+        Assert.True(await Type(t, "/buffer beside #b"));
+        Assert.True(await Type(t, "/buffer row_size 70"));
+        Assert.True(await Type(t, "/buffer close_split"));
+        Assert.True(await Type(t, "/buffer close_split"));
+        Assert.False(t.App.Splits.IsSplit);
+
+        await using var again = App("#a", "#b", "#c");
+        again.App.Splits.Use(SavedSplits.Checked(t.App.Splits.Save()));
+        Assert.True(await Type(again, "/buffer beside #a"));
+        Assert.True(await Type(again, "/buffer beside #b"));
+        Assert.True(again.App.Splits.IsGrid);
+        Assert.Equal(70, again.App.Splits.FirstRow);
+    });
+
+    [Fact]
     public void Three_or_four_go_in_two_rows() => OneThread.Run(async () =>
     {
         await using var t = App("#a", "#b", "#c", "#d");

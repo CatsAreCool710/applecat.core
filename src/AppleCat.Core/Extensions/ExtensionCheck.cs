@@ -182,13 +182,13 @@ internal static partial class ExtensionCheck
     [GeneratedRegex(@"\bapplecat\.on\(\s*[""'](?<name>\w+)[""']")]
     private static partial Regex Listening();
 
-    [GeneratedRegex(@"\bapplecat\.(?:key|rekey|phrases|convert|unit|letters)\b|\bvariableSpace\b|\bkeepsHistory\b")]
+    [GeneratedRegex(@"\bapplecat\.(?:key|rekey|phrases|convert|unit|letters)\b|\bvariableSpace\b|\bkeepsHistory\b|\.(?:fold|isPublic)\b|\bredirect\s*:")]
     private static partial Regex Second();
 
     [GeneratedRegex(@"\.traffic\b")]
     private static partial Regex Third();
 
-    [GeneratedRegex(@"\bapplecat\.(?:password|wantCapability)\b|\.senderRoles\b")]
+    [GeneratedRegex(@"\bapplecat\.(?:password|wantCapability)\b|\.(?:host|tags|senderRoles|note|parameters)\b|\bapplecat\.on\(\s*[""']serverReply[""']|\{\s*(?:\w+\s*,\s*)*(?:tags|senderRoles|note|parameters)\s*[,}:]")]
     private static partial Regex Fourth();
 
     [GeneratedRegex(@"\bapplecat\.can\b")]
@@ -203,13 +203,13 @@ internal static partial class ExtensionCheck
     [GeneratedRegex(@"^\d+(\.\d+){1,2}$")]
     private static partial Regex Whole();
 
-    [GeneratedRegex(@"\bapplecat\.(?:use|provide|limit|waitFor|seconds|messages)\b|\.whisper\(|\bisTalk\b|^\s+forms: \{", RegexOptions.Multiline)]
+    [GeneratedRegex(@"\bapplecat\.(?:use|provide|limit|waitFor|seconds|messages|openLink)\b|\.whisper\(|\bisTalk\b|\b(?:forms|words)\s*:\s*\{|\bapplecat\.command\([^,]+,\s*\{[^{}]*\b(?:forms|words)\s*[:,}]|\bnew\s+URL\s*\(|\bURL\.canParse\b")]
     private static partial Regex Eleventh();
 
-    [GeneratedRegex(@"\.loadOlder\b")]
+    [GeneratedRegex(@"\.(?:loadOlder|replyTo)\b")]
     private static partial Regex Sixth();
 
-    [GeneratedRegex(@"\.line\(|\bnetwork\.keepsHistory\b")]
+    [GeneratedRegex(@"\.line\s*\(|\bnetwork\.keepsHistory\b|\.keepsHistory\s*\(")]
     private static partial Regex Seventh();
 
     [GeneratedRegex(@"\bapplecat\.(?:hash|uuid)\(")]

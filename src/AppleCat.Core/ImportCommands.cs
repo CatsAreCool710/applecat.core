@@ -36,6 +36,9 @@ public static partial class Commands
                 case "-LIST":
                     isList = true;
                     break;
+                case "-CONNECT" when connects == ImportConnect.None:
+                case "-NOCONNECT" when connects == ImportConnect.All:
+                    return (isAll, isList, connects, names, answers, "", "-connect and -noconnect can't go together");
                 case "-CONNECT":
                     connects = ImportConnect.All;
                     break;
@@ -87,18 +90,20 @@ public static partial class Commands
         }
 
         IReadOnlyList<ImportedNetwork> found;
+        string notice;
         try
         {
-            found = await Importing.ReadAsync([Uploads.PathOf(path)]);
+            (found, notice) = await Importing.PreviewAsync([Uploads.PathOf(path)]);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return await Problem(c, e.Message);
         }
 
+        string WithNotice(string text) => notice.Length == 0 ? text : $"{text}. {notice}";
         if (found.Count == 0)
         {
-            return await Problem(c, "There are no networks in that file that AppleCat can read");
+            return await Problem(c, WithNotice("There are no networks in that file that AppleCat can read"));
         }
 
         if (answers.Keys.FirstOrDefault(h => !found.Any(f => f.Config.Servers.Any(s => s.Host.Equals(h, StringComparison.OrdinalIgnoreCase)))) is { } nowhere)
@@ -128,7 +133,7 @@ public static partial class Commands
                 Show(c, $"{network}{(Importing.Fate(c.App, network) is { Length: > 0 } fate ? ", " + fate : Importing.IsUnused(c.App, network) ? ", in your networks but not used yet" : network.IsOwn ? "" : ", as it came with the program")}");
             }
 
-            return await Answer(c, Listed(c, Wording.Count(meant.Count, "network", "networks")));
+            return await Answer(c, Listed(c, Wording.Count(meant.Count, "network", "networks"), notice.Length == 0 ? "" : ". " + notice));
         }
 
         var wanted = meant.Where(n => (isAll || names.Count > 0 || n.IsOwn) && Importing.Known(c.App, n) is null).ToList();
@@ -141,18 +146,18 @@ public static partial class Commands
         {
             wanted.ForEach(n => Show(c, n.ToString()));
             var result = Importing.AddAll(c.App, wanted, connects);
-            await Answer(c, asked.Length > 0 ? $"{result.Text}. {asked}" : result.Text);
+            await Answer(c, WithNotice(asked.Length > 0 ? $"{result.Text}. {asked}" : result.Text));
             await result.ConnectAsync(connects);
             return true;
         }
 
         if (asked.Length > 0)
         {
-            return await Answer(c, asked);
+            return await Answer(c, WithNotice(asked));
         }
 
-        return await Answer(c,
+        return await Answer(c, WithNotice(
             names.Count == 1 ? $"{names[0]} is in your networks already"
-            : meant.Any(n => n.IsOwn) || isAll || names.Count > 0 ? "All of them are in your networks already" : $"Nothing was changed in its {Wording.Count(found.Count, "network", "networks")}. To add them all, type /import -all and the file");
+            : meant.Any(n => n.IsOwn) || isAll || names.Count > 0 ? "All of them are in your networks already" : $"Nothing was changed in its {Wording.Count(found.Count, "network", "networks")}. To add them all, type /import -all and the file"));
     }
 }

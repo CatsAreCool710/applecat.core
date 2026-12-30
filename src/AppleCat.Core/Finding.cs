@@ -159,6 +159,7 @@ public sealed class Finding(ChatApp app)
             return problem;
         }
 
+        var asked = app.CommandNow?.Asked ?? app.Ask();
         var wanted = new FoundWords(words, here.Network.Names);
         bool Fits(ChatLine l) => search.Text.Length == 0 ? l is { IsChat: true, IsDeleted: false, IsMention: true } : wanted.Fits(l);
         bool FitsStored(StoredLine l) => l.Kind <= LineKind.Notice && !l.IsDeleted && (search.Text.Length == 0 ? l.IsMention : wanted.Has(l.Sender, FormattedText.Strip(l.Text), l.Time, l.IsMention));
@@ -171,7 +172,7 @@ public sealed class Finding(ChatApp app)
                 if (Fits(here.Lines[i]))
                 {
                     here.Search = (search.Text, here.Lines[i]);
-                    app.GoToLine(here, here.Lines[i]);
+                    app.GoToLine(here, here.Lines[i], asked);
                     return null;
                 }
             }
@@ -183,7 +184,13 @@ public sealed class Finding(ChatApp app)
 
             // Past the oldest line that is in, the history goes on. Only what leads to a match is taken in.
             var oldest = here.Lines.FirstOrDefault(l => !l.IsSeparator);
-            if (!here.IsTalk || !await here.Network.LoadToStoredAsync(here, FitsStored, words.Since, words.Until))
+            var found = here.IsTalk ? await here.Network.LoadToStoredAsync(here, FitsStored, words.Since, words.Until) : false;
+            if (found is null)
+            {
+                return "Older messages can't be read";
+            }
+
+            if (!found.Value)
             {
                 here.Search = (search.Text, null);
                 return from < here.Lines.Count ? "No older one. The next starts at the newest" : "Not found";

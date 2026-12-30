@@ -17,6 +17,7 @@
 
 using AppleCat.Core;
 using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
 
 namespace AppleCat.Core.Tests;
 
@@ -41,6 +42,50 @@ public sealed class PerNetworkTests : IDisposable
     [InlineData("chelp", "help*", false)]
     public void Highlight_words_can_have_wildcards(string text, string word, bool isIn) =>
         Assert.Equal(isIn, Mentions.IsIn(text, "", [word], CaseMapping.Rfc1459));
+
+    [Theory]
+    [InlineData("invited")]
+    [InlineData("reacted x")]
+    [InlineData("removed the reaction x")]
+    public void Invitations_and_reactions_follow_the_network_choice_for_mentions(string action) => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var a);
+        var b = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "other.test", Nick = "me", ConnectAtStart = false }).Open("#b", ConversationKind.Channel);
+        b.IsIn = true;
+        Assert.True(await Commands.TypedAsync(t.App, a, "/network set speech_mentions off"));
+        Assert.True(await Commands.TypedAsync(t.App, b, "/network set speech_mentions on"));
+
+        foreach (var here in new[] { a, b })
+        {
+            t.App.Current = here;
+            var network = here.Network;
+            network.Handle(ModelTests.Said("me", "hello", here.Name, id: "1", isOwn: true));
+            t.Listener.Take();
+            if (action == "invited")
+            {
+                network.Handle(new InvitedEvent("#cats", "me", new IrcSource("ann", "u", "h"), true) { Time = t.App.Clock.GetUtcNow() });
+            }
+            else
+            {
+                network.Handle(new ReactionEvent(new IrcSource("ann"), here.Name, "1", "x", true, false));
+                if (action == "removed the reaction x")
+                {
+                    t.Listener.Take();
+                    network.Handle(new ReactionEvent(new IrcSource("ann"), here.Name, "1", "x", false, false));
+                }
+            }
+
+            var heard = t.Listener.Take();
+            if (here == a)
+            {
+                Assert.Empty(heard);
+            }
+            else
+            {
+                Assert.Contains("ann " + action, Assert.Single(heard), StringComparison.Ordinal);
+            }
+        }
+    });
 
     [Fact]
     public void A_network_and_a_channel_have_settings_of_their_own() => OneThread.Run(async () =>

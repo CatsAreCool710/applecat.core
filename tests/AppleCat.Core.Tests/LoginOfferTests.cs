@@ -189,7 +189,7 @@ public class LoginOfferTests
         await server.Send("@+hexdroid.org/read=m3 :bob!b@h TAGMSG me");
         await t.Until(() => t.Conversation("bob").Find("m3")!.IsRead, "read");
         Assert.False(t.Conversation("bob").Find("m2")!.IsRead);
-        Assert.Single(server.Received, l => l.Contains("/read", StringComparison.Ordinal));
+        Assert.Single(await server.Rest(t), l => l.Contains("/read", StringComparison.Ordinal));
     });
 
     [Fact]
@@ -215,6 +215,7 @@ public class LoginOfferTests
         t.App.Client = new Asked("", "", "Fishing", "", "https://ann.example", "", "");
         await Commands.TypedAsync(t.App, t.Network.Server, "/profile");
         Assert.Equal("METADATA * SET homepage https://ann.example", await server.Expect("METADATA"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "Profile sent");
         await server.Send(":bob!b@h NICK robert");
         await t.Until(() => t.Network.Profiles.Of("robert").Count == 1, "his new nick");
     });
