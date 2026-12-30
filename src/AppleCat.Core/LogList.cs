@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.IO.Enumeration;
+
 namespace AppleCat.Core;
 
 /// <summary>One of the logs in a <see cref="LogList"/>.</summary>
@@ -298,10 +300,17 @@ public sealed class LogList(ChatApp app)
             return [path];
         }
 
+        // A link leads out of the folder that was chosen, or back into it. Files that are only kept online aren't links.
+        static bool IsLink(ref FileSystemEntry entry) => (entry.Attributes & FileAttributes.ReparsePoint) != 0 && entry.ToFileSystemInfo().LinkTarget is not null;
         var all = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        var files = new FileSystemEnumerable<string>(path, (ref entry) => entry.ToSpecifiedFullPath(), all)
+        {
+            ShouldIncludePredicate = (ref entry) => !entry.IsDirectory && !IsLink(ref entry),
+            ShouldRecursePredicate = (ref entry) => !IsLink(ref entry),
+        };
         return
         [
-            .. Directory.EnumerateFiles(path, "*", all)
+            .. files
                 .Where(f => Path.GetExtension(f) is { } ending && (ending.EndsWith("log", StringComparison.OrdinalIgnoreCase)
                     || ending.Equals(".txt", StringComparison.OrdinalIgnoreCase) || ending.Equals(".text", StringComparison.OrdinalIgnoreCase)))
                 .Order(StringComparer.OrdinalIgnoreCase),
