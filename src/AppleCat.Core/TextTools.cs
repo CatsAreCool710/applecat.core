@@ -69,6 +69,23 @@ public static partial class Mentions
                 end++;
             }
 
+            // Brackets can be punctuation around a name, or part of someone else's nick.
+            var (first, last) = (start, end);
+            while (first > 0 && CanBeInNick(plain[first - 1]))
+            {
+                first--;
+            }
+
+            while (last < plain.Length && CanBeInNick(plain[last]))
+            {
+                last++;
+            }
+
+            if ((first != start || last != end) && isTaken(plain[first..last]))
+            {
+                continue;
+            }
+
             var isOnlySigns = plain[start..i].All(Signs.Contains) && plain[(i + wanted.Length)..end].All(Signs.Contains);
             if (isOnlySigns && (end - start == wanted.Length || !isTaken(plain[start..end]))
                 && (!isStartOnly || start == 0 || (start == 1 && plain[0] == '@') || AddressedTo(plain).Contains(plain[start..end]))
@@ -139,6 +156,8 @@ public static partial class Mentions
     private static Regex PatternOf(string word) => new(
         $@"(?:^|[^\p{{L}}\p{{N}}_\-|`]){string.Join(@"\S*", word.Split('*').Select(Regex.Escape))}(?:$|[^\p{{L}}\p{{N}}_\-|`])",
         RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static bool CanBeInNick(char c) => IsNickLetter(c) || c is '[' or ']' or '{' or '}' or '\\' or '^' or '~';
 
     private static bool IsNickLetter(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or '|' or '`';
 }

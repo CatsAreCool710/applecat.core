@@ -43,6 +43,25 @@ public sealed class NamesTests
         Assert.Equal(doubtful, question is not null);
     }
 
+    [Theory]
+    [InlineData("bob[m]")]
+    [InlineData("bob^")]
+    [InlineData("bob\\away")]
+    [InlineData("bob{work}")]
+    [InlineData("[bob]")]
+    [InlineData("away]bob")]
+    public void A_longer_nick_counts_only_when_someone_has_it(string longer)
+    {
+        var mapping = CaseMapping.Rfc1459;
+        bool Taken(string name) => mapping.Fold(name) == mapping.Fold(longer);
+        Assert.False(Mentions.IsFor(longer + ": hello", "bob", mapping, Taken));
+        Assert.False(Mentions.IsFor("hi @" + longer.ToUpperInvariant(), "bob", mapping, Taken));
+        Assert.True(Mentions.IsFor("bob: hello", "bob", mapping, Taken));
+        Assert.True(Mentions.IsFor(longer + ": hello", "bob", mapping, _ => false));
+        Assert.True(Mentions.IsFor("[bob] hello", "bob", mapping, _ => false));
+        Assert.True(Mentions.IsFor(longer + ": hello", longer, mapping, _ => false));
+    }
+
     [Fact]
     public void Nicks_are_in_columns_that_fit_with_ops_first()
     {
