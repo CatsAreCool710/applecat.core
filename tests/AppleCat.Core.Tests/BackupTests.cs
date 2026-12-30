@@ -131,6 +131,65 @@ public sealed class BackupTests : IDisposable
         Assert.False(File.Exists(In("outside.txt")));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_backup_cannot_shorten_the_life_of_existing_messages_or_logs(bool withHistory) => OneThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var net = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        var settings = new Settings { Networks = [net], Preferences = new Preferences { HistoryDays = 7, LogDays = 7 } };
+        var path = In("old.zip");
+        Directory.CreateDirectory(In("one"));
+        await using (var source = new TestApp(settings: settings, folder: In("one")))
+        {
+            AddLines(source.App.History);
+            await Backup.CreateAsync(source.App, path, withHistory, null);
+        }
+
+        var folder = Directory.CreateDirectory(In("two")).FullName;
+        var log = In("two", "mine.txt");
+        File.WriteAllText(log, "old log");
+        File.SetLastWriteTimeUtc(log, now.AddDays(-10).UtcDateTime);
+        File.WriteAllLines(In("two", "own-logs.txt"), [log]);
+        var database = In("two", "history.db");
+        await using (var old = new HistoryStore(database))
+        {
+            AddLines(old);
+        }
+
+        var here = new Settings { Networks = [net] };
+        new SettingsStore(folder).Save(here);
+        await Backup.PrepareAsync(path, folder, null, _ => throw new InvalidOperationException(), HistoryLimits.Of(here.Preferences));
+        Backup.Finish(folder);
+        var restored = new SettingsStore(folder).Load();
+        await using var t = new TestApp(history: new HistoryStore(database), settings: restored, folder: folder);
+        await t.App.StartAsync();
+        Assert.Equal(withHistory ? 3 : 43, (await t.App.History.LatestAsync(net.Id, "ann", 50)).Length);
+        Assert.True(File.Exists(log));
+        Assert.Contains(t.Listener.Said, s => s.Contains("/set log_days 7 -yes", StringComparison.Ordinal));
+        if (!withHistory)
+        {
+            Assert.Contains(t.Listener.Said, s => s.Contains("40 lines of history", StringComparison.Ordinal));
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set history_days 7 -yes"));
+            Assert.Equal(3, (await t.App.History.LatestAsync(net.Id, "ann", 50)).Length);
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set log_days 7 -yes"));
+        await t.Until(() => !File.Exists(log), "the old log", 10);
+        var description = Backup.Look(path).Replaces;
+        Assert.Contains("7 days", description, StringComparison.Ordinal);
+        Assert.Equal(!withHistory, description.Contains("Your history stays", StringComparison.Ordinal));
+
+        void AddLines(HistoryStore history)
+        {
+            for (var i = 0; i < 43; i++)
+            {
+                history.Add(net.Id, "ann", new StoredLine(now.AddDays(i < 40 ? -10 : 0), LineKind.Message, "ann", $"line {i}"));
+            }
+        }
+    });
+
     [Fact]
     public void A_folder_of_the_user_with_that_name_stays() => OneThread.Run(async () =>
     {

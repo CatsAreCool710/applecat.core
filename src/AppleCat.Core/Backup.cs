@@ -20,6 +20,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace AppleCat.Core;
 
@@ -29,9 +30,37 @@ public sealed record BackupContents(bool HasHistory, bool HasScripts, bool HasPa
     /// <summary>The folders in it, as the user knows them. What is in those now is replaced as a whole.</summary>
     public string Folders { get; init; } = "";
 
+    public HistoryLimits Limits { get; init; } = new(0, 0, 0, 0);
+
+    private string Retention()
+    {
+        var text = HasHistory ? "" : " Your history stays.";
+        if (Limits.Days > 0)
+        {
+            text += $" The backup keeps history for {Wording.Count(Limits.Days, "day", "days")}.";
+        }
+
+        if (Limits.EventDays > 0)
+        {
+            text += $" It keeps events for {Wording.Count(Limits.EventDays, "day", "days")}.";
+        }
+
+        if (Limits.Megabytes > 0)
+        {
+            text += $" It keeps up to {Limits.Megabytes} MB of history.";
+        }
+
+        if (Limits.LogDays > 0)
+        {
+            text += $" It keeps text logs for {Wording.Count(Limits.LogDays, "day", "days")} after the last line.";
+        }
+
+        return text + (!HasHistory || Limits.LogDays > 0 ? " Shorter limits for files you keep here wait for your agreement." : "");
+    }
+
     /// <summary>What restoring it does, to say before.</summary>
     public string Replaces => $"This replaces: settings{(Folders.Length > 0 ? ", " + Folders : "")}{(HasHistory ? ", history" : "")}. "
-        + $"What you have now is kept in the folder {Backup.Replaced}, beside your settings, until the next time you restore.";
+        + $"What you have now is kept in the folder {Backup.Replaced}, beside your settings, until the next time you restore." + Retention();
 }
 
 /// <summary>The password isn't the one that the backup was made with.</summary>
@@ -228,13 +257,37 @@ public static class Backup
         }
     }
 
+    private static HistoryLimits LimitsOf(ZipArchiveEntry settings)
+    {
+        try
+        {
+            using var stream = settings.Open();
+            using var json = JsonDocument.Parse(stream);
+            if (json.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException("Its settings can't be read");
+            }
+
+            json.RootElement.TryGetProperty(nameof(Settings.Preferences), out var p);
+            int Number(string name) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var count) ? count : 0;
+            return new(Number(nameof(Preferences.HistoryDays)), Number(nameof(Preferences.EventDays)),
+                Number(nameof(Preferences.HistoryMegabytes)), Number(nameof(Preferences.LogDays)));
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException("Its settings can't be read", e);
+        }
+    }
+
     /// <summary>What is in a file. Throws an <see cref="InvalidDataException"/> when it isn't a backup.</summary>
     public static BackupContents Look(string path)
     {
         using var zip = ZipFile.OpenRead(path);
-        return zip.GetEntry(SettingsName) is null ? throw new InvalidDataException("It isn't an AppleCat backup")
+        return zip.GetEntry(SettingsName) is not { } settings ? throw new InvalidDataException("It isn't an AppleCat backup")
             : new(zip.GetEntry(HistoryName) is not null, zip.Entries.Any(e => IsScript(NameOf(e))), zip.GetEntry(PasswordsName) is not null)
             {
+                Limits = settings.Length == 0 ? new(0, 0, 0, 0) : LimitsOf(settings),
                 Folders = string.Join(", ", _folderNames.Where(f => zip.Entries.Any(e => NameOf(e).StartsWith(f.Folder + "/", StringComparison.Ordinal))).Select(f => f.Name)),
             };
     }
@@ -247,7 +300,8 @@ public static class Backup
     /// <param name="dataFolder">Where AppleCat keeps its data.</param>
     /// <param name="password">What the passwords in it are encrypted with, or null to leave them.</param>
     /// <param name="protect">Makes what keeps passwords in a folder on this computer.</param>
-    public static Task PrepareAsync(string path, string dataFolder, string? password, Func<string, ISecretStore> protect)
+    /// <param name="current">The limits agreed to here, or null to keep everything here until asked.</param>
+    public static Task PrepareAsync(string path, string dataFolder, string? password, Func<string, ISecretStore> protect, HistoryLimits? current = null)
     {
         ArgumentNullException.ThrowIfNull(protect);
         return Task.Run(() =>
@@ -264,11 +318,21 @@ public static class Backup
                 Directory.CreateDirectory(ready);
                 var passwords = Unpack(path, ready);
                 var store = new SettingsStore(ready);
-                _ = store.Load();
+                var restored = store.Load();
                 if (store.Problem is { } problem)
                 {
                     throw new InvalidDataException("Its settings can't be read: " + problem);
                 }
+
+                // Text logs stay here. Only the history that came with the backup can keep its own limits.
+                var here = current ?? new HistoryLimits(0, 0, 0, 0);
+                var agreed = File.Exists(Path.Combine(ready, HistoryName))
+                    ? (restored.AgreedLimits ?? HistoryLimits.Of(restored.Preferences)) with { LogDays = here.LogDays }
+                    : here;
+                var file = Path.Combine(ready, SettingsName);
+                var all = JsonNode.Parse(File.ReadAllText(file)) as JsonObject ?? throw new InvalidDataException("Its settings can't be read");
+                all[nameof(Settings.AgreedLimits)] = JsonSerializer.SerializeToNode(agreed, SettingsJson.Default.HistoryLimits);
+                File.WriteAllText(file, all.ToJsonString(SettingsJson.Default.Options));
 
                 if (passwords is not null && !string.IsNullOrEmpty(password))
                 {
