@@ -202,6 +202,145 @@ public sealed class BackupTests : IDisposable
         Assert.Equal("mine", File.ReadAllText(Assert.Single(Directory.GetFiles(In("two"), "my notes.txt", SearchOption.AllDirectories))));
     });
 
+    [Theory]
+    [InlineData("history.db")]
+    [InlineData("settings.json")]
+    public void A_file_in_use_leaves_the_whole_restore_for_the_next_start(string held)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            // Other systems can move a file that is open.
+            return;
+        }
+
+        Directory.CreateDirectory(In("restore"));
+        foreach (var part in new[] { "history.db", "history.db-wal", "history.db-shm", "settings.json", "settings.json.old" })
+        {
+            File.WriteAllText(In(part), "old " + part);
+        }
+
+        File.WriteAllText(In("restore", "history.db"), "new history");
+        File.WriteAllText(In("restore", "settings.json"), "new settings");
+        Directory.CreateDirectory(In("scripts"));
+        Directory.CreateDirectory(In("restore", "scripts"));
+        File.WriteAllText(In("scripts", "old.js"), "old");
+        File.WriteAllText(In("restore", "scripts", "new.js"), "new");
+        using (var file = File.OpenRead(In("restore", held)))
+        using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+        using (limit.Token.Register(file.Dispose))
+        {
+            var start = TimeProvider.System.GetTimestamp();
+            Assert.ThrowsAny<IOException>(() => Backup.Finish(_folder));
+            Assert.Equal("old history.db", File.ReadAllText(In("history.db")));
+            Assert.Equal("old history.db-wal", File.ReadAllText(In("history.db-wal")));
+            Assert.Equal("old history.db-shm", File.ReadAllText(In("history.db-shm")));
+            Assert.Equal("old settings.json", File.ReadAllText(In("settings.json")));
+            Assert.Equal("old settings.json.old", File.ReadAllText(In("settings.json.old")));
+            Assert.True(File.Exists(In("scripts", "old.js")));
+            Assert.True(File.Exists(In("restore", "scripts", "new.js")));
+            Assert.True(TimeProvider.System.GetElapsedTime(start) >= TimeSpan.FromSeconds(2));
+        }
+
+        Backup.Finish(_folder);
+        Assert.Equal("new history", File.ReadAllText(In("history.db")));
+        Assert.Equal("new settings", File.ReadAllText(In("settings.json")));
+        Assert.Equal("old " + held, File.ReadAllText(In(Backup.Replaced, held)));
+        Assert.True(File.Exists(In("scripts", "new.js")));
+        Assert.False(Directory.Exists(In("restore")));
+    }
+
+    [Theory]
+    [InlineData("history.db")]
+    [InlineData("settings.json")]
+    public void Several_starts_after_a_broken_restore_keep_every_copy(string part)
+    {
+        Directory.CreateDirectory(In("restore"));
+        Directory.CreateDirectory(In(Backup.Replaced));
+        File.WriteAllText(In("restore", "history.db"), "new history");
+        File.WriteAllText(In("restore", "settings.json"), "new settings");
+        File.WriteAllText(In(Backup.Replaced, part), "original");
+        File.WriteAllText(In(Backup.Replaced, part + ".between"), "first");
+        File.WriteAllText(In(part), "second");
+        for (var i = 0; i < 3; i++)
+        {
+            Backup.Finish(_folder);
+        }
+
+        Assert.Equal("new history", File.ReadAllText(In("history.db")));
+        Assert.Equal("new settings", File.ReadAllText(In("settings.json")));
+        Assert.Equal("original", File.ReadAllText(In(Backup.Replaced, part)));
+        Assert.Equal("first", File.ReadAllText(In(Backup.Replaced, part + ".between")));
+        Assert.Equal("second", File.ReadAllText(In(Backup.Replaced, part + ".between.2")));
+    }
+
+    [Theory]
+    [InlineData("history.db", "-wal", "-shm")]
+    [InlineData("settings.json", ".old", ".old")]
+    public void Files_that_go_together_keep_the_same_name_after_an_interrupted_restore(string part, string extra, string held)
+    {
+        Directory.CreateDirectory(In("restore"));
+        Directory.CreateDirectory(In(Backup.Replaced));
+        File.WriteAllText(In("restore", "settings.json"), "new settings");
+        File.WriteAllText(In("restore", part), "new");
+        File.WriteAllText(In(Backup.Replaced, part), "original");
+        File.WriteAllText(In(Backup.Replaced, part + ".between" + held), "earlier");
+        File.WriteAllText(In(part), "second");
+        File.WriteAllText(In(part + extra), "with the second");
+
+        Backup.Finish(_folder);
+
+        Assert.False(File.Exists(In(Backup.Replaced, part + extra)));
+        Assert.Equal("original", File.ReadAllText(In(Backup.Replaced, part)));
+        Assert.Equal("earlier", File.ReadAllText(In(Backup.Replaced, part + ".between" + held)));
+        Assert.Equal("second", File.ReadAllText(In(Backup.Replaced, part + ".between.2")));
+        Assert.Equal("with the second", File.ReadAllText(In(Backup.Replaced, part + ".between.2" + extra)));
+    }
+
+    [Fact]
+    public void A_second_restore_that_cannot_start_leaves_the_first_one_whole() => OneThread.Run(async () =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var path = await MakeAsync(hasHistory: false, password: null);
+        Directory.CreateDirectory(In("two", "restore"));
+        var first = In("two", "restore", "history.db");
+        var second = In("two", "restore", "settings.json");
+        File.WriteAllText(first, "waiting history");
+        File.WriteAllText(second, "{}");
+        using (File.OpenRead(second))
+        {
+            var error = await Assert.ThrowsAnyAsync<Exception>(() => Backup.PrepareAsync(path, In("two"), null, _ => new MemorySecretStore()));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+        }
+
+        Backup.Finish(In("two"));
+        Assert.Equal("waiting history", File.ReadAllText(In("two", "history.db")));
+        Assert.Equal("{}", File.ReadAllText(In("two", "settings.json")));
+    });
+
+    [Fact]
+    public void Another_restore_keeps_what_an_unfinished_one_moved() => OneThread.Run(async () =>
+    {
+        var path = await MakeAsync(hasHistory: true, password: null);
+        for (var i = 0; i < 2; i++)
+        {
+            Directory.CreateDirectory(In("two", "restore"));
+            Directory.CreateDirectory(In("two", Backup.Replaced));
+            File.WriteAllText(In("two", "restore", "settings.json"), "{}");
+            File.WriteAllText(In("two", Backup.Replaced, "settings.json"), "{}");
+            File.WriteAllText(In("two", Backup.Replaced, "history.db"), "old " + i);
+            await Backup.PrepareAsync(path, In("two"), null, _ => new MemorySecretStore());
+        }
+
+        Backup.Finish(In("two"));
+        var saved = Directory.GetDirectories(In("two"), Backup.Replaced + "-*");
+        Assert.Equal(["old 0", "old 1"], saved.Select(d => File.ReadAllText(Path.Combine(d, "history.db"))).Order(StringComparer.Ordinal));
+        Assert.StartsWith("SQLite", File.ReadAllText(In("two", "history.db")), StringComparison.Ordinal);
+    });
+
     [Fact]
     public void One_that_was_broken_off_goes_on_and_loses_nothing()
     {

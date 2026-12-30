@@ -355,19 +355,47 @@ public static class Backup
                     }
                 }
 
-                // What an earlier one replaced goes now, and not when this one is put in place:
-                // that can be broken off, and then what it did already must stay.
-                var replaced = Path.Combine(dataFolder, Replaced);
-                if (Directory.Exists(replaced) && !IsWaiting(replaced) && Directory.EnumerateFileSystemEntries(replaced).Any())
+                // Move a previous restore aside in one piece until the new one is ready.
+                var unfinished = IsWaiting(waiting);
+                var previous = waiting + $"-{Guid.NewGuid():N}";
+                if (Directory.Exists(waiting))
                 {
-                    // It may be a folder of the user's own, so it stays, under another name.
-                    Directory.Move(replaced, $"{replaced}-{Guid.NewGuid():N}");
+                    Move(waiting, previous);
                 }
 
-                Clear(replaced, waiting);
+                try
+                {
+                    var replaced = Path.Combine(dataFolder, Replaced);
+                    if (Directory.Exists(replaced) && (unfinished || !IsWaiting(replaced)) && Directory.EnumerateFileSystemEntries(replaced).Any())
+                    {
+                        // The only copy of a file can be here, or the whole folder can be the user's own.
+                        Move(replaced, $"{replaced}-{Guid.NewGuid():N}");
+                    }
+                    else
+                    {
+                        Clear(replaced);
+                    }
 
-                // All of it is there from this moment on.
-                Directory.Move(ready, waiting);
+                    Move(ready, waiting);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (Directory.Exists(previous))
+                    {
+                        Move(previous, waiting);
+                    }
+
+                    throw;
+                }
+
+                try
+                {
+                    Clear(previous);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The new one is in place. What was left of the old one stays under its other name.
+                }
             }
             finally
             {
@@ -502,22 +530,97 @@ public static class Backup
         Directory.CreateDirectory(replaced);
 
         // The settings come last: as long as they are there, it isn't finished.
-        foreach (var from in Directory.EnumerateFileSystemEntries(waiting).OrderBy(f => Path.GetFileName(f) == SettingsName).ToList())
+        var moved = new Stack<(string From, string To)>();
+        void Put(string from, string to)
         {
-            var name = Path.GetFileName(from);
-            foreach (var part in name == HistoryName ? [name, name + "-wal", name + "-shm"] : name == SettingsName ? [name, name + ".old"] : new[] { name })
+            Move(from, to);
+            moved.Push((from, to));
+        }
+
+        try
+        {
+            foreach (var from in Directory.EnumerateFileSystemEntries(waiting).OrderBy(f => Path.GetFileName(f) == SettingsName).ToList())
             {
-                var old = Path.Combine(dataFolder, part);
-                if (Path.Exists(old))
+                var name = Path.GetFileName(from);
+                string[] parts = name switch
                 {
-                    Directory.Move(old, Path.Combine(replaced, part));
+                    HistoryName => ["", "-wal", "-shm"],
+                    SettingsName => ["", ".old"],
+                    _ => [""],
+                };
+                var place = PlaceFor(Path.Combine(replaced, name), parts);
+                foreach (var part in parts)
+                {
+                    var old = Path.Combine(dataFolder, name + part);
+                    if (Path.Exists(old))
+                    {
+                        Put(old, place + part);
+                    }
+                }
+
+                Put(from, Path.Combine(dataFolder, name));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The program will start anyway. Give it back its settings and history together.
+            Exception? problem = null;
+            while (moved.TryPop(out var step))
+            {
+                try
+                {
+                    Move(step.To, step.From);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    problem ??= error;
                 }
             }
 
-            Directory.Move(from, Path.Combine(dataFolder, name));
+            if (problem is not null)
+            {
+                throw new IOException($"{e.Message} Some files couldn't be put back: {problem.Message}", e);
+            }
+
+            throw;
         }
 
         Directory.Delete(waiting);
+    }
+
+    // What is here already is the original. A start in between may have written another copy.
+    private static string PlaceFor(string path, string[] parts)
+    {
+        bool Taken(string name) => parts.Any(part => Path.Exists(name + part));
+        if (!Taken(path))
+        {
+            return path;
+        }
+
+        var place = path + ".between";
+        for (var number = 2; Taken(place); number++)
+        {
+            place = $"{path}.between.{number}";
+        }
+
+        return place;
+    }
+
+    private static void Move(string from, string to)
+    {
+        var start = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && TimeProvider.System.GetElapsedTime(start) < TimeSpan.FromSeconds(2))
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 
     /// <summary>Its name with /, as Windows takes both. One that leads elsewhere by dots isn't from us, and could pass for something else.</summary>
