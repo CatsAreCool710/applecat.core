@@ -74,19 +74,33 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
     public async Task<bool> ReplyAsync(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        var network = Conversation.Network;
+        var app = network.App;
         var where = Conversation;
+        Conversation Open() => where.IsPrivate ? network.OpenChat(where.Name) : network.OpenLeft(where.Name);
         if (text.Trim().Length == 0)
         {
-            where.MarkAllRead();
+            if (!where.IsClosed)
+            {
+                where.MarkAllRead();
+            }
+
             return false;
         }
 
-        var network = where.Network;
-        var app = network.App;
+        if (where.IsClosed && app.Networks.Contains(network))
+        {
+            where = Open();
+        }
+
         if (app.Networks.Contains(network) && await app.AsUserAsync(() => where.IsPrivate ? network.SayAsync(where, text)
             : network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId)))
         {
-            where.MarkAllRead();
+            if (!where.IsClosed)
+            {
+                where.MarkAllRead();
+            }
+
             return true;
         }
 
@@ -108,7 +122,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
 
         if (where.IsClosed)
         {
-            where = where.IsPrivate ? network.OpenChat(where.Name) : network.OpenLeft(where.Name);
+            where = Open();
         }
 
         where.Give(text);

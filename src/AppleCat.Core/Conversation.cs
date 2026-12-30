@@ -361,6 +361,7 @@ public sealed partial class Conversation : ObservableObject
         if (text.Length > 0)
         {
             _waiting.Add(text);
+            Network.App.Given(this);
             TextWaiting?.Invoke();
             Network.App.SaveSoon();
         }

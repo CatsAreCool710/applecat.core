@@ -68,8 +68,13 @@ public sealed class AlertTests
     public void The_box_takes_everything_waiting_for_it_once() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a, []);
+        List<Conversation> waiting = [];
+        t.App.TextWaiting += waiting.Add;
         a.Give("one");
         a.Give("two");
+        t.Network.Server.Give("a command");
+        Assert.Equal([a, a, t.Network.Server], waiting);
+        Assert.Equal("a command", t.Network.Server.TakeWaiting());
         t.App.Current = a;
         a.Draft = "the box before switching";
         t.App.Current = t.Network.Server;
@@ -93,6 +98,93 @@ public sealed class AlertTests
         Assert.NotSame(alert.Conversation, t.Network.Find(name));
         Assert.Equal("one moment", t.Conversation(name).TakeWaiting());
         Assert.Empty(alert.Conversation.Waiting);
+    });
+
+    [Fact]
+    public void A_reply_marks_the_reopened_chat_read() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.IsActive = false;
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Send(":ann!a@h PRIVMSG me :hello");
+        await t.Until(() => t.Alerts.Any(a => a.Kind == AlertKind.PrivateMessage), "a notification");
+        var alert = t.Alerts.Last(a => a.Kind == AlertKind.PrivateMessage);
+        await t.Network.CloseAsync(alert.Conversation);
+        Assert.Equal(1, alert.Conversation.Unread);
+        var chat = t.Network.OpenChat("ann");
+        chat.Draft = "something else";
+        await server.Send(":ann!a@h PRIVMSG me :again");
+        await t.Until(() => chat.Unread == 1, "another message");
+        Assert.True(await alert.ReplyAsync("yes"));
+        await server.Expect("PRIVMSG ann yes");
+        Assert.Equal(0, chat.Unread);
+        Assert.Equal(1, alert.Conversation.Unread);
+        Assert.Equal("something else", chat.Draft);
+        Assert.Empty(chat.Waiting);
+    });
+
+    [Fact]
+    public void A_direct_reply_stays_with_the_direct_chat() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _, []);
+        var ordinary = t.Network.OpenChat("ann");
+        var direct = t.Network.OpenChat("=ann");
+        t.Network.HearDirect(Said("ann", "hello", "=ann"));
+        var alert = Assert.Single(t.Alerts);
+        Assert.Same(direct, alert.Conversation);
+        await t.Network.CloseAsync(direct);
+        var chat = t.Network.OpenChat("=ann");
+        chat.Draft = "something else";
+        Assert.False(await alert.ReplyAsync("one moment"));
+        Assert.Equal("something else", chat.Draft);
+        Assert.Equal("one moment", chat.TakeWaiting());
+        Assert.Empty(direct.Waiting);
+        Assert.Empty(ordinary.Waiting);
+    });
+
+    [Fact]
+    public void A_waiting_reply_keeps_an_idle_chat_open() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = InChannel(out _, [], clock);
+        t.App.Preferences.ChatsCloseAfter = 60;
+        var ann = t.Network.OpenChat("ann");
+        ann.Give("one moment");
+        clock.Advance(TimeSpan.FromMinutes(61));
+        t.App.Tick();
+        Assert.Same(ann, t.Network.Find("ann"));
+    });
+
+    [Theory]
+    [InlineData("", "one two")]
+    [InlineData("a draft", "a draft one two")]
+    public void What_waits_is_saved_like_a_draft(string draft, string both) => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var channel, []);
+        var ann = t.Network.OpenChat("ann");
+        ann.Draft = draft;
+        ann.IsDraftTyped = true;
+        ann.Give("one");
+        ann.Give("two");
+        t.Network.Remember();
+        t.Network.Remember();
+        Assert.Equal(both, ann.Config!.Draft);
+        Assert.False(ann.Config.IsDraftTyped);
+        Assert.Equal(draft, ann.Draft);
+        Assert.Equal("one two", ann.TakeWaiting());
+        t.Network.Remember();
+        Assert.Equal(draft, ann.Config.Draft);
+
+        channel.Give("in the channel");
+        await t.Network.CloseAsync(channel);
+        Assert.Equal("in the channel", t.Network.OpenLeft("#a").Draft);
+        ann.IsKept = false;
+        ann.Give("not kept");
+        t.Network.Remember();
+        Assert.Empty(ann.Config.Draft);
+        Assert.Equal("not kept", ann.TakeWaiting());
     });
 
     [Fact]

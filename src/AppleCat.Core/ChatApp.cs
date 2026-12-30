@@ -378,6 +378,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public event Action<Alert>? Alerted;
 
+    /// <summary>Text is waiting for the box that shows this very conversation.</summary>
+    public event Action<Conversation>? TextWaiting;
+
+    internal void Given(Conversation where) => TextWaiting?.Invoke(where);
+
     /// <summary>A sound to play now.</summary>
     public event Action<SoundEvent>? Sounded;
 
@@ -2325,7 +2330,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         var before = Clock.GetUtcNow() - TimeSpan.FromMinutes(Preferences.ChatsCloseAfter);
-        foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0 }
+        foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0, Waiting.Count: 0 }
             && c != Current && !c.IsPart && !HasOwnWindow(c) && Splits.Of(c) is null && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > c.Network.ServerTime.AddMinutes(-Preferences.ChatsCloseAfter))).ToList())
         {
             _ = chat.Network.CloseAsync(chat, isByUser: false);

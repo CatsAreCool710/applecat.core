@@ -621,7 +621,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         Config.SeenUpTo = _irc?.SeenUpTo ?? Config.SeenUpTo;
         Strangers.Remember();
-        foreach (var conversation in Conversations.Where(c => c.IsTalk && (c.Draft.Length > 0 || c.Config is { Draft.Length: > 0 })))
+        foreach (var conversation in Conversations.Where(c => c.IsTalk && (c.Draft.Length > 0 || c.Waiting.Count > 0 || c.Config is { Draft.Length: > 0 })))
         {
             KeepDraft(conversation);
         }
@@ -631,9 +631,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void KeepDraft(Conversation conversation)
     {
         var config = conversation.Remember();
+        var draft = conversation.WithWaiting(conversation.Draft);
         config.Draft = conversation.IsKept && !Encrypts(conversation.Name) && Otr.StateOf(conversation.Name) == OtrState.Off
-            && !App.DirectChats.IsSecret(this, conversation.Name) && !Commands.HasSecret(App, conversation, conversation.Draft) ? conversation.Draft : "";
-        config.IsDraftTyped = config.Draft.Length > 0 && conversation.IsDraftTyped;
+            && !App.DirectChats.IsSecret(this, conversation.Name) && !Commands.HasSecret(App, conversation, draft) ? draft : "";
+        config.IsDraftTyped = config.Draft.Length > 0 && conversation.IsDraftTyped && conversation.Waiting.Count == 0;
     }
 
     public void CheckNow() => _irc?.CheckNow();
@@ -1038,7 +1039,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         App.Closing(conversation);
-        if (conversation.Config is { Draft.Length: > 0 } || (conversation.IsTalk && conversation.Draft.Length > 0))
+        if (conversation.Config is { Draft.Length: > 0 } || (conversation.IsTalk && (conversation.Draft.Length > 0 || conversation.Waiting.Count > 0)))
         {
             // Or what was sent since the settings were last written would be in the message box again.
             KeepDraft(conversation);
