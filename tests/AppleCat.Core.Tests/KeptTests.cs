@@ -361,6 +361,91 @@ public sealed class KeptTests
     });
 
     [Fact]
+    public void The_next_ten_buffers_have_a_number_setting_of_their_own() => OneThread.Run(async () =>
+    {
+        await using var t = App(out _);
+        var p = t.App.Preferences;
+        var setting = Assert.Single(Options.Program, o => o.Name == "keys_more_buffers");
+        var usual = OperatingSystem.IsMacOS() ? "ctrl_alt" : "alt_shift";
+        Assert.Equal(usual, setting.Read(p));
+        Assert.False(await Type(t, "/set keys_more_buffers ctrl"));
+        Assert.Contains("messages", t.Listener.Take()[^1], StringComparison.Ordinal);
+        Assert.Equal(usual, setting.Read(p));
+        Assert.False(await Type(t, "/set keys_messages " + usual));
+        Assert.Contains("11 to 20", t.Listener.Take()[^1], StringComparison.Ordinal);
+        Assert.True(await Type(t, "/set keys_more_buffers none"));
+        Assert.True(await Type(t, "/set keys_messages " + usual));
+        Assert.True(await Type(t, "/set keys_more_buffers ctrl"));
+        Assert.Equal("ctrl", setting.Read(p));
+        Assert.Equal(OperatingSystem.IsMacOS(), setting.Choices.Contains("ctrl_alt"));
+        if (!OperatingSystem.IsMacOS())
+        {
+            Assert.False(await Type(t, "/set keys_more_buffers ctrl_alt"));
+            Assert.Equal("ctrl", setting.Read(p));
+        }
+    });
+
+    [Theory]
+    [InlineData(false, "none", "alt_shift")]
+    [InlineData(true, "none", "ctrl_alt")]
+    [InlineData(false, "message", "none")]
+    [InlineData(false, "command", "none")]
+    [InlineData(false, "action", "none")]
+    [InlineData(true, "command", "none")]
+    [InlineData(false, "terminal", "alt_shift")]
+    public void Old_shortcuts_have_first_choice_of_numbers(bool mac, string other, string expected)
+    {
+        var before = Needs.IsMac;
+        try
+        {
+            Needs.IsMac = () => mac;
+            var p = new Preferences();
+            var held = mac ? "Ctrl+Alt+" : "Alt+Shift+";
+            var keys = held + "0, S";
+            var action = "speech";
+            switch (other)
+            {
+                case "message":
+                    p.MessageKeys = NumberKeys.AltShift;
+                    break;
+                case "command":
+                    p.CommandKeys[keys] = "/status";
+                    break;
+                case "action":
+                    p.Keys[action] = held + "1";
+                    break;
+                case "terminal":
+                    p.CommandKeys["terminal/" + keys] = "/status";
+                    p.Keys["terminal/" + action] = held + "1";
+                    break;
+            }
+
+            NumberKeyUses.Check(p);
+            var setting = Assert.Single(Options.Program, o => o.Name == "keys_more_buffers");
+            Assert.Equal(expected, setting.Read(p));
+            Assert.Equal(other == "message" ? NumberKeys.AltShift : NumberKeys.Ctrl, p.MessageKeys);
+            if (other is "action" or "command")
+            {
+                Assert.Equal("a shortcut", NumberKeyUses.Taken(p, mac ? NumberKeys.CtrlAlt : NumberKeys.AltShift, 3));
+                Assert.NotNull(setting.Write(p, mac ? "ctrl_alt" : "alt_shift"));
+                Assert.Equal("none", setting.Read(p));
+                if (other == "command")
+                {
+                    Assert.Equal("/status", p.CommandKeys[keys]);
+                }
+                else
+                {
+                    Assert.Equal(held + "1", p.Keys[action]);
+                }
+            }
+        }
+        finally
+        {
+            Needs.IsMac = before;
+        }
+    }
+
+    [Fact]
     public void Variables_are_written_as_the_user_wants() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(new DateTime(2026, 12, 1, 17, 30, 0, DateTimeKind.Local)));

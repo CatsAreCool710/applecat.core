@@ -256,15 +256,58 @@ public sealed class ExtensionTests : IDisposable
             draft = new ScriptDraft(path);
             Assert.Equal(DraftState.Unreadable, draft.State);
             Assert.Equal(old, draft.FileName);
+            Assert.False(string.IsNullOrWhiteSpace(draft.Problem));
         }
 
         draft.Forget();
         draft.Keep("new");
         Assert.NotEqual(old, draft.FileName);
+        Assert.Empty(draft.Problem);
         Assert.Equal("new", new ScriptDraft(path).Text);
         draft.Forget();
         Assert.Equal("unread", File.ReadAllText(old));
         Assert.Equal("unread", new ScriptDraft(path).Text);
+    });
+
+    [Fact]
+    public void Choosing_the_newer_script_keeps_its_next_changes_separate() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var old = new ScriptDraft(path);
+        old.Keep("earlier");
+        File.WriteAllText(path, "updated");
+        var edit = new ScriptDraft(path);
+        Assert.Equal(DraftState.ScriptChanged, edit.State);
+        edit.StartFromCurrent();
+        edit.Forget();
+        Assert.Equal("earlier", File.ReadAllText(old.FileName));
+        edit.Keep("latest");
+        Assert.NotEqual(old.FileName, edit.FileName);
+        Assert.Equal("earlier", File.ReadAllText(old.FileName));
+        var reopened = new ScriptDraft(path);
+        Assert.Equal(DraftState.There, reopened.State);
+        Assert.Equal("latest", reopened.Text);
+        reopened.Forget();
+        Assert.Equal(DraftState.ScriptChanged, new ScriptDraft(path).State);
+    });
+
+    [Fact]
+    public void Starting_from_a_saved_script_leaves_another_editors_draft_alone() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var other = new ScriptDraft(path);
+        other.Keep("another editor");
+        var saved = new ScriptDraft(path);
+        Assert.Equal(DraftState.There, saved.State);
+        saved.StartFromCurrent();
+        saved.Keep("my next changes");
+        Assert.NotEqual(other.FileName, saved.FileName);
+        Assert.Equal("another editor", File.ReadAllText(other.FileName));
+        Assert.Equal("my next changes", new ScriptDraft(path).Text);
+        saved.Forget();
+        Assert.Equal("another editor", new ScriptDraft(path).Text);
     });
 
     [Fact]
@@ -301,6 +344,7 @@ public sealed class ExtensionTests : IDisposable
         {
             var second = new ScriptDraft(path);
             Assert.Equal(DraftState.Unreadable, second.State);
+            Assert.False(string.IsNullOrWhiteSpace(second.Problem));
             second.Keep("second");
             Assert.NotEqual(original.FileName, second.FileName);
             second.Forget();
@@ -860,11 +904,12 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(["mood"], own.Variables.Select(v => v.Name));
         Assert.Equal([("Short", "$mood"), ("Long", "I am $mood")], own.OwnSettings.Single(s => s.Name == "says").Presets);
 
-        var hug = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Nick, t.App.Current!));
-        Assert.True(hug.RunOn!(new(t.App.Current, "bob")));
+        var bob = new ActionTarget(t.App.Current, "bob");
+        var hug = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Nick, bob));
+        Assert.True(hug.RunOn!(bob));
         Assert.Contains($"greeted bob in {t.App.Current!.Name}, no message", Said(t));
-        Assert.Empty(t.App.Extensions.ActionsFor(ActionPlace.Message, t.App.Current!));
-        var wave = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Tools, t.App.Current!));
+        Assert.Empty(t.App.Extensions.ActionsFor(ActionPlace.Message, new ActionTarget(t.App.Current)));
+        var wave = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Tools, new ActionTarget(t.App.Current)));
         Assert.Equal("Ctrl+Alt+W", wave.Keys);
         Assert.True(wave.Run());
         Assert.Contains("waved", Said(t));

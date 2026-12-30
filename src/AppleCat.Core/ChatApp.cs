@@ -1840,11 +1840,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>What the user turned off that a sound needs, or null when nothing holds it back.</summary>
     private string? WhySilent(SoundEvent sound, Conversation? where, string? from, bool isPrivate, bool isChosen)
     {
-        var isAboutUs = sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
+        var isAboutUs = isChosen ? from is null : sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
         return !Preferences.PlaysSounds ? "sounds are off"
             : !isChosen && !Sounds.IsOn(Preferences, sound) ? "it is off in the sound profile"
             : where is { MutesSounds: true } ? $"sounds are off in {where.Title}"
             : where is { IsMuted: true } ? $"{where.Title} is muted"
+            : !isAboutUs && Quiet.SystemMutesSounds ? "the system is quiet"
             : !isAboutUs && Quiet.Holds(from, isPrivate) ? "do not disturb is on"
             : !IsActive && !IsLeaving && !Preferences.PlaysSoundsInBackground ? "AppleCat is in the background"
             : !IsActive && sound == SoundEvent.Typing && !Preferences.PlaysTypingInBackground ? "typing has no sound in the background"
@@ -1906,7 +1907,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
         else if (PersonSounds.FileOf(DataFolder, sound) is { } file)
         {
-            SoundFile(file, about);
+            SoundFile(file, about, isPreview: true);
         }
     }
 
@@ -1951,9 +1952,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Plays the file of a script or plugin, under the same settings as AppleCat's own sounds. False when it stays silent.</summary>
-    internal bool SoundFile(string path, string about)
+    internal bool SoundFile(string path, string about, bool isPreview = false)
     {
-        if (!Preferences.PlaysSounds || (!IsActive && !Preferences.PlaysSoundsInBackground) || IsQuiet)
+        if (!Preferences.PlaysSounds || (!IsActive && !Preferences.PlaysSoundsInBackground) || IsQuiet || (!isPreview && Quiet.SystemMutesSounds))
         {
             return false;
         }

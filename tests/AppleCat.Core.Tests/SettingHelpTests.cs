@@ -88,7 +88,20 @@ public sealed class SettingHelpTests
                 }
             }
 
-            Check(Options.Program, "/set");
+            // The choices for numbers depend on the system the help is for, including when built elsewhere.
+            var version = of.Item2 switch { "mac" => ClientVersion.Mac, "windows" => ClientVersion.Windows, _ => ClientVersion.Linux };
+            string[] common = ["alt", "ctrl", "alt_shift", "ctrl_shift", "none"];
+            string[] expected = version == ClientVersion.Mac ? [.. common, "ctrl_alt"] : common;
+            var numbers = version.Settings.Where(s => s.Name is "keys_conversations" or "keys_messages" or "keys_messages_other" or "keys_more_buffers").ToDictionary(s => s.Name);
+            Assert.Equal(["keys_conversations", "keys_messages", "keys_messages_other", "keys_more_buffers"], numbers.Keys.Order(StringComparer.Ordinal));
+            foreach (var setting in numbers.Values)
+            {
+                Assert.Equal(expected, setting.Choices);
+                var (lines, _) = SettingHelp.WrittenFor(setting, "/set", of);
+                Assert.Equal(version == ClientVersion.Mac, lines.Any(l => l.Contains("ctrl_alt", StringComparison.Ordinal)));
+            }
+
+            Check(Options.Program.Select(s => numbers.GetValueOrDefault(s.Name, s)), "/set");
             Check(Options.Network.Where(o => Options.Overridable.All(p => p.Name != o.Name)), "/network set");
             Check(Options.Here, "/chanset");
         }

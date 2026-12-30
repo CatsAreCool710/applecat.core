@@ -197,10 +197,21 @@ public sealed partial class Conversation
                 OnPropertyChanged(nameof(Spoken));
                 break;
             case nameof(Name):
-                Window!.Places.Find(p => p.Network == part.Network.Config.Id && part.Network.Names.Equals(p.Name, _names.GetValueOrDefault(part, "")))?.Name = part.Name;
-                foreach (var line in _taken.Where(t => t.Value == part && t.Key.From.Length > 0).Select(t => ShownFor(t.Key)))
+                var before = _names.GetValueOrDefault(part, "");
+                Window!.Places.Find(p => p.Network == part.Network.Config.Id && part.Network.Names.Equals(p.Name, before))?.Name = part.Name;
+                var now = new LineSource(part.Network, part.Name);
+                foreach (var line in _taken.Where(t => t.Value == part).Select(t => t.Key))
                 {
-                    NameLine(line);
+                    if (line.From.Length > 0)
+                    {
+                        NameLine(ShownFor(line));
+                    }
+
+                    // An answer to it goes to where it is called now.
+                    if (line.Source is { } source && source.Network == part.Network && part.Network.Names.Equals(source.Conversation, before))
+                    {
+                        line.Source = now;
+                    }
                 }
 
                 _names[part] = part.Name;

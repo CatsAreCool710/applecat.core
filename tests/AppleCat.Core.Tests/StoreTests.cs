@@ -628,6 +628,82 @@ public sealed class StoreTests : IDisposable
         Assert.Null(again.Problem);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void History_without_text_search_keeps_messages_until_search_is_available_again(bool existing) => OneThread.Run(async () =>
+    {
+        var path = Path.Combine(_folder, "history.db");
+        var limit = TestContext.Current.CancellationToken;
+        if (existing)
+        {
+            await using var before = new HistoryStore(path);
+            before.Add("n", "#old", Line(1, "yesterday"));
+            before.Add("n", "#a", Line(2, "earlier"));
+            Assert.Single(await before.SearchAsync("yesterday").WaitAsync(limit));
+        }
+
+        await using (var writing = new HistoryStore(path, canSearch: false))
+        {
+            await writing.ReadyAsync().WaitAsync(limit);
+            Assert.Null(writing.Problem);
+            Assert.Contains("FTS5", writing.TakeProblem(), StringComparison.Ordinal);
+            if (existing)
+            {
+                Assert.Equal(1, await writing.ForgetAsync("n", "#old").WaitAsync(limit));
+            }
+
+            writing.Add("n", "#a", Line(3, "c\u0002ats\u0002"));
+            Assert.Empty(await writing.SearchAsync("cats").WaitAsync(limit));
+            Assert.Contains("FTS5", writing.TakeProblem(), StringComparison.Ordinal);
+            var kept = await writing.LatestAsync("n", "#a", 10).WaitAsync(limit);
+            Assert.Equal(existing ? 2 : 1, kept.Length);
+            Assert.Null(writing.Problem);
+        }
+
+        await using var after = new HistoryStore(path);
+        Assert.Single(await after.SearchAsync("cats").WaitAsync(limit));
+        Assert.Equal(existing ? 1 : 0, (await after.SearchAsync("earlier").WaitAsync(limit)).Length);
+        Assert.Empty(await after.SearchAsync("yesterday").WaitAsync(limit));
+        Assert.Null(after.Problem);
+        Assert.Null(after.TakeProblem());
+    });
+
+    [Fact]
+    public void Links_and_nicks_can_still_be_found_without_full_text_search() => OneThread.Run(async () =>
+    {
+        await using var store = new HistoryStore(null, canSearch: false);
+        store.Add("n", "#a", Line(1, "https://example.org/"));
+        store.Add("n", "#b", Line(2, "hello", sender: "bea"));
+        var limit = TestContext.Current.CancellationToken;
+        var links = await store.SearchAsync(new SearchWords { HasLink = true }, null, null, null, 10).WaitAsync(limit);
+        Assert.Equal("https://example.org/", Assert.Single(links).Line.Text);
+        Assert.Equal("hello", Assert.Single(await store.SearchAsync("", sender: "bea").WaitAsync(limit)).Line.Text);
+        Assert.Null(store.Problem);
+    });
+
+    [Fact]
+    public void A_missing_search_index_does_not_hide_a_failed_write() => OneThread.Run(async () =>
+    {
+        var path = Path.Combine(_folder, "history.db");
+        await using var store = new HistoryStore(path, canSearch: false);
+        var limit = TestContext.Current.CancellationToken;
+        await store.ReadyAsync().WaitAsync(limit);
+        Assert.Contains("FTS5", store.TakeProblem(), StringComparison.Ordinal);
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "CREATE TRIGGER full BEFORE INSERT ON lines BEGIN SELECT RAISE(ABORT, 'full'); END";
+            command.ExecuteNonQuery();
+        }
+
+        store.Add("n", "#a", Line(1, "missing"));
+        Assert.Empty(await store.SearchAsync("missing").WaitAsync(limit));
+        Assert.Contains("full", store.Problem, StringComparison.Ordinal);
+        Assert.Contains("full", store.TakeProblem(), StringComparison.Ordinal);
+    });
+
     [Fact]
     public void Searches_whatever_is_typed() => OneThread.Run(async () =>
     {

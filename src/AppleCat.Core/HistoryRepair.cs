@@ -92,7 +92,7 @@ public sealed partial class HistoryStore
         }
     }
 
-    private static (int Saved, int Lost) CopyReadable(SqliteConnection db, string path)
+    private (int Saved, int Lost) CopyReadable(SqliteConnection db, string path)
     {
         var source = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         using var copy = Open(source, out var failure) ?? throw failure!;

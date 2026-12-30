@@ -308,6 +308,22 @@ public sealed class LaterMessageTests
         Assert.Empty(t.App.Later.All);
     });
 
+    private sealed class LookupClock() : FakeTimeProvider(Noon)
+    {
+        public int Waits { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (dueTime == TimeSpan.FromSeconds(10) && period == Timeout.InfiniteTimeSpan)
+            {
+                Waits++;
+            }
+
+            return timer;
+        }
+    }
+
     [Theory]
     [InlineData("same")]
     [InlineData("gone")]
@@ -316,7 +332,7 @@ public sealed class LaterMessageTests
     [InlineData("removed")]
     public void A_person_out_of_sight_is_looked_up_before_sending(string answer) => OneThread.Run(async () =>
     {
-        var clock = new FakeTimeProvider(Noon);
+        var clock = new LookupClock();
         using var server = new ScriptedServer();
         await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
         _ = t.Network.ConnectAsync();
@@ -337,6 +353,7 @@ public sealed class LaterMessageTests
         }
 
         clock.Advance(TimeSpan.FromMinutes(1));
+        var before = clock.Waits;
         later.Tick();
         Assert.Equal(changes ? 2 : 1, later.All.Count);
         Assert.Same(message, later.All[0]);
@@ -347,12 +364,9 @@ public sealed class LaterMessageTests
         }
         else if (answer == "timeout")
         {
-            // The server can have the question before we begin to wait for its answer.
-            await t.Until(() =>
-            {
-                clock.Advance(TimeSpan.FromSeconds(1));
-                return message.IsLate;
-            }, "giving up on the answer");
+            // The server can see WHOIS before the sender has started waiting for the answer.
+            await t.Until(() => clock.Waits > before, "the wait for WHOIS");
+            clock.Advance(TimeSpan.FromSeconds(11));
         }
         else
         {

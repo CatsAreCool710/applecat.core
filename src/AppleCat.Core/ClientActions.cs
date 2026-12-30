@@ -24,6 +24,12 @@ namespace AppleCat.Core;
 /// <param name="Run">Does it, and returns false when it can't be done just now.</param>
 public sealed record ClientAction(string Name, string About, string Keys, Func<bool> Run)
 {
+    /// <summary>
+    /// For an action that may have to wait for its answer when typed as a command. True as the
+    /// argument means no answer or question is wanted. Returns false when the action isn't available.
+    /// </summary>
+    public Func<bool, Task<bool>>? RunForCommandAsync { get; init; }
+
     /// <summary>The menu that a script or plugin wants it in.</summary>
     public ActionPlace Place { get; init; }
 
@@ -142,6 +148,9 @@ public interface IClientActions
     /// one. A program that knows this takes keys from whatever had them.
     /// </summary>
     string? KeyOf(string text) => null;
+
+    /// <summary>A sentence for /bind about what these keys usually do in a text field or menu, when that matters.</summary>
+    string? UsualKeyUse(string keys) => null;
 
     /// <summary>The action that has these keys now.</summary>
     ClientAction? ActionWith(string keys) => null;

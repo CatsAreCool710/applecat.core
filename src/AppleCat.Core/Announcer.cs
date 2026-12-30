@@ -126,7 +126,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     public void FromScript(string text)
     {
-        if (!Preferences.Speaks || !Preferences.SpeaksScripts || app.Quiet.IsOn || !(app.IsActive || Preferences.SpeaksInBackground))
+        if (!Preferences.Speaks || !Preferences.SpeaksScripts || app.Quiet.MutesSpeech || !(app.IsActive || Preferences.SpeaksInBackground))
         {
             return;
         }
@@ -192,7 +192,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         var isPrivate = (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
         if (!Preferences.Speaks || line.IsUnspoken || where.IsMuted || !IsAudible(where)
-            || (app.Quiet.Holds(line.Sender, isPrivate) && !(where.Network.IsAsking && LineRedactor.IsKnownService(line.Sender))))
+            || (app.Quiet.HoldsSpeech(line.Sender, isPrivate) && !(where.Network.IsAsking && LineRedactor.IsKnownService(line.Sender))))
         {
             return false;
         }
@@ -223,7 +223,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Something happened, or the server said something.</summary>
     internal void Line(Conversation where, ChatLine line, bool isAnswer = false)
     {
-        if (!isAnswer && line.Kind != LineKind.Error && app.Quiet.Holds(line.Sender, isPrivate: false))
+        if (!isAnswer && line.Kind != LineKind.Error && app.Quiet.HoldsSpeech(line.Sender, isPrivate: false))
         {
             return;
         }
@@ -273,7 +273,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     }
 
     private bool IsHeardFromElsewhere(Conversation where, ChatLine line, bool isPrivate) =>
-        !line.IsUnspoken && !where.IsMuted && where.Speaks && IsAudible(where) && !app.Quiet.Holds(line.Sender, isPrivate) && (isPrivate || !IsOnlyPersonal)
+        !line.IsUnspoken && !where.IsMuted && where.Speaks && IsAudible(where) && !app.Quiet.HoldsSpeech(line.Sender, isPrivate) && (isPrivate || !IsOnlyPersonal)
         && (app.IsAt(where) ? where.Network.Preferences.SpeaksOpenConversation
             : isPrivate ? where.Network.Preferences.SpeaksPrivateMessages
             : IsServerHeard(where) ?? where.SpeaksWhenNotOpen);
@@ -299,7 +299,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     internal void Personal(ChatNetwork network, string text)
     {
-        if (Preferences.Speaks && network.Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && !app.Quiet.SystemMutesSpeech && network.Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text, interrupts: false);
         }
@@ -361,7 +361,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     internal void Typing(Conversation where, string nick)
     {
         var isWanted = where.Typing == TypingNews.Usual ? where.Network.Preferences.SpeaksTyping : where.Typing is TypingNews.Speech or TypingNews.Both;
-        if (Preferences.Speaks && isWanted && !app.Quiet.IsOn && app.IsAt(where) && where is { Speaks: true, IsMuted: false }
+        if (Preferences.Speaks && isWanted && !app.Quiet.MutesSpeech && app.IsAt(where) && where is { Speaks: true, IsMuted: false }
             && (app.IsActive || (Preferences.SpeaksTypingInBackground && IsAudible(where))))
         {
             Say($"{nick} is typing", interrupts: false);
@@ -373,7 +373,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
 
     internal void Friend(ChatNetwork network, string text)
     {
-        if (Preferences.Speaks && network.Preferences.SpeaksFriends && !IsOnlyPersonal && !app.Quiet.IsOn && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && network.Preferences.SpeaksFriends && !IsOnlyPersonal && !app.Quiet.MutesSpeech && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text + OnNetwork(network.Server), interrupts: false);
         }
@@ -407,7 +407,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             if (pace.Held > 0 && (quiet > QuietTime || app.Clock.GetElapsedTime(pace.HeldSince) > LongestWait))
             {
                 // Speech there may have been turned off since.
-                if (Preferences.Speaks && where is { Speaks: true, IsMuted: false } && IsAudible(where) && !app.Quiet.IsOn && (where.IsPrivate || !IsOnlyPersonal))
+                if (Preferences.Speaks && where is { Speaks: true, IsMuted: false } && IsAudible(where) && !app.Quiet.MutesSpeech && (where.IsPrivate || !IsOnlyPersonal))
                 {
                     Say($"{Wording.Count(pace.Held, "more line", "more lines")} in {NameOf(where)}", interrupts: false);
                 }
@@ -454,7 +454,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>What belongs to the messages of a conversation is heard where they are.</summary>
     private void WithMessages(Conversation where, string text, bool isPersonal)
     {
-        if (Preferences.Speaks && !app.Quiet.IsOn && where is { Speaks: true, IsMuted: false } && IsAudible(where) && (isPersonal || !IsOnlyPersonal)
+        if (Preferences.Speaks && !app.Quiet.MutesSpeech && where is { Speaks: true, IsMuted: false } && IsAudible(where) && (isPersonal || !IsOnlyPersonal)
             && (app.IsAt(where) || (where.IsPrivate ? where.Network.Preferences.SpeaksPrivateMessages : IsServerHeard(where) ?? where.SpeaksWhenNotOpen)))
         {
             Say(Placed(where, text), interrupts: false);

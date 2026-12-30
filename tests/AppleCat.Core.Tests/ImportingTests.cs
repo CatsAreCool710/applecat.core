@@ -285,6 +285,27 @@ public sealed class ImportingTests
     });
 
     [Fact]
+    public void Setup_filling_in_the_usual_nick_does_not_make_a_network_the_users_own() => OneThread.Run(async () =>
+    {
+        var config = CommonNetworks.AddTo(new Settings()).Networks.Single(n => n.Host == "irc.libera.chat");
+        await using var t = new TestApp(config);
+        t.Network.IsShown = false;
+        t.App.UseNick("ann");
+        Assert.Equal("ann", config.Nick);
+        Assert.True(CommonNetworks.IsUnused(t.Network, "ann"));
+        Assert.False(CommonNetworks.IsUnused(t.Network));
+
+        t.Network.IsShown = true;
+        Assert.False(CommonNetworks.IsUnused(t.Network, "ann"));
+        t.Network.IsShown = false;
+        config.Nick = "alice";
+        Assert.False(CommonNetworks.IsUnused(t.Network, "ann"));
+        config.Nick = "ann";
+        config.Friends.Add("bob");
+        Assert.False(CommonNetworks.IsUnused(t.Network, "ann"));
+    });
+
+    [Fact]
     public void Even_one_friend_counts_as_using_a_common_network() => OneThread.Run(async () =>
     {
         var config = CommonNetworks.AddTo(new Settings()).Networks.Single(n => n.Host == "irc.libera.chat");

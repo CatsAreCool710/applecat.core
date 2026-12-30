@@ -304,6 +304,119 @@ public sealed class BouncerTests : IDisposable
         Assert.DoesNotContain(lines, l => l.Contains("LoadMod", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData("gone", true)]
+    [InlineData("still there", false)]
+    [InlineData("refusal", false)]
+    [InlineData("disconnected", false)]
+    [InlineData("other network", false)]
+    public void A_removal_on_ZNC_waits_for_a_new_list(string response, bool expected) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Bouncer, config.BouncerUser) = (BouncerKind.Znc, "me");
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        const string From = ":*status!znc@znc.in PRIVMSG me :";
+        const string End = ":s PONG s applecat-networks";
+        const string Row = From + "| cats | Yes | irc.test | me!u@h | 12 |";
+        await server.Expect("PING applecat-networks");
+        await server.Send(Row, End);
+        await t.Until(() => t.Network.BouncerNetworks.Count == 1, "first list");
+
+        var removing = Commands.RemoveFromBouncerAsync(t.App, t.Network, "cats");
+        await server.Expect("PING applecat-networks");
+        await server.Send(Row, End);
+        await server.Expect("ZNC *status :DelNetwork cats");
+        var list = server.Expect("PING applecat-networks");
+        if (await Task.WhenAny(removing, list) == removing)
+        {
+            server.Hang();
+            await Record.ExceptionAsync(async () => await list);
+            Assert.Fail("The removal finished before ZNC confirmed it");
+        }
+
+        await list;
+        switch (response)
+        {
+            case "still there":
+                const string Border = From + "+------+--------+------------+----------+----------+";
+                await server.Send(Border, From + "| Name | On IRC | Server | User | Channels |", Border, Row, Border, End);
+                break;
+            case "disconnected":
+                server.Hang();
+                break;
+            case "refusal":
+                await server.Send(From + "Request refused.", End);
+                break;
+            case "other network":
+                t.App.ChangeNetwork(t.Network, config.Copy());
+                await server.Send(From + "No networks", End);
+                break;
+            default:
+                await server.Send(From + "No networks", End);
+                break;
+        }
+
+        Assert.Equal(expected, await removing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal(expected, t.App.Announcer.Last.Contains("Removed cats", StringComparison.Ordinal));
+        if (response is "refusal" or "still there")
+        {
+            Assert.Contains("cats", t.Network.BouncerNetworks.Keys);
+        }
+    });
+
+    [Theory]
+    [InlineData("gone", true)]
+    [InlineData("refused", false)]
+    [InlineData("replaced", false)]
+    [InlineData("ambiguous", false)]
+    public void A_removal_on_soju_stays_with_the_same_number(string response, bool expected) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(Soju["sasl ".Length..]);
+        await t.Until(() => t.Network.IsConnected, "connected");
+        (config.Bouncer, config.BouncerNetwork) = (BouncerKind.Soju, "libera");
+        t.Network.Handle(Told("7", "cats"));
+        var removing = Commands.RemoveFromBouncerAsync(t.App, t.Network, "cats");
+        await server.Expect("PING applecat-networks");
+        if (response == "replaced")
+        {
+            t.Network.Handle(Told("7", "dogs"));
+            t.Network.Handle(Told("8", "cats"));
+        }
+        else if (response == "ambiguous")
+        {
+            t.Network.Handle(Told("8", "cats"));
+        }
+
+        await server.Send(":s PONG s applecat-networks");
+        async Task<bool> ToEnd()
+        {
+            var answer = await removing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+            return answer;
+        }
+
+        var done = ToEnd();
+        List<string> commands = [];
+        while (await server.Expect("") is { } sent && sent != "END")
+        {
+            if (sent.StartsWith("BOUNCER DELNETWORK ", StringComparison.Ordinal))
+            {
+                commands.Add(sent);
+                await server.Send(response == "refused" ? ":s FAIL BOUNCER DENIED DELNETWORK 7 :Not allowed" : ":s " + sent);
+            }
+        }
+
+        Assert.Equal(response is "replaced" or "ambiguous" ? [] : ["BOUNCER DELNETWORK 7"], commands);
+        Assert.Equal(expected, await done);
+    });
+
     [Fact]
     public void A_command_typed_on_one_line_stays_one_command_on_soju() => OneThread.Run(async () =>
     {

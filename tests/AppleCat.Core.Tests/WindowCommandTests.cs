@@ -205,8 +205,12 @@ public sealed class WindowCommandTests : IDisposable
         Assert.Contains("/bouncer remove -yes libera", Last(t), StringComparison.Ordinal);
         var removing = Type(t, "/bouncer remove -yes libera");
         await List();
-        Assert.True(await removing);
         Assert.Equal("ZNC *status :DelNetwork libera", await server.Expect("ZNC"));
+        await server.Expect("PING applecat-networks");
+        Assert.False(removing.IsCompleted);
+        await server.Send(":*status!znc@znc.in PRIVMSG me :No networks", ":irc.znc.in PONG irc.znc.in applecat-networks");
+        Assert.True(await removing);
+        Assert.Empty(t.Network.BouncerNetworks);
 
         Assert.True(await Type(t, "/bouncer user remove ann"));
         Assert.Contains("/bouncer user remove -yes ann", Last(t), StringComparison.Ordinal);

@@ -83,6 +83,7 @@ internal static class Pages
             <footer>
             <p><a href="{up}contents/">All pages</a></p>
             <p>AppleCat is free software under the GPL, version 3 or later. <a href="https://github.com/CatsAreCool710?tab=repositories&amp;q=applecat">Its source is on GitHub</a>.</p>
+            <p>You can also ask in <a href="ircs://irc.stormux.org:6697/applecat">#applecat on irc.stormux.org</a>. The channel is public. Don't post passwords there.</p>
             </footer>
             </body>
             </html>

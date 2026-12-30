@@ -48,6 +48,56 @@ public sealed class RenamedChannelTests
         Assert.Equal("#b", Assert.Single(buffer.Window!.Places).Name);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Replies_to_an_earlier_message_follow_the_renamed_channel(bool release) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept("draft/channel-rename");
+        await server.Send(":me!u@h JOIN #a", ":ann!u@h PRIVMSG #a :hello");
+        await t.Until(() => t.Network.Find("#a")?.Lines.Any(l => l.Text == "hello") == true, "a message");
+        var here = t.Conversation("#a");
+        var buffer = t.App.AddWindow("Pets", Levels.None)!;
+        Assert.True(t.App.Hold(buffer, here));
+        var line = Assert.Single(buffer.Lines, l => l.Text == "hello");
+        Assert.Same(here, ChatApp.ReplyPlace(buffer, line));
+
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "other.test", Nick = "me", ConnectAtStart = false });
+        var elsewhere = other.Open("#a", ConversationKind.Channel);
+        var forwarded = new LineSource(other, elsewhere.Name);
+        var note = new ChatLine(t.App.Wording) { Time = line.Time, Kind = LineKind.Notice, Text = "a notice", Source = forwarded };
+        here.Add(note);
+        Assert.Contains(note, buffer.Lines);
+        var fromAnn = new LineSource(t.Network, "ann");
+        var privateNote = new ChatLine(t.App.Wording) { Time = line.Time, Kind = LineKind.Notice, Text = "another notice", Source = fromAnn };
+        here.Add(privateNote);
+        Assert.Contains(privateNote, buffer.Lines);
+
+        await server.Send(":s RENAME #a #b :moved");
+        await t.Until(() => here.Name == "#b", "renamed");
+        if (release)
+        {
+            Assert.True(t.App.Release(here));
+            Assert.Null(line.Source);
+            Assert.Empty(line.From);
+        }
+        else
+        {
+            Assert.Equal("#b", line.From);
+            Assert.Equal("#b", line.Source?.Conversation);
+        }
+
+        var shown = here.Buffer;
+        Assert.Same(here, ChatApp.HomeOf(shown, line));
+        Assert.Same(here, ChatApp.ReplyPlace(shown, line));
+        Assert.Same(fromAnn, privateNote.Source);
+        Assert.Same(forwarded, note.Source);
+        Assert.Same(elsewhere, ChatApp.ReplyPlace(shown, note));
+    });
+
     [Fact]
     public void A_channel_put_back_in_the_list_after_a_rename_was_already_joined() => OneThread.Run(async () =>
     {

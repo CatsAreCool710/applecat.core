@@ -64,6 +64,14 @@ internal static class PageCheck
             yield return "has navigation without a name";
         }
 
+        var help = page.QuerySelector("footer a[href='ircs://irc.stormux.org:6697/applecat']");
+        if (help?.TextContent != "#applecat on irc.stormux.org" || help.ParentElement is not { } note
+            || !note.TextContent.Contains("You can also ask in #applecat on irc.stormux.org.", StringComparison.Ordinal)
+            || !note.TextContent.Contains("The channel is public. Don't post passwords there.", StringComparison.Ordinal))
+        {
+            yield return "gives no public channel for help";
+        }
+
         var level = 0;
         foreach (var heading in page.QuerySelectorAll("h1, h2, h3, h4, h5, h6"))
         {

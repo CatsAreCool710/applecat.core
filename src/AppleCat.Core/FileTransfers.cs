@@ -596,7 +596,7 @@ public sealed class FileTransfers(ChatApp app)
                 && app.Clock.GetElapsedTime(transfer.SaidAt) >= TimeSpan.FromSeconds(10))
             {
                 (transfer.SaidAt, transfer.SaidPercent) = (app.Clock.GetTimestamp(), percent);
-                if (!app.Quiet.Holds(transfer.Nick, isPrivate: true))
+                if (!app.Quiet.HoldsSpeech(transfer.Nick, isPrivate: true))
                 {
                     app.Announcer.Problem($"{transfer.Name}: {percent}%");
                 }
@@ -646,7 +646,7 @@ public sealed class FileTransfers(ChatApp app)
     private void Tell(FileTransfer transfer, string text, SoundEvent sound)
     {
         transfer.Network.Tell(null, sound == SoundEvent.DccFailed ? LineKind.Error : LineKind.Info, Levels.Dcc, text, isSaid: false, place: RoutePlace.ServerAndCurrent);
-        if (!app.Quiet.Holds(transfer.Nick, isPrivate: true))
+        if (!app.Quiet.Holds(transfer.Nick, isPrivate: true) && (sound == SoundEvent.DccFailed || !app.Quiet.SystemMutesSpeech))
         {
             app.Announcer.Problem(text);
         }

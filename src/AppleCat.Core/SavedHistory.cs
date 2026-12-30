@@ -46,14 +46,25 @@ public sealed partial class ChatApp
     /// <summary>All that something is kept from, by network and name.</summary>
     public async Task<IReadOnlyList<SavedConversation>> KeptAsync()
     {
+        var (rows, problem) = await TryKeptAsync();
+        if (problem is not null)
+        {
+            TellProblem(problem);
+        }
+
+        return rows;
+    }
+
+    /// <summary>The list of saved buffers, or why it couldn't be read, for a window that gives its own answer.</summary>
+    public async Task<(IReadOnlyList<SavedConversation> Rows, string? Problem)> TryKeptAsync()
+    {
         try
         {
-            return await ReadKeptAsync();
+            return (await ReadKeptAsync(), null);
         }
         catch (HistoryException e)
         {
-            TellProblem("The history can't be read: " + e.Message);
-            return [];
+            return ([], "The history can't be read: " + e.Message);
         }
     }
 

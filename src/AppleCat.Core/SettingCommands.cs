@@ -647,7 +647,7 @@ public static partial class Commands
             return Problem(c, $"{text} isn't a shortcut or an action");
         }
 
-        var hadCommand = c.App.Preferences.CommandKeys.ContainsKey(keys);
+        var hadCommand = Shortcuts.CommandsFor(c.App.Preferences, c.App.Kind).ContainsKey(keys);
         if (hadCommand)
         {
             client.BindCommand(keys, null);
@@ -666,7 +666,7 @@ public static partial class Commands
     /// <summary>What keys do, or another command or action for them.</summary>
     private static Task<bool> BindKeys(CommandCall c, IClientActions client, string keys, string what)
     {
-        var commands = c.App.Preferences.CommandKeys;
+        var commands = Shortcuts.CommandsFor(c.App.Preferences, c.App.Kind);
         var had = client.ActionWith(keys);
         var before = had?.Name ?? (commands.TryGetValue(keys, out var old) ? ShownCommand(old) : null);
         if (what.Length == 0)
@@ -713,8 +713,11 @@ public static partial class Commands
 
         return client.BindCommand(keys, what) is { } wrong ? Problem(c, wrong) : Answer(c, Bound(ShownCommand(what)));
 
-        string Bound(string to) => before is null || before == to ? $"{ShownKeys(keys)}: {to}" : $"{ShownKeys(keys)}: {to}, no longer {before}";
+        string Bound(string to) => WithKeyUse(client, keys, before is null || before == to ? $"{ShownKeys(keys)}: {to}" : $"{ShownKeys(keys)}: {to}, no longer {before}");
     }
+
+    private static string WithKeyUse(IClientActions client, string keys, string answer) =>
+        client.UsualKeyUse(keys) is { Length: > 0 } use ? $"{answer}. {use}" : answer;
 
     private static Task<bool> Bind(CommandCall c)
     {
@@ -724,7 +727,7 @@ public static partial class Commands
         }
 
         var (name, keys) = CommandCall.Split(c.Rest);
-        var ofCommands = c.App.Preferences.CommandKeys;
+        var ofCommands = Shortcuts.CommandsFor(c.App.Preferences, c.App.Kind);
         if (name.ToUpperInvariant() is "-DELETE" or "-RESET" or "-LIST" && BindOption(c, client, name, keys) is { } done)
         {
             return done;
@@ -744,7 +747,7 @@ public static partial class Commands
         {
             var command = keys.StartsWith('/') ? keys : null;
             return client.BindCommand(name, command) is { } problem ? Problem(c, problem)
-                : Answer(c, command is null ? $"{name}: no command" : $"{name}: {ShownCommand(command)}");
+                : Answer(c, command is null ? $"{name}: no command" : WithKeyUse(client, name, $"{name}: {ShownCommand(command)}"));
         }
 
         if (client.Actions.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } action)
@@ -783,10 +786,11 @@ public static partial class Commands
             action = client.Actions.First(a => a.Name == action.Name);
             if (action.Keys.Length > 0 && before.FirstOrDefault(a => a.Keys == action.Keys && a.Name != action.Name) is { } other)
             {
-                return Answer(c, $"{action.Keys} moved from {other.Name} to {action.Name}");
+                return Answer(c, WithKeyUse(client, action.Keys, $"{action.Keys} moved from {other.Name} to {action.Name}"));
             }
         }
 
-        return Answer(c, $"{action.Name}: {(action.Keys.Length > 0 ? action.Keys : "no shortcut")}");
+        var answer = $"{action.Name}: {(action.Keys.Length > 0 ? action.Keys : "no shortcut")}";
+        return Answer(c, keys.Length > 0 && action.Keys.Length > 0 ? WithKeyUse(client, action.Keys, answer) : answer);
     }
 }

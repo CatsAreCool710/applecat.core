@@ -46,6 +46,38 @@ public class HelpTests
     });
 
     [Fact]
+    public void The_buffer_help_explains_the_next_ten_where_there_are_windows()
+    {
+        static string Page(ClientVersion version) => System.Xml.Linq.XElement.Parse("<div>" + HelpPage.Commands(version) + "</div>").Value;
+        Assert.DoesNotContain("keys_more_buffers", Page(ClientVersion.Terminal), StringComparison.Ordinal);
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac })
+        {
+            var page = Page(version);
+            Assert.Contains(version == ClientVersion.Mac ? "Command+Option+1" : "Alt+Shift+1", page, StringComparison.Ordinal);
+            Assert.Contains("keys_more_buffers", page, StringComparison.Ordinal);
+            Assert.Contains("/21", page, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void The_choices_for_the_number_keys_match_the_system_the_help_is_for()
+    {
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac })
+        {
+            var details = version.SettingDetails;
+            var mac = version == ClientVersion.Mac;
+            foreach (var name in new[] { "keys_conversations", "keys_more_buffers", "keys_messages", "keys_messages_other" })
+            {
+                var setting = Assert.Single(version.Settings, s => s.Name == name);
+                Assert.Equal(mac, setting.Choices.Contains("ctrl_alt"));
+                Assert.Equal(mac, details[("/set", name)].Any(s => s.Contains("ctrl_alt", StringComparison.Ordinal)));
+            }
+
+            Assert.Contains("It comes as " + (mac ? "ctrl_alt" : "alt_shift"), details[("/set", "keys_more_buffers")]);
+        }
+    }
+
+    [Fact]
     public void Inline_commands_on_a_page_have_their_own_style()
     {
         foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })

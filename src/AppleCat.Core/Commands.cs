@@ -208,7 +208,7 @@ public static partial class Commands
                     is { IsChat: true, IsDeleted: false } line ? c.Network.ReactAsync(c.Conversation, line, CommandCall.Split(text).First)
                     : Problem(c, number is null ? "There is nothing here to react to" : $"Message {number} can't be reacted to");
         }),
-        new("view", "[NUMBER]", "Opens the last message, or the one that many back, in a window where you can read it by letter, word and line", c =>
+        new("view", "[NUMBER]", "Shows the last message, or the one that many back, to read by letter, word and line", c =>
         {
             var back = 1;
             return c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out back) && back > 0) ? Usage(c, "view")
@@ -502,6 +502,11 @@ public static partial class Commands
             return Problem(c, "Scripts can't see this buffer");
         }
 
+        if (action.RunOn is null && action.RunForCommandAsync is { } run)
+        {
+            return RunForCommandAsync(c, run);
+        }
+
         if (action.RunOn is not { } runOn || action.Place is not (ActionPlace.Message or ActionPlace.Nick))
         {
             return action.Run() ? Yes : Problem(c, "Not available now");
@@ -538,6 +543,9 @@ public static partial class Commands
 
         return action.IsFor?.Invoke(on) != false && runOn(on) ? Yes : Problem(c, "Not available for this one");
     }
+
+    private static async Task<bool> RunForCommandAsync(CommandCall c, Func<bool, Task<bool>> run) =>
+        await run(c.App.IsHushed) || await Problem(c, "Not available now");
 
     private static Task<bool> Names(CommandCall c)
     {

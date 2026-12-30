@@ -217,6 +217,46 @@ public sealed class CommandTests
         Assert.StartsWith("/larger is for the buffer", here.Lines[^1].Text, StringComparison.Ordinal);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_menu_command_waits_for_its_own_answer(bool quiet) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.OpenChat("ann");
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool? hushed = null;
+        t.App.Client = new Client
+        {
+            RunForCommandAsync = async silent =>
+            {
+                hushed = silent;
+                await resume.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                t.App.Announcer.Answer("Found it");
+                return true;
+            },
+        };
+
+        var before = here.Lines.Count;
+        var request = Commands.TypedAsync(t.App, here, quiet ? "/^larger" : "/larger");
+        try
+        {
+            await t.Until(() => hushed.HasValue || request.IsCompleted, "the command to start");
+            Assert.False(request.IsCompleted);
+            Assert.Equal(quiet, hushed);
+            Assert.True(await Commands.TypedAsync(t.App, here, "/echo other answer"));
+            Assert.Equal(["other answer"], here.Lines.Skip(before).Where(l => l.Kind != LineKind.Day).Select(l => l.Text));
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+
+        Assert.True(await request.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        string[] expected = quiet ? ["other answer"] : ["other answer", "Found it"];
+        Assert.Equal(expected, here.Lines.Skip(before).Where(l => l.Kind != LineKind.Day).Select(l => l.Text));
+    });
+
     [Fact]
     public void What_the_interface_can_do_is_a_command() => OneThread.Run(async () =>
     {
@@ -302,6 +342,75 @@ public sealed class CommandTests
             Assert.Empty(t.App.Preferences.CommandKeys);
             Assert.Equal("Ctrl+N", Assert.Single(client.Actions).Keys);
         }
+    });
+
+    [Fact]
+    public void Free_keys_come_over_once_and_stay_apart_after_saving()
+    {
+        var saved = System.Text.Json.JsonSerializer.Deserialize(
+            """{"Preferences":{"CommandKeys":{"F1":"/say desktop"}}}""", SettingsJson.Default.Settings)!;
+        var p = saved.Preferences;
+        Assert.False(p.HasTerminalCommands);
+        p.CommandKeys["F9"] = "/say either";
+        p.CommandKeys["Ctrl+K"] = "/say desktop too";
+        p.CommandKeys["terminal/Ctrl+K, C"] = "/clear";
+        Shortcuts.StartTerminal(p, keys => keys == "F1" ? null : keys);
+        var terminal = Shortcuts.CommandsFor(p, ClientKind.Cli);
+        Assert.Equal(2, terminal.Count);
+        Assert.Equal("/say either", terminal["F9"]);
+        Assert.Equal("/clear", terminal["Ctrl+K, C"]);
+        terminal.Remove("F9");
+        terminal["F8"] = "/say terminal";
+        Shortcuts.SetCommands(p, ClientKind.Cli, terminal);
+        var desktop = Shortcuts.CommandsFor(p, ClientKind.Gui);
+        Assert.Equal(3, desktop.Count);
+        Assert.Equal("/say either", desktop["F9"]);
+        desktop["F8"] = "/say desktop";
+        Shortcuts.SetCommands(p, ClientKind.Gui, desktop);
+
+        var loaded = saved.Copy().Preferences;
+        Assert.True(loaded.HasTerminalCommands);
+        Shortcuts.StartTerminal(loaded, keys => keys);
+        Assert.Equal(terminal, Shortcuts.CommandsFor(loaded, ClientKind.Cli));
+        Assert.Equal(desktop, Shortcuts.CommandsFor(loaded, ClientKind.Gui));
+    }
+
+    [Theory]
+    [InlineData(ClientKind.Gui, "desktop", "terminal")]
+    [InlineData(ClientKind.Cli, "terminal", "desktop")]
+    public void Bind_says_only_what_the_keys_do_in_this_program(ClientKind kind, string here, string other) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Kind = kind;
+        t.App.Client = new KeyClient(t.App);
+        var keys = t.App.Preferences.CommandKeys;
+        keys["F8"] = "/say desktop";
+        keys["terminal/F8"] = "/say terminal";
+        var server = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, server, "/bind -list"));
+        Assert.Contains("F8: /say " + here, t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.DoesNotContain("/say " + other, t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.DoesNotContain("terminal/", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, server, "/bind F8"));
+        Assert.Equal("F8: /say " + here, t.App.Announcer.Last);
+    });
+
+    [Theory]
+    [InlineData("Ctrl+Left /away lunch", "Ctrl+Left: /away lunch. Ctrl+Left usually moves by a word")]
+    [InlineData("Ctrl+Left networks", "Ctrl+Left: networks. Ctrl+Left usually moves by a word")]
+    [InlineData("networks Ctrl+Left", "networks: Ctrl+Left. Ctrl+Left usually moves by a word")]
+    [InlineData("F10 /back", "F10: /back. F10 usually opens the menu")]
+    public void Binding_keys_says_once_what_they_usually_do(string bind, string answer) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var client = new KeyClient(t.App);
+        t.App.Client = client;
+        Assert.Null(client.Bind("networks", ""));
+        var here = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/bind " + bind));
+        Assert.Equal(answer, t.App.Announcer.Last);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/bind Ctrl+Left"));
+        Assert.DoesNotContain("usually", t.App.Announcer.Last, StringComparison.Ordinal);
     });
 
     [Fact]
@@ -400,8 +509,20 @@ public sealed class CommandTests
             return null;
         }
 
+        public string? UsualKeyUse(string keys) => keys switch
+        {
+            "Ctrl+Left" => "Ctrl+Left usually moves by a word",
+            "F10" => "F10 usually opens the menu",
+            _ => null,
+        };
+
         public string? KeyOf(string text)
         {
+            if (text == "Ctrl+Left")
+            {
+                return text;
+            }
+
             if (text.StartsWith("Command+", StringComparison.Ordinal))
             {
                 return text switch
@@ -442,9 +563,11 @@ public sealed class CommandTests
 
         public int Count { get; private set; }
 
+        public Func<bool, Task<bool>>? RunForCommandAsync { get; init; }
+
         public IReadOnlyList<ClientAction> Actions =>
         [
-            new("larger", "Larger text", _keys, () => ++Count > 0), new("smaller", "Smaller text", "", () => false),
+            new("larger", "Larger text", _keys, () => ++Count > 0) { RunForCommandAsync = RunForCommandAsync }, new("smaller", "Smaller text", "", () => false),
         ];
 
         public string? Bind(string action, string? keys)

@@ -38,6 +38,16 @@ public sealed class DoNotDisturb(ChatApp app)
 
     private Preferences Preferences => app.Preferences;
 
+    /// <summary>The system is quiet now and the user wants AppleCat to follow it for sounds.</summary>
+    public bool SystemMutesSounds { get; set; }
+
+    /// <summary>The same for speech about what happens, never for answers.</summary>
+    public bool SystemMutesSpeech { get; set; }
+
+    internal bool MutesSpeech => SystemMutesSpeech || IsOn;
+
+    internal bool HoldsSpeech(string? from, bool isPrivate) => SystemMutesSpeech || Holds(from, isPrivate);
+
     public bool IsOn => Preferences.QuietUntil is { } until && until > app.Clock.GetUtcNow();
 
     public string Text => !IsOn ? "Do not disturb is off"

@@ -385,15 +385,26 @@ See: reopen
 ## keys_conversations
 With alt, Alt+1 goes to the first buffer.
 - alt, ctrl, alt_shift and ctrl_shift: hold these with the number
+{mac:- ctrl_alt: hold Command and Option}
 - none: numbers don't do that
+
+## keys_more_buffers
+The keys above the letters can open buffers 11 to 20. Choose what to hold with them. If you already use those keys, you keep them and this starts at none.
+- alt, ctrl, alt_shift and ctrl_shift: hold these with the number
+{mac:- ctrl_alt: hold Command and Option}
+- none: numbers don't do that
+For example, `/set keys_more_buffers none` leaves the numbers free for other shortcuts.
+See: keys_conversations
 
 ## keys_messages
 With ctrl, Ctrl+1 reads the newest message and Ctrl+2 the one before.
 - alt, ctrl, alt_shift and ctrl_shift: hold these with the number
+{mac:- ctrl_alt: hold Command and Option}
 - none: numbers don't do that
 
 ## keys_messages_other
 - alt, ctrl, alt_shift and ctrl_shift: hold these with the number
+{mac:- ctrl_alt: hold Command and Option}
 - none: numbers don't do that
 
 ## keys_messages_once

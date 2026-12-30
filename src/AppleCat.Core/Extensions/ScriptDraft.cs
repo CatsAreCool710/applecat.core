@@ -74,11 +74,14 @@ public sealed class ScriptDraft
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             State = DraftState.Unreadable;
+            Problem = e.Message;
             Text = null;
         }
     }
 
     public DraftState State { get; private set; }
+
+    public string Problem { get; private set; } = "";
 
     public string? Text { get; private set; }
 
@@ -87,6 +90,18 @@ public sealed class ScriptDraft
     private string Next => $"{_usual}.{_number + 1}";
 
     private string Mark => FileName + ".from";
+
+    /// <summary>The user chose the script on disk. Leave the old draft for them and keep new changes separately.</summary>
+    public void StartFromCurrent()
+    {
+        if (State is DraftState.There or DraftState.ScriptChanged)
+        {
+            Advance();
+            Text = _mark = null;
+            _from = _original;
+            State = DraftState.None;
+        }
+    }
 
     private void Advance()
     {
@@ -150,6 +165,7 @@ public sealed class ScriptDraft
 
             File.Move(half, FileName, overwrite: replaces);
             Text = text;
+            Problem = "";
             State = _from == _original ? DraftState.There : DraftState.ScriptChanged;
         }
         finally

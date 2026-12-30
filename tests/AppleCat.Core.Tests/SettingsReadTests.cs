@@ -91,6 +91,42 @@ public sealed class SettingsReadTests : IDisposable
         Assert.Equal("later", new SettingsStore(_folder).Load().LastVersion);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Starting_names_a_copy_only_when_the_file_was_kept(bool hasEarlier, bool canCopy)
+    {
+        var store = new SettingsStore(_folder);
+        Assert.Null(store.ReadingProblem);
+        File.WriteAllText(FileName, "{");
+        if (hasEarlier)
+        {
+            File.WriteAllText(FileName + ".old", "{}");
+        }
+
+        if (!canCopy)
+        {
+            Directory.CreateDirectory(FileName + ".broken");
+        }
+
+        _ = await store.LoadAsync();
+        Assert.Equal(canCopy, File.Exists(FileName + ".broken"));
+        var text = Assert.IsType<string>(store.ReadingProblem);
+        Assert.Contains(Assert.IsType<string>(store.Problem), text, StringComparison.Ordinal);
+        Assert.Contains(hasEarlier ? "the ones saved before" : "the defaults", text, StringComparison.Ordinal);
+        Assert.Equal(canCopy, text.Contains($"A copy of the file is in {_folder}", StringComparison.Ordinal));
+        if (!canCopy)
+        {
+            Assert.Contains("No copy was made at startup.", text, StringComparison.Ordinal);
+        }
+
+        File.WriteAllText(FileName, "{}");
+        _ = await store.LoadAsync();
+        Assert.Null(store.ReadingProblem);
+    }
+
     [Fact]
     public void What_could_be_read_is_used_when_a_copy_cannot_be_made()
     {

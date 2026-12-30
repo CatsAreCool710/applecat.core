@@ -15,7 +15,7 @@ A program makes a `ChatApp` and shows its `Conversations`. It gives it:
 
 `Commands.TypedAsync` takes what someone types, commands included. Everything has to run on one thread, so the program needs a `SynchronizationContext`. A window has one already.
 
-Scripts and plugins are described in [docs/scripting.md](docs/scripting.md).
+Read about [scripts](docs/scripting.md), [plugins](docs/plugins.md) and [games](docs/games.md).
 
 ## Tests
 
