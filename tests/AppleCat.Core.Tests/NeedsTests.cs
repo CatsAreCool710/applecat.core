@@ -75,6 +75,24 @@ public sealed class NeedsTests
         Assert.DoesNotContain(CommandCompletion.After(t.Network.Server, ["set"], "") ?? [], n => n == "speech_windows_voice");
     });
 
+    [Theory]
+    [InlineData("keys_conversations")]
+    [InlineData("keys_messages")]
+    [InlineData("keys_messages_other")]
+    [InlineData("nicklist_roles")]
+    public void Keys_and_roles_for_windows_are_left_out_of_the_terminal(string name) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Client = new ExtensionWindowTests.Program();
+        Assert.Contains(Options.Offered(t.App), o => o.Name == name);
+        t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
+        Assert.DoesNotContain(Options.Offered(t.App), o => o.Name == name);
+        Assert.DoesNotContain(name, CommandCompletion.After(t.Network.Server, ["set"], "") ?? []);
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set " + name));
+        Assert.Equal(name + " is only for an AppleCat with windows", t.Network.Server.Lines[^1].Text);
+        Assert.Contains(Options.Offered(t.App), o => o.Name == "sound_captions");
+    });
+
     [Fact]
     public void A_terminal_leaves_out_what_needs_windows() => OneThread.Run(async () =>
     {
