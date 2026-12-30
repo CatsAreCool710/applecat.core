@@ -94,7 +94,19 @@ public static partial class Help
         For(app).Where(c => c.Name != Topics).SelectMany(c => c.Sections).FirstOrDefault(s => s.Command == command);
 
     public static HelpSection? Topic(string name, ChatApp? app = null) =>
-        For(app).Where(c => c.Name == Topics).SelectMany(c => c.Sections).FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        TopicsOf(app).FirstOrDefault(t => t.Name.Equals(_otherNames.GetValueOrDefault(name, name), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The topics of a program. Some are only about the terminal.</summary>
+    internal static IEnumerable<HelpSection> TopicsOf(ChatApp? app) => For(app).Where(c => c.Name == Topics).SelectMany(c => c.Sections);
+
+    /// <summary>What else a topic may be asked for by.</summary>
+    private static readonly Dictionary<string, string> _otherNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["screenreaders"] = "screen_readers",
+        ["screenreader"] = "screen_readers",
+        ["accessibility"] = "screen_readers",
+        ["pagers"] = "pager",
+    };
 
     /// <summary>What is only for some, such as {desktop: Settings has it too.} It can have the name of a variable within.</summary>
     [GeneratedRegex(@"\{(?<who>(?:desktop|terminal|windows|linux|mac)(?: (?:desktop|terminal|windows|linux|mac))*):(?<text>(?:[^{}]|\{[^{}]*\})*)\}")]

@@ -1880,3 +1880,34 @@ Where a command takes a time, 30 is minutes. 2h, 1h30m and 1d are hours and days
 - `/dnd until 8:00`: do not disturb until 8 in the morning
 - `/sounds off 1d`: no sounds from here for a day
 See: dnd, sounds, knockout, timer
+
+## screen_readers: With a screen reader
+What you do is always answered, and what comes in is spoken as you choose. These settings and commands are the ones to look at first.
+{terminal:The first start asks whether you use a screen reader, and `/setup` asks again.}
+
+{terminal:- `/set screen_reader on`: leaves out the status bar and the lists at the sides, which would be read each time they change}
+{terminal:- `/set terminal_layout plain`: only writes new messages above the line you type in, and nothing changes afterwards}
+{terminal:- `/set help_pager long`: has long help in a pager, where you can go through it line by line}
+{terminal:- `/set hold_lines auto`: new lines wait while you are in another window of the desktop, so that Fenrir reads them when you come back}
+- `/ftts`: turns all speech on or off. With `here` it is about this buffer, and with `background` about when you are somewhere else
+- `/speech #cats on`: speaks #cats also while it isn't open
+- `/set speech_summary on`: counts the messages of a busy channel after the first few
+- `/set speech_nick_once on`: says a nick only once for several messages in a row
+- `/format reading`: tells how messages are read when you go through them, and `/format list` lists what there is to choose from
+- `/set timestamps off`: leaves out the times of messages
+- `/view`: shows the last message by itself, with which words are bold or colored
+- `/last 3`: reads the third newest message
+- `/again 3`: says what was said three back
+- `/notifications status`: tells what you are notified of, and where
+See: speech, format, sounds, notifications{terminal:, pager}
+
+{terminal:## pager: Help in a pager
+A pager shows a long text page by page, such as less, more or w3m. In less, Space goes a page on, a slash looks for a word, and q leaves. New messages wait until you are back.
+
+- `/set help_pager on`: has all that `/help` says in a pager
+- `/set help_pager long`: only what doesn't fit on the screen
+- `/set help_pager off`: has it in the message list, as it is at first
+- `/set pager w3m`: chooses another pager
+- `/set pager less -i`: one with options after it
+- `/set -clear pager`: goes back to that of your system. That is what the variable PAGER says, or else less or more
+See: help, screen_readers}

@@ -609,6 +609,8 @@ public sealed class CommandTests
     [InlineData("/help timestamps", "Help for timestamps", "")]
     [InlineData("/help set timestamps", "Help for set timestamps", "timestamps: ")]
     [InlineData("/help topics", "Help for topics", "Topics: ")]
+    [InlineData("/help screenreaders", "Help for screenreaders", "With a screen reader")]
+    [InlineData("/help screen readers", "Help for screen readers", "With a screen reader")]
     [InlineData("/help nothing_like_this", null, null)]
     public void Help_is_read_apart_when_wanted(string typed, string? title, string? starts) => OneThread.Run(async () =>
     {

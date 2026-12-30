@@ -1318,10 +1318,14 @@ public static partial class Commands
         {
             name = spaced;
         }
+        else if (second.Length > 0 && Help.Topic(c.Rest.Replace(' ', '_'), c.App) is { } topicOfWords)
+        {
+            name = topicOfWords.Name;
+        }
 
         if (name.Equals("topics", StringComparison.OrdinalIgnoreCase))
         {
-            var topics = Help.AllTopics.Select(t => t.Name).ToList();
+            var topics = Help.TopicsOf(c.App).Select(t => t.Name).ToList();
             var subjects = SettingSections.In(c.App).Where(s => c.App.Extensions.Find(s) is null).Except(topics, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
             return Tell(c, ["Topics: " + string.Join(", ", topics), "Settings by subject: " + string.Join(", ", subjects), "For one of them, type /help and its name"]);
         }
