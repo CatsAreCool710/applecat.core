@@ -4410,8 +4410,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        var ready = _readyAt;
+        var entered = where.EnteredAt;
         foreach (var command in Commands.SplitCommands(commands))
         {
+            if (!IsConnected || _readyAt != ready || !where.IsIn || where.IsClosed || where.EnteredAt != entered)
+            {
+                return;
+            }
+
             if (!IsExposed(command))
             {
                 await Commands.TypedAsync(App, where, command.Replace("$0", bot?.Nick ?? "", StringComparison.Ordinal));

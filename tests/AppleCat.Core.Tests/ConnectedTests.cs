@@ -317,6 +317,53 @@ public sealed class ConnectedTests
         Assert.Single(await server.Rest(t), l => l.StartsWith("JOIN ", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Channel_commands_stop_when_we_leave_or_the_connection_breaks(bool reconnect) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var config = server.Config("#a");
+        config.Reconnects = false;
+        await using var t = new TestApp(config, clock: clock) { Server = server };
+        t.Network.KeepChannel("#a", null, null, null, "/msg bot one; /wait 6; /msg bot two");
+        await t.App.StartAsync();
+
+        async Task Join()
+        {
+            await server.Accept();
+            await server.Expect("JOIN #a");
+            await server.Send(":me!u@h JOIN #a", ":s 353 me = #a :me bot", ":s 366 me #a :End");
+            await server.Expect("PRIVMSG bot one");
+        }
+
+        await Join();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        if (reconnect)
+        {
+            server.Hang();
+            await t.Until(() => t.Network.State == ConnectionState.Disconnected, "the connection broke");
+            await t.Network.ConnectAsync();
+            await Join();
+        }
+        else
+        {
+            await server.Send(":me!u@h PART #a");
+            await t.Until(() => !t.Conversation("#a").IsIn, "left the channel");
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(6));
+        await Task.Yield();
+        if (reconnect)
+        {
+            await server.Expect("PRIVMSG bot two");
+        }
+
+        var sent = (await server.Rest(t)).Where(l => l.StartsWith("PRIVMSG bot ", StringComparison.Ordinal));
+        Assert.Equal(reconnect ? ["PRIVMSG bot one", "PRIVMSG bot one", "PRIVMSG bot two"] : new[] { "PRIVMSG bot one" }, sent);
+    });
+
     [Fact]
     public void Connects_joins_talks_and_leaves() => OneThread.Run(async () =>
     {
