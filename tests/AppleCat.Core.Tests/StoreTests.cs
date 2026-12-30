@@ -33,6 +33,40 @@ public sealed class StoreTests : IDisposable
         new(Noon.AddMinutes(minute), LineKind.Message, sender, text, id);
 
     [Fact]
+    public void A_network_edit_keeps_what_happened_while_the_window_was_open() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var live = t.Network.Config;
+        live.Channels.AddRange([new() { Name = "#first" }, new() { Name = "#removed" }]);
+        live.Friends.AddRange(["ann", "bob"]);
+        live.Ignored.Add("one");
+        var before = live.Copy();
+        var after = before.Copy();
+        live.Channels.Add(new() { Name = "#invited" });
+        live.Channels[0].IsLeft = true;
+        live.Friends.Remove("ann");
+        live.Friends.Add("bea");
+        live.Ignored.Add("two");
+        live.RealName = "My name";
+        NetworkEdits.SetJoinsOnConnect(live, "#first", false);
+        after.Name = "Edited";
+        after.Channels.RemoveAt(1);
+        after.Channels.Add(new() { Name = "#new" });
+        after.Friends.Remove("bob");
+        after.Friends.Add("kim");
+        after.Ignored[0] = "one JOINS";
+        NetworkEdits.Change(t.Network, before, after, new Dictionary<string, string>());
+        var result = t.Network.Config;
+        Assert.Equal("Edited", result.Name);
+        Assert.Equal("My name", result.RealName);
+        Assert.Equal(["#first", "#invited", "#new"], result.Channels.Select(c => c.Name).Order(StringComparer.Ordinal));
+        Assert.True(result.Channels[0].IsLeft);
+        Assert.False(NetworkEdits.JoinsOnConnect(result, "#first"));
+        Assert.Equal(["bea", "kim"], result.Friends.Order(StringComparer.Ordinal));
+        Assert.Equal(["one JOINS", "two"], result.Ignored.Order(StringComparer.Ordinal));
+    });
+
+    [Fact]
     public void Settings_come_back_as_they_were()
     {
         var store = new SettingsStore(_folder);

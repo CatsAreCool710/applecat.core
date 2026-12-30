@@ -15,6 +15,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
@@ -87,6 +90,90 @@ public static partial class NetworkEdits
             (c.ProxyUse, c.ProxyKind, c.ProxyHost, c.ProxyPort, c.ProxyUser), (c.OldEncoding, c.SendsOldEncoding), c.CertificateFile,
             (c.Own.GetValueOrDefault("ip_version"), c.Own.GetValueOrDefault("local_address"), c.Pace, c.UsesBouncerCertificate, c.SharesMutes, c.SharesPins, string.Join(' ', c.UnwantedCapabilities)));
         return !Of(a).Equals(Of(b)) || (a.Login == LoginKind.Certificate) != (b.Login == LoginKind.Certificate);
+    }
+
+    /// <summary>Take the edits made since the window opened, keeping what changed on the network in the meantime.</summary>
+    public static bool Change(ChatNetwork network, NetworkConfig before, NetworkConfig after,
+        IReadOnlyDictionary<string, string> secrets, List<string>? trusted = null)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var now = network.Config;
+        var config = WithChanges(before, after, now, SettingsJson.Default.NetworkConfig);
+        config.Friends = Entries(before.Friends, after.Friends, now.Friends, s => s, network.Names);
+        config.Ignored = Entries(before.Ignored, after.Ignored, now.Ignored, IgnoreName, StringComparer.OrdinalIgnoreCase);
+        config.Channels = Entries(before.Channels, after.Channels, now.Channels, c => c.Name, network.Names,
+            SettingsJson.Default.ChannelConfig);
+        foreach (var channel in config.Channels)
+        {
+            if (JoinsOnConnect(before, channel.Name) == JoinsOnConnect(after, channel.Name))
+            {
+                SetJoinsOnConnect(config, channel.Name, JoinsOnConnect(now, channel.Name));
+            }
+        }
+
+        return Change(network, config, secrets, trusted);
+
+        static string IgnoreName(string entry)
+        {
+            var ignored = IgnoredLines.Parse(entry);
+            return $"{ignored.Mask}\n{ignored.Pattern}";
+        }
+    }
+
+    private static T WithChanges<T>(T before, T after, T now, JsonTypeInfo<T> type)
+    {
+        var original = JsonSerializer.SerializeToNode(before, type)!.AsObject();
+        var edits = JsonSerializer.SerializeToNode(after, type)!.AsObject();
+        var result = JsonSerializer.SerializeToNode(now, type)!.AsObject();
+        foreach (var (name, value) in edits)
+        {
+            if (!original.ContainsKey(name) || !JsonNode.DeepEquals(original[name], value))
+            {
+                result[name] = value?.DeepClone();
+            }
+        }
+
+        return result.Deserialize(type)!;
+    }
+
+    private static List<T> Entries<T>(List<T> before, List<T> after, List<T> now, Func<T, string> name,
+        IEqualityComparer<string> names, JsonTypeInfo<T>? type = null) where T : class
+    {
+        if (before.SequenceEqual(after))
+        {
+            return now;
+        }
+
+        var originals = before.ToLookup(name, names);
+        var present = now.ToLookup(name, names);
+        var kept = after.Select(name).ToHashSet(names);
+        List<T> result = [];
+        foreach (var edited in after)
+        {
+            var key = name(edited);
+            var current = present[key].FirstOrDefault();
+            if (originals[key].FirstOrDefault() is not { } original)
+            {
+                result.Add(edited);
+            }
+            else if (type is null ? Equals(original, edited)
+                : JsonNode.DeepEquals(JsonSerializer.SerializeToNode(original, type), JsonSerializer.SerializeToNode(edited, type)))
+            {
+                if (current is not null)
+                {
+                    result.Add(current);
+                }
+            }
+            else
+            {
+                result.Add(current is null || type is null ? edited : WithChanges(original, edited, current, type));
+            }
+        }
+
+        result.AddRange(now.Where(item => !originals.Contains(name(item)) && !kept.Contains(name(item))));
+        return result;
     }
 
     /// <summary>
