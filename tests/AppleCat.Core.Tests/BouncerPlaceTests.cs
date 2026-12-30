@@ -254,6 +254,50 @@ public class BouncerPlaceTests
     });
 
     [Fact]
+    public void Going_away_everywhere_leaves_out_soju_itself() => OneThread.Run(async () =>
+    {
+        using var soju = new ScriptedServer();
+        using var other = new ScriptedServer();
+        var bound = other.Config();
+        (bound.Name, bound.Bouncer, bound.BouncerUser, bound.BouncerNetwork) = ("libera", BouncerKind.Soju, "me", "libera");
+        var config = soju.Config();
+        (config.Bouncer, config.BouncerUser) = (BouncerKind.Soju, "me");
+        await using var t = new TestApp(settings: new Settings { Networks = [config, bound] }) { Server = soju };
+        foreach (var one in new[] { config, bound })
+        {
+            t.App.Secrets.Keep(Secrets.Bouncer(one.Id), "pa55");
+        }
+
+        t.App.Preferences.ShowsOwnAwayOnce = true;
+        t.App.Preferences.AutoAwayOnBouncers = true;
+        t.App.Preferences.AutoAwayMessage = "asleep";
+        await t.App.StartAsync();
+        await Task.WhenAll(soju.Accept(Soju), other.Accept(Soju, "BOUNCER_NETID=1 "));
+        await t.Until(() => t.App.Networks.All(n => n.IsConnected), "both connected");
+        var libera = t.App.Networks[1];
+        t.App.Current = libera.Server;
+
+        // As a command, and by itself when the computer is locked.
+        Assert.True(await Commands.TypedAsync(t.App, libera.Server, "/aaway lunch"));
+        await other.Expect("AWAY lunch");
+        await other.Send(":s 306 me :Answer");
+        await t.Until(() => libera.IsAway, "away");
+        Assert.Equal(["You are away: lunch"], t.App.Conversations.Concat(t.App.Networks.Select(n => n.Server)).Distinct().SelectMany(c => c.Lines).Select(l => l.Text).Where(l => l.Contains("away", StringComparison.Ordinal)));
+        Assert.True(await Commands.TypedAsync(t.App, libera.Server, "/aaway"));
+        await other.Expect("AWAY");
+        await other.Send(":s 305 me :Answer");
+        await t.Until(() => !libera.IsAway, "back");
+        t.App.Preferences.IsAwayWhenLocked = true;
+        t.App.ComputerLocked(true);
+        await other.Expect("AWAY asleep");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/raw PING end");
+        await soju.Expect("PING end");
+        Assert.DoesNotContain(soju.Received, l => l.StartsWith("AWAY", StringComparison.Ordinal));
+        Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("networks", StringComparison.Ordinal));
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
     public void Answers_come_where_the_user_asked() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

@@ -2196,9 +2196,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>The user is away there or back.</summary>
     internal void AwayChanged(string text, bool isAway)
     {
-        // With several networks, it says which one it is about.
+        // With several networks, it says which one it is about. A bouncer itself is none.
         var begin = isAway ? "You are away" : "You are back";
-        Changed(App.Networks.Count(n => n.IsShown) > 1 ? $"{begin} on {Title}{text[begin.Length..]}" : text);
+        Changed(App.Networks.Any(n => n != this && n.IsShown && !(n.HasNoNetwork && (n.IsConnected || n.IsWholeBouncer))) ? $"{begin} on {Title}{text[begin.Length..]}" : text);
     }
 
     /// <summary>Tells of a change that a command, the server or AppleCat itself can be the reason for.</summary>

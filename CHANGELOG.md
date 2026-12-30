@@ -420,6 +420,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- Going away on every network, or by itself, leaves out the bouncer's own connection, which counted as one more network, even when hidden
 - /script test keeps what it found when the computer is too busy to finish, and says that not everything was tried
 - Lines that were there before a channel was put into a buffer with others name their channel too, with the network when there are several. They say the new name of a network that is renamed
 - A command keeps its shortcut when another action cannot take it

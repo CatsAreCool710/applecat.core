@@ -74,7 +74,9 @@ public static partial class Commands
         new("anick", "NICK", "Changes your nick on every connected network", c => c.Rest.Length == 0 ? Usage(c, "anick")
             : OnEach(c, n => n.SendAsync("NICK", CommandCall.Split(c.Rest).First))),
         new("aaway", "[-time 30m] [REASON]", "Sets you away on every connected network, or back when you type nothing after it", c =>
-            ReadAway(c) is not { } away ? NoTime(c) : OnEach(c, n => c.Rest.Length == 0 ? n.ComeBackAsync() : n.GoAwayAsync(away.Reason, away.Time))),
+            ReadAway(c) is not { } away ? NoTime(c) : OnEach(c, n => c.Rest.Length == 0 ? n.ComeBackAsync() : n.GoAwayAsync(away.Reason, away.Time),
+                // Nobody sees that on a bouncer itself. Its answer would count as one more network.
+                n => !n.HasNoNetwork || (c.Rest.Length == 0 && n.IsAway))),
         new("partall", "[REASON]", "Parts every channel of this network", async c =>
         {
             var channels = c.Network.Conversations.Where(o => o.Kind == ConversationKind.Channel).ToList();
@@ -203,15 +205,15 @@ public static partial class Commands
         }
     }
 
-    private static async Task<bool> OnEach(CommandCall c, Func<ChatNetwork, Task<bool>> run)
+    private static async Task<bool> OnEach(CommandCall c, Func<ChatNetwork, Task<bool>> run, Func<ChatNetwork, bool>? isMeant = null)
     {
-        var networks = c.App.Networks.Where(n => n.IsConnected).ToList();
+        var networks = c.App.Networks.Where(n => n.IsConnected && isMeant?.Invoke(n) != false).ToList();
         foreach (var network in networks)
         {
             await run(network);
         }
 
-        return networks.Count > 0 || await Problem(c, "Not connected");
+        return networks.Count > 0 || await Problem(c, c.App.Networks.Any(n => n.IsConnected) ? "Only the bouncer itself is connected, and none of your networks" : "Not connected");
     }
 
     private static Task<bool> Url(CommandCall c)
