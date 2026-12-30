@@ -118,6 +118,26 @@ public sealed class NewChatTests
     });
 
     [Fact]
+    public void Joining_after_the_user_moved_on_does_not_take_them_back() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.Current = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/join #cats"));
+        await server.Expect("JOIN #cats");
+        var ann = t.Network.OpenChat("ann");
+        t.App.Current = ann;
+        t.Listener.Take();
+        await server.Send(":me!u@h JOIN #cats");
+        await t.Until(() => t.Network.Find("#cats")?.IsIn == true, "joined");
+        Assert.Same(ann, t.App.Current);
+        Assert.Single(t.Listener.Take(), s => s.Contains("Joined #cats", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void A_network_can_have_its_own() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

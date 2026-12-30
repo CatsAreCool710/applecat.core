@@ -178,12 +178,16 @@ public static partial class Commands
                 return await Problem(c, $"There is no mention {wanted}");
             }
 
-            if (await c.App.OpenAsync(found) is not { } line || c.App.Current is not { } where)
+            if (await c.App.OpenAsync(found, c.Asked) is not { } opened)
             {
                 return await Problem(c, "That message isn't in the history any more");
             }
 
-            c.App.GoToLine(where, line);
+            if (opened.Went)
+            {
+                c.App.GoToLine(opened.Where, opened.Line);
+            }
+
             return true;
         }
 

@@ -198,7 +198,7 @@ public sealed class DirectChats(ChatApp app)
 
             var answer = await chat.Answered.Task.WaitAsync(AnswerWithin, app.Clock, chat.Stop.Token);
             return (await OpenAsync(chat, answer), false);
-        }, goesThere: false);
+        }, asked: null);
     }
 
     public async Task<bool> AcceptAsync(DirectChat chat)
@@ -209,7 +209,7 @@ public sealed class DirectChats(ChatApp app)
             return false;
         }
 
-        var goesThere = app.IsUserActing;
+        var asked = app.IsUserActing ? app.CommandNow?.Asked ?? app.Ask() : null;
         chat.State = DirectChatState.Waiting;
         Changed?.Invoke();
         return await ConnectAsync(chat, async () =>
@@ -221,7 +221,7 @@ public sealed class DirectChats(ChatApp app)
 
             return chat.Network.Proxy is null ? (await ListenAsync(chat, offer, ConnectWithin), true)
                 : throw new IOException("They want to connect to this computer, which can't be done through a proxy.");
-        }, goesThere);
+        }, asked);
     }
 
     /// <summary>Hangs up, declines what they asked for, or takes back what we did.</summary>
@@ -300,7 +300,7 @@ public sealed class DirectChats(ChatApp app)
         }
     }
 
-    private async Task<bool> ConnectAsync(DirectChat chat, Func<Task<(NetworkStream Connection, bool HasListened)>> connect, bool goesThere)
+    private async Task<bool> ConnectAsync(DirectChat chat, Func<Task<(NetworkStream Connection, bool HasListened)>> connect, AskedFrom? asked)
     {
         var hasOpened = false;
         try
@@ -315,7 +315,7 @@ public sealed class DirectChats(ChatApp app)
             await using var line = new DccChat(connection);
             chat.Line = line;
             hasOpened = true;
-            Opened(chat, goesThere);
+            Opened(chat, asked);
             await ListenAsync(chat, line);
             Ended(chat, "");
             return true;
@@ -348,12 +348,12 @@ public sealed class DirectChats(ChatApp app)
         }
     }
 
-    private void Opened(DirectChat chat, bool goesThere)
+    private void Opened(DirectChat chat, AskedFrom? asked)
     {
         chat.State = DirectChatState.Open;
         var where = chat.Network.OpenChat(chat.Name);
         where.IsIn = true;
-        if (goesThere && app.MayOpen())
+        if (asked?.CanGo(where) == true)
         {
             app.Current = where;
         }

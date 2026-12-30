@@ -59,7 +59,7 @@ public static partial class Commands
         }
 
         // Once is enough. The next ones are of the same search.
-        return !isNew || await Answer(c, $"{Finding.Count(c.Conversation)} found here");
+        return !isNew || !c.Asked.CanGo(c.Conversation) || await Answer(c, $"{Finding.Count(c.Conversation)} found here");
     }
 
     private static async Task<bool> LastLog(CommandCall c)
@@ -277,7 +277,7 @@ public static partial class Commands
                     return await Problem(c, $"Nothing here since {Wording.Moment(time)}");
                 }
 
-                c.App.GoToLine(here, line);
+                c.App.GoToLine(here, line, c.Asked);
                 return true;
             case "UNREAD":
                 return c.App.Finding.GoToFirstUnread(here) || await Problem(c, "Nothing unread here");
@@ -288,7 +288,7 @@ public static partial class Commands
                     return await Problem(c, "Nothing here");
                 }
 
-                c.App.GoToLine(here, first);
+                c.App.GoToLine(here, first, c.Asked, isBeginning: true);
                 return true;
             case "END":
                 if (here.Lines.LastOrDefault() is not { } last)

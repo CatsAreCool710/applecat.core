@@ -671,7 +671,7 @@ public static partial class Commands
             switch (what.ToUpperInvariant())
             {
                 case "GOTO":
-                    return await c.App.OpenAsync(bookmark.Found) is not null || await Problem(c, "The message isn't in the history any more. The bookmark still has it");
+                    return await c.App.OpenAsync(bookmark.Found, c.Asked) is not null || await Problem(c, "The message isn't in the history any more. The bookmark still has it");
                 case "COPY":
                     return await Ask(c.With(bookmark.ToString()), WindowRequest.Copy);
                 case "NOTE":

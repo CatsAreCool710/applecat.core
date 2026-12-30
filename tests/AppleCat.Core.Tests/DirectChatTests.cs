@@ -40,6 +40,30 @@ public sealed class DirectChatTests
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
 
     [Fact]
+    public void Accepting_a_direct_chat_leaves_the_user_where_they_went() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        using var listener = DccListener.Open(0, 0);
+        await server.Send(Ctcp($"CHAT chat 2130706433 {listener.Port}"));
+        await t.Until(() => t.App.DirectChats.Offered(t.Network, "ann") is not null, "offered");
+        var bob = t.Network.OpenChat("bob");
+        t.App.DirectChats.Changed += () =>
+        {
+            if (t.App.DirectChats.With(t.Network, "ann") is { State: DirectChatState.Waiting })
+            {
+                t.App.Current = bob;
+            }
+        };
+        Assert.True(await Type(t, "/dcc chat ann"));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        await using var ann = new DccChat(await listener.AcceptAsync(limit.Token));
+        await t.Until(() => t.Network.Find("=ann")?.IsIn == true, "open");
+        Assert.Same(bob, t.App.Current);
+    });
+
+    [Fact]
     public void Someone_asks_and_is_accepted() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

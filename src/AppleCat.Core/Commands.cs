@@ -54,6 +54,8 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
 {
     public ChatApp App => app;
 
+    internal AskedFrom Asked { get; init; } = app.Ask();
+
     public Conversation Conversation => conversation;
 
     /// <summary>The network that it is about. That is the conversation's, unless it goes to a bouncer from elsewhere.</summary>
@@ -82,13 +84,13 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     internal string? Count { get; set; }
 
     /// <summary>The same place, with other words.</summary>
-    internal CommandCall With(string text) => new(app, conversation, text) { Space = Space, Listed = Listed, _through = _through };
+    internal CommandCall With(string text) => new(app, conversation, text) { Asked = Asked, Space = Space, Listed = Listed, _through = _through };
 
     /// <summary>The same through another network, such as that of a bouncer. What it answers comes here.</summary>
     internal CommandCall Through(ChatNetwork network)
     {
         network.AskedIn(conversation);
-        return network == Network ? this : new(app, conversation, Rest) { Space = Space, Listed = Listed, _through = network };
+        return network == Network ? this : new(app, conversation, Rest) { Asked = Asked, Space = Space, Listed = Listed, _through = network };
     }
 
     /// <summary>Where the variables of the script or plugin are whose command it is.</summary>

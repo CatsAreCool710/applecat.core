@@ -29,6 +29,24 @@ namespace AppleCat.Core;
 /// <summary>A certificate that nobody vouches for, for the user to decide about.</summary>
 public sealed record CertificateQuestion(ChatNetwork Network, CertificateRefusedException Certificate);
 
+/// <summary>Where the user was and what was written when they asked to go somewhere.</summary>
+public sealed class AskedFrom
+{
+    private readonly ChatApp _app;
+    private readonly Conversation? _from;
+    private readonly string? _written;
+
+    internal AskedFrom(ChatApp app) => (_app, _from, _written) = (app, app.Current, app.Written?.Invoke());
+
+    /// <summary>Opening this conversation now won't take the user away from what they are writing.</summary>
+    public bool CanGo(Conversation target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return !target.IsClosed && (_app.Current == target.Talk || (_app.Current == _from && !_app.HasDialog
+            && (_written is null ? _app.MayOpen() : _app.Written?.Invoke() == _written)));
+    }
+}
+
 /// <summary>
 /// The whole program apart from its window: networks, conversations, what is open, what is said.
 /// Everything here is used from one thread, the window's.
@@ -303,6 +321,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         get => HasDialog ? static () => false : field;
         set;
     } = () => true;
+
+    /// <summary>What is in the open message box, to notice when the user begins to write.</summary>
+    public Func<string>? Written { get; set; }
+
+    /// <summary>Remember where a request began, before it has to wait.</summary>
+    public AskedFrom Ask() => new(this);
 
     /// <summary>Whether the last message is on screen. The terminal can be showing older messages.</summary>
     public Func<bool> IsEndShown { get; set; } = () => true;
@@ -718,9 +742,36 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    internal void GoToLine(Conversation conversation, ChatLine line)
+    private bool GoTo(Conversation where, ChatLine line, AskedFrom? asked, bool isBeginning = false)
     {
-        Current = conversation;
+        if (where.IsClosed)
+        {
+            return false;
+        }
+
+        if (asked is not null && !asked.CanGo(where))
+        {
+            if (!isBeginning)
+            {
+                where.Search = (where.Search?.At == line ? where.Search.Value.Text : line.PlainText, line);
+                where.Found = new FoundWords(new SearchWords(), where.Network.Names, line);
+            }
+
+            News(Current ?? where, isBeginning ? $"The beginning of {where.Title} is loaded" : $"Found in {where.Title}. /goto {where.Name} goes there");
+            return false;
+        }
+
+        Current = where;
+        return true;
+    }
+
+    internal void GoToLine(Conversation conversation, ChatLine line, AskedFrom? asked = null, bool isBeginning = false)
+    {
+        if (!GoTo(conversation, line, asked, isBeginning))
+        {
+            return;
+        }
+
         if (LineAsked is null)
         {
             Announcer.Answer(line.Listed, line);
@@ -1154,8 +1205,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// Opens the conversation that a found message is in, with everything from there on, and gives
     /// the message. Null when the conversation or the message is gone.
     /// </summary>
-    public async Task<ChatLine?> OpenAsync(FoundLine found)
+    public async Task<ChatLine?> OpenAsync(FoundLine found) => (await OpenAsync(found, Ask()))?.Line;
+
+    /// <summary>Where a message was found, and whether the user could still go there after the wait.</summary>
+    public async Task<(Conversation Where, ChatLine Line, bool Went)?> OpenAsync(FoundLine found, AskedFrom asked)
     {
+        ArgumentNullException.ThrowIfNull(asked);
         if (Networks.FirstOrDefault(n => n.Config.Id == found.NetworkId) is not { } network)
         {
             return null;
@@ -1192,8 +1247,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             line = Look();
         }
 
-        Current = where;
-        return line;
+        return line is null || where.IsClosed ? null : (where, line, GoTo(where, line, asked));
     }
 
     public bool IsReading(Conversation conversation) => IsActive && IsAt(conversation);
@@ -1216,7 +1270,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (_joining is { } wanted && wanted.Network == conversation.Network && wanted.Network.Names.Equals(wanted.Channel, conversation.Name))
         {
             _joining = null;
-            if (conversation.Network.Preferences.GoesToJoined && MayOpen())
+            if (conversation.Network.Preferences.GoesToJoined && wanted.Asked.CanGo(conversation))
             {
                 _isOpeningOrClosing = true;
                 Current = conversation;
@@ -1274,7 +1328,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    private (ChatNetwork Network, string Channel)? _joining;
+    private (ChatNetwork Network, string Channel, AskedFrom Asked)? _joining;
 
     /// <summary>What was sent from the message box anywhere, oldest first.</summary>
     private readonly List<string> _sent = [];
@@ -1331,7 +1385,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (_joining is { } wanted && wanted.Network == network && network.Names.Equals(wanted.Channel, channel))
         {
-            _joining = (network, to);
+            _joining = (network, to, wanted.Asked);
         }
     }
 
@@ -1346,6 +1400,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Joins a channel, and opens it when we are in.</summary>
     public async Task JoinAsync(ChatNetwork network, string channel, string? key = null)
     {
+        var asked = CommandNow?.Asked ?? Ask();
         if (channel.Length > 0 && !network.Rules.IsChannel(channel))
         {
             channel = "#" + channel;
@@ -1357,14 +1412,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return;
         }
 
-        _joining = (network, channel);
+        _joining = (network, channel, asked);
         await network.JoinAsync(channel, key);
     }
 
     /// <summary>Connects to a network, and joins a channel there, which opens when we are in.</summary>
     public Task ConnectToJoinAsync(ChatNetwork network, string channel, string? key = null)
     {
-        _joining = (network, channel);
+        _joining = (network, channel, CommandNow?.Asked ?? Ask());
         network.AlwaysJoin(channel, key);
         return network.ConnectAsync();
     }

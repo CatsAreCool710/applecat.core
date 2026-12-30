@@ -61,6 +61,169 @@ public sealed class FindingTests
         Assert.Equal(mentions[0].Line.Text, (await t.App.OpenAsync(mentions[0]))?.Text);
     });
 
+    [Theory]
+    [InlineData("again")]
+    [InlineData("found")]
+    [InlineData("/mentions goto 1")]
+    [InlineData("/bookmarks goto 1")]
+    public void An_older_message_leaves_the_user_where_they_went(string what) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        t.App.Current = a;
+        await a.Loading;
+        t.Network.Handle(ModelTests.Said("ann", "me: cats", "#a", id: "one"));
+        var line = a.Find("one")!;
+        Assert.Null(t.App.Bookmarks.Add(a, line));
+        var found = Assert.Single(await t.App.Finding.MentionsAsync());
+
+        // Hold the history back on the way to the message.
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        a.Loading = ready.Task;
+        List<ChatLine> asked = [];
+        t.App.LineAsked += (_, l) => asked.Add(l);
+        async Task Find()
+        {
+            if (what == "again")
+            {
+                a.Clear();
+                Finding.Start(a, "cats");
+                Assert.Null(await t.App.Finding.AgainAsync(a));
+            }
+            else if (what == "found")
+            {
+                Assert.Equal("one", (await t.App.OpenAsync(found))?.MessageId);
+            }
+            else
+            {
+                Assert.True(await Type(t, what));
+            }
+        }
+
+        var finding = Find();
+        Assert.False(finding.IsCompleted);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        t.App.Current = b;
+        t.Listener.Take();
+        ready.SetResult();
+        await finding.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Same(b, t.App.Current);
+        Assert.Empty(asked);
+        Assert.Equal("one", a.Search?.At?.MessageId);
+        Assert.True(a.Found?.Fits(a.Find("one")!));
+        Assert.Equal(["Found in #a. /goto #a goes there"], t.Listener.Take());
+    });
+
+    [Theory]
+    [InlineData("/scrollback goto 2020-01-01")]
+    [InlineData("/scrollback home")]
+    public void Loading_scrollback_does_not_switch_back_to_the_channel(string command) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("batch message-tags server-time draft/chathistory");
+        await server.Expect("CHATHISTORY TARGETS");
+        await server.Send(":s BATCH +t draft/chathistory-targets", ":s BATCH -t");
+        await t.Until(() => t.Network.Config.ChatsSeenUpTo is not null, "caught up");
+        var a = t.Network.OpenLeft("#a");
+        t.App.Current = a;
+        List<ChatLine> asked = [];
+        t.App.LineAsked += (_, l) => asked.Add(l);
+        var loading = Type(t, command);
+        await server.Expect("CHATHISTORY LATEST #a");
+        t.App.Current = t.Network.Server;
+        t.Listener.Take();
+        await server.Send("@draft/chathistory-end :s BATCH +h chathistory #a",
+            "@batch=h;time=2021-01-01T11:00:00Z;msgid=m1 :ann!u@h PRIVMSG #a :a cat", ":s BATCH -h");
+        Assert.True(await loading);
+        Assert.Same(t.Network.Server, t.App.Current);
+        Assert.Empty(asked);
+        var answer = command == "/scrollback home" ? "The beginning of #a is loaded" : "Found in #a. /goto #a goes there";
+        Assert.Equal([answer], t.Listener.Take());
+    });
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public void A_found_line_stays_in_its_own_buffer_while_the_user_types(bool same, bool writes, bool goes) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        t.Network.Handle(ModelTests.Said("ann", "me: cats", "#a", id: "one"));
+        var found = Assert.Single(await t.App.Finding.MentionsAsync());
+        t.App.Current = same ? a : b;
+        await a.Loading;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        a.Loading = ready.Task;
+        var text = "started";
+        t.App.Written = () => text;
+        t.App.MayOpen = () => false;
+        var opening = t.App.OpenAsync(found, t.App.Ask());
+        if (writes)
+        {
+            text += " here";
+        }
+
+        ready.SetResult();
+        var opened = await opening.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.NotNull(opened);
+        Assert.Equal(goes, opened.Value.Went);
+        Assert.Same(a, opened.Value.Where);
+        Assert.Same(a.Find("one"), opened.Value.Line);
+        Assert.Same(goes ? a : b, t.App.Current);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_closed_chat_or_network_cannot_be_opened_by_a_late_answer(bool removesNetwork) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var network = t.Network;
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "irc.test", Nick = "me" });
+        var a = network.Open("#a", ConversationKind.Channel);
+        t.App.Current = other.Server;
+        network.Handle(ModelTests.Said("ann", "me: cats", "#a", id: "one"));
+        var found = Assert.Single(await t.App.Finding.MentionsAsync());
+        await a.Loading;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        a.Loading = ready.Task;
+        var opening = t.App.OpenAsync(found, t.App.Ask());
+        if (removesNetwork)
+        {
+            await t.App.RemoveNetworkAsync(network, forgetsHistory: false);
+        }
+        else
+        {
+            await network.CloseAsync(a);
+        }
+
+        ready.SetResult();
+        Assert.Null(await opening.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Same(other.Server, t.App.Current);
+    });
+
+    [Fact]
+    public void Writing_to_another_channel_in_the_same_buffer_stays_there() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        a.IsIn = b.IsIn = true;
+        t.App.Current = a;
+        Assert.True(await Type(t, "/buffer new pets #a #b"));
+        t.Network.Handle(ModelTests.Said("ann", "me: cats", "#a", id: "one"));
+        var found = Assert.Single(await t.App.Finding.MentionsAsync());
+        var asked = t.App.Ask();
+        t.App.Current = b;
+        Assert.Same(a.Buffer, b.Buffer);
+        Assert.False((await t.App.OpenAsync(found, asked))?.Went);
+        Assert.Same(b, t.App.Current);
+    });
+
     [Fact]
     public void Finding_goes_both_ways() => OneThread.Run(async () =>
     {
