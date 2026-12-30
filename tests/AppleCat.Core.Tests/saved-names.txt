@@ -1323,10 +1323,13 @@ HeldText.Time
 JoinedClosing: Ask
 JoinedClosing: KeepOpen
 JoinedClosing: Leave
+LaterMessage.Account
+LaterMessage.Address
 LaterMessage.At
 LaterMessage.IsLate
 LaterMessage.Name
 LaterMessage.Network
+LaterMessage.Reason
 LaterMessage.Text
 LayoutPlace.IsPinned
 LayoutPlace.ListPlace
