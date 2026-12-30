@@ -326,9 +326,22 @@ public static partial class Importing
             ? text + $". {(commands.Exists(n => n.Commands > 0) ? "Some commands" : "Commands")} to run on connecting weren't imported for {Names(commands)}" : text;
     }
 
-    internal static bool IsUntouched(ChatNetwork network) =>
-        network.State == ConnectionState.Disconnected && CommonNetworks.Original(network.Config) is { } original
-            && JsonSerializer.Serialize(original, SettingsJson.Default.NetworkConfig) == JsonSerializer.Serialize(network.Config, SettingsJson.Default.NetworkConfig);
+    internal static bool IsUntouched(ChatNetwork network) => IsUntouched(network, "");
+
+    internal static bool IsUntouched(ChatNetwork network, string usualNick)
+    {
+        if (network.State != ConnectionState.Disconnected || CommonNetworks.Original(network.Config) is not { } original)
+        {
+            return false;
+        }
+
+        if (network.Config.Nick == usualNick)
+        {
+            original.Nick = usualNick;
+        }
+
+        return JsonSerializer.Serialize(original, SettingsJson.Default.NetworkConfig) == JsonSerializer.Serialize(network.Config, SettingsJson.Default.NetworkConfig);
+    }
 
     private static ImportedNetwork Tidy(ImportedNetwork network)
     {

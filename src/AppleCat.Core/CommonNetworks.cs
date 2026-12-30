@@ -128,8 +128,14 @@ public static class CommonNetworks
     public static int Count => All.Length;
 
     /// <summary>One that came with AppleCat and that the user never did anything with.</summary>
-    internal static bool IsUnused(ChatNetwork network) =>
-        !network.IsShown && !network.Config.ConnectAtStart && Hosts.Contains(network.Config.Host) && Importing.IsUntouched(network);
+    internal static bool IsUnused(ChatNetwork network) => IsUnused(network, "");
+
+    /// <summary>For setup, which fills in the usual nick on every network.</summary>
+    public static bool IsUnused(ChatNetwork network, string usualNick)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        return !network.IsShown && !network.Config.ConnectAtStart && Hosts.Contains(network.Config.Host) && Importing.IsUntouched(network, usualNick);
+    }
 
     /// <summary>The original settings for that network, with the same id for comparison.</summary>
     internal static NetworkConfig? Original(NetworkConfig network)
