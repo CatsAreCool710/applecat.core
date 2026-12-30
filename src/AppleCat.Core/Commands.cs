@@ -761,11 +761,12 @@ public static partial class Commands
     private static partial Regex BotSecret();
 
     private static bool IsKeyCommand(string text) => CommandCall.Split(text.Trim().TrimStart('/')) is { After.Length: > 0 } call
-        && (call.First.ToUpperInvariant() is "SETKEY" or "KEY"
+        && (call.First.ToUpperInvariant() is "SETKEY" or "KEY" or "DIE" or "RESTART"
             || IsForBot(text)
             || (call.First.Equals("set", StringComparison.OrdinalIgnoreCase) && WithoutEntryOption(call.After) is var set && (ExtensionSecret().IsMatch(set) || IsOwnSecret(set)))
             || (!ByName.ContainsKey(call.First) && CommandCall.Split(call.After) is { After.Length: > 0 } key && key.First.Equals("signin", StringComparison.OrdinalIgnoreCase))
             || (call.First.ToUpperInvariant() is "SERVER" or "NETWORK" or "CHANNEL" && HasNetworkSecret(call.First.ToLowerInvariant(), call.After))
+            || (call.First.Equals("connect", StringComparison.OrdinalIgnoreCase) && HasConnectSecret(call.After))
             || (call.First.Equals("bouncer", StringComparison.OrdinalIgnoreCase) && HasBouncerSecret(call.After))
             || (call.First.Equals("backup", StringComparison.OrdinalIgnoreCase) && HasBackupPassword(call.After))
             || (call.First.Equals("export", StringComparison.OrdinalIgnoreCase) && HasExportPassword(call.After))

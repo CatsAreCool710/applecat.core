@@ -90,6 +90,11 @@ public static partial class Commands
         static bool IsPlace(string word) => Verbs.Of("network").Contains(word);
     }
 
+    /// <summary>/connect takes what /server does. The words of a network's name are no password.</summary>
+    private static bool HasConnectSecret(string typed) => HasNetworkSecret("server", "connect " + typed)
+        && (typed.Contains('.', StringComparison.Ordinal) || typed.Contains(':', StringComparison.Ordinal)
+            || CommandCall.Split(CommandCall.Split(typed).After).First.TrimStart('+') is { Length: > 0 } port && port.All(char.IsAsciiDigit));
+
     private static async Task<bool> Network(CommandCall c)
     {
         var app = c.App;
