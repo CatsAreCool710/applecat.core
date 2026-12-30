@@ -414,9 +414,18 @@ public sealed class Completion
             start = caret - word.Length;
             var recent = conversation.Lines.Where(l => l.IsChat && !l.IsOwn).Reverse().Take(200).Select(l => l.Sender);
             var there = conversation.People.Select(p => p.Nick).ToHashSet(network.Names);
-            choices = conversation.Kind == ConversationKind.Channel
-                ? recent.Where(there.Contains).Concat(there.Order(StringComparer.OrdinalIgnoreCase))
-                : start > 0 && isCommand ? People(conversation) : [conversation.Name, network.Nick];
+            if (conversation.Kind == ConversationKind.Channel)
+            {
+                choices = recent.Where(there.Contains).Concat(there.Order(StringComparer.OrdinalIgnoreCase));
+                if (isCommand)
+                {
+                    choices = choices.Concat(People(conversation));
+                }
+            }
+            else
+            {
+                choices = start > 0 && isCommand ? People(conversation) : [conversation.Name, network.Nick];
+            }
         }
 
         var fitting = Offer(choices.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase)), network.Names).Where(c => c.Length > 0).ToList();
@@ -424,7 +433,7 @@ public sealed class Completion
             : new Completion(fitting, text[..start], text[caret..], start == 0 && fitting[0][0] != '/' && !network.Rules.IsChannel(fitting[0])) { _app = network.App };
     }
 
-    /// <summary>For a command outside a channel: who is written with, then whoever is in a channel with us.</summary>
+    /// <summary>Other choices for a command: private chats, then whoever is in a channel with us.</summary>
     private static IEnumerable<string> People(Conversation here)
     {
         var all = here.Network.Conversations;

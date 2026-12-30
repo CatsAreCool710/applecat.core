@@ -75,6 +75,22 @@ public sealed class SuggestionTests
         Assert.Null(Offer("at 10:30"));
     });
 
+    [Theory]
+    [InlineData("msg")]
+    [InlineData("query")]
+    [InlineData("whois")]
+    public void A_command_offers_private_chats_after_the_people_here(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.Network.Open("#cats", ConversationKind.Channel);
+        here.SetPeople([new(new("allie"), "")]);
+        t.Network.Open("alice", ConversationKind.Chat);
+        t.Network.Open("Allie", ConversationKind.Chat);
+        var text = $"/{command} al";
+        Assert.Equal(["allie", "alice"], Completion.Start(here, text, text.Length)!.Choices);
+        Assert.Equal(["allie"], Completion.Start(here, "hello al", 8)!.Choices);
+    });
+
     [Fact]
     public void Replies_say_whom_they_are_for_and_quote_for_older_clients() => OneThread.Run(async () =>
     {
