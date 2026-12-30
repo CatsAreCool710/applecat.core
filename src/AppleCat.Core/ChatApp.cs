@@ -2126,7 +2126,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         if (History.TakeProblem() is { } trouble && IsNews(trouble, ref _historyProblem))
         {
-            Announcer.Problem("Messages can't be kept: " + trouble);
+            Announcer.Problem(trouble);
         }
 
         if (Secrets.Problem is { } lost && lost != _secretProblem)

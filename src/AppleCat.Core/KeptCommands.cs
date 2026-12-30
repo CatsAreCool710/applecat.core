@@ -30,17 +30,24 @@ public static partial class Commands
 
     private static ImmutableArray<Command> KeptCommands() =>
     [
-        new("history", "[list [-closed] [TEXT], or open [-network NAME] BUFFER]", "Loads older messages, lists all buffers that something is kept from, or opens a closed one to read it, without joining the channel", async c =>
+        new("history", "[list [-closed] [TEXT], open [-network NAME] BUFFER, or repair]", "Loads older messages, lists all buffers that something is kept from, or opens a closed one to read it, without joining the channel", async c =>
         {
             var (word, rest) = CommandCall.Split(c.Rest);
             return word.Length == 0 ? await LoadOlderAsync(c.App, c.Conversation) >= 0
                 : word.Equals("list", StringComparison.OrdinalIgnoreCase) ? await ListKept(c, rest)
                 : word.Equals("open", StringComparison.OrdinalIgnoreCase) ? await OpenKept(c, rest)
+                : word.Equals("repair", StringComparison.OrdinalIgnoreCase) && rest.Length == 0 ? await RepairHistory(c)
                 : await Usage(c, "history");
         }),
         new("export", "[-buffer NAME, -all or -closed] [-network NAME] [-from DAY] [-to DAY] [-days NUMBER] [-only KINDS] [-messages] [-nohosts] [-nonicks] [-format NAME] [-files one, year, month or day] [-time FORMAT] [-utc] [-colors] [-header] [-day_lines] [-zip] [-password PASSWORD] [FILE or FOLDER]", "Writes what is kept from buffers to files: as text, as a web page, for a spreadsheet, or for other programs", Export),
         new("deletehistory", "[-network NAME] [BUFFER] [-yes]", "Deletes a buffer's history from this computer. Text logs and bookmarks stay. Without -yes it only says how much there is", DeleteHistory),
     ];
+
+    private static async Task<bool> RepairHistory(CommandCall c)
+    {
+        var (worked, answer) = await c.App.History.RepairAsync();
+        return worked ? await Answer(c, answer) : await Problem(c, answer);
+    }
 
     private static async Task<bool> ListKept(CommandCall c, string text)
     {

@@ -173,6 +173,126 @@ public sealed class HistoryMaintenanceTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Repair_preserves_numbers_even_when_the_time_index_is_damaged(bool damageIndex) => OneThread.Run(async () =>
+    {
+        var limit = TimeSpan.FromSeconds(20);
+        await using (var store = new HistoryStore(FileName))
+        {
+            store.Add("n", "#a", Line(1, "keep"));
+            store.Add("n", "#b", Line(2, "gone"));
+            Assert.Equal(1, await store.ForgetAsync("n", "#b").WaitAsync(limit));
+            await store.FinishForgettingAsync().WaitAsync(limit);
+        }
+
+        if (damageIndex)
+        {
+            int page;
+            using (var db = Open())
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = "SELECT rootpage FROM sqlite_master WHERE name = 'by_time'";
+                page = (int)(long)command.ExecuteScalar()!;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(FileName, TestContext.Current.CancellationToken);
+            var size = (bytes[16] << 8) | bytes[17];
+            Assert.True(page > 1);
+            Array.Clear(bytes, (page - 1) * size, size);
+            await File.WriteAllBytesAsync(FileName, bytes, TestContext.Current.CancellationToken);
+        }
+
+        await using var history = new HistoryStore(FileName);
+        if (damageIndex)
+        {
+            await Assert.ThrowsAsync<HistoryException>(() => history.ReadListAsync().WaitAsync(limit, TestContext.Current.CancellationToken));
+        }
+
+        var (worked, answer) = await history.RepairAsync().WaitAsync(limit);
+        Assert.True(worked, answer);
+        Assert.Equal(1, Assert.Single(await history.ReadListAsync().WaitAsync(limit)).Count);
+        Assert.True(await history.StoreAsync("n", "#a", Line(3, "new")).WaitAsync(limit) > 2);
+        Assert.Equal(1, await history.ForgetAsync("n", "#a", 2).WaitAsync(limit));
+        Assert.Equal("new", Assert.Single(await history.LatestAsync("n", "#a", 10).WaitAsync(limit)).Text);
+    });
+
+    [Fact]
+    public void Each_unreadable_file_is_kept_under_its_own_name() => OneThread.Run(async () =>
+    {
+        for (var i = 1; i <= 2; i++)
+        {
+            var damaged = new string((char)('a' + i), 512);
+            await File.WriteAllTextAsync(FileName, damaged, TestContext.Current.CancellationToken);
+            await using var history = new HistoryStore(FileName);
+            await history.ReadyAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Null(history.Problem);
+            var name = i == 1 ? "history.db.broken" : "history.db.broken-2";
+            Assert.EndsWith(name, history.Repaired, StringComparison.Ordinal);
+            Assert.Equal(damaged, await File.ReadAllTextAsync(Path.Combine(_folder, name), TestContext.Current.CancellationToken));
+        }
+
+        Assert.Equal(new string('b', 512), await File.ReadAllTextAsync(FileName + ".broken", TestContext.Current.CancellationToken));
+    });
+
+    [Fact]
+    public void A_damaged_page_only_costs_the_lines_on_that_page() => OneThread.Run(async () =>
+    {
+        var config = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        var limit = TimeSpan.FromSeconds(30);
+        await using (var store = new HistoryStore(FileName))
+        {
+            for (var i = 1; i <= 2400; i++)
+            {
+                store.Add(config.Id, "#a", Line(i, $"a line of words number {i} " + new string('x', 550), $"id{i}"));
+            }
+
+            store.AddBookmark(new(0, config.Id, "#a", "#a", Line(1200, "").Time, LineKind.Message, "ann", "kept", "note"));
+            Assert.Equal(2400, Assert.Single(await store.ReadListAsync().WaitAsync(limit)).Count);
+        }
+
+        var bytes = await File.ReadAllBytesAsync(FileName, TestContext.Current.CancellationToken);
+        var size = (bytes[16] << 8) | bytes[17];
+        var at = bytes.AsSpan().IndexOf("a line of words number 1200 "u8);
+        Assert.InRange(at, size, bytes.Length - size);
+        var start = at / size * size;
+        Assert.Equal(13, bytes[start]); // A leaf of the table.
+        var lost = (bytes[start + 3] << 8) | bytes[start + 4];
+        Assert.InRange(lost, 1, 20);
+        Array.Clear(bytes, start, size);
+        await File.WriteAllBytesAsync(FileName, bytes, TestContext.Current.CancellationToken);
+
+        await using var t = new TestApp(config, new HistoryStore(FileName), folder: _folder);
+        var history = t.App.History;
+        await Assert.ThrowsAsync<HistoryException>(() => history.PageAsync(config.Id, "#a", null, null, long.MaxValue, null, 2400).WaitAsync(limit, TestContext.Current.CancellationToken));
+        var problem = history.TakeProblem();
+        Assert.Contains("read", problem, StringComparison.Ordinal);
+        Assert.Contains("new messages", problem, StringComparison.Ordinal);
+        Assert.Contains("/history repair", problem, StringComparison.Ordinal);
+        Assert.Null(history.Repaired);
+        await Assert.ThrowsAsync<HistoryException>(() => history.PageAsync(config.Id, "#a", null, null, long.MaxValue, null, 2400).WaitAsync(limit, TestContext.Current.CancellationToken));
+        Assert.Null(history.TakeProblem());
+        Assert.True(await history.StoreAsync(config.Id, "#a", Line(2401, "later", "new")).WaitAsync(limit) > 2400);
+        Assert.Equal("later", Assert.Single(await history.LatestAsync(config.Id, "#a", 1).WaitAsync(limit)).Text);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/history repair").WaitAsync(limit));
+        Assert.True(File.Exists(FileName + ".broken"));
+        var answer = t.Network.Server.Lines[^1].Text;
+        Assert.Contains(Wording.Count(lost, "line", "lines"), answer, StringComparison.Ordinal);
+        var kept = Assert.Single(await history.ReadListAsync().WaitAsync(limit));
+        Assert.Equal(2401 - lost, kept.Count);
+        Assert.Contains(Wording.Count(kept.Count, "line", "lines"), answer, StringComparison.Ordinal);
+        Assert.Equal("note", Assert.Single(await history.BookmarksAsync().WaitAsync(limit)).Note);
+        Assert.Equal(kept.Count - 1, (await history.SearchAsync("words", limit: 2500).WaitAsync(limit)).Length);
+        var result = await t.App.ExportAsync([kept], Path.Combine(_folder, "kept.txt"), new ExportChoice()).WaitAsync(limit);
+        Assert.Null(result.Problem);
+        Assert.Equal(kept.Count, result.Lines);
+        Assert.Equal(kept.Count, await history.ForgetAsync(config.Id, "#a").WaitAsync(limit));
+        await history.FinishForgettingAsync().WaitAsync(limit);
+        Assert.Empty(await history.ReadListAsync().WaitAsync(limit));
+        Assert.Null(history.Problem);
+    });
+
     [Fact]
     public void The_list_only_counts_lines_still_there_and_uses_the_indexes() => OneThread.Run(async () =>
     {

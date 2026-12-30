@@ -283,6 +283,7 @@ See: history, clear
 - `/history list -closed`: only those that aren't open, such as channels that you left long ago
 - `/history open #cats`: opens a closed one to read it, without joining the channel
 - `/history open -network Example #cats`: the same for one on another network
+- `/history repair`: saves what can still be read from a damaged history in a new file. The old file stays beside it as `history.db.broken`, with a number if that name is taken. Repairing a long history can take a few minutes
 See: scrollback, playback, export, deletehistory
 
 ## playback

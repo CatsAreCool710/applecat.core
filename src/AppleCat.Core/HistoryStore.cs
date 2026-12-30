@@ -74,7 +74,7 @@ public sealed record FoundLine(string NetworkId, string Conversation, StoredLine
 /// Keeps messages in a SQLite file. One thread does all the work, so nothing waits for the disk
 /// and what was added is there for whoever asks next.
 /// </summary>
-public sealed class HistoryStore : IAsyncDisposable
+public sealed partial class HistoryStore : IAsyncDisposable
 {
     private const string Columns = "id, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by, secrecy";
 
@@ -98,6 +98,10 @@ public sealed class HistoryStore : IAsyncDisposable
     public string? Problem { get; private set; }
 
     private string? _news;
+    private bool _toldOfDamage;
+    private const string Writing = "Messages can't be kept";
+    private const string Reading = "Older messages can't be read";
+    private const string Deleting = "Messages couldn't be deleted";
 
     /// <summary>What went wrong since this was asked last, or null.</summary>
     public string? TakeProblem() => Interlocked.Exchange(ref _news, null);
@@ -123,7 +127,7 @@ public sealed class HistoryStore : IAsyncDisposable
                 copy.Open();
                 db.BackupDatabase(copy);
                 return true;
-            }, false).ConfigureAwait(false);
+            }, false, problem: "The history couldn't be copied").ConfigureAwait(false);
         if (!isDone)
         {
             throw new IOException("The history couldn't be copied" + (Problem is null ? "" : ": " + Problem));
@@ -162,7 +166,7 @@ public sealed class HistoryStore : IAsyncDisposable
     {
         using var command = Command(db, Adding + " RETURNING id", Values(networkId, conversation, line));
         return command.ExecuteScalar() is long id ? id : 0;
-    }, 0L);
+    }, 0L, problem: Writing);
 
     /// <summary>Gives a message of ours the time and the identifier that the server has for it.</summary>
     internal void Confirm(string networkId, string conversation, StoredLine line, DateTimeOffset time, string messageId) => Do(db =>
@@ -256,7 +260,7 @@ public sealed class HistoryStore : IAsyncDisposable
 
         // What was deleted doesn't come back from a log, though nothing is left to know it by but who said it, and when.
         static string Deleted(StoredLine line) => "\0" + line.Sender;
-    }, null);
+    }, null, problem: Writing);
 
     /// <summary>Takes away what a deleted message said.</summary>
     public void Delete(string networkId, string conversation, string messageId) => Do(db =>
@@ -631,9 +635,9 @@ public sealed class HistoryStore : IAsyncDisposable
 
     internal Task<int?> ForgetAsync(string networkId, string? conversation, long lastId) => Ask<int?>(db =>
         BeginForgetting(db, "network = $network AND ($conversation IS NULL OR conversation = $conversation) AND id <= $last",
-            [("$network", networkId), ("$conversation", conversation), ("$last", lastId)]), null);
+            [("$network", networkId), ("$conversation", conversation), ("$last", lastId)]), null, problem: Deleting);
 
-    internal Task<int?> ForgetAsync(Plan plan) => Ask<int?>(db => BeginForgetting(db, Plan.Condition, plan.Values, plan.SizeId > 0, plan.Count), null);
+    internal Task<int?> ForgetAsync(Plan plan) => Ask<int?>(db => BeginForgetting(db, Plan.Condition, plan.Values, plan.SizeId > 0, plan.Count), null, problem: Deleting);
 
     // Save the exact rows, so that neither a change of time nor a new line can bring
     // something else into the deletion when it continues after a restart.
@@ -877,14 +881,15 @@ public sealed class HistoryStore : IAsyncDisposable
     private void Work(string source)
     {
         var db = Open(source, out var failure);
-        if (failure?.SqliteErrorCode is 11 or 26 && MoveAway(source))
+        if (failure?.SqliteErrorCode is 11 or 26 && MoveAway(source) is { } original)
         {
             // Damaged, or no database at all.
             db = Open(source, out failure);
-            Repaired = failure is null ? "The history file was damaged, so a new one was started. The old one is kept as history.db.broken" : null;
+            Repaired = failure is null ? $"The history file was damaged, so a new one was started. The old one is kept as {Path.GetFileName(original)}" : null;
         }
 
-        Problem = _news = failure?.Message;
+        Problem = failure?.Message;
+        _news = failure is null ? null : $"{Writing}: {failure.Message}";
 
         var reader = _work.Reader;
         if (db is not null)
@@ -925,7 +930,7 @@ public sealed class HistoryStore : IAsyncDisposable
 
             if (isIndexing && !_isForgetting && !_leaving)
             {
-                if (!Try(() => isIndexing = IndexSome(db)))
+                if (!Try(() => isIndexing = IndexSome(db), Reading))
                 {
                     isIndexing = false;
                 }
@@ -1014,30 +1019,56 @@ public sealed class HistoryStore : IAsyncDisposable
         }
     }
 
+    private static string NameForBroken(string path)
+    {
+        var name = path + ".broken";
+        for (var next = 2; Path.Exists(name) || Path.Exists(name + "-wal") || Path.Exists(name + "-shm"); next++)
+        {
+            name = $"{path}.broken-{next}";
+        }
+
+        return name;
+    }
+
     /// <summary>Keeps a damaged file under another name, with what SQLite had beside it.</summary>
-    private static bool MoveAway(string source)
+    private static string? MoveAway(string source)
     {
         var path = new SqliteConnectionStringBuilder(source).DataSource;
+        var name = NameForBroken(path);
+        var moved = new Stack<string>();
         try
         {
             foreach (var end in new[] { "-wal", "-shm", "" })
             {
                 if (File.Exists(path + end))
                 {
-                    File.Move(path + end, $"{path}.broken{end}", overwrite: true);
+                    File.Move(path + end, name + end);
+                    moved.Push(end);
                 }
             }
 
-            return true;
+            return name;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return false;
+            while (moved.TryPop(out var part))
+            {
+                try
+                {
+                    File.Move(name + part, path + part);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // It stays under the other name.
+                }
+            }
+
+            return null;
         }
     }
 
     /// <summary>One thread does all of this for as long as AppleCat runs, so nothing may end it.</summary>
-    private bool Try(Action action)
+    private bool Try(Action action, string? problem = null)
     {
         try
         {
@@ -1048,7 +1079,26 @@ public sealed class HistoryStore : IAsyncDisposable
         catch (Exception e)
 #pragma warning restore CA1031
         {
-            Problem = _news = e.Message;
+            Problem = e.Message;
+            if (e is SqliteException { SqliteErrorCode: 11 })
+            {
+                if (!_toldOfDamage)
+                {
+                    _toldOfDamage = true;
+                    var keeping = problem == Reading ? " AppleCat still saves new messages." : "";
+                    _news = $"{problem ?? Writing}. The history file is damaged.{keeping} /history repair saves what can still be read";
+                }
+                else if (problem == Writing)
+                {
+                    // A later failed write matters too. Don't replace the instructions for repair.
+                    Interlocked.CompareExchange(ref _news, $"{Writing}: {e.Message}", null);
+                }
+            }
+            else
+            {
+                _news = $"{problem ?? Writing}: {e.Message}";
+            }
+
             return false;
         }
     }
@@ -1199,13 +1249,13 @@ public sealed class HistoryStore : IAsyncDisposable
     {
         if (db is not null)
         {
-            Try(() => action(db));
+            Try(() => action(db), Writing);
         }
     });
 
     private Task<T> AskOrFailAsync<T>(Func<SqliteConnection, T> question) => Ask(question, default!, mustFinish: true);
 
-    private Task<T> Ask<T>(Func<SqliteConnection, T> question, T otherwise, bool mustFinish = false)
+    private Task<T> Ask<T>(Func<SqliteConnection, T> question, T otherwise, bool mustFinish = false, string problem = Reading)
     {
         var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Failed()
@@ -1222,7 +1272,7 @@ public sealed class HistoryStore : IAsyncDisposable
 
         if (!_work.Writer.TryWrite(db =>
         {
-            if (db is null || !Try(() => answer.TrySetResult(question(db))))
+            if (db is null || !Try(() => answer.TrySetResult(question(db)), problem))
             {
                 Failed();
             }
