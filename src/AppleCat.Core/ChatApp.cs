@@ -638,6 +638,32 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>The nick that is used already, to start others with. Empty when there is none yet.</summary>
     public string UsualNick => Preferences.UsualNick is { Length: > 0 } usual ? usual : Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
 
+    /// <summary>Changes the nick for the next connection wherever it was the usual one. Gives how many networks changed.</summary>
+    public int ChangeUsualNick(string old, string nick)
+    {
+        ArgumentNullException.ThrowIfNull(nick);
+        if (old == nick)
+        {
+            return 0;
+        }
+
+        if (Preferences.UsualNick.Length > 0)
+        {
+            Preferences.UsualNick = nick;
+            SaveSoon();
+        }
+
+        var same = Networks.Where(n => n.Config.Nick == old).ToList();
+        foreach (var network in same)
+        {
+            var changed = network.Config.Copy();
+            changed.Nick = nick;
+            ChangeNetwork(network, changed);
+        }
+
+        return same.Count;
+    }
+
     /// <summary>Uses a nick on every network that has none yet, so that it is asked for only once.</summary>
     public void UseNick(string nick)
     {

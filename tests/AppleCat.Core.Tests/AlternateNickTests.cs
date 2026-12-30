@@ -19,6 +19,29 @@ namespace AppleCat.Core.Tests;
 
 public sealed class AlternateNickTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Changing_the_usual_nick_keeps_a_networks_own(bool explicitNick) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "A", Host = "a.test", Nick = "" });
+        var app = t.App;
+        app.AddNetwork(new NetworkConfig { Name = "B", Host = "b.test", Nick = "" });
+        app.AddNetwork(new NetworkConfig { Name = "C", Host = "c.test", Nick = "other" });
+        app.UseNick("an");
+        if (explicitNick)
+        {
+            app.Preferences.UsualNick = "an";
+        }
+
+        Assert.Equal(2, app.ChangeUsualNick(app.UsualNick, "ann"));
+        Assert.Equal(["ann", "ann", "other"], app.Settings.Networks.Select(n => n.Nick));
+        Assert.Equal(["ann", "ann", "other"], app.Networks.Select(n => n.Nick));
+        Assert.Equal(explicitNick ? "ann" : "", app.Preferences.UsualNick);
+        Assert.Equal("ann", app.UsualNick);
+        Assert.Equal(0, app.ChangeUsualNick(app.UsualNick, "ann"));
+    });
+
     [Fact]
     public void Networks_without_their_own_take_those_of_the_program() => OneThread.Run(async () =>
     {
