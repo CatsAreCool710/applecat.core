@@ -63,7 +63,8 @@ public sealed class ClientVersion
                 all[(command, setting.Name)] = SettingHelp.WithExamples(setting, command, of);
                 if (usual is not null && !setting.IsSecret && setting.Read(usual) is { Length: > 0 } came)
                 {
-                    all[(command, setting.Name)] = [.. all[(command, setting.Name)], $"It comes as {came}"];
+                    var first = setting.Name == "update_channel" ? "the kind of build you installed" : came;
+                    all[(command, setting.Name)] = [.. all[(command, setting.Name)], $"It comes as {first}"];
                 }
             }
         }

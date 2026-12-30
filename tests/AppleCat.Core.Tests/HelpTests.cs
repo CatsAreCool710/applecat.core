@@ -91,6 +91,22 @@ public class HelpTests
         Check(HelpPage.Commands(t.App), terminal: true);
     });
 
+    [Theory]
+    [InlineData("0.1.0-dev.57", true)]
+    [InlineData("0.1.0", false)]
+    public void The_update_setting_starts_with_the_kind_of_build_installed(string build, bool dev)
+    {
+        Assert.Equal(dev, new Preferences().TakesDev(build));
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Mac })
+        {
+            var body = System.Xml.Linq.XElement.Parse("<div>" + HelpPage.Settings(version, []) + "</div>");
+            var setting = Assert.Single(body.Descendants("li"), e => e.Element("b")?.Value == "update_channel");
+            Assert.Contains("It comes as the kind of build you installed", setting.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("It comes as stable", setting.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("It comes as dev", setting.Value, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void Every_command_has_help_with_an_example()
     {
