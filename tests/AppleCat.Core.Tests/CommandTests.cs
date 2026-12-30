@@ -337,6 +337,45 @@ public sealed class CommandTests
         Assert.Null(Complete(here, "/set nothing_like_it "));
     });
 
+    [Theory]
+    [InlineData("speak x")]
+    [InlineData("/speak x")]
+    [InlineData("tellme x")]
+    public void A_timer_runs_its_command_with_or_without_a_slash(string command) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "joined");
+        var here = t.Conversation("#a");
+        t.App.Settings.Aliases["Tellme"] = "/speak $*";
+        Assert.True(await Commands.TypedAsync(t.App, here, $"/timer tea 1 60 {command}"));
+        t.Listener.Take();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Tick();
+        await server.Send("PING :after");
+        await server.Expect("PONG");
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+        Assert.Contains(here.Lines, l => l.Text == "x");
+        Assert.Contains(t.Listener.Take(), l => l.EndsWith('x'));
+    });
+
+    [Theory]
+    [InlineData("hello all")]
+    [InlineData("/noSuchCommand x")]
+    [InlineData("//speak x")]
+    public void A_timer_needs_a_command(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.Network.OpenChat("ann");
+        Assert.False(await Commands.TypedAsync(t.App, here, $"/timer tea 1 60 {command}"));
+        Assert.Equal("Which command? To say something, use /say TEXT", here.Lines[^1].Text);
+        Assert.Empty(t.App.Timers);
+    });
+
     [Fact]
     public void A_timer_runs_as_often_as_it_should() => OneThread.Run(async () =>
     {

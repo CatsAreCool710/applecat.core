@@ -407,6 +407,18 @@ public static partial class Commands
             return Usage(c, "timer");
         }
 
+        text = Meant(text, c.App.Preferences);
+        if (!text.StartsWith('/'))
+        {
+            text = "/" + text;
+        }
+
+        var command = CommandCall.Split(Bare(text)[1..]).First;
+        if (Find(c.App, command) is null && !c.App.Settings.Aliases.Keys.Any(a => a.Equals(command, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Problem(c, "Which command? To say something, use /say TEXT");
+        }
+
         c.App.StartTimer(name, text, TimeSpan.FromSeconds(every), count, c.Conversation);
         return Answer(c, $"{name} is started");
     }

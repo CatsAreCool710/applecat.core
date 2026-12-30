@@ -1575,6 +1575,7 @@ See: allchan, connect
 
 ## timer
 - `/timer tea 1 240 /speak Tea is ready`: runs a command once, in 4 minutes
+- The slash before the command is optional. To send a message, use `/say TEXT`.
 - `/timer tea off`: stops it
 - `/timer`: lists them
 See: schedule, wait, alias, times
