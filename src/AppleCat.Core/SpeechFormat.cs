@@ -21,6 +21,14 @@ using System.Text;
 
 namespace AppleCat.Core;
 
+/// <summary>Which differences in how the words look are read out.</summary>
+public enum SpeechFormatting
+{
+    None,
+    StruckOut,
+    All,
+}
+
 /// <summary>What is done with emoji in what is read.</summary>
 public enum SpokenEmoji
 {

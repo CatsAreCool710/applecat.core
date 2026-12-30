@@ -796,6 +796,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void ForgetPreferences()
     {
         _preferences = null;
+        foreach (var where in Conversations.Concat(App.Windows.Where(w => w.Network == this)))
+        {
+            where.RefreshFormatting();
+        }
+
         if (_irc is not null && _connecting != Connecting())
         {
             RefreshSettings();

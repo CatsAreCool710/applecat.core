@@ -117,6 +117,7 @@ $window
 /chanset speech_away_background
 /chanset speech_background
 /chanset speech_filters
+/chanset speech_formatting
 /chanset speech_levels
 /chanset speech_not_open
 /chanset speech_own
@@ -388,6 +389,7 @@ $window
 /network set speech_format.message
 /network set speech_format.notice
 /network set speech_format.private
+/network set speech_formatting
 /network set speech_friends
 /network set speech_levels
 /network set speech_mentions
@@ -1056,6 +1058,7 @@ $window
 /set speech_format.message
 /set speech_format.notice
 /set speech_format.private
+/set speech_formatting
 /set speech_friends
 /set speech_levels
 /set speech_links
@@ -1941,6 +1944,7 @@ Preferences.SpellingWords
 Preferences.SplitLineEnd
 Preferences.SplitLineStart
 Preferences.SpokenEmoji
+Preferences.SpokenFormatting
 Preferences.SpokenLevels
 Preferences.SpokenLinks
 Preferences.SpokenNetwork
@@ -2147,6 +2151,10 @@ SpeechFormats.Event
 SpeechFormats.Message
 SpeechFormats.Notice
 SpeechFormats.Private
+SpeechFormatting: All
+SpeechFormatting: None
+SpeechFormatting: StruckOut
+SpeechRules.Formatting
 SpeechRules.InBackground
 SpeechRules.IsOn
 SpeechRules.Mentions

@@ -346,6 +346,8 @@ public sealed class ChatLine : ObservableObject
 
     private string? _plainText;
 
+    internal SpeechFormatting? SpokenFormatting { get; set; }
+
     /// <summary>The whole line in words, as it is spoken when it arrives.</summary>
     public string Spoken => _spoken ??= _wording.Line(this);
 

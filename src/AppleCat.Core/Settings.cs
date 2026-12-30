@@ -244,6 +244,9 @@ public sealed class SpeechRules
 
     /// <summary>Counting messages instead of reading them when many come at once.</summary>
     public bool? Summary { get; set; }
+
+    /// <summary>Which formatting of a message is spoken.</summary>
+    public SpeechFormatting? Formatting { get; set; }
 }
 
 /// <summary>What is spoken in one conversation.</summary>
@@ -1049,6 +1052,8 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The lines that are spoken in the conversation that is open. Mentions always are.</summary>
     [JsonConverter(typeof(LevelsConverter))]
     public Levels SpokenLevels { get; set; } = UsualSpokenLevels;
+
+    public SpeechFormatting SpokenFormatting { get; set; } = SpeechFormatting.StruckOut;
 
     public bool SpeaksConnection { get; set; } = true;
 

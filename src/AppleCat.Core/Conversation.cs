@@ -684,6 +684,35 @@ public sealed partial class Conversation : ObservableObject
         set => Change(r => r.Own = Own(value, Network.Preferences.SpeaksOwnMessages));
     }
 
+    /// <summary>Which formatting of messages is spoken here.</summary>
+    public SpeechFormatting SpokenFormatting
+    {
+        get => Rules?.Formatting ?? Network.Preferences.SpokenFormatting;
+        set
+        {
+            Change(r => r.Formatting = value);
+            RefreshFormatting();
+        }
+    }
+
+    private SpeechFormatting? _readAs;
+
+    internal void RefreshFormatting()
+    {
+        var now = SpokenFormatting;
+        if (_readAs == now)
+        {
+            return;
+        }
+
+        _readAs = now;
+        foreach (var line in Lines.Where(l => l.IsChat && l.SpokenFormatting != now))
+        {
+            line.SpokenFormatting = now;
+            line.Changed();
+        }
+    }
+
     /// <summary>Whether messages are counted here instead of read when many come at once.</summary>
     public bool SumsUp
     {
@@ -730,6 +759,10 @@ public sealed partial class Conversation : ObservableObject
 
         switch (setting.Name)
         {
+            case "speech_formatting":
+                Change(r => r.Formatting = null);
+                RefreshFormatting();
+                return null;
             case "speech_not_open":
                 Change(r => r.WhenNotOpen = null);
                 return null;
@@ -1260,6 +1293,17 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Tells lines which one is above them. The first has none, so lines that went aren't kept.</summary>
     private void Link(NotifyCollectionChangedEventArgs e)
     {
+        if (e.NewItems is not null)
+        {
+            foreach (ChatLine line in e.NewItems)
+            {
+                if (line.IsChat)
+                {
+                    line.SpokenFormatting = SpokenFormatting;
+                }
+            }
+        }
+
         if (IsPart)
         {
             // In the buffer that it is shown in, others can be above.

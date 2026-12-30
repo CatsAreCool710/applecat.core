@@ -21,6 +21,7 @@ using System.Text;
 using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
+using AppleCat.Irc.Text;
 
 namespace AppleCat.Core;
 
@@ -378,11 +379,22 @@ public sealed class Wording(Func<Preferences> preferences)
             said = said[(answered.Sender.Length + 2)..];
         }
 
-        if (isInList && line.IsFolded)
+        var skip = line.ShownPlainText.Length - said.Length;
+        var more = "";
+        if (isInList && line.IsFolded && said.Length > choice.FoldsMessagesAt)
         {
             var start = StartOf(said, choice.FoldsMessagesAt);
-            said = $"{start} {Count(Math.Max(1, said.Length - start.Length + 1), "more character", "more characters")}";
+            more = $"… {Count(Math.Max(1, said.Length - start.Length + 1), "more character", "more characters")}";
+            said = start[..^1];
         }
+
+        var how = line.SpokenFormatting ?? choice.SpokenFormatting;
+        if (!line.IsDeleted && how != SpeechFormatting.None && !ReferenceEquals(line.ShownPlainText, line.ShownText))
+        {
+            said = DescribeFormatting(FormattedText.Parse(line.ShownText), how, skip, said.Length);
+        }
+
+        said += more;
 
         var text = line.IsDeleted ? "deleted message" : SpokenText.Clean(said, choice);
         var isAction = line.Kind == LineKind.Action;
@@ -791,39 +803,135 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string Muted(DateTimeOffset? until, DateTimeOffset now) =>
         until is not { } time ? "on" : time == DoNotDisturb.Always ? "off" : $"off until {Until(time, now)}";
 
+    /// <summary>The words of a message, with the formatting of each part in words too.</summary>
+    public static string DescribeFormatting(string text, SpeechFormatting how = SpeechFormatting.All)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return how == SpeechFormatting.None ? FormattedText.Strip(text) : DescribeFormatting(FormattedText.Parse(text), how, 0, text.Length);
+    }
+
+    private static string DescribeFormatting(ImmutableArray<TextSpan> parts, SpeechFormatting how, int skip, int left)
+    {
+        var words = new StringBuilder();
+        var needsSpace = false;
+        for (var i = 0; i < parts.Length && left > 0; i++)
+        {
+            var (text, style) = parts[i];
+            // At the usual setting a change of color or weight needn't break up what is struck out.
+            if (how == SpeechFormatting.StruckOut && style.Strikethrough && i + 1 < parts.Length && parts[i + 1].Style.Strikethrough)
+            {
+                var together = new StringBuilder(text);
+                while (i + 1 < parts.Length && parts[i + 1].Style.Strikethrough)
+                {
+                    together.Append(parts[++i].Text);
+                }
+
+                text = together.ToString();
+            }
+
+            if (text.Length <= skip)
+            {
+                skip -= text.Length;
+                continue;
+            }
+
+            var part = text.AsSpan(skip, Math.Min(text.Length - skip, left));
+            skip = 0;
+            left -= part.Length;
+            if (needsSpace && char.IsLetterOrDigit(part[0]))
+            {
+                words.Append(' ');
+            }
+
+            var end = part.TrimEnd();
+            words.Append(end);
+            var before = words.Length;
+            if (!end.IsEmpty)
+            {
+                if (how == SpeechFormatting.All)
+                {
+                    Describe(style);
+                }
+                else if (style.Strikethrough)
+                {
+                    words.Append(" struck out");
+                }
+            }
+
+            needsSpace = before < words.Length && end.Length == part.Length;
+            words.Append(part[end.Length..]);
+        }
+
+        return words.ToString();
+
+        void Describe(TextStyle style)
+        {
+            if (style.Strikethrough) words.Append(" struck out");
+            if (style.Bold) words.Append(" bold");
+            if (style.Italic) words.Append(" italic");
+            if (style.Underline) words.Append(" underlined");
+            if (style.Monospace) words.Append(" monospace");
+            if (style.Reversed) words.Append(" reversed");
+            if (style.Foreground is { } color && color == style.Background)
+            {
+                words.Append(" hidden");
+            }
+            else
+            {
+                if (style.Foreground is { } ink) words.Append(" in ").Append(Name(ink));
+                if (style.Background is { } paper) words.Append(" on ").Append(Name(paper));
+            }
+        }
+
+        static string Name(TextColor color) => color.IsExact ? $"#{color.Value:X6}" : ColorNames.All[color.Value].ToLowerInvariant();
+    }
+
     /// <summary>A line by itself: who wrote it for the title of a window, and what it says, what it answers, its reactions and when it came.</summary>
-    public static (string Title, string Text) Viewed(ChatLine line)
+    public static (string Title, string Text) Viewed(ChatLine line) => Viewed(line, out _);
+
+    /// <summary>The same, with each piece of the text and its style, in order.</summary>
+    public static (string Title, string Text) Viewed(ChatLine line, out ImmutableArray<TextSpan> parts)
     {
         ArgumentNullException.ThrowIfNull(line);
+        var spans = ImmutableArray.CreateBuilder<TextSpan>();
+        void Plain(string text) => spans.Add(new(text, default));
         if (!line.Group.IsEmpty)
         {
-            return ("Message", string.Join('\n', line.Group.Select(l => $"{LocalTime(l.Time, "t")} {Irc.Text.FormattedText.Strip(l.OwnText)}")));
+            Plain(string.Join('\n', line.Group.Select(l => $"{LocalTime(l.Time, "t")} {FormattedText.Strip(l.OwnText)}")));
         }
-
-        if (!line.IsChat || line.IsDeleted)
+        else if (!line.IsChat || line.IsDeleted)
         {
-            return ("Message", line.IsSeparator || line.IsDeleted ? line.Listed : $"{line.PlainText}\n\n{Moment(line.Time)}");
+            Plain(line.IsSeparator || line.IsDeleted ? line.Listed : $"{line.PlainText}\n\n{Moment(line.Time)}");
         }
-
-        List<string> parts = [line.ShownPlainText];
-        if (line.RepliesTo is { } first)
+        else
         {
-            parts.Add($"Reply to {first.Sender}: {first.ShownPlainText}");
+            spans.AddRange(FormattedText.Parse(line.ShownText));
+            if (line.RepliesTo is { } first)
+            {
+                Plain($"\n\nReply to {first.Sender}: ");
+                if (!first.IsDeleted)
+                {
+                    spans.AddRange(FormattedText.Parse(first.ShownText));
+                }
+            }
+
+            if (line.Preview is { } preview)
+            {
+                Plain("\n\n" + Capital(preview.Spoken));
+            }
+
+            if (!line.Reactions.IsEmpty)
+            {
+                Plain("\n\nReactions: " + string.Join(", ", line.Reactions.Select(r => $"{r.Text} {And(r.Nicks)}")));
+            }
+
+            Plain("\n\n" + Moment(line.Time));
         }
 
-        if (line.Preview is { } preview)
-        {
-            parts.Add(Capital(preview.Spoken));
-        }
-
-        if (!line.Reactions.IsEmpty)
-        {
-            parts.Add("Reactions: " + string.Join(", ", line.Reactions.Select(r => $"{r.Text} {And(r.Nicks)}")));
-        }
-
-        parts.Add(Moment(line.Time));
+        parts = spans.ToImmutable();
         var kind = line.Kind switch { LineKind.Notice => "Notice", LineKind.Action => "Action", _ => "Message" };
-        return ($"{kind} from {(line.IsOwn ? "you" : line.Sender)}", string.Join("\n\n", parts));
+        var title = line.IsChat && !line.IsDeleted ? $"{kind} from {(line.IsOwn ? "you" : line.Sender)}" : "Message";
+        return (title, string.Concat(parts.Select(p => p.Text)));
     }
 
     /// <summary>"at 18:30" for today, "tomorrow at 09:00", or the whole day and time.</summary>

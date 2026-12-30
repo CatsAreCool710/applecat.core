@@ -190,6 +190,7 @@ public static class Options
             Number<Preferences>("speech_busy_seconds", "The seconds they are counted in", p => p.BusySeconds, (p, v) => p.BusySeconds = v, 1, 120),
             .. SpeechFormats.Speech.All.Select(f => new NamedSetting<Preferences>($"speech_format.{f.Name}", $"Speech format, {f.Label.ToLowerInvariant()}. Nothing for the default, {f.Default}", [],
                 p => f.Read(p.SpeechFormats), (p, v) => SpeechFormats.WhyNot(v) ?? Done(() => f.Write(p.SpeechFormats, v)))),
+            Choice<Preferences, SpeechFormatting>("speech_formatting", "Which formatting of messages is spoken", p => p.SpokenFormatting, (p, v) => p.SpokenFormatting = v),
             Choice<Preferences, SpokenEmoji>("speech_emoji", "Emoji in messages: all, count_repeats or none", p => p.SpokenEmoji, (p, v) => p.SpokenEmoji = v),
             Choice<Preferences, SpokenLinks>("speech_links", "Links in messages: whole, only the site, or only the word link", p => p.SpokenLinks, (p, v) => p.SpokenLinks = v),
             Switch<Preferences>("speech_nick_once", "Says a nick only once when the same person writes several messages in a row", p => p.SpeaksNickOnce, (p, v) => p.SpeaksNickOnce = v),
@@ -717,7 +718,7 @@ public static class Options
     [
         .. new[]
         {
-            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_connection", "speech_friends", "speech_typing", "speech_away", "speech_away_background", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
+            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_formatting", "speech_connection", "speech_friends", "speech_typing", "speech_away", "speech_away_background", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
             "highlight_nick", "notify_mentions", "notify_private", "notify_login", "notify_reconnect", "invite_ask", "show_topic_on_join", "away_reply_once", "history_fetch", "ip_version", "ipv4_fallback", "local_address", "connect_timeout", "reconnect_seconds", "reconnect_longest", "reconnect_tries", "rejoin_channels", "ping_seconds", "ping_timeout", "send_delay", "send_at_once", "smart_filter",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_away_message", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "autofocus_query", "focus_joined", "join_on_invite", "rejoin_after_kick",
@@ -866,6 +867,7 @@ public static class Options
             IsFixed = true,
         },
         Switch<Conversation>("speech_own", "Speaks your own messages there", c => c.SpeaksOwn, (c, v) => c.SpeaksOwn = v),
+        Choice<Conversation, SpeechFormatting>("speech_formatting", "Which formatting of messages is spoken there", c => c.SpokenFormatting, (c, v) => c.SpokenFormatting = v),
         Switch<Conversation>("speech_summary", "Counts messages there instead of reading them when many come at once", c => c.SumsUp, (c, v) => c.SumsUp = v),
         Switch<Conversation>("speech_background", "Speech while AppleCat is in the background, if it is on in the settings", c => c.SpeaksInBackground, (c, v) => c.SpeaksInBackground = v),
         Switch<Conversation>("speech_not_open", "Speech while another buffer is open", c => c.SpeaksWhenNotOpen, (c, v) => c.SpeaksWhenNotOpen = v),

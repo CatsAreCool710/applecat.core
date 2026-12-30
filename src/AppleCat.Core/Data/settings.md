@@ -176,6 +176,14 @@ See: bouncer, network
 Off, nothing that arrives is spoken. What you do yourself is still answered.
 See: chanset
 
+## speech_formatting
+- none: just the words
+- struck_out: says which words are struck out, the usual choice
+- all: also says which words are bold, italic, underlined, in another color or hidden
+
+For one network use /network set speech_formatting, for one buffer /chanset speech_formatting.
+- `/set speech_formatting all`: reads “free cookies” in bold as “free cookies bold”
+
 ## speech_levels
 - `/set speech_levels ALL -JOINS -PARTS -QUITS`: speaks everything but who comes and goes
 See: levels

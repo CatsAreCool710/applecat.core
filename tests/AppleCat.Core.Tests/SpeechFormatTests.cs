@@ -81,6 +81,57 @@ public sealed class SpeechFormatTests
         }
     }
 
+    [Theory]
+    [InlineData("none", "free five stop surprise")]
+    [InlineData("struck_out", "free five struck out stop surprise")]
+    [InlineData("all", "free bold five struck out stop in red on blue surprise hidden")]
+    public void Formatting_can_be_left_out_or_said_in_words(string choice, string expected) => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var a);
+        Assert.True(await Commands.TypedAsync(t.App, a, "/set speech_formatting " + choice));
+        t.Listener.Take();
+        t.Network.Handle(ModelTests.Said("ann", "\u0002free\u0002 \u001efive\u001e \u000304,02stop\u000f \u000301,01surprise\u000f"));
+        Assert.Contains(expected, Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
+        var line = Assert.Single(a.Lines, l => l.IsChat);
+        Assert.Contains(expected, line.Spoken, StringComparison.Ordinal);
+        Assert.Contains(expected, line.Listed, StringComparison.Ordinal);
+        Assert.Equal("free five stop surprise", line.PlainText);
+        Assert.Equal("ann: free five stop surprise", t.App.Wording.Copied(line));
+    });
+
+    [Fact]
+    public void By_default_only_struck_out_words_are_named() => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var a);
+        t.Network.Handle(ModelTests.Said("ann", "Meet at \u001efive\u001e \u0002six\u0002"));
+        Assert.Contains("Meet at five struck out six", Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
+        Assert.Contains("Meet at five struck out six", Assert.Single(a.Lines, l => l.IsChat).Spoken, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void The_network_and_the_buffer_can_each_choose_how_to_say_formatting() => OneThread.Run(async () =>
+    {
+        await using var t = ModelTests.InChannel(out var a);
+        var other = t.Network.Open("#b", ConversationKind.Channel);
+        const string Text = "\u0002bold\u0002 \u001eold\u001e";
+        t.Network.Handle(ModelTests.Said("ann", Text));
+        t.Network.Handle(ModelTests.Said("ann", Text, "#b"));
+        var first = Assert.Single(a.Lines, l => l.IsChat);
+        var second = Assert.Single(other.Lines, l => l.IsChat);
+        async Task Set(string value) => Assert.True(await Commands.TypedAsync(t.App, a, value), t.App.Announcer.Last);
+        await Set("/set speech_formatting none");
+        Assert.EndsWith("bold old", first.Spoken, StringComparison.Ordinal);
+        await Set("/network set speech_formatting all");
+        Assert.EndsWith("bold bold old struck out", first.Spoken, StringComparison.Ordinal);
+        await Set("/chanset speech_formatting struck_out");
+        Assert.EndsWith("bold old struck out", first.Spoken, StringComparison.Ordinal);
+        Assert.EndsWith("bold bold old struck out", second.Listed, StringComparison.Ordinal);
+        await Set("/chanset -default speech_formatting");
+        Assert.EndsWith("bold bold old struck out", first.Listed, StringComparison.Ordinal);
+        await Set("/network set -default speech_formatting");
+        Assert.EndsWith("bold old", first.Spoken, StringComparison.Ordinal);
+    });
+
     /// <summary>Screen readers say the period of "hello., mention".</summary>
     [Fact]
     public void No_comma_follows_the_end_of_a_sentence()
