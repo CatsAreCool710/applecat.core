@@ -30,6 +30,33 @@ public sealed class SettingsReadTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    [Fact]
+    public async Task Only_a_folder_with_no_settings_gets_new_defaults()
+    {
+        var store = new SettingsStore(_folder);
+        var fresh = await store.LoadAsync();
+        Assert.True(store.IsNew);
+
+        store.Save(fresh);
+        Assert.False(store.Load().Preferences.KeepsRunning);
+        Assert.False(store.IsNew);
+
+        fresh.Preferences.KeepsRunning = true;
+        store.Save(fresh);
+        Assert.True(store.Load().Preferences.KeepsRunning);
+        Assert.False(store.IsNew);
+
+        File.Delete(FileName);
+        Assert.False(store.Load().Preferences.KeepsRunning);
+        Assert.True(store.IsOlder);
+        Assert.False(store.IsNew);
+
+        File.WriteAllText(FileName + ".old", "{");
+        _ = store.Load();
+        Assert.NotNull(store.Problem);
+        Assert.False(store.IsNew);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
