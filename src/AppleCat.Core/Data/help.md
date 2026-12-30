@@ -583,6 +583,7 @@ See: ignore, friend, set
 ## friend
 - `/friend ann`: tells you when ann goes online or offline
 - `/friend`: lists your friends and who is online
+AppleCat watches up to 1,000 nicks on each network. If it is trying to get your nick back, that nick comes first. When AppleCat connects, it names the friends already online in one announcement. After a short break you hear only new names.
 Most servers tell by themselves when a friend comes, goes or is away. The others are asked every `notify_check_time` and `notify_whois_time` minutes, which `/set` changes.
 See: unfriend, monitor
 

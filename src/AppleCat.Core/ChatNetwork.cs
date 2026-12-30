@@ -588,7 +588,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 _irc.UpdateSettings(BuildSettings(null));
             }
 
-            _irc.WatchFor(FriendsToWatch);
+            WatchFriends();
             _irc.Connect(server);
             App.Announcer.Connection(this, IsConnected ? "already connected" : "connecting");
         }
@@ -704,7 +704,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(Title));
         Server.StateChanged();
         RefreshSettings();
-        _irc?.WatchFor(FriendsToWatch);
+        WatchFriends();
         App.LookAtList();
         App.TellColors(this);
         App.SaveSoon();
@@ -2591,6 +2591,20 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     public void SetFriend(string nick, bool isFriend) => SetFriends([nick], isFriend);
 
+    private bool _toldFriendLimit;
+
+    private void WatchFriends()
+    {
+        _irc?.WatchFor(FriendsToWatch);
+        var tooMany = Config.Friends.Count > IrcNetwork.MostWatched && FriendsToWatch.Distinct(Names).Skip(IrcNetwork.MostWatched).Any();
+        if (tooMany && !_toldFriendLimit)
+        {
+            Reply($"At most the first {IrcNetwork.MostWatched} friends are watched on {Title}. If AppleCat is waiting for your nick, it counts too");
+        }
+
+        _toldFriendLimit = tooMany;
+    }
+
     /// <summary>Several at once, so that the server is asked about them only once.</summary>
     public void SetFriends(IReadOnlyCollection<string> nicks, bool isFriend)
     {
@@ -2608,7 +2622,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
-        _irc?.WatchFor(FriendsToWatch);
+        WatchFriends();
         App.SaveSoon();
     }
 

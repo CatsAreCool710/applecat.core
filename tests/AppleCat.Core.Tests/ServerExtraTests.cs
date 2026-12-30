@@ -64,6 +64,37 @@ public sealed class ServerExtraTests : IDisposable
     });
 
     [Fact]
+    public void The_limit_on_friends_is_said_once_when_the_list_grows_past_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        const int limit = Irc.IrcNetwork.MostWatched;
+        string[] Warnings() => [.. t.Listener.Take().Where(l => l.Contains($"first {limit} friends", StringComparison.Ordinal))];
+        var n = t.Network;
+        n.SetFriends([.. Enumerable.Range(1, limit).Select(i => "friend" + i)], true);
+        Assert.Empty(Warnings());
+        n.SetFriend("extra", true);
+        Assert.Single(Warnings());
+        n.SetFriend("another", true);
+        Assert.Empty(Warnings());
+        n.SetFriends(["extra", "another"], false);
+        n.SetFriend("new", true);
+        Assert.Single(Warnings());
+    });
+
+    [Fact]
+    public void A_saved_friend_list_uses_the_same_limit_on_the_next_connection() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.Friends.AddRange(Enumerable.Range(1, Irc.IrcNetwork.MostWatched + 1).Select(i => "friend" + i));
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.ConnectedFor is not null, "connected");
+        Assert.Single(t.Listener.Take(), l => l.Contains($"first {Irc.IrcNetwork.MostWatched} friends", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void News_of_what_the_server_offers_cannot_be_turned_off() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
