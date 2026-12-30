@@ -537,15 +537,17 @@ public sealed class HistoryStore : IAsyncDisposable
     }, ([], 0));
 
     /// <summary>Gives a conversation's messages to its new name.</summary>
-    public void Rename(string networkId, string from, string to) => Do(db =>
+    public void Rename(string networkId, string from, string to) => Rename(networkId, from, to, null);
+
+    internal void Rename(string networkId, string from, string to, string? place) => Do(db =>
     {
         using var command = Command(db,
             "UPDATE OR IGNORE lines SET conversation = $to WHERE network = $network AND conversation = $from",
             ("$network", networkId), ("$from", from), ("$to", to));
         command.ExecuteNonQuery();
         using var kept = Command(db,
-            "UPDATE OR IGNORE bookmarks SET conversation = $to WHERE network = $network AND conversation = $from",
-            ("$network", networkId), ("$from", from), ("$to", to));
+            "UPDATE OR IGNORE bookmarks SET conversation = $to, place = COALESCE($place, place) WHERE network = $network AND conversation = $from",
+            ("$network", networkId), ("$from", from), ("$to", to), ("$place", place));
         kept.ExecuteNonQuery();
     });
 

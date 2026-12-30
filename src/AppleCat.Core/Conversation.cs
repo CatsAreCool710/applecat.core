@@ -969,6 +969,36 @@ public sealed partial class Conversation : ObservableObject
         return made;
     }
 
+    /// <summary>The name the channel took already had a buffer that was left open.</summary>
+    internal void TakeEarlierLines(Conversation earlier)
+    {
+        var index = 0;
+        foreach (var line in earlier.Lines)
+        {
+            if (line.IsSeparator || (line.MessageId is { } id && !_byId.TryAdd(id, line)))
+            {
+                continue;
+            }
+
+            if (line.SendId is { } sent)
+            {
+                _bySendId[sent] = line;
+            }
+
+            foreach (var one in line.Group)
+            {
+                if (one.MessageId is { } its)
+                {
+                    _byId.TryAdd(its, one);
+                }
+            }
+
+            Lines.Insert(index++, line);
+        }
+
+        RefreshDays();
+    }
+
     public ChatLine? Find(string? messageId) => messageId is null ? null : _byId.GetValueOrDefault(messageId);
 
     internal ChatLine? FindSent(long sendId) => _bySendId.GetValueOrDefault(sendId) ?? _clearedWaiting.GetValueOrDefault(sendId);

@@ -320,16 +320,26 @@ public sealed class LaterMessageTests
         using var server = new ScriptedServer();
         await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
         _ = t.Network.ConnectAsync();
-        await server.Accept("account-tag");
+        await server.Accept("account-tag draft/channel-rename");
         var chat = t.Network.OpenChat("ann");
         await server.Send("@account=friend :ann!u@h PRIVMSG me :hi");
         await t.Until(() => chat.CameFrom?.Account == "friend", "a private message");
         var later = t.App.Later;
         Assert.Null(later.Add(chat, "hello", Noon.AddMinutes(1)));
         var message = Assert.Single(later.All);
+        var changes = answer is "moved" or "removed";
+        if (changes)
+        {
+            // A second due message tells us that the answer to the lookup was handled.
+            await server.Send(":me!u@h JOIN #a");
+            await t.Until(() => t.Network.Find("#a")?.IsIn == true, "in #a");
+            Assert.Null(later.Add(t.Conversation("#a"), "next", Noon.AddMinutes(1)));
+        }
+
         clock.Advance(TimeSpan.FromMinutes(1));
         later.Tick();
-        Assert.Same(message, Assert.Single(later.All));
+        Assert.Equal(changes ? 2 : 1, later.All.Count);
+        Assert.Same(message, later.All[0]);
         await server.Expect("WHOIS ann");
         if (answer == "gone")
         {
@@ -350,6 +360,11 @@ public sealed class LaterMessageTests
                 Assert.True(later.Remove(message));
             }
 
+            if (changes)
+            {
+                await server.Send(":s RENAME #a #b :moved");
+            }
+
             await server.Send(":s 311 me ann u new * :Ann", ":s 330 me ann friend :logged in", ":s 318 me ann :End");
         }
 
@@ -366,9 +381,23 @@ public sealed class LaterMessageTests
             Assert.Contains("ann isn't there", later.Describe(message), StringComparison.Ordinal);
         }
 
+        if (changes)
+        {
+            Assert.Equal("PRIVMSG #b next", await server.Expect("PRIVMSG"));
+        }
+
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
         await server.Expect("END");
-        Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+        var sent = server.Received.Where(l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+        if (changes)
+        {
+            Assert.Equal("PRIVMSG #b next", Assert.Single(sent));
+        }
+        else
+        {
+            Assert.Empty(sent);
+        }
+
         Assert.Equal(answer is "gone" or "timeout", message.IsLate);
         Assert.Equal(answer != "removed", later.All.Contains(message));
     });

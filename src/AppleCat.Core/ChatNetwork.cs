@@ -4814,9 +4814,60 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void Renamed(ChannelRenamedEvent e)
     {
         App.Later.Renamed(this, e.OldName, e.NewName);
+        foreach (var mode in Config.TimedModes.Where(m => Names.Equals(m.Channel, e.OldName)))
+        {
+            mode.Channel = e.NewName;
+        }
+
+        var held = App.Settings.Windows.SelectMany(w => w.Places).FirstOrDefault(p => p.Network == Config.Id && Names.Equals(p.Name, e.OldName));
+        if (held is not null)
+        {
+            foreach (var window in App.Settings.Windows)
+            {
+                window.Places.RemoveAll(p => p != held && p.Network == Config.Id && Names.Equals(p.Name, e.NewName));
+            }
+
+            held.Name = e.NewName;
+        }
+
+        foreach (var place in App.Settings.OwnWindows.Where(p => p.OpenNetwork == Config.Id && Names.Equals(p.OpenName, e.OldName)))
+        {
+            place.OpenName = e.NewName;
+        }
+
+        App.History.Rename(Config.Id, Key(e.OldName), Key(e.NewName), $"{e.NewName} on {Title}");
+        var known = Config.Channels.Find(c => Names.Equals(c.Name, e.OldName));
+        if (known is not null)
+        {
+            Config.Channels.RemoveAll(c => c != known && Names.Equals(c.Name, e.NewName));
+            known.Name = e.NewName;
+        }
+
         if (Find(e.OldName) is not { } where)
         {
+            App.SaveSoon();
             return;
+        }
+
+        foreach (var timer in App.Timers.Where(t => t.Where.Network == this && t.Where.Kind == ConversationKind.Channel && Names.Equals(t.Where.Name, e.OldName)))
+        {
+            timer.Where = where;
+        }
+
+        if (Find(e.NewName) is { Kind: ConversationKind.Channel, IsIn: false } earlier && earlier != where)
+        {
+            // This is already the name of our joined channel. Closing in the usual way
+            // would tell the connection to forget it.
+            App.Closing(earlier);
+            Conversations.Remove(earlier);
+            _withoutHistory.Remove(earlier);
+            App.LookAtList();
+            where.TakeEarlierLines(earlier);
+        }
+
+        if (!Names.Equals(e.OldName, e.NewName))
+        {
+            Config.Conversations.RemoveAll(c => Names.Equals(c.Name, e.NewName));
         }
 
         var key = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, e.OldName));
@@ -4827,9 +4878,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         ForgetChannel(e.OldName);
         App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, e.NewName), key);
-        App.History.Rename(Config.Id, Key(e.OldName), Key(e.NewName));
+        if (known is not null && !Config.Channels.Contains(known))
+        {
+            // Only the spelling changed.
+            Config.Channels.Add(known);
+        }
+
         where.Name = e.NewName;
         RememberChannel(e.NewName);
+        App.LookAtList();
         Tell(where, LineKind.Channel, Levels.Crap, $"{e.OldName} is now {e.NewName}{(e.Reason.Length > 0 ? ": " + e.Reason : "")}", e);
     }
 
