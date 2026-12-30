@@ -35,7 +35,7 @@ public static class HelpPage
     public static string Commands(ClientVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
-        var page = ByCategory(version.Help);
+        var page = ByCategory(version.Help, version.IsTerminal);
         Heading(page, 2, "Aliases");
         Paragraph(page, "Short names that come with AppleCat. $* is all that you type after one. /alias changes and removes them, and adds your own.");
         List(page, DefaultAliases.All.Select(a => ("/" + a.Key, a.Value)));
@@ -46,7 +46,7 @@ public static class HelpPage
     public static string Commands(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        var page = ByCategory(Help.Offered(app));
+        var page = ByCategory(Help.Offered(app), Help.IsTerminal(app));
         var added = app.Extensions.Loaded.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (added.Count > 0)
         {
@@ -102,10 +102,11 @@ public static class HelpPage
         }
     }
 
-    private static StringBuilder ByCategory(ImmutableArray<HelpCategory> categories)
+    private static StringBuilder ByCategory(ImmutableArray<HelpCategory> categories, bool isTerminal)
     {
         var page = new StringBuilder();
         page.Append("<p>What is in square brackets can be left out. /help and a name, such as /help join, tells about one command.</p>");
+        Paragraph(page, isTerminal ? "`/bind -list` has those of the terminal." : "Everything in the menus is a command too. `/bind -list` lists them.");
         var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var section in categories.SelectMany(c => c.Sections))
         {

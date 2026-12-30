@@ -63,7 +63,7 @@ public static partial class Help
 
     private static string ThisSystem => Needs.IsWindows() ? "windows" : Needs.IsMac() ? "mac" : "linux";
 
-    private static bool IsTerminal(ChatApp? app) => app is { Kind: ClientKind.Cli } || (app?.Client is { } client && !client.Can(ClientAbility.Windows));
+    internal static bool IsTerminal(ChatApp? app) => app is { Kind: ClientKind.Cli } || (app?.Client is { } client && !client.Can(ClientAbility.Windows));
 
     /// <summary>Which program and system texts are for.</summary>
     internal static (string Program, string System) Here(ChatApp? app) => Here(IsTerminal(app));

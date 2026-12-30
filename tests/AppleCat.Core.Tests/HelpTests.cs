@@ -72,6 +72,26 @@ public class HelpTests
     });
 
     [Fact]
+    public void The_commands_page_explains_where_to_find_those_of_the_program() => OneThread.Run(async () =>
+    {
+        static void Check(string page, bool terminal)
+        {
+            var start = System.Xml.Linq.XElement.Parse("<div>" + page + "</div>").Elements("p").Select(p => p.Value);
+            Assert.Contains(terminal ? "/bind -list has those of the terminal." : "Everything in the menus is a command too. /bind -list lists them.", start);
+        }
+
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        {
+            Check(HelpPage.Commands(version), version.IsTerminal);
+        }
+
+        await using var t = new TestApp();
+        Check(HelpPage.Commands(t.App), terminal: false);
+        t.App.Kind = ClientKind.Cli;
+        Check(HelpPage.Commands(t.App), terminal: true);
+    });
+
+    [Fact]
     public void Every_command_has_help_with_an_example()
     {
         var missing = string.Join("\n", Commands.All.Where(c => Help.For(c) is not { Examples.Length: > 0 }).Select(c => $"{c.Name} {c.Usage}: {c.About}"));
