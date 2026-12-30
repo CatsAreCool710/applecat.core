@@ -675,6 +675,7 @@
     network: name => network(host.networkCalled(String(name))),
     conversation: name => conversation(host.conversationCalled(String(name))),
     run: text => applecat.current.run(text),
+    leadsTo: command => host.leadsTo(String(command)),
     print: (text, options) => applecat.current.print(text, options),
     speak: text => host.speak(String(text)),
     pickFolder: ({ title = "Choose a folder" } = {}) => host.pickFolder(String(title)),

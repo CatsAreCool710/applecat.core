@@ -159,13 +159,16 @@ public sealed class OtrTests
         Assert.Contains(t.Listener.Said, s => s.Contains("changed hands", StringComparison.Ordinal));
         Assert.False(await Commands.TypedAsync(t.App, t.Network.OpenChat("alice"), "secret"));
         Assert.Equal(isTheTalkerWhoMoves ? OtrState.Off : OtrState.Ended, t.Network.Otr.StateOf(isTheTalkerWhoMoves ? "bob" : "alice"));
-        Assert.DoesNotContain(server.Received, l => l.Contains("secret", StringComparison.Ordinal));
 
         // Whoever sends a file there now is told that it isn't encrypted, until all is ordinary again.
         Assert.True(Uploads.IsEncryptedChat(t.Conversation("alice")));
         await Commands.TypedAsync(t.App, t.Conversation("alice"), "/otr finish");
         Assert.False(Uploads.IsEncryptedChat(t.Conversation("alice")));
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "in the open"));
+
+        // Once this one is there, everything before it is too.
+        await t.Until(() => server.Received.Any(l => l.Contains("in the open", StringComparison.Ordinal)), "the last one has arrived");
+        Assert.DoesNotContain(server.Received, l => l.Contains("secret", StringComparison.Ordinal));
 
         // It is while one that was asked for hasn't started, too.
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "/otr start"));

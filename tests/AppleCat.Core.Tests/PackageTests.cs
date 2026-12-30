@@ -163,6 +163,40 @@ public sealed class PackageTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(all.PluginFolder, "Tests")));
     });
 
+    /// <summary>A plugin can do anything, which someone who asks for a script doesn't expect.</summary>
+    [Fact]
+    public void Each_kind_is_only_installed_with_its_own_command() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: Path.Combine(_folder, "data"));
+        var all = t.App.Extensions;
+        Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
+        string[] Kept(string folder) => Directory.Exists(folder) ? [.. Directory.EnumerateFileSystemEntries(folder).Select(f => Path.GetFileName(f)!)] : [];
+
+        var from = Path.Combine(_folder, "from");
+        Directory.CreateDirectory(from);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "AppleCat.TestPlugin.dll"), Path.Combine(from, "Tests.dll"));
+        File.WriteAllText(Path.Combine(from, "package.json"), """{ "kind": "plugin", "name": "Tests", "version": "1", "about": "Is for tests" }""");
+        var plugin = Path.Combine(_folder, "Tests.applecat");
+        ExtensionPackage.OfPlugin(from).Save(plugin);
+        foreach (var typed in new[] { plugin, plugin + " -yes" })
+        {
+            Assert.False(await Type("/script install " + typed));
+            Assert.Equal($"That is a plugin. To install it, type /plugin install {plugin}", t.Network.Server.Lines[^1].Text);
+            Assert.Empty(all.Loaded);
+            Assert.Empty(Kept(all.PluginFolder));
+            Assert.Empty(Kept(all.ScriptFolder));
+        }
+
+        var script = Pack("hello", Hello);
+        Assert.False(await Type("/plugin install " + script));
+        Assert.Equal($"That is a script. To install it, type /script install {script}", t.Network.Server.Lines[^1].Text);
+        Assert.Empty(all.Loaded);
+        Assert.Empty(Kept(all.PluginFolder));
+        Assert.Empty(Kept(all.ScriptFolder));
+        Assert.True(await Type("/plugin install " + plugin));
+        Assert.NotNull(all.Find("Tests"));
+    });
+
     [Theory]
     [InlineData("../out.js")]
     [InlineData("a/../../out.js")]
