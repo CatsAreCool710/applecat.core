@@ -317,8 +317,8 @@ See: urls, copy
 See: last, urls, view
 
 ## view
-- `/view`: opens the last message in a window, to read by letter, word and line or to copy a part
-- `/view 3`: opens the third last
+- `/view`: {desktop:opens the last message in a window, to read by letter, word and line or to copy a part}{terminal:shows the last message and describes its formatting, such as which words are bold or struck out}
+- `/view 3`: shows the third last
 See: copy, last
 
 ## unfold

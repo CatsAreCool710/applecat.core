@@ -117,15 +117,18 @@ public sealed class NeedsTests
         Assert.Contains(Options.Offered(t.App), o => o.Name == "zoom");
 
         t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
-        Assert.DoesNotContain(Commands.Names(t.App), n => n is "view" or "picture");
+        Assert.Contains("view", Commands.Names(t.App));
+        Assert.DoesNotContain("picture", Commands.Names(t.App));
         Assert.DoesNotContain(Options.Offered(t.App), o => o.Name is "zoom" or "link_pictures" or "update_check" or "speech_suggestions");
         Assert.Contains(Options.Offered(t.App), o => o.Name == "theme");
-        Assert.DoesNotContain(Help.Offered(t.App).SelectMany(c => c.Sections), s => s.Name == "view" || s.SeeAlso.Contains("view"));
-        Assert.DoesNotContain("/view", HelpPage.Commands(t.App), StringComparison.Ordinal);
+        Assert.Contains(Help.Offered(t.App).SelectMany(c => c.Sections), s => s.Name == "view");
+        Assert.DoesNotContain(Help.Offered(t.App).SelectMany(c => c.Sections), s => s.Name == "picture" || s.SeeAlso.Contains("picture"));
+        Assert.Contains("/view", HelpPage.Commands(t.App), StringComparison.Ordinal);
+        Assert.DoesNotContain("/picture", HelpPage.Commands(t.App), StringComparison.Ordinal);
         Assert.DoesNotContain("pictures", CommandCompletion.After(t.Network.Server, ["chanset"], "") ?? []);
 
-        Assert.Equal("/view is only for an AppleCat with windows", await Say("/view"));
-        Assert.Equal("/view is only for an AppleCat with windows", await Say("/help view"));
+        Assert.Equal("No message", await Say("/view"));
+        Assert.Equal("/picture is only for an AppleCat that shows pictures", await Say("/help picture"));
         Assert.Equal("/picture is only for an AppleCat that shows pictures", await Say("/picture"));
         var before = t.App.Preferences.TextScale;
         Assert.Equal("zoom is only for an AppleCat with windows", await Say("/set zoom 150"));
@@ -165,6 +168,29 @@ public sealed class NeedsTests
     });
 
     [Fact]
+    public void A_terminal_can_view_a_message_and_read_how_to_do_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Kind = ClientKind.Cli;
+        t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
+        var chat = t.Network.OpenChat("ann");
+        var now = t.App.Clock.GetUtcNow();
+        chat.Lines.Add(new(t.App.Wording) { Kind = LineKind.Message, Time = now, Sender = "ann", Text = "first" });
+        chat.Lines.Add(new(t.App.Wording) { Kind = LineKind.Message, Time = now, Sender = "ann", Text = "last" });
+        var requests = new List<(WindowRequest, Conversation, string)>();
+        t.App.WindowAsked += (what, where, text) => requests.Add((what, where, text));
+        Assert.True(await Commands.TypedAsync(t.App, chat, "/view"));
+        Assert.True(await Commands.TypedAsync(t.App, chat, "/view 2"));
+        Assert.Equal([(WindowRequest.View, chat, "1"), (WindowRequest.View, chat, "2")], requests);
+        Assert.Contains("view", CommandCompletion.After(chat, ["help"], "") ?? []);
+        Assert.DoesNotContain("picture", CommandCompletion.After(chat, ["help"], "") ?? []);
+        Assert.True(await Commands.TypedAsync(t.App, chat, "/help view"));
+        var help = Assert.Single(Help.Offered(t.App).SelectMany(c => c.Sections), s => s.Name == "view");
+        Assert.Contains("formatting", help.Examples[0].About, StringComparison.Ordinal);
+        Assert.DoesNotContain("window", help.Examples[0].About, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void A_terminal_splits_its_screen_in_its_own_way() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
@@ -194,8 +220,9 @@ public sealed class NeedsTests
         Assert.All([mac, linux, terminal], p => Assert.DoesNotContain("portable_copy", p, StringComparison.Ordinal));
         Assert.All([windows, mac], p => Assert.Contains("id=\"update\"", p, StringComparison.Ordinal));
         Assert.All([linux, terminal], p => Assert.DoesNotContain("id=\"update\"", p, StringComparison.Ordinal));
-        Assert.All([windows, mac, linux], p => Assert.Contains("id=\"view\"", p, StringComparison.Ordinal));
-        Assert.DoesNotContain("id=\"view\"", terminal, StringComparison.Ordinal);
+        Assert.All([windows, mac, linux, terminal], p => Assert.Contains("id=\"view\"", p, StringComparison.Ordinal));
+        Assert.All([windows, mac, linux], p => Assert.Contains("id=\"picture\"", p, StringComparison.Ordinal));
+        Assert.DoesNotContain("id=\"picture\"", terminal, StringComparison.Ordinal);
         Assert.All([windows, mac, linux, terminal], p => Assert.Contains("<b>/wc</b>", p, StringComparison.Ordinal));
 
         Assert.Contains(ClientVersion.Mac.Settings, s => s.Name == "dock_count");

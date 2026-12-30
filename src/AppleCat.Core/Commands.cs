@@ -203,7 +203,7 @@ public static partial class Commands
                     is { IsChat: true, IsDeleted: false } line ? c.Network.ReactAsync(c.Conversation, line, CommandCall.Split(text).First)
                     : Problem(c, number is null ? "There is nothing here to react to" : $"Message {number} can't be reacted to");
         }),
-        new("view", "[NUMBER]", "Opens the last message, or the one that many back, in a window where you can read it by letter, word and line", c =>
+        new("view", "[NUMBER]", "Shows the last message, or the one that many back, to read by letter, word and line", c =>
         {
             var back = 1;
             return c.Rest.Length > 0 && !(int.TryParse(c.Rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out back) && back > 0) ? Usage(c, "view")

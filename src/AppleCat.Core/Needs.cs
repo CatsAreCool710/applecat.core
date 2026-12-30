@@ -43,7 +43,6 @@ public static class Needs
     {
         [ClientAbility.Windows] =
             """
-            view
             format_preview format_bar conversation_tabs nick_cards avatars network_icons show_topicbar show_statusbar show_conversations show_nicklist
             tree_width nicklist_width compact_window density always_on_top keep_running flash_window icon_menu_buffers flash_taskbar taskbar_count thick_focus large_targets icons
             zoom font line_height message_spacing message_size box_size tree_size nicklist_size fit_art message_dividers message_shading full_contrast
