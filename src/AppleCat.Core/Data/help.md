@@ -1055,6 +1055,8 @@ A network has a name, one or more servers, and everything that is the same on al
 See: server, channel, connect, bouncer, set, login, register, chanset
 
 ## import
+Choose the file with the list of servers. On Windows, type %APPDATA% in the file window and look in the folder named after the program. On Linux, look in ~/.config or in a folder whose name starts with a dot in your home folder. On a Mac, look in ~/Library/Application Support or in a folder whose name starts with a dot in your home folder. Highlights, aliases and ignored people don't come along.
+
 Reads the settings files of common IRC programs, whatever they are called, and a phone's backup. Passwords are taken over when the file has them. Networks that connect at the start there do it here too, and connect right after importing.
 
 A network that you have already isn't added a second time. It keeps what you set and gets what it lacks, such as channels, servers or a password. One that goes through ZNC or soju there does so here, and never around it, so one that you reached directly goes through the bouncer from then on. That also works when the bouncer is listed as a server of the network itself. AppleCat knows it by its login, such as ann/libera:password, or because several networks in the file go to one server that isn't theirs.
