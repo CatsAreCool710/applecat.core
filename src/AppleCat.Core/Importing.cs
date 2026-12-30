@@ -149,10 +149,16 @@ public static partial class Importing
     private const int Largest = 20_000_000;
     private const int MostNetworks = 2000;
 
-    /// <summary>Reads files. Throws an <see cref="IOException"/> when one is too big or can't be read.</summary>
-    public static async Task<IReadOnlyList<ImportedNetwork>> ReadAsync(IEnumerable<string> paths, CancellationToken cancellation = default)
+    /// <summary>Reads files, without keeping the window waiting. Throws an <see cref="IOException"/> when one is too big or can't be read.</summary>
+    public static Task<IReadOnlyList<ImportedNetwork>> ReadAsync(IEnumerable<string> paths, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(paths);
+        var all = paths.ToList();
+        return Task.Run(() => ReadAllAsync(all, cancellation), cancellation);
+    }
+
+    private static async Task<IReadOnlyList<ImportedNetwork>> ReadAllAsync(IReadOnlyList<string> paths, CancellationToken cancellation)
+    {
         List<ImportedNetwork> all = [];
         List<string> texts = [];
         var proxies = new FoundProxies();
@@ -200,11 +206,20 @@ public static partial class Importing
     private static IReadOnlyList<ImportedNetwork> Read(string text, FoundProxies proxies)
     {
         text = text.TrimStart('\uFEFF').ReplaceLineEndings("\n");
-        var found = text.AsSpan().TrimStart() is ['{', ..] ? FromJson(text)
-            : Braces().IsMatch(text) ? FromBraces(text)
-            : Dotted().IsMatch(text) ? FromDotted(text, proxies)
-            : ServerLine().IsMatch(text) ? FromSections(text)
-            : Letters().IsMatch(text) ? FromLetters(text, proxies) : [];
+        List<ImportedNetwork> found;
+        try
+        {
+            found = text.AsSpan().TrimStart() is ['{', ..] ? FromJson(text)
+                : Braces().IsMatch(text) ? FromBraces(text)
+                : Dotted().IsMatch(text) ? FromDotted(text, proxies)
+                : ServerLine().IsMatch(text) ? FromSections(text)
+                : HasLetters(text) ? FromLetters(text, proxies) : [];
+        }
+        catch (RegexMatchTimeoutException e)
+        {
+            throw new IOException("This file can't be read", e);
+        }
+
         return Together([.. found.Where(n => Uri.CheckHostName(n.Config.Host) != UriHostNameType.Unknown).Take(MostNetworks).Select(Tidy)]);
     }
 
@@ -956,13 +971,14 @@ public static partial class Importing
     {
         var nick = NickLine().Match(text) is { Success: true } found ? found.Groups[1].Value.Trim() : "";
         List<ImportedNetwork> all = [];
+        Dictionary<string, ImportedNetwork> byName = new(StringComparer.OrdinalIgnoreCase);
         foreach (Match match in ServerLine().Matches(text))
         {
             var (host, ports) = (match.Groups["host"].Value, match.Groups["ports"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             var chosen = ports.FirstOrDefault(p => p.StartsWith('+')) ?? ports.FirstOrDefault() ?? "";
             var (port, usesTls) = (Port(chosen.Split('-')[0]), chosen.StartsWith('+'));
             var name = match.Groups["group"].Value.Trim() is { Length: > 0 } group ? group : match.Groups["name"].Value.Trim();
-            if (all.Find(n => n.Config.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known)
+            if (byName.TryGetValue(name, out var known))
             {
                 known.Config.OtherServers.Add(Server(host, port, usesTls));
                 continue;
@@ -970,6 +986,7 @@ public static partial class Importing
 
             var made = Make(name, host, port, usesTls);
             made.Config.Nick = nick;
+            byName[name] = made;
             all.Add(made);
         }
 
@@ -977,6 +994,29 @@ public static partial class Importing
     }
 
     // ---- A letter for each thing, and an empty line between networks.
+
+    /// <summary>Whether a network has a server, with only lines of that kind between them.</summary>
+    private static bool HasLetters(string text)
+    {
+        var isIn = false;
+        foreach (var line in text.AsSpan().EnumerateLines())
+        {
+            if (line is not [_, '=', ..])
+            {
+                isIn = false;
+            }
+            else if (line[0] == 'N')
+            {
+                isIn = true;
+            }
+            else if (isIn && line[0] == 'S')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static List<ImportedNetwork> FromLetters(string text, FoundProxies proxies)
     {
@@ -1066,18 +1106,18 @@ public static partial class Importing
         return all;
     }
 
-    [GeneratedRegex(@"^[^#\n]*\bservers[""']?\s*=?\s*\(", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    /// <summary>In milliseconds. None of them needs more than a moment, whatever is in a file.</summary>
+    private const int LongestSearch = 10_000;
+
+    [GeneratedRegex(@"^[^#\n]*\bservers[""']?(?>\s*)=?(?>\s*)\(", RegexOptions.Multiline | RegexOptions.IgnoreCase, LongestSearch)]
     private static partial Regex Braces();
 
-    [GeneratedRegex(@"^\s*[^\s=]+\.addresses = ", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^[ \t]*[^\s=]+\.addresses = ", RegexOptions.Multiline, LongestSearch)]
     private static partial Regex Dotted();
 
-    [GeneratedRegex(@"^n\d+=(?<name>[^\n]*?)SERVER:(?<host>[^:\s]+):(?<ports>[+\d,\- ]*)(?:GROUP:(?<group>[^\n]*))?$", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^n\d+=(?<name>[^\n]*?)SERVER:(?<host>[^:\s]+):(?<ports>[+\d,\- ]*)(?:GROUP:(?<group>[^\n]*))?$", RegexOptions.Multiline, LongestSearch)]
     private static partial Regex ServerLine();
 
-    [GeneratedRegex(@"^nick=([^\n]*)$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^nick=([^\n]*)$", RegexOptions.Multiline | RegexOptions.IgnoreCase, LongestSearch)]
     private static partial Regex NickLine();
-
-    [GeneratedRegex(@"^N=[^\n]*\n(?:.\=[^\n]*\n)*?S=", RegexOptions.Multiline)]
-    private static partial Regex Letters();
 }
