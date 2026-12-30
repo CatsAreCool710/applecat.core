@@ -775,7 +775,6 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Who is ignored on every network.</summary>
     public List<string> Ignored { get; set; } = [];
 
-    /// <summary>Joins a channel again after a kick.</summary>
     /// <summary>A copy, for a network that has some settings of its own.</summary>
     internal Preferences Copy() => JsonSerializer.Deserialize(JsonSerializer.Serialize(this, SettingsJson.Default.Preferences), SettingsJson.Default.Preferences)!;
 
@@ -886,6 +885,7 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Asks before AppleCat closes while it is connected.</summary>
     public bool AsksBeforeExit { get; set; }
 
+    /// <summary>Joins a channel again after a kick.</summary>
     public bool RejoinsAfterKick { get; set; }
 
     /// <summary>A channel that was left stays open until it is closed.</summary>

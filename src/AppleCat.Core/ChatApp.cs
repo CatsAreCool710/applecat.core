@@ -909,8 +909,6 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>How many letters of a font of fixed width fit in a line of the message list, for what is shown in columns.</summary>
     public int ListWidth { get; set; } = 80;
 
-    /// <summary>Older messages are coming in at the top, which is where the oldest are taken away.</summary>
-
     /// <summary>How fast lines go out. Tests on a server of their own don't have to wait.</summary>
     internal Irc.Net.SendPace Pace { get; init; } = Irc.Net.SendPace.Usual;
 

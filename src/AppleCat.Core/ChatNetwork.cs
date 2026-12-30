@@ -4161,7 +4161,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Channels that we are leaving and that stay open.</summary>
     private readonly HashSet<string> _staying;
 
-    /// <summary>Whether a channel is joined when AppleCat connects. One that was left and stays open isn't.</summary>
     /// <summary>Which of <see cref="NetworkConfig.Servers"/> is used, or would be next.</summary>
     internal int ServerIndex => _irc?.ServerIndex ?? 0;
 
@@ -4235,6 +4234,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Whether a channel is joined when AppleCat connects. One that was left and stays open isn't.</summary>
     internal bool JoinsOnConnect(ChannelConfig channel) =>
         !channel.IsLeft && Config.Conversations.Find(c => Names.Equals(c.Name, channel.Name)) is not { SkipsJoin: true };
 
@@ -4603,11 +4603,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>Someone came or went, unless they are ignored.</summary>
     /// <summary>The sign of someone's highest status in a channel, or nothing.</summary>
     private static string StatusOf(Conversation? where, string nick) =>
         where is { Kind: ConversationKind.Channel } && where.FindPerson(nick) is { Status.Length: > 0 } person ? person.Status[..1] : "";
 
+    /// <summary>Someone came or went, unless they are ignored.</summary>
     private void Traffic(string channel, UserInfo who, Levels level, string text, IrcEvent e, SoundEvent? sound)
     {
         var ignoring = Ignoring(new IrcSource(who.Nick, who.User, who.Host), level, channel, "");

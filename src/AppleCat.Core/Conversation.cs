@@ -436,7 +436,6 @@ public sealed partial class Conversation : ObservableObject
         }
     }
 
-    /// <summary>This channel is told when the user goes away with /away, and when they are back.</summary>
     public TypingNews Typing
     {
         get => Config?.Typing ?? TypingNews.Usual;
@@ -514,6 +513,7 @@ public sealed partial class Conversation : ObservableObject
 
     internal bool SpeaksAwayNow => Network.App.IsActive ? SpeaksAway : SpeaksAwayInBackground;
 
+    /// <summary>This channel is told when the user goes away with /away, and when they are back.</summary>
     public bool TellsAway
     {
         get => Kind == ConversationKind.Channel && Config?.TellsAway == true;
