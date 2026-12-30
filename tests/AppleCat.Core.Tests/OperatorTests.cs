@@ -139,6 +139,84 @@ public sealed class OperatorTests
         }
     });
 
+    [Theory]
+    [InlineData("-time 30m -nick ann bob")]
+    [InlineData("ann -nick -time 30m bob")]
+    [InlineData("ann bob -nick -time 30m")]
+    [InlineData("-nick ann,bob -time 30m")]
+    public void Ban_options_apply_to_each_nick_in_any_position(string options) => OneThread.Run(async () =>
+    {
+        var (server, t) = await In(prefer: p => p.BanType = BanKind.Nick);
+        using (server)
+        {
+            await using (t)
+            {
+                Assert.True(await Type(t, "/ban " + options));
+                Assert.Equal("MODE #a +bb ann!*@* bob!*@*", Assert.Single(await server.Rest(t), l => l.StartsWith("MODE #a +b", StringComparison.Ordinal)));
+                Assert.Equal(2, t.Network.Config.TimedModes.Count);
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("/ban -nick ann -tiem 30m")]
+    [InlineData("/ban ann -99")]
+    [InlineData("/op ann -yess")]
+    [InlineData("/kick ann -yess")]
+    [InlineData("/kickban -nick ann -tiem 30m")]
+    public void An_unknown_option_changes_nothing(string text) => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                var start = server.Received.Count;
+                Assert.False(await Type(t, text));
+                Assert.Contains("no option", t.Listener.Said[^1], StringComparison.Ordinal);
+                Assert.DoesNotContain(await server.Rest(t, start), line => line.StartsWith("MODE #a +", StringComparison.Ordinal) || line.StartsWith("KICK ", StringComparison.Ordinal));
+                Assert.Empty(t.Network.Config.TimedModes);
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData("/kick ann -yes no -more", "KICK #a ann :no -more")]
+    [InlineData("/kick ann -- -yes", "KICK #a ann -yes")]
+    [InlineData("/op ann -yes bob", "MODE #a +oo ann bob")]
+    [InlineData("/kickban -nick ann -time 30m -- -last chance", "KICK #a ann :-last chance")]
+    [InlineData("/kickban -nick ann enough -time 30m", "KICK #a ann :enough -time 30m")]
+    public void Only_options_before_a_reason_count(string text, string line) => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                Assert.True(await Type(t, text));
+                Assert.Contains(line, await server.Rest(t));
+            }
+        }
+    });
+
+    [Fact]
+    public void Query_opens_each_nick_and_writes_to_each_one() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                Assert.True(await Type(t, "/query ann,bob hello"));
+                var sent = await server.Rest(t);
+                Assert.Contains("PRIVMSG ann hello", sent);
+                Assert.Contains("PRIVMSG bob hello", sent);
+                Assert.Null(t.Network.Find("ann,bob"));
+                Assert.Same(t.Conversation("bob"), t.App.Current);
+            }
+        }
+    });
+
     [Fact]
     public void Bans_go_by_what_was_asked_and_can_be_lifted_after_someone_left() => OneThread.Run(async () =>
     {

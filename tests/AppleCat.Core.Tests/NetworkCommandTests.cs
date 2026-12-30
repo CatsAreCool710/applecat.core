@@ -238,6 +238,17 @@ public class NetworkCommandTests
     });
 
     [Fact]
+    public void A_list_adds_separate_channels_to_the_named_network() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "another.test", Nick = "me" });
+        Assert.True(await Type(t, "/channel add #a,b,#c Other -noauto"));
+        Assert.Empty(t.Network.Config.Channels);
+        Assert.Equal(["#a", "#b", "#c"], other.Config.Channels.Select(c => c.Name));
+        Assert.All(other.Config.Channels, c => Assert.False(other.JoinsOnConnect(c)));
+    });
+
+    [Fact]
     public void They_all_answer_in_the_same_way() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

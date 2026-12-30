@@ -78,6 +78,7 @@ Sends without opening the buffer.
 See: query, notice, say
 
 ## query
+- `/query ann,bob hello`: opens a private chat with each of them and sends hello to each
 - `/query ann`: opens a private chat with ann
 - `/query ann hello`: opens it and sends hello
 
@@ -811,6 +812,7 @@ See: devoice, op, mute
 See: voice
 
 ## kick
+Put options before the reason. A reason can begin with a dash if you put `--` before it.
 - `/kick ann Please calm down`: removes ann, who can come back
 - `/kick #cats ann`: does it in another channel, without a reason
 - `/kick ann,bob Enough`: removes both
@@ -823,6 +825,7 @@ With a nick, AppleCat makes the mask: of the host, or what you choose with the s
 - `/ban -account ann`: bans ann's account, on servers that can
 - `/ban -normal ann`: bans the user name on any host of the same provider
 - `/ban -time 30m ann`: for half an hour
+- `/ban ann,bob -time 30m`: the same for both. Options can come before, between or after the names
 - `/ban *!*@spam.example.org`: bans a mask
 See: unban, bans, kickban, exceptions, masks, times
 
@@ -833,6 +836,7 @@ When AppleCat can't tell whether a ban fits a nick, it leaves the ban in place a
 See: ban, bans
 
 ## kickban
+As with `/kick`, put `--` before a reason that starts with a dash.
 - `/kickban ann Enough`: bans ann and then kicks. With `/set kick_first_on_kickban on` it is the other way round
 - `/kickban -time 30m ann Enough`: takes the ban away after half an hour
 - `/kickban ann,bob Enough`: does it with both
@@ -1092,6 +1096,7 @@ See: network, channel, connect, disconnect
 The channels that a network joins on connecting, with their keys and what to do after joining. Channels that you join are among them by themselves. A network whose name has spaces works with and without quotes, and the one you are in is meant when you leave it out.
 - `/channel list`: lists the channels of all networks
 - `/channel add #cats Example`: joins it whenever that network connects
+- `/channel add #cats,#dogs Example`: keeps each channel separately
 - `/channel add #cats Example KEY`: the same for a channel with a key
 - `/channel add -noauto #cats Example`: keeps it without joining it
 - `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick

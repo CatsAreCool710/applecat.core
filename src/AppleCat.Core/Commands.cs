@@ -1503,14 +1503,21 @@ public static partial class Commands
     private static async Task<bool> Query(CommandCall c)
     {
         var (nick, text) = CommandCall.Split(c.Rest);
-        if (nick.Length == 0 || c.Network.Rules.IsChannel(nick))
+        var nicks = nick.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        if (nicks.Length == 0 || Array.Exists(nicks, c.Network.Rules.IsChannel))
         {
             return await Usage(c, "query");
         }
 
-        var chat = c.Network.OpenChat(nick);
-        c.App.Current = chat;
-        return text.Length == 0 || await c.Network.SayAsync(chat, text);
+        var sent = true;
+        foreach (var name in nicks.Distinct(c.Network.Names))
+        {
+            var chat = c.Network.OpenChat(name);
+            c.App.Current = chat;
+            sent &= text.Length == 0 || await c.Network.SayAsync(chat, text);
+        }
+
+        return sent;
     }
 
     private static Task<bool> TellAway(CommandCall c)
@@ -1672,15 +1679,20 @@ public static partial class Commands
 
     private static async Task<bool> Kick(CommandCall c)
     {
-        var isSure = TakeYes(ref c);
-        var (channel, rest) = c.TakeChannel();
-        var (nicks, reason) = TakeNicks(rest);
+        var request = BanRequest.Read(c, hasReason: true, onlyYes: true);
+        if (request.Wrong is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
+        var channel = request.Channel;
+        var (nicks, reason) = TakeNicks(request.Rest);
         if (channel is null || nicks.Count == 0)
         {
             return await Usage(c, "kick");
         }
 
-        if (await FittingAsync(c, channel, nicks, isSure, "kick") is not { } fitting)
+        if (await FittingAsync(c, channel, nicks, request.IsSure, "kick") is not { } fitting)
         {
             return false;
         }
@@ -1697,19 +1709,6 @@ public static partial class Commands
         }
 
         return isDone;
-    }
-
-    /// <summary>Takes a -yes at the start.</summary>
-    private static bool TakeYes(ref CommandCall c)
-    {
-        var (first, after) = CommandCall.Split(c.Rest);
-        if (!first.Equals("-yes", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        c = c.With(after);
-        return true;
     }
 
     /// <summary>
@@ -1750,9 +1749,14 @@ public static partial class Commands
 
     private static async Task<bool> Status(CommandCall c, char mode, bool isAdded)
     {
-        var isSure = TakeYes(ref c);
-        var (channel, rest) = c.TakeChannel();
-        var nicks = CommandCall.Words(rest);
+        var request = BanRequest.Read(c, onlyYes: true);
+        if (request.Wrong is { } wrong)
+        {
+            return await Problem(c, wrong);
+        }
+
+        var channel = request.Channel;
+        var nicks = CommandCall.Words(request.Rest);
         var command = (mode, isAdded) switch
         {
             ('o', true) => "op",
@@ -1767,7 +1771,7 @@ public static partial class Commands
             return await Usage(c, command);
         }
 
-        if (await FittingAsync(c, channel, nicks, isSure, command) is not { } fitting)
+        if (await FittingAsync(c, channel, nicks, request.IsSure, command) is not { } fitting)
         {
             return false;
         }

@@ -23,23 +23,32 @@ using AppleCat.Irc.Session;
 namespace AppleCat.Core;
 
 /// <summary>What was typed after /ban and the like, taken apart.</summary>
-internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset? Until, string Rest, string? Wrong, bool IsChosen = false)
+internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset? Until, string Rest, string? Wrong, bool IsChosen = false, bool IsSure = false)
 {
-    /// <summary>
-    /// Reads "[-host, -nick, -user, -domain or -account] [-time 30m] [CHANNEL] NICK…". The options
-    /// can be before or after the channel.
-    /// </summary>
-    public static BanRequest Read(CommandCall c)
+    /// <summary>Options can go before, between or after names, up to the reason or --.</summary>
+    public static BanRequest Read(CommandCall c, bool hasReason = false, bool onlyYes = false)
     {
-        var request = new BanRequest(null, c.Network.Preferences.BanType, null, c.Rest, null);
-        while (request.Rest.Length > 0)
+        var request = new BanRequest(null, c.Network.Preferences.BanType, null, "", null);
+        var names = new List<string>();
+        var rest = c.Rest;
+        while (rest.Length > 0)
         {
-            var (word, after) = CommandCall.Split(request.Rest);
-            if (request.Channel is null && c.Network.Rules.IsChannel(word))
+            var (word, after) = CommandCall.Split(rest);
+            if (word == "--")
             {
-                request = request with { Channel = word, Rest = after };
+                rest = after;
+                break;
             }
-            else if (word.Equals("-time", StringComparison.OrdinalIgnoreCase))
+
+            if (names.Count == 0 && request.Channel is null && c.Network.Rules.IsChannel(word))
+            {
+                request = request with { Channel = word };
+            }
+            else if (onlyYes && word.Equals("-yes", StringComparison.OrdinalIgnoreCase))
+            {
+                request = request with { IsSure = true };
+            }
+            else if (!onlyYes && word.Equals("-time", StringComparison.OrdinalIgnoreCase))
             {
                 (word, after) = CommandCall.Split(after);
                 if (DoNotDisturb.Read(word, c.App.Clock.GetUtcNow()) is not { } until)
@@ -47,19 +56,40 @@ internal sealed record BanRequest(string? Channel, BanKind Kind, DateTimeOffset?
                     return request with { Wrong = $"{(word.Length == 0 ? "That" : word)} isn't a time. Type 30 for minutes, 2h, or 1d" };
                 }
 
-                request = request with { Until = until, Rest = after };
+                request = request with { Until = until };
             }
-            else if (word[0] == '-' && Enum.TryParse<BanKind>(word[1..], ignoreCase: true, out var kind) && !char.IsAsciiDigit(word[^1]))
+            else if (word[0] == '-')
             {
-                request = request with { Kind = kind, Rest = after, IsChosen = true };
+                if (onlyYes || !Enum.TryParse<BanKind>(word[1..], ignoreCase: true, out var kind)
+                    || !Enum.IsDefined(kind) || !word[1..].Equals(kind.ToString(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return request with { Wrong = $"There is no option {word}" };
+                }
+
+                request = request with { Kind = kind, IsChosen = true };
             }
-            else
+            else if (hasReason && names.Count > 0 && !names[^1].EndsWith(','))
             {
                 break;
             }
+            else
+            {
+                names.Add(word);
+            }
+
+            rest = after;
         }
 
-        return request with { Channel = request.Channel ?? (c.Conversation.Kind == ConversationKind.Channel ? c.Conversation.Name : null) };
+        if (rest.Length > 0)
+        {
+            names.Add(rest);
+        }
+
+        return request with
+        {
+            Channel = request.Channel ?? (c.Conversation.Kind == ConversationKind.Channel ? c.Conversation.Name : null),
+            Rest = string.Join(' ', names),
+        };
     }
 }
 
@@ -131,6 +161,9 @@ public static partial class Commands
         return null;
     }
 
+    private static string[] BanNames(string text) =>
+        [.. CommandCall.Words(text).SelectMany(n => n.AsSpan().ContainsAny(MaskSigns) ? new[] { n } : n.Split(',', StringSplitOptions.RemoveEmptyEntries))];
+
     private static async Task<bool> Ban(CommandCall c, bool isAdded)
     {
         var request = BanRequest.Read(c);
@@ -139,7 +172,7 @@ public static partial class Commands
             return await Problem(c, wrong);
         }
 
-        var names = CommandCall.Words(request.Rest);
+        var names = BanNames(request.Rest);
         if (request.Channel is not { } channel || names.Length == 0)
         {
             return await Usage(c, isAdded ? "ban" : "unban");
@@ -156,7 +189,7 @@ public static partial class Commands
             return await Problem(c, wrong);
         }
 
-        var names = CommandCall.Words(request.Rest);
+        var names = BanNames(request.Rest);
         if (request.Channel is not { } channel || names.Length == 0)
         {
             return await Usage(c, isAdded ? "mute" : "unmute");
@@ -296,7 +329,7 @@ public static partial class Commands
 
     private static async Task<bool> KickBan(CommandCall c)
     {
-        var request = BanRequest.Read(c);
+        var request = BanRequest.Read(c, hasReason: true);
         if (request.Wrong is { } wrong)
         {
             return await Problem(c, wrong);
@@ -313,7 +346,7 @@ public static partial class Commands
             return await Problem(c, "/kickban needs a nick. /ban bans a mask");
         }
 
-        Task<bool> KickThem() => Kick(c.With($"{channel} {string.Join(',', nicks)} {reason}"));
+        Task<bool> KickThem() => Kick(c.With($"{channel} {string.Join(',', nicks)} -- {reason}"));
         return c.Network.Preferences.KicksBeforeBan ? await Add(c, request, channel, 'b', [.. nicks], m => ('b', m), KickThem)
             : await Add(c, request, channel, 'b', [.. nicks], m => ('b', m)) && await KickThem();
     }
