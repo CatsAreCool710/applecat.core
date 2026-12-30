@@ -188,6 +188,7 @@ public static class Backup
             : app.Secrets.Names.Select(n => (Name: n, Secret: app.Secrets.Find(n))).Where(s => s.Secret is not null).ToDictionary(s => s.Name, s => s.Secret!);
         var leftOut = 0;
         var commands = secrets is null ? CommandsLeftOut(app.Settings, settings) : "";
+        List<string> missing = [];
 
         // Beside the backup, where there is room for it, under names that nobody else has there.
         var mark = $"{path}.{Guid.NewGuid():N}";
@@ -214,6 +215,7 @@ public static class Backup
                 }
 
                 leftOut = secrets is null ? open.Count : 0;
+                var partial = false;
                 using (var zip = new ZipArchive(PrivateFile.Create(newer, replaces: false), ZipArchiveMode.Create))
                 {
                     using (var entry = zip.CreateEntry(SettingsName).Open())
@@ -221,11 +223,21 @@ public static class Backup
                         SettingsStore.Write(entry, settings);
                     }
 
+                    var buffer = new byte[81920];
                     foreach (var folder in _folders.Select(f => Path.Combine(app.DataFolder, f)).Where(Directory.Exists))
                     {
                         foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(f => !open.Contains(f)))
                         {
-                            zip.CreateEntryFromFile(file, Path.GetRelativePath(app.DataFolder, file).Replace('\\', '/'));
+                            var name = Path.GetRelativePath(app.DataFolder, file).Replace('\\', '/');
+                            if (!IsScript(name))
+                            {
+                                zip.CreateEntryFromFile(file, name);
+                            }
+                            else if (!AddFile(zip, file, name, buffer, out var started))
+                            {
+                                missing.Add(name);
+                                partial |= started;
+                            }
                         }
                     }
 
@@ -241,6 +253,16 @@ public static class Backup
                     }
                 }
 
+                // A file that stopped reading part way through mustn't be restored in pieces.
+                if (partial)
+                {
+                    using var clean = ZipFile.Open(newer, ZipArchiveMode.Update);
+                    foreach (var name in missing)
+                    {
+                        clean.GetEntry(name)?.Delete();
+                    }
+                }
+
                 File.Move(newer, path, overwrite: true);
             });
         }
@@ -250,7 +272,68 @@ public static class Backup
             File.Delete(newer);
         }
 
-        return (leftOut, LeftOut(leftOut) + commands);
+        var files = missing.Count == 0 ? "" : $". AppleCat couldn't read {Wording.And(missing)} and left {(missing.Count == 1 ? "it" : "them")} out";
+        return (leftOut, LeftOut(leftOut) + commands + files);
+    }
+
+    // A script may still be writing to its files. Only a problem reading one of those
+    // can leave it out. A problem writing to the backup must always stop the whole thing.
+    private static bool AddFile(ZipArchive zip, string path, string name, byte[] buffer, out bool started)
+    {
+        started = false;
+        FileStream source;
+        DateTime time;
+        try
+        {
+            time = File.GetLastWriteTime(path);
+            source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        using (source)
+        {
+            var entry = zip.CreateEntry(name);
+            started = true;
+            if (time.Year is >= 1980 and <= 2107)
+            {
+                entry.LastWriteTime = time;
+            }
+
+            using var to = entry.Open();
+            // A file in use can keep growing while we read it.
+            long left = -1;
+            do
+            {
+                int read;
+                try
+                {
+                    if (left < 0)
+                    {
+                        left = source.Length;
+                    }
+
+                    read = source.Read(buffer, 0, (int)Math.Min(left, buffer.Length));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    return false;
+                }
+
+                if (read == 0)
+                {
+                    return left == 0;
+                }
+
+                to.Write(buffer, 0, read);
+                left -= read;
+            }
+            while (left > 0);
+
+            return true;
+        }
     }
 
     /// <summary>Marks a file among the passwords.</summary>

@@ -55,6 +55,68 @@ public sealed class BackupTests : IDisposable
         Assert.Equal(In("AppleCat backup 2026-12-28.zip"), Backup.UsualPath(t.App, _folder));
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_file_in_use_is_backed_up_when_readable_and_named_otherwise(bool readable) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        t.App.Current = t.Network.Server;
+        Directory.CreateDirectory(In("scripts"));
+        Directory.CreateDirectory(In("plugins"));
+        File.WriteAllText(In("scripts", "a.js"), "1");
+        File.WriteAllText(In("plugins", "data.txt"), "data");
+        var path = In("my backup.zip");
+        using (new FileStream(In("plugins", "data.txt"), FileMode.Open, FileAccess.Write, readable ? FileShare.ReadWrite : FileShare.None))
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, $"/backup create {path}"), t.App.Announcer.Last);
+        }
+
+        using var zip = ZipFile.OpenRead(path);
+        Assert.NotNull(zip.GetEntry("settings.json"));
+        Assert.NotNull(zip.GetEntry("history.db"));
+        Assert.NotNull(zip.GetEntry("scripts/a.js"));
+        var file = zip.GetEntry("plugins/data.txt");
+        if (readable)
+        {
+            Assert.NotNull(file);
+            using var reader = new StreamReader(file.Open());
+            Assert.Equal("data", reader.ReadToEnd());
+            Assert.DoesNotContain("data.txt", t.App.Announcer.Last, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Null(file);
+            Assert.Contains("plugins/data.txt", t.App.Announcer.Last, StringComparison.Ordinal);
+        }
+    });
+
+    [Fact]
+    public void A_file_that_cannot_be_read_to_the_end_is_left_out_in_full() => OneThread.Run(async () =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        await using var t = new TestApp(folder: _folder);
+        Directory.CreateDirectory(In("scripts"));
+        var file = In("scripts", "notes.txt");
+        File.WriteAllBytes(file, new byte[100_000]);
+        var path = In("my backup.zip");
+        using (var held = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        {
+            held.Lock(99_999, 1);
+            var report = await Backup.CreateWithReportAsync(t.App, path, true, null);
+            Assert.Contains("scripts/notes.txt", report.LeftOut, StringComparison.Ordinal);
+        }
+
+        using var zip = ZipFile.OpenRead(path);
+        Assert.Null(zip.GetEntry("scripts/notes.txt"));
+        Assert.NotNull(zip.GetEntry("settings.json"));
+        Assert.NotNull(zip.GetEntry("history.db"));
+    });
+
     [Fact]
     public void Everything_comes_back_on_another_computer() => OneThread.Run(async () =>
     {
