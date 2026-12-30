@@ -305,14 +305,14 @@ A few functions of your own don't need a library. One is worth it when several s
 - `run(command)`, `print(text, options)`: in the open buffer.
 - `speak(text)` has a text spoken, when the user lets scripts speak (`speech_scripts`), Do not disturb is off, and AppleCat is in front or may speak in the background. Ten within ten seconds are the most, unless `speech_scripts_limit` says otherwise.
 - `play(sound, about)` plays one of AppleCat's sounds, such as `"mention"`, or a sound file, such as `"dice.wav"`. `about` says what it means and is shown for those who don't hear it. Sounds follow the user's settings: volume, Do not disturb, and whether they play in the background. A script can play five of its own files in ten seconds. The answer is `false` when a file stays silent.
-- `picture(source, { title, text })` shows a picture in a window. `source` is a web address, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise of whether it was shown as a picture. In a terminal it usually isn't: then a line has the title, that text and the web address.
+- `picture(source, { title, text })` shows a picture in a window. `source` is a web address of a PNG, JPEG, GIF or WebP, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise of whether it was shown as a picture. In a terminal it usually isn't: then a line has the title, that text and the web address.
 - `can(what)` says whether AppleCat can show `"windows"`, `"menus"` or `"pictures"` here, or has `"updates"` of its own. See [Windows and terminals](#windows-and-terminals). Needs API 5.
 - `pickFile({ title, types })` lets the user choose a file, of some types such as `["png", "jpg"]` if you like. It is a promise of its path, or `null`.
 - `pickFolder({ title })` does the same for a folder.
 - `search(words, { conversation, network, count })`: the history on this computer, as a promise of a list. The words can have all that `/search` takes, such as `from:ann`. It is the newest first, 100 at most unless `count` says otherwise. Each has `network` and `conversation` (their names), `time`, `sender`, `text` and `isOwn`. `search("", { conversation: where })` has the newest messages of a buffer.
 - `phrases` and `convert` write numbers, times, lists and units as people say them. See [Phrases and units](#phrases-and-units).
 - `letters(text)` is a list of its letters as people see them, with their accents and joined emoji whole. Use it to turn a text around or color it.
-- `plain(text)` takes out colors and formatting. `matches(mask, text)` compares with a mask such as `*!*@host`.
+- `plain(text)` takes out colors, formatting and all other signs that nobody sees, and puts everything on one line. Use it for what comes from elsewhere, such as the title of a page, before it goes into a message or a variable. `matches(mask, text)` compares with a mask such as `*!*@host`.
 - `name`, `folder` (the script's own), `version` (AppleCat's)
 
 ### A network
@@ -375,7 +375,7 @@ All of these return promises.
 - `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `headers` is a `Map` with names in small letters, as in `answer.headers.get("content-type")`. An answer can have ten megabytes and has to come within thirty seconds. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. An answer that leads elsewhere is followed. When that is another site, it doesn't get your `headers`, except `Content-Type`, so a key in them stays with the site that it is for. With `redirect: "manual"` you get such an answer yourself.
 - `new URL(address, base)`: the parts of an address, as in a browser: `href`, `protocol`, `hostname`, `port`, `pathname`, `search`, `hash`, and `searchParams.get(name)`. They can be read, but not changed. It throws when the text is no address, and `URL.canParse(address)` says so before. Needs API 11.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder, which `list` without a folder lists too. Names of folders end in `/` there.
-- `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
+- `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended. `program` is the name of one that is installed, a whole path, or one in the script's own folder with `./` before it. On Windows a batch file needs its `.cmd` or `.bat`.
 
 ### Phrases and units
 

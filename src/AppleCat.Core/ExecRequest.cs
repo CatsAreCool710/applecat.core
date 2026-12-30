@@ -112,8 +112,9 @@ internal sealed record ExecRequest
 
             string Value()
             {
+                // A value of a variable is one word here too.
                 (var value, rest) = Split(rest);
-                return value;
+                return ExecValues.HasAny(value) ? ExecValues.SettleWords(value) : value;
             }
 
             request = fits[0] switch

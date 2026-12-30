@@ -58,6 +58,9 @@ public sealed class Upload(Conversation where, string name, long size, Stream co
 /// <summary>Sends files to where a server keeps them, and hands out the links.</summary>
 public sealed class Uploads(ChatApp app)
 {
+    /// <summary>How long a site may take for a whole file.</summary>
+    private static readonly TimeSpan SiteWithin = TimeSpan.FromMinutes(30);
+
     private readonly List<Upload> _running = [];
 
     public IReadOnlyList<Upload> Running => _running;
@@ -77,7 +80,7 @@ public sealed class Uploads(ChatApp app)
         try
         {
             path = PathOf(path);
-            content = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            content = Open(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -86,10 +89,44 @@ public sealed class Uploads(ChatApp app)
         }
 
         var name = Path.GetFileName(path);
-        return keepsHidden ? await SendAsync(where, content, name) : await SendCheckedAsync(where, content, name);
+        return keepsHidden ? await SendAsync(where, content, name) : await SendCheckedAsync(where, content, name, () => Open(path));
     }
 
-    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name)
+    private static FileStream Open(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    /// <summary>The last file that wasn't sent for what is hidden in it, so that the user can say that it may go.</summary>
+    private (string Name, Func<Stream> Open)? _heldBack;
+
+    /// <summary>Sends that file as it is.</summary>
+    public async Task<bool> SendHeldBackAsync(Conversation where)
+    {
+        if (_heldBack is not { } file)
+        {
+            app.Announcer.Answer("No file was held back. Type the path of one after -keep");
+            return false;
+        }
+
+        Stream content;
+        try
+        {
+            content = file.Open();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            app.Announcer.Answer(e.Message);
+            return false;
+        }
+
+        var isSent = await SendAsync(where, content, file.Name);
+        if (isSent && _heldBack == file)
+        {
+            _heldBack = null;
+        }
+
+        return isSent;
+    }
+
+    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name, Func<Stream> open)
     {
         if (!app.Preferences.CleansPictures)
         {
@@ -99,7 +136,7 @@ public sealed class Uploads(ChatApp app)
         CheckedFile file;
         try
         {
-            file = await Task.Run(() => HiddenData.Check(content));
+            file = await Task.Run(() => HiddenData.Check(content, name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -116,9 +153,10 @@ public sealed class Uploads(ChatApp app)
         await content.DisposeAsync();
         if (file.Clean is { } clean)
         {
-            return await SendAsync(where, new MemoryStream(clean), name, isCleaned: true);
+            return await SendAsync(where, new MemoryStream(clean), PictureNames.WithoutDate(name), cleanedFrom: name);
         }
 
+        _heldBack = (name, open);
         app.Announcer.Problem($"{name} wasn't sent: {file.Trouble}");
         return false;
     }
@@ -209,13 +247,14 @@ public sealed class Uploads(ChatApp app)
     public async Task<bool> SendPictureAsync(Conversation where, byte[] picture, string name)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return await SendCheckedAsync(where, new MemoryStream(picture, writable: false), name);
+        Stream Open() => new MemoryStream(picture, writable: false);
+        return await SendCheckedAsync(where, Open(), name, Open);
     }
 
     /// <summary>Sends what is in a stream, and closes it.</summary>
-    public Task<bool> SendAsync(Conversation where, Stream content, string name) => SendAsync(where, content, name, isCleaned: false);
+    public Task<bool> SendAsync(Conversation where, Stream content, string name) => SendAsync(where, content, name, cleanedFrom: null);
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, bool isCleaned)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, string? cleanedFrom)
     {
         await using var _ = content;
         var network = where.Network;
@@ -228,24 +267,29 @@ public sealed class Uploads(ChatApp app)
         }
 
         return await SendAsync(where, content, name, stop => site is null
-            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), isCleaned);
+            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), cleanedFrom);
     }
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, bool isCleaned = false)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, string? cleanedFrom = null)
     {
         var network = where.Network;
         using var stop = new CancellationTokenSource();
         var upload = new Upload(where, name, content.Length, content, stop) { SaidAt = app.Clock.GetTimestamp() };
         _running.Add(upload);
-        app.Announcer.Answer($"Sending {name}{(isCleaned ? " without its hidden data" : "")}, {Size(content.Length)}");
+        app.Announcer.Answer($"Sending {(cleanedFrom is null || cleanedFrom == name ? name : $"{cleanedFrom} as {name}")}{(cleanedFrom is null ? "" : " without its hidden data")}, {Size(content.Length)}");
         Uri link;
         try
         {
             link = await send(stop.Token);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             app.Announcer.Answer($"{name} wasn't sent");
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            app.Announcer.Problem($"{name} wasn't sent. It took longer than {SiteWithin.TotalMinutes:0} minutes");
             return false;
         }
         catch (NotConnectedException)
@@ -265,6 +309,11 @@ public sealed class Uploads(ChatApp app)
             app.Announcer.Problem($"{name} wasn't sent. {e.Message}"
                 + (e.Code == "UNTRUSTED_HOST" ? " If you trust it, add it with /network set upload_hosts" : ""));
             app.Sound(SoundEvent.SendFailed, null);
+            return false;
+        }
+        catch (HttpRequestException e) when (e.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            app.Announcer.Problem($"{name} was sent, but the answer of the site is too long to look for the link");
             return false;
         }
         catch (Exception e) when (e is IOException or HttpRequestException)
@@ -302,6 +351,7 @@ public sealed class Uploads(ChatApp app)
         file.Headers.ContentType = new(MimeUtility.GetMimeMapping(name));
         using var form = new MultipartFormDataContent { { file, app.Preferences.UploadField.Trim() is { Length: > 0 } field ? field : "file", name } };
         using var answer = await web.PostAsync(site, form, stop);
+        CheckStays(answer, site.Host);
         var text = await answer.Content.ReadAsStringAsync(stop);
         if (!answer.IsSuccessStatusCode)
         {
@@ -311,20 +361,33 @@ public sealed class Uploads(ChatApp app)
         return LinkIn(text) ?? throw new IOException($"{site.Host} gave no link");
     }
 
+    /// <summary>Throws when a site wants a file or a text to be sent to another address, and names that.</summary>
+    internal static void CheckStays(HttpResponseMessage answer, string site)
+    {
+        if ((int)answer.StatusCode is >= 300 and < 400)
+        {
+            throw new IOException(answer.Headers.Location is { } place
+                ? $"{site} sends AppleCat on to {Wording.Shorten(place.ToString(), 200)}, which isn't followed" : $"{site} sends AppleCat on to another address, which isn't followed");
+        }
+    }
+
     /// <summary>The first link in what a site answers: a page, data, or only the link.</summary>
     internal static Uri? LinkIn(string text) =>
         Links.Find(text[..Math.Min(text.Length, 20000)].Replace("\\/", "/", StringComparison.Ordinal).Replace('"', ' '), Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel)
             .Select(l => new Uri(l.Target)).FirstOrDefault(l => l.Scheme is "http" or "https");
 
-    private HttpClient Web(ChatNetwork network, HttpClientHandler own)
+    internal HttpClient Web(ChatNetwork network, HttpClientHandler own)
     {
         if (network.Proxy is { } proxy)
         {
             own.Proxy = LinkPreviews.Through(proxy);
         }
 
+        // The file, or the text with its key, is meant for this site and no other.
+        own.AllowAutoRedirect = false;
         var web = Download.Client(app.WebHandler ?? own);
-        web.Timeout = TimeSpan.FromMinutes(30);
+        web.Timeout = SiteWithin;
+        web.MaxResponseContentBufferSize = 1_000_000;
         return web;
     }
 

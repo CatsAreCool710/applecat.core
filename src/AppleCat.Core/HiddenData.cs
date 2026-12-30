@@ -15,10 +15,13 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Buffers.Binary;
 using System.Text;
 using ExifLibrary;
 using MetadataExtractor;
+using MetadataExtractor.Formats.Exif;
 using MetadataExtractor.Util;
+using MimeMapping;
 
 namespace AppleCat.Core;
 
@@ -36,24 +39,51 @@ internal static class HiddenData
     /// <summary>Pictures are far smaller, and are held in memory for this.</summary>
     private const long Longest = 200_000_000;
 
+    private static readonly HashSet<string> Readable =
+        ["image/png", "image/jpeg", "image/gif", "image/webp", "image/tiff", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon", "image/svg+xml"];
+
     private const string AsItIs = "/upload -keep sends it as it is";
 
-    /// <summary>Looks through a file, and cleans it when it is a picture that has something hidden. Leaves the stream at its start.</summary>
-    public static CheckedFile Check(Stream file)
+    /// <summary>
+    /// Looks through a file, and cleans it when it is a picture that has something hidden. When that can't be
+    /// taken out, or it can't be told, the answer says so, and the user decides. Leaves the stream at its start.
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="name">What it is called, to know a picture of a kind that can't be read here.</param>
+    public static CheckedFile Check(Stream file, string name = "")
     {
         ArgumentNullException.ThrowIfNull(file);
+        var type = FileType.Unknown;
         try
         {
             file.Position = 0;
-            var type = FileTypeDetector.DetectFileType(file);
+            type = FileTypeDetector.DetectFileType(file);
             file.Position = 0;
-            if (type is FileType.Jpeg or FileType.Png)
+            if (type is FileType.Jpeg or FileType.Png or FileType.Gif)
             {
                 return Clean(file, type);
             }
 
-            // Its other data can't be taken out, but where it was taken matters most.
-            return type != FileType.Unknown && TellsPlace(file) ? new CheckedFile(null, $"it says where it was taken, and that can't be removed from this kind of file. {AsItIs}") : new CheckedFile(null, null);
+            if (type == FileType.Unknown)
+            {
+                // A drawing in words is no photo, and neither is what only has the name of a kind that is known here.
+                var kind = MimeUtility.GetMimeMapping(name);
+                return kind.StartsWith("image/", StringComparison.Ordinal) && !Readable.Contains(kind)
+                    ? new CheckedFile(null, $"AppleCat can't look for hidden data in this kind of picture. {AsItIs}") : new CheckedFile(null, null);
+            }
+
+            return TellingData.In(file) switch
+            {
+                Telling.Place => new CheckedFile(null, $"it says where it was taken, and that can't be removed from this kind of file. {AsItIs}"),
+                Telling.Something when TellingData.Can(type) => new CheckedFile(null, $"it has hidden data that can't be removed from this kind of file, such as when it was taken. {AsItIs}"),
+                _ => new CheckedFile(null, null),
+            };
+        }
+#pragma warning disable CA1031 // Whatever is wrong with the file, it must not go out unseen, or end without a word.
+        catch (Exception e) when (e is not OutOfMemoryException)
+#pragma warning restore CA1031
+        {
+            return new CheckedFile(null, TellingData.Can(type) ? $"it can't be told what is hidden in it, as it seems to be damaged. {AsItIs}" : null);
         }
         finally
         {
@@ -73,24 +103,30 @@ internal static class HiddenData
             using var before = new MemoryStream((int)file.Length);
             file.CopyTo(before);
             before.Position = 0;
-            var picture = ImageFile.FromStream(before);
+
+            // The library takes what stands after the end of a PNG for more of it, and fails.
+            var end = type == FileType.Png ? EndOf(before.GetBuffer().AsSpan(0, (int)before.Length)) : before.Length;
+            using var whole = new MemoryStream(before.GetBuffer(), 0, (int)end, writable: false);
+            var picture = ImageFile.FromStream(whole);
             var hadAny = picture switch
             {
                 JPEGFile jpeg when jpeg.Sections.Exists(s => s.Marker == JPEGMarker.SOS) => Strip(jpeg),
-                PNGFile png when png.Chunks.Exists(c => c.Type == "IEND") => Strip(png),
+                PNGFile png when png.Chunks.Exists(c => c.Type == "IEND") => Strip(png, TurnOf(before)),
+                GIFFile gif when gif.Blocks.Exists(b => b is GIFImageDescriptor) => Strip(gif),
                 _ => throw new InvalidDataException("It ends before the picture"),
             };
 
-            // Files can have something after the picture, such as a short film with the place in it.
-            if (!hadAny && !HasMore(before, type))
+            using var after = new MemoryStream((int)before.Length);
+            picture.Save(after);
+
+            // Files can have something after the picture, such as a short film with the place in it, or another picture.
+            if (!hadAny ? after.Length >= before.Length : after.GetBuffer().AsSpan(0, (int)after.Length).SequenceEqual(before.GetBuffer().AsSpan(0, (int)before.Length)))
             {
                 return new CheckedFile(null, null);
             }
 
-            using var after = new MemoryStream((int)before.Length);
-            picture.Save(after);
             after.Position = 0;
-            return TellsPlace(after) ? throw new InvalidDataException() : new CheckedFile(after.ToArray(), null);
+            return TellingData.In(after) != Telling.Nothing ? throw new InvalidDataException() : new CheckedFile(after.ToArray(), null);
         }
 #pragma warning disable CA1031 // Whatever is wrong with the file, it must not go out unseen.
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -125,42 +161,63 @@ internal static class HiddenData
         };
     }
 
-    private static bool Strip(PNGFile picture)
+    /// <summary>What a PNG is drawn from: its size and colors, the picture, how large it is meant to be, and how it moves.</summary>
+    private static readonly string[] Drawn =
+        ["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "mDCV", "cLLI", "sBIT", "bKGD", "pHYs", "acTL", "fcTL", "fdAT"];
+
+    /// <param name="picture">The picture.</param>
+    /// <param name="turn">Which way is up in it, or 1 when it is as it should be. Without this, it could lie on its side.</param>
+    private static bool Strip(PNGFile picture, int turn)
     {
         var had = picture.Properties.Count > 0;
         picture.Properties.Clear();
-        return picture.Chunks.RemoveAll(c => c.Type is "eXIf" or "tEXt" or "zTXt" or "iTXt" or "tIME") > 0 || had;
-    }
-
-    /// <summary>Whether there is more in the file than the picture.</summary>
-    private static bool HasMore(MemoryStream file, FileType type)
-    {
-        var bytes = file.GetBuffer().AsSpan(0, (int)file.Length);
-        ReadOnlySpan<byte> end = type == FileType.Jpeg ? [0xFF, 0xD9] : [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
-        return !bytes.EndsWith(end);
-    }
-
-    /// <summary>Whether a picture or film says where it was made.</summary>
-    internal static bool TellsPlace(Stream file)
-    {
-        try
+        if (turn is > 1 and <= 8 && picture.Chunks.Find(c => c.Type == "eXIf") is { } exif)
         {
-            file.Position = 0;
-            return ImageMetadataReader.ReadMetadata(file).Any(d => d switch
+            // In the order of bytes that it was in, so that one with nothing else in it stays as it is.
+            byte[] little = [(byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, (byte)turn, 0, 0, 0, 0, 0, 0, 0];
+            byte[] big = [(byte)'M', (byte)'M', 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, (byte)turn, 0, 0, 0, 0, 0, 0];
+            var only = exif.Data is [(byte)'M', ..] ? big : little;
+            had |= !exif.Data.AsSpan().SequenceEqual(only);
+            exif.Data = only;
+            exif.UpdateCRC();
+            return picture.Chunks.RemoveAll(c => c != exif && !Drawn.Contains(c.Type)) > 0 || had;
+        }
+
+        return picture.Chunks.RemoveAll(c => !Drawn.Contains(c.Type)) > 0 || had;
+    }
+
+    /// <summary>What a GIF has for programs, that says how often it moves or what its colors are.</summary>
+    private static readonly string[] Moving = ["NETSCAPE2.0", "ANIMEXTS1.0", "ICCRGBG1012"];
+
+    private static bool Strip(GIFFile picture)
+    {
+        picture.Properties.Clear();
+        return picture.Blocks.RemoveAll(b => b switch
+        {
+            GIFCommentExtension or GIFPlainTextExtension => true,
+            GIFApplicationExtension own => !Moving.Contains(Encoding.ASCII.GetString([.. own.ApplicationIdentifier, .. own.AuthenticationCode])),
+            _ => false,
+        }) > 0;
+    }
+
+    private static int TurnOf(Stream png)
+    {
+        png.Position = 0;
+        return ImageMetadataReader.ReadMetadata(png).OfType<ExifIfd0Directory>().Select(d => d.TryGetInt32(ExifDirectoryBase.TagOrientation, out var turn) ? turn : 1).FirstOrDefault(1);
+    }
+
+    /// <summary>How many bytes of a PNG are the picture. Each part of it says how long it is, and the last has a name of its own.</summary>
+    private static int EndOf(ReadOnlySpan<byte> png)
+    {
+        const int Around = 12;
+        for (long at = 8; at + Around <= png.Length; at += Around + BinaryPrimitives.ReadUInt32BigEndian(png[(int)at..]))
+        {
+            if (png.Slice((int)at + 4, 4).SequenceEqual("IEND"u8))
             {
-                MetadataExtractor.Formats.Xmp.XmpDirectory xmp => xmp.GetXmpProperties().Any(p => IsPlace(p.Key) && p.Value.Length > 0),
-                _ => d.Tags.Any(t => IsPlace(t.Name) && !string.IsNullOrWhiteSpace(t.Description)),
-            });
+                return (int)Math.Min(png.Length, at + Around + BinaryPrimitives.ReadUInt32BigEndian(png[(int)at..]));
+            }
         }
-        catch (Exception e) when (e is ImageProcessingException or IOException)
-        {
-            // Nobody else can read it from there either.
-            return false;
-        }
-    }
 
-    // "Subject Location" is a place in the picture.
-    private static bool IsPlace(string name) =>
-        name.Contains("GPS", StringComparison.OrdinalIgnoreCase) || name.Contains("Latitude", StringComparison.OrdinalIgnoreCase)
-        || (name.Contains("Location", StringComparison.OrdinalIgnoreCase) && !name.Contains("Subject", StringComparison.OrdinalIgnoreCase));
+        return png.Length;
+    }
 }

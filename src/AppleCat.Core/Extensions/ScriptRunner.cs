@@ -522,7 +522,7 @@ internal sealed class ScriptRunner : IDisposable
             var text = Text(a, 0);
             return List(StringInfo.ParseCombiningCharacters(text) is var starts ? starts.Select((s, i) => (JsValue)text[s..(i + 1 < starts.Length ? starts[i + 1] : text.Length)]) : []);
         });
-        Give("plain", a => FormattedText.Strip(Text(a, 0)));
+        Give("plain", a => Phrases.Plain(Text(a, 0)));
         Give("matches", a => IrcMask.IsMatch(Text(a, 0), Text(a, 1), App.Current?.Network.Rules.CaseMapping ?? CaseMapping.Rfc1459));
         Give("getOption", a => Option(Text(a, 0)).Read(App.Preferences));
         Do("setOption", a =>
@@ -1263,7 +1263,9 @@ internal sealed class ScriptRunner : IDisposable
             throw new InvalidOperationException("There are no programs in a trial");
         }
 
-        using var running = Process.Start(new ProcessStartInfo(program, parameters)
+        // One with a folder is counted from the script's own, as its files are.
+        var found = Programs.Find(program, Path.GetFullPath(_extension.DataFolder)) ?? throw new InvalidOperationException($"{program} isn't installed");
+        using var running = Process.Start(new ProcessStartInfo(found, parameters)
         {
             UseShellExecute = false,
             CreateNoWindow = true,

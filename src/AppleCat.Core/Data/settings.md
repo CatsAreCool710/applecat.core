@@ -681,7 +681,7 @@ That menu comes with the context menu key or a right click on the icon{windows: 
 - `/set icon_menu_buffers 0`: none, so that the names of your channels and chats aren't there
 
 ## upload_clean_pictures
-- `/set upload_clean_pictures off`: pictures go as they are, with where they were taken if they say it
+- `/set upload_clean_pictures off`: pictures and films go as they are and unasked, with where they were taken if they say it
 See: upload
 
 ## upload_site

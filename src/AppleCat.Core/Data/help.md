@@ -120,7 +120,7 @@ The site of the link sees that someone at your address, or that of your proxy, a
 See: urls, view, picture
 
 ## picture
-Works for links to pictures and to pages that have one. The site sees that someone at your address, or that of your proxy, asks for it.{desktop: The setting link_pictures shows the pictures of new links by themselves. Pictures that move are still until you choose otherwise with `/set animations hover` or `always`.}
+Works for links to pictures and to pages that have one, when it is a PNG, JPEG, GIF or WebP. The site sees that someone at your address, or that of your proxy, asks for it.{desktop: The setting link_pictures shows the pictures of new links by themselves. Pictures that move are still until you choose otherwise with `/set animations hover` or `always`.}
 - `/picture`: shows the picture of the last link here
 - `/picture 3`: the link in the third newest message{desktop:, the one that Ctrl+3 reads}
 - `/picture -hide`: takes the newest picture out of the messages
@@ -1281,9 +1281,10 @@ See: znc
 # Files
 
 ## upload
-Needs a server or bouncer that takes files. Where and when a photo was taken, and with what, is removed from JPEG and PNG pictures before they go. Your own file stays as it is. Other kinds of files that say where they were taken aren't sent until you use -keep.
+Needs a server or bouncer that takes files. Where and when a photo was taken, and with what, is removed from JPEG, PNG and GIF pictures before they go. If the name of such a picture has a date in it, the picture is sent as picture.jpg. Your own file stays as it is. From other kinds, such as HEIC, WebP and films, it can't be removed. When AppleCat finds such data there, it says so and doesn't send the file until you use -keep. It doesn't find everything that a film can have.
 - `/upload C:\Files\cat.jpg`: uploads a file and gives you its link
 - `/upload -keep C:\Files\cat.jpg`: uploads a picture with all that is hidden in it
+- `/upload -keep`: uploads the file that wasn't sent just now, as it is
 - `/upload`: says how far a file is
 - `/upload stop`: stops it
 See: paste, dcc
@@ -1609,7 +1610,9 @@ See: timer, alias
 ## exec
 Runs a program or a command of the system's shell, with all that you may do on this computer, and doesn't ask first. Only you see and hear what it writes, unless you send it somewhere. Up to 20 lines are read to you, and of more you hear how many there are.
 
-Options go before the command and can be shortened, as -o for -out. In an alias, leave out variables with the words of others, such as $topic, as the shell would run what they wrote.
+Options go before the command and can be shortened, as -o for -out.
+
+In an alias, on a key and on a timer, variables work too. Others can have written what is in them, such as $topic or $lastmsg, so each one is only a word or a text for the program, and never a part of the command. It can't say which program starts, or be an option of it. When it can't be passed on as it is now, nothing is started, and you hear why. The Command Prompt is the strictest: it takes no & | < > ^ % or " in them.{windows: `/set exec_shell power_shell` and -nosh take more.}
 - `/exec {windows:ipconfig}{linux:ip addr}{mac:ifconfig}`: shows what it writes
 - `/exec -o ver`: sends it to the open channel or chat. Mistakes that it writes stay with you
 - `/exec -o -limit 10 {windows:ipconfig}{linux:ip addr}{mac:ifconfig}`: sends only the first 10 lines. `/set exec_sent 10` does that every time
@@ -1617,7 +1620,8 @@ Options go before the command and can be shortened, as -o for -out. In an alias,
 - `/exec - COMMAND`: doesn't say that it ended
 - `/exec -name build COMMAND`: gives it a name, to use in place of its number
 - `/exec -quiet COMMAND`: shows nothing of what it writes
-- `/exec -nosh COMMAND`: starts the program itself, without the shell
+- `/exec -nosh ./shout{windows:.exe} $topic`: in an alias, gives your own program the topic
+- `/exec -nosh COMMAND`: starts the program itself, without the shell. It is one that is installed, a whole path, or one in the folder of /set exec_folder with ./ before it
 - `/exec`: lists what is running, with numbers
 - `/exec -close`: ends everything that is running, and sends no more of it. `/exec -close %0` ends only number 0
 - `/exec -in %0 yes`: writes yes to it, as if you typed it there

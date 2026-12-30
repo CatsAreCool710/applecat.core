@@ -41,7 +41,7 @@ public sealed class CommandTimer
     internal bool IsOfScript { get; init; }
 
     /// <summary>What it does, without a password that is in it.</summary>
-    public string Shown => Commands.HasSecret(Text) ? "a command with a password" : Text;
+    public string Shown => Commands.HasSecret(Text) ? "a command with a password" : ExecValues.Settle(Text);
 
     /// <summary>"tea: every 4 minutes, once more, /speak Tea is ready".</summary>
     public string Spoken => $"{Name}: every {Wording.Duration(Every)}, {(Left == 0 ? "until stopped" : Left == 1 ? "once more" : $"{Left} more times")}, {Shown}";
@@ -191,7 +191,7 @@ public static partial class Commands
                 ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, hasNumber ? $"Message {number} can't be deleted" : "There is nothing of yours here that can be deleted");
         }),
 
-        new("upload", "[FILE, -keep FILE, or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
+        new("upload", "[FILE, -keep [FILE], or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
         {
             var running = c.App.Uploads.Running;
             if (c.Rest.Length == 0)
@@ -206,8 +206,8 @@ public static partial class Commands
             }
 
             var (first, rest) = CommandCall.Split(c.Rest);
-            return first.Equals("-keep", StringComparison.OrdinalIgnoreCase) && rest.Length > 0
-                ? await c.App.Uploads.SendFileAsync(c.Conversation, rest.Trim('"'), keepsHidden: true) : await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
+            return first.Equals("-keep", StringComparison.OrdinalIgnoreCase)
+                ? rest.Length == 0 ? await c.App.Uploads.SendHeldBackAsync(c.Conversation) : await c.App.Uploads.SendFileAsync(c.Conversation, rest.Trim('"'), keepsHidden: true) : await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
         new("paste", "FILE, or -text TEXT", "Puts a text on the paste site in the settings, and gives you the link", async c =>
         {

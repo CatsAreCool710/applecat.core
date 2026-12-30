@@ -66,6 +66,22 @@ public sealed class ExecTests : IDisposable
     });
 
     [Fact]
+    public void What_others_wrote_arrives_whole_and_does_nothing() => OneThread.Run(async () =>
+    {
+        const string Theirs = "x & echo two; echo three | echo $(echo four) `echo five` ' \" # $HOME %OS% end";
+        await using var t = new TestApp(folder: _folder);
+        t.App.Preferences.ExecShell = ExecShell.PowerShell;
+        t.App.AddVariable("theirs", "what others wrote", () => Theirs);
+        foreach (var command in new[] { "echo $theirs", "echo \"$theirs\"" })
+        {
+            var before = Lines(t).Count;
+            Assert.True(await Commands.KeyedAsync(t.App, t.Network.Server, "/exec " + command));
+            await t.Until(() => Lines(t).Skip(before).Any(l => l.Contains("ended with code 0", StringComparison.Ordinal)), "the end");
+            Assert.Equal(Theirs, Assert.Single(Lines(t).Skip(before).SkipLast(1)));
+        }
+    });
+
+    [Fact]
     public void Much_is_only_counted_aloud() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: _folder);

@@ -37,9 +37,12 @@ public sealed class LinkPreviewTests
                 "/old" => new HttpResponseMessage(HttpStatusCode.Moved) { Headers = { Location = new("/cats", UriKind.Relative) } },
                 "/inside" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new("http://192.168.1.1/restart") } },
                 "/round" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new("/round", UriKind.Relative) } },
-                "/cat.png" => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } } },
+                "/cat.png" => new HttpResponseMessage { Content = new ByteArrayContent([0xFF, 0xD8, 0xFF]) { Headers = { ContentType = new("image/png") } } },
                 "/deep" => Page("<head><title>Deep</title></head><body><div>" + string.Concat(Enumerable.Range(0, 520).Select(i => $"<b a={i}>")) + "</div>" + string.Concat(Enumerable.Repeat("<div>x</div>", 41000))),
                 "/latin" => new HttpResponseMessage { Content = new ByteArrayContent([.. "<title>Caf"u8, 0xE9, .. "</title>"u8]) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=iso-8859-1") } } },
+                "/seven" or "/seven-only" => new HttpResponseMessage { Content = new ByteArrayContent(request.RequestUri.AbsolutePath == "/seven" ? "<title>Seven</title>"u8.ToArray() : "+ADw-title+AD4-Seven+ADw-/title+AD4-"u8.ToArray()) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=utf-7") } } },
+                "/odd" => Page("<title>Odd</title><meta property='og:image' content='/cat.tiff'>"),
+                "/cat.tiff" => new HttpResponseMessage { Content = new ByteArrayContent([.. "II*\0 and more"u8]) { Headers = { ContentType = new("image/png") } } },
                 "/large" => Page("<title>Long one</title>" + new string('x', 2_000_000)),
                 "/file.zip" => new HttpResponseMessage { Content = new ByteArrayContent([1]) { Headers = { ContentType = new("application/zip") } } },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
@@ -83,6 +86,124 @@ public sealed class LinkPreviewTests
         var found = await links.LookAsync("https://example.org/cats", null, isWithPicture: true);
         Assert.Equal(3, found!.Image.Length);
         Assert.Equal("title: Feeding & keeping cats, Cat Weekly, picture: A gray cat", found.Spoken);
+    });
+
+    /// <summary>With a joiner, a non-joiner, or an accent that has no letter before it.</summary>
+    public static TheoryData<string> OddNames => ["https://a\u200Db.example.org/cats", "https://a\u200Cb.example.org/cats", "https://\u0301a.example.org/cats", "https://a.\u0301.example.org/"];
+
+    [Theory]
+    [MemberData(nameof(OddNames))]
+    public void Names_that_no_site_can_have_lead_nowhere(string link) => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        t.App.LinkPreviews = new LinkPreviews(t.App) { Handler = site };
+        (t.App.Preferences.ShowsLinkTitles, t.App.Preferences.ShowsLinkPictures, t.App.Preferences.ShowsLinkCards) = (true, true, true);
+        var a = t.Network.Open("#cats", ConversationKind.Channel);
+        t.Network.Handle(new AppleCat.Irc.Session.MessageEvent { Sender = new("ann", "u", "h"), Conversation = "#cats", Text = $"me: {link} https://example.org/cats", Kind = AppleCat.Irc.Session.MessageKind.Message });
+        var line = a.Lines[^1];
+        Assert.Equal("https://example.org/cats", LinkPreviews.LinkIn(line));
+        Assert.Contains(SoundEvent.Mention, t.Sounds);
+        Assert.Null(await t.App.LinkPreviews.LookAsync(link, null, isWithPicture: true));
+        Assert.Null(await t.App.LinkPreviews.CardAsync(a, line, link));
+        Assert.DoesNotContain(site.Asked, s => s != "https://example.org/cats" && s != "https://example.org/cat.png");
+        Assert.True(await Commands.TypedAsync(t.App, a, "/title"));
+    });
+
+    [Fact]
+    public void Pages_in_letters_that_are_not_read_any_more_are_read_as_usual() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        Assert.Equal("title: Seven", (await links.LookAsync("https://example.org/seven", null, isWithPicture: false))?.Spoken);
+        Assert.Null(await links.LookAsync("https://example.org/seven-only", null, isWithPicture: false));
+    });
+
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("deflate")]
+    [InlineData("br")]
+    [InlineData("zstd")]
+    public void A_damaged_page_has_no_title_and_is_not_asked_for_again(string packed) => OneThread.Run(async () =>
+    {
+        // The real way to a site on this computer, as the damage is found when it is unpacked.
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var asked = 0;
+        var serving = Task.Run(async () =>
+        {
+            while (true)
+            {
+                using var visitor = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
+                asked++;
+                var stream = visitor.GetStream();
+                await stream.ReadAtLeastAsync(new byte[4096], 16, cancellationToken: TestContext.Current.CancellationToken);
+                byte[] body = [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3, .. Enumerable.Repeat((byte)0xFF, 300)];
+                await stream.WriteAsync((byte[])[.. Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: {packed}\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"), .. body], TestContext.Current.CancellationToken);
+            }
+        }, TestContext.Current.CancellationToken);
+        try
+        {
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            using var here = new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                ConnectCallback = async (_, stop) =>
+                {
+                    var client = new System.Net.Sockets.TcpClient();
+                    await client.ConnectAsync(IPAddress.Loopback, port, stop);
+                    return client.GetStream();
+                },
+            };
+            await using var t = new TestApp();
+            t.App.LinkPreviews = new LinkPreviews(t.App) { Handler = here };
+            var a = t.Network.Open("#cats", ConversationKind.Channel);
+            t.Network.Handle(new AppleCat.Irc.Session.MessageEvent { Sender = new("ann", "u", "h"), Conversation = "#cats", Text = "http://example.org/cats", Kind = AppleCat.Irc.Session.MessageKind.Message });
+            Assert.Equal("No title found for http://example.org/cats", await t.App.LinkPreviews.AskAsync(a, a.Lines[^1]));
+            Assert.Equal("No title found for http://example.org/cats", await t.App.LinkPreviews.AskAsync(a, a.Lines[^1]));
+            Assert.Equal(1, asked);
+        }
+        finally
+        {
+            listener.Stop();
+            await Assert.ThrowsAnyAsync<Exception>(() => serving);
+        }
+    });
+
+    public static TheoryData<string, byte[], bool> Files => new()
+    {
+        { "PNG", [0x89, .. "PNG\r\n\u001a\n"u8], true },
+        { "JPEG", [0xFF, 0xD8, 0xFF, 0xE1], true },
+        { "GIF", [.. "GIF89a"u8], true },
+        { "older GIF", [.. "GIF87a"u8], true },
+        { "WebP", [.. "RIFF\u0004\0\0\0WEBP"u8], true },
+        { "TIFF", [.. "II*\0"u8], false },
+        { "ICO", [0, 0, 1, 0, 1, 0], false },
+        { "DDS", [.. "DDS |\0\0\0"u8], false },
+        { "BMP", [.. "BM\0\0\0\0"u8], false },
+        { "sound", [.. "RIFF\u0004\0\0\0WAVE"u8], false },
+        { "cut WebP", [.. "RIFF\u0004\0\0\0WEB"u8], false },
+        { "PNG with something before it", [0, 0x89, .. "PNG\r\n\u001a\n"u8], false },
+        { "SVG", [.. "<svg>"u8], false },
+        { "nothing", [], false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Files))]
+    public void Only_the_usual_kinds_of_pictures_count(string kind, byte[] file, bool isUsual) => Assert.True(LinkPreviews.IsUsualPicture(file) == isUsual, kind);
+
+    [Fact]
+    public void A_picture_of_another_kind_never_reaches_the_program() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        Assert.True((await links.LookAsync("https://example.org/cat.tiff", null, isWithPicture: true))!.Image.IsEmpty);
+        var page = await links.LookAsync("https://example.org/odd", null, isWithPicture: true);
+        Assert.Equal(("Odd", true), (page!.Title, page.Image.IsEmpty));
+        Assert.True((await links.GetAsync(new("https://example.org/cat.tiff"), null)).IsEmpty);
+        Assert.Equal(3, (await links.GetAsync(new("https://example.org/cat.png"), null)).Length);
     });
 
     [Fact]
@@ -139,6 +260,66 @@ public sealed class LinkPreviewTests
         Assert.Null(await links.CardAsync(cats, line, Link));
         Assert.Null(line.Preview);
     });
+
+    [Theory]
+    [InlineData("localhost")]
+    [InlineData("printer")]
+    [InlineData("printer.lan")]
+    [InlineData("printer.local")]
+    [InlineData("a.localhost")]
+    [InlineData("a.localdomain")]
+    [InlineData("fritz.box")]
+    [InlineData("nas.home.arpa")]
+    [InlineData("db.internal")]
+    [InlineData("127.0.0.1")]
+    [InlineData("127.1")]
+    [InlineData("0x7f000001")]
+    [InlineData("192.168.1.1")]
+    [InlineData("[::1]")]
+    [InlineData("[::ffff:10.0.0.1]")]
+    [InlineData("１９２.168.1.1")]
+    [InlineData("printer\u3002lan")]
+    public void Nothing_in_the_network_of_a_proxy_is_asked(string host) => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        var proxy = new AppleCat.Irc.Net.ProxySettings { Kind = AppleCat.Irc.Net.ProxyKind.Socks5, Host = "proxy.example.org", Port = 1080 };
+        foreach (var written in new[] { host, host + ".", host + "\u3002", host.ToUpperInvariant(), host.ToUpperInvariant() + "." })
+        {
+            foreach (var through in new[] { proxy, null })
+            {
+                // Without a proxy, names with a dot are looked up here, and nothing goes to an address in there.
+                if (through is null && host.Contains('.', StringComparison.Ordinal) && host.Any(char.IsAsciiLetter) && !host.StartsWith("[:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                Assert.Null(await links.LookAsync($"http://{written}/cats", through, isWithPicture: true));
+                Assert.Null(await links.LookAsync($"http://{written}:8080/cats", through, isWithPicture: true));
+            }
+        }
+
+        Assert.Empty(site.Asked);
+        Assert.NotNull(await links.LookAsync("https://example.org./cats", proxy, isWithPicture: false));
+        Assert.Null(await links.LookAsync("https://example.org/inside", proxy, isWithPicture: false));
+        Assert.DoesNotContain(site.Asked, a => a.Contains("192.168", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("example.org", true)]
+    [InlineData("example.org.", true)]
+    [InlineData("localhost.example.org", true)]
+    [InlineData("notlocal", false)]
+    [InlineData("mylan.example", true)]
+    [InlineData("93.184.216.34", true)]
+    [InlineData("2606:2800:220:1::1", true)]
+    [InlineData("abcdefghijklmnop.onion", true)]
+    [InlineData("", false)]
+    [InlineData(".", false)]
+    [InlineData("printer.LAN..", false)]
+    [InlineData("10.0.0.1.", false)]
+    public void Names_of_the_internet_are_told_from_others(string host, bool isPublic) => Assert.Equal(isPublic, LinkPreviews.IsPublicName(host));
 
     [Theory]
     [InlineData("93.184.216.34", true)]

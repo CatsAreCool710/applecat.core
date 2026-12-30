@@ -1807,7 +1807,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Announcer.Speak("Getting the picture");
         }
 
-        return await LinkPreviews.PictureOfAsync(where, line) is not { } picture ? "No picture found"
+        return await LinkPreviews.PictureOfAsync(where, line) is not { } picture ? "No picture found. Only PNG, JPEG, GIF and WebP are shown"
             : Client?.ShowPicture(picture) == true ? null : "This program can't show pictures";
     }
 

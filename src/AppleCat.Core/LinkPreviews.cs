@@ -30,11 +30,11 @@ namespace AppleCat.Core;
 /// <summary>What is behind a link.</summary>
 /// <param name="Title">What the page calls itself, or empty.</param>
 /// <param name="Site">Its site, or empty.</param>
-/// <param name="Picture">Where its picture is, which is the link itself when that goes to a picture.</param>
+/// <param name="Picture">Where its picture is, which is the link itself when that goes to a picture. It can be of a kind that isn't shown.</param>
 /// <param name="PictureText">What the page says is in the picture, or empty.</param>
 public sealed record LinkPreview(string Target, string Title, string Site = "", Uri? Picture = null, string PictureText = "")
 {
-    /// <summary>The picture as a file, if it was wanted and isn't let go of yet.</summary>
+    /// <summary>The picture as a file, if it was wanted, is one of <see cref="LinkPreviews.IsUsualPicture"/> and isn't let go of yet.</summary>
     public ReadOnlyMemory<byte> Image { get; init; }
 
     /// <summary>"Title: How to feed cats", with the site when the title doesn't have it.</summary>
@@ -78,6 +78,10 @@ public sealed class LinkPreviews(ChatApp app)
         }.Select(n => IPNetwork.Parse(n)),
     ];
 
+    /// <summary>Endings of names that only mean something in someone's own network.</summary>
+    private static readonly string[] InsideNames =
+        [".local", ".localhost", ".localdomain", ".lan", ".home", ".internal", ".intranet", ".corp", ".private", ".home.arpa", ".test", ".box", ".router", ".ip"];
+
     private static readonly SemaphoreSlim AtOnce = new(3);
     private readonly Dictionary<string, LinkPreview?> _known = [];
 
@@ -99,11 +103,34 @@ public sealed class LinkPreviews(ChatApp app)
             : Links.Find(line.PlainText, Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel).Select(l => l.Target).Where(t => PlaceOf(t) is not null).Distinct();
     }
 
+    /// <summary>
+    /// Whether a file is one of the usual pictures on the web: PNG, JPEG, GIF or WebP. The system may read many
+    /// more, down to ones that nobody uses any longer, and a file from a stranger shouldn't get that far. All that
+    /// comes from here is one. Programs ask this for files of others that came another way.
+    /// </summary>
+    public static bool IsUsualPicture(ReadOnlySpan<byte> file) =>
+        file.StartsWith((ReadOnlySpan<byte>)[0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A]) || file.StartsWith("GIF87a"u8) || file.StartsWith("GIF89a"u8)
+        || file.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])
+        || (file.Length >= 12 && file.StartsWith("RIFF"u8) && file[8..12].SequenceEqual("WEBP"u8));
+
     public static bool IsPublic(IPAddress address)
     {
         ArgumentNullException.ThrowIfNull(address);
         var plain = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
         return !Array.Exists(Inside, n => n.BaseAddress.AddressFamily == plain.AddressFamily && n.Contains(plain));
+    }
+
+    /// <summary>
+    /// Whether the name or address of a site can be one of the internet, going by how it is written:
+    /// not one such as printer, printer.lan or 192.168.1.1. Names are looked up nowhere for this.
+    /// </summary>
+    /// <param name="host">With or without a dot at its end, which is the same name.</param>
+    public static bool IsPublicName(string host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        var name = host.TrimEnd('.');
+        return IPAddress.TryParse(name, out var address) ? IsPublic(address)
+            : name.Contains('.', StringComparison.Ordinal) && !Array.Exists(InsideNames, n => name.EndsWith(n, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -146,13 +173,22 @@ public sealed class LinkPreviews(ChatApp app)
             return;
         }
 
-        var (hasTitles, hasPictures) = (where.Network.Preferences.ShowsLinkTitles, where.ShowsPictures);
-
-        // The title of a fake site would only make it look right.
-        var links = hasTitles || hasPictures ? LinksIn(line).Take(hasPictures ? MostInOne : 1).Where(l => app.WarningAbout(l) is null).ToList() : [];
-        if (links.Count > 0)
+        try
         {
-            _ = ShowAsync(where, line, links, hasTitles, hasPictures);
+            var (hasTitles, hasPictures) = (where.Network.Preferences.ShowsLinkTitles, where.ShowsPictures);
+
+            // The title of a fake site would only make it look right.
+            var links = hasTitles || hasPictures ? LinksIn(line).Take(hasPictures ? MostInOne : 1).Where(l => app.WarningAbout(l) is null).ToList() : [];
+            if (links.Count > 0)
+            {
+                _ = ShowAsync(where, line, links, hasTitles, hasPictures);
+            }
+        }
+#pragma warning disable CA1031 // The message itself counts, sounds and is read whatever its link is.
+        catch (Exception e) when (e is not OutOfMemoryException)
+#pragma warning restore CA1031
+        {
+            ErrorLog.Write(e);
         }
     }
 
@@ -319,7 +355,8 @@ public sealed class LinkPreviews(ChatApp app)
             Remember(target, found is null ? null : found with { Image = default });
             return found is { Spoken.Length: > 0 } ? found : null;
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or SocketException or DomException or InvalidOperationException or UriFormatException)
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or SocketException or DomException
+            or InvalidOperationException or NotSupportedException or ArgumentException or UriFormatException)
         {
             Remember(target, null);
             _failedAt[target] = app.Clock.GetTimestamp();
@@ -345,8 +382,21 @@ public sealed class LinkPreviews(ChatApp app)
 
     private static Uri? PlaceOf(string target) =>
         Uri.TryCreate(target, UriKind.Absolute, out var place) && (place.Scheme == Uri.UriSchemeHttps || place.Scheme == Uri.UriSchemeHttp) && place.UserInfo.Length == 0
-        && (place.HostNameType == UriHostNameType.IPv6 || (place.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 && place.IdnHost.Contains('.', StringComparison.Ordinal)))
+        && (place.HostNameType == UriHostNameType.IPv6 || (place.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 && NameOf(place) is { } name && name.Contains('.', StringComparison.Ordinal)))
             ? place : null;
+
+    /// <summary>The name of a site as it is looked up, without a dot at its end, or null when no site can have it.</summary>
+    private static string? NameOf(Uri place)
+    {
+        try
+        {
+            return place.IdnHost.TrimEnd('.');
+        }
+        catch (Exception e) when (e is UriFormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     private static async Task<LinkPreview?> PageAsync(HttpClient web, string target, Uri place, ProxySettings? proxy, CancellationToken stop)
     {
@@ -359,7 +409,7 @@ public sealed class LinkPreviews(ChatApp app)
         var at = answer.RequestMessage?.RequestUri ?? place;
         if (type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
         {
-            return new(target, "", Picture: at) { Image = await ReadAsync(answer, BiggestPicture, mayCut: false, stop) };
+            return new(target, "", Picture: at) { Image = await ReadPictureAsync(answer, stop) };
         }
 
         if (!type.Equals("text/html", StringComparison.OrdinalIgnoreCase) && !type.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
@@ -390,9 +440,9 @@ public sealed class LinkPreviews(ChatApp app)
                 return parser.ParseHead(Encoding.GetEncoding(letters.Trim('"', '\'')).GetString(page));
             }
         }
-        catch (ArgumentException)
+        catch (Exception e) when (e is ArgumentException or NotSupportedException)
         {
-            // There are no such letters.
+            // There are no such letters, or none that are safe to read, such as UTF-7.
         }
 
         using var stream = new MemoryStream(page);
@@ -403,17 +453,22 @@ public sealed class LinkPreviews(ChatApp app)
     {
         using var answer = await GetAsync(web, place, proxy, "image/*", stop);
         return answer is { IsSuccessStatusCode: true, Content.Headers.ContentType.MediaType: { } type } && type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-            ? await ReadAsync(answer, BiggestPicture, mayCut: false, stop) : default;
+            ? await ReadPictureAsync(answer, stop) : default;
     }
+
+    /// <summary>What a site says it is counts for nothing, and only the file does.</summary>
+    private static async Task<ReadOnlyMemory<byte>> ReadPictureAsync(HttpResponseMessage answer, CancellationToken stop) =>
+        await ReadAsync(answer, BiggestPicture, mayCut: false, stop) is var picture && IsUsualPicture(picture.Span) ? picture : default;
 
     /// <summary>Goes where a site sends it, looking each time whether that is still on the internet.</summary>
     private static async Task<HttpResponseMessage?> GetAsync(HttpClient web, Uri place, ProxySettings? proxy, string takes, CancellationToken stop)
     {
         for (var hops = 0; hops < 6; hops++)
         {
-            // The proxy looks names up itself, so only what is plain to see can be left out here.
-            if ((proxy is not null && (place.IdnHost.EndsWith(".local", StringComparison.OrdinalIgnoreCase) || place.IdnHost.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)))
-                || (IPAddress.TryParse(place.IdnHost, out var address) && !IsPublic(address)))
+            // The proxy looks names up itself, so only what is plain to see can be left out here. Without one,
+            // the address that a name leads to is looked at before anything goes there.
+            var name = NameOf(place) ?? "";
+            if (proxy is not null || IPAddress.TryParse(name, out _) ? !IsPublicName(name) : name.Length == 0)
             {
                 return null;
             }
