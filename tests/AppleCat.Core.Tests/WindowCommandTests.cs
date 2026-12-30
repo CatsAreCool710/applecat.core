@@ -328,7 +328,10 @@ public sealed class WindowCommandTests : IDisposable
         Assert.False(await Commands.TypedAsync(t.App, here, "/chanset tester.size 12"));
         Assert.True(await Commands.TypedAsync(t.App, here, "/chanset -default tester.size"));
         Assert.Equal("3", Now("size"));
-        Assert.False(await Commands.TypedAsync(t.App, here, "/chanset -default log"));
+        Assert.DoesNotContain("tester.size", here.Config!.Added.Keys);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/chanset -default log"));
+        Assert.Null(here.Config.Logs);
+        Assert.False(await Commands.TypedAsync(t.App, here, "/chanset -default filters"));
         Assert.True(await Commands.TypedAsync(t.App, here, "/chanset tester"));
         Assert.Contains(here.Lines, l => l.Text.Contains("tester.greets", StringComparison.Ordinal) && l.Text.Contains("on", StringComparison.Ordinal));
         Assert.Equal("/chanset tester.size", Completed(here, "/chanset tester.si"));

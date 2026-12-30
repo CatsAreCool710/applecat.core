@@ -720,6 +720,60 @@ public sealed partial class Conversation : ObservableObject
 
     private SpeechRules? NetworkRules => Window is null ? Network.Config.Spoken : null;
 
+    /// <summary>Removes one choice of this buffer so it follows the network and later changes to the settings.</summary>
+    internal string? PutBack(NamedSetting<Conversation> setting)
+    {
+        if (setting.Owner is { } owner)
+        {
+            return owner.Extension.Change(owner.Setting, this, owner.Setting.Usual);
+        }
+
+        switch (setting.Name)
+        {
+            case "speech_not_open":
+                Change(r => r.WhenNotOpen = null);
+                return null;
+            case "levels" when Window is null:
+                Remember().Levels = null;
+                return null;
+            case "smart_filter":
+                Remember().HidesIdleTraffic = null;
+                return null;
+            case "show_away" when Kind == ConversationKind.Channel:
+                Remember().ShowsAway = null;
+                return null;
+            case "speech_away" when Kind == ConversationKind.Channel:
+                Remember().SpeaksAway = null;
+                return null;
+            case "speech_away_background" when Kind == ConversationKind.Channel:
+                Remember().SpeaksAwayInBackground = null;
+                return null;
+        }
+
+        // Use the same changes as when typed, including their checks and notices.
+        var value = setting.Name switch
+        {
+            "speech" or "background_picture" => "default",
+            "speech_own" => OnOff(Network.Preferences.SpeaksOwnMessages),
+            "speech_summary" => OnOff(Network.Preferences.SumsUpBusyChannels),
+            "speech_background" => OnOff(NetworkRules?.InBackground ?? true),
+            "typing" => "usual",
+            "sounds" or "notifications" or "join_on_connect" => "on",
+            "muted" or "notify_all" or "away_announce" or "pinned" => "off",
+            "speech_levels" => LevelText.Write(Network.SpokenLevels),
+            "levels" => "NONE",
+            "hide_levels" => LevelText.Write(HiddenElsewhere),
+            "pictures" => OnOff(Network.App.Preferences.ShowsLinkPictures),
+            "number" => "0",
+            "history" => OnOff(KeptByDefault),
+            "log" => OnOff(LogsByDefault),
+            _ => "",
+        };
+        return setting.Write(this, value);
+
+        static string OnOff(bool on) => on ? "on" : "off";
+    }
+
     /// <summary>What is as it would be anyway goes on following the network and the settings.</summary>
     private static bool? Own(bool value, bool inherited) => value == inherited ? null : value;
 

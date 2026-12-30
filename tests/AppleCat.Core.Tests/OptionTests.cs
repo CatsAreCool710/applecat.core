@@ -111,6 +111,34 @@ public class OptionTests
     }
 
     [Fact]
+    public void A_buffer_follows_later_changes_after_its_own_setting_is_put_back() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var cats = t.Network.Open("#cats", ConversationKind.Channel);
+        async Task Type(string text) => Assert.True(await Commands.TypedAsync(t.App, cats, text), t.App.Announcer.Last);
+        await Type("/chanset speech_not_open on");
+        await Type("/chanset #cats smart_filter on");
+        await Type("/set smart_filter on");
+        await Type("/chanset -default smart_filter");
+        await Type("/chanset -default speech_not_open");
+        await Type("/set smart_filter off");
+        Assert.False(cats.HidesIdleTraffic);
+        Assert.Null(cats.Config!.HidesIdleTraffic);
+        Assert.Null(cats.IsAskedWhenNotOpen);
+        await Type("/set window_default_level JOINS");
+        await Type("/chanset levels ALL");
+        await Type("/chanset -default levels");
+        Assert.Null(cats.Config.Levels);
+        Assert.Equal(Levels.Joins, cats.Levels);
+        await Type("/set window_default_level MSGS");
+        Assert.Equal(Levels.Msgs, cats.Levels);
+        await Type("/chanset log on");
+        await Type("/chanset -default log");
+        Assert.Null(cats.Config.Logs);
+        Assert.False(await Commands.TypedAsync(t.App, cats, "/chanset -default no_such_setting"));
+    });
+
+    [Fact]
     public void Every_setting_has_a_command()
     {
         // These have commands of their own: /bind, /log, /ignore, /dnd, /soundprofile, /soundtheme and /colortheme. OfSystem is what one system adds. DeletesClosedHistory is only read from old files.

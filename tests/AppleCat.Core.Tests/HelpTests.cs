@@ -130,6 +130,25 @@ public class HelpTests
     });
 
     [Fact]
+    public void The_example_of_a_received_message_goes_to_the_channel() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        await server.Send(":me!u@h JOIN #cats");
+        await t.Until(() => t.Network.Find("#cats")?.IsIn == true, "in #cats");
+        var cats = t.Conversation("#cats");
+        var example = Assert.Single(Help.Categories.SelectMany(c => c.Sections).Single(s => s.Name == "recv").Examples,
+            e => e.Text.Contains("PRIVMSG", StringComparison.Ordinal));
+        Assert.True(await Commands.TypedAsync(t.App, cats, example.Text));
+        await t.Until(() => t.App.Conversations.Any(c => c.Lines.Any(l => l.PlainText == "Hello")), "Hello");
+        Assert.Contains(cats.Lines, l => l.PlainText == "Hello");
+        Assert.Null(t.Network.Find("ann"));
+    });
+
+    [Fact]
     public void Help_tells_about_commands_aliases_and_topics() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

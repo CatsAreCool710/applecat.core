@@ -71,7 +71,9 @@ public sealed class ChoiceTests : IDisposable
         Assert.Contains("Which section?", await Type("/set -default -section", false), StringComparison.Ordinal);
         Assert.Equal("sounds: off", await Type("/set -clear sounds"));
         Assert.Equal("sounds: on", await Type("/set -default sounds"));
-        Assert.Contains("no default", await Type("/chanset -default muted", false), StringComparison.Ordinal);
+        Assert.Equal("muted: on", await Type("/chanset muted on"));
+        Assert.Equal("muted: off", await Type("/chanset -default muted"));
+        Assert.False(t.Network.Server.IsMuted);
     });
 
     [Fact]

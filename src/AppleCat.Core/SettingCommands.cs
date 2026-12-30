@@ -376,17 +376,17 @@ public static partial class Commands
             return Which(c.With(name), found);
         }
 
-        if (isDefault && usual is null && found[0].Usual is null)
+        if (isDefault && on is Conversation where && found[0] is NamedSetting<Conversation> buffer)
         {
-            return Problem(c, $"{found[0].Name} has no default to go back to here");
+            return Finish(where.PutBack(buffer));
         }
 
         var wanted = isClearing ? (found[0].IsSwitch ? "off" : "") : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
-        return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" or "log_days" ? KeepLessAsync() : Set(wanted);
+        return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" or "log_days" ? KeepLessAsync() : Finish(found[0].Write(on, wanted));
 
-        Task<bool> Set(string text)
+        Task<bool> Finish(string? wrong)
         {
-            if (found[0].Write(on, text) is { } wrong)
+            if (wrong is not null)
             {
                 return Problem(c, wrong);
             }
@@ -411,7 +411,7 @@ public static partial class Commands
                 return await Problem(c, problem);
             }
 
-            return await Set(text);
+            return await Finish(found[0].Write(on, text));
         }
     }
 

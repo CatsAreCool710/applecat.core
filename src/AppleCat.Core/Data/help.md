@@ -1684,7 +1684,7 @@ See: debug, raw, log
 
 ## recv
 What your scripts, sounds and filters do then is real, and answers go out as always. So try it where nobody minds.
-- `/recv :ann!ann@example.org PRIVMSG $C :Hello`: as if ann wrote Hello here
+- `/recv :ann!ann@example.org PRIVMSG #cats :Hello`: as if ann wrote Hello in #cats
 - `/recv :ann!ann@example.org JOIN #cats`: as if she joined #cats
 See: raw, debug, rawlog
 
