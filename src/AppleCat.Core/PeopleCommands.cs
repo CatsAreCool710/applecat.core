@@ -158,8 +158,8 @@ public static partial class Commands
                 : c.App.Bookmarks.Add(c.Conversation, line, hasNumber ? rest : c.Rest) is { } wrong ? Problem(c, wrong) : Answer(c, $"Bookmarked: {Wording.Shorten(c.App.Wording.Line(line, TimePlace.None), 80)}");
         }),
         new("bookmarks", "[TEXT, goto NUMBER, copy NUMBER, note NUMBER TEXT or remove NUMBER]", "Lists your bookmarks, the newest first, or goes to one or copies it", SavedMessages),
-        new("layout", "[save [NAME], load NAME, remove NAME, reset or list]",
-            "Saves the numbers of all windows, the pins and the windows of their own under a name, to go back to with load. save alone keeps every number as it is now, and reset lets them follow the list again", Layout),
+        new("layout", "[save [-yes] [NAME], load NAME, remove [-yes] NAME, reset or list]",
+            "Saves the numbers of all buffers, the pins and the windows of their own under a name, to go back to with load. save alone keeps every number as it is now, and reset lets them follow the list again", Layout),
         new("count", "", "Counts the users here, and the ops and voices among them", c =>
         {
             var people = c.Conversation.People;
@@ -575,13 +575,35 @@ public static partial class Commands
     {
         var (what, name) = CommandCall.Split(c.Rest);
         var layouts = c.App.Layouts;
-        switch (what.ToUpperInvariant())
+        var verb = what.ToUpperInvariant();
+        if (verb is "SAVE" or "REMOVE" && name.Length > 0)
+        {
+            var (first, after) = CommandCall.Split(name);
+            var isSure = first.Equals("-yes", StringComparison.OrdinalIgnoreCase);
+            if (isSure || first == "--")
+            {
+                name = after;
+                if (name.Length == 0)
+                {
+                    return Usage(c, "layout");
+                }
+            }
+
+            if (!isSure && layouts.Has(name))
+            {
+                return verb == "SAVE"
+                    ? Problem(c, $"Layout {name} is there already. /layout save -yes {name} writes over it")
+                    : Problem(c, $"/layout remove -yes {name} removes it for good");
+            }
+        }
+
+        switch (verb)
         {
             case "" or "LIST":
                 return Answer(c, layouts.Names.Count == 0 ? "No saved layouts" : string.Join(", ", layouts.Names));
             case "SAVE" when name.Length == 0:
                 layouts.KeepNumbers();
-                return Answer(c, "Every window keeps its number");
+                return Answer(c, "Every buffer keeps its number");
             case "SAVE":
                 layouts.Save(name);
                 return Answer(c, $"Layout {name} saved");
@@ -591,7 +613,7 @@ public static partial class Commands
                 return layouts.Remove(name) ? Answer(c, $"Layout {name} removed") : Problem(c, $"There is no layout {name}");
             case "RESET":
                 layouts.FreeNumbers();
-                return Answer(c, "Windows are numbered as in the list");
+                return Answer(c, "Buffers are numbered as in the list");
             default:
                 return Usage(c, "layout");
         }

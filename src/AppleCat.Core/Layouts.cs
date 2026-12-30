@@ -62,6 +62,9 @@ public sealed class Layouts(ChatApp app)
     /// <summary>One is in use now.</summary>
     public event Action? Used;
 
+    /// <summary>Whether saving a layout with this name would replace one.</summary>
+    public bool Has(string name) => Find(name) is not null;
+
     private string? Find(string name) => All.Keys.FirstOrDefault(k => k.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>

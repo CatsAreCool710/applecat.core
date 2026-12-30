@@ -37,6 +37,16 @@ public class ListOrderTests
         return t;
     }
 
+    [Theory]
+    [InlineData("save", "Every buffer keeps its number")]
+    [InlineData("reset", "Buffers are numbered as in the list")]
+    public void The_numbers_of_a_layout_are_those_of_the_buffers(string verb, string answer) => OneThread.Run(async () =>
+    {
+        await using var t = App("#a", "#b");
+        Assert.True(await Type(t, "/layout " + verb));
+        Assert.Equal(answer, t.App.Current!.Lines[^1].Text);
+    });
+
     [Fact]
     public void Conversations_move_in_the_list_and_stay_there() => OneThread.Run(async () =>
     {

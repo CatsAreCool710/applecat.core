@@ -42,6 +42,41 @@ public sealed class WindowCommandTests : IDisposable
     }
 
     [Fact]
+    public void A_layout_name_can_still_begin_with_yes() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.True(await Type(t, "/layout save -- -yes Work"));
+        Assert.Equal("-yes Work", Assert.Single(t.App.Layouts.Names));
+        Assert.True(await Type(t, "/layout load -yes Work"));
+        Assert.True(await Type(t, "/layout remove -yes -yes Work"));
+        Assert.Empty(t.App.Layouts.Names);
+    });
+
+    [Theory]
+    [InlineData("save", "Work")]
+    [InlineData("remove", "Night -yes shift")]
+    public void Replacing_or_removing_a_layout_takes_a_yes_before_the_name(string verb, string name) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.True(await Type(t, "/layout save " + name));
+        var saved = t.App.Settings.Layouts[name];
+        var otherCase = name.ToUpperInvariant();
+        Assert.False(await Type(t, $"/layout {verb} {otherCase}"));
+        Assert.Same(saved, t.App.Settings.Layouts[name]);
+        Assert.Contains($"/layout {verb} -yes {otherCase}", Last(t), StringComparison.Ordinal);
+        Assert.True(await Type(t, $"/layout {verb} -yes {otherCase}"));
+        if (verb == "save")
+        {
+            Assert.NotSame(saved, t.App.Settings.Layouts[name]);
+            Assert.Single(t.App.Settings.Layouts);
+        }
+        else
+        {
+            Assert.Empty(t.App.Settings.Layouts);
+        }
+    });
+
+    [Fact]
     public void A_network_goes_with_its_history_only_when_that_is_said_twice() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

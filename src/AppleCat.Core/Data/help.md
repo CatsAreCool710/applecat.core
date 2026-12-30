@@ -365,6 +365,9 @@ See: goto, close, levels, layout, splits, pin
 The numbers of the buffers, their order in the list, which are pinned,{desktop: which are in windows of their own,} and which are beside each other.
 - `/layout save`: every buffer keeps its number, also after a restart
 - `/layout save evening`: saves how it is now as evening
+- `/layout save -yes evening`: replaces the saved layout called evening
+- `/layout remove -yes evening`: removes it for good
+With save and remove, only `-yes` just before the name confirms the change. Use `--` before a name that starts with `-yes`.
 - `/layout load evening`: goes back to that
 - `/layout list`: lists the saved ones
 - `/layout reset`: numbers the buffers as in the list again
