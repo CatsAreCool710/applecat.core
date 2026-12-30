@@ -65,6 +65,8 @@ public sealed class DirectChat
 
     internal bool IsDeclined { get; set; }
 
+    internal DirectChat? Earlier { get; set; }
+
     internal DccChat? Line { get; set; }
 
     internal TaskCompletionSource<DccMessage> Answered { get; } = new();
@@ -125,6 +127,18 @@ public sealed class DirectChats(ChatApp app)
     internal (string Text, bool IsOffer)? Take(ChatNetwork network, IrcSource sender, DccMessage message)
     {
         var known = With(network, sender.Name);
+        // Both accepted passive offers. Use just one answer, the same one on both sides.
+        if (message is { IsPassive: false, Token: not null } && known?.Earlier is { } earlier
+            && earlier.Token == message.Token && earlier.IsSecure == message.IsSecure)
+        {
+            if (string.CompareOrdinal(network.Nick, sender.Name) < 0 && earlier.State == DirectChatState.Waiting)
+            {
+                earlier.Answered.TrySetResult(message);
+            }
+
+            return null;
+        }
+
         if (message is { IsPassive: false, Token: not null } && known is { State: DirectChatState.Waiting, Token: { } token } && token == message.Token && known.IsSecure == message.IsSecure)
         {
             known.Answered.TrySetResult(message);
@@ -152,6 +166,11 @@ public sealed class DirectChats(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(network);
         var known = With(network, nick);
+        if (known is { State: DirectChatState.Waiting, Offer: null })
+        {
+            known = Offered(network, nick) ?? known;
+        }
+
         switch (known?.State)
         {
             case DirectChatState.Open when network.Find(known.Name) is { } open:
@@ -210,10 +229,28 @@ public sealed class DirectChats(ChatApp app)
         }
 
         var asked = app.IsUserActing ? app.CommandNow?.Asked ?? app.Ask() : null;
+        var other = With(chat.Network, chat.Nick);
+        if (other is { State: DirectChatState.Waiting, Offer: null })
+        {
+            chat.Earlier = other;
+        }
+
         chat.State = DirectChatState.Waiting;
         Changed?.Invoke();
         return await ConnectAsync(chat, async () =>
         {
+            if (chat.Earlier is { } earlier && (earlier.Token is null || !offer.IsPassive))
+            {
+                // When both asked at once, give one listener a head start. If they
+                // haven't accepted too, we still need to connect to theirs.
+                if (earlier.Token is null && (offer.IsPassive || string.CompareOrdinal(chat.Network.Nick, chat.Nick) < 0))
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1), app.Clock, chat.Stop.Token);
+                }
+
+                Withdraw(earlier);
+            }
+
             if (!offer.IsPassive)
             {
                 return (await OpenAsync(chat, offer), false);
@@ -237,7 +274,29 @@ public sealed class DirectChats(ChatApp app)
             return;
         }
 
+        if (chat.State == DirectChatState.Waiting)
+        {
+            if (Offered(chat.Network, chat.Nick) is { } offer)
+            {
+                Close(offer);
+            }
+
+            if (chat.Earlier is { } earlier)
+            {
+                Withdraw(earlier);
+            }
+        }
+
         chat.Stop.Cancel();
+    }
+
+    private void Withdraw(DirectChat chat)
+    {
+        if (chat.State is DirectChatState.Waiting or DirectChatState.Offered)
+        {
+            Forget(chat);
+            chat.Stop.Cancel();
+        }
     }
 
     /// <summary>They don't want what we asked for.</summary>
@@ -313,6 +372,7 @@ public sealed class DirectChats(ChatApp app)
             }
 
             await using var line = new DccChat(connection, chat.Network.SendEncoding, chat.Network.FallbackEncoding);
+            chat.Stop.Token.ThrowIfCancellationRequested();
             chat.Line = line;
             hasOpened = true;
             Opened(chat, asked);
@@ -327,6 +387,16 @@ public sealed class DirectChats(ChatApp app)
             {
                 Ended(chat, isStopped ? "" : e.Message);
                 return true;
+            }
+
+            if (chat.State == DirectChatState.Over)
+            {
+                return false;
+            }
+
+            if (chat.Earlier is { } earlier)
+            {
+                Withdraw(earlier);
             }
 
             Forget(chat);
@@ -351,6 +421,19 @@ public sealed class DirectChats(ChatApp app)
     private void Opened(DirectChat chat, AskedFrom? asked)
     {
         chat.State = DirectChatState.Open;
+        if (chat.Earlier is { } earlier)
+        {
+            Withdraw(earlier);
+        }
+        else if (With(chat.Network, chat.Nick) is { } other && other.Earlier == chat)
+        {
+            Withdraw(other);
+        }
+        else if (Offered(chat.Network, chat.Nick) is { } offer)
+        {
+            Withdraw(offer);
+        }
+
         var where = chat.Network.OpenChat(chat.Name);
         where.IsIn = true;
         if (asked?.CanGo(where) == true)

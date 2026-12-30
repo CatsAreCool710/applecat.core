@@ -39,6 +39,115 @@ public sealed class DirectChatTests
 
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_crossed_offer_can_be_taken_or_closed(bool close) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        t.App.Preferences.FileWay = FileWay.Connect;
+        t.App.Preferences.FileAddress = "127.0.0.1";
+        Assert.True(await Type(t, "/dcc chat ann"));
+        await server.Expect("PRIVMSG ann :\u0001DCC CHAT chat 199 0 ");
+        using var listener = DccListener.Open(0, 0);
+        await server.Send(Ctcp($"CHAT chat 2130706433 {listener.Port}"));
+        var chats = t.App.DirectChats;
+        await t.Until(() => chats.Offered(t.Network, "ann") is not null, "both questions");
+        Assert.Equal(2, chats.All.Count);
+        if (close)
+        {
+            Assert.True(await Type(t, "/dcc close chat ann"));
+            Assert.Null(chats.Offered(t.Network, "ann"));
+            await server.Expect("NOTICE ann :\u0001DCC REJECT CHAT chat\u0001");
+            await t.Until(() => chats.All.Count == 0, "both closed");
+            return;
+        }
+
+        Assert.True(await Type(t, "/dcc chat ann"));
+        Assert.Null(chats.Offered(t.Network, "ann"));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        await using var ann = new DccChat(await listener.AcceptAsync(limit.Token));
+        await t.Until(() => t.Network.Find("=ann")?.IsIn == true, "open");
+        Assert.Equal(DirectChatState.Open, Assert.Single(chats.All).State);
+        Assert.True(await Commands.TypedAsync(t.App, t.Conversation("=ann"), "one chat"));
+        Assert.Equal("one chat", (await ann.ReadAsync(limit.Token))?.Text);
+    });
+
+    [Theory]
+    [InlineData(FileWay.Connect, FileWay.Connect)]
+    [InlineData(FileWay.Listen, FileWay.Listen)]
+    [InlineData(FileWay.Listen, FileWay.Connect)]
+    [InlineData(FileWay.Connect, FileWay.Listen)]
+    public void Two_people_can_ask_and_accept_at_the_same_time(FileWay firstWay, FileWay secondWay) => OneThread.Run(async () =>
+    {
+        using var first = new ScriptedServer();
+        using var second = new ScriptedServer();
+        await using var ann = await Connect(first);
+        await using var bob = await Connect(second);
+
+        async Task Ask(ScriptedServer server, TestApp t, string nick, string other, FileWay way)
+        {
+            await server.Send($":me!u@h NICK :{nick}");
+            await t.Until(() => t.Network.Nick == nick, "own nick");
+            t.App.Preferences.FileWay = way;
+            t.App.Preferences.FileAddress = "127.0.0.1";
+            Assert.True(await Type(t, "/dcc chat " + other));
+        }
+
+        async Task Relay(ScriptedServer server, ScriptedServer to, string nick, string other)
+        {
+            var sent = await server.Expect($"PRIVMSG {other} :\u0001DCC CHAT chat ");
+            var body = sent[(sent.IndexOf('\u0001', StringComparison.Ordinal))..];
+            Assert.True(body.StartsWith("\u0001DCC CHAT chat 2130706433 ", StringComparison.Ordinal)
+                || body.StartsWith("\u0001DCC CHAT chat 199 0 ", StringComparison.Ordinal));
+            await to.Send($":{nick}!u@h PRIVMSG {other} :{body}");
+        }
+
+        await Ask(first, ann, "ann", "bob", firstWay);
+        await Ask(second, bob, "bob", "ann", secondWay);
+        await Relay(first, second, "ann", "bob");
+        await Relay(second, first, "bob", "ann");
+        await ann.Until(() => ann.App.DirectChats.Offered(ann.Network, "bob") is not null
+            && bob.App.DirectChats.Offered(bob.Network, "ann") is not null, "both questions");
+        Assert.True(await Type(ann, "/dcc chat bob"));
+        Assert.True(await Type(bob, "/dcc chat ann"));
+        Assert.Null(ann.App.DirectChats.Offered(ann.Network, "bob"));
+        Assert.Null(bob.App.DirectChats.Offered(bob.Network, "ann"));
+        if (firstWay == FileWay.Connect && secondWay == FileWay.Connect)
+        {
+            await Relay(first, second, "ann", "bob");
+            await Relay(second, first, "bob", "ann");
+        }
+
+        static bool Open(TestApp t) => t.App.DirectChats.All is [{ State: DirectChatState.Open }];
+        await ann.Until(() => Open(ann) && Open(bob), "one open chat on each side", 12);
+        Assert.True(await Commands.TypedAsync(ann.App, ann.Conversation("=bob"), "hello"));
+        await bob.Until(() => bob.Conversation("=ann").Lines.Any(l => l.Text == "hello"), "heard by bob", 12);
+        Assert.True(await Commands.TypedAsync(bob.App, bob.Conversation("=ann"), "hi"));
+        await ann.Until(() => ann.Conversation("=bob").Lines.Any(l => l.Text == "hi"), "heard by ann", 12);
+    });
+
+    [Fact]
+    public void Closing_during_a_crossed_offer_stops_both_attempts() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        t.App.Preferences.FileWay = FileWay.Listen;
+        t.App.Preferences.FileAddress = "127.0.0.1";
+        Assert.True(await Type(t, "/dcc chat sam"));
+        await server.Expect("PRIVMSG sam :\u0001DCC CHAT chat 2130706433 ");
+        using var listener = DccListener.Open(0, 0);
+        await server.Send($":sam!u@h PRIVMSG me :\u0001DCC CHAT chat 2130706433 {listener.Port}\u0001");
+        var chats = t.App.DirectChats;
+        await t.Until(() => chats.Offered(t.Network, "sam") is not null, "both questions");
+        Assert.True(await Type(t, "/dcc chat sam"));
+        Assert.True(await Type(t, "/dcc close chat sam"));
+        await t.Until(() => chats.All.Count == 0, "both closed", 5);
+        Assert.Null(t.Network.Find("=sam"));
+    });
+
     [Fact]
     public void Accepting_a_direct_chat_leaves_the_user_where_they_went() => OneThread.Run(async () =>
     {
