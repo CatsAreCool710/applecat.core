@@ -336,7 +336,7 @@ public sealed class FileTransfers(ChatApp app)
             transfer.Path = Finish(file.Name, transfer.Name);
             file = null;
             Forget(partial);
-            Received?.Invoke(transfer.Path);
+            app.Notify(Received, listener => listener(transfer.Path));
             To(transfer, TransferState.Done);
             Tell(transfer, transfer.Size is null ? $"Received {Uploads.Size(transfer.Moved)} of {transfer.Name}. Its size wasn't told"
                 : $"Received {transfer.Name} from {transfer.Nick}", SoundEvent.DccDone);
@@ -378,7 +378,7 @@ public sealed class FileTransfers(ChatApp app)
         {
             _all.Remove(transfer);
             _ = transfer.Network.SendAsync("NOTICE", transfer.Nick, $"\u0001DCC REJECT SEND {transfer.Offer!.Name.Replace('\u0001', ' ')}\u0001");
-            Changed?.Invoke();
+            app.Notify(Changed, static listener => listener());
         }
     }
 
@@ -568,7 +568,7 @@ public sealed class FileTransfers(ChatApp app)
     public void Clear()
     {
         _all.RemoveAll(t => t.IsOver);
-        Changed?.Invoke();
+        app.Notify(Changed, static listener => listener());
     }
 
     internal void Renamed(ChatNetwork network, string old, string now)
@@ -607,7 +607,7 @@ public sealed class FileTransfers(ChatApp app)
             _all.Remove(old);
         }
 
-        Changed?.Invoke();
+        app.Notify(Changed, static listener => listener());
         app.Extensions.OnFile(transfer);
     }
 
@@ -615,7 +615,7 @@ public sealed class FileTransfers(ChatApp app)
     {
         transfer.State = state;
         (transfer.SaidAt, transfer.SaidPercent) = (app.Clock.GetTimestamp(), transfer.Percent ?? 0);
-        Changed?.Invoke();
+        app.Notify(Changed, static listener => listener());
         app.Extensions.OnFile(transfer);
     }
 

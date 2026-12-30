@@ -418,6 +418,36 @@ public sealed class FileTests : IDisposable
     });
 
     [Fact]
+    public void A_listener_that_fails_does_not_change_a_completed_transfer() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        string? path = null;
+        t.App.Files.Received += _ => throw new IOException("listener");
+        t.App.Files.Received += value => path = value;
+        using var peer = DccListener.Open(0, 0);
+        await server.Send(Dcc($"SEND cat.png 2130706433 {peer.Port} 20"));
+        await t.Until(() => t.App.Files.Offered(t.Network) is not null, "offered");
+        var file = Assert.Single(t.App.Files.All);
+        var taking = t.App.Files.AcceptAsync(file);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        await using (var sender = await peer.AcceptAsync(limit.Token))
+        {
+            await DccConnection.SendAsync(sender, new MemoryStream(Content(20)), null, limit.Token);
+        }
+
+        var result = await taking.WaitAsync(limit.Token);
+        var error = Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Equal("listener", error.Message);
+        Assert.True(result);
+        Assert.Equal(file.Path, path);
+        Assert.Equal(TransferState.Done, file.State);
+        Assert.Equal(Content(20), await File.ReadAllBytesAsync(file.Path, Stop));
+    });
+
+    [Fact]
     public void Takes_a_file_only_when_told_to_and_goes_on_where_it_broke_off() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

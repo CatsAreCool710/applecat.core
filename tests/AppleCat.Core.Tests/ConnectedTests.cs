@@ -25,6 +25,100 @@ namespace AppleCat.Core.Tests;
 public sealed class ConnectedTests
 {
     [Fact]
+    public void Problems_showing_requests_or_files_do_not_stop_the_other_windows() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var heard = new List<string>();
+        t.App.RequestsChanged += () => throw new IOException("requests");
+        t.App.RequestsChanged += () => heard.Add("requests");
+        t.App.ChannelsListed += _ => throw new IOException("list");
+        t.App.ChannelsListed += _ => heard.Add("list");
+        t.App.Files.Changed += () => throw new IOException("files");
+        t.App.Files.Changed += () => heard.Add("files");
+        t.App.TellRequests();
+        t.App.TellListed(t.Network);
+        t.App.Files.Clear();
+        var errors = t.Failures.Select(e => e.Message).ToList();
+        t.Failures.Clear();
+        Assert.Equal(["requests", "list", "files"], errors);
+        Assert.Equal(errors, heard);
+    });
+
+    [Fact]
+    public void A_problem_with_the_report_itself_cannot_stop_the_other_listeners() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var heard = new List<string>();
+        t.App.Sounded += _ => throw new IOException("sound");
+        t.App.Failed += _ => throw new InvalidOperationException("report");
+        t.App.Failed += e => heard.Add(e.Message);
+        t.App.Sounded += _ => heard.Add("played");
+        try
+        {
+            t.App.Hear(SoundEvent.Connected);
+        }
+        finally
+        {
+            t.Failures.Clear();
+        }
+
+        Assert.Equal(["sound", "played"], heard);
+    });
+
+    [Fact]
+    public void A_sound_that_fails_does_not_interrupt_connecting() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.UserModes = "+i";
+        t.App.Sounded += sound =>
+        {
+            if (sound == SoundEvent.Connected)
+            {
+                throw new IOException("Can't play this");
+            }
+        };
+        var other = new List<SoundEvent>();
+        t.App.Sounded += other.Add;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Failures.Count > 0, "reported");
+        var error = Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Equal("Can't play this", error.Message);
+        Assert.Contains("MODE me +i", await server.Rest(t));
+        Assert.Contains(SoundEvent.Connected, other);
+    });
+
+    [Fact]
+    public void Each_problem_playing_a_sound_or_sending_a_notification_is_told_once() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var app = t.App;
+        var heard = new List<string>();
+        app.Sounded += _ => throw new IOException("sound");
+        app.Sounded += _ => heard.Add("sound");
+        app.SoundTried += (_, _) => throw new IOException("theme");
+        app.SoundTried += (_, _) => heard.Add("theme");
+        app.FileSounded += (_, _) => throw new IOException("file");
+        app.FileSounded += (_, _) => heard.Add("file");
+        app.Alerted += _ => throw new IOException("notification");
+        app.Alerted += _ => heard.Add("notification");
+        for (var i = 0; i < 2; i++)
+        {
+            app.Hear(SoundEvent.Connected);
+            app.Hear(SoundEvent.Connected, new Dictionary<SoundEvent, string>());
+            Assert.True(app.SoundFile("example.wav", "test"));
+            app.Alert(AlertKind.Test, t.Network.Server, "test");
+        }
+
+        var errors = t.Failures.Select(e => e.Message).ToList();
+        t.Failures.Clear();
+        Assert.Equal(["sound", "theme", "file", "notification"], errors);
+        Assert.Equal(errors.Concat(errors), heard);
+    });
+
+    [Fact]
     public void A_certificate_that_nobody_vouches_for_needs_the_user() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

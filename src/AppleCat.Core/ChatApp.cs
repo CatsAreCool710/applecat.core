@@ -430,7 +430,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Someone who isn't known wrote, or was accepted or refused.</summary>
     public event Action? RequestsChanged;
 
-    internal void TellRequests() => RequestsChanged?.Invoke();
+    internal void TellRequests() => Notify(RequestsChanged, static listener => listener());
 
     public event Action<ChatNetwork, RawLineEvent>? RawLine;
 
@@ -1699,7 +1699,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 _failedAt = Clock.GetTimestamp();
             }
 
-            Sounded?.Invoke(sound);
+            Notify(Sounded, listener => listener(sound));
         }
 
         return whyNot is null;
@@ -1770,11 +1770,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (files is null)
         {
-            Sounded?.Invoke(sound);
+            Notify(Sounded, listener => listener(sound));
         }
         else
         {
-            SoundTried?.Invoke(sound, files);
+            Notify(SoundTried, listener => listener(sound, files));
         }
     }
 
@@ -1902,7 +1902,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return false;
         }
 
-        FileSounded?.Invoke(path, about);
+        Notify(FileSounded, listener => listener(path, about));
         return true;
     }
 
@@ -1930,7 +1930,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void TellWhois(ChatNetwork network, WhoisEvent whois) => WhoisArrived?.Invoke(network, whois);
 
-    internal void TellListed(ChatNetwork network) => ChannelsListed?.Invoke(network);
+    internal void TellListed(ChatNetwork network) => Notify(ChannelsListed, listener => listener(network));
 
     /// <summary>Asks whether to trust it, when that would help. Otherwise the line about the connection says what is wrong.</summary>
     internal void AskAboutCertificate(ChatNetwork network, CertificateRefusedException certificate)
@@ -2059,7 +2059,37 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    internal void Report(Exception e) => Failed?.Invoke(e);
+    private readonly HashSet<(Type Kind, string Message)> _listenerProblems = [];
+
+    /// <summary>One window that can't play a sound or show a notice mustn't stop the others or the work itself.</summary>
+    internal void Notify<T>(T? listeners, Action<T> call, bool reports = true) where T : Delegate
+    {
+        foreach (var listener in Delegate.EnumerateInvocationList(listeners))
+        {
+            try
+            {
+                call(listener);
+            }
+#pragma warning disable CA1031 // A program can fail in its own ways.
+            catch (Exception e)
+#pragma warning restore CA1031
+            {
+                if (_listenerProblems.Add((e.GetType(), e.Message)))
+                {
+                    if (reports)
+                    {
+                        Report(e);
+                    }
+                    else
+                    {
+                        ErrorLog.Write(e);
+                    }
+                }
+            }
+        }
+    }
+
+    internal void Report(Exception e) => Notify(Failed, listener => listener(e), reports: false);
 
     // ---- Saving, and time.
 
@@ -2434,30 +2464,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         IsLeaving = true;
         if (Networks.Any(n => n.IsConnected))
         {
-            Sound(SoundEvent.Disconnected, null);
+            Finish(() => Sound(SoundEvent.Disconnected, null));
         }
 
-        Extensions.UnloadAll();
-        Catalog.Dispose();
-        await Files.StopAllAsync();
-        DirectChats.StopAll();
-        Programs.CloseAll();
+        Finish(Extensions.UnloadAll);
+        Finish(Catalog.Dispose);
+        await FinishAsync(() => Files.StopAllAsync());
+        Finish(() => DirectChats.StopAll());
+        Finish(Programs.CloseAll);
         SoundsToHear = 0;
-        RawLog.Dispose();
+        Finish(RawLog.Dispose);
         SaveNow();
 
-        try
-        {
-            await LeaveAllAsync().WaitAsync(LeavingLimit);
-        }
-#pragma warning disable CA1031 // However leaving goes wrong, what was said has to get to the disk.
-        catch (Exception e)
-#pragma warning restore CA1031
-        {
-            Report(e);
-        }
-
-        StopImportingLog();
+        await FinishAsync(() => LeaveAllAsync().WaitAsync(LeavingLimit));
+        Finish(() => StopImportingLog());
         Settings.IsRunning = false;
         SaveNow();
         try
@@ -2468,6 +2488,33 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             await _log.DisposeAsync();
         }
+
+        // However one step goes wrong, what was said still has to get to the disk.
+#pragma warning disable CA1031
+        void Finish(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
+        }
+
+        async Task FinishAsync(Func<Task> action)
+        {
+            try
+            {
+                await action();
+            }
+            catch (Exception e)
+            {
+                Report(e);
+            }
+        }
+#pragma warning restore CA1031
 
         async Task LeaveAllAsync()
         {

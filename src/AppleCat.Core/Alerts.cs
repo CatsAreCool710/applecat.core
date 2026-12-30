@@ -159,7 +159,8 @@ public sealed partial class ChatApp
         if (isWanted && !where.IsMuted && !IsQuiet && !where.MutesNotifications
             && !(p.QuietStopsNotifications && Quiet.Holds(from ?? line.Sender, from is not null || kind == AlertKind.PrivateMessage || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None)))
         {
-            Alerted?.Invoke(new Alert(kind, where, line, Sees(where), isSpoken && Announcer.IsHeard));
+            var alert = new Alert(kind, where, line, Sees(where), isSpoken && Announcer.IsHeard);
+            Notify(Alerted, listener => listener(alert));
         }
     }
 
@@ -185,8 +186,9 @@ public sealed partial class ChatApp
         if (_testAlert is { } test && Clock.GetElapsedTime(test.From) >= TestAlertAfter)
         {
             _testAlert = null;
-            Alerted?.Invoke(new Alert(AlertKind.Test, test.Network.Server,
-                test.Network.NewLine(LineKind.Info, Levels.ClientNotice, "This is a test notification", Clock.GetUtcNow()), IsSeen: false));
+            var alert = new Alert(AlertKind.Test, test.Network.Server,
+                test.Network.NewLine(LineKind.Info, Levels.ClientNotice, "This is a test notification", Clock.GetUtcNow()), IsSeen: false);
+            Notify(Alerted, listener => listener(alert));
         }
     }
 
