@@ -105,6 +105,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         AwayNick = new AwayNick(this);
         Otr = new Otr(this);
         _closing = new HashSet<string>(Names);
+        _kicked = new HashSet<string>(Names);
         _staying = new HashSet<string>(Names);
         _cycling = new Dictionary<string, long>(Names);
         _toldSetBy = new Dictionary<string, (string, long)>(Names);
@@ -4561,7 +4562,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Channels we were kicked from and didn't get back in. A new connection doesn't join them.</summary>
-    private readonly HashSet<string> _kicked = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _kicked;
 
     private void TellKicked()
     {

@@ -58,6 +58,22 @@ public sealed class ExportTests : IDisposable
         return (await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)).ReplaceLineEndings("\n");
     }
 
+    [Theory]
+    [InlineData("bob[away]", ConversationKind.Chat)]
+    [InlineData("#c[1]", ConversationKind.Channel)]
+    public void A_closed_buffer_keeps_its_spelling_in_the_list_and_the_file_name(string name, ConversationKind kind) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var where = t.Network.Open(name, kind);
+        where.Remember();
+        t.App.History.Add(t.Network.Config.Id, t.Network.HistoryKey(name), Said("ann", "hello"));
+        await t.Network.CloseAsync(where);
+        Assert.Null(t.Network.Find(name));
+        var saved = await Only(t);
+        Assert.StartsWith(name + " on Net", t.App.Describe(saved), StringComparison.Ordinal);
+        Assert.Equal("Net " + name + ".txt", Path.GetFileName(t.App.ExportPath([saved], new())));
+    });
+
     [Fact]
     public void Kinds_and_days_decide_what_is_written() => OneThread.Run(async () =>
     {

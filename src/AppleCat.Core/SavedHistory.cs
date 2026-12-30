@@ -27,8 +27,9 @@ public sealed partial class ChatApp
     public string NameOf(SavedConversation saved)
     {
         ArgumentNullException.ThrowIfNull(saved);
+        var network = Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId);
         return OpenOf(saved.NetworkId, saved.Name)?.Name
-            ?? Networks.FirstOrDefault(n => n.Config.Id == saved.NetworkId)?.Config.Conversations.Find(c => c.Name.Equals(saved.Name, StringComparison.OrdinalIgnoreCase))?.Name
+            ?? network?.Config.Conversations.Find(c => network.Names.Equals(c.Name, saved.Name))?.Name
             ?? saved.Name;
     }
 
