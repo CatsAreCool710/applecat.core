@@ -126,6 +126,41 @@ public sealed class LogImportTests : IDisposable
     });
 
     [Fact]
+    public void Too_many_identical_lines_are_not_reported_as_known() => OneThread.Run(async () =>
+    {
+        var limit = TimeSpan.FromSeconds(30);
+        await using var t = App();
+        var text = string.Concat(Enumerable.Repeat("2021-05-01 12:00:01 <ann> again\n", 1001));
+        var found = await t.App.LookAtLogAsync(Log("Example #cats.txt", text)).WaitAsync(limit, TestContext.Current.CancellationToken);
+        var first = await t.App.ImportLogAsync(found).WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Equal((1000, 0), (first.Added, first.Known));
+        Assert.Contains("1 line", first.Problem, StringComparison.Ordinal);
+        var again = await t.App.ImportLogAsync(found).WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Equal((0, 1000), (again.Added, again.Known));
+        Assert.Equal(first.Problem, again.Problem);
+    });
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(20_001)]
+    public void The_first_lines_of_a_log_do_not_take_the_place_of_later_ones(int count) => OneThread.Run(async () =>
+    {
+        var limit = TimeSpan.FromSeconds(60);
+        await using var t = App();
+        var text = count switch
+        {
+            2 => "2021-05-01 12:00:01 <ann> again\n2021-05-01 12:00 <ann> again\n",
+            3 => "2021-11-07 01:30 <ann> again\n2021-11-07 01:50 <bob> hi\n2021-11-07 01:30 <ann> again\n",
+            _ => string.Concat(Enumerable.Repeat("2021-05-01 12:00 <ann> again\n", count)),
+        };
+        var found = await t.App.LookAtLogAsync(Log("Example #cats.txt", text)).WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Equal(new LogImported(count, 0), await t.App.ImportLogAsync(found).WaitAsync(limit, TestContext.Current.CancellationToken));
+        Assert.Equal(new LogImported(0, count), await t.App.ImportLogAsync(found).WaitAsync(limit, TestContext.Current.CancellationToken));
+        Assert.Equal(count, (await Kept(t).WaitAsync(limit, TestContext.Current.CancellationToken)).Count);
+    });
+
+    [Fact]
     public void An_export_of_our_own_adds_nothing() => OneThread.Run(async () =>
     {
         await using var t = App();

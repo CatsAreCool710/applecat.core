@@ -200,14 +200,29 @@ public sealed partial class HistoryStore : IAsyncDisposable
 
     internal static bool IsSameMoment(LogLine one, LogLine other) => one.HasSeconds == other.HasSeconds && StartOf(one) == StartOf(other);
 
+    /// <summary>One file may come in several pieces, or cover the same moment more than once.</summary>
+    internal sealed class LogImport
+    {
+        public long? LastBefore { get; set; }
+        public HashSet<long> Used { get; } = [];
+        public int Known { get; set; }
+        public int Missed { get; set; }
+    }
+
     /// <summary>
     /// Adds the lines of a log, in the order they have there, without those that are kept already: from
     /// the same second or minute, as exact as the log is, and with the same <paramref name="keyOf"/>. Of
     /// two that are the same in the log, each needs one of its own. Gives how many are new, or null when
     /// it couldn't be done.
     /// </summary>
-    internal Task<int?> ImportAsync(string networkId, string conversation, IReadOnlyList<LogLine> lines, Func<StoredLine, string> keyOf) => Ask<int?>(db =>
+    internal Task<int?> ImportAsync(string networkId, string conversation, IReadOnlyList<LogLine> lines, Func<StoredLine, string> keyOf, LogImport file) => Ask<int?>(db =>
     {
+        if (file.LastBefore is null)
+        {
+            using var end = Command(db, "SELECT COALESCE(MAX(id), 0) FROM lines");
+            file.LastBefore = (long)end.ExecuteScalar()!;
+        }
+
         using var look = Command(db, $"""
             SELECT {Columns} FROM kept_lines
             WHERE network = $network AND conversation = $conversation AND time >= $start AND time < $end
@@ -223,26 +238,43 @@ public sealed partial class HistoryStore : IAsyncDisposable
             var local = TimeZoneInfo.ConvertTime(first.Line.Time, TimeZoneInfo.Local);
             long[] starts = !TimeZoneInfo.Local.IsAmbiguousTime(local) ? [start]
                 : [start, start + (long)(local.Offset - TimeZoneInfo.Local.GetAmbiguousTimeOffsets(local).First(o => o != local.Offset)).TotalMilliseconds];
-            var known = new Dictionary<string, Queue<long>>();
+            var known = new Dictionary<string, Queue<(long Id, long Time)>>();
+            var last = long.MinValue;
             foreach (var from in starts)
             {
                 (look.Parameters["$start"].Value, look.Parameters["$end"].Value) = (from, from + length);
                 using var reader = look.ExecuteReader();
                 while (reader.Read())
                 {
+                    var id = reader.GetInt64(0);
+                    var time = reader.GetInt64(1);
+                    if (id > file.LastBefore || file.Used.Contains(id))
+                    {
+                        // Continue after an earlier piece, without matching against it.
+                        if (from == start)
+                        {
+                            last = Math.Max(last, time);
+                        }
+
+                        continue;
+                    }
+
                     var line = Read(reader, 0);
                     var key = line.IsDeleted ? Deleted(line) : keyOf(line);
-                    (known.TryGetValue(key, out var times) ? times : known[key] = new()).Enqueue(line.Time.ToUnixTimeMilliseconds());
+                    (known.TryGetValue(key, out var times) ? times : known[key] = new()).Enqueue((id, time));
                 }
             }
 
             // New ones go after the one that is before them in the log, whether that was there or not.
-            for (var last = long.MinValue; i < lines.Count && IsSameMoment(first, lines[i]); i++)
+            for (; i < lines.Count && IsSameMoment(first, lines[i]); i++)
             {
                 var line = lines[i].Line;
-                if ((known.TryGetValue(keyOf(line), out var times) || known.TryGetValue(Deleted(line), out times)) && times.TryDequeue(out var time))
+                if ((known.TryGetValue(keyOf(line), out var times) && times.TryDequeue(out var match))
+                    || (known.TryGetValue(Deleted(line), out times) && times.TryDequeue(out match)))
                 {
-                    last = time >= start && time < start + length ? Math.Max(last, time) : last;
+                    file.Used.Add(match.Id);
+                    file.Known++;
+                    last = match.Time >= start && match.Time < start + length ? Math.Max(last, match.Time) : last;
                     continue;
                 }
 
@@ -252,7 +284,15 @@ public sealed partial class HistoryStore : IAsyncDisposable
                     add.Parameters[name].Value = value ?? DBNull.Value;
                 }
 
-                count += add.ExecuteNonQuery();
+                if (add.ExecuteNonQuery() > 0)
+                {
+                    count++;
+                }
+                else
+                {
+                    // Identical lines need different milliseconds. A second in the file can run out of them.
+                    file.Missed++;
+                }
             }
         }
 
