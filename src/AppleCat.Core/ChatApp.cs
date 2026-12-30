@@ -1243,6 +1243,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // This chat is already the first one seen on the way back.
+        _queriesFrom = Current;
+        _queriesAt = chat;
+        _queriesKnown = [chat];
+        _queries = [];
+
         // The message has a sound of its own.
         _isOpeningOrClosing = true;
         Current = chat;

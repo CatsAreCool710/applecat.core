@@ -42,6 +42,23 @@ public sealed class NewChatTests
     });
 
     [Fact]
+    public void After_a_chat_opens_by_itself_the_last_chat_key_leads_back() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Open("#cats", ConversationKind.Channel);
+        t.Network.OpenChat("ann");
+        t.App.Preferences.GoesToNewChats = true;
+        t.Network.Handle(From("bob", "hello too") with { Time = t.Network.Present });
+        Assert.Equal("bob", t.App.Current?.Name);
+        t.App.Current = t.App.NextQuery();
+        Assert.Equal("ann", t.App.Current?.Name);
+        t.App.Current = t.App.NextQuery();
+        Assert.Equal("#cats", t.App.Current?.Name);
+        t.App.Current = t.App.NextQuery();
+        Assert.Equal("bob", t.App.Current?.Name);
+    });
+
+    [Fact]
     public void It_can_go_to_a_private_chat_that_opens() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
