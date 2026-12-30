@@ -74,7 +74,7 @@ public sealed partial class ChatApp
                 Choices = ["folder", "password", "none"],
                 ChoiceLabels = ["In AppleCat's folder. Anyone who gets a copy of it can use them", "In AppleCat's folder, locked with a password of your own", "Nowhere. They are forgotten when AppleCat closes"],
             };
-            if (await client.AskAsync(new(PasswordTitle, "This system has no keyring that AppleCat can use. Where should it save your passwords? /set password_storage changes this later.", [none])) is not [var place])
+            if (await client.AskAsync(new(PasswordTitle, "This system has no keyring that AppleCat can use. Where should it save your passwords? /set secret_storage changes this later.", [none])) is not [var place])
             {
                 // The next start asks again.
                 return;
@@ -153,11 +153,11 @@ public sealed partial class ChatApp
         ArgumentNullException.ThrowIfNull(secrets);
         ImmutableArray<string> names = [.. Enum.GetValues<PasswordStorage>().Select(secrets.NameOf)];
         string Now() => secrets.NameOf(secrets.Storage);
-        return new(PasswordStorageName, "Where the key to your saved passwords is: with the system, in AppleCat's folder, or there and locked with a password", names, _ => Now(),
-            (_, v) => v.Equals(Now(), StringComparison.OrdinalIgnoreCase) ? null : $"Type /set {PasswordStorageName} {v}")
+        return new(SecretStorageName, "Where the key to your saved passwords and keys is, also those of scripts and plugins: with the system, in AppleCat's folder, or there and locked with a password", names, _ => Now(),
+            (_, v) => v.Equals(Now(), StringComparison.OrdinalIgnoreCase) ? null : $"Type /set {SecretStorageName} {v}")
         { Section = "encryption", IsForUser = true, IsFixed = true, Usual = names[(int)secrets.System.Usual] };
     }
 
     /// <summary>What the setting for it is called. It is there only where the user has the choice.</summary>
-    public const string PasswordStorageName = "password_storage";
+    public const string SecretStorageName = "secret_storage";
 }

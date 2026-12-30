@@ -230,7 +230,7 @@ public sealed class MovableSecretsTests : IDisposable
             // On a Mac the keychain has the key, so the command isn't there. What it does goes the same way.
             async Task<bool> Set(string value)
             {
-                var done = await Commands.TypedAsync(t.App, t.Network.Server, $"/set password_storage {value}");
+                var done = await Commands.TypedAsync(t.App, t.Network.Server, $"/set secret_storage {value}");
                 Assert.False(done && OperatingSystem.IsMacOS());
                 return done || (OperatingSystem.IsMacOS() && Enum.TryParse<PasswordStorage>(value, ignoreCase: true, out var storage) && (await t.App.KeepPasswordsInAsync(storage)).Problem is null);
             }

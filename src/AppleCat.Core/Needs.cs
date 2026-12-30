@@ -33,7 +33,7 @@ public static class Needs
     private static readonly string[] NotOnLinux = ["always_on_top"];
 
     /// <summary>A Mac always draws with its graphics card.</summary>
-    private static readonly string[] NotOnMac = ["graphics_acceleration", "password_storage"];
+    private static readonly string[] NotOnMac = ["graphics_acceleration", "secret_storage"];
 
     /// <summary>What /buffer does with splits in a window. In a terminal, the screen is split in a way of its own.</summary>
     private static readonly string[] SplitsInWindows = ["swap_splits", "split_size", "grid", "row_size"];
@@ -112,7 +112,7 @@ public static class Needs
         if (!All.TryGetValue(name, out var ability) || can(ability))
         {
             return NotOnLinux.Contains(name) && IsLinux() ? $"{name} isn't possible on Linux, where only the desktop can keep a window on top"
-                : name == ChatApp.PasswordStorageName && IsMac() ? $"{name} isn't needed on a Mac, where the keychain has the key to your saved passwords"
+                : name == ChatApp.SecretStorageName && IsMac() ? $"{name} isn't needed on a Mac, where the keychain has the key to your saved passwords"
                 : NotOnMac.Contains(name) && IsMac() ? $"{name} isn't needed on a Mac, which always does that" : null;
         }
 

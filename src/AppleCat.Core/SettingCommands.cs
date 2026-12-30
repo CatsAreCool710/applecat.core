@@ -423,7 +423,7 @@ public static partial class Commands
             return Problem(c, $"The away nick can't use ${unknown}");
         }
 
-        if (found[0].Name == ChatApp.PasswordStorageName && c.App.PasswordChoice is { } secrets)
+        if (found[0].Name == ChatApp.SecretStorageName && c.App.PasswordChoice is { } secrets)
         {
             return MovePasswordsAsync(secrets);
         }
@@ -433,7 +433,7 @@ public static partial class Commands
             var place = Enum.GetValues<PasswordStorage>().Where(p => its.NameOf(p).Equals(wanted.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             if (place.Count == 0)
             {
-                return await Problem(c, $"{ChatApp.PasswordStorageName} is {Phrases.Join(found[0].Choices, "or")}");
+                return await Problem(c, $"{ChatApp.SecretStorageName} is {Phrases.Join(found[0].Choices, "or")}");
             }
 
             var (problem, said) = await c.App.KeepPasswordsInAsync(place[0]);

@@ -84,7 +84,7 @@ public sealed class MovableSecrets : ISecretStore
     private const string PasswordPlace = "password";
     private const string NoPlace = "none";
     private const int KeySize = 32;
-    private const string Forgets = "This system has no keyring that AppleCat can use, so passwords are forgotten when it closes. /set password_storage changes that";
+    private const string Forgets = "This system has no keyring that AppleCat can use, so passwords are forgotten when it closes. /set secret_storage changes that";
     private readonly string _folder;
     private readonly Lock _changing = new();
     private volatile ISecretStore _now;
@@ -220,7 +220,7 @@ public sealed class MovableSecrets : ISecretStore
         return its?.Find(note.Where) is { Length: KeySize } known ? Keyed(known)
             : its?.Lacks(note.Where) == true ? new ForgetfulSecrets("Your saved passwords can't be read, because the key to them isn't on this computer. The folder with AppleCat's data seems to come from another one. "
                 + $"New passwords are forgotten when AppleCat closes. To save them again, close AppleCat, take secrets.key and secrets.json out of {_folder}, and type your passwords again. "
-                + "To take passwords along, type /set password_storage folder or /backup create -password on the other computer first")
+                + "To take passwords along, type /set secret_storage folder or /backup create -password on the other computer first")
             : new ForgetfulSecrets($"Your saved passwords can't be reached, because {System.WhyUnreachable(note.Place)}. Until it is there, new ones are forgotten when AppleCat closes");
     }
 

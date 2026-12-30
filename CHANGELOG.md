@@ -276,6 +276,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `/set password_storage` is now called `/set secret_storage`, as it is about more than passwords: keys of scripts and plugins, channel keys and encryption keys are kept with them
 - `SystemKeys.Usual` says where the key to saved passwords goes at first, and `MovableSecrets.UsualForCopy` where a portable copy has it
 - `/keys` with a word after it shows how it is used
 - A program can say where the system keeps deleted files, such as the Recycle Bin. A script that is removed goes there, and the answer says so
