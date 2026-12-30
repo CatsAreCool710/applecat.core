@@ -99,6 +99,22 @@ public sealed class SettingHelpTests
     });
 
     [Fact]
+    public void The_example_of_keeping_your_nick_takes_the_away_nick_out() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var examples = SettingHelp.AllExamples(t.App).Where(e => e.Text.StartsWith("/set ", StringComparison.Ordinal)
+            && e.Text.Contains("away_nick", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, examples.Count);
+        foreach (var example in examples)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, example.Text));
+            Assert.Equal(example == examples[0] ? "$N|away" : "", t.App.Preferences.AwayNick);
+        }
+
+        Assert.Equal("/set -clear away_nick", examples[1].Text);
+    });
+
+    [Fact]
     public void What_to_see_also_is_there() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

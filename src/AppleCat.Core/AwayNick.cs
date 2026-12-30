@@ -39,8 +39,20 @@ internal sealed class AwayNick(ChatNetwork network)
 
     public void WentAway()
     {
-        if (_isAsking || Text.Length == 0 || network.HasNoNetwork || Usual is not null || Of(network.Nick) is not { Length: > 0 } nick || IsNow(nick))
+        if (_isAsking || Text.Length == 0 || network.HasNoNetwork || Usual is not null)
         {
+            return;
+        }
+
+        var nick = Of(network.Nick);
+        if (IsNow(nick))
+        {
+            return;
+        }
+
+        if (Variables.WhyNotNick(nick) is { } wrong)
+        {
+            network.Tell($"Kept your nick on {network.Title}. The away nick can't be used. {wrong}");
             return;
         }
 

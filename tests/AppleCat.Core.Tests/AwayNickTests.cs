@@ -134,6 +134,26 @@ public sealed class AwayNickTests
     });
 
     [Fact]
+    public void A_variable_that_changed_cannot_give_us_a_bad_nick() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, "");
+        var suffix = "out";
+        t.App.AddVariable("suffix", "After the nick", () => suffix);
+        Assert.True(await Type(t, "/set away_nick $N|$suffix"));
+        Assert.Equal("me|out", t.Network.AwayNick.Of("me"));
+        suffix = "out:today";
+        await Type(t, "/away");
+        await server.Expect("AWAY");
+        var start = server.Received.Count;
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => t.Network.IsAway, "away");
+        Assert.DoesNotContain(await server.Rest(t, start), l => l.StartsWith("NICK ", StringComparison.Ordinal));
+        Assert.Contains(t.Listener.Said, s => s.Contains("away nick", StringComparison.Ordinal));
+        Assert.Equal("me", t.Network.Nick);
+    });
+
+    [Fact]
     public void Fits_what_the_server_takes() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

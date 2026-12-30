@@ -161,6 +161,60 @@ public class OptionTests
     });
 
     [Fact]
+    public void Clear_and_default_can_come_after_the_name_too() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var cats = t.Network.Open("#cats", ConversationKind.Channel);
+        async Task Type(string text) => Assert.True(await Commands.TypedAsync(t.App, cats, text), t.App.Announcer.Last);
+        await Type("/set away_nick $N|away");
+        await Type("/set away_nick -CLEAR");
+        Assert.Empty(t.App.Preferences.AwayNick);
+        await Type("/network set away_nick ${N}_out");
+        await Type("/network set away_nick -default");
+        Assert.Empty(t.Network.Config.AwayNick);
+        await Type("/chanset #cats levels ALL");
+        await Type("/chanset #cats levels -clear");
+        Assert.Equal(Levels.None, cats.Levels);
+        await Type("/chanset #cats levels -default");
+        Assert.Null(cats.Config!.Levels);
+        await Type("/set away_message -clear tomorrow");
+        Assert.Equal("-clear tomorrow", t.App.Preferences.AwayMessage);
+    });
+
+    [Theory]
+    [InlineData("/set")]
+    [InlineData("/network set")]
+    public void An_away_nick_must_still_be_a_nick(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Task<bool> Type(string nick) => Commands.TypedAsync(t.App, t.Network.Server, command + " away_nick " + nick);
+        Assert.True(await Type("${N}|away"));
+        Assert.True(await Type("$N_afk"));
+        foreach (var wrong in new[] { "-lunch", "5$N", "#ann", "ann,ben", "${N}:away", "ann!user", "ann@host" })
+        {
+            Assert.False(await Type(wrong), wrong);
+        }
+
+        Assert.Equal("$N_afk", command == "/set" ? t.App.Preferences.AwayNick : t.Network.Config.AwayNick);
+    });
+
+    [Theory]
+    [InlineData("/set", "$K")]
+    [InlineData("/set", "$notset")]
+    [InlineData("/network set", "$K")]
+    [InlineData("/network set", "$notset")]
+    public void Variables_in_an_away_nick_must_be_known_and_fit(string command, string wrong) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.AddVariable("my", "suffix", "The end of a nick", () => "out", this);
+        Task<bool> Type(string nick) => Commands.TypedAsync(t.App, t.Network.Server, command + " away_nick " + nick);
+        Assert.True(await Type("$N|${my.suffix}"));
+        Assert.Equal("me|out", t.Network.AwayNick.Of("me"));
+        Assert.False(await Type(wrong));
+        Assert.Equal("me|out", t.Network.AwayNick.Of("me"));
+    });
+
+    [Fact]
     public void Network_speech_levels_go_back_to_following_the_program() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

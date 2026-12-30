@@ -340,6 +340,11 @@ public static partial class Commands
                 return Problem(c, $"{(isDefault ? "-default" : "-clear")} needs the name of one setting");
             }
         }
+        else
+        {
+            isDefault = value.TrimEnd().Equals("-default", StringComparison.OrdinalIgnoreCase);
+            isClearing = value.TrimEnd().Equals("-clear", StringComparison.OrdinalIgnoreCase);
+        }
 
         if (NotHere(c, options, name) is { } why)
         {
@@ -383,6 +388,12 @@ public static partial class Commands
 
         var wanted = isClearing ? found[0].TakesLevels ? "NONE" : found[0].IsSwitch ? "off" : ""
             : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
+        if (found[0].Name == "away_nick" && Variables.NamesIn(wanted.Replace("$N", "N", StringComparison.Ordinal))
+            .FirstOrDefault(n => !c.App.HasVariable(n) && !Variables.All.Any(v => v.Name == n && !v.NeedsPlace)) is { } unknown)
+        {
+            return Problem(c, $"The away nick can't use ${unknown}");
+        }
+
         return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" or "log_days" ? KeepLessAsync() : Finish(found[0].Write(on, wanted));
 
         Task<bool> Finish(string? wrong)

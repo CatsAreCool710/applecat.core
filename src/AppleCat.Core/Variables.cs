@@ -100,6 +100,31 @@ public static partial class Variables
         return values.Count == 0 ? group.Value : values.Contains("") ? "" : group.Value[1..^1];
     });
 
+    /// <summary>Try a letter for each variable. As in AwayNick, $N can have a suffix without braces.</summary>
+    internal static string? WhyNotAwayNick(string text)
+    {
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        if (text.Any(char.IsWhiteSpace))
+        {
+            return "A nick has no spaces";
+        }
+
+        var nick = Names().Replace(text.Replace("$N", "N", StringComparison.Ordinal),
+            m => NameIn(m.Value).Split(':')[0] switch { "" => "$", "K" => "/", _ => "N" });
+        return WhyNotNick(nick);
+    }
+
+    /// <summary>The values of variables can change between setting an away nick and using it.</summary>
+    internal static string? WhyNotNick(string nick) =>
+        nick.Length == 0 ? "The nick is empty"
+            : char.IsAsciiDigit(nick[0]) || nick[0] == '-' ? "A nick can't start with a number or a dash"
+            : nick.Any(c => char.IsControl(c) || (char.IsAscii(c) && !char.IsAsciiLetterOrDigit(c) && !@"-[]\~^_{}|`".Contains(c, StringComparison.Ordinal)))
+                ? "Type a nick, such as $N|away" : null;
+
     /// <summary>The names in a text, without what says how to write them.</summary>
     internal static IEnumerable<string> NamesIn(string text) => Names().Matches(text).Where(m => m.Value != "$$").Select(m => NameIn(m.Value).Split(':')[0]);
 

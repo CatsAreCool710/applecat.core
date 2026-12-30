@@ -624,7 +624,7 @@ See: variables
 ## away_nick
 Many channels don't like it when nicks change often, and the server can refuse it. People who write your usual nick still mention you. On networks where nicks are registered, add this one to your account too, or services may take it away.
 - `/set away_nick $N|away`: ann is ann|away while she is away, and ann again when she is back
-- `/set away_nick -clear`: keeps your nick
+- `/set -clear away_nick`: keeps your nick
 - `/network set away_nick $N_afk`: another one for this network
 - `/network set away_nick $N`: keeps your nick on this network
 
