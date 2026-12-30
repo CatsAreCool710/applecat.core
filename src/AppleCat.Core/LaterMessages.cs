@@ -44,7 +44,12 @@ public sealed class LaterMessages(ChatApp app)
     /// <summary>How late one may go out, such as when the connection was gone for a moment.</summary>
     public static readonly TimeSpan Latest = TimeSpan.FromMinutes(10);
 
+    private const string Gone = "It was sent or removed meanwhile";
+
     private bool _isSending;
+
+    // The numbers in /schedule belong to the last list that was shown.
+    internal IReadOnlyList<LaterMessage>? Shown { get; set; }
 
     /// <summary>Raised after one was added, changed, sent or removed.</summary>
     public event Action? Changed;
@@ -126,6 +131,11 @@ public sealed class LaterMessages(ChatApp app)
     public string? Edit(LaterMessage message, string text)
     {
         ArgumentNullException.ThrowIfNull(message);
+        if (!app.Settings.Later.Contains(message))
+        {
+            return Gone;
+        }
+
         if (WhyNot(PlaceOf(message), text) is { } problem)
         {
             return problem;
@@ -136,17 +146,30 @@ public sealed class LaterMessages(ChatApp app)
         return null;
     }
 
-    public void Move(LaterMessage message, DateTimeOffset at)
+    /// <summary>Changes the time. Returns why it can't be changed, or null.</summary>
+    public string? Move(LaterMessage message, DateTimeOffset at)
     {
         ArgumentNullException.ThrowIfNull(message);
+        if (!app.Settings.Later.Contains(message))
+        {
+            return Gone;
+        }
+
         (message.At, message.IsLate) = (at, false);
         Save();
+        return null;
     }
 
-    public void Remove(LaterMessage message)
+    /// <summary>Whether it was still waiting and could be removed.</summary>
+    public bool Remove(LaterMessage message)
     {
-        app.Settings.Later.Remove(message);
+        if (!app.Settings.Later.Remove(message))
+        {
+            return false;
+        }
+
         Save();
+        return true;
     }
 
     /// <summary>The network was removed.</summary>
@@ -189,13 +212,12 @@ public sealed class LaterMessages(ChatApp app)
             return $"Can't send it: {obstacle}";
         }
 
-        if (!app.Settings.Later.Remove(message))
+        // Out of the list first. Should AppleCat end just now, it is better lost than said twice.
+        if (!Remove(message))
         {
-            return "It isn't waiting any more";
+            return Gone;
         }
 
-        // Out of the list first. Should AppleCat end just now, it is better lost than said twice.
-        Save();
         var network = NetworkOf(message)!;
         var where = network.Find(message.Name) ?? network.Open(message.Name, ConversationKind.Chat);
         if (await Commands.DoAsync(app, where, message.Text))
@@ -222,9 +244,15 @@ public sealed class LaterMessages(ChatApp app)
         _isSending = true;
         try
         {
-            var now = app.Clock.GetUtcNow();
-            foreach (var message in All.Where(m => !m.IsLate && m.At <= now).ToList())
+            foreach (var message in All)
             {
+                // The user could have moved or removed this one while another went out.
+                var now = app.Clock.GetUtcNow();
+                if (message.IsLate || message.At > now || !app.Settings.Later.Contains(message))
+                {
+                    continue;
+                }
+
                 var isTooLate = now - message.At > Latest;
                 var why = isTooLate ? Obstacle(message) : null;
                 if (!isTooLate && Obstacle(message) is null)

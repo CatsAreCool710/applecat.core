@@ -582,11 +582,11 @@ public static partial class Commands
     private static async Task<bool> Schedule(CommandCall c)
     {
         var later = c.App.Later;
-        var all = later.All;
         var (what, rest) = CommandCall.Split(c.Rest);
         var verb = what.ToUpperInvariant();
         if (verb is "" or "LIST")
         {
+            var all = later.Shown = later.All;
             foreach (var (index, message) in all.Index())
             {
                 Show(c, $"{index + 1}. {later.Describe(message)}");
@@ -604,24 +604,28 @@ public static partial class Commands
                 return await Usage(c, "schedule");
             }
 
+            var all = later.Shown ?? later.All;
             if (number < 1 || number > all.Count)
             {
                 return await Problem(c, $"There is no message {number}");
             }
 
             var message = all[number - 1];
+            if (!c.App.Settings.Later.Contains(message))
+            {
+                return await Problem(c, $"Message {number} was sent already or removed");
+            }
+
             switch (verb)
             {
                 case "EDIT":
                     return later.Edit(message, after) is { } wrong ? await Problem(c, wrong) : await Answer(c, later.Describe(message));
                 case "MOVE" when LaterMessages.ReadTime(after, now) is { } time:
-                    later.Move(message, time);
-                    return await Answer(c, later.Describe(message));
+                    return later.Move(message, time) is { } gone ? await Problem(c, gone) : await Answer(c, later.Describe(message));
                 case "MOVE":
                     return await Problem(c, WhichTime);
                 case "REMOVE":
-                    later.Remove(message);
-                    return await Answer(c, $"Removed: {message.Text}");
+                    return later.Remove(message) ? await Answer(c, $"Removed: {message.Text}") : await Problem(c, "It was sent or removed meanwhile");
                 default:
                     return await later.SendAsync(message) is not { } problem || await Problem(c, problem);
             }

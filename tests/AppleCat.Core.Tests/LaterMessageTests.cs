@@ -95,6 +95,137 @@ public sealed class LaterMessageTests
         Assert.Empty(t.App.Settings.Later);
     });
 
+    [Theory]
+    [InlineData(600)]
+    [InlineData(601)]
+    public void One_can_go_out_up_to_ten_minutes_late(int seconds) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.Null(t.App.Later.Add(t.Network.OpenChat("ann"), "hello", Noon.AddMinutes(1)));
+        clock.Advance(TimeSpan.FromSeconds(60 + seconds));
+        t.App.Later.Tick();
+        if (seconds == 600)
+        {
+            Assert.Empty(t.App.Later.All);
+            Assert.Equal("PRIVMSG ann hello", await server.Expect("PRIVMSG"));
+        }
+        else
+        {
+            Assert.True(Assert.Single(t.App.Later.All).IsLate);
+            await server.Send("PING :after");
+            await server.Expect("PONG");
+            Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+        }
+    });
+
+    [Fact]
+    public void A_message_cannot_be_changed_as_it_goes_out_or_afterwards() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var later = t.App.Later;
+        Assert.Null(later.Add(t.Network.OpenChat("ann"), "hello", Noon.AddMinutes(1)));
+        var sent = Assert.Single(later.All);
+        var changes = 0;
+        string? reason = null;
+        later.Changed += () =>
+        {
+            if (++changes == 1)
+            {
+                reason = later.Edit(sent, "changed");
+            }
+        };
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        later.Tick();
+        Assert.Equal("It was sent or removed meanwhile", reason);
+        Assert.Equal("PRIVMSG ann hello", await server.Expect("PRIVMSG"));
+        Assert.Equal(reason, later.Edit(sent, "again"));
+        Assert.Equal(reason, later.Move(sent, Noon.AddHours(1)));
+        Assert.False(later.Remove(sent));
+        Assert.Equal(1, changes);
+        Assert.Equal(("hello", Noon.AddMinutes(1)), (sent.Text, sent.At));
+    });
+
+    [Fact]
+    public void Moving_or_removing_one_as_another_goes_out_takes_effect_at_once() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var later = t.App.Later;
+        var where = t.Network.OpenChat("ann");
+        foreach (var text in new[] { "first", "second", "third" })
+        {
+            Assert.Null(later.Add(where, text, Noon.AddMinutes(1)));
+        }
+
+        var all = later.All;
+        void Change()
+        {
+            later.Changed -= Change;
+            later.Move(all[1], Noon.AddDays(1));
+            later.Remove(all[2]);
+        }
+
+        later.Changed += Change;
+        clock.Advance(TimeSpan.FromMinutes(1));
+        later.Tick();
+        Assert.Equal("PRIVMSG ann first", await server.Expect("PRIVMSG"));
+        await t.Until(() => t.Listener.Said.Any(l => l.Contains("Sent to ann", StringComparison.Ordinal)), "sent");
+        await server.Send("PING :after");
+        await server.Expect("PONG");
+        Assert.Single(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+        Assert.Same(all[1], Assert.Single(later.All));
+        Assert.DoesNotContain(t.Listener.Take(), l => l.Contains("wasn't sent", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("send")]
+    public void Numbers_stay_as_they_were_when_listed(string command) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var chat = t.Network.OpenChat("ann");
+        var later = t.App.Later;
+        Assert.Null(later.Add(chat, "first", Noon.AddMinutes(1)));
+        Assert.Null(later.Add(chat, "second", Noon.AddMinutes(2)));
+        Assert.Null(later.Add(chat, "third", Noon.AddMinutes(3)));
+        Assert.True(await Commands.TypedAsync(t.App, chat, "/schedule"));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        later.Tick();
+        Assert.Equal("PRIVMSG ann first", await server.Expect("PRIVMSG"));
+        Assert.True(await Commands.TypedAsync(t.App, chat, $"/schedule {command} 2"));
+        if (command == "send")
+        {
+            Assert.Equal("PRIVMSG ann second", await server.Expect("PRIVMSG"));
+        }
+
+        Assert.Equal("third", Assert.Single(later.All).Text);
+        Assert.False(await Commands.TypedAsync(t.App, chat, "/schedule remove 1"));
+        Assert.Contains("Message 1 was sent already", chat.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, chat, "/schedule list"));
+        Assert.True(await Commands.TypedAsync(t.App, chat, "/schedule remove 1"));
+        Assert.Empty(later.All);
+    });
+
     [Fact]
     public void One_that_is_late_waits_for_the_user() => OneThread.Run(async () =>
     {

@@ -1584,7 +1584,7 @@ Sends a message to the open channel or chat later. AppleCat has to be running an
 - `/schedule 10m Dinner is ready`: in 10 minutes. 1h30m and 2 days work as well
 - `/schedule 18:30 I'm home now`: at that time, tomorrow when it is over for today. 6:30pm works as well
 - `/schedule tomorrow 9:00 Good morning`: or a day, such as friday 18:00 or 2026-12-31 18:00
-- `/schedule`: lists them with their numbers
+- `/schedule`: lists them with their numbers. These stay the same until you ask for the list again
 - `/schedule move 1 20:00`: changes the time of the first
 - `/schedule edit 1 Good evening`: changes its text
 - `/schedule send 1`: sends it now
