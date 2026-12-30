@@ -159,7 +159,10 @@ public sealed class KeptTests
         Assert.True(await Type(t, "/layout load DAY"));
         Assert.Equal(usual, (At(cats), At(dogs), At(birds)));
         Assert.False(await Type(t, "/layout load night"));
-        Assert.True(await Type(t, "/layout remove day"));
+        var saved = t.App.Settings.Layouts["day"];
+        Assert.False(await Type(t, "/layout remove day"));
+        Assert.Same(saved, t.App.Settings.Layouts["day"]);
+        Assert.True(await Type(t, "/layout remove -yes day"));
         Assert.Empty(t.App.Layouts.Names);
         Assert.True(await Type(t, "/layout reset"));
         Assert.All(t.App.Conversations, c => Assert.Equal(0, c.Number));
