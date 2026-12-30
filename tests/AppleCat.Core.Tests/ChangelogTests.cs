@@ -48,17 +48,18 @@ public class ChangelogTests
     public void A_date_can_have_a_dash_before_it(string head, string date) => Assert.Equal(date, Assert.Single(Changelog.Read(head + "\n\n- a")).Date);
 
     [Fact]
-    public void Updaters_leave_the_downloads_out_of_the_news()
+    public void The_page_of_a_release_tells_its_news_without_the_downloads()
     {
         const string Links = "### Downloads\n\n- [App](https://example.org/file)\n\n---\n\n";
-        const string Body = "### Since the last development build\n\n- A\n\n### Everything new in the next version\n\n- B";
-        var latest = new ChangelogSection("0.4.0-dev.3", "", Links + Body);
-        var older = new ChangelogSection("0.4.0-dev.2", "", (Links + "Earlier changes").ReplaceLineEndings("\r\n"));
-        Assert.Equal(Body, Changelog.Join([latest]));
-        Assert.Equal("## 0.4.0-dev.3\n\n" + Body + "\n\n## 0.4.0-dev.2\n\nEarlier changes", Changelog.Join([latest, older]));
-        Assert.Equal(Body, Changelog.Since([latest, older], older.Version));
-        Assert.Equal(Links + Body, Changelog.Join([latest with { Date = "Unreleased" }]));
-        Assert.Equal("### Downloads\n\n- News", Changelog.Join([latest with { Text = "### Downloads\n\n- News" }]));
+        Assert.Equal([new("0.3.0", "", "### Added\n\n- A")], Changelog.OfRelease("0.3.0", (Links + "### Added\n\n- A\n").ReplaceLineEndings("\r\n")));
+        Assert.Equal([new("0.3.0", "", "### Downloads\n\n- News")], Changelog.OfRelease("0.3.0", "### Downloads\n\n- News"));
+        Assert.Equal([new("0.3.0", "", "")], Changelog.OfRelease("0.3.0", ""));
+
+        // Each development build before it has a section there.
+        var builds = Changelog.OfRelease("0.4.0-dev.12", Links + "## [0.4.0-dev.12] - 2026-12-30\n\n### Fixed\n\n- B\n\n## [0.4.0-dev.9] - 2026-12-29\n\n### Added\n\n- A");
+        Assert.Equal("## 0.4.0-dev.12, 2026-12-30\n\n### Fixed\n\n- B", Changelog.Since(builds, "0.4.0-dev.9"));
+        Assert.Equal(Changelog.Join(builds), Changelog.Since(builds, "0.3.0"));
+        Assert.Equal("", Changelog.Since(builds, "0.4.0"));
     }
 
     [Fact]
@@ -66,11 +67,11 @@ public class ChangelogTests
     {
         var all = Changelog.Read(Text);
         Assert.Equal(["0.3.0 Unreleased", "0.2.0 2026-12-20", "0.1.0 2026-12-01"], all.Select(s => $"{s.Version} {s.Date}"));
-        Assert.Equal("### Added\n\n- Three", Changelog.Since(all, "0.2.0"));
+        Assert.Equal("## 0.3.0, unreleased\n\n### Added\n\n- Three", Changelog.Since(all, "0.2.0"));
         Assert.Equal("## 0.3.0, unreleased\n\n### Added\n\n- Three\n\n## 0.2.0, 2026-12-20\n\n### Fixed\n- Two, with `code`", Changelog.Since(all, "0.1.0"));
 
         // A development build leads to the version that isn't released yet.
-        Assert.Equal("### Added\n\n- Three", Changelog.Since(all, "0.3.0-dev.7"));
+        Assert.Equal("## 0.3.0, unreleased\n\n### Added\n\n- Three", Changelog.Since(all, "0.3.0-dev.7"));
         Assert.Equal("", Changelog.Since(all, "0.3.0"));
     }
 

@@ -44,27 +44,27 @@ public static partial class Changelog
             text[(h.Index + h.Length)..(i + 1 < heads.Count ? heads[i + 1].Index : text.Length)].Trim()))];
     }
 
-    /// <summary>What changed after a version, in Markdown, with a heading for each version when there are several.</summary>
+    /// <summary>What changed after a version, in Markdown, with a heading for each version.</summary>
     public static string Since(IEnumerable<ChangelogSection> sections, string version) => Join(sections.Where(s => ProgramVersion.IsNewer(s.Version, version)));
 
-    public static string Join(IEnumerable<ChangelogSection> sections)
-    {
-        var all = sections.ToList();
-        return all.Count == 1 ? News(all[0]) : string.Join("\n\n", all.Select(s => $"## {s.Version}{(s.Date.Length > 0 ? ", " + s.Date.ToLowerInvariant() : "")}\n\n{News(s)}"));
-    }
+    public static string Join(IEnumerable<ChangelogSection> sections) =>
+        string.Join("\n\n", sections.Select(s => $"## {s.Version}{(s.Date.Length > 0 ? ", " + s.Date.ToLowerInvariant() : "")}\n\n{s.Text}"));
 
-    private static string News(ChangelogSection section)
+    /// <summary>
+    /// What the page of a release tells, without its downloads. That of a development build has a section for
+    /// each build before it too.
+    /// </summary>
+    public static ImmutableArray<ChangelogSection> OfRelease(string version, string notes)
     {
-        var text = section.Text.Trim();
-        if (section.Date.Length == 0)
+        ArgumentNullException.ThrowIfNull(notes);
+        const string Rule = "\n\n---\n\n";
+        var text = notes.ReplaceLineEndings("\n").Trim();
+        if (text.StartsWith("### Downloads\n\n- [", StringComparison.Ordinal) && text.IndexOf(Rule, StringComparison.Ordinal) is >= 0 and var end)
         {
-            var notes = text.ReplaceLineEndings("\n");
-            const string Rule = "\n\n---\n\n";
-            var end = notes.IndexOf(Rule, StringComparison.Ordinal);
-            if (end >= 0 && notes.StartsWith("### Downloads\n\n- [", StringComparison.Ordinal))
-                return notes[(end + Rule.Length)..].Trim();
+            text = text[(end + Rule.Length)..].Trim();
         }
-        return text;
+
+        return Read(text) is { Length: > 0 } its ? its : [new(version, "", text)];
     }
 
     [GeneratedRegex(@"^## \[(?<version>[^\]\n]+)\](?: - | )?(?<date>[^\n]*)$", RegexOptions.Multiline)]
