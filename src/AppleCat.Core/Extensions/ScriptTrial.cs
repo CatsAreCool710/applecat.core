@@ -236,9 +236,7 @@ internal sealed class ScriptTrial : IDisposable
     private async Task<List<string>> ExamplesAsync()
     {
         var script = Script!;
-        var timers = script.Timers.Count;
         var games = new List<string>();
-        bool HasTimers() => script.Timers.Count(t => !t.IsRepeated) > timers;
         var own = script.Commands.Select(c => c.Command).ToList();
         var chat = Network.OpenChat("ann");
         foreach (var command in own)
@@ -259,6 +257,7 @@ internal sealed class ScriptTrial : IDisposable
                     _doing = $"you type {example} in {where.Name}";
                     Sent();
                     var lines = Lines();
+                    var timers = script.Timers.Select(t => t.Number).ToHashSet();
                     var done = await TypeAsync(example, where);
                     await SettleAsync();
                     if (done == false && Lines() == lines)
@@ -268,7 +267,7 @@ internal sealed class ScriptTrial : IDisposable
 
                     // Something goes on now when it waits, or when it answers what others say.
                     CountFlood(example);
-                    var goesOn = HasTimers();
+                    var goesOn = script.Timers.Any(t => !timers.Contains(t.Number));
                     _doing = $"others answer {example}";
                     await TalkAsync();
                     await PassAsync(2);

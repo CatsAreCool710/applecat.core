@@ -64,6 +64,19 @@ public sealed class TrialTests : IDisposable
         } });
         """;
 
+    [Fact]
+    public void A_repeating_timer_does_not_hide_a_game() => OneThread.Run(async () =>
+    {
+        var result = await Try("""
+            applecat.every(600, () => {});
+            applecat.command("guess", (text, where) => {
+              if (!text) applecat.after(10, () => where.say("Time to play"));
+              where.print("OK");
+            });
+            """);
+        Assert.Contains(result.Said, l => l.Contains("a bot talks after /guess", StringComparison.Ordinal));
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
