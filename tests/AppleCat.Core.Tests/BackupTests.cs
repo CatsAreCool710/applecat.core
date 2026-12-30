@@ -192,6 +192,30 @@ public sealed class BackupTests : IDisposable
     });
 
     [Fact]
+    public void A_backup_names_the_commands_it_left_out() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        t.App.Current = t.Network.Server;
+        const string Command = "/msg NickServ IDENTIFY example";
+        t.Network.Config.CommandsOnConnect = ["/join #a", Command];
+        t.App.Settings.Aliases["mine"] = Command;
+        t.App.Settings.Aliases["hello"] = "/say hello";
+        t.App.Preferences.CommandKeys["F9"] = Command;
+        t.App.Preferences.CommandKeys["F8"] = "/join #a";
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, $"/backup create -nohistory {In("plain backup.zip")}"));
+        var answer = t.App.Announcer.Last;
+        Assert.Contains("commands of Net", answer, StringComparison.Ordinal);
+        Assert.Contains("1 alias", answer, StringComparison.Ordinal);
+        Assert.Contains("1 key", answer, StringComparison.Ordinal);
+        Assert.DoesNotContain("example", answer, StringComparison.Ordinal);
+
+        var copy = In("all settings.zip");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, $"/backup create -nohistory -password abc {copy}"));
+        Assert.EndsWith($"Backup saved to {copy}, with saved passwords", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void A_folder_of_the_user_with_that_name_stays() => OneThread.Run(async () =>
     {
         var path = await MakeAsync(hasHistory: false, password: null);

@@ -139,11 +139,40 @@ public static class Backup
     public static string LeftOut(int certificates) => certificates == 0 ? ""
         : $", but without {Wording.Count(certificates, "certificate", "certificates")} whose key isn't protected. Only a backup with a password can have {(certificates == 1 ? "it" : "them")}";
 
+    private static string CommandsLeftOut(Settings original, Settings copy)
+    {
+        var networks = original.Networks.Zip(copy.Networks).Where(pair => pair.First.CommandsOnConnect.Count > pair.Second.CommandsOnConnect.Count)
+            .Select(pair => pair.First.ToString()).ToList();
+        var aliases = original.Aliases.Count - copy.Aliases.Count;
+        var keys = original.Preferences.CommandKeys.Count - copy.Preferences.CommandKeys.Count;
+        List<string> missing = [];
+        if (networks.Count > 0)
+        {
+            missing.Add("the commands of " + Wording.And(networks));
+        }
+
+        if (aliases > 0)
+        {
+            missing.Add(Wording.Count(aliases, "alias", "aliases"));
+        }
+
+        if (keys > 0)
+        {
+            missing.Add(Wording.Count(keys, "key", "keys"));
+        }
+
+        return missing.Count == 0 ? "" : $". To include {Wording.And(missing)}, make a backup with a password";
+    }
+
     /// <summary>
     /// Makes a backup. Without a <paramref name="password"/> there are no passwords in it, and no
     /// certificates whose key is open in their file. Returns how many of those were left out.
     /// </summary>
-    public static async Task<int> CreateAsync(ChatApp app, string path, bool hasHistory, string? password)
+    public static async Task<int> CreateAsync(ChatApp app, string path, bool hasHistory, string? password) =>
+        (await CreateWithReportAsync(app, path, hasHistory, password)).Certificates;
+
+    /// <summary>Makes a backup and gives the words to add to the answer about anything left out.</summary>
+    public static async Task<(int Certificates, string LeftOut)> CreateWithReportAsync(ChatApp app, string path, bool hasHistory, string? password)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -158,6 +187,7 @@ public static class Backup
         var secrets = string.IsNullOrEmpty(password) ? null
             : app.Secrets.Names.Select(n => (Name: n, Secret: app.Secrets.Find(n))).Where(s => s.Secret is not null).ToDictionary(s => s.Name, s => s.Secret!);
         var leftOut = 0;
+        var commands = secrets is null ? CommandsLeftOut(app.Settings, settings) : "";
 
         // Beside the backup, where there is room for it, under names that nobody else has there.
         var mark = $"{path}.{Guid.NewGuid():N}";
@@ -220,7 +250,7 @@ public static class Backup
             File.Delete(newer);
         }
 
-        return leftOut;
+        return (leftOut, LeftOut(leftOut) + commands);
     }
 
     /// <summary>Marks a file among the passwords.</summary>

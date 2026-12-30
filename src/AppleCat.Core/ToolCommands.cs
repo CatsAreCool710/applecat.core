@@ -94,9 +94,9 @@ public static partial class Commands
             return await Problem(c, Directory.Exists(path) ? $"{path} is a folder. Type the name of a file" : $"There is a file {path} already");
         }
 
-        var leftOut = await Backup.CreateAsync(c.App, path, !typed.Has("nohistory"), typed["password"]);
+        var (_, leftOut) = await Backup.CreateWithReportAsync(c.App, path, !typed.Has("nohistory"), typed["password"]);
         return await Answer(c, $"Backup saved to {path}, {(typed["password"].Length > 0 ? "with" : "without")} saved passwords"
-            + Backup.LeftOut(leftOut));
+            + leftOut);
     }
 
     private static async Task<bool> RestoreBackup(CommandCall c, CommandOptions typed, string path)
