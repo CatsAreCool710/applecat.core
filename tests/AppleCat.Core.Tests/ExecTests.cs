@@ -128,7 +128,7 @@ public sealed class ExecTests : IDisposable
         Assert.Contains("1 more line wasn't sent", Lines(t));
         Assert.EndsWith("one", await server.Expect("PRIVMSG ann"), StringComparison.Ordinal);
         Assert.EndsWith("two", await server.Expect("PRIVMSG ann"), StringComparison.Ordinal);
-        Assert.DoesNotContain(server.Received, l => l.Contains("three", StringComparison.Ordinal) || l.Contains("oops", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), l => l.Contains("three", StringComparison.Ordinal) || l.Contains("oops", StringComparison.Ordinal));
     });
 
     [Fact]

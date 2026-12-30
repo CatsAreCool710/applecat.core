@@ -67,7 +67,8 @@ public sealed class DirectChatTests
         await t.Until(() => where.Name == "=anna", "renamed");
         Assert.True(await Type(t, "still you?"));
         Assert.Equal("still you?", (await ann.ReadAsync(Stop))!.Value.Text);
-        Assert.DoesNotContain(server.Received, l => l.Contains("hello", StringComparison.Ordinal) || l.Contains("=ann", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t),
+            l => l.Contains("hello", StringComparison.Ordinal) || l.Contains("still you?", StringComparison.Ordinal) || l.Contains("=ann", StringComparison.Ordinal));
 
         await ann.DisposeAsync();
         await t.Until(() => !where.IsIn, "ended");

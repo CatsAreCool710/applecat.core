@@ -221,7 +221,27 @@ internal sealed class ScriptedServer : IDisposable
         return config;
     }
 
+    /// <summary>Only what Expect has read so far. To check that nothing followed it, wait for Rest.</summary>
     public List<string> Received { get; } = [];
+
+    /// <summary>What the client sent from the given position through the last line queued before this call.</summary>
+    public async Task<IReadOnlyList<string>> Rest(TestApp t, int since = 0)
+    {
+        // A reply to a ping jumps the queue. Tags, including read receipts, wait even for user commands.
+        const string Tag = "example.org/end";
+        if (t.Network.Can("message-tags") && t.Network.Rules.AllowsTag(Tag))
+        {
+            Assert.True(await t.Network.SendAsync(irc => irc.SendTagAsync(t.Network.Nick, Tag, "1")));
+            await Expect("@+" + Tag + "=1 TAGMSG ");
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+            await Expect("END");
+        }
+
+        return Received.GetRange(since, Received.Count - since - 1);
+    }
 
     /// <summary>The name and password that the client logged in with.</summary>
     public string Login { get; private set; } = "";

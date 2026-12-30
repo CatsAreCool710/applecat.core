@@ -355,7 +355,7 @@ public sealed class OutsideTests : IDisposable
         t.Network.Config.TimedModes.Add(new() { Channel = "#a", Mode = 'b', Mask = "y!*@*", At = now.AddHours(1), Made = now });
         await server.Send(":bob!u@h MODE #a -b y!*@*");
         await t.Until(() => t.Network.Config.TimedModes.Count == 0, "gone");
-        Assert.DoesNotContain(server.Received, r => r.Contains("-b", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), r => r.Contains("-b", StringComparison.Ordinal));
     });
 
     [Fact]

@@ -71,7 +71,7 @@ public sealed class AwayNickTests
         await server.Expect("NICK me");
         await server.Send($":{expected}!u@h NICK me");
         await t.Until(() => t.Network.Nick == "me", "the usual nick");
-        Assert.Equal(2, server.Received.Count(l => l.StartsWith("NICK ", StringComparison.Ordinal)) - 1);
+        Assert.Equal(2, (await server.Rest(t)).Count(l => l.StartsWith("NICK ", StringComparison.Ordinal)) - 1);
     });
 
     [Theory]
@@ -87,7 +87,7 @@ public sealed class AwayNickTests
         await Type(t, "/back");
         await server.Send(":s 305 me :Back");
         await t.Until(() => !t.Network.IsAway, "back");
-        Assert.Single(server.Received, l => l.StartsWith("NICK ", StringComparison.Ordinal));
+        Assert.Single(await server.Rest(t), l => l.StartsWith("NICK ", StringComparison.Ordinal));
     });
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class AwayNickTests
         await Type(t, "/back");
         await server.Send(":s 305 zoe :Back");
         await t.Until(() => !t.Network.IsAway, "back");
-        Assert.DoesNotContain("NICK me", server.Received.SkipWhile(l => !l.StartsWith("USER", StringComparison.Ordinal)));
+        Assert.DoesNotContain("NICK me", (await server.Rest(t)).SkipWhile(l => !l.StartsWith("USER", StringComparison.Ordinal)));
     });
 
     [Fact]

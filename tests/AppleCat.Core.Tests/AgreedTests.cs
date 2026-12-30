@@ -80,7 +80,7 @@ public sealed class AgreedTests : IDisposable
         Assert.False(t.Network.Config.Channels[0].IsLeft);
         await server.Send(":ann!a@h PRIVMSG #a :still here");
         await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text == "still here"), "shown");
-        Assert.DoesNotContain(server.Received, r => r.StartsWith("PART", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), r => r.StartsWith("PART", StringComparison.Ordinal));
 
         // The usual reason of the user's own keeps nobody in.
         t.App.Preferences.PartMessage = new string('y', 600);
@@ -112,10 +112,14 @@ public sealed class AgreedTests : IDisposable
         t.Network.TakeBackLater("#a", 'b', "x!*@*", clock.GetUtcNow());
         t.App.Tick();
         await server.Expect("MODE #a +b");
-        clock.Advance(TimeSpan.FromSeconds(11));
-        await Task.Delay(100);
+        // The server can get the request before the wait for its answer starts.
+        await t.Until(() =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(11));
+            return !t.Conversation("#a").Asked.Contains('b');
+        }, "the list timed out");
         Assert.Single(t.Network.Config.TimedModes);
-        Assert.DoesNotContain(server.Received, r => r.Contains("-b", StringComparison.Ordinal));
+        Assert.DoesNotContain(await server.Rest(t), r => r.Contains("-b", StringComparison.Ordinal));
 
         clock.Advance(TimeSpan.FromMinutes(2));
         t.App.Tick();

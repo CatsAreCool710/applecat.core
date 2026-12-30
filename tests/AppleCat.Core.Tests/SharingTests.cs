@@ -125,8 +125,9 @@ public sealed class SharingTests : IDisposable
         await t.Until(() => !t.Conversation("#ants").IsMuted, "#ants heard again");
         await server.Send("PING :done");
         await server.Expect("PONG");
-        Assert.DoesNotContain(server.Received, l => l.Contains("*status", StringComparison.Ordinal));
-        Assert.Equal(3, server.Received.Count(l => l.StartsWith("METADATA #", StringComparison.Ordinal)));
+        var sent = await server.Rest(t);
+        Assert.DoesNotContain(sent, l => l.Contains("*status", StringComparison.Ordinal));
+        Assert.Equal(3, sent.Count(l => l.StartsWith("METADATA #", StringComparison.Ordinal)));
     });
 
     [Fact]

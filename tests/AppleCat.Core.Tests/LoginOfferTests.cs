@@ -186,7 +186,7 @@ public class LoginOfferTests
         await server.Send("@+hexdroid.org/read=m3 :bob!b@h TAGMSG me");
         await t.Until(() => t.Conversation("bob").Find("m3")!.IsRead, "read");
         Assert.False(t.Conversation("bob").Find("m2")!.IsRead);
-        Assert.Single(server.Received, l => l.Contains("/read", StringComparison.Ordinal));
+        Assert.Single(await server.Rest(t), l => l.Contains("/read", StringComparison.Ordinal));
     });
 
     [Fact]
