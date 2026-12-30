@@ -406,9 +406,11 @@ public static class TypedTime
     /// 14:05, 2:05 pm, 2026-11-30, 11-30, today, yesterday, a day of the week, or a day and a time.
     /// Those without a year or a day are the last that were, before <paramref name="now"/>.
     /// </summary>
-    public static DateTimeOffset? Parse(string text, DateTimeOffset now, TimeZoneInfo? zone = null)
+    public static DateTimeOffset? Parse(string text, DateTimeOffset now, TimeZoneInfo? zone = null) => Parse(text, now, zone ?? TimeZoneInfo.Local, out _);
+
+    internal static DateTimeOffset? Parse(string text, DateTimeOffset now, TimeZoneInfo zone, out bool hasTime)
     {
-        zone ??= TimeZoneInfo.Local;
+        hasTime = true;
         text = text.Trim();
         var here = TimeZoneInfo.ConvertTime(now, zone).DateTime;
         if (TimeOf(text) is { } only)
@@ -419,6 +421,7 @@ public static class TypedTime
 
         if (DayOf(text) is { } whole)
         {
+            hasTime = false;
             return Make(whole);
         }
 
@@ -430,7 +433,13 @@ public static class TypedTime
             }
         }
 
-        return DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var other) ? Make(other) : null;
+        if (!DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var other))
+        {
+            return null;
+        }
+
+        hasTime = other.TimeOfDay != TimeSpan.Zero || text.Contains(':', StringComparison.Ordinal);
+        return Make(other);
 
         // An hour that the clocks skipped in spring is taken as if they hadn't.
         DateTimeOffset Make(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Unspecified), zone.GetUtcOffset(at));

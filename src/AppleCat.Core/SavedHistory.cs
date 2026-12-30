@@ -115,7 +115,7 @@ public sealed partial class ChatApp
         {
             var network = Networks.FirstOrDefault(n => n.Config.Id == s.NetworkId);
             var rules = network?.Rules ?? Irc.Protocol.ServerRules.Default;
-            return new Exporter.Source(beforeDeletion ? s : s with { End = null }, network?.Title ?? s.NetworkId, NameOf(s), rules.IsChannel(s.Name), rules);
+            return new Exporter.Source(beforeDeletion ? s : s with { End = null }, network?.Title ?? RemovedNetwork, NameOf(s), rules.IsChannel(s.Name), rules);
         }).ToList();
         var now = Clock.GetUtcNow();
 

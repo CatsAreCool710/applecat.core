@@ -337,12 +337,12 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
             case ExportFormat.Html:
                 await file.WriteLineAsync($$"""
                     <!DOCTYPE html>
-                    <html>
+                    <html lang="en">
                     <head>
                     <meta charset="utf-8">
                     <meta name="viewport" content="width=device-width">
                     <title>{{WebUtility.HtmlEncode(title)}}</title>
-                    <style>:root { color-scheme: light dark } body { font-family: system-ui, sans-serif; max-width: 60em; margin: 1em auto; padding: 0 1em; overflow-wrap: anywhere } p { margin: .2em 0 } .event { font-style: italic }</style>
+                    <style>:root { color-scheme: light } a { color: inherit; text-decoration: underline } body { color:#000000; background:#FFFFFF; font-family: system-ui, sans-serif; max-width: 60em; margin: 1em auto; padding: 0 1em; overflow-wrap: anywhere } p { margin: .2em 0 } .event { font-style: italic }</style>
                     </head>
                     <body>
                     <h1>{{WebUtility.HtmlEncode(title)}}</h1>
@@ -430,8 +430,12 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
         });
         foreach (var span in FormattedText.Parse(line.Text))
         {
-            var style = choice.KeepsFormatting ? StyleOf(span.Style) : "";
-            html.Append(style.Length > 0 ? $"<span style=\"{style}\">" : "");
+            var (style, hidden) = choice.KeepsFormatting ? StyleOf(span.Style) : ("", false);
+            if (style.Length > 0)
+            {
+                html.Append(hidden ? "<span title=\"Hidden text\"" : "<span").Append(" style=\"").Append(style).Append("\">");
+            }
+
             var at = 0;
             foreach (var link in Links.Find(span.Text, rules).Where(l => IsWeb(l.Target)).OrderBy(l => l.Start))
             {
@@ -448,19 +452,27 @@ internal sealed partial class Exporter(HistoryStore history, ExportChoice choice
 
     private static bool IsWeb(string target) => Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 
-    private static string StyleOf(TextStyle style)
+    private static (string Style, bool Hidden) StyleOf(TextStyle style)
     {
-        var (front, back) = style.Reversed ? (style.Background, style.Foreground) : (style.Foreground, style.Background);
-        static string Color(TextColor color) => ReadableColors.From(color) is var c ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : "";
-        return string.Join(';', new[]
+        var front = style.Foreground is { } text ? ReadableColors.From(text) : Rgb.Black;
+        var back = style.Background is { } behind ? ReadableColors.From(behind) : Rgb.White;
+        if (style.Reversed)
+        {
+            (front, back) = (back, front);
+        }
+
+        var hidden = style.Foreground is not null && style.Background is not null && front == back;
+        var readable = ReadableColors.On(back, front);
+        var css = string.Join(';', new[]
         {
             style.Bold ? "font-weight:bold" : "",
             style.Italic ? "font-style:italic" : "",
             style.Underline || style.Strikethrough ? $"text-decoration:{(style.Underline ? "underline" : "")} {(style.Strikethrough ? "line-through" : "")}" : "",
             style.Monospace ? "font-family:monospace" : "",
-            front is { } text ? "color:" + Color(text) : "",
-            back is { } behind ? "background:" + Color(behind) : "",
+            style.Reversed || style.Foreground is not null || readable != Rgb.Black ? "color:" + ChatColors.Write(readable) : "",
+            style.Reversed || style.Background is not null ? "background:" + ChatColors.Write(back) : "",
         }.Where(s => s.Length > 0));
+        return (css, hidden);
     }
 
     private Task<ImmutableArray<StoredLine>> NextAsync(Source source, HistoryEnd through, StoredLine? after) =>

@@ -115,6 +115,32 @@ public sealed class ExportTests : IDisposable
         Assert.Contains(t.Listener.Said, s => s.Contains("-from takes a day such as 2026-12-28", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData("9pm", 21)]
+    [InlineData("9 pm", 21)]
+    [InlineData("12am", 0)]
+    [InlineData("21:00", 21)]
+    public void An_hour_at_the_end_of_an_export_is_not_a_whole_day(string time, int hour)
+    {
+        var expected = new DateTimeOffset(2026, 12, 1, hour, 0, 0, TimeSpan.Zero);
+        Assert.Equal(expected, ExportChoice.DayOf("2026-12-01 " + time, isEnd: true, isUtc: true, Noon));
+    }
+
+    [Fact]
+    public void The_file_and_page_name_say_the_network_is_gone() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var id = Guid.NewGuid().ToString("N");
+        t.App.History.Add(id, "#cats", Said("ann", "hello"));
+        var result = await t.App.ExportAllAsync(id, _folder, new ExportChoice { Format = ExportFormat.Html });
+        Assert.Null(result.Problem);
+        var path = Assert.Single(Directory.GetFiles(_folder));
+        Assert.Contains("a removed network", Path.GetFileName(path), StringComparison.Ordinal);
+        var page = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+        Assert.Contains("on a removed network", page, StringComparison.Ordinal);
+        Assert.DoesNotContain(id, page, StringComparison.Ordinal);
+    });
+
     [Fact]
     public void A_range_begins_and_ends_with_whole_days()
     {
@@ -171,9 +197,36 @@ public sealed class ExportTests : IDisposable
         Assert.Contains("<b>&lt;b&gt;:</b> &lt;script&gt;", page, StringComparison.Ordinal);
         Assert.Contains("<a href=\"https://example.org/?a=1&amp;b=&quot;x\"", page, StringComparison.Ordinal);
         Assert.Contains("<span style=\"font-weight:bold\">bold</span>", page, StringComparison.Ordinal);
-        Assert.Contains("<span style=\"color:#FF0000\">red</span>", page, StringComparison.Ordinal);
+        Assert.Contains("<span style=\"color:#E60000\">red</span>", page, StringComparison.Ordinal);
         Assert.Contains("<h2>Tuesday, 2026-12-01</h2>", page, StringComparison.Ordinal);
         Assert.EndsWith("</html>\n", page, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void The_page_says_its_language_and_shows_reversed_and_hidden_words() => OneThread.Run(async () =>
+    {
+        await using var t = With(Said("ann", "\u0016backwards\u000F \u000304,04hidden\u000F"));
+        var page = await Text(t, new ExportChoice { Format = ExportFormat.Html, KeepsFormatting = true });
+        Assert.Contains("<html lang=\"en\">", page, StringComparison.Ordinal);
+        Assert.Contains("background:#FFFFFF", page, StringComparison.Ordinal);
+        Assert.Contains("color:#FFFFFF;background:#000000\">backwards</span>", page, StringComparison.Ordinal);
+        Assert.Contains("title=\"Hidden text\"", page, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void All_message_colors_can_be_read_on_the_exported_page() => OneThread.Run(async () =>
+    {
+        var range = Enumerable.Range(0, 99);
+        await using var t = With([.. range.Select(back => Said("ann", string.Concat(range.Select(front => $"\u0003{front:D2},{back:D2}x\u000F"))))]);
+        var page = await Text(t, new ExportChoice { Format = ExportFormat.Html, KeepsFormatting = true });
+        var spans = page.Split("style=\"color:#", StringSplitOptions.None).Skip(1).ToList();
+        Assert.Equal(99 * 99, spans.Count);
+        foreach (var span in spans)
+        {
+            var front = ChatColors.Parse(span[..6])!.Value;
+            var back = ChatColors.Parse(span.Split("background:#", StringSplitOptions.None)[1][..6])!.Value;
+            Assert.True(ReadableColors.Contrast(front, back) >= ReadableColors.Enough, $"{front} on {back}");
+        }
     });
 
     [Fact]
@@ -538,11 +591,11 @@ public sealed class ExportTests : IDisposable
         Assert.DoesNotContain("</b> b</p>", page, StringComparison.Ordinal);
 
         Assert.True(await Type($"/export -all -network all -files day -nonicks {In("all")}"));
-        Assert.True(File.Exists(Path.Combine(In("all"), "gone #lost", "2026-12-01.txt")));
+        Assert.True(File.Exists(Path.Combine(In("all"), "a removed network #lost", "2026-12-01.txt")));
         Assert.True(await Type($"/export -closed -network all -zip {In("closed")}"));
         await using (var zip = await ZipFile.OpenReadAsync(In("closed.zip"), TestContext.Current.CancellationToken))
         {
-            Assert.Equal("gone #lost.txt", Assert.Single(zip.Entries).FullName);
+            Assert.Equal("a removed network #lost.txt", Assert.Single(zip.Entries).FullName);
         }
 
         // Nothing is written when something in it is wrong.

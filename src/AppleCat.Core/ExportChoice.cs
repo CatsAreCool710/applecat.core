@@ -168,9 +168,10 @@ public sealed record ExportChoice
     internal static DateTimeOffset? DayOf(string text, bool isEnd, bool isUtc, DateTimeOffset now)
     {
         var zone = isUtc ? TimeZoneInfo.Utc : TimeZoneInfo.Local;
-        if (TypedTime.Parse(text, now, zone) is not { } at || !isEnd || text.Contains(':', StringComparison.Ordinal))
+        var parsed = TypedTime.Parse(text, now, zone, out var hasTime);
+        if (parsed is not { } at || !isEnd || hasTime)
         {
-            return TypedTime.Parse(text, now, zone);
+            return parsed;
         }
 
         // Not every day has 24 hours.
