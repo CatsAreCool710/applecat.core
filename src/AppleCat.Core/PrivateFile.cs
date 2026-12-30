@@ -35,8 +35,21 @@ internal static class PrivateFile
         }
 
         var file = new FileStream(path, options);
-        Protect(path);
-        return file;
+        try
+        {
+            Protect(path);
+            return file;
+        }
+        catch
+        {
+            file.Dispose();
+            if (!replaces)
+            {
+                File.Delete(path);
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Makes an empty file if there is none, and one that is there private. For what others write, such as SQLite.</summary>
