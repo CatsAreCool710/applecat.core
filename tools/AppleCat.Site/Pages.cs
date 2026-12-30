@@ -35,18 +35,24 @@ internal static class Pages
         "applecat-plugins", "applecat-scripts", "applecat-pkgbuilds", "applecat-plugin-template", "applecat-script-template",
     };
 
+    public static string Root => Core.Extensions.Catalog.Site.AbsolutePath;
+
+    /// <summary>The address can be missing at any depth, so every link starts at the site.</summary>
+    public static void Missing(string output) =>
+        Save(output, "", 0, "Page not found", "", $"<p>There is no page at this address. Go to <a href=\"{Root}\">AppleCat</a> or <a href=\"{Root}docs/\">the guides for each version</a>.</p>\n", isMissing: true);
+
     /// <summary>Writes a page into a folder of its own.</summary>
     /// <param name="depth">How many folders it is under the front page.</param>
     /// <param name="part">Which part of the site it is in.</param>
     /// <param name="pageTitle">What the browser calls it, when that isn't the title and AppleCat.</param>
-    public static void Save(string output, string folder, int depth, string title, string part, string body, string? pageTitle = null)
+    public static void Save(string output, string folder, int depth, string title, string part, string body, string? pageTitle = null, bool isMissing = false)
     {
-        var up = string.Concat(Enumerable.Repeat("../", depth));
+        var up = isMissing ? Root : string.Concat(Enumerable.Repeat("../", depth));
         string Link(string name, string text) =>
-            $"<li><a href=\"{up}{(name == "home" ? depth == 0 ? "./" : "" : name + "/")}\"{(name == part ? " aria-current=\"true\"" : "")}>{text}</a></li>";
+            $"<li><a href=\"{up}{(name == "home" ? up.Length == 0 ? "./" : "" : name + "/")}\"{(name == part ? " aria-current=\"true\"" : "")}>{text}</a></li>";
         var path = Path.Combine(output, folder);
         Directory.CreateDirectory(path);
-        Write(Path.Combine(path, "index.html"), $"""
+        Write(Path.Combine(path, isMissing ? "404.html" : "index.html"), $"""
             <!DOCTYPE html>
             <html lang="en">
             <head>

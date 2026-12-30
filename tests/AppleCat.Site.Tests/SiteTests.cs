@@ -174,4 +174,20 @@ public sealed class SiteTests : IDisposable
 
         Assert.Empty(PageCheck.Problems(Site));
     }
+
+    [Fact]
+    public void A_missing_address_has_a_way_back_from_any_depth()
+    {
+        Guides();
+        Assert.True(File.Exists(Path.Combine(Site, "404.html")));
+        using var page = Read("404.html");
+        Assert.Equal("en", page.DocumentElement.GetAttribute("lang"));
+        Assert.NotNull(page.QuerySelector("main a[href='/applecat/']"));
+        Assert.NotNull(page.QuerySelector("main a[href='/applecat/docs/']"));
+        foreach (var node in page.QuerySelectorAll("[href]"))
+        {
+            var target = node.GetAttribute("href")!;
+            Assert.True(target.StartsWith('#') || target.StartsWith("/applecat/", StringComparison.Ordinal) || target.StartsWith("https://", StringComparison.Ordinal), target);
+        }
+    }
 }

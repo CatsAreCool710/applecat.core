@@ -83,6 +83,7 @@ internal static partial class GuidePages
             throw new InvalidDataException($"{differences} has the heading {wrong}, which isn't the title of a guide.");
         }
 
+        Missing(output);
         Save(output, "", 0, "AppleCat", "home", Home(GuideOf));
         Save(output, "docs", 1, different.Title, "docs", $"<p>Each version has guides of its own:</p>\n{Versions("../")}{text}");
         foreach (var (section, stable, dev) in all)
