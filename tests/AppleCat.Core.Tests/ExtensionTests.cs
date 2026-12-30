@@ -71,6 +71,20 @@ public sealed class ExtensionTests : IDisposable
 
     private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
 
+    [Theory]
+    [InlineData("needs 0.1.0, API 99", "needs a newer AppleCat")]
+    [InlineData("systems Elsewhere", "works only on Elsewhere")]
+    public void A_script_that_would_not_work_is_not_loaded(string need, string message) => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(all.ScriptFolder);
+        File.WriteAllText(all.ScriptPath("own"), "// @" + need);
+        Assert.False(await Type(t, "/script load own"));
+        Assert.Contains(message, Said(t)[^1], StringComparison.Ordinal);
+        Assert.Null(all.Find("own"));
+    });
+
     [Fact]
     public void A_script_gives_text_without_losing_the_draft() => OneThread.Run(async () =>
     {

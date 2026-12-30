@@ -184,12 +184,12 @@ public sealed class ExtensionList(ChatApp app)
             return $"There is no {(isPlugin ? "plugin" : "script")} {name} in {(isPlugin ? PluginFolder : ScriptFolder)}";
         }
 
-        if (!InfoOf(known, isPlugin).WorksIn(app.Kind))
+        var info = InfoOf(known, isPlugin);
+        if (WhyNotHere(info) is { } why)
         {
-            return NotFor(known);
+            return why;
         }
 
-        var info = InfoOf(known, isPlugin);
         if (info.IsLibrary)
         {
             return ReloadUsersOf(known);
@@ -253,17 +253,23 @@ public sealed class ExtensionList(ChatApp app)
     public IReadOnlyList<string> UsersOf(string library) =>
         [.. Available(isPlugin: false).Where(n => InfoOf(n, isPlugin: false).Libraries.Any(l => l.Name.Equals(library, StringComparison.OrdinalIgnoreCase)))];
 
+    /// <summary>The spelling of a library's name on disk, which matters on some systems.</summary>
+    internal string? LibraryName(string name) => Available(isPlugin: false).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Why a library that a script needs can't be used, with what to do, or null when all is well.</summary>
-    public string? WhyNoLibrary(LibraryNeed need)
+    public string? WhyNoLibrary(LibraryNeed need) => WhyNoLibrary(need, out _);
+
+    internal string? WhyNoLibrary(LibraryNeed need, out string known)
     {
-        if (Available(isPlugin: false).FirstOrDefault(n => n.Equals(need.Name, StringComparison.OrdinalIgnoreCase)) is not { } known)
+        known = LibraryName(need.Name) ?? "";
+        if (known.Length == 0)
         {
             return $"It needs the library {need}, which isn't here. To get it, type /script install {need.Name}";
         }
 
         var info = InfoOf(known, isPlugin: false);
         return !info.IsLibrary ? $"It needs the library {need}, but you have another script that is called {known}. Give that one another name"
-            : need.Version.Length > 0 && ProgramVersion.IsNewer(need.Version, info.Version) ? $"It needs the library {need}, and {(info.Version.Length > 0 ? info.Version : "one without a version")} is here. To update it, type /script update {need.Name}"
+            : need.Version.Length > 0 && !ProgramVersion.IsAtLeast(info.Version, need.Version) ? $"It needs the library {need}, and {(info.Version.Length > 0 ? info.Version : "one without a version")} is here. To update it, type /script update {need.Name}"
             : null;
     }
 
@@ -609,8 +615,36 @@ public sealed class ExtensionList(ChatApp app)
             var source = File.ReadAllText(ScriptPath(name));
             var own = ScriptFacts.Of(source);
 
-            // What its libraries do, it does.
-            return own with { Uses = own.Uses.Union(ExtensionInfo.OfScript(name, source) is { IsLibrary: false } info ? info.Libraries.SelectMany(l => FactsOf(l.Name).Uses) : []) };
+            // What its libraries do, it does. Even a circle of names must be possible to describe.
+            var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+            var left = new Queue<LibraryNeed>(ExtensionInfo.OfScript(name, source).Libraries);
+            var uses = own.Uses.ToBuilder();
+            while (left.TryDequeue(out var need))
+            {
+                if (!read.Add(need.Name) || LibraryName(need.Name) is not { } known)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var text = File.ReadAllText(ScriptPath(known));
+                    if (ExtensionInfo.OfScript(known, text) is { IsLibrary: true } library)
+                    {
+                        uses.UnionWith(ScriptFacts.Of(text).Uses);
+                        foreach (var more in library.Libraries)
+                        {
+                            left.Enqueue(more);
+                        }
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // A missing library is told of when the script is loaded.
+                }
+            }
+
+            return own with { Uses = uses.ToImmutable() };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -648,12 +682,18 @@ public sealed class ExtensionList(ChatApp app)
         return WhyNot(package.Info);
     }
 
-    internal string? WhyNot(ExtensionInfo info)
+    private string? WhyNotHere(ExtensionInfo info)
     {
         return !info.WorksHere ? $"{info.Name} works only on {info.SystemNames}"
             : !info.WorksIn(app.Kind) ? NotFor(info.Name)
             : info.Needs.Length > 0 && !ProgramVersion.Meets(info.Needs, ChatApp.Version) ? $"{info.Name} needs a newer AppleCat than this one. Update AppleCat first"
             : info.IsLibrary && !info.Libraries.IsDefaultOrEmpty ? $"{info.Name} is a library that needs another one, which can't be"
+            : null;
+    }
+
+    internal string? WhyNot(ExtensionInfo info)
+    {
+        return WhyNotHere(info) is { } why ? why
             : !info.IsPlugin && info.IsLibrary != InfoOf(info.Name, isPlugin: false).IsLibrary && Available(isPlugin: false).Contains(info.Name, StringComparer.OrdinalIgnoreCase)
                 ? $"You have {(info.IsLibrary ? "a script that is" : "a library")} called {info.Name} already. Give it another name first"
             : Available(!info.IsPlugin).Contains(info.Name, StringComparer.OrdinalIgnoreCase) ? $"There is a {(info.IsPlugin ? "script" : "plugin")} called {info.Name} already"

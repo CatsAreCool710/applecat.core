@@ -133,7 +133,7 @@ internal sealed class ScriptRunner : IDisposable
             throw new ArgumentException($"Write // @uses {name} and its version at the start of the script, so that it is installed together with it");
         }
 
-        if (all.WhyNoLibrary(needs.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? new(name, "")) is { } problem)
+        if (all.WhyNoLibrary(needs.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? new(name, ""), out var known) is { } problem)
         {
             throw new ArgumentException(problem);
         }
@@ -142,7 +142,7 @@ internal sealed class ScriptRunner : IDisposable
         try
         {
             // On the first line of its own, so that the lines of mistakes are right.
-            var read = _engine.Evaluate($"(function () {{ \"use strict\"; {File.ReadAllText(all.ScriptPath(name)).TrimStart('\uFEFF')}\n}})", LibraryMark + name);
+            var read = _engine.Evaluate($"(function () {{ \"use strict\"; {File.ReadAllText(all.ScriptPath(known)).TrimStart('\uFEFF')}\n}})", LibraryMark + known);
             _engine.Call(read);
         }
         finally

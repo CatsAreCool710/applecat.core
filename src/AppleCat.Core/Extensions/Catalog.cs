@@ -197,9 +197,9 @@ public sealed class Catalog(ChatApp app) : IDisposable
                 return $"{name} needs the library {need}, which isn't on AppleCat's site";
             }
 
-            if (need.Version.Length > 0 && ProgramVersion.IsNewer(need.Version, item.Info.Version))
+            if (need.Version.Length > 0 && !ProgramVersion.IsAtLeast(item.Info.Version, need.Version))
             {
-                return $"{name} needs the library {need}, and AppleCat's site has only {item.Info.Version}";
+                return $"{name} needs the library {need}, and AppleCat's site has only {(item.Info.Version.Length > 0 ? item.Info.Version : "one without a version")}";
             }
 
             if (all.WhyNot(item.Info) is { } why)

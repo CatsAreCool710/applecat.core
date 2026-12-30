@@ -116,7 +116,7 @@ internal sealed class ScriptTrial : IDisposable
         var all = user.Extensions;
         var info = all.InfoOf(name, isPlugin: false);
         var (folder, kind) = (all.ScriptFolder, user.Kind);
-        string[] libraries = [.. info.Libraries.Select(l => l.Name).Where(l => File.Exists(all.ScriptPath(l)))];
+        string[] libraries = [.. info.Libraries.Select(l => all.LibraryName(l.Name)).OfType<string>().Where(l => !l.Equals(name, StringComparison.OrdinalIgnoreCase))];
         return OwnThread.Run(async () =>
         {
             using var trial = new ScriptTrial(folder, name, kind, libraries);

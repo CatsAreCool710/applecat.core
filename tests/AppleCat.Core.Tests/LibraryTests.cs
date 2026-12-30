@@ -118,6 +118,94 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void A_script_gets_its_facts_only_from_libraries() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Assert.Null(Load(t, "other", "const read = () => files;"));
+        Assert.Contains("another script", Load(t, "ann", "// @uses other"), StringComparison.Ordinal);
+        Assert.Contains("Uses nothing outside AppleCat", t.App.Extensions.Describe("ann", false), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_script_that_names_itself_can_be_described() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Assert.Contains("another script", Load(t, "ann", "// @uses ann"), StringComparison.Ordinal);
+        Assert.Contains("Uses nothing outside AppleCat", t.App.Extensions.Describe("ann", false), StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Each_library_in_a_circle_is_told_of_once(int count) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(all.ScriptFolder);
+        File.WriteAllText(all.ScriptPath("one"), "// @kind library\n// @uses two\nconst read = () => files;");
+        File.WriteAllText(all.ScriptPath("two"), $"// @kind library\n// @uses {(count == 2 ? "one" : "three")}\nconst get = () => fetch;");
+        if (count == 3)
+        {
+            File.WriteAllText(all.ScriptPath("three"), "// @kind library\n// @uses one\nconst read = () => files;");
+        }
+
+        Assert.Contains("Uses files and the web", all.Describe("two", false), StringComparison.Ordinal);
+        Assert.Contains("is a library that needs another one", all.Load("one", false), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void The_library_is_opened_by_its_own_name_also_in_a_trial() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        const string Script = """
+            // Counts.
+            // @version 1.0.0
+            // @author Ann
+            // @license MIT
+            // @needs 0.1.0, API 11
+            // @uses Tally 1.0.0
+            const tally = applecat.use("Tally");
+            tally.one();
+            """;
+        Assert.Null(Load(t, "tally", Library("1.0.0", "one: oops")));
+        var problem = Load(t, "ann", Script);
+        t.Failures.Clear();
+        Assert.Contains("in the library tally,", problem, StringComparison.Ordinal);
+        Assert.Null(Load(t, "tally", Library("1.0.0", "one: () => 1")));
+        Assert.Null(Load(t, "ann", Script));
+        Assert.Empty((await ScriptTrial.RunAsync(t.App, "ann")).Problems);
+    });
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("1.0.0", false)]
+    [InlineData("2.0", true)]
+    [InlineData("2.0.1", true)]
+    public void A_needed_version_has_to_be_known_here_and_on_the_site(string version, bool works) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        var library = Library(version, "one: () => 1");
+        var script = User("ann", "1.0.0", "2.0.0");
+        Offer(("tally", library), ("ann", script));
+        Assert.Equal(works, await Type(t, "/script install ann"));
+        if (!works)
+        {
+            Assert.Contains(version.Length == 0 ? "without a version" : "has only " + version, Said(t), StringComparison.Ordinal);
+        }
+
+        Assert.Null(Load(t, "tally", library));
+        var problem = Load(t, "ann", script);
+        if (works)
+        {
+            Assert.Null(problem);
+        }
+        else
+        {
+            Assert.Contains("/script update tally", problem, StringComparison.Ordinal);
+        }
+    });
+
+    [Fact]
     public void A_script_brings_its_library_along_and_the_last_one_lets_it_go() => OneThread.Run(async () =>
     {
         await using var t = App();
