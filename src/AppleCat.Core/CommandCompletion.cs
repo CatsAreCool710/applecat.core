@@ -63,40 +63,40 @@ internal static partial class CommandCompletion
         switch (name)
         {
             case "help" when at == 1:
-                return Commands.Names(app).Concat(Help.AllTopics.Select(t => t.Name)).Append("topics").Concat(SettingHelp.Names(app)).Concat(app.Extensions.Loaded.Select(e => e.Name)).Distinct();
+                return Commands.Names(app).Concat(Help.AllTopics.Select(t => t.Name)).Append("topics").Concat(SettingHelp.Names(app)).Concat(app.Extensions.Loaded.Select(e => e.Name)).Distinct().Order(NameOrder.Usual);
             case "help" when at == 2 && Word(1) is "PLUGIN" or "SCRIPT":
-                return app.Extensions.Loaded.Where(e => e.IsPlugin == (Word(1) == "PLUGIN")).Select(e => e.Name);
+                return app.Extensions.Loaded.Where(e => e.IsPlugin == (Word(1) == "PLUGIN")).Select(e => e.Name).Order(NameOrder.Usual);
             case "help" when at == 2 && Word(1) == "SET":
-                return Options.Offered(app).Select(o => o.Name);
+                return NamesOf(app);
             case "help" when at == 2 && Word(1) == "NETWORK":
-                return Needs.In(app, Options.Network).Select(o => o.Name);
+                return Needs.In(app, Options.Network).Select(o => o.Name).Order(NameOrder.Usual);
             case "help" when at == 2 && Word(1) == "CHANSET":
-                return Needs.In(app, Options.For(here)).Select(o => o.Name);
+                return Needs.In(app, Options.For(here)).Select(o => o.Name).Order(NameOrder.Usual);
             case "exec":
                 return Commands.AfterExec(app, words);
             case "unalias" or "alias" when at == 1:
-                return app.Settings.Aliases.Keys;
+                return app.Settings.Aliases.Keys.Order(NameOrder.Usual);
             case "set" when at == 1:
-                return Options.Offered(app).Select(o => o.Name).Concat(["-add", "-remove", "-default", "-clear", "-section", "-preset"]);
+                return NamesOf(app).Concat(["-add", "-remove", "-default", "-clear", "-section", "-preset"]);
             case "set" when Word(1) == "-PRESET":
                 var offers = Options.Offered(app).Where(o => o.Owner is { Setting.Presets.IsEmpty: false });
-                return at == 2 ? offers.Select(o => o.Name) : Rest(offers.Where(o => o.Name.Equals(words[2], StringComparison.OrdinalIgnoreCase)).SelectMany(o => o.Owner!.Value.Setting.Presets.Select(p => p.Name)), words, 3);
+                return at == 2 ? offers.Select(o => o.Name).Order(NameOrder.Usual) : Rest(offers.Where(o => o.Name.Equals(words[2], StringComparison.OrdinalIgnoreCase)).SelectMany(o => o.Owner!.Value.Setting.Presets.Select(p => p.Name)), words, 3);
             case "set" when Word(1) == "-DEFAULT" && at == 2:
-                return Options.Offered(app).Select(o => o.Name).Prepend("-section");
+                return NamesOf(app).Prepend("-section");
             case "set" when Word(1) == "-SECTION" || (Word(1) == "-DEFAULT" && Word(2) == "-SECTION"):
-                return at == (Word(1) == "-DEFAULT" ? 3 : 2) ? SettingSections.In(app) : null;
+                return at == (Word(1) == "-DEFAULT" ? 3 : 2) ? SettingSections.In(app).Order(NameOrder.Usual) : null;
             case "set" when Word(1) is "-DEFAULT" or "-CLEAR":
-                return at == 2 ? Options.Offered(app).Select(o => o.Name) : null;
+                return at == 2 ? NamesOf(app) : null;
             case "set":
                 return Values(Options.Offered(app), words[1], app.Preferences, at == 2);
             case "toggle" when at == 1:
-                return Options.Offered(app).Where(o => o.IsSwitch).Select(o => o.Name);
+                return Options.Offered(app).Where(o => o.IsSwitch).Select(o => o.Name).Order(NameOrder.Usual);
             case "chanset":
                 var skipped = here.Network.Rules.IsChannel(words.ElementAtOrDefault(1) ?? "") ? 1 : 0;
                 var place = skipped == 0 ? here : here.Network.Find(words[1]) ?? here;
                 var settings = Needs.In(app, Options.For(place));
-                return at == 1 + skipped ? settings.Select(o => o.Name).Concat(["-add", "-remove", "-default", "-clear"])
-                    : Word(1 + skipped) is "-DEFAULT" or "-CLEAR" ? at == 2 + skipped ? settings.Where(o => Word(1 + skipped) == "-CLEAR" || o.Usual is not null).Select(o => o.Name) : null
+                return at == 1 + skipped ? settings.Select(o => o.Name).Order(NameOrder.Usual).Concat(["-add", "-remove", "-default", "-clear"])
+                    : Word(1 + skipped) is "-DEFAULT" or "-CLEAR" ? at == 2 + skipped ? settings.Where(o => Word(1 + skipped) == "-CLEAR" || o.Usual is not null).Select(o => o.Name).Order(NameOrder.Usual) : null
                     : Values(settings, words[1 + skipped], place, at == 2 + skipped);
             case "debug" when at == 1:
                 return ["events", "sounds", "hooks", "time", "line", "text", "errors", "memory", "off"];
@@ -347,7 +347,7 @@ internal static partial class CommandCompletion
             case "cat":
                 return Files(string.Join(' ', words.Skip(words.Count > 1 && words[1] == "-all" ? 2 : 1)) is { Length: > 0 } folders ? folders + " " : "", word);
             case "beep" when at == 1:
-                return Sounds.All.Select(s => s.File);
+                return Sounds.All.Select(s => s.File).Order(NameOrder.Usual);
             case "foreach" when at == 1:
                 return ["channel", "query", "server", "buffer"];
             case "foreach" when at == 2:
@@ -363,31 +363,34 @@ internal static partial class CommandCompletion
             case "playback" when at == 1:
                 return ["PLAY", "LIST", "CLEAR", "HELP"];
             case "znc" when at == 1:
-                return ["Help", "ListMods", "ListAvailMods", "LoadMod", "UnloadMod", "ListNetworks", "JumpNetwork", "ListChans", "ListNicks", "ListClients",
-                    "ListServers", "Attach", "Detach", "PlayBuffer", "ClearBuffer", "ClearAllBuffers", "SetBuffer", "Connect", "Disconnect", "Jump", "Topics", "Version", "Uptime"];
+                return ["Attach", "ClearAllBuffers", "ClearBuffer", "Connect", "Detach", "Disconnect", "Help", "Jump", "JumpNetwork", "ListAvailMods", "ListChans",
+                    "ListClients", "ListMods", "ListNetworks", "ListNicks", "ListServers", "LoadMod", "PlayBuffer", "SetBuffer", "Topics", "UnloadMod", "Uptime",
+                    "Version"];
             case "controlpanel" when at == 1:
-                return ["Help", "Get", "Set", "GetNetwork", "SetNetwork", "GetChan", "SetChan", "AddChan", "DelChan", "ListUsers", "AddNetwork", "DelNetwork", "ListNetworks",
-                    "AddServer", "DelServer", "Reconnect", "Disconnect", "LoadNetModule", "UnLoadNetModule", "ListMods", "ListNetMods"];
+                return ["AddChan", "AddNetwork", "AddServer", "DelChan", "DelNetwork", "DelServer", "Disconnect", "Get", "GetChan", "GetNetwork", "Help",
+                    "ListMods", "ListNetMods", "ListNetworks", "ListUsers", "LoadNetModule", "Reconnect", "Set", "SetChan", "SetNetwork", "UnLoadNetModule"];
             case "bouncerserv" when at == 1:
-                return ["help", "network", "channel", "certfp", "sasl", "user", "server"];
+                return ["certfp", "channel", "help", "network", "sasl", "server", "user"];
             case "bouncerserv" when at == 2:
                 return Word(1) switch
                 {
-                    "NETWORK" => ["create", "update", "delete", "status", "quote"],
-                    "CHANNEL" => ["status", "create", "update", "delete"],
-                    "CERTFP" => ["generate", "fingerprint"],
-                    "SASL" => ["status", "set-plain", "reset"],
-                    "USER" => ["update", "status", "run"],
+                    "NETWORK" => ["create", "delete", "quote", "status", "update"],
+                    "CHANNEL" => ["create", "delete", "status", "update"],
+                    "CERTFP" => ["fingerprint", "generate"],
+                    "SASL" => ["reset", "set-plain", "status"],
+                    "USER" => ["run", "status", "update"],
                     _ => null,
                 };
             case "ns" when at == 1:
-                return ["HELP", "IDENTIFY", "REGISTER", "GHOST", "RECOVER", "RELEASE", "REGAIN", "INFO", "SET", "CERT", "GROUP", "UNGROUP", "LISTCHANS", "STATUS", "LOGOUT", "DROP"];
+                return ["CERT", "DROP", "GHOST", "GROUP", "HELP", "IDENTIFY", "INFO", "LISTCHANS", "LOGOUT", "RECOVER", "REGAIN", "REGISTER", "RELEASE", "SET",
+                    "STATUS", "UNGROUP"];
             case "cs" when at == 1:
-                return ["HELP", "REGISTER", "INFO", "FLAGS", "ACCESS", "OP", "DEOP", "VOICE", "DEVOICE", "INVITE", "UNBAN", "SET", "AKICK", "QUIET", "UNQUIET", "RECOVER", "STATUS", "DROP"];
+                return ["ACCESS", "AKICK", "DEOP", "DEVOICE", "DROP", "FLAGS", "HELP", "INFO", "INVITE", "OP", "QUIET", "RECOVER", "REGISTER", "SET", "STATUS",
+                    "UNBAN", "UNQUIET", "VOICE"];
             case "ms" when at == 1:
-                return ["HELP", "SEND", "LIST", "READ", "DELETE", "IGNORE", "FORWARD"];
+                return ["DELETE", "FORWARD", "HELP", "IGNORE", "LIST", "READ", "SEND"];
             case "as" when at == 1:
-                return ["HELP", "AUTH", "REGISTER", "ACCOUNTINFO", "SET", "PASS", "ADDMASK", "DELMASK"];
+                return ["ACCOUNTINFO", "ADDMASK", "AUTH", "DELMASK", "HELP", "PASS", "REGISTER", "SET"];
             case "ns" or "cs" or "ms" or "hs" or "bs" or "x3" when at == 1:
                 return ["HELP"];
             case "ctcp" or "nctcp" when at == 2:
@@ -407,6 +410,8 @@ internal static partial class CommandCompletion
                     ? here.People.Select(p => p.Nick) : null;
         }
     }
+
+    private static IEnumerable<string> NamesOf(ChatApp app) => Options.Offered(app).Select(o => o.Name).Order(NameOrder.Usual);
 
     private static IEnumerable<string>? Values<T>(ImmutableArray<NamedSetting<T>> options, string name, T now, bool isFirst) => Options.Find(options, name) switch
     {

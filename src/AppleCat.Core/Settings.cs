@@ -870,6 +870,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Enter puts in the first suggestion when none was chosen, and sends when there is nothing left to put in.</summary>
     public bool EnterTakesSuggestion { get; set; }
 
+    /// <summary>/help and a name opens the help window at that, instead of answering in the message list.</summary>
+    public bool HelpOpensWindow { get; set; }
+
     /// <summary>Turns a name between colons into its emoji, as it is typed.</summary>
     public bool WritesEmoji { get; set; } = true;
 

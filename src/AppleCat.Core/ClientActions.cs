@@ -170,6 +170,12 @@ public interface IClientActions
     /// <summary>Shows a window with texts and buttons, or brings it up. False when the program has none.</summary>
     bool ShowScreen(ScreenContent screen) => false;
 
+    /// <summary>Whether the user wants /help to open the help instead of answering in the message list.</summary>
+    bool OpensHelp => false;
+
+    /// <summary>Opens the help at a place in it, in a window or a pager, or takes the one that is open there. False when the program has none.</summary>
+    bool ShowHelp(HelpPlace place) => false;
+
     /// <summary>Opens a script to change it. False when the program has no editor.</summary>
     bool EditScript(string name) => false;
 

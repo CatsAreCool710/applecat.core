@@ -586,7 +586,7 @@ public static partial class Commands
     /// <summary>Everything that can be typed after a slash now, with the user's own commands.</summary>
     public static IEnumerable<string> Names(ChatApp app) => Offered(app).Select(c => c.Name).Concat(app.Settings.Aliases.Keys)
         .Concat(app.Extensions.Commands.Select(c => c.Command.Name))
-        .Concat(ActionsOf(app).Select(a => a.Name)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+        .Concat(ActionsOf(app).Select(a => a.Name)).Distinct(StringComparer.OrdinalIgnoreCase).Order(NameOrder.Usual);
 
     /// <summary>
     /// Every command that a shortcut can run, by its name, with what it does and the script or plugin
@@ -1307,7 +1307,7 @@ public static partial class Commands
 
         if (second.Length > 0 && name.ToUpperInvariant() is "SET" or "TOGGLE" or "NETWORK" or "CHANSET" && SettingHelp.For(c.App, second, c.Conversation, name) is { } asked)
         {
-            return Tell(c, asked);
+            return Opens(c, SettingHelp.PlaceOf(c.App, second, c.Conversation, name), isSetting: true) ? Yes : Tell(c, asked);
         }
 
         // Such as /help do not disturb.
@@ -1332,16 +1332,23 @@ public static partial class Commands
         var extension = c.App.Extensions.Find(name);
         if (extension is not null && command is null && topic is null)
         {
-            return Tell(c, ExtensionHelp.Of(extension, c.Conversation));
+            return Opens(c, HelpPage.PlaceOf(extension)) ? Yes : Tell(c, ExtensionHelp.Of(extension, c.Conversation));
         }
 
         var owner = command is null ? null : ExtensionHelp.OwnerOf(c.App, command);
         var subject = SettingHelp.SubjectOf(c.App, name) is { } about ? SettingHelp.Subject(c.App, about) : null;
         var setting = SettingHelp.For(c.App, name, c.Conversation);
+        var isSubject = subject is not null && (setting is null || subject.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var isSetting = command is null && topic is null && !isSubject && setting is not null;
+        if (Opens(c, command?.Name ?? (topic is not null ? "topic-" + topic.Name : isSubject ? "topic-" + subject!.Name : isSetting ? SettingHelp.PlaceOf(c.App, name, c.Conversation) : null), isSetting))
+        {
+            return Yes;
+        }
+
         if (command is null && topic is null)
         {
             // In full, a name is the setting's, and "time" is only another word for timestamps.
-            return subject is not null && (setting is null || subject.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ? TellSubject(c, subject, setting is not null)
+            return isSubject ? TellSubject(c, subject!, setting is not null)
                 : setting is not null ? Tell(c, setting)
                 : stands.Length > 0 ? Answer(c, stands.TrimEnd())
                 : Problem(c, NotHere(c.App, name) ?? NoHelp(c.App, name));
@@ -1371,13 +1378,18 @@ public static partial class Commands
         var all = c.App.Extensions;
         if (all.Loaded.FirstOrDefault(e => e.IsPlugin == isPlugin && e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } loaded)
         {
-            return Tell(c, ExtensionHelp.Of(loaded, c.Conversation));
+            return Opens(c, HelpPage.PlaceOf(loaded)) ? Yes : Tell(c, ExtensionHelp.Of(loaded, c.Conversation));
         }
 
         var kind = isPlugin ? "plugin" : "script";
         return Problem(c, all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known
             ? $"{known} isn't loaded, and only tells how it is used when it is. /{kind} load {known} loads it" : $"There is no {kind} {name}. /{kind} list has yours");
     }
+
+    /// <summary>Opens the help there, when the user wants that instead of an answer in the list.</summary>
+    private static bool Opens(CommandCall c, string? anchor, bool isSetting = false) =>
+        anchor is not null && c.App.Client is { OpensHelp: true } client
+            && client.ShowHelp(isSetting ? HelpPage.SettingsAt(c.App, c.Conversation, anchor) : HelpPage.CommandsAt(c.App, anchor));
 
     /// <summary>Help is always read in full.</summary>
     private static Task<bool> Tell(CommandCall c, IEnumerable<string> lines)

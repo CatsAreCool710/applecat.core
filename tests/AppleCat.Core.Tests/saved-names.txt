@@ -632,6 +632,7 @@ $window
 /set full_contrast
 /set graphics_acceleration
 /set group_traffic
+/set help_window
 /set hide_levels
 /set hide_lists_when_narrow
 /set high_contrast
@@ -1694,6 +1695,7 @@ Preferences.HasNumberCommands
 Preferences.HasRoleHeadings
 Preferences.HasTerminalCommands
 Preferences.HasThickFocus
+Preferences.HelpOpensWindow
 Preferences.HiddenLevels
 Preferences.HidesChannelIds
 Preferences.HidesIdleTraffic

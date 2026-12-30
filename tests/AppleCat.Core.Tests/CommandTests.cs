@@ -563,6 +563,18 @@ public sealed class CommandTests
 
         private string _keys = "Ctrl++";
 
+        public HelpPlace? Helped { get; private set; }
+
+        public bool HasHelp { get; init; }
+
+        public bool OpensHelp { get; set; }
+
+        public bool ShowHelp(HelpPlace place)
+        {
+            Helped = place;
+            return HasHelp;
+        }
+
         public int Count { get; private set; }
 
         public Func<bool, Task<bool>>? RunForCommandAsync { get; init; }
@@ -589,6 +601,66 @@ public sealed class CommandTests
 
         return completion?.Text;
     }
+
+    [Theory]
+    [InlineData("/help join", "Commands", "join")]
+    [InlineData("/help j", "Commands", "join")]
+    [InlineData("/help levels", "Commands", "topic-levels")]
+    [InlineData("/help timestamps", "Commands", "topic-timestamps")]
+    [InlineData("/help timestamp_format", "Settings help", "set-timestamp_format")]
+    [InlineData("/help set timestamps", "Settings help", "set-timestamps")]
+    [InlineData("/help network nick", "Settings help", "network-nick")]
+    [InlineData("/help nothing_like_this", null, null)]
+    public void Help_opens_at_what_was_asked_when_wanted(string typed, string? title, string? anchor) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var client = new Client { HasHelp = true };
+        t.App.Client = client;
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        await Commands.TypedAsync(t.App, a, "/help join");
+        Assert.Null(client.Helped);
+        Assert.NotEmpty(a.Lines);
+
+        client.OpensHelp = true;
+        var before = a.Lines.Count;
+        await Commands.TypedAsync(t.App, a, typed);
+        Assert.Equal((title, anchor), (client.Helped?.Title, client.Helped?.Anchor));
+        if (client.Helped is { } place)
+        {
+            Assert.Contains($" id=\"{anchor}\">", place.Body, StringComparison.Ordinal);
+            Assert.Equal(before, a.Lines.Count);
+        }
+    });
+
+    [Fact]
+    public void Help_answers_in_the_list_where_there_is_no_window_for_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var client = new Client();
+        t.App.Client = client;
+        client.OpensHelp = true;
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        await Commands.TypedAsync(t.App, a, "/help join");
+        Assert.NotEmpty(a.Lines);
+    });
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/set ")]
+    [InlineData("/toggle ")]
+    [InlineData("/help ")]
+    [InlineData("/beep ")]
+    [InlineData("/alias ")]
+    [InlineData("/znc ")]
+    [InlineData("/ns ")]
+    public void Names_are_offered_in_the_order_of_the_alphabet(string typed) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        var names = Completion.Start(a, typed, typed.Length)!.Choices.Where(c => !c.StartsWith('-')).Select(c => c.ToLowerInvariant()).ToList();
+        Assert.True(names.Count > 5);
+        Assert.Equal(names.Order(StringComparer.Ordinal), names);
+    });
 
     [Fact]
     public void Tab_puts_the_topic_after_its_command() => OneThread.Run(async () =>

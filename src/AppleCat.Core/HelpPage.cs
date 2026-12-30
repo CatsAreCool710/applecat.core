@@ -25,6 +25,12 @@ using Markdig.Syntax.Inlines;
 
 namespace AppleCat.Core;
 
+/// <summary>A page of the help, and where in it the reading starts.</summary>
+/// <param name="Title">What the window is called.</param>
+/// <param name="Body">What is below the title, as HTML.</param>
+/// <param name="Anchor">The id of a heading in the page.</param>
+public sealed record HelpPlace(string Title, string Body, string Anchor);
+
 /// <summary>
 /// Help as a page with headings: a level 2 heading for each category, and a level 3 heading for each
 /// command. Every version of AppleCat, the help file and the website show the same.
@@ -53,7 +59,7 @@ public static class HelpPage
             Heading(page, 2, "From scripts and plugins");
             foreach (var extension in added)
             {
-                Heading(page, 3, extension.Name);
+                Heading(page, 3, extension.Name, PlaceOf(extension));
                 Write(page, extension, 4);
             }
         }
@@ -95,11 +101,49 @@ public static class HelpPage
         foreach (var (command, _) in extension.Commands)
         {
             var section = Extensions.ExtensionHelp.OfCommand(extension, command);
-            Heading(page, level, $"/{command.Name} {command.Usage}".TrimEnd());
+            Heading(page, level, $"/{command.Name} {command.Usage}".TrimEnd(), command.Name);
             Paragraph(page, command.About);
             section?.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
             List(page, (section?.Examples ?? []).Select(e => (e.Text, e.About)), hasCode: true);
         }
+    }
+
+    /// <summary>The id of what a plugin or script adds, in the page of commands.</summary>
+    internal static string PlaceOf(Extensions.Extension extension) => "from-" + extension.Name;
+
+    /// <summary>The page of commands, from a command, a topic or an extension on.</summary>
+    internal static HelpPlace CommandsAt(ChatApp app, string anchor) => new("Commands", Commands(app), anchor);
+
+    /// <summary>The page of settings, from one of them on.</summary>
+    internal static HelpPlace SettingsAt(ChatApp app, Conversation where, string anchor) => new("Settings help", Settings(app, where), anchor);
+
+    /// <summary>Every setting that there is here by subject, with a heading for each and what /help says about it.</summary>
+    /// <param name="where">Where the user is, for what is set there.</param>
+    public static string Settings(ChatApp app, Conversation where)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(where);
+        var page = new StringBuilder();
+        Paragraph(page, "/set NAME VALUE changes a setting, and /set -default NAME puts it back as it was at first.");
+        void Add(string title, IEnumerable<string> names, string of, string start)
+        {
+            Heading(page, 2, title);
+            foreach (var name in names)
+            {
+                Heading(page, 3, name, start + name);
+                (SettingHelp.For(app, name, where, of) ?? []).ToList().ForEach(l => Paragraph(page, l));
+            }
+        }
+
+        foreach (var section in Options.Offered(app).GroupBy(o => o.Section))
+        {
+            var about = SettingSections.AboutOf(section.Key);
+            Add(section.Key.Length == 0 ? "General" : about.Length > 0 ? $"{section.Key}: {about}" : section.Key, section.Select(o => o.Name), "", "set-");
+        }
+
+        Add("For a network, with /network set", Needs.In(app, Options.Network).Select(o => o.Name), "network", "network-");
+        Add("For a buffer, with /chanset", Needs.In(app, Options.For(where)).Select(o => o.Name), "chanset", "chanset-");
+        return page.ToString();
     }
 
     private static StringBuilder ByCategory(ImmutableArray<HelpCategory> categories, bool isTerminal)

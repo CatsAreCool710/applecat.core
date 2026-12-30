@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `/set help_window on` has `/help` and a name open the help at that. `IClientActions.OpensHelp` and `ShowHelp` are for programs that show it, with a `HelpPlace` to go to, and `HelpPage.Settings` has every setting of the open program
 - `MovableSecrets` keeps passwords with a key that can be moved between the system and the data folder, for programs that use the core
 - `/set password_storage` chooses where the key to saved passwords is: with the system, in AppleCat's folder, or there and locked with a password of your own. It is on Linux, and in portable copies on Windows
 - `sound_flood_together` says how many different sounds may play together with flood protection on. It is four at first, and 1 is one sound at a time.
@@ -276,6 +277,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- Names of commands, settings, sounds and aliases are completed in alphabetical order, and so is what comes after `/help`, `/ns`, `/cs` and `/znc`. What is between two words comes before letters
 - `list_newest` is on at first. Whoever left the message list on its last line comes back to the newest
 - `/set password_storage` is now called `/set secret_storage`, as it is about more than passwords: keys of scripts and plugins, channel keys and encryption keys are kept with them
 - `SystemKeys.Usual` says where the key to saved passwords goes at first, and `MovableSecrets.UsualForCopy` where a portable copy has it
