@@ -33,12 +33,6 @@ public sealed record AccountAnswer(bool IsDone, bool NeedsCode, string Text)
 /// <summary>Making an account with the server itself. Other networks have NickServ for that.</summary>
 public sealed partial class ChatNetwork
 {
-    private static readonly string[] RegisterProblems =
-    [
-        "ACCOUNT_EXISTS", "BAD_ACCOUNT_NAME", "ACCOUNT_NAME_MUST_BE_NICK", "NEED_NICK", "ALREADY_AUTHENTICATED", "WEAK_PASSWORD", "UNACCEPTABLE_PASSWORD",
-        "INVALID_EMAIL", "UNACCEPTABLE_EMAIL", "INVALID_CODE", "COMPLETE_CONNECTION_REQUIRED", "TEMPORARILY_UNAVAILABLE", "INVALID_PARAMS", "DISALLOWED",
-    ];
-
     private const int LongestPassword = 300;
 
     private TaskCompletionSource<AccountAnswer>? _registering;
@@ -175,7 +169,7 @@ public sealed partial class ChatNetwork
     private bool TakeAccountAnswer(IrcEvent e) => _registering is { } waiting && e switch
     {
         AccountCreatedEvent made => waiting.TrySetResult(new AccountAnswer(!made.NeedsVerification, made.NeedsVerification, made.Text)),
-        ServerReplyEvent { Severity: ReplySeverity.Error } no when RegisterProblems.Contains(no.Code) => waiting.TrySetResult(new AccountAnswer(false, false, no.Text)),
+        ServerReplyEvent { Severity: ReplySeverity.Error, Command: "REGISTER" or "VERIFY" } no => waiting.TrySetResult(new AccountAnswer(false, false, no.Text)),
         _ => false,
     };
 }
