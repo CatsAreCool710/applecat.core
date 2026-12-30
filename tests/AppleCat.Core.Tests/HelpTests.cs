@@ -21,6 +21,31 @@ namespace AppleCat.Core.Tests;
 public class HelpTests
 {
     [Fact]
+    public void Each_link_on_a_commands_page_has_a_target() => OneThread.Run(async () =>
+    {
+        static void Check(string page)
+        {
+            var body = System.Xml.Linq.XElement.Parse("<div>" + page + "</div>");
+            var targets = body.Descendants().Select(e => e.Attribute("id")?.Value).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var links = body.Descendants("a").Select(a => a.Attribute("href")!.Value).ToList();
+            Assert.NotEmpty(links);
+            Assert.Empty(links.Where(l => !l.StartsWith('#') || !targets.Contains(l[1..])).Distinct());
+        }
+
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        {
+            Check(HelpPage.Commands(version));
+        }
+
+        await using var t = new TestApp();
+        var own = HelpPage.Commands(t.App);
+        Check(own);
+        Assert.Contains("href=\"#hilight\">/highlight</a>", own, StringComparison.Ordinal);
+        t.App.Kind = ClientKind.Cli;
+        Check(HelpPage.Commands(t.App));
+    });
+
+    [Fact]
     public void Every_command_has_help_with_an_example()
     {
         var missing = string.Join("\n", Commands.All.Where(c => Help.For(c) is not { Examples.Length: > 0 }).Select(c => $"{c.Name} {c.Usage}: {c.About}"));

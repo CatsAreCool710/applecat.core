@@ -106,13 +106,29 @@ public static class HelpPage
     {
         var page = new StringBuilder();
         page.Append("<p>What is in square brackets can be left out. /help and a name, such as /help join, tells about one command.</p>");
+        var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var section in categories.SelectMany(c => c.Sections))
+        {
+            if (section.Command is { } command)
+            {
+                foreach (var name in command.Aliases.Prepend(command.Name))
+                {
+                    links[name] = $"<a href=\"#{Encode(command.Name)}\">/{Encode(name)}</a>";
+                }
+            }
+            else
+            {
+                links.TryAdd(section.Name, $"<a href=\"#topic-{Encode(section.Name)}\">{Encode(section.Title)}</a>");
+            }
+        }
+
         foreach (var category in categories)
         {
             Heading(page, 2, category.Name);
             category.Paragraphs.ToList().ForEach(p => Paragraph(page, p));
             foreach (var section in category.Sections)
             {
-                Write(page, section);
+                Write(page, section, links);
             }
         }
 
@@ -218,7 +234,7 @@ public static class HelpPage
         </html>
         """;
 
-    private static void Write(StringBuilder page, HelpSection section)
+    private static void Write(StringBuilder page, HelpSection section, Dictionary<string, string> links)
     {
         if (section.Command is { } command)
         {
@@ -238,13 +254,9 @@ public static class HelpPage
         List(page, section.Examples.Select(e => (e.Text, e.About)));
         if (!section.SeeAlso.IsEmpty)
         {
-            page.Append("<p>See also ").AppendJoin(", ", section.SeeAlso.Select(Link)).Append("</p>\n");
+            page.Append("<p>See also ").AppendJoin(", ", section.SeeAlso.Select(n => links.GetValueOrDefault(n) ?? Encode(n))).Append("</p>\n");
         }
     }
-
-    /// <summary>To the command of that name, or to the topic when there is no such command.</summary>
-    private static string Link(string name) => Core.Commands.All.Any(c => c.Name == name)
-        ? $"<a href=\"#{Encode(name)}\">/{Encode(name)}</a>" : $"<a href=\"#topic-{Encode(name)}\">{Encode(Help.Topic(name)?.Title ?? name)}</a>";
 
     private static void Heading(StringBuilder page, int level, string text, string? id = null) =>
         page.Append(CultureInfo.InvariantCulture, $"<h{level}{(id is null ? "" : $" id=\"{Encode(id)}\"")}>{Encode(text)}</h{level}>\n");
