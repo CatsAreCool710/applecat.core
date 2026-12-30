@@ -372,7 +372,7 @@ In a plugin these are `WantCapability`, `Tags`, `ServerReplyEvent`, `SenderRoles
 ### Things to keep
 
 - `store.get(key, otherwise)`, `store.set(key, value)`, `store.remove(key)`, `store.keys()`: anything that JSON can hold.
-- `secrets.get(name)`, `secrets.set(name, value)`: for passwords and keys. They are kept as AppleCat keeps your passwords, encrypted for your account on this computer.
+- `secrets.get(name)`, `secrets.set(name, value)`: for passwords and keys. They are kept as AppleCat keeps your passwords, encrypted. Usually they only work for your account on this computer. If the user chose to have saved passwords go along with a copy of AppleCat's folder, so do these.
 
 ### Outside AppleCat
 
