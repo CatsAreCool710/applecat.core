@@ -396,7 +396,7 @@ So that nobody writes these again, and all of them sound the same. In a plugin t
 - `applecat.hash("sha256", text)`: what the text comes to, as `sha256sum` says it. The kinds are `md5`, `sha1`, `sha256`, `sha384` and `sha512`. Never keep a password that way. Needs API 8.
 - `applecat.uuid()`: a new random id, such as 3f1c2f0e-8a55-4c1e-9d55-0f2f5d0a7c11. Needs API 8.
 
-A script can't load another one. What several need belongs here: ask for it in an issue.
+If several of your scripts need the same functions, put them in a library of your own. See [Libraries](#libraries). For something everyone needs, ask for it in an issue.
 
 ### Names of variables
 
