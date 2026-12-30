@@ -50,6 +50,29 @@ public class BouncerPlaceTests
         return (bouncer, libera);
     }
 
+    [Theory]
+    [InlineData("bnc.example", 7001, "port")]
+    [InlineData("later.example", 6697, "address")]
+    public void The_other_networks_of_a_bouncer_move_with_it(string host, int port, string what) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var (bouncer, libera) = Both(t);
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "bnc.example", Port = 8000, Bouncer = BouncerKind.Soju, BouncerUser = "me", Nick = "me" });
+        bouncer.KnowOnBouncer("23", "left");
+        var known = t.App.Settings.BouncerNetworksKnown.Single(k => k.EndsWith("|23", StringComparison.Ordinal));
+        var edited = libera.Config.Copy();
+        edited.Host = host;
+        edited.Port = port;
+        NetworkEdits.Change(libera, edited, new Dictionary<string, string>());
+        Assert.Equal((host, port), (bouncer.Config.Host, bouncer.Config.Port));
+        Assert.Equal(("bnc.example", 8000), (other.Config.Host, other.Config.Port));
+        Assert.Same(libera, NetworkEdits.FindBouncerNetwork(t.App, bouncer, bouncer.BouncerNetworks["1"]));
+        Assert.DoesNotContain(known, t.App.Settings.BouncerNetworksKnown);
+        Assert.Contains($"soju|{host}|{port}|me|23", t.App.Settings.BouncerNetworksKnown);
+        var answer = Assert.Single(t.Listener.Said, s => s.Contains("other 1 network", StringComparison.Ordinal) && s.Contains(what, StringComparison.Ordinal));
+        Assert.Contains(libera.Server.Lines, l => answer.Contains(l.Text, StringComparison.Ordinal) && l.Text.Contains(what, StringComparison.Ordinal));
+    });
+
     [Fact]
     public void A_bouncer_is_only_in_the_list_while_there_is_a_reason() => OneThread.Run(async () =>
     {

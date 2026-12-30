@@ -226,6 +226,46 @@ public sealed partial class ChatNetwork
         (entry ?? this).Tell(null, isNew ? LineKind.Error : LineKind.Info, isNew ? Levels.ClientError : Levels.Crap, text, about);
     }
 
+    /// <summary>The other entries still point at the old address. Move those, and remember what the bouncer already offered.</summary>
+    internal void MoveBouncer(NetworkConfig to)
+    {
+        var address = !Config.Host.Equals(to.Host, StringComparison.OrdinalIgnoreCase);
+        var port = Config.Port != to.Port;
+        if ((!address && !port) || Config.Bouncer == BouncerKind.None || Config.Bouncer != to.Bouncer || Config.BouncerUser != to.BouncerUser)
+        {
+            return;
+        }
+
+        var others = App.Networks.Where(n => n != this && IsOnSameBouncer(n)).ToList();
+        var from = KeyOf("");
+        var into = $"{Options.NameOf(to.Bouncer)}|{to.Host}|{to.Port}|{to.BouncerUser}|".ToLowerInvariant();
+        var legacy = $"{Options.NameOf(Config.Bouncer)}|{Config.Host}|{Config.BouncerUser}|".ToLowerInvariant();
+        var known = App.Settings.BouncerNetworksKnown;
+        foreach (var key in known.ToList())
+        {
+            var id = key.StartsWith(from, StringComparison.Ordinal) ? key[from.Length..]
+                : key.StartsWith(legacy, StringComparison.Ordinal) && IsKnownOnBouncer(key[legacy.Length..]) ? key[legacy.Length..] : null;
+            if (id is not null)
+            {
+                known.Remove(key);
+                App.KnowBouncerNetwork(into + id);
+            }
+        }
+
+        foreach (var other in others)
+        {
+            var copy = other.Config.Copy();
+            (copy.Host, copy.Port) = (to.Host, to.Port);
+            App.ChangeNetwork(other, copy);
+        }
+
+        if (others.Count > 0)
+        {
+            var what = address && port ? "address and port" : address ? "address" : "port";
+            App.Reply(Here(), $"The other {Wording.Count(others.Count, "network", "networks")} of this bouncer {(others.Count == 1 ? "has" : "have")} the new {what} too");
+        }
+    }
+
     private string KeyOf(string id) => $"{Options.NameOf(Config.Bouncer)}|{Config.Host}|{Config.Port}|{Config.BouncerUser}|{id}".ToLowerInvariant();
 
     /// <summary>Earlier the port wasn't kept with it. What was known then still is, unless there are two bouncers that it could be of.</summary>

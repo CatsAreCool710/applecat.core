@@ -211,6 +211,7 @@ public static partial class NetworkEdits
             SetJoinsOnConnect(old, channel.Name, JoinsOnConnect(config, channel.Name));
         }
 
+        network.MoveBouncer(config);
         app.ChangeNetwork(network, config);
         if (trusted is not null)
         {
