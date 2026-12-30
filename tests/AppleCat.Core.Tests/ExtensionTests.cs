@@ -358,6 +358,71 @@ public sealed class ExtensionTests : IDisposable
         Assert.Null(PluginRunner.NativeIn(_folder, "other"));
     }
 
+    [Theory]
+    [InlineData(2, "where.fold('ann')", "e.isPublic", "where.keepsHistory", "fetch(url, { redirect: 'manual' })")]
+    [InlineData(3, "net.traffic")]
+    [InlineData(4, "net.host", "e.tags", "e.senderRoles", "e.note", "e.parameters", "applecat.on('serverReply', f)")]
+    [InlineData(4, "applecat.on('message', ({ tags, note }) => {})")]
+    [InlineData(5, "applecat.can('menus')")]
+    [InlineData(6, "where.loadOlder()", "line.replyTo")]
+    [InlineData(7, "where.line(id)", "net.keepsHistory(name)")]
+    [InlineData(8, "applecat.uuid()")]
+    [InlineData(10, "applecat.help('About')")]
+    [InlineData(11, "applecat.use('one')", "applecat.provide({})", "applecat.limit(2, 1)", "applecat.waitFor(here)",
+        "applecat.seconds('1h')", "applecat.messages(text)", "applecat.openLink(url)", "net.whisper(nick, text)",
+        "e.isTalk", "new URL(text)", "URL.canParse(text)", "applecat.command('a', { forms:{} })", "applecat.command('b', { words: {} })")]
+    [InlineData(11, "applecat.command('a', { forms })", "applecat.command('a', { words: choices, run })")]
+    public void The_script_check_knows_when_each_feature_came(int api, params string[] examples) =>
+        CheckFeatures(api, examples);
+
+    private void CheckFeatures(int api, params string[] examples)
+    {
+        Directory.CreateDirectory(_folder);
+        var file = Path.Combine(_folder, "own.js");
+        Assert.All(examples, example =>
+        {
+            List<string> Check(int needs)
+            {
+                File.WriteAllText(file, $"// A test.\n// @needs 0.1.0, API {needs}\n{example};");
+                return ExtensionCheck.Script(file);
+            }
+
+            Assert.Contains(Check(api - 1), line => line.Contains($"came with API {api}.", StringComparison.Ordinal));
+            Assert.DoesNotContain(Check(api), line => line.Contains("came with API", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public void The_check_covers_each_name_with_an_api_number_in_the_guide()
+    {
+        var guide = ScriptGuide();
+        var features = System.Text.RegularExpressions.Regex.Matches(guide, @"(?m)^- `(?:applecat\.)?(?<name>new URL|\w+)\b.*?Needs API (?<api>\d+)\.");
+        Assert.NotEmpty(features);
+        foreach (System.Text.RegularExpressions.Match feature in features)
+        {
+            var name = feature.Groups["name"].Value;
+            var api = int.Parse(feature.Groups["api"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var example = name switch
+            {
+                "new URL" => "new URL(text)",
+                "traffic" => "net.traffic",
+                "whisper" or "keepsHistory" => $"net.{name}(text)",
+                "loadOlder" or "line" => $"where.{name}(id)",
+                _ => $"applecat.{name}(text)",
+            };
+            CheckFeatures(api, example);
+        }
+    }
+
+    [Fact]
+    public void Words_and_host_can_also_be_names_of_the_scripts_own()
+    {
+        Directory.CreateDirectory(_folder);
+        var file = Path.Combine(_folder, "own.js");
+        File.WriteAllText(file, "// A test.\nconst words = [], host = 'localhost', forms = {}, note = 'later';");
+        Assert.DoesNotContain(ExtensionCheck.Script(file), line => line.Contains("came with API", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Scripts_can_be_begun_saved_and_checked() => OneThread.Run(async () =>
     {
