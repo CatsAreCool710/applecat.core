@@ -176,10 +176,16 @@ public sealed partial class Conversation
                 FindFirstUnread();
                 break;
             case nameof(Name):
-                Window!.Places.Find(p => p.Network == part.Network.Config.Id && part.Network.Names.Equals(p.Name, _names.GetValueOrDefault(part, "")))?.Name = part.Name;
+                var before = _names[part];
+                Window!.Places.Find(p => p.Network == part.Network.Config.Id && part.Network.Names.Equals(p.Name, before))?.Name = part.Name;
+                var now = new LineSource(part.Network, part.Name);
                 foreach (var (line, its) in _taken.Where(t => t.Value == part))
                 {
                     line.From = PartName(its);
+                    if (line.Source is { } source && source.Network == part.Network && part.Network.Names.Equals(source.Conversation, before))
+                    {
+                        line.Source = now;
+                    }
                 }
 
                 _names[part] = part.Name;
