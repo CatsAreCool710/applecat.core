@@ -196,12 +196,12 @@ public sealed class DailyTests
     [Fact]
     public void A_private_chat_goes_along_to_another_nick() => Run(async (_, t) =>
     {
-        t.Network.Handle(From("dora", "hi"));
+        t.Network.Handle(From("dora", "hi") with { Account = "dora" });
         var chat = t.Conversation("dora");
-        t.Network.Handle(From("dora_", "me again"));
+        t.Network.Handle(From("dora_", "me again") with { Account = "Dora" });
         Assert.Same(chat, t.Conversation("dora_"));
         Assert.Null(t.Network.Find("dora"));
-        Assert.Contains(chat.Lines, l => l.Text == "dora is dora_ now, from the same address");
+        Assert.Contains(chat.Lines, l => l.Text == "dora is dora_ now, with the same account and address");
 
         // The old nick is theirs again when they use it.
         t.Network.Handle(From("dora", "and back"));
@@ -224,6 +224,38 @@ public sealed class DailyTests
         t.App.Preferences.FollowsChats = false;
         t.Network.Handle(From("eve2", "hi", host: "other.test"));
         Assert.NotNull(t.Network.Find("eve"));
+    });
+
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData("dora", null, true)]
+    [InlineData(null, "stranger", true)]
+    [InlineData("*", "*", true)]
+    [InlineData("dora", "stranger", false)]
+    public void Someone_else_from_the_same_address_has_a_chat_of_their_own(string? first, string? second, bool isTold) => Run(async (_, t) =>
+    {
+        t.Network.Handle(From("dora", "a secret") with { Account = first });
+        var chat = t.Conversation("dora");
+        t.Network.Handle(new QuitEvent(new UserInfo("dora", "u", "h.test"), "", ["#a"], false));
+        t.Listener.Take();
+        t.Network.Handle(From("stranger", "hi") with { Account = second });
+        var other = t.Conversation("stranger");
+        Assert.NotSame(chat, other);
+        Assert.Same(chat, t.Conversation("dora"));
+        Assert.DoesNotContain(other.Lines, l => l.Text == "a secret");
+        Assert.DoesNotContain(chat.Lines, l => l.Text == "hi");
+        const string note = "The same address as dora had. It can be someone else";
+        Assert.Equal(isTold ? 1 : 0, other.Lines.Count(l => l.Text == note));
+
+        // Once, and not with each message, nor for one from elsewhere.
+        t.Network.Handle(From("stranger", "again") with { Account = second });
+        t.Network.Handle(From("eve", "hi", host: "other.test"));
+        Assert.Equal(isTold ? 1 : 0, t.Network.Conversations.Sum(c => c.Lines.Count(l => l.Text.Contains("The same address", StringComparison.Ordinal))));
+
+        // A new nick that the server tells of is still the same person.
+        t.Network.Handle(new NickChangedEvent("stranger", "stranger2", [], false));
+        Assert.Same(other, t.Conversation("stranger2"));
+        await Task.CompletedTask;
     });
 
     [Fact]

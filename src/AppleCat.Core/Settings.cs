@@ -1437,7 +1437,7 @@ public sealed class Preferences : ISoundChoice
 
     public int AutoIgnoreSeconds { get; set; } = 8;
 
-    /// <summary>A private chat goes along when someone writes from another nick, but the same address.</summary>
+    /// <summary>A private chat goes along when someone writes from another nick, but the same account and address.</summary>
     public bool FollowsChats { get; set; } = true;
 
     /// <summary>Who goes away and comes back is only shown in the channel that is open, and not in all of them.</summary>

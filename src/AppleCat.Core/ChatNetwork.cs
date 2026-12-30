@@ -3367,10 +3367,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        if (isPrivate && !isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None)
-        {
-            FollowChat(e, name!);
-        }
+        var sameAddress = isPrivate && !isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None ? FollowChat(e, name!) : [];
 
         if (isPrivate && !isDirect)
         {
@@ -3433,6 +3430,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 own = OpenChat(name);
                 isNewChat = !e.IsHistory && !isDirect && (!e.IsOwn || TakesWanted(name));
+                if (sameAddress.Count > 0)
+                {
+                    Tell(own, LineKind.Info, Levels.ClientNotice, $"The same address as {Wording.Names(sameAddress)} had. It can be someone else");
+                }
             }
         }
 
@@ -4436,30 +4437,34 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// Someone new writes from the address that a chat had last. It is taken for the same person, unless
-    /// the account is another one, the other nick is still around, or something of the chat is only for that nick, such as a key.
+    /// Someone new writes from the address that a chat had last. With the same account it is the same person, unless
+    /// the other nick is still around, or something of the chat is only for that nick, such as a key. Otherwise it can be
+    /// anyone, as many people can share an address. Gives the chats that had it, when nothing says whether it is the same person.
     /// </summary>
-    private void FollowChat(MessageEvent e, string nick)
+    private IReadOnlyList<string> FollowChat(MessageEvent e, string nick)
     {
         if (!Preferences.FollowsChats || e.IsHistory || Find(nick) is not null || e.Sender is not { User.Length: > 0, Host.Length: > 0 } || Config.Conversations.Exists(c => Names.Equals(c.Name, nick)))
         {
-            return;
+            return [];
         }
 
         var address = $"{e.Sender.User}@{e.Sender.Host}";
         var fitting = Conversations.Where(c => c.Kind == ConversationKind.Chat && address.Equals(c.CameFrom?.Address, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (fitting is not [var chat] || (e.Account is { } account && chat.CameFrom?.Account is { } earlierAccount && !Names.Equals(account, earlierAccount))
+        static bool IsAccount(string? name) => name is not (null or "" or "*" or "0");
+        var unproven = fitting.Where(c => !IsAccount(e.Account) || !IsAccount(c.CameFrom?.Account)).Select(c => c.Name).ToList();
+        if (fitting.FindAll(c => IsAccount(e.Account) && Names.Equals(e.Account, c.CameFrom?.Account)) is not [var chat]
             || (_renamed.TryGetValue(chat.Name, out var now) && !now.HasGone) || Encrypts(chat.Name) || Otr.StateOf(chat.Name) != OtrState.Off || Config.Friends.Contains(chat.Name, Names)
             || Conversations.Any(c => c.Kind == ConversationKind.Channel && c.FindPerson(chat.Name) is not null))
         {
-            return;
+            return unproven;
         }
 
         var before = chat.Name;
-        Tell(chat, LineKind.Traffic, Levels.Nicks, $"{before} is {nick} now, from the same address", e);
+        Tell(chat, LineKind.Traffic, Levels.Nicks, $"{before} is {nick} now, with the same account and address", e);
         _renamed[nick] = (_renamed.Remove(before, out var earlier) ? earlier.Nick : before, App.Clock.GetUtcNow(), true);
         Strangers.Renamed(before, nick);
         Rename(chat, nick);
+        return [];
     }
 
     private void Rename(Conversation chat, string nick)

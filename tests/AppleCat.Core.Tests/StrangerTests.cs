@@ -53,6 +53,20 @@ public sealed class StrangerTests
         Assert.Contains("bob", t.Network.Config.Known);
     });
 
+    [Fact]
+    public void A_stranger_who_waited_can_have_the_address_of_someone_else() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        t.Network.Handle(From("ann", "a secret"));
+        t.App.Preferences.HoldsStrangers = true;
+        t.Network.Handle(From("bob", "hi"));
+        Assert.Null(t.Network.Find("bob"));
+        Assert.NotNull(t.Network.Find("ann"));
+        Assert.True(t.Network.Strangers.Accept("bob"));
+        Assert.Equal(["The same address as ann had. It can be someone else", "hi"], t.Conversation("bob").Lines.Where(l => l.IsChat || l.Kind == LineKind.Info).Select(l => l.PlainText));
+    });
+
     [Theory]
     [InlineData("?OTRv23?", "wants to start OTR")]
     [InlineData("data", "said something Off-the-Record")]

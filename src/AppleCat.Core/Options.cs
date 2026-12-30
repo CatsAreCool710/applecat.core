@@ -297,7 +297,7 @@ public static class Options
             Switch<Preferences>("show_modes_in_words", "Changes of modes are told in words, such as ann made bob op. Off, they are Modes: +o bob by ann", p => p.ShowsModesInWords, (p, v) => p.ShowsModesInWords = v),
             Switch<Preferences>("show_extended_join", "Joins say the account and the real name too, on servers that tell them", p => p.ShowsExtendedJoins, (p, v) => p.ShowsExtendedJoins = v),
             Switch<Preferences>("show_account_notify", "Shows in channels who logs in to an account or out of it, on servers that tell", p => p.ShowsAccounts, (p, v) => p.ShowsAccounts = v),
-            Switch<Preferences>("query_track_nick_changes", "A private chat goes along when someone writes from another nick, but the same address", p => p.FollowsChats, (p, v) => p.FollowsChats = v),
+            Switch<Preferences>("query_track_nick_changes", "A private chat goes along when someone writes from another nick, but the same account and address", p => p.FollowsChats, (p, v) => p.FollowsChats = v),
             Switch<Preferences>("auto_whowas", "Looks for who left with /whowas when a /whois finds nobody", p => p.AsksWhowas, (p, v) => p.AsksWhowas = v),
             Switch<Preferences>("whois_hide_safe_channel_id", "A /whois shows !cats for !12345cats, the channels of some old networks", p => p.HidesChannelIds, (p, v) => p.HidesChannelIds = v),
             Switch<Preferences>("kick_first_on_kickban", "With /kickban, kicks before the ban. Someone fast can be back in between", p => p.KicksBeforeBan, (p, v) => p.KicksBeforeBan = v),
