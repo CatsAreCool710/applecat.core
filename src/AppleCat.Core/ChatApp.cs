@@ -808,6 +808,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         _used.RemoveAll(c => c.Network == network && c.Kind != ConversationKind.Window);
+        ForgetClosed(network);
         Networks.Remove(network);
         Settings.Networks.Remove(network.Config);
         Later.Forget(network);
@@ -1426,7 +1427,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         var there = Conversations.Where(c => c.Kind != ConversationKind.Server).ToList();
         var known = there.Select(c => c.Buffer).ToHashSet();
         return [.. _used.Where(c => c.Kind != ConversationKind.Server && known.Contains(c.Buffer)).Concat(there.OrderByDescending(c => c.Unread > 0))
-            .Where(c => c.Buffer != Current?.Buffer).DistinctBy(c => c.Buffer).Take(most)];
+            .Select(c => c.Buffer).Where(c => c != Current?.Buffer).Distinct().Take(most)];
     }
 
     /// <summary>The one that was open last of those that are still there and fit, apart from the open one.</summary>

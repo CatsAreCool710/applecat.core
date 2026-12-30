@@ -71,6 +71,34 @@ public sealed partial class ChatApp
         }
     }
 
+    private void ForgetClosed(ChatNetwork network)
+    {
+        var other = Networks.FirstOrDefault(n => n != network);
+        for (var i = _closed.Count - 1; i >= 0; i--)
+        {
+            var closed = _closed[i];
+            if (closed.Network != network)
+            {
+                continue;
+            }
+
+            // A buffer of the user's own can be opened on another network.
+            if (closed.Window is { } window && other is not null)
+            {
+                if (window.Network == network.Config.Id)
+                {
+                    window.Network = "";
+                }
+
+                _closed[i] = closed with { Network = other };
+            }
+            else
+            {
+                _closed.RemoveAt(i);
+            }
+        }
+    }
+
     /// <summary>Whether <see cref="ReopenBufferAsync"/> has something to open.</summary>
     public bool CanReopen => _closed.Exists(CanOpen);
 

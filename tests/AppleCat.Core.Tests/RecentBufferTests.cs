@@ -22,6 +22,21 @@ namespace AppleCat.Core.Tests;
 public sealed class RecentBufferTests
 {
     [Fact]
+    public void The_recent_list_gives_the_buffer_holding_a_channel_once() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        t.App.Current = a;
+        t.App.Current = b;
+        t.App.Current = t.Network.Server;
+        var both = t.App.AddWindow("both", Levels.None)!;
+        Assert.True(t.App.Hold(both, a));
+        Assert.True(t.App.Hold(both, b));
+        Assert.Same(both, Assert.Single(t.App.RecentBuffers(10)));
+    });
+
+    [Fact]
     public void Recent_buffers_are_those_used_last() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
