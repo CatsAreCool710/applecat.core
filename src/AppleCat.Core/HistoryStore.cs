@@ -566,13 +566,18 @@ public sealed class HistoryStore : IAsyncDisposable
         kept.ExecuteNonQuery();
     });
 
+    internal const string ListQuery = """
+        SELECT network, conversation, COUNT(*), MIN(time), MAX(time), MAX(id)
+        FROM kept_lines WHERE id NOT IN (SELECT id FROM lines INDEXED BY gone WHERE is_deleted <> 0)
+        GROUP BY network, conversation ORDER BY MAX(time) DESC
+        """;
+
     /// <summary>Every conversation that something is kept from, with how much, the latest first.</summary>
     public Task<ImmutableArray<SavedConversation>> ListAsync() => ReadListAsync(mustFinish: false);
 
     internal Task<ImmutableArray<SavedConversation>> ReadListAsync(bool mustFinish = true) => Ask(db =>
     {
-        using var command = Command(db,
-            "SELECT network, conversation, COUNT(*), MIN(time), MAX(time), MAX(id) FROM kept_lines WHERE is_deleted = 0 GROUP BY network, conversation ORDER BY MAX(time) DESC");
+        using var command = Command(db, ListQuery);
         using var reader = command.ExecuteReader();
         var found = ImmutableArray.CreateBuilder<SavedConversation>();
         while (reader.Read())
@@ -1087,6 +1092,7 @@ public sealed class HistoryStore : IAsyncDisposable
                 UNIQUE (network, conversation, time, sender, text)
             );
             CREATE INDEX IF NOT EXISTS by_time ON lines (network, conversation, time);
+            CREATE INDEX IF NOT EXISTS gone ON lines (network, conversation) WHERE is_deleted <> 0;
             CREATE INDEX IF NOT EXISTS newest ON lines (network, time) WHERE is_own = 0 AND kind <= 2;
             CREATE INDEX IF NOT EXISTS mentions ON lines (time) WHERE is_mention = 1;
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
