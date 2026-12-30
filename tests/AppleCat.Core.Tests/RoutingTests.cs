@@ -168,7 +168,7 @@ public sealed class RoutingTests
     {
         await using var t = InChannel(out var a);
         Assert.True(await Type(t, "/ignore ann JOINS PARTS"));
-        Assert.Equal(["! Ignoring ann, JOINS PARTS"], t.Listener.Take());
+        Assert.Equal(["! Ignoring ann, JOINS PARTS, on Net"], t.Listener.Take());
         Assert.True(await Type(t, "/ignore #a PUBLIC -pattern type*for my list"));
         Assert.True(await Type(t, "/ignore bob NO_ACT"));
         Assert.False(await Type(t, "/ignore cy CATS"));

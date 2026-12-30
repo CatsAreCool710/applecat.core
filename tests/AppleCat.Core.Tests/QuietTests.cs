@@ -66,6 +66,22 @@ public class QuietTests
         }
     }
 
+    [Theory]
+    [InlineData("filter")]
+    [InlineData("speechfilter")]
+    public void Only_a_dash_before_here_means_this_buffer(string command) => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a);
+        await Type(t, $"/{command} here");
+        await Type(t, $"/{command} here we go");
+        Assert.Equal(["here", "here we go"], command == "filter" ? t.App.Preferences.Filters : t.App.Preferences.SpeechFilters);
+        Assert.Empty(command == "filter" ? a.Filters : a.SpeechFilters);
+        await Type(t, $"/{command} -here");
+        Assert.Contains("here", command == "filter" ? t.App.Preferences.Filters : t.App.Preferences.SpeechFilters);
+        await Type(t, $"/{command} - here");
+        Assert.Equal(["here we go"], command == "filter" ? t.App.Preferences.Filters : t.App.Preferences.SpeechFilters);
+    });
+
     [Fact]
     public void Filters_hide_what_others_say_everywhere_or_in_one_channel() => OneThread.Run(async () =>
     {
@@ -73,7 +89,7 @@ public class QuietTests
         var b = t.Network.Open("#b", ConversationKind.Channel);
         Assert.Equal("! No filters", await Type(t, "/filter"));
         Assert.Equal("! Hiding spam", await Type(t, "/filter spam"));
-        Assert.Equal("! Hiding *advert* here", await Type(t, "/filter here *advert*"));
+        Assert.Equal("! Hiding *advert* here", await Type(t, "/filter -here *advert*"));
         Assert.Equal("! Hidden everywhere: spam. Hidden here: *advert*", await Type(t, "/filter"));
 
         t.Network.Handle(Said("ann", "Spam me"));
@@ -89,7 +105,7 @@ public class QuietTests
 
         Assert.Equal("! There is no filter nothing", await Type(t, "/filter -nothing"));
         Assert.Equal("! No longer hiding SPAM", await Type(t, "/filter -SPAM"));
-        Assert.Equal("! This channel has no filters now", await Type(t, "/filter here clear"));
+        Assert.Equal("! This channel has no filters now", await Type(t, "/filter -here clear"));
         t.Network.Handle(Said("ann", "spam advert"));
         Assert.Equal("ann: spam advert", a.Lines[^1].Spoken);
     });
@@ -100,7 +116,7 @@ public class QuietTests
         await using var t = InChannel(out var a);
         Assert.Equal("! No speech filters", await Type(t, "/speechfilter"));
         Assert.Equal("! Not speaking messages with my list", await Type(t, "/speechfilter my list"));
-        Assert.Equal("! Not speaking messages with *slots* here", await Type(t, "/speechfilter here *slots*"));
+        Assert.Equal("! Not speaking messages with *slots* here", await Type(t, "/speechfilter -here *slots*"));
         Assert.Equal("! Not spoken everywhere: my list. Not spoken here: *slots*", await Type(t, "/speechfilter"));
 
         t.Listener.Said.Clear();
@@ -112,7 +128,7 @@ public class QuietTests
         Assert.Equal(4, a.Lines.Count(l => l.IsChat));
 
         Assert.Equal("! Speaking messages again with my list", await Type(t, "/speechfilter -my list"));
-        Assert.Equal("! This buffer has no speech filters now", await Type(t, "/speechfilter here clear"));
+        Assert.Equal("! This buffer has no speech filters now", await Type(t, "/speechfilter -here clear"));
         t.Listener.Said.Clear();
         t.Network.Handle(Said("ann", "my list has slots"));
         Assert.Single(t.Listener.Said);

@@ -148,13 +148,15 @@ public sealed class PresetCommandTests : IDisposable
         await using var t = new TestApp();
         var cats = t.Network.Open("#cats", ConversationKind.Channel);
         Assert.True(await Commands.TypedAsync(t.App, cats, "/filter -here free coins"));
-        Assert.True(await Commands.TypedAsync(t.App, cats, "/filter here lottery"));
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/filter -here lottery"));
         Assert.Equal(["free coins", "lottery"], cats.Filters);
         Assert.True(await Commands.TypedAsync(t.App, cats, "/filter -here -lottery"));
         Assert.Equal(["free coins"], cats.Filters);
         Assert.True(await Commands.TypedAsync(t.App, cats, "/filter here"));
-        t.App.Preferences.Filters = ["here"];
+        Assert.Equal(["here"], t.App.Preferences.Filters);
         Assert.True(await Commands.TypedAsync(t.App, cats, "/filter -here"));
+        Assert.Equal(["here"], t.App.Preferences.Filters);
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/filter - here"));
         Assert.Empty(t.App.Preferences.Filters);
         Assert.True(await Type(t, "/markread -all"));
         Assert.True(await Type(t, "/clear -all"));

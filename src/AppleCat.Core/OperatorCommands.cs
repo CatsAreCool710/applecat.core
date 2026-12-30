@@ -109,10 +109,10 @@ public static partial class Commands
         new("umode", "[MODES]", "Shows or changes your own modes on the network, such as +i", c =>
             c.Rest.Length == 0 ? Answer(c, c.Network.OwnModeText) : c.Network.SendAsync("MODE", [c.Network.Nick, .. CommandCall.Words(c.Rest)])),
         new("ignore", "[-time 30m] [-all] [-except] [NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]",
-            "Hides someone's messages, or lists who is ignored. -all is for every network, and NO_SPEECH only stops them from being spoken", Ignore),
+            "Hides someone's messages, or lists who is ignored. -all is for every network, and NO_SPEECH only stops them from being spoken", c => Ignore(c, speech: false)),
         new("unignore", "NICK OR MASK", "Removes an ignore", Unignore),
-        new("speechignore", "[NICK, MASK OR CHANNEL]", "Shows someone's messages without speaking them, or lists for whom that is", c =>
-            c.Rest.Length > 0 ? Ignore(c.With($"{c.Rest} {LevelText.Name(Levels.NoSpeech)}")) : ListIgnored(c, i => i.Levels.HasFlag(Levels.NoSpeech), "Not spoken")),
+        new("speechignore", "[-time 30m] [-all] [NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]", "Shows someone's messages without speaking them, or lists for whom that is", c =>
+            c.Rest.Length > 0 ? Ignore(c, speech: true) : ListIgnored(c, i => i.Levels.HasFlag(Levels.NoSpeech), "Not spoken")),
         new("speechunignore", "NICK OR MASK", "Speaks their messages again", Unignore),
         new("wait", "SECONDS", "Waits before the next of the commands on connecting, or in an alias. More than 300 is milliseconds", async c =>
         {
@@ -360,11 +360,28 @@ public static partial class Commands
             ? await Usage(c, "knockout") : await KickBan(c.With($"-time {(until is null ? c.Network.Preferences.KnockoutMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture) : first)} {rest}"));
     }
 
-    private static async Task<bool> Ignore(CommandCall c)
+    private static async Task<bool> Ignore(CommandCall c, bool speech)
     {
         // Options go anywhere before the pattern, which can hold any words.
-        var at = c.Rest.IndexOf("-pattern", StringComparison.OrdinalIgnoreCase);
-        var words = CommandCall.Words(at < 0 ? c.Rest : c.Rest[..at]).ToList();
+        var rest = c.Rest;
+        var words = new List<string>();
+        while (rest.Length > 0)
+        {
+            var (word, after) = CommandCall.Split(rest);
+            if (word.Equals("-pattern", StringComparison.OrdinalIgnoreCase))
+            {
+                if (after.Length == 0)
+                {
+                    return await Problem(c, "-pattern needs some text after it");
+                }
+
+                break;
+            }
+
+            words.Add(word);
+            rest = after;
+        }
+
         var isEverywhere = words.RemoveAll(w => w.Equals("-all", StringComparison.OrdinalIgnoreCase)) > 0;
         var isExcept = words.RemoveAll(w => w.Equals("-except", StringComparison.OrdinalIgnoreCase)) > 0;
         DateTimeOffset? until = null;
@@ -386,10 +403,16 @@ public static partial class Commands
         }
 
         var who = words[0];
+        if (who.StartsWith('-'))
+        {
+            return await Problem(c, $"There is no option {who}");
+        }
+
         var what = string.Join(' ', words.Skip(1)
+            .Concat(speech ? [LevelText.Name(Levels.NoSpeech)] : [])
             .Concat(isExcept ? ["-except"] : [])
             .Concat(until is { } end ? [IgnoredLines.WriteUntil(end)] : [])
-            .Concat(at < 0 ? [] : [c.Rest[at..].Trim()]));
+            .Concat(rest.Length == 0 ? [] : [rest]));
         var ignored = IgnoredLines.Read($"{who} {what}", out var wrong);
         if (wrong is not null)
         {
@@ -408,7 +431,7 @@ public static partial class Commands
 
         c.Network.SetIgnored(who, true, what, isEverywhere);
         return await Answer(c, (isExcept ? "Never ignoring " : ignored.Levels.HasFlag(Levels.NoSpeech) ? "Not speaking " : "Ignoring ")
-            + ignored.Describe(c.App.Clock.GetUtcNow()) + (isEverywhere ? ", on every network" : ""));
+            + ignored.Describe(c.App.Clock.GetUtcNow()) + (isEverywhere ? ", on every network" : $", on {c.Network.Title}"));
     }
 
     private static Task<bool> Unignore(CommandCall c)

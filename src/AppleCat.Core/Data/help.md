@@ -616,6 +616,7 @@ See: ignore
 
 ## speechignore
 - `/speechignore bot`: shows what bot says without speaking it
+- `/speechignore bot -time 30m -pattern results`: for half an hour, only for lines with results in them
 - `/speechignore`: lists whose messages aren't spoken
 - `/speechignore #cats`: nothing from #cats is spoken
 See: speechunignore, ignore, ftts
@@ -625,13 +626,16 @@ See: speechunignore, ignore, ftts
 See: speechignore
 
 ## filter
+The word here is text like any other. Use `-here` for this channel only.
 - `/filter free coins`: hides messages with that in them
 - `/filter -here *lottery*`: only in this channel, where mentions still show
 - `/filter -free coins`: takes the first away again
+- `/filter - here`: removes a filter for the word here
 - `/filter`: lists them
 See: speechfilter, ignore, hilight
 
 ## speechfilter
+As with `/filter`, `-here` means this buffer. The word here without a dash is text to look for.
 The messages stay in the list, and only aren't spoken. For a channel with a file server, for example, which says the same thing again and again.
 - `/speechfilter for my list of`: messages with that in them aren't spoken
 - `/speechfilter -here *queue*slots*`: only in this buffer, where mentions are still spoken. With a * it is what the whole message is like

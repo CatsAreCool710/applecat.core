@@ -57,9 +57,7 @@ public static partial class Commands
         var (first, rest) = CommandCall.Split(c.Rest);
         var where = c.Conversation;
 
-        // -here alone takes away a filter with that text, when there is one.
-        var isHere = IsWordOrOption(first, "here")
-            && !(first[0] == '-' && rest.Length == 0 && list.Everywhere(c.App.Preferences).Contains("here", StringComparer.OrdinalIgnoreCase));
+        var isHere = first.Equals("-here", StringComparison.OrdinalIgnoreCase);
         var hasOwn = where.Kind == ConversationKind.Channel || (where.IsTalk && !list.IsOnlyInChannels);
         if (isHere && !hasOwn)
         {

@@ -217,6 +217,35 @@ public sealed class OperatorTests
         }
     });
 
+    [Theory]
+    [InlineData("/ignore -tiem ann")]
+    [InlineData("/ignore -patterned stuff")]
+    [InlineData("/speechignore ann -tiem 20")]
+    [InlineData("/speechignore ann WRONG")]
+    public void An_unknown_ignore_option_or_level_does_not_hide_anything(string line) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        Assert.False(await Type(t, line));
+        Assert.Empty(t.Network.Config.Ignored);
+        Assert.Contains("There is no", t.Listener.Said[^1], StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_speech_ignore_can_have_a_time_and_pattern() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Current = t.Network.Server;
+        Assert.True(await Type(t, "/speechignore ann -time 30m -pattern with -words"));
+        var said = Assert.Single(t.Listener.Take());
+        Assert.Contains("Not speaking ann", said, StringComparison.Ordinal);
+        Assert.Contains("NO_SPEECH", said, StringComparison.Ordinal);
+        Assert.Contains("with -words", said, StringComparison.Ordinal);
+        Assert.Contains("until", said, StringComparison.Ordinal);
+        Assert.Contains("Net", said, StringComparison.Ordinal);
+        Assert.False(t.Network.IsIgnored(new IrcSource("ann")));
+    });
+
     [Fact]
     public void Bans_go_by_what_was_asked_and_can_be_lifted_after_someone_left() => OneThread.Run(async () =>
     {
