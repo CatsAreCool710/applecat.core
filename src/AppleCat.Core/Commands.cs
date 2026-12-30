@@ -491,6 +491,11 @@ public static partial class Commands
     /// </summary>
     private static Task<bool> Act(CommandCall c, ClientAction action)
     {
+        if (action.RunOn is null && action.RunForCommandAsync is { } run)
+        {
+            return RunForCommandAsync(c, run);
+        }
+
         if (action.RunOn is not { } runOn || action.Place is not (ActionPlace.Message or ActionPlace.Nick))
         {
             return action.Run() ? Yes : Problem(c, "Not available now");
@@ -533,6 +538,9 @@ public static partial class Commands
 
         return action.IsFor?.Invoke(on) != false && runOn(on) ? Yes : Problem(c, "Not available for this one");
     }
+
+    private static async Task<bool> RunForCommandAsync(CommandCall c, Func<bool, Task<bool>> run) =>
+        await run(c.App.IsHushed) || await Problem(c, "Not available now");
 
     private static Task<bool> Names(CommandCall c)
     {

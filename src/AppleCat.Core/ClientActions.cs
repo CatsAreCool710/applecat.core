@@ -24,6 +24,12 @@ namespace AppleCat.Core;
 /// <param name="Run">Does it, and returns false when it can't be done just now.</param>
 public sealed record ClientAction(string Name, string About, string Keys, Func<bool> Run)
 {
+    /// <summary>
+    /// For an action that may have to wait for its answer when typed as a command. True as the
+    /// argument means no answer or question is wanted. Returns false when the action isn't available.
+    /// </summary>
+    public Func<bool, Task<bool>>? RunForCommandAsync { get; init; }
+
     /// <summary>The menu that a script or plugin wants it in.</summary>
     public ActionPlace Place { get; init; }
 

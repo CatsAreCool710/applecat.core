@@ -217,6 +217,46 @@ public sealed class CommandTests
         Assert.StartsWith("/larger is for the buffer", here.Lines[^1].Text, StringComparison.Ordinal);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_menu_command_waits_for_its_own_answer(bool quiet) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.OpenChat("ann");
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool? hushed = null;
+        t.App.Client = new Client
+        {
+            RunForCommandAsync = async silent =>
+            {
+                hushed = silent;
+                await resume.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                t.App.Announcer.Answer("Found it");
+                return true;
+            },
+        };
+
+        var before = here.Lines.Count;
+        var request = Commands.TypedAsync(t.App, here, quiet ? "/^larger" : "/larger");
+        try
+        {
+            await t.Until(() => hushed.HasValue || request.IsCompleted, "the command to start");
+            Assert.False(request.IsCompleted);
+            Assert.Equal(quiet, hushed);
+            Assert.True(await Commands.TypedAsync(t.App, here, "/echo other answer"));
+            Assert.Equal(["other answer"], here.Lines.Skip(before).Where(l => l.Kind != LineKind.Day).Select(l => l.Text));
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+
+        Assert.True(await request.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        string[] expected = quiet ? ["other answer"] : ["other answer", "Found it"];
+        Assert.Equal(expected, here.Lines.Skip(before).Where(l => l.Kind != LineKind.Day).Select(l => l.Text));
+    });
+
     [Fact]
     public void What_the_interface_can_do_is_a_command() => OneThread.Run(async () =>
     {
@@ -523,9 +563,11 @@ public sealed class CommandTests
 
         public int Count { get; private set; }
 
+        public Func<bool, Task<bool>>? RunForCommandAsync { get; init; }
+
         public IReadOnlyList<ClientAction> Actions =>
         [
-            new("larger", "Larger text", _keys, () => ++Count > 0), new("smaller", "Smaller text", "", () => false),
+            new("larger", "Larger text", _keys, () => ++Count > 0) { RunForCommandAsync = RunForCommandAsync }, new("smaller", "Smaller text", "", () => false),
         ];
 
         public string? Bind(string action, string? keys)
