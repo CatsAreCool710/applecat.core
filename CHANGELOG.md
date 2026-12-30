@@ -273,6 +273,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `/keys` with a word after it shows how it is used
+- A program can say where the system keeps deleted files, such as the Recycle Bin. A script that is removed goes there, and the answer says so
 - The download pages name the files to choose under Assets
 - On desktops Alt+Q through P and Alt+A through Semicolon give way to menus. For buffers 11 to 20 use Alt+Shift+1 to 0, or Command+Option+1 to 0 on a Mac. Use /bind Alt+Q /11 to bring a key back
 - On Windows /bind says when a new shortcut takes a key from a menu or from editing text
