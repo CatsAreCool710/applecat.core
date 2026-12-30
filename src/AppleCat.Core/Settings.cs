@@ -314,6 +314,9 @@ public sealed class ChannelConfig
     /// <summary>It has a key, which is kept with the passwords.</summary>
     public bool HasKey { get; set; }
 
+    /// <summary>We were in this channel. A server that keeps us connected may have taken us out since.</summary>
+    public bool WasJoined { get; set; }
+
     /// <summary>We left it, and it only stays open.</summary>
     public bool IsLeft { get; set; }
 

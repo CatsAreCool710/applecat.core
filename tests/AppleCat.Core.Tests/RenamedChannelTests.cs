@@ -49,6 +49,27 @@ public sealed class RenamedChannelTests
     });
 
     [Fact]
+    public void A_channel_put_back_in_the_list_after_a_rename_was_already_joined() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a")) { Server = server };
+        await t.Network.ConnectAsync();
+        await server.Accept("draft/channel-rename");
+        await server.Expect("JOIN #a");
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "in #a");
+        var here = t.Conversation("#a");
+        Assert.True(await Commands.TypedAsync(t.App, here, "/channel remove #a"));
+        Assert.Empty(t.Network.Config.Channels);
+        Assert.True(here.IsIn);
+        await server.Send(":s RENAME #a #b :moved");
+        await t.Until(() => here.Name == "#b", "renamed");
+        var known = Assert.Single(t.Network.Config.Copy().Channels);
+        Assert.Equal("#b", known.Name);
+        Assert.True(known.WasJoined);
+    });
+
+    [Fact]
     public void A_bookmark_names_the_channel_it_opens_after_a_rename() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

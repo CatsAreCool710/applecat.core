@@ -1245,6 +1245,7 @@ ChannelConfig.HasKey
 ChannelConfig.IsLeft
 ChannelConfig.Name
 ChannelConfig.Unknown
+ChannelConfig.WasJoined
 ClosedHistory: Ask
 ClosedHistory: Delete
 ClosedHistory: Keep

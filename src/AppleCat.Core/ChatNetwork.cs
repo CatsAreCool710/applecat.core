@@ -869,7 +869,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
-            Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
+            Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null) { WasJoined = ch.WasJoined })],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = c.ProxyUse != ProxyUse.On ? UsesProxy ? App.Proxy : null : new ProxySettings
             {
@@ -3049,6 +3049,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 break;
+            case ChannelsNotRestoredEvent e:
+                if (Config.Channels.RemoveAll(c => c.WasJoined && JoinsOnConnect(c) && e.Channels.Contains(c.Name, Names) && Find(c.Name)?.IsIn != true) > 0)
+                {
+                    App.SaveSoon();
+                }
+
+                break;
             case JoinedEvent e:
                 Joined(e);
                 break;
@@ -4307,7 +4314,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         where.WantsModes = false;
         where.TopicSetBy = "";
         Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts), e, isSaid: false);
-        RememberChannel(e.Channel);
+        RememberChannel(e.Channel, wasJoined: true);
         if (IsSettled)
         {
             App.Sound(SoundEvent.OwnJoin, null);
@@ -4322,7 +4329,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _ = WatchAsync(CatchUpAsync(where, e.Time));
     }
 
-    private void RememberChannel(string channel)
+    private void RememberChannel(string channel, bool wasJoined = false)
     {
         var known = Config.Channels.Find(c => Names.Equals(c.Name, channel));
         if (known is null)
@@ -4332,6 +4339,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         known.HasKey = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel)) is not null;
         known.IsLeft = false;
+        known.WasJoined |= wasJoined;
         App.SaveSoon();
     }
 
@@ -5128,7 +5136,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         where.Name = e.NewName;
-        RememberChannel(e.NewName);
+        RememberChannel(e.NewName, wasJoined: where.IsIn);
         App.LookAtList();
         if (waiting is { Length: > 0 })
         {

@@ -275,6 +275,48 @@ public sealed class ConnectedTests
         await server.Expect("SILENCE +bob!*@*");
     });
 
+    [Theory]
+    [InlineData(true, true, "JOIN #new")]
+    [InlineData(true, false, "JOIN #a,#b,#new")]
+    [InlineData(false, false, "JOIN #a,#b,#new")]
+    public void Channels_left_on_another_device_stay_left(bool kept, bool restored, string joins) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using (var before = new TestApp())
+        {
+            foreach (var name in new[] { "#a", "#b", "#left", "#skip" })
+            {
+                before.Network.Handle(new JoinedEvent(name, new("me"), true));
+            }
+
+            config.Channels = before.Network.Config.Copy().Channels;
+        }
+
+        config.Channels[2].IsLeft = true;
+        config.Conversations.Add(new() { Name = "#skip", SkipsJoin = true });
+        config.Channels.Add(new() { Name = "#new" });
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(persistence: kept);
+        if (kept)
+        {
+            var ping = await server.Expect("PING ");
+            if (restored)
+            {
+                await server.Send(":me!u@h JOIN #B");
+            }
+
+            await server.Send(":s PONG :" + ping[5..]);
+        }
+
+        Assert.Equal(joins, await server.Expect("JOIN "));
+        await server.Send(":me!u@h JOIN #new");
+        await t.Until(() => t.Network.Find("#new")?.IsIn == true, "joined the new channel");
+        Assert.Equal(restored ? ["#b", "#left", "#skip", "#new"] : new[] { "#a", "#b", "#left", "#skip", "#new" }, t.Network.Config.Channels.Select(c => c.Name));
+        Assert.Single(await server.Rest(t), l => l.StartsWith("JOIN ", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void Connects_joins_talks_and_leaves() => OneThread.Run(async () =>
     {
