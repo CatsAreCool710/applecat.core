@@ -874,7 +874,7 @@ public sealed partial class Conversation : ObservableObject
         if (IsMuted && Ending is { } end && end <= Network.App.Clock.GetUtcNow())
         {
             MutedUntil = null;
-            Network.App.Announcer.Personal($"{Title} no longer muted");
+            Network.App.Announcer.Personal(Network, $"{Title} no longer muted");
         }
     }
 

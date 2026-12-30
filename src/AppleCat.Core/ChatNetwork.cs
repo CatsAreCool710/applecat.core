@@ -5101,7 +5101,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (where.Speaks && !where.IsNew && !App.Announcer.Hears(where) && e.Changes.Any(c => c.Kind == ModeKind.Status && c.Value is { } nick && Names.Equals(nick, Nick)))
         {
-            App.Announcer.Personal($"{App.Announcer.NameOf(where)}, {text}");
+            App.Announcer.Personal(this, $"{App.Announcer.NameOf(where)}, {text}");
         }
 
         // What happens to us, or what we do to others. Each sound is played once, for however many people.
@@ -5293,7 +5293,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!e.IsAdded)
         {
-            if ((e.IsOwn || line.IsOwn) && Find(e.Conversation) is { } there)
+            if (Find(e.Conversation) is { } there && (e.IsOwn || (line.IsOwn && there.SpeaksMentions)))
             {
                 App.Announcer.Changed(there, $"{(e.IsOwn ? "You" : e.Sender.Name)} removed the reaction {e.Reaction}", e.IsOwn);
             }
@@ -5313,7 +5313,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             App.Sound(SoundEvent.Reacted, where, default, e.Sender.Name, where.IsPrivate);
             var text = $"{e.Sender.Name} reacted {e.Reaction} to {Wording.Shorten(line.PlainText)}";
-            if (!IsUnspoken(e.Sender, e.Conversation))
+            if (where.SpeaksMentions && !IsUnspoken(e.Sender, e.Conversation))
             {
                 App.Announcer.Added(where, text, isPersonal: true);
             }
@@ -5429,7 +5429,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Tell(null, LineKind.Info, Levels.ClientNotice, $"{told}. To let them: /accept {nick}", e, isSaid: false);
         if (!e.IsHistory && _bothers.Take() && !App.Quiet.Holds(nick, isPrivate: true))
         {
-            App.Announcer.Personal($"{told}. To let them: /accept {nick}");
+            App.Announcer.Personal(this, $"{told}. To let them: /accept {nick}");
             App.Alert(AlertKind.Mention, Server, NewLine(LineKind.Info, Levels.ClientNotice, told, e.Time), from: nick);
         }
     }
@@ -5468,7 +5468,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if (!App.Quiet.Holds(by, isPrivate: true))
             {
-                App.Announcer.Personal(text);
+                App.Announcer.Personal(this, text);
             }
 
             App.Alert(AlertKind.Mention, Server, NewLine(LineKind.Info, Levels.Invites, text, e.Time), from: by);

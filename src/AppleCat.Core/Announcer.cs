@@ -284,9 +284,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         _joinedAt = app.Clock.GetTimestamp();
     }
 
-    internal void Personal(string text)
+    internal void Personal(ChatNetwork network, string text)
     {
-        if (Preferences.Speaks && Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
+        if (Preferences.Speaks && network.Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
         {
             Say(text, interrupts: false);
         }
