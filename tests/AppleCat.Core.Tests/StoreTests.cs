@@ -172,6 +172,201 @@ public sealed class StoreTests : IDisposable
         Assert.Equal(promise, new PromiseStore(_folder).Find("IRC.example.org"));
     }
 
+    [Theory]
+    [InlineData("history_days")]
+    [InlineData("event_days")]
+    [InlineData("history_size")]
+    [InlineData("log_days")]
+    public void A_script_cannot_agree_to_a_shorter_history(string setting) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        Directory.CreateDirectory(t.App.Extensions.ScriptFolder);
+        File.WriteAllText(Path.Combine(t.App.Extensions.ScriptFolder, "changes.js"), $$"""
+            applecat.command("shorten", () => {
+              try { applecat.set("{{setting}}", "7"); }
+              catch (error) { applecat.speak(String(error)); }
+            });
+            """);
+        Assert.Null(t.App.Extensions.Load("changes", isPlugin: false));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/shorten"));
+        Assert.Contains(t.Listener.Said, s => s.Contains($"/set {setting} 7 -yes", StringComparison.Ordinal));
+        var p = t.App.Preferences;
+        Assert.Equal((0, 0, 0, 0), (p.HistoryDays, p.EventDays, p.HistoryMegabytes, p.LogDays));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Lines_arriving_after_the_question_are_not_part_of_the_answer(bool inSettings) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var id = t.Network.Config.Id;
+        var old = t.App.Clock.GetUtcNow().AddDays(-10);
+        t.App.History.Add(id, "ann", new StoredLine(old, LineKind.Message, "ann", "counted"));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set history_days 7"));
+        if (inSettings)
+        {
+            Assert.Null(await t.App.KeepLessAsync(await t.App.WouldForgetAsync(new HistoryLimits(0, 0, 0, 15))));
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set log_days 15"));
+        }
+
+        t.App.History.Add(id, "ann", new StoredLine(old.AddMinutes(1), LineKind.Message, "ann", "just imported"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set history_days 7 -yes"));
+        Assert.Equal("just imported", Assert.Single(await t.App.History.LatestAsync(id, "ann", 3)).Text);
+    });
+
+    [Theory]
+    [InlineData("history_days")]
+    [InlineData("event_days")]
+    [InlineData("history_size")]
+    [InlineData("log_days")]
+    public void An_unapproved_limit_is_reported_once_even_after_a_restart(string setting) => OneThread.Run(async () =>
+    {
+        var first = new Settings { Networks = [new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" }] };
+        await using (var t = new TestApp(settings: first, folder: _folder))
+        {
+            var limit = Options.All(t.App).Single(o => o.Name == setting);
+            Assert.Null(limit.Write(t.App.Preferences, "7"));
+            t.App.ApplyPreferences();
+            await t.Until(() => t.Listener.Said.Any(NamesSetting), "the first question", 10);
+            t.App.ApplyPreferences();
+            Assert.Single(t.Listener.Said, NamesSetting);
+            Assert.Equal(new HistoryLimits(0, 0, 0, 0), t.App.Settings.AgreedLimits);
+            new SettingsStore(_folder).Save(t.App.Settings);
+        }
+
+        var loaded = new SettingsStore(_folder).Load();
+        await using var next = new TestApp(settings: loaded, folder: _folder);
+        await next.App.StartAsync();
+        Assert.Single(next.Listener.Said, NamesSetting);
+        Assert.True(await Commands.TypedAsync(next.App, next.Network.Server, $"/set {setting} 7 -yes"));
+        Assert.Equal(HistoryLimits.Of(next.App.Preferences), next.App.Settings.AgreedLimits);
+
+        bool NamesSetting(string text) => text.Contains($"/set {setting} 7 -yes", StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void One_question_counts_each_line_once_and_only_old_files() => OneThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var path = Path.Combine(_folder, "active.txt");
+        File.WriteAllText(path, "old log");
+        File.SetLastWriteTimeUtc(path, now.AddDays(-10).UtcDateTime);
+        File.WriteAllLines(Path.Combine(_folder, "own-logs.txt"), [path]);
+        await using var t = new TestApp(folder: _folder);
+        var id = t.Network.Config.Id;
+        for (var i = 0; i < 4000; i++)
+        {
+            var age = i < 100 ? 40 : 10;
+            t.App.History.Add(id, "ann", new StoredLine(now.AddDays(-age).AddSeconds(i),
+                i % 2 == 0 ? LineKind.Traffic : LineKind.Message, "ann", $"{i} {new string('x', 300)}"));
+        }
+
+        var change = await t.App.WouldForgetAsync(new HistoryLimits(30, 7, 1, 7));
+        Assert.Null(change.Problem);
+        Assert.InRange(change.Lines, 2051, 3999);
+        Assert.Equal(1, change.Files);
+        Assert.Contains("lines of history and 1 log file for good", change.Question, StringComparison.Ordinal);
+        File.AppendAllText(path, "more");
+        t.App.History.Add(id, "ann", new StoredLine(now.AddDays(-90), LineKind.Message, "ann", "newly imported"));
+        Assert.Null(await t.App.KeepLessAsync(change));
+        Assert.Equal(4001 - change.Lines, (await t.App.History.ListAsync()).Single(l => l.Name == "ann").Count);
+        Assert.True(File.Exists(path));
+        Assert.Single(await t.App.History.SearchAsync("newly imported"));
+    });
+
+    [Fact]
+    public void Changing_two_limits_quickly_still_asks_about_each_one_once() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var p = t.App.Preferences;
+        p.HistoryDays = 7;
+        t.App.ApplyPreferences();
+        p.EventDays = 2;
+        t.App.ApplyPreferences();
+        await t.Until(() => t.Listener.Said.Any(s => s.Contains("/set event_days 2 -yes", StringComparison.Ordinal)), "the second question", 10);
+        Assert.Single(t.Listener.Said, s => s.Contains("/set history_days 7 -yes", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Only_one_answer_can_change_the_limits_at_a_time() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var id = t.Network.Config.Id;
+        t.App.History.Add(id, "ann", new StoredLine(t.App.Clock.GetUtcNow().AddDays(-10), LineKind.Message, "ann", "counted"));
+        var first = await t.App.WouldForgetAsync(new HistoryLimits(7, 0, 0, 0));
+        var other = await t.App.WouldForgetAsync(new HistoryLimits(0, 0, 0, 3));
+        var accepting = t.App.KeepLessAsync(first);
+        Assert.NotNull(await t.App.KeepLessAsync(other));
+        Assert.Null(await accepting);
+        Assert.Equal(first.Limits, t.App.Settings.AgreedLimits);
+    });
+
+    [Fact]
+    public void A_setting_cannot_shorten_history_without_a_decision() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var id = t.Network.Config.Id;
+        t.App.History.Add(id, "ann", new StoredLine(t.App.Clock.GetUtcNow().AddDays(-10), LineKind.Message, "ann", "mine"));
+        t.App.Preferences.HistoryDays = 7;
+        t.App.ApplyPreferences();
+        Assert.Equal(1, await t.App.WouldForgetAsync(7, 0, 0));
+        Assert.Single(await t.App.History.LatestAsync(id, "ann", 3));
+        await t.Until(() => t.Listener.Said.Any(s => s.Contains("/set history_days 7 -yes", StringComparison.Ordinal)), "the question", 10);
+        t.App.ApplyPreferences();
+        Assert.Single(t.Listener.Said, s => s.Contains("/set history_days 7 -yes", StringComparison.Ordinal));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set history_days 7 -yes"));
+        Assert.Empty(await t.App.History.LatestAsync(id, "ann", 3));
+    });
+
+    [Fact]
+    public void A_failed_count_cannot_take_the_place_of_consent() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder, history: new HistoryStore(_folder));
+        await t.App.History.ReadyAsync();
+        Assert.NotNull(t.App.History.Problem);
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set history_days 7"));
+        Assert.Equal(0, t.App.Preferences.HistoryDays);
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("history can't be read", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Only_the_old_logs_in_the_question_are_deleted() => OneThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var files = new[] { 2, 10, 31 }.Select(days =>
+        {
+            var path = Path.Combine(_folder, $"{days}.txt");
+            File.WriteAllText(path, "old log");
+            File.SetLastWriteTimeUtc(path, now.AddDays(-days).UtcDateTime);
+            return path;
+        }).ToList();
+        File.WriteAllLines(Path.Combine(_folder, "own-logs.txt"), files);
+        await using var t = new TestApp(folder: _folder);
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set log_days 3"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("2 log files", StringComparison.Ordinal));
+        Assert.All(files, file => Assert.True(File.Exists(file)));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set log_days 3 -yes"));
+        await t.Until(() => !File.Exists(files[1]) && !File.Exists(files[2]), "the two old logs", 10);
+        Assert.True(File.Exists(files[0]));
+    });
+
+    [Fact]
+    public void An_old_settings_file_keeps_the_limit_already_in_use() => OneThread.Run(async () =>
+    {
+        var config = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        var settings = new Settings { Networks = [config], Preferences = new Preferences { HistoryDays = 7 } };
+        await using var t = new TestApp(settings: settings, folder: _folder);
+        var now = t.App.Clock.GetUtcNow();
+        t.App.History.Add(config.Id, "ann", new StoredLine(now.AddDays(-10), LineKind.Message, "ann", "old"));
+        t.App.History.Add(config.Id, "ann", new StoredLine(now, LineKind.Message, "ann", "new"));
+        await t.App.StartAsync();
+        Assert.Equal("new", Assert.Single(await t.App.History.LatestAsync(config.Id, "ann", 2)).Text);
+    });
+
     [Fact]
     public void A_message_can_be_added_again_while_the_old_one_is_going() => OneThread.Run(async () =>
     {

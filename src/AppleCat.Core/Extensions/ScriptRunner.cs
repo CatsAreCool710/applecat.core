@@ -533,7 +533,20 @@ internal sealed class ScriptRunner : IDisposable
         Give("getOption", a => Option(Text(a, 0)).Read(App.Preferences));
         Do("setOption", a =>
         {
-            if (Option(Text(a, 0)).Write(App.Preferences, Text(a, 1)) is { } problem)
+            var option = Option(Text(a, 0));
+            var text = Text(a, 1);
+            if (option.Name is "history_days" or "event_days" or "history_size" or "log_days"
+                && int.TryParse(text, out var value) && option.Write(new Preferences(), text) is null)
+            {
+                var before = HistoryLimits.Of(App.Preferences);
+                var after = before.With(option.Name, value);
+                if (after.KeepAtLeast(before) != after)
+                {
+                    throw new ArgumentException($"Only you can choose to keep less. /set {option.Name} {text} -yes does it");
+                }
+            }
+
+            if (option.Write(App.Preferences, text) is { } problem)
             {
                 throw new ArgumentException(problem);
             }

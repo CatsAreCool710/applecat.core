@@ -2140,6 +2140,32 @@ public sealed class WindowPlace
     internal WindowPlace Copy() => (WindowPlace)MemberwiseClone();
 }
 
+/// <summary>How long to keep history and text logs. Zero leaves that limit open.</summary>
+public sealed record HistoryLimits(int Days, int EventDays, int Megabytes, int LogDays)
+{
+    public static HistoryLimits Of(Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return new(preferences.HistoryDays, preferences.EventDays, preferences.HistoryMegabytes, preferences.LogDays);
+    }
+
+    internal HistoryLimits KeepAtLeast(HistoryLimits other)
+    {
+        static int Longer(int a, int b) => a == 0 || b == 0 ? 0 : Math.Max(a, b);
+        return new(Longer(Days, other.Days), Longer(EventDays, other.EventDays),
+            Longer(Megabytes, other.Megabytes), Longer(LogDays, other.LogDays));
+    }
+
+    internal HistoryLimits With(string name, int value) => name switch
+    {
+        "history_days" => this with { Days = value },
+        "event_days" => this with { EventDays = value },
+        "history_size" => this with { Megabytes = value },
+        "log_days" => this with { LogDays = value },
+        _ => this,
+    };
+}
+
 /// <summary>What is saved in settings.json.</summary>
 public sealed class Settings
 {
@@ -2188,6 +2214,9 @@ public sealed class Settings
     public string SkippedVersion { get; set; } = "";
 
     public Preferences Preferences { get; set; } = new();
+
+    /// <summary>The limits the user agreed to. In older files these are the ones in the preferences.</summary>
+    public HistoryLimits? AgreedLimits { get; set; }
 
     public WindowPlace Window { get; set; } = new();
 

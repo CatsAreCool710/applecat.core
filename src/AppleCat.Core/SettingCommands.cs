@@ -377,7 +377,7 @@ public static partial class Commands
         }
 
         var wanted = isClearing ? (found[0].IsSwitch ? "off" : "") : isDefault ? found[0].Usual ?? found[0].Read(usual!) : value;
-        return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" ? KeepLessAsync() : Set(wanted);
+        return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" or "log_days" ? KeepLessAsync() : Set(wanted);
 
         Task<bool> Set(string text)
         {
@@ -396,20 +396,14 @@ public static partial class Commands
             const string Yes = " -yes";
             var isSure = wanted.EndsWith(Yes, StringComparison.OrdinalIgnoreCase);
             var text = isSure ? wanted[..^Yes.Length].Trim() : wanted;
-            var preferences = c.App.Preferences;
-            var (days, events, megabytes) = (preferences.HistoryDays, preferences.EventDays, preferences.HistoryMegabytes);
-            if (!isSure && int.TryParse(text, out var number) && number > 0)
+            if (found[0].Write((T)(object)new Preferences(), text) is { } wrong)
             {
-                var count = await (found[0].Name switch
-                {
-                    "history_days" => c.App.WouldForgetAsync(number, events, megabytes),
-                    "event_days" => c.App.WouldForgetAsync(days, number, megabytes),
-                    _ => c.App.WouldForgetAsync(days, events, number),
-                });
-                if (count > 0)
-                {
-                    return await Problem(c, $"That deletes {Wording.Count(count, "line", "lines")} of history for good. /set {found[0].Name} {text} -yes does it");
-                }
+                return await Problem(c, wrong);
+            }
+
+            if (int.TryParse(text, out var value) && await c.App.ChooseLimitAsync(found[0].Name, value, isSure) is { } problem)
+            {
+                return await Problem(c, problem);
             }
 
             return await Set(text);

@@ -34,7 +34,10 @@ internal sealed class TextLog : IAsyncDisposable
 
     public TextLog() => _worker = Task.Run(WorkAsync);
 
-    private readonly record struct Entry(string Conversation, string Path, string Text, DateTime Day, bool HasMarks, long MostBytes, DateTimeOffset? ForgetsBefore = null);
+    private readonly record struct Entry(string Conversation, string Path, string Text, DateTime Day, bool HasMarks, long MostBytes, DateTimeOffset? ForgetsBefore = null,
+        TaskCompletionSource<Plan>? Count = null, Plan? Deletes = null);
+
+    internal sealed record Plan(DateTimeOffset Before, string[] Paths);
 
     /// <summary>The logs that are open, with the newest day in each. Only the writer uses it.</summary>
     private readonly Dictionary<string, (DateTime Day, bool HasMarks)> _open = new(StringComparer.OrdinalIgnoreCase);
@@ -54,14 +57,27 @@ internal sealed class TextLog : IAsyncDisposable
     /// <summary>Deletes the files that had no new line since then. Never one that wasn't written here.</summary>
     public void Forget(DateTimeOffset before) => _work.Writer.TryWrite(new Entry("", "", "", default, false, 0, before));
 
+    internal Task<Plan> CountAsync(DateTimeOffset before)
+    {
+        var answer = new TaskCompletionSource<Plan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_work.Writer.TryWrite(new Entry("", "", "", default, false, 0, before, answer)))
+        {
+            answer.SetException(new HistoryException("The log is closed"));
+        }
+
+        return answer.Task;
+    }
+
+    internal void Forget(Plan plan) => _work.Writer.TryWrite(new Entry("", "", "", default, false, 0, plan.Before, Deletes: plan));
+
     private HashSet<string> Written()
     {
         if (_written is null)
         {
-            _written = new(StringComparer.OrdinalIgnoreCase);
+            var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (ListPath is { } list && File.Exists(list))
             {
-                _written.UnionWith(File.ReadAllLines(list).Where(l => l.Length > 0));
+                written.UnionWith(File.ReadAllLines(list).Where(l => l.Length > 0));
             }
             else if (OldListPath is { } older && File.Exists(older))
             {
@@ -69,17 +85,29 @@ internal sealed class TextLog : IAsyncDisposable
                 File.WriteAllLines(ListPath!, []);
                 File.Delete(older);
             }
+
+            _written = written;
         }
 
         return _written;
     }
 
-    private void DeleteOld(DateTimeOffset before)
+    private void DeleteOld(Entry request)
     {
         try
         {
             var written = Written();
-            var gone = written.Where(f => !File.Exists(f) || File.GetLastWriteTimeUtc(f) < before.UtcDateTime).ToList();
+            var before = request.ForgetsBefore!.Value;
+            bool IsOld(string path) => File.Exists(path) && File.GetLastWriteTimeUtc(path) < before.UtcDateTime;
+            if (request.Count is { } answer)
+            {
+                answer.SetResult(new Plan(before, written.Where(IsOld).ToArray()));
+                return;
+            }
+
+            // A log may have been added to since the question was asked.
+            var gone = request.Deletes is { } plan ? plan.Paths.Where(f => written.Contains(f) && IsOld(f)).ToList()
+                : written.Where(f => !File.Exists(f) || IsOld(f)).ToList();
             foreach (var file in gone)
             {
                 try
@@ -109,7 +137,14 @@ internal sealed class TextLog : IAsyncDisposable
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            _problem = e.Message;
+            if (request.Count is { } answer)
+            {
+                answer.SetException(new HistoryException(e.Message));
+            }
+            else
+            {
+                _problem = e.Message;
+            }
         }
     }
 
@@ -185,13 +220,13 @@ internal sealed class TextLog : IAsyncDisposable
         {
             var texts = new Dictionary<string, StringBuilder>(StringComparer.OrdinalIgnoreCase);
             var most = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            DateTimeOffset? forgetsBefore = null;
+            Entry? request = null;
             for (var i = 0; i < 1000 && _work.Reader.TryRead(out var entry); i++)
             {
-                if (entry.ForgetsBefore is { } before)
+                if (entry.ForgetsBefore is not null)
                 {
-                    forgetsBefore = before;
-                    continue;
+                    request = entry;
+                    break;
                 }
 
                 StringBuilder TextOf(string path)
@@ -214,9 +249,9 @@ internal sealed class TextLog : IAsyncDisposable
                 await AppendAsync(path, text.ToString(), most.GetValueOrDefault(path)).ConfigureAwait(false);
             }
 
-            if (forgetsBefore is { } then)
+            if (request is { } pending)
             {
-                DeleteOld(then);
+                DeleteOld(pending);
             }
         }
 

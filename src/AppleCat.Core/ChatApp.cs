@@ -80,6 +80,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         HistoryStore history, ISpeaker speaker, TimeProvider? clock = null)
     {
         Settings = settings;
+        _forgot = HistoryLimits.Of(settings.Preferences);
+        settings.AgreedLimits ??= _forgot;
         _store = store;
         Secrets = secrets;
         Promises = promises;
@@ -575,7 +577,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Settings.IsRunning = true;
-        ForgetOld();
+        await ForgetOldAsync();
         SaveSoon();
         await ReopenAsync();
         Extensions.Start();
@@ -628,45 +630,6 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             await where.Network.LoadStoredAsync(where);
         }
     }
-
-    /// <summary>Forgets messages that are older than the user wants. Now and then, since AppleCat can run for months.</summary>
-    /// <summary>
-    /// How many lines of the history would be deleted for good with these settings: how many days it is
-    /// kept, how many days its events are, and how many megabytes it can take. To ask before, as it is done at once.
-    /// </summary>
-    public Task<int> WouldForgetAsync(int days, int eventDays, int megabytes) =>
-        (days, eventDays, megabytes) == (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes) ? Task.FromResult(0)
-            : History.CountForgottenAsync(days > 0 ? Clock.GetUtcNow().AddDays(-days) : null, eventDays > 0 ? Clock.GetUtcNow().AddDays(-eventDays) : null, megabytes * 1024L * 1024);
-
-    private void ForgetOld()
-    {
-        _forgotAt = Clock.GetTimestamp();
-        _forgot = Forgetting;
-        if (_forgot.Days > 0)
-        {
-            History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgot.Days));
-        }
-
-        if (_forgot.EventDays > 0)
-        {
-            History.ForgetBefore(Clock.GetUtcNow().AddDays(-_forgot.EventDays), onlyEvents: true);
-        }
-
-        if (Preferences.LogDays > 0)
-        {
-            _log.Forget(Clock.GetUtcNow().AddDays(-Preferences.LogDays));
-        }
-
-        if (_forgot.Megabytes > 0)
-        {
-            History.ShrinkTo(_forgot.Megabytes * 1024L * 1024);
-        }
-    }
-
-    private long _forgotAt;
-    private (int Days, int EventDays, int Megabytes, int LogDays) _forgot;
-
-    private (int Days, int EventDays, int Megabytes, int LogDays) Forgetting => (Preferences.HistoryDays, Preferences.EventDays, Preferences.HistoryMegabytes, Preferences.LogDays);
 
     /// <summary>The nick that is used already, to start others with. Empty when there is none yet.</summary>
     public string UsualNick => Preferences.UsualNick is { Length: > 0 } usual ? usual : Networks.Select(n => n.Config.Nick).FirstOrDefault(n => n.Length > 0) ?? "";
@@ -2157,7 +2120,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         if (Clock.GetElapsedTime(_forgotAt) > TimeSpan.FromHours(6))
         {
-            ForgetOld();
+            _ = ForgetOldAsync();
         }
 
         if ((_saveAt is { } at && Clock.GetElapsedTime(at) > TimeSpan.FromSeconds(2))
@@ -2433,9 +2396,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
         }
 
-        if (_forgot != Forgetting)
+        if (_forgot != HistoryLimits.Of(Preferences))
         {
-            ForgetOld();
+            _ = CheckLimitsAsync();
         }
 
         foreach (var network in Networks)

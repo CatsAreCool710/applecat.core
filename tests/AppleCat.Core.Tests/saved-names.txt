@@ -1320,6 +1320,10 @@ HeldText.Id
 HeldText.IsAction
 HeldText.Text
 HeldText.Time
+HistoryLimits.Days
+HistoryLimits.EventDays
+HistoryLimits.LogDays
+HistoryLimits.Megabytes
 JoinedClosing: Ask
 JoinedClosing: KeepOpen
 JoinedClosing: Leave
@@ -2019,6 +2023,7 @@ ServerNoticeKind: Nicks
 ServerNoticeKind: Operators
 ServerNoticeKind: Other
 ServerNoticeKind: Refused
+Settings.AgreedLimits
 Settings.Aliases
 Settings.AliasesOffered
 Settings.BouncerNetworksKnown
