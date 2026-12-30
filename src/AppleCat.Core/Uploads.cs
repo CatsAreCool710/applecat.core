@@ -321,6 +321,17 @@ public sealed class Uploads(ChatApp app)
         }
 
         app.Sound(SoundEvent.UploadDone, null);
+        if (where.IsClosed)
+        {
+            if ((app.Networks.Contains(network) ? network.Server : app.Current) is { } stillOpen)
+            {
+                app.Reply(stillOpen, link.AbsoluteUri);
+                return true;
+            }
+
+            return Told();
+        }
+
         if (Finished is { } finished)
         {
             finished(where, link.AbsoluteUri);

@@ -180,6 +180,46 @@ public sealed class PasteGuardTests
         Assert.Equal("next", saved.Store.Load().Networks[0].Conversations.Single(c => c.Name == "ann").Draft);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_link_is_told_in_a_buffer_that_is_still_there(bool removesNetwork) => OneThread.Run(async () =>
+    {
+        using var site = new SlowSite();
+        await using var t = new TestApp(web: site);
+        var network = t.Network;
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", ConnectAtStart = false });
+        t.App.Current = other.Server;
+        t.App.Preferences.PasteSite = "paste.rs";
+        var ann = network.OpenChat("ann");
+        var shown = false;
+        t.App.Uploads.Finished += (_, _) => shown = true;
+        var sending = t.App.Uploads.PasteAsync(ann, Lines(5));
+        try
+        {
+            if (removesNetwork)
+            {
+                Assert.Null(await t.App.RemoveNetworkAsync(network, forgetsHistory: false));
+            }
+            else
+            {
+                await network.CloseAsync(ann);
+            }
+        }
+        finally
+        {
+            site.Ready.SetResult();
+            await sending;
+        }
+
+        Assert.True(await sending);
+        Assert.False(shown);
+        var target = removesNetwork ? other.Server : network.Server;
+        Assert.Contains(target.Lines, l => l.Text.Contains("https://p.example/x1", StringComparison.Ordinal));
+        Assert.Contains("https://p.example/x1", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Same(other.Server, t.App.Current);
+    });
+
     [Fact]
     public void Asks_by_how_many_messages_it_makes() => OneThread.Run(async () =>
     {
