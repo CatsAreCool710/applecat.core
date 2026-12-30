@@ -129,4 +129,57 @@ public sealed class ConnectionSettingTests
         Assert.Equal("Connection lost. Trying again in 5 seconds", Wording.Disconnected(lost));
         Assert.Equal("Connection lost. Trying again in 5 seconds, over IPv4 if possible", Wording.Disconnected(lost with { LeavesIPv6 = true }));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_certificate_that_cannot_be_read_is_told_once(bool isThere) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var folder = Directory.CreateTempSubdirectory("applecat-certificate-").FullName;
+        try
+        {
+            var config = server.Config();
+            config.CertificateFile = "damaged.pfx";
+            if (isThere)
+            {
+                await File.WriteAllTextAsync(Path.Combine(folder, config.CertificateFile), "not a certificate");
+            }
+
+            await using var t = new TestApp(config, folder: folder) { Server = server };
+            int Told() => t.Network.Server.Lines.Count(l => l.Text.StartsWith("Your certificate couldn't be read: ", StringComparison.Ordinal) && l.Text.EndsWith(", so the server doesn't get it", StringComparison.Ordinal));
+            _ = t.Network.ConnectAsync();
+            await server.Accept();
+            await t.Until(() => t.Network.IsConnected, "connected");
+            Assert.Equal(1, Told());
+
+            // Not each time that it comes back by itself, nor when something else is changed meanwhile.
+            for (var i = 0; i < 3; i++)
+            {
+                t.Network.RefreshSettings();
+                server.Hang();
+                await t.Until(() => t.Network.State == ConnectionState.WaitingToReconnect, "lost");
+                t.Network.CheckNow();
+                await server.Accept();
+                await t.Until(() => t.Network.IsConnected, "back");
+            }
+
+            await t.Network.ConnectAsync();
+            Assert.Equal(1, Told());
+
+            // Once it is right, there is nothing to tell.
+            await t.Network.DisconnectAsync();
+            OwnCertificate.Make(Path.Combine(folder, "good.pfx"), "pw", "me", DateTimeOffset.UtcNow);
+            t.Secrets.Keep(Secrets.Certificate(config.Id), "pw");
+            config.CertificateFile = "good.pfx";
+            _ = t.Network.ConnectAsync();
+            await server.Accept();
+            await t.Until(() => t.Network.IsConnected, "again");
+            Assert.Equal(1, Told());
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    });
 }

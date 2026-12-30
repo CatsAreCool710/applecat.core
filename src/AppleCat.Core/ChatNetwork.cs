@@ -618,6 +618,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 _irc.UpdateSettings(BuildSettings(null));
             }
 
+            if (_certificateProblem is { } problem && !IsConnected)
+            {
+                Tell(null, LineKind.Error, Levels.ClientError, $"Your certificate couldn't be read: {problem.TrimEnd('.')}, so the server doesn't get it");
+            }
+
             _irc.WatchFor(FriendsToWatch);
             _irc.Connect(server);
             App.Announcer.Connection(this, IsConnected ? "already connected" : "connecting");
@@ -847,6 +852,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Why the certificate couldn't be read the last time, where the login works without it, or null.</summary>
+    private string? _certificateProblem;
+
     internal NetworkSettings BuildSettings(DateTimeOffset? seenUpTo)
     {
         var (c, its) = (Config, Preferences);
@@ -856,6 +864,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         // It is shown to the server whatever the login, or no account could ever be told of it.
         X509Certificate2? certificate = null;
+        _certificateProblem = CertificatePath is { } gone && !File.Exists(gone) ? $"There is no file {gone}" : null;
         if (CertificatePath is { } file && (c.NeedsCertificate || File.Exists(file)))
         {
             try
@@ -864,7 +873,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
             catch (Exception e) when (!c.NeedsCertificate && e is CryptographicException or IOException or UnauthorizedAccessException)
             {
-                // The password still works.
+                // The password still works. The user hears of it when they connect.
+                _certificateProblem = e.Message;
             }
         }
 
