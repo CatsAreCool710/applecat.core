@@ -258,6 +258,25 @@ public sealed class ConnectedTests
     });
 
     [Fact]
+    public void User_modes_sent_before_the_end_of_the_greeting_last_for_that_connection() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var n = t.Network;
+        n.Handle(new ConnectionStateEvent(ConnectionState.Connected));
+        // 221 with the modes, then 422 at the end of the greeting.
+        n.Handle(new OwnModeChangedEvent(Irc.Protocol.ModeChange.ParseUser("+iw")));
+        n.Handle(new ReadyEvent());
+        Assert.True(await Commands.TypedAsync(t.App, n.Server, "/umode"));
+        Assert.Equal("Your modes: +iw", t.App.Announcer.Last);
+        Assert.Contains(n.Server.Lines, l => l.Text == "Your modes: +iw");
+        n.Handle(new ConnectionStateEvent(ConnectionState.Disconnected));
+        n.Handle(new ConnectionStateEvent(ConnectionState.Connected));
+        n.Handle(new ReadyEvent());
+        Assert.True(await Commands.TypedAsync(t.App, n.Server, "/umode"));
+        Assert.Equal("You have no modes", n.Server.Lines[^1].Text);
+    });
+
+    [Fact]
     public void Reconnecting_before_the_server_closes_sends_the_ignores_again() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

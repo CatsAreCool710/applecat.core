@@ -4086,6 +4086,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Lag = null;
             _isSlow = false;
             Account = null;
+            _ownModes.Clear();
+            OwnModes = "";
             WasAway |= IsAway;
             ForgetNickServ();
             _awayReplies.Clear();
@@ -4244,8 +4246,6 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         WasAway = false;
-        _ownModes.Clear();
-        OwnModes = "";
         FoundBouncer = e.Bouncer;
         if (!HasNoNetwork && (Config.UserModes.Trim() is { Length: > 0 } itsOwn ? itsOwn : Preferences.UserModes.Trim()) is { Length: > 0 } modes)
         {
