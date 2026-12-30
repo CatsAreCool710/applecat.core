@@ -438,7 +438,7 @@ public static partial class Commands
             return await Answer(c, count == 0 ? "No channels" : Listed(c, Wording.Count(count, "channel", "channels")));
         }
 
-        var typed = CommandOptions.Read(rest, ChannelOptions);
+        var typed = CommandOptions.Read(rest, ChannelOptions, ("auto", "noauto"));
         if (typed.Problem is { } problem)
         {
             return await Problem(c, problem);

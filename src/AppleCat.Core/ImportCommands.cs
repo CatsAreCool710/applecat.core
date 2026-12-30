@@ -36,6 +36,9 @@ public static partial class Commands
                 case "-LIST":
                     isList = true;
                     break;
+                case "-CONNECT" when connects == ImportConnect.None:
+                case "-NOCONNECT" when connects == ImportConnect.All:
+                    return (isAll, isList, connects, names, answers, "", "-connect and -noconnect can't go together");
                 case "-CONNECT":
                     connects = ImportConnect.All;
                     break;

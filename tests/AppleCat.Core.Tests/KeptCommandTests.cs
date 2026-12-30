@@ -59,6 +59,21 @@ public sealed class KeptCommandTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData("-all -buffer #a", "-all and -buffer")]
+    [InlineData("-from 2026-12-01 -days 7", "-days and -from")]
+    [InlineData("-closed -conversation #a", "-closed and -conversation")]
+    [InlineData("-messages -only joins", "-messages and -only")]
+    public void Conflicting_export_options_write_nothing(string text, string options) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        var path = Path.Combine(_folder, "export");
+        Assert.False(await Type(t, $"/export {text} {path}"));
+        Assert.Contains(options + " can't go together", Last(t), StringComparison.Ordinal);
+        Assert.False(File.Exists(path));
+        Assert.False(Directory.Exists(path));
+    });
+
     [Fact]
     public void Everything_kept_is_listed_also_of_removed_networks() => OneThread.Run(async () =>
     {

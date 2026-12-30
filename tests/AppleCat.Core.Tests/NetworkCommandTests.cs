@@ -212,6 +212,32 @@ public class NetworkCommandTests
     });
 
     [Fact]
+    public void A_dash_after_two_words_still_needs_a_known_option_or_two_dashes()
+    {
+        var options = System.Collections.Immutable.ImmutableDictionary<string, bool>.Empty;
+        var typo = CommandOptions.Read("first second -typo", options);
+        Assert.Contains("There is no option -typo", typo.Problem, StringComparison.Ordinal);
+        Assert.Contains("--", typo.Problem, StringComparison.Ordinal);
+        var literal = CommandOptions.Read("first second -- -typo", options);
+        Assert.Null(literal.Problem);
+        Assert.Equal(["first", "second", "-typo"], literal.Words);
+    }
+
+    [Theory]
+    [InlineData("/channel add #a -auto -noauto", "-auto and -noauto")]
+    [InlineData("/network add -noauto -auto More irc.example", "-auto and -noauto")]
+    [InlineData("/import -connect -noconnect", "-connect and -noconnect")]
+    [InlineData("/import -noconnect -connect", "-connect and -noconnect")]
+    public void Opposite_choices_leave_networks_and_channels_alone(string text, string options) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.False(await Type(t, text));
+        Assert.Contains(options + " can't go together", Last(t), StringComparison.Ordinal);
+        Assert.Single(t.App.Networks);
+        Assert.Empty(t.Network.Config.Channels);
+    });
+
+    [Fact]
     public void They_all_answer_in_the_same_way() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

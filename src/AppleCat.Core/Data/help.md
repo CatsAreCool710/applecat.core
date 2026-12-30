@@ -1337,6 +1337,7 @@ See: upload
 See: export, lastlog, levels
 
 ## export
+Choose one buffer with `-buffer` or a group with `-all` or `-closed`. Use either `-days` or `-from` for the start.
 - `/export`: writes everything kept from here to a text file in the logs folder, and says where
 - `/export cats.txt`: writes it to a file in your own folder, where Documents is too
 - `/export C:\Logs\cats.txt`: writes it to that file

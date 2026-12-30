@@ -41,7 +41,8 @@ internal sealed class CommandOptions
     public string this[string option] => _given.GetValueOrDefault(option, "");
 
     /// <param name="known">The options there are, without the dash, and whether each takes a value.</param>
-    public static CommandOptions Read(string text, ImmutableDictionary<string, bool> known)
+    /// <param name="conflicts">Pairs of options of which only one makes sense.</param>
+    public static CommandOptions Read(string text, ImmutableDictionary<string, bool> known, params (string First, string Second)[] conflicts)
     {
         var read = new CommandOptions();
         var words = SplitWords(text);
@@ -65,9 +66,9 @@ internal sealed class CommandOptions
             var fitting = known.ContainsKey(name) ? [name] : known.Keys.Where(k => k.StartsWith(name, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
             if (fitting.Count != 1)
             {
-                // An address and a port, and then a password that begins like this.
                 if (fitting.Count == 0 && read.Words.Count > 1)
                 {
+                    read.Problem ??= $"There is no option {word}. To use that word itself, put -- before it";
                     read.Words.Add(word);
                     continue;
                 }
@@ -87,6 +88,15 @@ internal sealed class CommandOptions
             else
             {
                 read.Problem ??= $"-{fitting[0]} needs something after it";
+            }
+        }
+
+        foreach (var (first, second) in conflicts)
+        {
+            if (read.Has(first) && read.Has(second))
+            {
+                read.Problem ??= $"-{first} and -{second} can't go together";
+                break;
             }
         }
 

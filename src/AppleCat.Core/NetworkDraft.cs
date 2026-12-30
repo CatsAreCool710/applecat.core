@@ -220,7 +220,7 @@ public sealed class NetworkDraft
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(text);
-        var typed = CommandOptions.Read(text, isServer ? ServerOptions : NetworkOptions);
+        var typed = CommandOptions.Read(text, isServer ? ServerOptions : NetworkOptions, ("auto", "noauto"));
         return isServer ? ReadServer(app, typed, isChange) : ReadNetwork(app, typed, isChange);
     }
 

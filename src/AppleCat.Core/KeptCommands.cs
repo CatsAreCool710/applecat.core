@@ -234,7 +234,9 @@ public static partial class Commands
     private static async Task<bool> Export(CommandCall c)
     {
         var here = c.Conversation;
-        var typed = CommandOptions.Read(c.Rest, ExportOptions);
+        var typed = CommandOptions.Read(c.Rest, ExportOptions,
+            ("all", "buffer"), ("all", "conversation"), ("closed", "buffer"), ("closed", "conversation"),
+            ("all", "closed"), ("buffer", "conversation"), ("days", "from"), ("messages", "only"));
         var (choice, wrong) = ReadExport(c.App, typed);
         if (wrong is not null)
         {
