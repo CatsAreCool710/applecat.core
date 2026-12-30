@@ -154,6 +154,17 @@ public sealed class CommandTests
         Assert.Equal("/larger ", Complete(here, "/larg"));
     });
 
+    [Theory]
+    [InlineData("ctrl+n", "Ctrl+N")]
+    [InlineData("ctrl+k,   c", "Ctrl+K, C")]
+    public void A_command_on_a_key_keeps_its_spaces(string typed, string kept) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Client = new KeyClient(t.App);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/bind " + typed + "  /say a  b"));
+        Assert.Equal("/say a  b", t.App.Preferences.CommandKeys[kept]);
+    });
+
     [Fact]
     public void Keys_run_commands_and_take_each_others_place() => OneThread.Run(async () =>
     {

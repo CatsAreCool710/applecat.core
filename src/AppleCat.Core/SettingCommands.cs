@@ -528,7 +528,13 @@ public static partial class Commands
         {
             if (client.KeyOf(string.Join(' ', words[..count])) is { } keys)
             {
-                return (keys, string.Join(' ', words[count..]));
+                // Read only the shortcut as words. Spaces in a command belong to it.
+                for (var i = 0; i < count; i++)
+                {
+                    text = CommandCall.Split(text).After;
+                }
+
+                return (keys, text);
             }
         }
 
