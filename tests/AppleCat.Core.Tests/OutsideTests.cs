@@ -64,7 +64,10 @@ public sealed class OutsideTests : IDisposable
     [InlineData(2100)]
     public void An_unusual_date_can_still_be_told(int year)
     {
-        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("ar-SA");
+        // This calendar has neither year. Newer systems no longer use it by themselves there.
+        var culture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.GetCultureInfo("ar-SA").Clone();
+        culture.DateTimeFormat.Calendar = new System.Globalization.UmAlQuraCalendar();
+        System.Globalization.CultureInfo.CurrentCulture = culture;
         var time = new DateTimeOffset(year, 3, 3, 15, 0, 0, TimeSpan.Zero);
         var now = DateTimeOffset.UnixEpoch;
         var local = time.ToLocalTime();
