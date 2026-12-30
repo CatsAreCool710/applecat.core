@@ -328,6 +328,31 @@ public static partial class Commands
         return places is null || command.Length == 0 ? Usage(c, "foreach") : RunIn(c.With(command), "foreach", places, fills: true);
     }
 
+    private static Command? ForShown(ChatApp app, Conversation where, string text, ImmutableHashSet<string> within)
+    {
+        while (text.StartsWith("/^", StringComparison.Ordinal))
+        {
+            text = Bare(text);
+        }
+
+        var (name, rest) = CommandCall.Split(text[1..]);
+        if (AliasBody(app, name, within) is not { } body)
+        {
+            return Find(app, name) is { IsForShown: true } menu ? menu : null;
+        }
+
+        within = within.Add(name.ToUpperInvariant());
+        foreach (var part in SplitCommands(body))
+        {
+            if (ForShown(app, where, AliasPart(part, rest, where), within) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     private static async Task<bool> RunIn(CommandCall c, string name, IEnumerable<Conversation> places, bool fills = false)
     {
         if (c.Rest.Length == 0)
@@ -336,22 +361,30 @@ public static partial class Commands
         }
 
         var all = places.ToList();
-        if (all.Count > 0 && Find(c.App, CommandCall.Split(c.Rest.TrimStart('/', '^')).First) is { IsForShown: true } menu)
+        if (all.Count == 0)
         {
-            // It would do the same to the open one again and again.
-            return await Problem(c, $"/{menu.Name} is for the buffer that you are in, so it can't be done in others");
+            return await Problem(c, "There is nowhere to run it");
+        }
+
+        await c.App.Extensions.PrepareAsync(fills ? c.Rest : "");
+        var command = "/" + c.Rest.TrimStart('/');
+        var calls = all.Select(place => (Place: place, Text: fills ? FillTyped(command, place) : command)).ToList();
+        foreach (var (place, text) in calls)
+        {
+            // Check all the parts of an alias before doing the first one.
+            if (ForShown(c.App, place, text, []) is { } menu)
+            {
+                return await Problem(c, $"/{menu.Name} is for the buffer that you are in, so it can't be done in others");
+            }
         }
 
         var isDone = true;
-        await c.App.Extensions.PrepareAsync(fills ? c.Rest : "");
-        foreach (var place in all)
+        foreach (var (place, text) in calls)
         {
-            // A variable such as $C is what it is there.
-            var command = "/" + c.Rest.TrimStart('/');
-            isDone &= await DoAsync(c.App, place, fills ? FillTyped(command, place) : command);
+            isDone &= await DoAsync(c.App, place, text);
         }
 
-        return all.Count > 0 ? isDone : await Problem(c, "There is nowhere to run it");
+        return isDone;
     }
 
     private static Task<bool> Pin(CommandCall c, bool isPinned)

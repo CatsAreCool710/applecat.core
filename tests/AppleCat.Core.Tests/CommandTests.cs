@@ -133,6 +133,36 @@ public sealed class CommandTests
     });
 
     [Fact]
+    public void For_each_still_runs_an_alias_that_calls_itself() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.OpenChat("ann");
+        t.App.Settings.Aliases["echo"] = "echo again $*";
+        Assert.True(await Commands.TypedAsync(t.App, here, "/foreach query echo hello"));
+        Assert.Equal("again hello", here.Lines[^1].Text);
+    });
+
+    [Theory]
+    [InlineData("larger")]
+    [InlineData("echo first; /larger")]
+    [InlineData("/other")]
+    [InlineData("/^larger")]
+    [InlineData("/$0")]
+    public void An_alias_cannot_run_a_menu_command_in_other_buffers(string body) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var client = new Client();
+        t.App.Client = client;
+        var here = t.App.Current = t.Network.OpenChat("ann");
+        t.App.Settings.Aliases["mine"] = body;
+        t.App.Settings.Aliases["other"] = "larger";
+        Assert.False(await Commands.TypedAsync(t.App, here, "/foreach buffer /mine larger"));
+        Assert.Equal(0, client.Count);
+        Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), line => line.Text.StartsWith("first", StringComparison.Ordinal));
+        Assert.StartsWith("/larger is for the buffer", here.Lines[^1].Text, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void What_the_interface_can_do_is_a_command() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

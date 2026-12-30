@@ -820,13 +820,9 @@ public static partial class Commands
         var (name, rest) = CommandCall.Split(text[1..]);
 
         // One that the user made goes first. Inside itself, the name means AppleCat's own command.
-        if (!within.Contains(name.ToUpperInvariant())
-            && app.Settings.Aliases.FirstOrDefault(a => a.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Key: not null } alias
-
-            // A script's command goes before a short name that only came with AppleCat.
-            && !(DefaultAliases.Has(alias.Key, alias.Value) && app.Extensions.Commands.Any(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase))))
+        if (AliasBody(app, name, within) is { } body)
         {
-            return RunAliasAsync(app, conversation, alias.Value ?? "", rest, within.Add(name.ToUpperInvariant()));
+            return RunAliasAsync(app, conversation, body, rest, within.Add(name.ToUpperInvariant()));
         }
 
         // A script's command by the name of one of AppleCat's would get to see passwords.
@@ -868,13 +864,28 @@ public static partial class Commands
     /// <summary>What to say about one of AppleCat's commands that this program doesn't have.</summary>
     private static string? NotHere(ChatApp app, string name) => ByName.GetValueOrDefault(name) is { } command && Needs.WhyNot(app, command.Name) is { } why ? "/" + why : null;
 
+    private static string? AliasBody(ChatApp app, string name, ImmutableHashSet<string> within)
+    {
+        if (within.Contains(name.ToUpperInvariant())
+            || app.Settings.Aliases.FirstOrDefault(a => a.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { Key: not null } alias)
+        {
+            return null;
+        }
+
+        // A script's command goes before a short name that only came with AppleCat.
+        return DefaultAliases.Has(alias.Key, alias.Value) && app.Extensions.Commands.Any(c => c.Command.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            ? null : alias.Value ?? "";
+    }
+
+    private static string AliasPart(string part, string rest, Conversation conversation) => "/" + Fill(part, rest, conversation).Trim().TrimStart('/');
+
     private static async Task<bool> RunAliasAsync(ChatApp app, Conversation conversation, string body, string rest, ImmutableHashSet<string> within)
     {
         // What was typed after the name is put in last, so that a ; in it is only text.
         foreach (var part in SplitCommands(body))
         {
             await app.Extensions.PrepareAsync(part);
-            var command = "/" + Fill(part, rest, conversation).Trim().TrimStart('/');
+            var command = AliasPart(part, rest, conversation);
             if (!await RunAsync(app, conversation, command, null, within))
             {
                 return false;
