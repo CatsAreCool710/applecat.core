@@ -185,7 +185,15 @@ internal static partial class CommandCompletion
             case "buffer" when Word(1) is "LEVEL" or "LEVELS" or "HIDELEVEL" or "HIDELEVELS" || (Word(1) == "NEW" && at > 2):
                 return Word(1) == "NEW" ? LevelNames.Concat(here.Network.Conversations.Where(c => c.IsTalk).Select(c => c.Name)) : LevelNames;
             case "buffer" when Word(1) == "SERVER":
-                return Rest(networks.Append("all"), words, 2);
+                return Rest(networks.Append("all").Append("-sticky").Append("-unsticky"), words, 2);
+            case "buffer" when Word(1) == "STATUS":
+                return Rest(networks, words, 2);
+            case "buffer" when Word(1) == "PROTECT":
+                return at == 2 ? ["on", "off"] : [];
+            case "buffer" when Word(1) == "ITEM":
+                return at == 2 ? ["next", "previous", "goto", "move"]
+                    : Word(2) == "GOTO" ? Rest(here.Buffer.Parts.Select(c => c.TalkName), words, 3)
+                    : Word(2) == "MOVE" ? Rest(app.AllConversations.Where(c => c.Buffer != here.Buffer && !c.IsStatus).Select(c => c.Title).Distinct(), words, 3) : [];
             case "buffer" when Word(1) is "GOTO" or "BESIDE" or "BELOW":
                 return Rest(app.AllConversations.Select(c => c.Title), words, 2);
             case "buffer" when Word(1) == "ADD":

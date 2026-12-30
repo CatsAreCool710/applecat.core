@@ -6,6 +6,15 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- /buffer server -sticky keeps a buffer with several channels on one network when you go to the next
+- /set print_active_channel off leaves out the name of the channel you type to in a buffer with several
+- /set autoclose_windows closes a buffer of your own with the last channel in it
+- /buffer close 5 10 closes several buffers
+- /buffer protect on keeps a buffer from being closed by hand
+- /buffer item move puts the open channel into another buffer, by its number or name
+- Any channel or private chat can take others into its buffer, with /buffer add, /join -window and /query -window
+- One Status window can have what the servers of all networks write, with /set use_status_window on
+- A Status window can be closed until /buffer status opens it, and errors come where you are meanwhile
 - API 12 for scripts and plugins: `leadsTo`, and `run` with `own`
 - All pages of the website are listed by section
 - A missing page has links to the front page and the guides

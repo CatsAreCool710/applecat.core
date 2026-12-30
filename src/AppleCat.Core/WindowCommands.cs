@@ -49,9 +49,19 @@ public static partial class Commands
             case "NEW":
                 return New(c, rest);
             case "CLOSE":
-                if (here.Kind == ConversationKind.Server)
+                if (CommandCall.Words(rest) is { Length: 1 or 2 } ends && Array.TrueForAll(ends, e => int.TryParse(e, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
                 {
-                    return Problem(c, "A server's buffer can't be closed");
+                    return CloseRange(c, int.Parse(ends[0], CultureInfo.InvariantCulture), int.Parse(ends[^1], CultureInfo.InvariantCulture));
+                }
+
+                if (here.IsProtected)
+                {
+                    return Problem(c, Wording.Protected(here));
+                }
+
+                if (here.IsStatus)
+                {
+                    return app.CloseStatus(here) ? Answer(c, "The Status window is closed. /buffer status opens it") : Problem(c, "It is the only buffer there is");
                 }
 
                 if (here.Window is not null)
@@ -63,6 +73,26 @@ public static partial class Commands
 
                 _ = here.Network.CloseAsync(here, rest.Trim());
                 return Yes;
+            case "STATUS":
+                return Status(c, rest.Trim());
+            case "PROTECT" or "IMMORTAL":
+                if (rest.Trim().ToUpperInvariant() is var wish && wish is not ("" or "ON" or "OFF"))
+                {
+                    return Problem(c, "/buffer protect is on or off");
+                }
+
+                if (wish.Length > 0)
+                {
+                    here.IsProtected = wish == "ON";
+                    if (wish == "OFF")
+                    {
+                        app.CloseWhenEmpty(here);
+                    }
+                }
+
+                return Answer(c, here.IsProtected ? $"{here.Title} is protected from being closed" : $"{here.Title} isn't protected from being closed");
+            case "ITEM":
+                return Item(c, here, rest);
             case "ADD":
                 return AddParts(c, here, rest);
             case "REMOVE":
@@ -74,7 +104,7 @@ public static partial class Commands
                 return app.NeighborPart(what.StartsWith('n') || what.StartsWith('N') ? 1 : -1) is { } neighbor ? TalkTo(c, neighbor)
                     : Problem(c, here.Parts.Count == 1 ? $"{here.Parts[0].Title} is the only one in {here.Name}" : NoParts);
             case "NAME":
-                return here.Window is null ? Problem(c, "Only buffers made with /buffer new can be named")
+                return here.Window is not { IsStatus: false } ? Problem(c, "Only buffers made with /buffer new can be named")
                     : rest.Trim().Length == 0 ? Answer(c, here.Name)
                     : app.RenameWindow(here, rest.Trim()) ? Answer(c, $"This is now {here.Name}") : Problem(c, "There is a buffer by that name already");
             case "LEVEL" or "LEVELS":
@@ -139,6 +169,19 @@ public static partial class Commands
             default:
                 return Problem(c, $"/buffer has no {what}");
         }
+    }
+
+    /// <summary>"/buffer status [NETWORK]": opens the Status window, whether it was closed or not.</summary>
+    private static Task<bool> Status(CommandCall c, string name)
+    {
+        var network = name.Length == 0 ? c.Network : NamedNetwork(c.App, name);
+        if (network is null)
+        {
+            return Problem(c, $"There is no network {name}");
+        }
+
+        c.App.OpenStatus(network);
+        return Yes;
     }
 
     private const string OneOnly = "Only one buffer is in the window. /buffer beside puts another at its side";
@@ -296,9 +339,9 @@ public static partial class Commands
 
     private static Task<bool> AddParts(CommandCall c, Conversation here, string names)
     {
-        if (here.Window is null)
+        if (ChatApp.WhyNotShared(here) is { } whyNot)
         {
-            return Problem(c, "Only a buffer made with /buffer new can have channels in it. /buffer new NAME #CHANNEL makes one with a channel");
+            return Problem(c, whyNot);
         }
 
         var typed = CommandOptions.Read(names, OpenOptions);
@@ -327,12 +370,88 @@ public static partial class Commands
 
         string Name(Conversation part) => network is not null && parts.Contains(part) ? $"{part.Title} on {network.Title}" : part.TalkName;
         return parts.Count == 0 ? Problem(c, "/buffer add needs a channel or nick")
-            : Hold(c, here, parts) == 0 ? Problem(c, $"{Wording.Names([.. parts.Select(Name)])} {(parts.Count == 1 ? "is" : "are")} in {here.Name} already")
-            : Answer(c, $"{here.Name} has {Wording.Names([.. here.Parts.Select(Name)])}");
+            : Hold(c, here, parts) == 0 ? Problem(c, $"{Wording.Names([.. parts.Select(Name)])} {(parts.Count == 1 ? "is" : "are")} in {here.Buffer.Name} already")
+            : Answer(c, Together(here.Buffer, Name));
     }
 
     /// <summary>Puts them in, and gives how many weren't there yet.</summary>
-    private static int Hold(CommandCall c, Conversation here, IReadOnlyList<Conversation> parts) => parts.Count(p => c.App.Hold(here, p));
+    private static int Hold(CommandCall c, Conversation here, IReadOnlyList<Conversation> parts) => parts.Count(p => c.App.Share(here, p));
+
+    /// <summary>What a buffer shows now.</summary>
+    private static string Together(Conversation buffer, Func<Conversation, string>? name = null)
+    {
+        var names = Wording.Names([.. buffer.Parts.Select(name ?? (p => p.TalkName))]);
+        return buffer.Window is { IsFromTalk: true } ? $"{names} are in one buffer" : $"{buffer.Name} has {names}";
+    }
+
+    /// <summary>"/buffer item": next, previous and goto are other words for next_channel, previous_channel and talk.</summary>
+    private static Task<bool> Item(CommandCall c, Conversation here, string text)
+    {
+        var (what, rest) = CommandCall.Split(text);
+        rest = rest.Trim();
+        switch (what.ToUpperInvariant())
+        {
+            case "NEXT":
+                return Window(c.With("next_channel"));
+            case "PREV" or "PREVIOUS":
+                return Window(c.With("previous_channel"));
+            case "GOTO":
+                return int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out var at)
+                    ? here.Parts.ElementAtOrDefault(at - 1) is { } wanted ? TalkTo(c, wanted) : Problem(c, $"This buffer has no channel or chat {at}")
+                    : Window(c.With("talk " + rest));
+            case "MOVE" when rest.Length > 0:
+                return MoveItem(c, rest);
+            default:
+                return Problem(c, "/buffer item needs next, previous, goto NAME, or move NUMBER or NAME");
+        }
+    }
+
+    /// <summary>To a buffer by its number or the name the user gave it. A channel or nick comes here instead.</summary>
+    private static Task<bool> MoveItem(CommandCall c, string name)
+    {
+        var isNumber = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number);
+        var to = isNumber ? c.App.Numbered.ElementAtOrDefault(number - 1)
+            : c.App.Windows.FirstOrDefault(w => w.Window is { IsStatus: false } && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (to is null)
+        {
+            return isNumber ? Problem(c, $"There is no buffer {number}") : AddParts(c, c.Conversation, name);
+        }
+
+        return !c.Conversation.IsTalk ? Problem(c, "Only a channel or private chat can be moved")
+            : ChatApp.WhyNotShared(to) is { } whyNot ? Problem(c, whyNot)
+            : !c.App.Share(to, c.Conversation) ? Problem(c, $"{c.Conversation.Title} is there already")
+            : Answer(c, Together(c.Conversation.Buffer));
+    }
+
+    /// <summary>Closes the buffers with these numbers. Protected ones stay.</summary>
+    private static Task<bool> CloseRange(CommandCall c, int first, int last)
+    {
+        var numbered = c.App.Numbered.ToList();
+        var chosen = numbered.Where((b, i) => b is not null && i + 1 >= Math.Min(first, last) && i + 1 <= Math.Max(first, last)).Select(b => b!).ToList();
+        if (chosen.Count == 0)
+        {
+            return Problem(c, first == last ? $"There is no buffer {first}" : $"There are no buffers from {first} to {last}");
+        }
+
+        List<string> staying = [], closed = [];
+        foreach (var buffer in chosen)
+        {
+            if (buffer.IsProtected || (buffer.IsStatus && !c.App.CloseStatus(buffer)))
+            {
+                staying.Add(buffer.Title);
+                continue;
+            }
+
+            closed.Add(buffer.Title);
+            if (!buffer.IsStatus)
+            {
+                _ = buffer.Network.CloseAsync(buffer);
+            }
+        }
+
+        var stays = staying.Count == 0 ? "" : $"{Wording.Names(staying)} {(staying.Count == 1 ? "stays" : "stay")} open";
+        return closed.Count == 0 ? Problem(c, stays) : Answer(c, $"Closed {Wording.Names(closed)}{(stays.Length > 0 ? ". " + stays : "")}");
+    }
 
     private static Conversation? PartOf(CommandCall c, Conversation here, string name, bool next = false)
     {
@@ -361,7 +480,7 @@ public static partial class Commands
         var part = name.Length == 0 ? c.Conversation.IsPart ? c.Conversation : null : PartOf(c, here, name);
         var title = part?.TalkName;
         return here.Parts.Count == 0 ? Problem(c, NoParts)
-            : part is null || !c.App.Release(part) ? Problem(c, $"{here.Name} doesn't have {name}")
+            : part is null || !c.App.Release(part) ? Problem(c, name.Length == 0 ? "Which one? /buffer remove needs its name" : $"{here.Name} doesn't have {name}")
             : Answer(c, $"{title} has its own place in the list again");
     }
 
@@ -448,9 +567,27 @@ public static partial class Commands
     private static Task<bool> Bind(CommandCall c, string name)
     {
         var here = c.Conversation.Buffer;
-        if (here.Window is null)
+        if (here.Window is not { } config)
         {
             return Problem(c, "Only buffers made with /buffer new can change network");
+        }
+
+        var (first, after) = CommandCall.Split(name);
+        if (first.ToUpperInvariant() is "-STICKY" or "-UNSTICKY")
+        {
+            config.KeepsNetwork = first.Equals("-sticky", StringComparison.OrdinalIgnoreCase);
+            c.App.SaveSoon();
+            name = after.Trim();
+            if (name.Length == 0)
+            {
+                return Answer(c, config.KeepsNetwork ? $"Going to the next one in {here.Name} stays on {c.Network.Title}" : $"Going to the next one in {here.Name} can change the network");
+            }
+        }
+
+        if (here.IsStatus)
+        {
+            return name.Length == 0 ? Answer(c, $"Commands go to {c.Network.Title}")
+                : NamedNetwork(c.App, name) is { } its ? TalkTo(c, its.Server) : Problem(c, $"There is no network {name}");
         }
 
         if (name.Length == 0)

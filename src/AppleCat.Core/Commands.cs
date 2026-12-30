@@ -133,7 +133,7 @@ public static partial class Commands
     [
         new("help", "[COMMAND, SETTING or SUBJECT, topics, plugin NAME, or script NAME]", "Lists the commands by category, or tells about a command, a setting, a subject such as timestamps, or a plugin or script", HelpWith, "commands"),
 
-        new("join", "CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join),
+        new("join", "[-window] CHANNEL [KEY]", "Joins a channel, or the one you were last invited to", Join),
         new("part", "[-keep] [CHANNEL] [REASON]", "Parts a channel and closes it, or with -keep leaves its messages open", Part),
         new("close", "[NAME]", "Closes this buffer, or another one, and parts the channel", async c =>
         {
@@ -142,11 +142,16 @@ public static partial class Commands
                 return await Problem(c, $"{c.Rest} isn't open here");
             }
 
+            if (closed.IsProtected)
+            {
+                return await Problem(c, Wording.Protected(closed));
+            }
+
             await c.Network.CloseAsync(closed);
             return true;
         }),
         new("reopen", "", "Opens the last buffer you closed again, and joins the channel", async c => await c.App.ReopenBufferAsync() || await Problem(c, "There is no closed buffer to open again. /history list -closed has those with history")),
-        new("query", "NICK [MESSAGE]", "Opens a private chat", Query),
+        new("query", "[-window] NICK [MESSAGE]", "Opens a private chat", Query),
         new("goto", "NAME", "Goes to a buffer", c =>
         {
             if (c.Rest.Length == 0)
@@ -1567,7 +1572,8 @@ public static partial class Commands
     private static async Task<bool> Join(CommandCall c)
     {
         // "#a, #b" and "#a #b" are two channels too, and no key.
-        var words = CommandCall.Words(c.Rest);
+        var (isShared, rest) = TakeWindow(c.Rest);
+        var words = CommandCall.Words(rest);
         var many = words.TakeWhile((w, i) => i == 0 || c.Network.Rules.IsChannel(w)).ToList();
         var channels = many.Count > 0 ? string.Join(',', many) : c.Network.LastInvitation;
         if (channels is null)
@@ -1579,6 +1585,16 @@ public static partial class Commands
         var group = channels.Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select((n, i) => new ChannelToJoin(c.Network.Rules.IsChannel(n) ? n : "#" + n, i < keys.Length && keys[i].Length > 0 ? keys[i] : null))
             .DistinctBy(n => n.Name, c.Network.Names).ToList();
+
+        if (isShared)
+        {
+            if (ChatApp.WhyNotShared(c.Conversation) is { } whyNot)
+            {
+                return await Problem(c, whyNot);
+            }
+
+            c.App.JoinsInto(c.Network, group.Select(g => g.Name), c.Conversation);
+        }
 
         // Those that we are in only open, and the last of the others opens once we are in it.
         var others = group.FindAll(n => c.Network.Find(n.Name) is not { IsIn: true });
@@ -1636,19 +1652,34 @@ public static partial class Commands
         return wrong.Count == 0 || await Problem(c, $"{Wording.Names(wrong)} {(wrong.Count == 1 ? "isn't a channel" : "aren't channels")} that you have here");
     }
 
+    /// <summary>"-window" before a channel or nick opens it in this buffer, together with what is there.</summary>
+    private static (bool IsShared, string After) TakeWindow(string text) =>
+        CommandCall.Split(text) is var (first, after) && first.Equals("-window", StringComparison.OrdinalIgnoreCase) ? (true, after) : (false, text);
+
     private static async Task<bool> Query(CommandCall c)
     {
-        var (nick, text) = CommandCall.Split(c.Rest);
+        var (isShared, rest) = TakeWindow(c.Rest);
+        var (nick, text) = CommandCall.Split(rest);
         var nicks = nick.Split(',', StringSplitOptions.RemoveEmptyEntries);
         if (nicks.Length == 0 || Array.Exists(nicks, c.Network.Rules.IsChannel))
         {
             return await Usage(c, "query");
         }
 
+        if (isShared && ChatApp.WhyNotShared(c.Conversation) is { } whyNot)
+        {
+            return await Problem(c, whyNot);
+        }
+
         var sent = true;
         foreach (var name in nicks.Distinct(c.Network.Names))
         {
             var chat = c.Network.OpenChat(name);
+            if (isShared)
+            {
+                c.App.Share(c.Conversation, chat);
+            }
+
             c.App.Current = chat;
             sent &= text.Length == 0 || await c.Network.SayAsync(chat, text);
         }

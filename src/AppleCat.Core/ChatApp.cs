@@ -840,7 +840,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         if (Current is { Kind: not ConversationKind.Window } current && current.Network == network)
         {
             Current = (Preferences.AfterClosing == AfterClosing.Last ? LastUsed(c => c.Network != network && !HasOwnWindow(c)) : null)
-                ?? (Networks.FirstOrDefault(n => n != network && n.IsListed) ?? Networks.FirstOrDefault(n => n != network && n.IsShown))?.Server;
+                ?? ((Networks.FirstOrDefault(n => n != network && n.IsListed) ?? Networks.FirstOrDefault(n => n != network && n.IsShown)) is { } next ? next.UsualPlace() ?? next.Server : null);
         }
 
         _used.RemoveAll(c => c.Network == network && c.Kind != ConversationKind.Window);
@@ -954,7 +954,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public ObservableCollection<Conversation> Windows { get; } = [];
 
     /// <summary>The buffers in the list, in order. For the channels and chats inside them too, use <see cref="AllConversations"/>.</summary>
-    public IEnumerable<Conversation> Conversations => Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations).Where(c => c.IsListed).Concat(Windows);
+    public IEnumerable<Conversation> Conversations => Windows.Where(w => w.Window!.IsStatus)
+        .Concat(Networks.Where(n => n.IsShown).SelectMany(n => n.Conversations)).Concat(Windows.Where(w => !w.Window!.IsStatus)).Where(c => c.IsListed);
 
     /// <summary>The conversations by number: those with a number of their own there, and the others in the places between.</summary>
     public IReadOnlyList<Conversation?> Numbered
@@ -1024,7 +1025,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         // All were seen, or there is only this one.
         _queries = null;
         return _backTo = _queriesFrom is { } from && from != Current && all.Contains(from) ? from
-            : LastUsed(c => !c.IsPrivate) ?? Previous ?? Current?.Network?.Server;
+            : LastUsed(c => !c.IsPrivate) ?? Previous ?? (Current is { } only ? only.Network.UsualPlace() : null);
     }
 
     // ---- Windows and where lines go.
@@ -1045,7 +1046,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public void CloseWindow(Conversation window)
     {
-        if (window.Window is { } config)
+        if (window.Window?.IsStatus == true)
+        {
+            CloseStatus(window);
+        }
+        else if (window.Window is { } config)
         {
             // What it held gets its own place again.
             Closed(new(window.Network, window.Name, window.Kind) { Window = config, Places = [.. config.Places] });
@@ -1061,11 +1066,13 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public bool RenameWindow(Conversation window, string name)
     {
-        if (window.Window is not { } config || Windows.Any(w => w != window && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        if (window.Window is not { IsStatus: false } config || Windows.Any(w => w != window && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
             return false;
         }
 
+        // From now on it is the user's own.
+        config.IsFromTalk = false;
         config.Name = window.Name = name;
         SaveSoon();
         return true;
@@ -1197,7 +1204,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         var at = Current is null ? 0 : all.IndexOf(Current.Network);
         var to = all[(((at + step) % all.Count) + all.Count) % all.Count];
-        return to.LastOpen is { } last && Conversations.Contains(last.Buffer) ? last : to.Server;
+        return to.LastOpen is { } last && Conversations.Contains(last.Buffer) ? last : to.UsualPlace() ?? to.Server;
     }
 
     /// <summary>The next conversation with something unread, or the one before: mentions and private messages first.</summary>
@@ -1293,6 +1300,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     internal void JoinedChannel(Conversation conversation)
     {
+        ShareJoined(conversation);
+
         // Only one the user just asked for, not all of them after connecting.
         if (_joining is { } wanted && wanted.Network == conversation.Network && wanted.Network.Names.Equals(wanted.Channel, conversation.Name))
         {
@@ -1414,10 +1423,17 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             _joining = (network, to, wanted.Asked);
         }
+
+        var at = _joiningInto.FindIndex(j => j.Network == network && network.Names.Equals(j.Channel, channel));
+        if (at >= 0)
+        {
+            _joiningInto[at] = (network, to, _joiningInto[at].With);
+        }
     }
 
     internal void JoinFailed(ChatNetwork network, string channel)
     {
+        _joiningInto.RemoveAll(j => j.Network == network && network.Names.Equals(j.Channel, channel));
         if (_joining is { } wanted && wanted.Network == network && network.Names.Equals(wanted.Channel, channel))
         {
             _joining = null;
@@ -1519,7 +1535,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             var at = all.IndexOf(conversation);
             all.RemoveAt(at);
             Current = at < all.Count && all[at].Network == conversation.Network ? all[at]
-                : at > 0 ? all[at - 1] : conversation.Kind == ConversationKind.Server || conversation.Kind == ConversationKind.Window ? all.FirstOrDefault() : conversation.Network.Server;
+                : at > 0 ? all[at - 1] : conversation.Kind == ConversationKind.Server || conversation.Kind == ConversationKind.Window ? all.FirstOrDefault() : conversation.Network.UsualPlace(conversation) ?? all.FirstOrDefault() ?? conversation.Network.Server;
         }
     }
 
@@ -2489,7 +2505,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         var before = Clock.GetUtcNow() - TimeSpan.FromMinutes(Preferences.ChatsCloseAfter);
-        foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, Unread: 0, Draft.Length: 0, Waiting.Count: 0 }
+        foreach (var chat in Networks.SelectMany(n => n.Conversations).Where(c => c is { Kind: ConversationKind.Chat, IsPinned: false, IsProtected: false, Unread: 0, Draft.Length: 0, Waiting.Count: 0 }
             && c != Current && !c.IsPart && !HasOwnWindow(c) && Splits.Of(c) is null && c.OpenedAt < before && !(c.Lines.LastOrDefault()?.Time > c.Network.ServerTime.AddMinutes(-Preferences.ChatsCloseAfter))).ToList())
         {
             _ = chat.Network.CloseAsync(chat, isByUser: false);

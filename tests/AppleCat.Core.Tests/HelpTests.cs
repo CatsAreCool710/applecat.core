@@ -248,7 +248,7 @@ public class HelpTests
         await using var t = new TestApp();
         Task<bool> Type(string text) => Commands.TypedAsync(t.App, t.Network.Server, text);
         Assert.True(await Type("/help join"));
-        Assert.StartsWith("! /join CHANNEL [KEY]. Joins a channel", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.StartsWith("! /join [-window] CHANNEL [KEY]. Joins a channel", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.Contains(t.Network.Server.Lines, l => l.Text == "/join #club secret: joins with the channel's key");
         Assert.EndsWith("See also /help part, cycle, list, invite, knock.", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.True(await Type("/help levels"));
@@ -293,7 +293,7 @@ public class HelpTests
         t.App.Settings.Aliases["tag"] = "say <b>";
         var page = HelpPage.Document("Commands", HelpPage.Commands(t.App), "");
         Assert.Contains("<h2>Channels</h2>", page, StringComparison.Ordinal);
-        Assert.Contains("<h3 id=\"join\">/join CHANNEL [KEY]</h3>", page, StringComparison.Ordinal);
+        Assert.Contains("<h3 id=\"join\">/join [-window] CHANNEL [KEY]</h3>", page, StringComparison.Ordinal);
         Assert.Contains("<h2>Aliases</h2>", page, StringComparison.Ordinal);
         Assert.Contains("say &lt;b&gt;", page, StringComparison.Ordinal);
         Assert.DoesNotContain("hunter2", page, StringComparison.Ordinal);

@@ -386,8 +386,14 @@ public sealed class OwnBufferTests
         Assert.Empty(t.App.Windows);
         Assert.True(cats is { IsPart: false, IsListed: true, IsIn: true });
         Assert.Same(cats, t.App.Current);
+
+        // It can have the other one in its own buffer too, but a Status window can't.
+        Assert.True(await Type(t, "/buffer add #dogs"));
+        Assert.Same(cats.Buffer, dogs.Buffer);
+        t.App.Current = t.Network.Server;
+        t.Listener.Take();
         Assert.False(await Type(t, "/buffer add #dogs"));
-        Assert.Contains(t.Listener.Take(), s => s.Contains("Only a buffer made with /buffer new", StringComparison.Ordinal));
+        Assert.Contains(t.Listener.Take(), s => s.Contains("The Status window can't have channels", StringComparison.Ordinal));
     });
 
     [Theory]

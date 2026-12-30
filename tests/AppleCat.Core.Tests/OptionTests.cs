@@ -263,9 +263,9 @@ public class OptionTests
         Assert.Empty(Missing<Preferences>(
             Changed(Options.Program), "Keys", "CommandKeys", "ExtraLogs", "Ignored", "QuietUntil", "QuietHours", "QuietHoursBegan", "SoundsOfPeople", "OldPersonSounds", "IsQuietAway", "OwnSoundProfiles", "OfSystem", "SoundTheme", "ColorTheme", "DeletesClosedHistory"));
 
-        // And these /join, /friend and /ignore. The others are what AppleCat keeps for itself.
+        // And these /join, /friend, /ignore, /buffer status and /buffer protect. The others are what AppleCat keeps for itself.
         Assert.Empty(Missing<NetworkConfig>(
-            Changed(Options.Network), "AlsoSpoken", "Channels", "Friends", "Ignored",
+            Changed(Options.Network), "AlsoSpoken", "Channels", "Friends", "Ignored", "HidesStatus", "ProtectsStatus",
             "Id", "BouncerNetworkId", "CaseMapping", "ChatsSeenUpTo", "SeenUpTo", "Conversations", "KnownLogin", "NickServAddress", "OldAddressKind", "OldLocalAddress", "OldUseProxy", "OtrChats", "OtrFingerprint", "OtrInstance", "OtrKeys", "Requests", "TimedModes"));
     }
 

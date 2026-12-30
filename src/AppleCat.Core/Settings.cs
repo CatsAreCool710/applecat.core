@@ -435,6 +435,9 @@ public sealed class ConversationConfig
     /// <summary>It is above the others.</summary>
     public bool IsPinned { get; set; }
 
+    /// <summary>Closing it by hand does nothing.</summary>
+    public bool IsProtected { get; set; }
+
     /// <summary>Shows the pictures of links there, or null for as in the settings.</summary>
     public bool? ShowsPictures { get; set; }
 
@@ -494,6 +497,12 @@ public sealed class NetworkConfig
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
     public string Name { get; set; } = "";
+
+    /// <summary>The user closed its Status window.</summary>
+    public bool HidesStatus { get; set; }
+
+    /// <summary>Closing its Status window by hand does nothing.</summary>
+    public bool ProtectsStatus { get; set; }
 
     public string Host { get; set; } = "";
 
@@ -836,6 +845,18 @@ public sealed class Preferences : ISoundChoice
     /// typed next could go to the wrong person.
     /// </summary>
     public bool GoesToNewChats { get; set; }
+
+    /// <summary>One Status window has what the servers of all networks write. Otherwise each network has its own.</summary>
+    public bool UsesStatusWindow { get; set; }
+
+    /// <summary>
+    /// A buffer that the user made closes when the last channel or chat in it does. Off, since a
+    /// channel comes back into it when it is joined again.
+    /// </summary>
+    public bool ClosesEmptyWindows { get; set; }
+
+    /// <summary>In a buffer with several channels, lines of the one that the user types to say its name too.</summary>
+    public bool NamesActiveChannel { get; set; } = true;
 
     /// <summary>Joins channels that others invite the user to.</summary>
     public bool JoinsOnInvite { get; set; }

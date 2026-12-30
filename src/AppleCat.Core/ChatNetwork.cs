@@ -1136,6 +1136,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (conversation.Kind == ConversationKind.Server)
         {
+            App.CloseStatus(conversation);
             return;
         }
 
@@ -1185,6 +1186,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
+        var buffer = conversation.Buffer;
         App.Closing(conversation);
         if (conversation.Config is { Draft.Length: > 0 } || (conversation.IsTalk && (conversation.Draft.Length > 0 || conversation.Waiting.Count > 0)))
         {
@@ -1210,6 +1212,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _withoutHistory.Remove(conversation);
         Conversations.Remove(conversation);
         App.LookAtList();
+        if (isByUser && buffer != conversation)
+        {
+            App.CloseWhenEmpty(buffer);
+        }
+
         _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, conversation.Name)) ?? "");
         if (conversation.IsTalk && isByUser)
         {
@@ -3059,7 +3066,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         // What the history has about a channel belongs there, whatever takes such lines now.
         var first = about?.IsHistory == true && own is not null ? own : App.Route(this, own, level);
         List<Conversation> places = [first];
-        if (about?.IsHistory != true && place == RoutePlace.ServerAndCurrent && App.Current is { } current && (current.Network == this || current == first))
+        if (about?.IsHistory != true && place == RoutePlace.ServerAndCurrent && App.Current is { } current
+            && (current.Network == this || current == first || (first == Server && !Server.Buffer.IsListed)))
         {
             places.Add(current);
         }
@@ -4553,8 +4561,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
+        // Channels of this network have it already. Elsewhere, a closed Status window would hide it.
+        var isHidden = !Server.Buffer.IsListed && !(App.Current is { IsIn: true, IsTalk: true } open && open.Network == this);
         Tell(null, e.Reason == DisconnectReason.Requested ? LineKind.Info : LineKind.Error,
-            e.Reason == DisconnectReason.Requested ? Levels.ClientNotice : Levels.ClientError, text, isSaid: false);
+            e.Reason == DisconnectReason.Requested ? Levels.ClientNotice : Levels.ClientError, text, isSaid: false,
+            place: isHidden && Preferences.ErrorsGo != RoutePlace.Server ? RoutePlace.ServerAndCurrent : RoutePlace.Server);
         App.Announcer.Connection(this, text);
         if (_wasConnected || e.Reason != DisconnectReason.Requested)
         {
@@ -4876,7 +4887,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <returns>False when the server couldn't be told, so that we are still in it.</returns>
     public async Task<bool> LeaveAsync(Conversation channel, string reason = "", bool? staysOpen = null)
     {
-        if (channel is not { Kind: ConversationKind.Channel, IsIn: true } || !IsConnected || !(staysOpen ?? App.Preferences.KeepsLeftChannels))
+        if (channel is not { Kind: ConversationKind.Channel, IsIn: true } || !IsConnected || !(staysOpen ?? (channel.IsProtected || App.Preferences.KeepsLeftChannels)))
         {
             await CloseAsync(channel, reason);
             return !Conversations.Contains(channel);

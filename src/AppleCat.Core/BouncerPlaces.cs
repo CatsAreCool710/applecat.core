@@ -28,11 +28,30 @@ public sealed partial class ChatApp
     /// <summary>Finds out again what belongs in the list. A bouncer itself only does while there is a reason to see it.</summary>
     internal void LookAtList()
     {
+        LookAtStatus();
         var before = Current?.Buffer;
         LookAtParts();
         foreach (var network in Networks.ToList())
         {
             network.LookAtList(IsOpen);
+        }
+
+        if (StatusWindow is { } status)
+        {
+            // Or it would be a list of nothing.
+            status.IsListed = status.Parts.Count > 0 && (!status.IsStatusClosed || IsOpen(status));
+        }
+
+        foreach (var window in Windows.Where(w => w.Window!.IsFromTalk).ToList())
+        {
+            // At the start, its channels aren't there yet.
+            window.IsListed = window.Parts.Count > 0 || IsOpen(window);
+        }
+
+        var hasSeveral = Networks.Count(n => n.IsListed) > 1;
+        foreach (var conversation in Networks.SelectMany(n => n.Conversations).Where(c => c.IsTalk).ToList())
+        {
+            conversation.LookAtNetworkName(hasSeveral && !conversation.IsPart && !conversation.Network.Server.IsListed);
         }
 
         if (Current is { } still && still.Buffer != before && Splits?.Here.Shown == before)
@@ -103,7 +122,10 @@ public sealed partial class ChatNetwork
     internal bool IsMovingToBouncer { get; set; }
 
     /// <summary>The network has a place in the list of conversations now.</summary>
-    public bool IsListed => IsShown && Server.IsListed;
+    public bool IsListed => IsShown && !_isHiddenBouncer;
+
+    /// <summary>It is a bouncer that there is no reason to see now.</summary>
+    private bool _isHiddenBouncer;
 
     /// <summary>Why the last connection ended or couldn't be made, or null when nothing was wrong.</summary>
     public string? LastProblem { get; private set; }
@@ -155,9 +177,11 @@ public sealed partial class ChatNetwork
         // While it is all there is, or can't connect, the user needs it. So they do while they are at it.
         var hidesAll = !shows && IsWholeBouncer && !_cantConnect && App.Networks.Any(n => n.IsShown && !n.IsWholeBouncer)
             && !Conversations.Any(c => isOpen(c) || (c.IsTalk && !IsWithBouncer(c)));
+        _isHiddenBouncer = hidesAll;
         foreach (var conversation in Conversations.ToList())
         {
-            conversation.IsListed = !conversation.IsPart && !hidesAll && (shows || IsWholeBouncer || !IsWithBouncer(conversation) || isOpen(conversation));
+            conversation.IsListed = !conversation.IsPart && !hidesAll && (shows || IsWholeBouncer || !IsWithBouncer(conversation) || isOpen(conversation))
+                && (conversation != Server || !Server.IsStatusClosed || isOpen(Server));
         }
 
         if (wasListed != IsListed)
@@ -181,13 +205,13 @@ public sealed partial class ChatNetwork
     /// </summary>
     private Conversation Here() =>
         _askedIn is { } asked && App.Clock.GetElapsedTime(asked.At) < TimeSpan.FromMinutes(1) && App.Conversations.Contains(asked.Where.Buffer) ? asked.Where
-        : App.Current is { } current && (current.Network == this || !Server.IsListed) ? current : Server;
+        : App.Current is { } current && (current.Network == this || !Server.Buffer.IsListed) ? current : Server;
 
     /// <summary>Tells something about the bouncer where the user sees it.</summary>
     private void TellOfBouncer(string text, bool isProblem = false)
     {
         var (kind, level) = isProblem ? (LineKind.Error, Levels.ClientError) : (LineKind.Info, Levels.ClientNotice);
-        if (Server.IsListed || App.Current is not { } open)
+        if (Server.Buffer.IsListed || App.Current is not { } open)
         {
             Tell(null, kind, level, text, isSaid: true);
         }
@@ -217,7 +241,7 @@ public sealed partial class ChatNetwork
             _toldErrors.Remove(network.Id);
         }
 
-        if (entry is null && isNew && !Server.IsListed)
+        if (entry is null && isNew && !IsListed)
         {
             TellOfBouncer(text, isProblem: true);
             return;

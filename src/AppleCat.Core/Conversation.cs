@@ -141,7 +141,7 @@ public sealed partial class Conversation : ObservableObject
     public string Title => Kind == ConversationKind.Server ? Network.Title : Kind == ConversationKind.Direct ? $"{Nick} (direct)" : Name;
 
     /// <summary>Its title to be spoken, as words if the user wants that.</summary>
-    public string SpokenTitle => Kind == ConversationKind.Server ? Network.SpokenName : Kind == ConversationKind.Channel && Network.App.Preferences.SpeaksPlainNames
+    public string SpokenTitle => Kind == ConversationKind.Server ? $"{Network.SpokenName} status" : Kind == ConversationKind.Channel && Network.App.Preferences.SpeaksPlainNames
         && Title.TrimStart('#', '&', '+', '!').Replace('_', ' ').Trim() is { Length: > 0 } words ? words : Title;
 
     /// <summary>The lines it takes besides its own.</summary>
@@ -618,7 +618,7 @@ public sealed partial class Conversation : ObservableObject
     {
         get
         {
-            var text = SpokenTitle;
+            var text = NamesNetwork ? $"{SpokenTitle} on {Network.SpokenName}" : SpokenTitle;
             text += Kind switch
             {
                 ConversationKind.Server => ", " + Wording.State(Network.State).ToLowerInvariant(),
@@ -626,7 +626,9 @@ public sealed partial class Conversation : ObservableObject
                 ConversationKind.Direct when !IsIn => ", ended",
                 ConversationKind.Chat when IsOnline == false => ", offline",
                 ConversationKind.Chat when Away is not null => ", " + Wording.Away(Away, Network.ServerTime),
-                ConversationKind.Window when _parts.Count > 0 => ": " + Wording.Names([.. _parts.Select(p => p.TalkName)]),
+                ConversationKind.Window when Window!.IsStatus => _parts.Count == 0 ? ""
+                    : ": " + Wording.Names([.. _parts.Select(p => p.Network.IsConnected ? p.TalkName : $"{p.TalkName}, {Wording.State(p.Network.State).ToLowerInvariant()}")]),
+                ConversationKind.Window when _parts.Count > 0 && !Window!.IsFromTalk => ": " + Wording.Names([.. _parts.Select(p => p.TalkName)]),
                 _ => "",
             };
             if (Encryption is { Length: > 0 } encryption)

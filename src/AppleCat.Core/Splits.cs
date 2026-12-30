@@ -342,6 +342,16 @@ public sealed class Splits
     }
 
     /// <summary>A conversation gets a window of its own, so it is no longer here.</summary>
+    /// <summary>Shows another in the place of one, without moving any.</summary>
+    internal void Replace(Conversation conversation, Conversation other)
+    {
+        if (_all.Find(s => s.Shown == conversation) is { } split)
+        {
+            split.Shown = other;
+            Changed?.Invoke();
+        }
+    }
+
     internal void Leave(Conversation conversation)
     {
         if (IsSplit && Of(conversation) is { } split)

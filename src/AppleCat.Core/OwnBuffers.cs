@@ -57,7 +57,7 @@ public sealed partial class Conversation
     public Conversation Talk => _lastPart is { } last && _parts.Contains(last) ? last : _parts.FirstOrDefault() ?? this;
 
     /// <summary>Where typing goes, with the network when another part has the same name.</summary>
-    public string TalkName => Buffer._parts.Exists(p => p != this && (Network.Names.Equals(Name, p.Name) || p.Network.Names.Equals(Name, p.Name)))
+    public string TalkName => Kind != ConversationKind.Server && Buffer._parts.Exists(p => p != this && (Network.Names.Equals(Name, p.Name) || p.Network.Names.Equals(Name, p.Name)))
         ? $"{Title} on {Network.Title}" : Title;
 
     /// <summary>It is being closed, and no longer belongs in a buffer.</summary>
@@ -67,7 +67,7 @@ public sealed partial class Conversation
 
     /// <summary>What its lines say they are from. With the network when the buffer has parts of several.</summary>
     private string PartName(Conversation part) =>
-        _parts.Exists(p => p.Network != part.Network) ? $"{part.Title} on {part.Network.Title}" : part.Title;
+        part.Kind != ConversationKind.Server && _parts.Exists(p => p.Network != part.Network) ? $"{part.Title} on {part.Network.Title}" : part.Title;
 
     /// <summary>Gives it these parts, and lets go of others that it had.</summary>
     internal void SetParts(IReadOnlyList<Conversation> parts)
@@ -95,10 +95,12 @@ public sealed partial class Conversation
 
     private void NameLines()
     {
-        foreach (var (line, part) in _taken)
+        foreach (var (line, part) in _taken.Where(t => t.Key.From.Length > 0))
         {
             line.From = PartName(part);
         }
+
+        NameAfterParts();
     }
 
     /// <summary>One of the networks has another name now.</summary>
@@ -190,14 +192,19 @@ public sealed partial class Conversation
             case nameof(FirstUnread):
                 FindFirstUnread();
                 break;
+            case nameof(Spoken) when Window!.IsStatus:
+                // One of the networks was connected or lost.
+                OnPropertyChanged(nameof(Spoken));
+                break;
             case nameof(Name):
                 Window!.Places.Find(p => p.Network == part.Network.Config.Id && part.Network.Names.Equals(p.Name, _names.GetValueOrDefault(part, "")))?.Name = part.Name;
-                foreach (var (line, its) in _taken.Where(t => t.Value == part))
+                foreach (var (line, its) in _taken.Where(t => t.Value == part && t.Key.From.Length > 0))
                 {
                     line.From = PartName(its);
                 }
 
                 _names[part] = part.Name;
+                NameAfterParts();
                 TellTalkNames();
                 OnPropertyChanged(nameof(Spoken));
                 break;
@@ -215,7 +222,7 @@ public sealed partial class Conversation
             return;
         }
 
-        line.From = PartName(part);
+        line.From = isNewest && part == Talk && part.IsTalk && !Network.App.Preferences.NamesActiveChannel ? "" : PartName(part);
         line.Source ??= new LineSource(part.Network, part.Name);
         if (line.MessageId is { } id)
         {
@@ -290,16 +297,22 @@ public sealed partial class ChatApp
     {
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentNullException.ThrowIfNull(part);
-        if (buffer.Window is not { } config || !part.IsTalk || part.Buffer == buffer)
+        if (buffer.Window is not { IsStatus: false } config || !part.IsTalk || part.Buffer == buffer)
         {
             return false;
         }
 
+        var before = part.Buffer;
         Forget(part);
         TakeOwnWindow(part);
         Splits.Leave(part);
         config.Places.Add(new HeldPlace { Network = part.Network.Config.Id, Name = part.Name });
         LookAtList();
+        if (before != part)
+        {
+            CloseWhenEmpty(before);
+        }
+
         if (Sees(buffer))
         {
             buffer.MarkAllRead();
@@ -313,7 +326,7 @@ public sealed partial class ChatApp
     public bool Release(Conversation part)
     {
         ArgumentNullException.ThrowIfNull(part);
-        if (!part.IsPart)
+        if (!part.IsPart || part.Buffer.IsStatus)
         {
             return false;
         }
@@ -327,6 +340,7 @@ public sealed partial class ChatApp
             Current = buffer;
         }
 
+        CloseWhenEmpty(buffer);
         SaveSoon();
         return true;
     }
@@ -347,8 +361,9 @@ public sealed partial class ChatApp
             return null;
         }
 
-        var at = parts.ToList().IndexOf(current);
-        return parts[(((at + step) % parts.Count) + parts.Count) % parts.Count];
+        var fitting = parts.Where(p => p.Network == current.Network || current.Buffer.Window?.KeepsNetwork != true).ToList();
+        var at = fitting.IndexOf(current);
+        return fitting.Count < 2 ? null : fitting[(((at + step) % fitting.Count) + fitting.Count) % fitting.Count];
     }
 
     /// <summary>Finds what belongs in each of the user's buffers and is open now.</summary>
@@ -356,6 +371,12 @@ public sealed partial class ChatApp
     {
         // A buffer earlier in the list may be taking a channel from a later one.
         var windows = Windows.ToList();
+        if (windows.Find(w => w.Window!.IsStatus) is { } status)
+        {
+            windows.Remove(status);
+            status.SetParts([.. Networks.Where(n => n.IsListed).Select(n => n.Server)]);
+        }
+
         foreach (var window in windows)
         {
             bool Stays(Conversation part) => window.Window!.Places.Exists(p =>

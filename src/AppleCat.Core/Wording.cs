@@ -470,6 +470,9 @@ public sealed class Wording(Func<Preferences> preferences)
         return text[..end] + "…";
     }
 
+    internal static string Protected(Conversation conversation) =>
+        $"{conversation.Title} is protected from being closed. /buffer protect off changes that";
+
     public static string Names(IReadOnlyList<string> names) => names.Count switch
     {
         0 => "",

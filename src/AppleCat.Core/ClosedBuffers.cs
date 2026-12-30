@@ -103,7 +103,8 @@ public sealed partial class ChatApp
     public bool CanReopen => _closed.Exists(CanOpen);
 
     private bool CanOpen(ClosedBuffer closed) => closed.Window is { } window ? Networks.Count > 0 && !Windows.Any(w => w.Name.Equals(window.Name, StringComparison.OrdinalIgnoreCase))
-        : Networks.Contains(closed.Network) && closed.Network.IsShown && closed.Network.Find(closed.Name) is null;
+        : Networks.Contains(closed.Network) && closed.Network.IsShown
+            && (closed.Kind == ConversationKind.Server ? closed.Network.Server.IsStatusClosed : closed.Network.Find(closed.Name) is null);
 
     /// <summary>
     /// Opens the buffer that the user closed last, and goes to it. A channel is joined again when we
@@ -145,6 +146,12 @@ public sealed partial class ChatNetwork
     public async Task CloseByHandAsync(Conversation conversation)
     {
         ArgumentNullException.ThrowIfNull(conversation);
+        if (conversation.IsProtected)
+        {
+            App.Reply(conversation, Wording.Protected(conversation));
+            return;
+        }
+
         if (conversation is not { Kind: ConversationKind.Channel, IsIn: true } || !IsConnected)
         {
             await CloseAsync(conversation);
@@ -197,6 +204,12 @@ public sealed partial class ChatNetwork
 
     internal async Task ReopenAsync(ClosedBuffer closed)
     {
+        if (closed.Kind == ConversationKind.Server)
+        {
+            App.OpenStatus(this);
+            return;
+        }
+
         if (closed.Kind == ConversationKind.Chat)
         {
             App.Current = OpenChat(closed.Name);

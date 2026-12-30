@@ -333,9 +333,18 @@ What is hidden isn't kept in the list, but the history and the log files still h
 See: levels, buffer
 
 ## route_*
-- server: the network's own buffer, or one that takes them by its levels
-- server_and_current: there, and where you are
+- server: the Status window, or a buffer that takes them by its levels
+- server_and_current: there, and where you are when that is on the same network. While the Status window is closed, also when it is on another network
 - everywhere: every buffer of the network
+
+## use_status_window
+Each line there says which network it is from, and what you type goes to one of them. `/help status_window` tells how to change that.
+
+## autoclose_windows
+Otherwise the buffer stays, and a channel comes back into it when you join it again.
+
+## print_active_channel
+While it is off, a line without a channel's name is from the one that you were typing to when it came.
 
 ## autofocus_query
 Be careful with it: what you type next goes to whoever wrote last. That is why nothing happens while something is in the message box.

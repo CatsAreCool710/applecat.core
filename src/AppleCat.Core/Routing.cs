@@ -74,6 +74,24 @@ public sealed class WindowConfig
 
     /// <summary>Its number, or 0 for the next free one.</summary>
     public int Number { get; set; }
+
+    /// <summary>It is the Status window for all networks, which AppleCat made.</summary>
+    public bool IsStatus { get; set; }
+
+    /// <summary>That one is closed until the user opens it.</summary>
+    public bool IsClosed { get; set; }
+
+    /// <summary>AppleCat made it, as one channel or chat took others into its buffer.</summary>
+    public bool IsFromTalk { get; set; }
+
+    /// <summary>The number that the first of them had, or 0 for the next free one.</summary>
+    public int NumberBefore { get; set; }
+
+    /// <summary>Closing it by hand does nothing.</summary>
+    public bool IsProtected { get; set; }
+
+    /// <summary>Going to the next one to type to stays on the network.</summary>
+    public bool KeepsNetwork { get; set; }
 }
 
 /// <summary>Someone or something that is ignored, for showing.</summary>

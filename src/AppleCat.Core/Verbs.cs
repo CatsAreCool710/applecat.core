@@ -52,7 +52,7 @@ internal static class Verbs
         ["soundprofile"] = ["save", "rename", "remove"],
         ["soundtheme"] = ["add", "remove", "new", "check", "pack", "save", "play"],
         ["url"] = ["copy", "goto"],
-        ["buffer"] = ["new", "close", "add", "remove", "talk", "next_channel", "previous_channel", "name", "level", "hidelevel", "server", "number", "move", "order", "beside", "below", "next_split", "previous_split", "swap_splits", "close_split", "split_size", "grid", "row_size", "goto", "last", "next", "previous", "active", "list"],
+        ["buffer"] = ["new", "close", "status", "add", "remove", "item", "talk", "next_channel", "previous_channel", "protect", "name", "level", "hidelevel", "server", "number", "move", "order", "beside", "below", "next_split", "previous_split", "swap_splits", "close_split", "split_size", "grid", "row_size", "goto", "last", "next", "previous", "active", "list"],
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     private static string[] Extensions => ["watch", "list", "load", "unload", "reload", "about", "help", "find", "install", "refresh", "update", "news", "page", "remove", "cleanup", "pack", "folder"];

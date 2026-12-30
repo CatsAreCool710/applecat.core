@@ -7,6 +7,7 @@ Without a #, AppleCat adds one. Alone, it joins the channel that you were last i
 - `/join #cats,#dogs`: joins both
 - `/join #club secret`: joins with the channel's key
 - `/join #club,#den one,two`: joins both, each with its own key, in the same order. One without a key gets the one that is saved for it
+- `/join -window #cats`: shows #cats in this buffer, together with what is in it now
 See: part, cycle, list, invite, knock
 
 ## part
@@ -83,6 +84,7 @@ See: query, notice, say
 - `/query ann,bob hello`: opens a private chat with each of them and sends hello to each
 - `/query ann`: opens a private chat with ann
 - `/query ann hello`: opens it and sends hello
+- `/query -window ann`: shows the chat in this buffer, together with what is in it now
 
 When someone writes to you, their chat opens by itself, and you stay where you are. `/set autofocus_query on` goes there, unless something is in the message box.
 See: msg, close, otr
@@ -361,10 +363,15 @@ See: buffer, unread
 - `/buffer beside #dogs`: shows #dogs beside this one. See the splits topic
 - `/buffer new notices NOTICES`: makes a buffer for all notices. See the levels topic, and the one called own_buffers
 - `/buffer close Good night`: closes this one, and leaves the channel with that reason
+- `/buffer close 5 10`: closes the buffers from 5 to 10, and leaves their channels. With one number, it closes that one
+- `/buffer protect on`: this one can't be closed by hand until you turn that off again. Leaving the channel keeps it open
+- `/buffer add #dogs`: shows #dogs in this buffer too. See the topic called own_buffers
+- `/buffer item move 5`: moves this channel or chat into buffer 5, together with what is there
+- `/buffer status`: opens the Status window. See the topic called status_window
 - `/buffer hidelevel JOINS PARTS QUITS`: hides who comes and goes here
 - `/buffer hidelevel -JOINS`: shows joins here, also when they are hidden everywhere else
 Numbers and the list are two orders that usually agree. `move` changes only the number. `order` changes the place in the list, and the number goes along. A buffer stays in its network, and with the pinned ones or below them. On a server, `order` moves the whole network.
-See: goto, close, levels, layout, splits, pin
+See: goto, close, levels, layout, splits, pin, status_window, own_buffers
 
 ## layout
 The numbers of the buffers, their order in the list, which are pinned,{desktop: which are in windows of their own,} and which are beside each other.
@@ -1767,12 +1774,17 @@ See: spam, ignore, unignore, levels
 ## own_buffers: Buffers of your own
 A buffer that you make can show several channels and private chats together, take lines of some levels from elsewhere, or both.
 
+- `/buffer add #dogs`: in the buffer of #cats, it shows both channels there. Such a buffer is called after what is in it, and #cats has its own again when it is the only one left. `/buffer name` keeps it for good
+- `/join -window #dogs`: joins #dogs in this buffer right away. `/query -window ann` does that with a chat
 - `/buffer new pets #cats #dogs`: makes a buffer called pets with both channels. A nick with an open chat works too
 - `/buffer add #birds`: puts one more channel in the open one. When the same name is open on several networks, AppleCat looks first for one outside this buffer. It tries the network you type to, then the one you were on before
 - `/buffer add -network Example #birds`: chooses the one on Example. Put a network name with spaces in quotes
 - `/buffer next_channel`: goes to the next one to type to. `previous_channel` goes back
 - `/buffer talk #dogs`: types to #dogs from now on. When two have the same name this goes to the next of them
 - `/buffer talk #dogs on Example`: types to the one on Example. You can use the same name with `/buffer remove`
+- `/buffer item move pets`: moves the one you type to into pets. A number works too, and `/buffer item move #birds` brings #birds here
+- `/buffer item next`: goes to the next one too. `/buffer item previous` and `/buffer item goto #dogs` work as well
+- `/buffer server -sticky`: going to the next one stays on the network it is on now. `-unsticky` turns that off
 - `/buffer remove #dogs`: gives #dogs its own place in the list again. Without a name, it is the one you type to
 - `/buffer name animals`: gives the buffer another name
 - `/buffer new notices NOTICES SNOTES`: makes one that has all notices
@@ -1780,8 +1792,21 @@ A buffer that you make can show several channels and private chats together, tak
 - `/buffer server Example`: takes lines only from that network. `*` is all of them
 - `/buffer close`: closes it. Its channels stay joined, and go back to their own places
 
-The messages of all of them are in one list, by time, and each says which channel it is from. What you type goes to one of them, and commands, the topic and the nick list are about that one. What is unread counts for all of them together. A channel is in one buffer at a time, and comes back to it when you join it again.
-See: buffer, levels, splits
+The messages of all of them are in one list, by time, and each says which channel it is from. What you type goes to one of them, and commands, the topic and the nick list are about that one. What is unread counts for all of them together. A channel is in one buffer at a time, and comes back to it when you join it again. With `/set autoclose_windows on`, a buffer closes with the last one in it. `/set print_active_channel off` leaves out the channel's name in new lines of the one you type to.
+See: buffer, levels, splits, status_window
+
+## status_window: Status windows
+What a server says that belongs to no channel or chat is in its Status window: connecting, the message of the day, notices and errors. Each network has one, or there is one for all of them.
+
+- `/buffer status`: opens the one of this network
+- `/buffer status Example`: opens the one of Example
+- `/buffer close`: closes it while you are there. It stays closed until you open it, also after a restart, and goes on taking its lines
+- `/set use_status_window on`: has one Status window for all networks. Each line says which network it is from
+- `/buffer next_channel`: in that one, goes to the next network to type to. `/buffer server Example` goes to Example
+- `/set route_errors server`: keeps errors in the Status window, also while it is closed
+
+While it is closed, errors and lost connections come where you are, with the name of the network, and the channels in the list say which network they are on when you have several.
+See: buffer, own_buffers, levels
 
 ## splits: Buffers beside each other
 {desktop:Up to four buffers can be in the window at once, each with its messages, topic and message box. They are all beside each other, all below each other, or in two rows. The lists of buffers and nicks are there once, and are about the one you are in.}{terminal:Several buffers can be on the screen at once, below or beside each other. Splits are for the layout that takes the whole screen, so `/buffer split` turns that on when you use the plain one.}

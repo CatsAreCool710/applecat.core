@@ -109,6 +109,7 @@ $window
 /chanset number
 /chanset pictures
 /chanset pinned
+/chanset protected
 /chanset show_away
 /chanset smart_filter
 /chanset sounds
@@ -484,6 +485,7 @@ $window
 /set auto_whowas
 /set autoaway_message
 /set autoclose_query
+/set autoclose_windows
 /set autocreate_own_query
 /set autocreate_query_level
 /set autofocus_query
@@ -786,6 +788,7 @@ $window
 /set person_sounds_muted
 /set ping_seconds
 /set ping_timeout
+/set print_active_channel
 /set proxy
 /set proxy_address
 /set proxy_kind
@@ -1120,6 +1123,7 @@ $window
 /set upload_clean_pictures
 /set upload_field
 /set upload_site
+/set use_status_window
 /set usermode
 /set usual_nick
 /set voice
@@ -1272,6 +1276,7 @@ ConversationConfig.IsEncrypted
 ConversationConfig.IsMuted
 ConversationConfig.IsOpenChat
 ConversationConfig.IsPinned
+ConversationConfig.IsProtected
 ConversationConfig.KeepsHistory
 ConversationConfig.Levels
 ConversationConfig.ListPlace
@@ -1446,6 +1451,7 @@ NetworkConfig.Device
 NetworkConfig.Filters
 NetworkConfig.Friends
 NetworkConfig.Hidden
+NetworkConfig.HidesStatus
 NetworkConfig.Host
 NetworkConfig.Id
 NetworkConfig.Ignored
@@ -1479,6 +1485,7 @@ NetworkConfig.Pace
 NetworkConfig.PartMessage
 NetworkConfig.Playback
 NetworkConfig.Port
+NetworkConfig.ProtectsStatus
 NetworkConfig.ProxyHost
 NetworkConfig.ProxyKind
 NetworkConfig.ProxyPort
@@ -1610,6 +1617,7 @@ Preferences.ChecksSpelling
 Preferences.CleansPictures
 Preferences.CloseKey
 Preferences.ClosedHistory
+Preferences.ClosesEmptyWindows
 Preferences.ColorTheme
 Preferences.Colors
 Preferences.ColorsActivity
@@ -1764,6 +1772,7 @@ Preferences.MostNicksOnJoin
 Preferences.MostSplitNicks
 Preferences.MostToAskAbout
 Preferences.MostTypingNames
+Preferences.NamesActiveChannel
 Preferences.NamesColumns
 Preferences.NamesInReplies
 Preferences.NamesWidth
@@ -1992,6 +2001,7 @@ Preferences.UserModes
 Preferences.UsesGraphicsCard
 Preferences.UsesOwnClock
 Preferences.UsesProxy
+Preferences.UsesStatusWindow
 Preferences.UsesWindowsVoice
 Preferences.UsualNick
 Preferences.Voice
@@ -2229,13 +2239,19 @@ UpdateTrouble.IsTold
 UpdateTrouble.Last
 UpdateTrouble.Since
 WindowConfig.Hidden
+WindowConfig.IsClosed
+WindowConfig.IsFromTalk
 WindowConfig.IsMuted
+WindowConfig.IsProtected
+WindowConfig.IsStatus
+WindowConfig.KeepsNetwork
 WindowConfig.Levels
 WindowConfig.MutedUntil
 WindowConfig.Name
 WindowConfig.Network
 WindowConfig.NotificationsMutedUntil
 WindowConfig.Number
+WindowConfig.NumberBefore
 WindowConfig.Places
 WindowConfig.Shown
 WindowConfig.SoundsMutedUntil
