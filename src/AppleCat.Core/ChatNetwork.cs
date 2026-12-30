@@ -4193,6 +4193,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (state != ConnectionState.Connected)
         {
+            foreach (var ((channel, mode), request) in _lists)
+            {
+                channel.Asked.Remove(mode);
+                request.Ready.TrySetResult(false);
+            }
+
+            _lists.Clear();
             _closing.Clear();
             _unwanted.Clear();
             OnlineFriends.Clear();
@@ -5622,12 +5629,35 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return SendAsync(irc => irc.SendAsync(new IrcMessage("MODE", channel.Name)));
     }
 
+    // A window waits only for the question to go out. Commands and timed bans need its answer too.
+    private sealed record ListRequest(Task<bool> Sent, Task<IReadOnlyList<ChannelListEntry>?> Answer, TaskCompletionSource<bool> Ready);
+
+    private readonly Dictionary<(Conversation, char), ListRequest> _lists = [];
+
+    private ListRequest ListOf(Conversation channel, char mode)
+    {
+        if (_lists.TryGetValue((channel, mode), out var running))
+        {
+            return running;
+        }
+
+        channel.Asked.Add(mode);
+        var sent = SendAsync("MODE", channel.Name, "+" + mode);
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = new ListRequest(sent, ReadListAsync(channel, mode, sent, ready), ready);
+        if (!request.Answer.IsCompleted)
+        {
+            _lists[(channel, mode)] = request;
+        }
+
+        return request;
+    }
+
     /// <summary>Asks for one of a channel's lists, such as 'b' for the bans, for a window.</summary>
     public Task<bool> AskListAsync(Conversation channel, char mode)
     {
         ArgumentNullException.ThrowIfNull(channel);
-        channel.Asked.Add(mode);
-        return SendAsync("MODE", channel.Name, "+" + mode);
+        return ListOf(channel, mode).Sent;
     }
 
     /// <summary>
@@ -5662,43 +5692,58 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private static bool IsNick(string text) => text.Length > 0 && !char.IsAsciiDigit(text[0]) && !text.AsSpan().ContainsAny(" ,:.");
 
     /// <summary>One of a channel's lists, asked for now. Null when it doesn't come.</summary>
-    internal async Task<IReadOnlyList<ChannelListEntry>?> FetchListAsync(Conversation channel, char mode)
+    internal Task<IReadOnlyList<ChannelListEntry>?> FetchListAsync(Conversation channel, char mode) => ListOf(channel, mode).Answer;
+
+    private async Task<IReadOnlyList<ChannelListEntry>?> ReadListAsync(Conversation channel, char mode, Task<bool> sent, TaskCompletionSource<bool> ready)
     {
-        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Came()
         {
             if (!channel.Asked.Contains(mode))
             {
-                answer.TrySetResult();
+                ready.TrySetResult(true);
             }
         }
 
         channel.RulesChanged += Came;
         try
         {
-            if (!await AskListAsync(channel, mode))
+            if (!await sent)
             {
                 return null;
             }
 
-            await answer.Task.WaitAsync(TimeSpan.FromSeconds(10), App.Clock);
-            return channel.EntriesOf(mode);
+            return await ready.Task.WaitAsync(TimeSpan.FromSeconds(10), App.Clock) ? channel.EntriesOf(mode) : null;
         }
         catch (TimeoutException)
         {
-            channel.Asked.Remove(mode);
             return null;
         }
         finally
         {
             channel.RulesChanged -= Came;
+            if (!_lists.TryGetValue((channel, mode), out var current) || current.Ready == ready)
+            {
+                channel.Asked.Remove(mode);
+                _lists.Remove((channel, mode));
+            }
         }
     }
 
     public async Task<bool> ChangeListAsync(Conversation channel, char mode, string mask, bool isAdded)
     {
         ArgumentNullException.ThrowIfNull(channel);
-        return await SendAsync("MODE", channel.Name, (isAdded ? "+" : "-") + mode, mask) && await AskListAsync(channel, mode);
+        if (!await SendAsync("MODE", channel.Name, (isAdded ? "+" : "-") + mode, mask))
+        {
+            return false;
+        }
+
+        // An earlier answer won't have this change yet.
+        if (_lists.TryGetValue((channel, mode), out var earlier))
+        {
+            await earlier.Answer;
+        }
+
+        return !channel.IsClosed && await AskListAsync(channel, mode);
     }
 
     /// <summary>Sends what is different from the modes the channel has.</summary>
