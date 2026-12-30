@@ -413,6 +413,28 @@ public static partial class Commands
             return Problem(c, $"The away nick can't use ${unknown}");
         }
 
+        if (found[0].Name == "background_picture" && c.App.Client is { } client
+            && !(on is Conversation && wanted.ToUpperInvariant() is "NONE" or "DEFAULT") && Backdrop.PathOf(wanted) is { Length: > 0 } path)
+        {
+            return PictureAsync(client, path);
+        }
+
+        async Task<bool> PictureAsync(IClientActions reader, string file)
+        {
+            var before = found[0].Read(on);
+            if ((Backdrop.WhyNot(wanted) ?? await reader.CheckBackgroundAsync(file)) is { } problem)
+            {
+                return await Problem(c, problem);
+            }
+
+            if (found[0].Read(on) != before || on is Conversation { IsClosed: true })
+            {
+                return await Problem(c, "The buffer or its picture changed while the file was being read");
+            }
+
+            return await Finish(found[0].Write(on, wanted));
+        }
+
         return on is Preferences && found[0].Name is "history_days" or "event_days" or "history_size" or "log_days" ? KeepLessAsync() : Finish(found[0].Write(on, wanted));
 
         Task<bool> Finish(string? wrong)
