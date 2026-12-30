@@ -109,7 +109,12 @@ public sealed class Uploads(ChatApp app)
     /// <param name="where">Where the link goes.</param>
     /// <param name="path">The file.</param>
     /// <param name="keepsHidden">A picture goes with all that is hidden in it, whatever the setting says.</param>
-    public async Task<bool> SendFileAsync(Conversation where, string path, bool keepsHidden = false)
+    public Task<bool> SendFileAsync(Conversation where, string path, bool keepsHidden = false) => SendFileAsync(where, path, keepsHidden, "");
+
+    /// <summary>Sends a picture and puts the description before its link.</summary>
+    public Task<bool> SendFileAsync(Conversation where, string path, string description) => SendFileAsync(where, path, false, description);
+
+    private async Task<bool> SendFileAsync(Conversation where, string path, bool keepsHidden, string description)
     {
         Stream content;
         try
@@ -124,14 +129,14 @@ public sealed class Uploads(ChatApp app)
         }
 
         var name = Path.GetFileName(path);
-        return keepsHidden ? await SendAsync(where, content, name) : await SendCheckedAsync(where, content, name);
+        return keepsHidden ? await SendAsync(where, content, name, description) : await SendCheckedAsync(where, content, name, description);
     }
 
-    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name)
+    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name, string description = "")
     {
         if (!app.Preferences.CleansPictures)
         {
-            return await SendAsync(where, content, name);
+            return await SendAsync(where, content, name, description);
         }
 
         CheckedFile file;
@@ -148,13 +153,13 @@ public sealed class Uploads(ChatApp app)
 
         if (file is { Clean: null, Trouble: null })
         {
-            return await SendAsync(where, content, name);
+            return await SendAsync(where, content, name, description);
         }
 
         await content.DisposeAsync();
         if (file.Clean is { } clean)
         {
-            return await SendAsync(where, new MemoryStream(clean), name, isCleaned: true);
+            return await SendAsync(where, new MemoryStream(clean), name, isCleaned: true, description: description);
         }
 
         app.Announcer.Problem($"{name} wasn't sent: {file.Trouble}");
@@ -256,7 +261,10 @@ public sealed class Uploads(ChatApp app)
     /// <summary>Sends what is in a stream, and closes it.</summary>
     public Task<bool> SendAsync(Conversation where, Stream content, string name) => SendAsync(where, content, name, isCleaned: false);
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, bool isCleaned, string? text = null)
+    /// <summary>Sends a picture in a stream, with the description before its link.</summary>
+    public Task<bool> SendAsync(Conversation where, Stream content, string name, string description) => SendAsync(where, content, name, isCleaned: false, description: description);
+
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, bool isCleaned, string? text = null, string description = "")
     {
         await using var _ = content;
         var network = where.Network;
@@ -269,10 +277,10 @@ public sealed class Uploads(ChatApp app)
         }
 
         return await SendAsync(where, content, name, stop => site is null
-            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), isCleaned, text);
+            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), isCleaned, text, description);
     }
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, bool isCleaned = false, string? text = null)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, bool isCleaned = false, string? text = null, string description = "")
     {
         var network = where.Network;
         using var stop = new CancellationTokenSource();
@@ -329,11 +337,12 @@ public sealed class Uploads(ChatApp app)
         }
 
         app.Sound(SoundEvent.UploadDone, null);
+        var line = string.IsNullOrWhiteSpace(description) ? link.AbsoluteUri : $"{description.Trim().ReplaceLineEndings(" ")} {link.AbsoluteUri}";
         if (where.IsClosed)
         {
             if ((app.Networks.Contains(network) ? network.Server : app.Current) is { } stillOpen)
             {
-                app.Reply(stillOpen, link.AbsoluteUri);
+                app.Reply(stillOpen, line);
                 return true;
             }
 
@@ -342,15 +351,15 @@ public sealed class Uploads(ChatApp app)
 
         if (Finished is { } finished)
         {
-            finished(where, link.AbsoluteUri);
+            finished(where, line);
             return true;
         }
 
-        return where.IsTalk ? await app.AsUserAsync(() => network.SayAsync(where, link.AbsoluteUri)) : Told();
+        return where.IsTalk ? await app.AsUserAsync(() => network.SayAsync(where, line)) : Told();
 
         bool Told()
         {
-            app.Announcer.Answer(link.AbsoluteUri);
+            app.Announcer.Answer(line);
             return true;
         }
     }
