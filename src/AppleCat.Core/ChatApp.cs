@@ -2116,10 +2116,24 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 continue;
             }
 
-            if (timer.Where.Kind != ConversationKind.Window && !network.Conversations.Contains(timer.Where))
+            var where = timer.Where;
+            if (where.Kind == ConversationKind.Window)
             {
-                // It was closed, and may be open again since.
-                timer.Where = network.Find(timer.Where.Name) ?? network.Server;
+                if (!Windows.Contains(where))
+                {
+                    StopTimer(timer.Name);
+                    Announcer.Did($"Timer {timer.Name} stopped because {where.Name} was closed");
+                    continue;
+                }
+            }
+            else if (!network.Conversations.Contains(where))
+            {
+                // Use the server just this time. The buffer may open again later.
+                where = network.Find(where.Name) ?? network.Server;
+                if (where != network.Server)
+                {
+                    timer.Where = where;
+                }
             }
 
             timer.At = Clock.GetTimestamp();
@@ -2129,7 +2143,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
 
             TimersChanged?.Invoke();
-            _ = Commands.DoAsync(this, timer.Where, timer.Text);
+            _ = Commands.DoAsync(this, where, timer.Text);
         }
     }
 

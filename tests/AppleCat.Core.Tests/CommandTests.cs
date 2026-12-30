@@ -377,6 +377,40 @@ public sealed class CommandTests
     });
 
     [Fact]
+    public void A_timer_returns_to_a_channel_that_opens_again() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock);
+        var first = t.Network.Open("#a", ConversationKind.Channel);
+        Assert.True(await Commands.TypedAsync(t.App, first, "/timer tea 0 60 /echo Tea"));
+        await t.Network.CloseAsync(first);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Tick();
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "Tea");
+        var again = t.Network.Open("#A", ConversationKind.Channel);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Tick();
+        Assert.Contains(again.Lines, l => l.Text == "Tea");
+        Assert.Single(t.Network.Server.Lines, l => l.Text == "Tea");
+    });
+
+    [Fact]
+    public void A_timer_stops_when_its_own_buffer_closes() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock);
+        var here = t.App.AddWindow("Pets", Levels.None)!;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/timer tea 0 60 /echo Tea"));
+        t.App.CloseWindow(here);
+        t.Listener.Take();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Tick();
+        Assert.Empty(t.App.Timers);
+        Assert.DoesNotContain(here.Lines, l => l.Text == "Tea");
+        Assert.Contains(t.Listener.Take(), l => l.Contains("tea stopped", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void A_timer_runs_as_often_as_it_should() => OneThread.Run(async () =>
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
