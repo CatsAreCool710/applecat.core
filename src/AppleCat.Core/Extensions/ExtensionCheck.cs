@@ -50,7 +50,7 @@ internal static partial class ExtensionCheck
         var package = ExtensionPackage.OfScript(file);
         var info = package.Info;
         Common(package, "// @", found);
-        var used = Eleventh().IsMatch(source) || info.IsLibrary || !info.Libraries.IsEmpty || HasCommandForms(source) ? 11 : Tenth().IsMatch(source) ? 10 : Eighth().IsMatch(source) ? 8 : Seventh().IsMatch(source) ? 7 : Sixth().IsMatch(source) ? 6 : Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
+        var used = Twelfth().IsMatch(source) ? 12 : Eleventh().IsMatch(source) || info.IsLibrary || !info.Libraries.IsEmpty || HasCommandForms(source) ? 11 : Tenth().IsMatch(source) ? 10 : Eighth().IsMatch(source) ? 8 : Seventh().IsMatch(source) ? 7 : Sixth().IsMatch(source) ? 6 : Fifth().IsMatch(source) ? 5 : Fourth().IsMatch(source) ? 4 : Third().IsMatch(source) ? 3 : Second().IsMatch(source) ? 2 : 1;
         if (used > NeededBy(info))
         {
             found.Add($"It uses what came with API {used}. Write // @needs 0.1.0, API {used}, so that people with an older AppleCat are told to update");
@@ -262,6 +262,9 @@ internal static partial class ExtensionCheck
 
     [GeneratedRegex(@"\bapplecat\.(?:use|provide|limit|waitFor|seconds|messages|openLink)\b|\.whisper\(|\bisTalk\b|\bnew\s+URL\s*\(|\bURL\.canParse\b")]
     private static partial Regex Eleventh();
+
+    [GeneratedRegex(@"\bapplecat\.leadsTo\b|\.run\([^\n]*\bown:\s*true\b")]
+    private static partial Regex Twelfth();
 
     [GeneratedRegex(@"\.(?:loadOlder|replyTo)\b")]
     private static partial Regex Sixth();

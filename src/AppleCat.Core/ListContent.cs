@@ -52,18 +52,23 @@ public sealed class ListContent(string title)
     public string Title => title;
 
     /// <summary>A sentence or two above the list, or empty.</summary>
-    public string About
+    public string About { get => _about; init => _about = value; }
+
+    private string _about = "";
+
+    /// <summary>
+    /// Changes <see cref="About"/> while the list is open. It isn't a setter, as plugins that were built
+    /// before there was one wouldn't find what they set now.
+    /// </summary>
+    public void Explain(string about)
     {
-        get;
-        set
+        ArgumentNullException.ThrowIfNull(about);
+        if (_about != about)
         {
-            if (field != value)
-            {
-                field = value;
-                Changed?.Invoke();
-            }
+            _about = about;
+            Changed?.Invoke();
         }
-    } = "";
+    }
 
     /// <summary>What to say when there are no rows.</summary>
     public string Empty { get; init; } = "Nothing here";

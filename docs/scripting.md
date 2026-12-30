@@ -305,8 +305,8 @@ A few functions of your own don't need a library. One is worth it when several s
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
 - `applecat.rekey(kept)` changes the keys of an object that began with a network name to use the network's key. Call it at the start and on `ready`, when AppleCat knows how the server compares nicks.
-- `run(command)`, `print(text, options)`: in the open buffer. For a menu item, `run("/roll", { own: true })` runs the script's own command or, if it has none by that name, AppleCat's. It skips aliases and commands of other extensions. This works on a network or a buffer too.
-- `leadsTo(command)` is a list of AppleCat's own commands that a line comes to, also through the user's aliases, such as `["msg"]` for `/tell ann hi`. It is `null` when nobody can tell, as for a command of a script or one that isn't there. Before you put words that others chose into a command that the user wrote, look whether it only leads to commands that do no harm with them, and look again right before it runs, since an alias can change.
+- `run(command)`, `print(text, options)`: in the open buffer. For a menu item, `run("/roll", { own: true })` runs the script's own command or, if it has none by that name, AppleCat's. It skips aliases and commands of other extensions, and needs API 12. This works on a network or a buffer too.
+- `leadsTo(command)` is a list of AppleCat's own commands that a line comes to, also through the user's aliases, such as `["msg"]` for `/tell ann hi`. It is `null` when nobody can tell, as for a command of a script or one that isn't there. Before you put words that others chose into a command that the user wrote, look whether it only leads to commands that do no harm with them, and look again right before it runs, since an alias can change. Needs API 12.
 - `speak(text)` has a text spoken, when the user lets scripts speak (`speech_scripts`), Do not disturb is off, and AppleCat is in front or may speak in the background. Ten within ten seconds are the most, unless `speech_scripts_limit` says otherwise.
 - `play(sound, about)` plays one of AppleCat's sounds, such as `"mention"`, or a sound file, such as `"dice.wav"`. `about` says what it means and is shown for those who don't hear it. Sounds follow the user's settings: volume, Do not disturb, and whether they play in the background. A script can play five of its own files in ten seconds. The answer is `false` when a file stays silent.
 - `picture(source, { title, text })` shows a picture in a window. `source` is a web address of a PNG, JPEG, GIF or WebP, a file or a `data:` address, and `text` says what is in it. It has to be there, since not everyone sees pictures. The answer is a promise of whether it was shown as a picture. In a terminal it usually isn't: then a line has the title, that text and the web address.
@@ -540,6 +540,7 @@ It is a zip file with `package.json` and the files: `NAME.js` for a script, and 
 - API 9: `OnVariablesWanted` in plugins.
 - API 10: `help`, and `Help` in plugins.
 - API 11: `use` and `provide` for libraries, `forms` and `words` of commands, `waitFor`, `limit`, `seconds`, `messages`, `openLink`, `whisper` of networks, `isTalk` of messages, and `URL`.
+- API 12: `leadsTo`, and `run` with `own`. `LeadsTo` and `RunOwnAsync` in plugins.
 
 Only `kind` and `name` have to be there. `changes` is what people see before they update, the newest version first. A name can have letters, digits, `-` and `_` in it.
 

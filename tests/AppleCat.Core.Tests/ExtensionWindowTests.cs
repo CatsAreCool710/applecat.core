@@ -71,7 +71,7 @@ public sealed class ExtensionWindowTests : IDisposable
         Assert.True(list.IsOpen);
         List<string> changes = [];
         list.Changed += () => changes.Add(list.About);
-        list.About = "One of two files";
+        list.Explain("One of two files");
         Assert.Equal(["One of two files"], changes);
         Assert.Equal("one", Assert.Single(list.Rows).Text);
     });

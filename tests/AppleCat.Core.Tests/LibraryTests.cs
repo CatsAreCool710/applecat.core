@@ -363,6 +363,8 @@ public sealed class LibraryTests : IDisposable
         Assert.Contains(Found("ann", User("ann", "1.0.0", "1.0.0").Replace("applecat.use(\"tally\")", "{}", StringComparison.Ordinal)), f => f.Contains("but doesn't", StringComparison.Ordinal));
         Assert.Contains(Found("ann", "// A.\napplecat.use('tally');"), f => f.Contains("without saying so", StringComparison.Ordinal));
         Assert.Contains(Found("ann", "// A.\napplecat.limit(1, 2);"), f => f.Contains("API 11", StringComparison.Ordinal));
+        Assert.Contains(Found("ann", "// A.\napplecat.leadsTo('/tell ann hi');"), f => f.Contains("API 12", StringComparison.Ordinal));
+        Assert.Contains(Found("ann", "// A.\napplecat.run('/roll', { own: true });"), f => f.Contains("API 12", StringComparison.Ordinal));
     }
 
     // ---- What every script has for its commands and for others in the channel.
