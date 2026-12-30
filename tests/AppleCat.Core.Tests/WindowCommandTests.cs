@@ -203,19 +203,36 @@ public sealed class WindowCommandTests : IDisposable
         await using var t = new TestApp();
         var path = Path.Combine(_folder, "my settings.conf");
         await File.WriteAllTextAsync(path, """
-            servers = ( { address = "irc.one.example"; chatnet = "One"; port = "6697"; use_tls = "yes"; }, { address = "irc.two.example"; chatnet = "Two"; port = "6697"; use_tls = "yes"; } );
-            chatnets = { One = { type = "IRC"; nick = "ann"; }; Two = { type = "IRC"; nick = "bob"; }; };
+            servers = (
+                { address = "irc.one.example"; chatnet = "One"; port = "6697"; use_tls = "yes"; },
+                { address = "irc.two.example"; chatnet = "Two"; port = "6697"; use_tls = "yes"; },
+                { address = "irc.oftc.net"; chatnet = "OFTC"; port = "6697"; use_tls = "yes"; }
+            );
+            chatnets = { One = { type = "IRC"; nick = "ann"; }; Two = { type = "IRC"; nick = "bob"; }; OFTC = { type = "IRC"; }; };
             """, TestContext.Current.CancellationToken);
         Assert.True(await Type(t, "/import -network two " + path));
         Assert.Equal(["Net", "Two"], t.App.Networks.Select(n => n.Title));
-        Assert.True(await Type(t, $"/import -list \"{path}\""));
-        Assert.Contains(t.App.Networks[0].Server.Lines, l => l.Text.EndsWith("in your networks but not used yet", StringComparison.Ordinal));
-        t.App.Networks[1].Config.SeenUpTo = DateTimeOffset.UtcNow;
-        Assert.True(await Type(t, "/import -list " + path));
-        Assert.Equal(["Net", "Two"], t.App.Networks.Select(n => n.Title));
-        var lines = t.App.Networks[0].Server.Lines.Select(l => l.Text).ToList();
-        Assert.Contains(lines, l => l.StartsWith("One, irc.one.example", StringComparison.Ordinal) && !l.Contains("already", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.StartsWith("Two, irc.two.example", StringComparison.Ordinal) && l.EndsWith("in your networks already", StringComparison.Ordinal));
+        var two = Named(t, "Two");
+        Assert.Equal("bob", two.Nick);
+        Assert.Null(two.SeenUpTo);
+
+        // A nick of its own already counts, even before the first connection.
+        t.App.AddNetwork(CommonNetworks.AddTo(new Settings()).Networks.Single(n => n.Host == "irc.oftc.net"));
+        async Task CheckList(string file)
+        {
+            var lines = t.Network.Server.Lines;
+            var before = lines.Count;
+            Assert.True(await Type(t, "/import -list " + file));
+            var shown = lines.Skip(before).Select(l => l.Text).ToList();
+            Assert.Contains(shown, l => l.StartsWith("One, irc.one.example", StringComparison.Ordinal) && !l.Contains("already", StringComparison.Ordinal));
+            Assert.Contains(shown, l => l.StartsWith("Two, irc.two.example", StringComparison.Ordinal) && l.EndsWith("in your networks already", StringComparison.Ordinal));
+            Assert.Contains(shown, l => l.StartsWith("OFTC, irc.oftc.net", StringComparison.Ordinal) && l.EndsWith("in your networks but not used yet", StringComparison.Ordinal));
+            Assert.Equal(["Net", "Two", "OFTC"], t.App.Networks.Select(n => n.Title));
+        }
+
+        await CheckList($"\"{path}\"");
+        two.SeenUpTo = DateTimeOffset.UtcNow;
+        await CheckList(path);
         Assert.True(await Type(t, "/import -network Two " + path));
         Assert.Equal("Two is in your networks already", Last(t));
         Assert.False(await Type(t, "/import -network Three " + path));
