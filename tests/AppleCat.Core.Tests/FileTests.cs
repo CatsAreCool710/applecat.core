@@ -391,6 +391,33 @@ public sealed class FileTests : IDisposable
     });
 
     [Fact]
+    public void A_file_of_unknown_size_waits_even_for_a_trusted_account() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        t.Network.Config.TrustedSenders = ["ann"];
+        using var peer = DccListener.Open(0, 0);
+        await server.Send("@account=ann " + Dcc($"SEND cat.png 2130706433 {peer.Port}"));
+        await t.Until(() => t.App.Files.All.Count == 1, "offered");
+        var file = Assert.Single(t.App.Files.All);
+        Assert.Equal(TransferState.Offered, file.State);
+        Assert.Null(file.Size);
+        Assert.Contains("of unknown size", file.ToString(), StringComparison.Ordinal);
+        var content = Content(2_000_000);
+        var taking = t.App.Files.AcceptAsync(file);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        await using (var sender = await peer.AcceptAsync(limit.Token))
+        {
+            await DccConnection.SendAsync(sender, new MemoryStream(content), null, limit.Token);
+        }
+
+        Assert.True(await taking.WaitAsync(limit.Token));
+        Assert.Equal(content, await File.ReadAllBytesAsync(file.Path, Stop));
+        Assert.Contains("Received 2 MB of cat.png. Its size wasn't told", t.Listener.Said);
+    });
+
+    [Fact]
     public void Takes_a_file_only_when_told_to_and_goes_on_where_it_broke_off() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

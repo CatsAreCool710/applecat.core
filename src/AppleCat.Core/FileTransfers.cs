@@ -338,7 +338,8 @@ public sealed class FileTransfers(ChatApp app)
             Forget(partial);
             Received?.Invoke(transfer.Path);
             To(transfer, TransferState.Done);
-            Tell(transfer, $"Received {transfer.Name} from {transfer.Nick}", SoundEvent.DccDone);
+            Tell(transfer, transfer.Size is null ? $"Received {Uploads.Size(transfer.Moved)} of {transfer.Name}. Its size wasn't told"
+                : $"Received {transfer.Name} from {transfer.Nick}", SoundEvent.DccDone);
             return true;
         }
         catch (Exception e) when (IsTrouble(e))
