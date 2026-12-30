@@ -152,7 +152,14 @@ public sealed class LogList(ChatApp app)
         finally
         {
             IsImporting = false;
-            Changed?.Invoke();
+            if (_logs.Exists(l => l.Found is null))
+            {
+                await LookAsync();
+            }
+            else
+            {
+                Changed?.Invoke();
+            }
         }
     }
 
