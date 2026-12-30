@@ -132,8 +132,8 @@ public sealed class HistoryStore : IAsyncDisposable
 
     private const string Adding = """
         INSERT OR IGNORE INTO lines
-            (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by, secrecy)
-        VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level, $relayed, $secrecy)
+            (network, conversation, time, kind, sender, text, message_id, reply_to, is_own, is_mention, only_for, is_deleted, level, relayed_by, secrecy, plain)
+        VALUES ($network, $conversation, $time, $kind, $sender, $text, $id, $reply, $own, $mention, $only, $deleted, $level, $relayed, $secrecy, $plain)
         """;
 
     private static (string, object?)[] Values(string networkId, string conversation, StoredLine line) =>
@@ -141,8 +141,15 @@ public sealed class HistoryStore : IAsyncDisposable
         ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()),
         ("$kind", (int)line.Kind), ("$sender", line.Sender), ("$text", line.Text), ("$id", line.MessageId),
         ("$reply", line.ReplyTo), ("$own", line.IsOwn), ("$mention", line.IsMention), ("$only", line.OnlyFor),
-        ("$deleted", line.IsDeleted), ("$level", (int)line.Level), ("$relayed", line.RelayedBy), ("$secrecy", (int)line.Secrecy),
+        ("$deleted", line.IsDeleted), ("$level", (int)line.Level), ("$relayed", line.RelayedBy), ("$secrecy", (int)line.Secrecy), ("$plain", ForIndex(line.Text)),
     ];
+
+    // Keep a second copy only where it differs. An earlier version can still write the original alone.
+    private static string? ForIndex(string text)
+    {
+        var plain = Irc.Text.FormattedText.Strip(text);
+        return plain == text ? null : plain;
+    }
 
     /// <summary>Keeps a message, unless it is there already.</summary>
     public void Add(string networkId, string conversation, StoredLine line) => Do(db =>
@@ -336,8 +343,7 @@ public sealed class HistoryStore : IAsyncDisposable
         var typed = words.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var unspaced = typed.Where(w => w.Any(SearchWords.IsUnspaced)).ToList();
         var query = Query(string.Join(' ', typed.Except(unspaced)), words.Exact.Where(e => !e.Any(SearchWords.IsUnspaced)));
-        if (words.Problem is not null || (typed.Length > 0 && query.Length == 0 && unspaced.Count == 0 && words.Exact.IsEmpty)
-            || (words.IsEmpty && conversation is null && sender is null))
+        if (words.Problem is not null || (words.IsEmpty && conversation is null && sender is null))
         {
             return [];
         }
@@ -365,9 +371,11 @@ public sealed class HistoryStore : IAsyncDisposable
             parts.Add($"({string.Join(" OR ", words.Senders.Select(s => $"l.sender = {Value(s)} COLLATE NOCASE"))})");
         }
 
-        parts.AddRange(unspaced.Select(w => $"l.text LIKE {Value("%" + w.Replace(@"\", @"\\", StringComparison.Ordinal)
+        parts.AddRange(unspaced.Select(w => $"COALESCE(l.plain, l.text) LIKE {Value("%" + w.Replace(@"\", @"\\", StringComparison.Ordinal)
             .Replace("%", @"\%", StringComparison.Ordinal).Replace("_", @"\_", StringComparison.Ordinal) + "%")} ESCAPE '\\'"));
-        parts.AddRange(words.Exact.Select(e => $"has_exact(l.text, {Value(e)})"));
+        // Punctuation and emoji have no word in the index. Look for the sign itself, even beside an ordinary word.
+        var exact = words.Exact.Concat(typed.Where(w => !w.Any(char.IsLetterOrDigit)));
+        parts.AddRange(exact.Select(e => $"has_exact(l.text, {Value(e)})"));
         parts.AddRange(words.HasLink ? ["(l.text LIKE '%://%' OR l.text LIKE '%www.%')"] : []);
         parts.AddRange(words.IsMention ? ["l.is_mention = 1 AND l.is_own = 0"] : []);
         var where = string.Concat(parts.Select(p => " AND " + p));
@@ -759,7 +767,8 @@ public sealed class HistoryStore : IAsyncDisposable
                     + row_space(18 + names + COALESCE(tag, body), 1) AS weight FROM (
                     SELECT id, time, length(CAST(text AS BLOB)) AS body, length(CAST(message_id AS BLOB)) AS tag,
                         length(CAST(sender AS BLOB)) + length(CAST(conversation AS BLOB)) + length(CAST(network AS BLOB)) AS names,
-                        COALESCE(length(CAST(reply_to AS BLOB)), 0) + length(CAST(only_for AS BLOB)) + length(CAST(relayed_by AS BLOB)) AS other
+                        COALESCE(length(CAST(reply_to AS BLOB)), 0) + length(CAST(only_for AS BLOB)) + length(CAST(relayed_by AS BLOB))
+                            + COALESCE(length(CAST(plain AS BLOB)), 0) AS other
                     FROM kept_lines)
                 """;
             var total = Number(db, $"SELECT COALESCE(SUM(weight), 0) FROM ({Weights})");
@@ -843,6 +852,28 @@ public sealed class HistoryStore : IAsyncDisposable
         return string.Join(' ', parts.Concat(words)) + (words.Count == 0 ? "" : "*");
     }
 
+    // A page between requests, also for lines added by an older version since the last start.
+    // Keep the new words and the place reached in one transaction so it can stop at any time.
+    private static bool IndexSome(SqliteConnection db)
+    {
+        var after = Number(db, "SELECT last FROM indexed_lines");
+        using var end = Command(db, "SELECT MAX(id) FROM (SELECT id FROM lines WHERE id > $after ORDER BY id LIMIT 1000)", ("$after", after));
+        if (end.ExecuteScalar() is not long last)
+        {
+            return false;
+        }
+
+        using var part = db.BeginTransaction();
+        using var change = Command(db, """
+            UPDATE lines SET plain = for_index(text)
+            WHERE id > $after AND id <= $last AND plain IS NULL AND for_index(text) IS NOT NULL;
+            UPDATE indexed_lines SET last = $last;
+            """, ("$after", after), ("$last", last));
+        change.ExecuteNonQuery();
+        part.Commit();
+        return true;
+    }
+
     private void Work(string source)
     {
         var db = Open(source, out var failure);
@@ -865,7 +896,8 @@ public sealed class HistoryStore : IAsyncDisposable
             });
         }
 
-        while ((!_leaving && _isForgetting) || reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
+        var isIndexing = db is not null;
+        while ((!_leaving && (_isForgetting || isIndexing)) || reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
         {
             if (db is null)
             {
@@ -889,6 +921,14 @@ public sealed class HistoryStore : IAsyncDisposable
                 Try(() => _transaction?.Commit());
                 Try(() => _transaction?.Dispose());
                 _transaction = null;
+            }
+
+            if (isIndexing && !_isForgetting && !_leaving)
+            {
+                if (!Try(() => isIndexing = IndexSome(db)))
+                {
+                    isIndexing = false;
+                }
             }
 
             if (!_isForgetting || _leaving)
@@ -960,6 +1000,7 @@ public sealed class HistoryStore : IAsyncDisposable
             }
 
             db.Open();
+            db.CreateFunction("for_index", (string text) => ForIndex(text), isDeterministic: true);
             db.CreateFunction("has_exact", (string text, string words) => SearchWords.HasExact(Irc.Text.FormattedText.Strip(text), words), isDeterministic: true);
             Prepare(db);
             failure = null;
@@ -1021,6 +1062,11 @@ public sealed class HistoryStore : IAsyncDisposable
             throw new SqliteException("This history was made by a newer AppleCat.", 1);
         }
 
+        using (var mode = Command(db, "PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL;"))
+        {
+            mode.ExecuteNonQuery();
+        }
+
         // All of it or nothing: half of it would never be finished by the next start.
         using var changes = db.BeginTransaction();
         if (made == 1)
@@ -1042,6 +1088,17 @@ public sealed class HistoryStore : IAsyncDisposable
             change.ExecuteNonQuery();
         }
 
+        if (made > 0 && Number(db, "SELECT COUNT(*) FROM pragma_table_info('lines') WHERE name = 'plain'") == 0)
+        {
+            using var change = Command(db, """
+                ALTER TABLE lines ADD COLUMN plain TEXT;
+                DROP TRIGGER IF EXISTS line_added;
+                DROP TRIGGER IF EXISTS line_removed;
+                DROP TRIGGER IF EXISTS line_changed;
+                """);
+            change.ExecuteNonQuery();
+        }
+
         using (var index = Command(db, "SELECT sql FROM sqlite_master WHERE name = 'once_by_text'"))
         {
             // It left out what kind of line it is, so a message and an action with one text were one. An older AppleCat can use the new one too.
@@ -1052,12 +1109,7 @@ public sealed class HistoryStore : IAsyncDisposable
             }
         }
 
-        changes.Commit();
-
         using var command = Command(db, """
-            PRAGMA journal_mode = WAL;
-            PRAGMA secure_delete = ON;
-            PRAGMA synchronous = NORMAL;
             CREATE TABLE IF NOT EXISTS lines (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 network TEXT NOT NULL,
@@ -1074,8 +1126,11 @@ public sealed class HistoryStore : IAsyncDisposable
                 is_deleted INTEGER NOT NULL,
                 level INTEGER NOT NULL DEFAULT 0,
                 relayed_by TEXT NOT NULL DEFAULT '',
-                secrecy INTEGER NOT NULL DEFAULT 0
+                secrecy INTEGER NOT NULL DEFAULT 0,
+                plain TEXT
             );
+            CREATE TABLE IF NOT EXISTS indexed_lines (last INTEGER NOT NULL);
+            INSERT INTO indexed_lines SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM indexed_lines);
             CREATE TABLE IF NOT EXISTS forgetting (id INTEGER PRIMARY KEY, pack INTEGER NOT NULL DEFAULT 0);
             CREATE TEMP VIEW IF NOT EXISTS kept_lines AS
                 SELECT * FROM lines WHERE id NOT IN (SELECT id FROM forgetting);
@@ -1100,14 +1155,19 @@ public sealed class HistoryStore : IAsyncDisposable
             CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (
                 text, content = 'lines', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2');
             CREATE TRIGGER IF NOT EXISTS line_added AFTER INSERT ON lines BEGIN
-                INSERT INTO words (rowid, text) VALUES (new.id, new.text);
+                INSERT INTO words (rowid, text) VALUES (new.id, COALESCE(new.plain, new.text));
             END;
             CREATE TRIGGER IF NOT EXISTS line_removed AFTER DELETE ON lines BEGIN
-                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
+                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
             END;
             CREATE TRIGGER IF NOT EXISTS line_changed AFTER UPDATE OF text ON lines BEGIN
-                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, old.text);
+                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
                 INSERT INTO words (rowid, text) VALUES (new.id, new.text);
+                UPDATE lines SET plain = NULL WHERE id = new.id AND new.plain IS NOT NULL;
+            END;
+            CREATE TRIGGER IF NOT EXISTS line_indexed AFTER UPDATE OF plain ON lines WHEN new.plain IS NOT NULL BEGIN
+                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
+                INSERT INTO words (rowid, text) VALUES (new.id, new.plain);
             END;
             INSERT INTO words (words, rank) VALUES ('secure-delete', 1);
             PRAGMA user_version = 4;
@@ -1132,6 +1192,7 @@ public sealed class HistoryStore : IAsyncDisposable
             CREATE TEMP TRIGGER room_for_echo BEFORE UPDATE OF message_id, conversation ON lines {MakeRoom}
             """);
         room.ExecuteNonQuery();
+        changes.Commit();
     }
 
     private void Do(Action<SqliteConnection> action) => _work.Writer.TryWrite(db =>

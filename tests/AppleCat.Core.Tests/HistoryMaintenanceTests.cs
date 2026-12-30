@@ -38,6 +38,99 @@ public sealed class HistoryMaintenanceTests : IDisposable
         new(DateTimeOffset.UnixEpoch.AddMinutes(minute), LineKind.Message, "ann", text, id);
 
     [Fact]
+    public void An_older_copy_can_add_lines_and_the_index_continues_after_closing() => OneThread.Run(async () =>
+    {
+        const string Add = """
+            INSERT INTO lines (network, conversation, time, kind, sender, text, is_own, is_mention, only_for, is_deleted)
+            SELECT 'n', '#a', number, 0, 'ann', char(3) || '04hello world ' || number, 0, 0, '', 0 FROM numbers;
+            """;
+        using (var db = Open())
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                PRAGMA user_version = 4;
+                CREATE TABLE lines (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, network TEXT NOT NULL, conversation TEXT NOT NULL,
+                    time INTEGER NOT NULL, kind INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL,
+                    message_id TEXT, reply_to TEXT, is_own INTEGER NOT NULL, is_mention INTEGER NOT NULL,
+                    only_for TEXT NOT NULL, is_deleted INTEGER NOT NULL, level INTEGER NOT NULL DEFAULT 0,
+                    relayed_by TEXT NOT NULL DEFAULT '', secrecy INTEGER NOT NULL DEFAULT 0);
+                CREATE VIRTUAL TABLE words USING fts5 (text, content = 'lines', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2');
+                CREATE TRIGGER line_added AFTER INSERT ON lines BEGIN
+                    INSERT INTO words (rowid, text) VALUES (new.id, new.text);
+                END;
+                CREATE TABLE indexed_lines (first INTEGER, last INTEGER);
+                CREATE TRIGGER interrupt_work BEFORE UPDATE ON lines WHEN old.id > 1000 BEGIN
+                    SELECT RAISE(ABORT, 'interrupted');
+                END;
+                WITH RECURSIVE numbers(number) AS (VALUES(1) UNION ALL SELECT number + 1 FROM numbers WHERE number < 2000)
+                """ + " " + Add;
+            command.ExecuteNonQuery();
+        }
+
+        var limit = TimeSpan.FromSeconds(30);
+        // A later part of setup fails. The earlier program must still find its table and trigger together.
+        await using (var blocked = new HistoryStore(FileName))
+        {
+            await blocked.ReadyAsync().WaitAsync(limit);
+            Assert.NotNull(blocked.Problem);
+            Assert.Null(blocked.Repaired);
+        }
+
+        using (var db = Open())
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('lines') WHERE name = 'plain'";
+            Assert.Equal(0L, command.ExecuteScalar());
+            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'line_added'";
+            Assert.Equal(1L, command.ExecuteScalar());
+            command.CommandText = "DROP TABLE indexed_lines";
+            command.ExecuteNonQuery();
+        }
+
+        await using (var history = new HistoryStore(FileName))
+        {
+            Assert.Equal(2000, (await history.SearchAsync("world", limit: 3000).WaitAsync(limit)).Length);
+            // There is room for one page between each two requests.
+            for (var i = 0; i < 5 && history.Problem is null; i++)
+            {
+                await history.ReadyAsync().WaitAsync(limit);
+            }
+
+            Assert.Contains("interrupted", history.Problem, StringComparison.Ordinal);
+            Assert.Equal(1000, (await history.SearchAsync("hello", limit: 3000).WaitAsync(limit)).Length);
+        }
+
+        // An earlier version knows nothing of the new column or any of our functions.
+        using (var db = Open())
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = "PRAGMA user_version";
+            Assert.Equal(4L, command.ExecuteScalar());
+            command.CommandText = "DROP TRIGGER interrupt_work; WITH numbers(number) AS (VALUES (2001)) " + Add;
+            command.ExecuteNonQuery();
+            command.CommandText = "UPDATE lines SET text = '', is_deleted = 1 WHERE id = 1";
+            command.ExecuteNonQuery();
+        }
+
+        await using var again = new HistoryStore(FileName);
+        for (var i = 0; i < 5; i++)
+        {
+            await again.ReadyAsync().WaitAsync(limit);
+        }
+
+        var found = await again.SearchAsync("hello", limit: 3000).WaitAsync(limit);
+        Assert.Null(again.Problem);
+        Assert.Equal(2000, found.Length);
+        Assert.Equal(2001, found[0].Line.Id);
+        Assert.Equal(2, found[^1].Line.Id);
+        Assert.Equal(2001, await again.ForgetAsync("n", "#a").WaitAsync(limit));
+        await again.FinishForgettingAsync().WaitAsync(limit);
+        Assert.Null(again.Problem);
+        Assert.Empty(await again.SearchAsync("hello").WaitAsync(limit));
+    });
+
+    [Fact]
     public void The_list_only_counts_lines_still_there_and_uses_the_indexes() => OneThread.Run(async () =>
     {
         await using (var history = new HistoryStore(FileName))

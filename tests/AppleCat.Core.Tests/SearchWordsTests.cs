@@ -103,6 +103,47 @@ public sealed class SearchWordsTests
         Networks = [new() { Name = "Example", Host = "irc.test", Nick = "me" }, new() { Name = "Other net", Host = "irc2.test", Nick = "me" }],
     });
 
+    [Theory]
+    [InlineData("😀", "nice 😀|hello 😀")]
+    [InlineData(":)", "nice :)")]
+    [InlineData("nice 😀", "nice 😀")]
+    [InlineData("😀 nice", "nice 😀")]
+    [InlineData("😀 from:bob", "hello 😀")]
+    [InlineData("nice 😀 :)", "")]
+    public void A_sign_counts_even_without_quotes(string typed, string wanted) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        var history = t.App.History;
+        var id = t.App.Networks[0].Config.Id;
+        history.Add(id, "#a", Line(1, "hello 😀", "bob"));
+        history.Add(id, "#a", Line(2, "nice 😀"));
+        history.Add(id, "#a", Line(3, "nice :)"));
+        history.Add(id, "#a", Line(4, "nice"));
+        var found = await t.App.Finding.SearchAsync(typed, null, null, null, false).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Null(history.Problem);
+        Assert.Equal(wanted, Texts(found));
+    });
+
+    [Theory]
+    [InlineData("\u00034hello world", "hello")]
+    [InlineData("\u000304hello world", "\"hello world\"")]
+    [InlineData("\u000304,03hello world", "hello")]
+    [InlineData("he\u0002llo", "hello")]
+    [InlineData("he\u0016llo", "hello")]
+    [InlineData("\u0003044ever", "4ever")]
+    [InlineData("黑\u0002猫", "黑猫")]
+    public void A_word_is_found_through_formatting(string text, string typed) => OneThread.Run(async () =>
+    {
+        await using var history = new HistoryStore(null);
+        history.Add("n", "#a", Line(1, text) with { MessageId = "m" });
+        var found = await history.SearchAsync(typed).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Null(history.Problem);
+        Assert.Equal(text, Assert.Single(found).Line.Text);
+        history.Delete("n", "#a", "m");
+        Assert.Empty(await history.SearchAsync(typed).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Null(history.Problem);
+    });
+
     [Fact]
     public void The_history_finds_what_all_of_it_says() => OneThread.Run(async () =>
     {
