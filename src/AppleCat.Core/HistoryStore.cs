@@ -297,6 +297,17 @@ public sealed class HistoryStore : IAsyncDisposable
         return lines.ToImmutableArray();
     }, []);
 
+    internal Task<DateTimeOffset?> LastTimeAsync() => AskOrFailAsync<DateTimeOffset?>(db =>
+    {
+        using var command = Command(db, "SELECT MAX(time) FROM kept_lines");
+        return command.ExecuteScalar() switch
+        {
+            long time => DateTimeOffset.FromUnixTimeMilliseconds(time),
+            DBNull => null,
+            _ => throw new InvalidDataException("A line has no readable time"),
+        };
+    });
+
     /// <summary>The time of the newest message from a network that wasn't ours, or null. What was imported from logs only counts when that is wanted.</summary>
     public Task<DateTimeOffset?> NewestAsync(string networkId, bool hasImported = false) => Ask<DateTimeOffset?>(db =>
     {

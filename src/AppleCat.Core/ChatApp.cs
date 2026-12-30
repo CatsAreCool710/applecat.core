@@ -486,9 +486,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Whether it is time to look for updates again, going by when that was done last and what the user wants.</summary>
     public bool IsTimeToCheck(DateTimeOffset last, UpdateCheck wanted) => MayCheckForUpdates && wanted switch
     {
-        UpdateCheck.AtStart => last < _startedOn,
-        UpdateCheck.Daily => Clock.GetUtcNow() - last >= TimeSpan.FromDays(1),
-        UpdateCheck.Weekly => Clock.GetUtcNow() - last >= TimeSpan.FromDays(7),
+        UpdateCheck.AtStart => last < _startedOn || last > Clock.GetUtcNow(),
+        UpdateCheck.Daily => last > Clock.GetUtcNow() || Clock.GetUtcNow() - last >= TimeSpan.FromDays(1),
+        UpdateCheck.Weekly => last > Clock.GetUtcNow() || Clock.GetUtcNow() - last >= TimeSpan.FromDays(7),
         _ => false,
     };
 
@@ -577,6 +577,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
 
         Settings.IsRunning = true;
+        await CheckDateAsync();
         await ForgetOldAsync();
         SaveSoon();
         await ReopenAsync();
@@ -2118,7 +2119,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Announcer.Problem(lost);
         }
 
-        if (Clock.GetElapsedTime(_forgotAt) > TimeSpan.FromHours(6))
+        if (Clock.GetElapsedTime(_forgotAt) > TimeSpan.FromHours(6) || (_waitingForTime && Clock.GetElapsedTime(StartedAt) >= TimeSpan.FromDays(1)))
         {
             _ = ForgetOldAsync();
         }

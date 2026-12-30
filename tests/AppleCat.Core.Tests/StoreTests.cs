@@ -15,7 +15,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using AppleCat.Core;
+using AppleCat.Irc.Session;
+using Microsoft.Extensions.Time.Testing;
 
 namespace AppleCat.Core.Tests;
 
@@ -240,6 +243,7 @@ public sealed class StoreTests : IDisposable
 
         var loaded = new SettingsStore(_folder).Load();
         await using var next = new TestApp(settings: loaded, folder: _folder);
+        next.App.Preferences.ConnectsAtStart = false;
         await next.App.StartAsync();
         Assert.Single(next.Listener.Said, NamesSetting);
         Assert.True(await Commands.TypedAsync(next.App, next.Network.Server, $"/set {setting} 7 -yes"));
@@ -363,8 +367,110 @@ public sealed class StoreTests : IDisposable
         var now = t.App.Clock.GetUtcNow();
         t.App.History.Add(config.Id, "ann", new StoredLine(now.AddDays(-10), LineKind.Message, "ann", "old"));
         t.App.History.Add(config.Id, "ann", new StoredLine(now, LineKind.Message, "ann", "new"));
+        t.App.Preferences.ConnectsAtStart = false;
         await t.App.StartAsync();
         Assert.Equal("new", Assert.Single(await t.App.History.LatestAsync(config.Id, "ann", 2)).Text);
+    });
+
+    [Fact]
+    public void A_check_with_a_time_in_the_future_is_due() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(checksForUpdates: true);
+        var future = t.App.Clock.GetUtcNow().AddDays(90);
+        Assert.True(t.App.IsTimeToCheck(future, UpdateCheck.Daily));
+        Assert.True(t.App.IsTimeToCheck(future, UpdateCheck.Weekly));
+        Assert.True(t.App.IsTimeToCheck(future, UpdateCheck.AtStart));
+    });
+
+    [Theory]
+    [InlineData(90, "tag")]
+    [InlineData(21, "reply")]
+    [InlineData(90, "day")]
+    public void Age_limits_wait_until_the_date_can_be_trusted(int days, string how) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon.AddDays(days));
+        var config = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        var settings = new Settings { Networks = [config], Preferences = new Preferences { HistoryDays = 7, LogDays = 7 } };
+        var file = Path.Combine(_folder, "old.txt");
+        File.WriteAllText(file, "old log");
+        File.SetLastWriteTimeUtc(file, Noon.UtcDateTime);
+        File.WriteAllLines(Path.Combine(_folder, "own-logs.txt"), [file]);
+        await using var t = new TestApp(settings: settings, clock: clock, folder: _folder);
+        t.App.History.Add(config.Id, "ann", Line(0, "still here"));
+        t.App.Preferences.ConnectsAtStart = false;
+        await t.App.StartAsync();
+        var now = clock.GetUtcNow();
+        var reply = new ServerReplyEvent(ReplySeverity.Info, "265", [], "5 users online") { Time = now };
+        var tagged = reply with { Tags = reply.Tags.Add("time", now.ToString("O", CultureInfo.InvariantCulture)) };
+        t.Network.Handle(reply);
+        t.Network.Handle(tagged with { IsHistory = true });
+        t.Network.Handle(reply with { Tags = reply.Tags.Add("time", Noon.ToString("O", CultureInfo.InvariantCulture)) });
+        Assert.Single(await t.App.History.LatestAsync(config.Id, "ann", 1));
+        Assert.True(File.Exists(file));
+        if (how == "day")
+        {
+            clock.Advance(TimeSpan.FromDays(1));
+            t.App.Tick();
+        }
+        else
+        {
+            t.Network.Handle(how == "tag" ? tagged : reply with { Code = "391", Text = now.ToString("R", CultureInfo.InvariantCulture) });
+        }
+
+        await t.Until(() => !File.Exists(file), "cleaning the log after the date is known", 10);
+        Assert.Empty(await t.App.History.LatestAsync(config.Id, "ann", 1));
+    });
+
+    [Fact]
+    public void An_answer_cannot_use_a_clock_that_is_still_in_doubt() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock, folder: _folder);
+        var id = t.Network.Config.Id;
+        t.App.History.Add(id, "ann", new StoredLine(clock.GetUtcNow().AddDays(-90), LineKind.Message, "ann", "still here"));
+        t.App.Preferences.ConnectsAtStart = false;
+        await t.App.StartAsync();
+        t.Network.Handle(new ServerReplyEvent(ReplySeverity.Info, "391", [], clock.GetUtcNow().ToString("HH:mm:ss zzz", CultureInfo.InvariantCulture)));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set history_days 7 -yes"));
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, "/set log_days 7 -yes"));
+        Assert.Equal(0, t.App.Preferences.HistoryDays);
+        Assert.Equal(0, t.App.Preferences.LogDays);
+        Assert.Single(await t.App.History.LatestAsync(id, "ann", 1));
+    });
+
+    [Fact]
+    public void A_day_of_uptime_also_rechecks_the_pending_limits() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon.AddDays(90));
+        var config = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        var settings = new Settings
+        {
+            Networks = [config],
+            Preferences = new Preferences { HistoryDays = 7 },
+            AgreedLimits = new HistoryLimits(0, 0, 0, 0),
+        };
+        await using var t = new TestApp(settings: settings, clock: clock, folder: _folder);
+        t.App.History.Add(config.Id, "ann", Line(0, "still here"));
+        t.App.Preferences.ConnectsAtStart = false;
+        await t.App.StartAsync();
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("/set history_days 7 -yes", StringComparison.Ordinal));
+        clock.Advance(TimeSpan.FromDays(1));
+        t.App.Tick();
+        await t.Until(() => t.Listener.Said.Any(s => s.Contains("/set history_days 7 -yes", StringComparison.Ordinal)), "the deferred question", 5);
+        Assert.Single(await t.App.History.LatestAsync(config.Id, "ann", 1));
+    });
+
+    [Fact]
+    public void A_clock_far_ahead_of_the_history_does_not_clear_it_on_starting() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon.AddDays(90));
+        var config = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" };
+        var settings = new Settings { Networks = [config], Preferences = new Preferences { HistoryDays = 30 } };
+        await using var t = new TestApp(settings: settings, clock: clock, folder: _folder);
+        t.App.History.Add(config.Id, "ann", Line(0, "still here"));
+        t.App.Preferences.ConnectsAtStart = false;
+        await t.App.StartAsync();
+        Assert.Equal("still here", Assert.Single(await t.App.History.LatestAsync(config.Id, "ann", 1)).Text);
     });
 
     [Fact]

@@ -15,6 +15,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
+using AppleCat.Irc.Session;
+
 namespace AppleCat.Core;
 
 /// <summary>What would go for good with shorter limits. Use the same answer to carry it out.</summary>
@@ -84,6 +87,11 @@ public sealed partial class ChatApp
 
     private async Task<HistoryChange> CountAsync(HistoryLimits before, HistoryLimits limits, HistoryLimits shorter, bool regular = false)
     {
+        if (_waitingForTime && (shorter.Days > 0 || shorter.EventDays > 0 || shorter.LogDays > 0))
+        {
+            return new(before, limits, problem: "The date looks too far ahead of your history. Check the date and try again after connecting");
+        }
+
         var now = Clock.GetUtcNow();
         DateTimeOffset? Since(int days) => days > 0 ? now.AddDays(-days) : null;
 
@@ -271,12 +279,52 @@ public sealed partial class ChatApp
         }
     }
 
+    private bool _waitingForTime;
+
+    private async Task CheckDateAsync()
+    {
+        try
+        {
+            var last = await History.LastTimeAsync();
+            _waitingForTime = last < Clock.GetUtcNow().AddDays(-7);
+        }
+        catch (HistoryException)
+        {
+            // The worker reports the read failure. Don't go by this clock alone.
+            _waitingForTime = true;
+        }
+    }
+
+    internal void CheckTime(IrcEvent happened)
+    {
+        if (!_waitingForTime || happened.IsHistory)
+        {
+            return;
+        }
+
+        // An event with no time of its own gets the computer's time.
+        var text = happened.Tags.GetValueOrDefault("time") ?? (happened is ServerReplyEvent { Code: "391" } reply ? reply.Text : null);
+        if (DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+            && text.Contains(time.Year.ToString("D4", CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            && (time - Clock.GetUtcNow()).Duration() <= TimeSpan.FromDays(1))
+        {
+            _waitingForTime = false;
+            _ = ForgetOldAsync();
+        }
+    }
+
     private async Task ForgetOldAsync()
     {
         _forgotAt = Clock.GetTimestamp();
+        if (_waitingForTime && Clock.GetElapsedTime(StartedAt) >= TimeSpan.FromDays(1))
+        {
+            _waitingForTime = false;
+        }
+
         await CheckLimitsAsync();
         var keep = Agreed;
-        var change = await CountAsync(keep, keep, keep, regular: true);
+        var limits = _waitingForTime ? new HistoryLimits(0, 0, keep.Megabytes, 0) : keep;
+        var change = await CountAsync(keep, keep, limits, regular: true);
         if (await DeleteOldAsync(change) is { } problem)
         {
             TellProblem(problem);

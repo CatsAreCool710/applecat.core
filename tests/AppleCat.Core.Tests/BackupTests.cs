@@ -164,6 +164,7 @@ public sealed class BackupTests : IDisposable
         Backup.Finish(folder);
         var restored = new SettingsStore(folder).Load();
         await using var t = new TestApp(history: new HistoryStore(database), settings: restored, folder: folder);
+        t.App.Preferences.ConnectsAtStart = false;
         await t.App.StartAsync();
         Assert.Equal(withHistory ? 3 : 43, (await t.App.History.LatestAsync(net.Id, "ann", 50)).Length);
         Assert.True(File.Exists(log));

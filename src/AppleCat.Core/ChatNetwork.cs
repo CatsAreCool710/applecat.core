@@ -2748,6 +2748,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Takes in what happened, after scripts and plugins had their say.</summary>
     internal void Handle(IrcEvent happened)
     {
+        App.CheckTime(happened);
         if (happened is MessageEvent received)
         {
             // What came straight is not from the server, so nothing that is done with those is done with it.
