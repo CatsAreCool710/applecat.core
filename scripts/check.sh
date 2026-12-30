@@ -51,4 +51,5 @@ dotnet format --verify-no-changes --no-restore
 # shellcheck disable=SC2086 # Several options.
 dotnet build --no-restore --configuration Release $quiet
 dotnet tests/AppleCat.Core.Tests/bin/Release/net11.0/AppleCat.Core.Tests.dll
+dotnet tests/AppleCat.Site.Tests/bin/Release/net11.0/AppleCat.Site.Tests.dll
 echo "check: all good"
