@@ -91,6 +91,18 @@ public sealed class ScriptDraft
 
     private string Mark => FileName + ".from";
 
+    /// <summary>The user chose the script on disk. Leave the old draft for them and keep new changes separately.</summary>
+    public void StartFromCurrent()
+    {
+        if (State == DraftState.ScriptChanged)
+        {
+            Advance();
+            Text = _mark = null;
+            _from = _original;
+            State = DraftState.None;
+        }
+    }
+
     private void Advance()
     {
         FileName = Next;
