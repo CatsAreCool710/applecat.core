@@ -132,6 +132,28 @@ public sealed class NewChatTests
     });
 
     [Fact]
+    public void A_channel_closed_before_the_server_allows_the_join_stays_closed() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#cats")) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await server.Expect("JOIN #cats");
+        await t.Network.CloseAsync(t.Conversation("#cats"));
+        await server.Rest(t);
+        t.Listener.Take();
+        t.Sounds.Clear();
+        await server.Send(":me!u@h JOIN #cats");
+        await server.Expect("PART #cats");
+        await server.Send(":me!u@h PART #cats", ":ann!u@h PRIVMSG me :after");
+        await t.Until(() => t.Network.Find("ann") is not null, "a message after parting");
+        Assert.Null(t.Network.Find("#cats"));
+        Assert.Empty(t.Network.Config.Channels);
+        Assert.DoesNotContain(t.Sounds, s => s is SoundEvent.OwnJoin or SoundEvent.OwnPart);
+        Assert.DoesNotContain(t.Listener.Take(), line => line.Contains("#cats", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void Neither_a_join_nor_a_chat_opens_behind_a_dialog() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

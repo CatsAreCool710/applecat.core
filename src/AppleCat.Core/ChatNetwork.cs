@@ -105,6 +105,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         AwayNick = new AwayNick(this);
         Otr = new Otr(this);
         _closing = new HashSet<string>(Names);
+        _unwanted = new HashSet<string>(Names);
         _kicked = new HashSet<string>(Names);
         _staying = new HashSet<string>(Names);
         _cycling = new Dictionary<string, long>(Names);
@@ -4111,6 +4112,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (state != ConnectionState.Connected)
         {
             _closing.Clear();
+            _unwanted.Clear();
             OnlineFriends.Clear();
             BouncerNetworks.Clear();
             Shared.Reset();
@@ -4286,6 +4288,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Channels we closed while joining. The library leaves them as soon as the server lets us in.</summary>
+    private readonly HashSet<string> _unwanted;
+
     private void Joined(JoinedEvent e)
     {
         if (e.IsHistory || !e.IsSelf)
@@ -4301,6 +4306,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        if (e.IsUnwanted)
+        {
+            _unwanted.Add(e.Channel);
+            App.JoinFailed(this, e.Channel);
+            return;
+        }
+
+        _unwanted.Remove(e.Channel);
         _closing.Remove(e.Channel);
         if (_newKeys.Remove(e.Channel, out var key))
         {
@@ -4512,6 +4525,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             var isByUs = kick?.By is { } by && Names.Equals(by.Name, Nick);
             Traffic(channel, who, kick is null ? Levels.Parts : Levels.Kicks, text, e,
                 kick is null ? SoundEvent.Part : isByUs ? SoundEvent.OwnKick : SoundEvent.Kick);
+            return;
+        }
+
+        if (e is PartedEvent && _unwanted.Remove(channel))
+        {
             return;
         }
 
