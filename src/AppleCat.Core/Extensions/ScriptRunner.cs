@@ -1353,8 +1353,53 @@ internal sealed class ScriptRunner : IDisposable
 
     private string StorePath => Path.Combine(_extension.DataFolder, "store.json");
 
-    private Dictionary<string, string> Store => _store ??= File.Exists(StorePath)
-        ? JsonSerializer.Deserialize(File.ReadAllText(StorePath), StoreJson.Default.DictionaryStringString) ?? [] : [];
+    private Dictionary<string, string> Store => _store ??= ReadStore();
+
+    private Dictionary<string, string> ReadStore()
+    {
+        var path = StorePath;
+        var old = path + ".old";
+        try
+        {
+            return Read(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            var missing = e is FileNotFoundException or DirectoryNotFoundException;
+            Dictionary<string, string> saved;
+            try
+            {
+                saved = Read(old);
+            }
+            catch (Exception other) when (other is IOException or UnauthorizedAccessException or JsonException)
+            {
+                if (missing && other is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    return [];
+                }
+
+                throw new IOException($"{_extension.Name}: Neither store.json nor store.json.old could be read. {e.Message}", e);
+            }
+
+            if (!missing)
+            {
+                var broken = path + ".broken";
+                for (var next = 2; File.Exists(broken); next++)
+                {
+                    broken = $"{path}.broken-{next}";
+                }
+
+                File.Move(path, broken);
+            }
+
+            File.Copy(old, path);
+            App.Announcer.Answer($"{_extension.Name}: Couldn't read store.json. Used the earlier copy, store.json.old");
+            return saved;
+        }
+
+        static Dictionary<string, string> Read(string path) =>
+            JsonSerializer.Deserialize(File.ReadAllText(path), StoreJson.Default.DictionaryStringString) ?? throw new JsonException("Expected a set of names and values");
+    }
 
     private void Keep(string key, string? text)
     {

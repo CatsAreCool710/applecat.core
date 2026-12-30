@@ -1012,6 +1012,56 @@ public sealed class ExtensionTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => old.SetStatus("test", "old"));
     });
 
+    [Theory]
+    [InlineData("{broken")]
+    [InlineData(null)]
+    [InlineData("null")]
+    public void A_damaged_store_keeps_the_original_and_uses_the_last_good_copy(string? damaged) => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var folder = Directory.CreateDirectory(Path.Combine(t.App.Extensions.ScriptFolder, "data", "own"));
+        var file = Path.Combine(folder.FullName, "store.json");
+        if (damaged is not null)
+        {
+            File.WriteAllText(file, damaged);
+        }
+
+        File.WriteAllText(file + ".old", """{"count":"7"}""");
+        const string Source = """
+            applecat.variable("count", String(store.get("count")));
+            store.set("count", store.get("count") + 1);
+            """;
+        Assert.Null(Load(t, "own", Source));
+        Assert.Equal("7", Variables.Fill("$own.count", t.Network, t.App.Current!));
+        Assert.Single(Said(t), s => s.Contains("store.json.old", StringComparison.Ordinal));
+        if (damaged is not null)
+        {
+            Assert.Equal(damaged, File.ReadAllText(file + ".broken"));
+        }
+
+        Assert.Equal("""{"count":"7"}""", File.ReadAllText(file + ".old"));
+        Assert.Null(Load(t, "own", Source));
+        Assert.Equal("8", Variables.Fill("$own.count", t.Network, t.App.Current!));
+        Assert.Single(Said(t), s => s.Contains("store.json.old", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Two_damaged_stores_are_left_alone_and_the_script_is_told() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var folder = Directory.CreateDirectory(Path.Combine(t.App.Extensions.ScriptFolder, "data", "own"));
+        var file = Path.Combine(folder.FullName, "store.json");
+        File.WriteAllText(file, "{broken");
+        File.WriteAllText(file + ".old", "{also broken");
+        var problem = Load(t, "own", "store.set('key', 1);");
+        Assert.NotNull(problem);
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Contains("store.json.old", problem, StringComparison.Ordinal);
+        Assert.Equal("{broken", File.ReadAllText(file));
+        Assert.Equal("{also broken", File.ReadAllText(file + ".old"));
+    });
+
     [Fact]
     public void Timers_run_with_the_clock_of_the_app() => OneThread.Run(async () =>
     {
