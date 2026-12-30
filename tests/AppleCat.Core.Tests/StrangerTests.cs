@@ -105,7 +105,7 @@ public sealed class StrangerTests
     [Fact]
     public void Someone_with_whom_there_was_an_Off_the_Record_chat_is_no_stranger() => OneThread.Run(async () =>
     {
-        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", OtrChats = ["ann"] });
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", OtrChats = [new OtrKeptChat { Nick = "ann" }] });
         t.App.Preferences.HoldsStrangers = true;
         t.Network.Handle(From("ann", OtrLineTests.Data(0)));
         Assert.Contains(t.Conversation("ann").Lines, l => l.Text.Contains("can't be read", StringComparison.Ordinal));

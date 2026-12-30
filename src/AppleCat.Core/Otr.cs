@@ -53,6 +53,15 @@ public sealed class OtrKnownKey
     public bool IsVerified { get; set; }
 }
 
+/// <summary>Someone with whom there is a conversation, or was one that the user didn't end.</summary>
+public sealed class OtrKeptChat
+{
+    public string Nick { get; set; } = "";
+
+    /// <summary>The nick that their keys are remembered under, when they had another one before.</summary>
+    public string FirstNick { get; set; } = "";
+}
+
 /// <summary>
 /// Off-the-Record on one network: private chats that only the two programs can read, with proof of
 /// who is there. It is for two people, so channels don't have it. A conversation outlives lost
@@ -101,10 +110,10 @@ public sealed class Otr : IDisposable
     {
         (_network, _elsewhere, _missedUpTo) = (network, new(network.Names), new(network.Names));
         _complaints = new Few(network.App.Clock, MostComplaints, TellEvery);
-        foreach (var nick in network.Config.OtrChats)
+        foreach (var kept in network.Config.OtrChats)
         {
-            var person = PersonOf(nick);
-            (person.IsLost, person.EndedBy) = (true, OtrEnding.Closed);
+            var person = PersonOf(kept.Nick, kept.FirstNick ?? "");
+            (person.IsLost, person.EndedBy, person.IsFromBefore) = (true, OtrEnding.Closed, true);
         }
     }
 
@@ -121,7 +130,7 @@ public sealed class Otr : IDisposable
     }
 
     /// <summary>Someone we talk with, or did since the program started.</summary>
-    private sealed class Person(string id, string nick)
+    private sealed class Person(string id, string nick, string firstNick)
     {
         /// <summary>What the engine calls them, whatever their nick becomes.</summary>
         public string Id { get; } = id;
@@ -129,7 +138,10 @@ public sealed class Otr : IDisposable
         public string Nick { get; set; } = nick;
 
         /// <summary>The nick that their keys are remembered under.</summary>
-        public string FirstNick { get; } = nick;
+        public string FirstNick { get; } = firstNick;
+
+        /// <summary>Their keys as they were last read or saved, to know what is new.</summary>
+        public HashSet<OtrFingerprint> SavedKeys { get; } = [];
 
         /// <summary>We asked them, or agreed to when they asked.</summary>
         public bool IsWanted { get; set; }
@@ -142,6 +154,9 @@ public sealed class Otr : IDisposable
         /// ordinary text until the user says so.
         /// </summary>
         public bool IsLost { get; set; }
+
+        /// <summary>It was before this start, so someone else may have the nick by now.</summary>
+        public bool IsFromBefore { get; set; }
 
         /// <summary>Why that is so.</summary>
         public OtrEnding EndedBy { get; set; }
@@ -304,14 +319,14 @@ public sealed class Otr : IDisposable
     public async Task<bool> MakeNewKeyAsync()
     {
         await EndAllAsync();
-        var before = _people.Where(p => StateOf(p.Nick) != OtrState.Off).Select(p => p.Nick).ToList();
+        var before = _people.Where(p => StateOf(p.Nick) != OtrState.Off).Select(p => (p.Nick, p.FirstNick)).ToList();
         _engine?.Dispose();
         _engine = null;
         _people.Clear();
-        foreach (var nick in before)
+        foreach (var (nick, firstNick) in before)
         {
-            // What is typed there next was meant to be encrypted.
-            var person = PersonOf(nick);
+            // What is typed there next was meant to be encrypted. Their keys are the same as before.
+            var person = PersonOf(nick, firstNick);
             (person.IsLost, person.EndedBy) = (true, OtrEnding.NewKey);
             Tell(person, $"Off-the-Record with {nick} ended, because you have a new key. Nothing you type is sent until you type /otr init to start again, or /otr finish to go on without it", SoundEvent.Unencrypted);
         }
@@ -590,6 +605,13 @@ public sealed class Otr : IDisposable
         else
         {
             person.Nick = to;
+            if (person.IsFromBefore)
+            {
+                // Nobody can tell whether it was them, so nothing goes to the old nick in plain text either.
+                person.IsFromBefore = false;
+                var left = PersonOf(from, person.FirstNick);
+                (left.IsLost, left.EndedBy) = (true, person.EndedBy);
+            }
         }
     }
 
@@ -684,17 +706,28 @@ public sealed class Otr : IDisposable
 
     private Person? Find(string? nick) => _people.Find(p => _network.Names.Equals(p.Nick, nick));
 
-    private Person PersonOf(string nick)
+    private Person PersonOf(string nick, string firstNick = "")
     {
         if (Find(nick) is { } known)
         {
             return known;
         }
 
-        var person = new Person((++_lastId).ToString(System.Globalization.CultureInfo.InvariantCulture), nick);
+        var person = new Person((++_lastId).ToString(System.Globalization.CultureInfo.InvariantCulture), nick, firstNick.Length > 0 ? firstNick : nick);
         _people.Add(person);
-        _engine?.Know(person.Id, KnownKeys(nick));
+        Know(person);
         return person;
+    }
+
+    /// <summary>Tells the engine which keys are theirs.</summary>
+    private void Know(Person person)
+    {
+        if (_engine is not null)
+        {
+            person.SavedKeys.Clear();
+            person.SavedKeys.UnionWith(KnownKeys(person.FirstNick));
+            _engine.Know(person.Id, person.SavedKeys);
+        }
     }
 
     private IEnumerable<OtrFingerprint> KnownKeys(string nick) => _network.Config.OtrKeys
@@ -832,10 +865,10 @@ public sealed class Otr : IDisposable
     /// <summary>Keeps with whom there is a conversation, or was one that the user didn't end yet.</summary>
     private void NoteChats()
     {
-        var nicks = _people.Where(p => p.IsLost || _engine?.StateOf(p.Id) is LibOtr.MessageState.Encrypted or LibOtr.MessageState.Finished).Select(p => p.Nick).ToList();
-        if (!nicks.SequenceEqual(_network.Config.OtrChats))
+        var nicks = _people.Where(p => p.IsLost || _engine?.StateOf(p.Id) is LibOtr.MessageState.Encrypted or LibOtr.MessageState.Finished).Select(p => (p.Nick, p.FirstNick)).ToList();
+        if (!nicks.SequenceEqual(_network.Config.OtrChats.Select(c => (c.Nick, c.FirstNick))))
         {
-            _network.Config.OtrChats = nicks;
+            _network.Config.OtrChats = [.. nicks.Select(n => new OtrKeptChat { Nick = n.Nick, FirstNick = n.FirstNick })];
             _network.App.SaveSoon();
         }
     }
@@ -935,7 +968,7 @@ public sealed class Otr : IDisposable
             case OtrNews.Started:
                 person.AskedAt = null;
                 person.IsWanted = true;
-                person.IsLost = person.HoldsNext = person.IsDone = false;
+                person.IsLost = person.IsFromBefore = person.HoldsNext = person.IsDone = false;
                 NoteChats();
                 var isVerified = _engine!.Current(person.Id) is { IsVerified: true };
                 Tell(person, isVerified ? $"Off-the-Record with {nick} is on, and it is verified that it is {nick}"
@@ -1156,7 +1189,7 @@ public sealed class Otr : IDisposable
 
         foreach (var person in _people)
         {
-            _engine.Know(person.Id, KnownKeys(person.FirstNick));
+            Know(person);
         }
 
         var fingerprint = _engine.Fingerprint ?? "";
@@ -1177,15 +1210,22 @@ public sealed class Otr : IDisposable
 
     private void Save(Person person)
     {
-        var known = _engine!.Known(person.Id);
-        var saved = _network.Config.OtrKeys;
-        if (KnownKeys(person.FirstNick).ToHashSet().SetEquals(known))
+        // Someone else can have had the same nick at first. Only what is new here is written, or what the
+        // user said of a key in one chat would be undone by the other.
+        var news = _engine!.Known(person.Id).Where(k => !person.SavedKeys.Contains(k)).ToList();
+        if (news.Count == 0)
         {
             return;
         }
 
-        saved.RemoveAll(k => _network.Names.Equals(k.Nick, person.FirstNick));
-        saved.AddRange(known.Select(k => new OtrKnownKey { Nick = person.FirstNick, Fingerprint = k.Fingerprint, IsVerified = k.IsVerified }));
+        var saved = _network.Config.OtrKeys;
+        saved.RemoveAll(k => _network.Names.Equals(k.Nick, person.FirstNick) && news.Exists(n => n.Fingerprint == k.Fingerprint));
+        saved.AddRange(news.Select(k => new OtrKnownKey { Nick = person.FirstNick, Fingerprint = k.Fingerprint, IsVerified = k.IsVerified }));
+        foreach (var same in _people.Where(p => _network.Names.Equals(p.FirstNick, person.FirstNick)))
+        {
+            Know(same);
+        }
+
         _network.App.SaveSoon();
     }
 }
