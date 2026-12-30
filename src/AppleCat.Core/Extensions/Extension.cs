@@ -255,13 +255,16 @@ public sealed partial class Extension
         ArgumentNullException.ThrowIfNull(action);
         CheckName(action.Name);
         Actions.RemoveAll(a => a.Name.Equals(action.Name, StringComparison.OrdinalIgnoreCase));
-        bool RunOn(ActionTarget target) => Guard(() =>
+        // Asked here, so that it holds for menus, keys and commands alike. One of the menu bar isn't about the buffer.
+        bool IsHidden(ActionTarget target) => action.Place is ActionPlace.Message or ActionPlace.Nick or ActionPlace.Conversation
+            && target.Conversation is { } where && where.Network.IsHiddenFromScripts(where.Name);
+        bool RunOn(ActionTarget target) => !IsHidden(target) && Guard(() =>
         {
             action.Run(target);
             return true;
         }, false);
-        Func<ActionTarget, bool>? Asking(Func<ActionTarget, bool>? ask) => ask is null ? null : target => Guard(() => ask(target), false);
-        var isFor = Asking(action.IsFor);
+        Func<ActionTarget, bool>? Asking(Func<ActionTarget, bool>? ask) => ask is null ? null : target => !IsHidden(target) && Guard(() => ask(target), false);
+        var isFor = Asking(action.IsFor ?? (_ => true));
         Actions.Add(new ClientAction(action.Name, action.Title, action.Keys, () => new ActionTarget(App.Current, App.Current is { Kind: ConversationKind.Chat } chat ? chat.Name : "") is var here
             && isFor?.Invoke(here) != false && RunOn(here))
         {

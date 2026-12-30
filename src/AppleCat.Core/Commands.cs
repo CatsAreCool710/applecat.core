@@ -466,15 +466,15 @@ public static partial class Commands
     /// </summary>
     private static Task<bool> Act(CommandCall c, ClientAction action)
     {
+        // Their menus have nothing of scripts there either.
+        if (action is { RunOn: not null, Place: ActionPlace.Message or ActionPlace.Nick or ActionPlace.Conversation } && c.Network.IsHiddenFromScripts(c.Conversation.Name))
+        {
+            return Problem(c, "Scripts can't see this buffer");
+        }
+
         if (action.RunOn is not { } runOn || action.Place is not (ActionPlace.Message or ActionPlace.Nick))
         {
             return action.Run() ? Yes : Problem(c, "Not available now");
-        }
-
-        // Their menus have nothing of scripts there either.
-        if (c.Network.IsHiddenFromScripts(c.Conversation.Name))
-        {
-            return Problem(c, "Scripts can't see this buffer");
         }
 
         ActionTarget on;

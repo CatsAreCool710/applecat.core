@@ -685,6 +685,44 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(mayRead, Said(t).Single(s => s.StartsWith("seen ", StringComparison.Ordinal)).Contains("private", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Menu_items_are_not_for_buffers_that_scripts_may_not_see(bool mayRead) => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            const run = name => ({ conversation, nick }) => applecat.print(`${name} for ${conversation?.name ?? "nobody"} ${nick || "-"}`);
+            for (const menu of ["message", "nick", "conversation", "tools"]) {
+              applecat.action(`on_${menu}`, { title: menu, menu, isOn: () => { applecat.print("asked"); return true; }, run: run(menu) });
+            }
+            """);
+        t.Network.Handle(From("ann", "one"));
+        t.App.Preferences.ScriptsReadEncrypted = mayRead;
+        Assert.True(Commands.SetKey(t.Network, "ann", "correct-horse"));
+        var ann = new ActionTarget(t.App.Current, "ann", t.App.Current!.Lines.Last(l => l.IsChat));
+        foreach (var action in t.App.Extensions.Actions.ToList())
+        {
+            var works = mayRead || action.Place == ActionPlace.Tools;
+            var before = Texts(t).Count;
+            t.Listener.Said.Clear();
+            Assert.Equal(works, action.IsFor?.Invoke(ann) != false);
+            Assert.Equal(works, action.IsOn!(ann));
+            Assert.Equal(works, action.Run());
+            Assert.Equal(works, action.RunOn!(ann));
+            Assert.Equal(works, await Type(t, "/" + action.Name));
+            var printed = Texts(t).Skip(before).ToList();
+            var said = printed.Where(s => s.Contains(" for ", StringComparison.Ordinal)).ToList();
+            Assert.Equal(works ? 3 : 0, said.Count);
+            Assert.All(said, s => Assert.EndsWith(mayRead ? " for ann ann" : " for nobody -", s, StringComparison.Ordinal));
+            Assert.Equal(works, printed.Contains("asked"));
+            Assert.Equal(!works, Said(t).Contains("Scripts can't see this buffer"));
+        }
+
+        // In the open again, everything is there.
+        Assert.True(Commands.SetKey(t.Network, "ann", null));
+        Assert.All(t.App.Extensions.Actions, a => Assert.True(a.RunOn!(ann)));
+    });
+
     [Fact]
     public void A_script_can_change_what_Tab_offers_and_hears_of_another_conversation() => OneThread.Run(async () =>
     {

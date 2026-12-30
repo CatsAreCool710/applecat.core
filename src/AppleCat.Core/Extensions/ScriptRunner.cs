@@ -698,7 +698,7 @@ internal sealed class ScriptRunner : IDisposable
         : throw new ArgumentException("menu is tools, message, nick, conversation, applecat, edit, view, go, speech, help or extras");
 
     private JsValue CallOn(JsValue run, ActionTarget on) =>
-        Call(run, on.Conversation is { } where && !IsHidden(where) ? Number(where) : JsValue.Null, on.Nick,
+        Call(run, on.Conversation is { } where && !IsHidden(where) ? Number(where) : JsValue.Null, on.Conversation is { } hidden && IsHidden(hidden) ? "" : on.Nick,
             on.Message is { } message && !(message.IsSecret && App.HidesFromScripts) ? Line(message) : JsValue.Null);
 
     /// <summary>A list window: what fills it, shows it, closes it, and says whether it is open.</summary>
