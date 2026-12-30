@@ -193,6 +193,15 @@ public sealed class PlaceTests : IDisposable
     });
 
     [Fact]
+    public void An_older_save_that_finishes_last_does_not_replace_a_newer_one()
+    {
+        var store = new SettingsStore(_folder);
+        store.Write("""{"Version":8,"LastVersion":"second"}""", 2);
+        store.Write("""{"Version":8,"LastVersion":"first"}""", 1);
+        Assert.Equal("second", store.Load().LastVersion);
+    }
+
+    [Fact]
     public void Settings_are_saved_in_order_and_an_older_file_stands_in_for_a_damaged_one() => OneThread.Run(async () =>
     {
         var store = new SettingsStore(_folder);

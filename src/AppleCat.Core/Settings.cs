@@ -2634,7 +2634,7 @@ public sealed partial class SettingsStore(string folder)
         return Task.Run(() => Write(text, turn));
     }
 
-    private void Write(string text, long turn)
+    internal void Write(string text, long turn)
     {
         lock (_writing)
         {

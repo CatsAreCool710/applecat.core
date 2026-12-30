@@ -19,13 +19,19 @@ using AppleCat.Core;
 
 namespace AppleCat.Core.Tests;
 
+[CollectionDefinition(nameof(ColorThemeTests), DisableParallelization = true)]
+public sealed class ColorThemeGroup;
+
+[Collection(nameof(ColorThemeTests))]
 public sealed class ColorThemeTests : IDisposable
 {
+    private readonly Rgb? _before = Accents.System;
+
     private readonly string _folder = Directory.CreateTempSubdirectory("applecat-themes-").FullName;
 
     public void Dispose()
     {
-        Accents.System = null;
+        Accents.System = _before;
         Directory.Delete(_folder, recursive: true);
     }
 
