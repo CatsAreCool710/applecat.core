@@ -28,6 +28,16 @@ public sealed class LinkPreviewTests
     {
         public List<string> Asked { get; } = [];
 
+        public HttpStatusCode Busy { get; init; } = HttpStatusCode.ServiceUnavailable;
+
+        private static HttpResponseMessage Marked(Encoding encoding) => new()
+        {
+            Content = new ByteArrayContent([.. encoding.GetPreamble(), .. encoding.GetBytes("<head><title>Café 猫</title></head>")])
+            {
+                Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=iso-8859-1") },
+            },
+        };
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Asked.Add(request.RequestUri!.AbsoluteUri);
@@ -40,6 +50,12 @@ public sealed class LinkPreviewTests
                 "/cat.png" => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } } },
                 "/deep" => Page("<head><title>Deep</title></head><body><div>" + string.Concat(Enumerable.Range(0, 520).Select(i => $"<b a={i}>")) + "</div>" + string.Concat(Enumerable.Repeat("<div>x</div>", 41000))),
                 "/latin" => new HttpResponseMessage { Content = new ByteArrayContent([.. "<title>Caf"u8, 0xE9, .. "</title>"u8]) { Headers = { ContentType = MediaTypeHeaderValue.Parse("text/html; charset=iso-8859-1") } } },
+                "/empty" => Page("<head></head><body>Text</body>"),
+                "/utf8" => Marked(Encoding.UTF8),
+                "/little" => Marked(Encoding.Unicode),
+                "/big" => Marked(Encoding.BigEndianUnicode),
+                "/busy" when Asked.Count == 1 => new HttpResponseMessage(Busy),
+                "/busy" => Page("<title>Cats</title>"),
                 "/large" => Page("<title>Long one</title>" + new string('x', 2_000_000)),
                 "/file.zip" => new HttpResponseMessage { Content = new ByteArrayContent([1]) { Headers = { ContentType = new("application/zip") } } },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
@@ -50,6 +66,86 @@ public sealed class LinkPreviewTests
 
         private static HttpResponseMessage Page(string html) => new() { Content = new StringContent(html, Encoding.UTF8, "text/html") };
     }
+
+    [Theory]
+    [InlineData("utf8")]
+    [InlineData("little")]
+    [InlineData("big")]
+    public void The_mark_at_the_start_of_a_page_comes_before_the_headers(string name) => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        var links = new LinkPreviews(t.App) { Handler = site };
+        var preview = await links.LookAsync("https://example.org/" + name, null, false).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("Café 猫", preview?.Title);
+        Assert.Single(site.Asked);
+    });
+
+    [Fact]
+    public void A_page_without_a_title_gets_an_answer_each_time() => OneThread.Run(async () =>
+    {
+        using var site = new Site();
+        await using var t = new TestApp();
+        t.App.LinkPreviews = new(t.App) { Handler = site };
+        var here = t.Network.Open("#cats", ConversationKind.Channel);
+        t.Network.Handle(new AppleCat.Irc.Session.MessageEvent
+        {
+            Sender = new("ann", "u", "h"),
+            Conversation = "#cats",
+            Text = "https://example.org/empty",
+            Kind = AppleCat.Irc.Session.MessageKind.Message,
+        });
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, here, "/title").WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal("No title found for https://example.org/empty", t.App.Announcer.Last);
+        }
+
+        Assert.Null(await t.App.LinkPreviews.LookAsync("https://example.org/empty", null, true).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Single(site.Asked);
+    });
+
+    [Theory]
+    [InlineData(408, false)]
+    [InlineData(425, false)]
+    [InlineData(429, false)]
+    [InlineData(500, false)]
+    [InlineData(503, false)]
+    [InlineData(503, true)]
+    [InlineData(599, true)]
+    public void A_busy_site_can_be_asked_again(int status, bool byHand) => OneThread.Run(async () =>
+    {
+        using var site = new Site { Busy = (HttpStatusCode)status };
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        await using var t = new TestApp(clock: clock);
+        var links = t.App.LinkPreviews = new(t.App) { Handler = site };
+        const string Target = "https://example.org/busy";
+        var limit = TimeSpan.FromSeconds(10);
+        Task<LinkPreview?> Look() => links.LookAsync(Target, null, false).WaitAsync(limit);
+        Assert.Null(await Look());
+        Assert.Null(await Look());
+        Assert.Single(site.Asked);
+        if (byHand)
+        {
+            var here = t.Network.Open("#cats", ConversationKind.Channel);
+            t.Network.Handle(new AppleCat.Irc.Session.MessageEvent
+            {
+                Sender = new("ann", "u", "h"),
+                Conversation = "#cats",
+                Text = Target,
+                Kind = AppleCat.Irc.Session.MessageKind.Message,
+            });
+            Assert.True(await Commands.TypedAsync(t.App, here, "/title").WaitAsync(limit));
+            Assert.Equal("Title: Cats", t.App.Announcer.Last);
+        }
+        else
+        {
+            clock.Advance(TimeSpan.FromMinutes(6));
+        }
+
+        Assert.Equal("Cats", (await Look())?.Title);
+        Assert.Equal(2, site.Asked.Count);
+    });
 
     [Fact]
     public void Pages_and_pictures_say_what_they_are() => OneThread.Run(async () =>
