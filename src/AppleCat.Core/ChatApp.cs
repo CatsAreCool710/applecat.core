@@ -840,6 +840,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         SaveSoon();
         await network.Otr.EndAllAsync();
+        await Files.StopAllAsync(network);
         DirectChats.StopAll(network);
         await network.DisconnectAsync();
         await network.DisposeAsync();
@@ -2438,7 +2439,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         Extensions.UnloadAll();
         Catalog.Dispose();
-        Files.StopAll();
+        await Files.StopAllAsync();
         DirectChats.StopAll();
         Programs.CloseAll();
         SoundsToHear = 0;

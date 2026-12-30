@@ -1314,7 +1314,8 @@ Goes straight to the other person, without the server. You see each other's addr
 - `/dcc chat -secure ann`: asks for an encrypted one
 - `/dcc close chat ann`: ends or declines it
 - `/dcc send ann C:\Files\cat.jpg`: offers ann a file
-- `/dcc get ann`: takes the file that ann offers
+- `/dcc get ann`: takes the file that ann offers. If you have part of it already, AppleCat asks to go on from there. If there is no answer, the part stays.
+- `/dcc get -new ann cat.jpg`: takes the file from the beginning, beside the part you have
 - `/dcc trust ann`: takes files up to 1 GB from the account ann without asking. Without a name, it lists those accounts
 - `/dcc trust -remove ann`: asks again
 - `/dcc show ann`: opens the folder with the last file from or for ann

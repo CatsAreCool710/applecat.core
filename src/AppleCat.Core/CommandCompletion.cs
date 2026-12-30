@@ -297,9 +297,14 @@ internal static partial class CommandCompletion
                 return Verbs.Of(name);
             case "dcc" when Word(1) == "SEND" && at >= 3:
                 return Files(string.Concat(words.Skip(3).Select(w => w + " ")), word);
+            case "dcc" when Word(1) == "GET" && Word(2) == "-NEW":
+                var waiting = app.Files.All.Where(t => t.State == TransferState.Offered && t.Network == here.Network);
+                return at == 3 ? waiting.Select(t => t.Nick).Distinct(here.Network.Names)
+                    : Rest(waiting.Where(t => here.Network.Names.Equals(t.Nick, words[3])).Select(t => t.Name), words, 4);
             case "dcc" when at == 2 && Word(1) is "GET" or "CLOSE":
-                return app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Nick)
+                var nicks = app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Nick)
                     .Concat(app.DirectChats.All.Where(d => d.Network == here.Network).Select(d => d.Nick)).Distinct(here.Network.Names);
+                return Word(1) == "GET" ? nicks.Append("-new") : nicks;
             case "dcc" when Word(1) is "GET" or "CLOSE":
                 return Rest(app.Files.All.Where(t => !t.IsOver && t.Network == here.Network).Select(t => t.Name), words, 3);
             case "dcc" when at == 2 && Word(1) == "TRUST":

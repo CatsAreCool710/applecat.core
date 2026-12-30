@@ -217,7 +217,7 @@ public static partial class Commands
             return c.Rest.StartsWith(Typed, StringComparison.OrdinalIgnoreCase) ? await c.App.Uploads.PasteAsync(c.Conversation, c.Rest[Typed.Length..].Trim())
                 : await c.App.Uploads.PasteFileAsync(c.Conversation, c.Rest.Trim('"'));
         }),
-        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [NICK] [FILE], close [chat] [NICK] [FILE], show [NICK] [FILE], trust [[-remove] ACCOUNT], list, or clear]", "Talks straight to someone, or sends and receives files, over DCC. show opens the folder of a file. Alone, lists them", Files),
+        new("dcc", "[chat [-secure] NICK, send [-secure] NICK FILE, get [-new] [NICK] [FILE], close [chat] [NICK] [FILE], show [NICK] [FILE], trust [[-remove] ACCOUNT], list, or clear]", "Talks straight to someone, or sends and receives files, over DCC. show opens the folder of a file. Alone, lists them", Files),
         new("pin", "[up or down]", "Keeps this buffer above the others, or moves it among those that are", c => Pin(c, true)),
         new("unpin", "", "Puts this buffer back among the others", c => Pin(c, false)),
         new("invites", ExceptionUsage, "Lists the invite exceptions of a channel (+I), or adds or removes some", c => Exceptions(c, 'I', "invites"), "invexlist"),
@@ -480,6 +480,12 @@ public static partial class Commands
             (isSecure, rest) = (true, after);
         }
 
+        var startsOver = verb.Equals("get", StringComparison.OrdinalIgnoreCase) && CommandCall.Split(rest).First.Equals("-new", StringComparison.OrdinalIgnoreCase);
+        if (startsOver)
+        {
+            rest = CommandCall.Split(rest).After;
+        }
+
         var (nick, name) = CommandCall.Split(rest);
         name = name.Trim().Trim('"');
         var files = c.App.Files;
@@ -514,10 +520,10 @@ public static partial class Commands
             case "GET" or "RESUME":
                 if (files.Offered(c.Network, nick, name) is { } offered)
                 {
-                    return await files.AcceptAsync(offered);
+                    return await files.AcceptAsync(offered, startsOver);
                 }
 
-                if (name.Length == 0 && chats.Offered(c.Network, nick) is { } asked)
+                if (!startsOver && name.Length == 0 && chats.Offered(c.Network, nick) is { } asked)
                 {
                     _ = c.Network.WatchAsync(chats.AcceptAsync(asked));
                     return true;
