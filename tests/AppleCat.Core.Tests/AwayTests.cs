@@ -26,14 +26,14 @@ public class AwayTests
 {
     private const string Caps = "server-time away-notify multi-prefix userhost-in-names extended-join";
 
-    private static async Task<TestApp> Connect(ScriptedServer server, FakeTimeProvider clock, Action<Settings>? change = null)
+    private static async Task<TestApp> Connect(ScriptedServer server, FakeTimeProvider clock, Action<Settings>? change = null, string? folder = null)
     {
         var config = server.Config();
         config.Friends.Add("ann");
         var settings = new Settings { Networks = [config, new NetworkConfig { ConnectAtStart = false, Name = "Other", Host = "irc.test", Nick = "me" }] };
         settings.Preferences.ShowsAway = true;
         change?.Invoke(settings);
-        var t = new TestApp(clock: clock, settings: settings) { Server = server };
+        var t = new TestApp(clock: clock, settings: settings, folder: folder) { Server = server };
         await t.App.StartAsync();
         await server.Accept();
         await t.Until(() => t.Listener.Said.Contains("Net: Connected"), "connected");
@@ -47,6 +47,220 @@ public class AwayTests
         await t.Until(() => t.Network.Find("#a")?.People.Count == 3, "who is there");
         return t;
     }
+
+    private sealed class Song : IDisposable
+    {
+        public string Folder { get; } = Directory.CreateTempSubdirectory("applecat-song").FullName;
+        public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Asked { get; private set; }
+        public bool Read { get; private set; }
+
+        public string Load(ChatApp app)
+        {
+            Directory.CreateDirectory(app.Extensions.ScriptFolder);
+            File.WriteAllText(Path.Combine(app.Extensions.ScriptFolder, "music.js"), "// For tests");
+            Assert.Null(app.Extensions.Load("music", isPlugin: false));
+            var music = Assert.Single(app.Extensions.Loaded);
+            var track = "before";
+            music.AddVariable("track", "What is playing", () =>
+            {
+                Read = true;
+                return track;
+            });
+            music.OnVariablesWanted(async _ =>
+            {
+                Asked = true;
+                await Ready.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                track = "cats";
+            });
+
+            return $"${music.VariableSpace}.track";
+        }
+
+        public void Dispose()
+        {
+            Ready.TrySetResult();
+            Directory.Delete(Folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("away", "AWAY cats")]
+    [InlineData("automatic", "AWAY cats")]
+    [InlineData("nick", "NICK me|cats")]
+    [InlineData("part", "PART #a cats")]
+    [InlineData("kick", "KICK #a ann cats")]
+    [InlineData("quit", "QUIT cats")]
+    public void The_usual_message_waits_for_what_is_playing(string action, string expected) => OneThread.Run(async () =>
+    {
+        using var song = new Song();
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = await Connect(server, clock, folder: song.Folder);
+        var network = t.Network;
+        var channel = t.Conversation("#a");
+        var variable = song.Load(t.App);
+        var sent = Task.CompletedTask;
+        try
+        {
+            switch (action)
+            {
+                case "away":
+                    network.Config.AwayMessage = variable;
+                    sent = network.GoAwayAsync();
+                    break;
+                case "automatic":
+                    t.App.Preferences.IsAwayWhenLocked = true;
+                    t.App.Preferences.AutoAwayMessage = variable;
+                    t.App.AutoAway.Locked(true);
+                    break;
+                case "nick":
+                    network.Config.AwayNick = "$N|" + variable;
+                    await server.Send(":s 306 me :Away");
+                    await t.Until(() => network.IsAway, "away");
+                    break;
+                case "part":
+                    t.App.Preferences.PartMessage = variable;
+                    sent = network.CloseAsync(channel);
+                    break;
+                case "kick":
+                    t.App.Preferences.KickMessage = variable;
+                    sent = Commands.TypedAsync(t.App, channel, "/kick ann");
+                    break;
+                case "quit":
+                    network.Config.QuitMessage = variable;
+                    sent = network.DisconnectAsync();
+                    break;
+            }
+
+            Assert.True(song.Asked, action);
+            Assert.False(song.Read, action);
+        }
+        finally
+        {
+            song.Ready.SetResult();
+        }
+
+        Assert.Equal(expected, await server.Expect(expected.Split(' ')[0]));
+        if (action == "quit")
+        {
+            server.Hang();
+        }
+
+        await sent.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    });
+
+    [Fact]
+    public void A_kick_waiting_for_a_reason_does_not_take_a_reused_nick() => OneThread.Run(async () =>
+    {
+        using var song = new Song();
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, new FakeTimeProvider(DateTimeOffset.UtcNow), folder: song.Folder);
+        t.App.Preferences.KickMessage = song.Load(t.App);
+        var channel = t.Conversation("#a");
+        var sent = Commands.TypedAsync(t.App, channel, "/kick ann");
+        try
+        {
+            Assert.True(song.Asked);
+            await server.Send(":ann!a@h NICK carol", ":ann!b@h JOIN #a");
+            await t.Until(() => channel.FindPerson("carol") is not null && channel.FindPerson("ann") is not null, "the new ann");
+        }
+        finally
+        {
+            song.Ready.SetResult();
+        }
+
+        Assert.False(await sent.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(await server.Rest(t), s => s.StartsWith("KICK", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void The_usual_nick_does_not_look_up_an_away_nick_for_each_line() => OneThread.Run(async () =>
+    {
+        using var song = new Song();
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, new FakeTimeProvider(DateTimeOffset.UtcNow), folder: song.Folder);
+        t.Network.Config.Nick = "another";
+        t.Network.Config.AwayNick = "$N|" + song.Load(t.App);
+        Assert.Null(t.Network.AwayNick.Usual);
+        Assert.False(song.Read);
+        Assert.False(song.Asked);
+        song.Ready.SetResult();
+    });
+
+    [Fact]
+    public void The_automatic_message_is_filled_in_but_a_reason_given_by_the_user_stays_as_it_is() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server, new FakeTimeProvider(DateTimeOffset.UtcNow));
+        t.App.AddVariable("song", "What is playing", () => "cats");
+        t.App.Preferences.AutoAwayMessage = "$song";
+        t.App.Preferences.IsAwayWhenLocked = true;
+        t.App.AutoAway.Locked(true);
+        Assert.Equal("AWAY cats", await server.Expect("AWAY"));
+        Assert.True(await t.Network.GoAwayAsync("$song"));
+        Assert.Equal("AWAY $song", await server.Expect("AWAY"));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void All_networks_share_one_second_for_the_quit_message(bool isStuck) => OneThread.Run(async () =>
+    {
+        using var song = new Song();
+        using var a = new ScriptedServer();
+        using var b = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var settings = new Settings { Networks = [a.Config(), b.Config()] };
+        settings.Networks[1].Name = "Other";
+        settings.Preferences.UserModes = "+i";
+        var app = new ChatApp(settings, null, new MemorySecretStore(), new Irc.Net.MemorySecurePromiseStore(), new HistoryStore(null), new Listener(), clock)
+        {
+            DataFolder = song.Folder,
+            UsualLogFolder = song.Folder,
+            MayCheckForUpdates = false,
+            Pace = Irc.Net.SendPace.None,
+            ConnectionClock = new SameTime(clock),
+        };
+        var stop = TestContext.Current.CancellationToken;
+        var limit = TimeSpan.FromSeconds(15);
+        Task? closing = null;
+        try
+        {
+            await app.StartAsync();
+            await Task.WhenAll(a.Accept(), b.Accept()).WaitAsync(limit, stop);
+            await Task.WhenAll(a.Expect("MODE me +i"), b.Expect("MODE me +i")).WaitAsync(limit, stop);
+            app.Preferences.QuitMessage = song.Load(app);
+            closing = app.DisposeAsync().AsTask();
+            Assert.True(song.Asked);
+            Assert.False(song.Read);
+            if (isStuck)
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+            }
+            else
+            {
+                song.Ready.SetResult();
+            }
+
+            var quits = await Task.WhenAll(a.Expect("QUIT"), b.Expect("QUIT")).WaitAsync(limit, stop);
+            if (isStuck)
+            {
+                Assert.False(song.Read);
+            }
+            else
+            {
+                Assert.Equal(["QUIT cats", "QUIT cats"], quits);
+            }
+        }
+        finally
+        {
+            song.Ready.TrySetResult();
+            a.Hang();
+            b.Hang();
+            await (closing ?? app.DisposeAsync().AsTask()).WaitAsync(limit, stop);
+        }
+    });
 
     private static string At(DateTimeOffset time) => $"@time={time:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}";
 

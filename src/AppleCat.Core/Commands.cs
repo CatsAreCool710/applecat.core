@@ -1774,7 +1774,23 @@ public static partial class Commands
         nicks = fitting;
 
         // One by one, since few servers take several at once.
-        reason = reason.Length > 0 ? reason : c.Network.KickMessage;
+        if (reason.Length == 0)
+        {
+            var where = c.Network.Find(channel);
+            var people = nicks.Select(n => (Nick: n, Person: where?.FindPerson(n))).ToList();
+            if (await c.Network.KickMessageAsync(where) is not { } usual)
+            {
+                return false;
+            }
+
+            if (where != c.Network.Find(channel) || people.Exists(p => p.Person != where?.FindPerson(p.Nick)))
+            {
+                return await Problem(c, "Nobody was kicked. The people in the channel changed while the message was being filled in");
+            }
+
+            reason = usual;
+        }
+
         var isDone = true;
         foreach (var nick in nicks.Distinct(c.Network.Names))
         {

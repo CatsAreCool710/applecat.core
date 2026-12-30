@@ -84,6 +84,23 @@ internal sealed class AutoAway(ChatApp app)
         Tick();
     }
 
+    private bool IsTime => (_isLocked && app.Preferences.IsAwayWhenLocked)
+        || (app.Preferences.AutoAwayMinutes is > 0 and var minutes && app.Client?.IdleTime >= TimeSpan.FromMinutes(minutes));
+
+    private async Task MarkAsync(ChatNetwork network, long at)
+    {
+        var message = await network.AutoAwayMessageAsync();
+        if (!_away.TryGetValue(network, out var asked) || asked != at)
+        {
+            return;
+        }
+
+        if (message is null || !IsTime || network.IsAway || !await network.SendAsync("AWAY", message))
+        {
+            _away.Remove(network);
+        }
+    }
+
     public void Tick()
     {
         foreach (var (network, until) in _until.Where(u => u.Value <= app.Clock.GetUtcNow()).ToList())
@@ -95,15 +112,14 @@ internal sealed class AutoAway(ChatApp app)
             }
         }
 
-        var minutes = app.Preferences.AutoAwayMinutes;
-        if ((_isLocked && app.Preferences.IsAwayWhenLocked) || (minutes > 0 && app.Client?.IdleTime >= TimeSpan.FromMinutes(minutes)))
+        if (IsTime)
         {
             // Others who use the same bouncer from elsewhere aren't away.
             foreach (var network in app.Networks.Where(n => n is { IsConnected: true, IsAway: false } && !_away.ContainsKey(n)
                 && ((n.Config.Bouncer == BouncerKind.None && n.FoundBouncer == BouncerKind.None) || app.Preferences.AutoAwayOnBouncers)))
             {
                 _away[network] = app.Clock.GetTimestamp();
-                _ = network.SendAsync("AWAY", app.Preferences.AutoAwayMessage is { Length: > 0 } own ? own : network.AwayMessage);
+                _ = network.WatchAsync(MarkAsync(network, _away[network]));
             }
         }
         else

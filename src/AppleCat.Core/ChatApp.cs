@@ -2511,6 +2511,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Finish(() => Sound(SoundEvent.Disconnected, null));
         }
 
+        // Give the extensions one second for all the quit messages together, before they go away.
+        var quits = new Dictionary<ChatNetwork, (long? Ready, string Text)>();
+        await FinishAsync(() => Task.WhenAll(Networks.Where(n => n.IsConnected).ToList().Select(async n =>
+        {
+            var ready = n.ReadyAt;
+            quits[n] = (ready, await n.QuitMessageAsync());
+        })));
+
         Finish(Extensions.UnloadAll);
         Finish(Catalog.Dispose);
         await FinishAsync(() => Files.StopAllAsync());
@@ -2584,7 +2592,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             await Task.WhenAll(Networks.Select(async n =>
             {
                 await n.Otr.EndAllAsync();
-                await n.DisconnectAsync();
+                await n.DisconnectAsync(n.IsConnected && quits.TryGetValue(n, out var quit) && n.ReadyAt == quit.Ready ? quit.Text : "");
             }));
             foreach (var network in Networks)
             {

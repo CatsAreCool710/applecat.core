@@ -598,19 +598,74 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
-    public Task DisconnectAsync(string? message = null)
+    public async Task DisconnectAsync(string? message = null)
     {
-        _wish++;
-        return _irc?.DisconnectAsync(message is null ? Ours(Config.QuitMessage, App.Preferences.QuitMessage) : OneLine(message)) ?? Task.CompletedTask;
+        var wish = ++_wish;
+        if (_irc is { } irc)
+        {
+            var ready = _readyAt;
+            var text = message is null ? await QuitMessageAsync() : OneLine(message);
+            if (wish == _wish)
+            {
+                await irc.DisconnectAsync(ready == _readyAt ? text : "");
+            }
+        }
     }
 
-    /// <summary>What others see when no other reason was given: the network's own text or that for all, filled in.</summary>
-    private string Ours(string own, string usual, Conversation? where = null) => OneLine(Variables.Fill(own.Length > 0 ? own : usual, this, where ?? Server));
+    internal async Task<string> QuitMessageAsync()
+    {
+        if (!IsConnected)
+        {
+            return "";
+        }
 
-    internal string KickMessage => Ours(Config.KickMessage, App.Preferences.KickMessage);
+        var text = OwnOrUsual(Config.QuitMessage, App.Preferences.QuitMessage);
+        try
+        {
+            await App.Extensions.PrepareAsync(text).WaitAsync(TimeSpan.FromSeconds(1), App.Clock);
+        }
+        catch (TimeoutException)
+        {
+            return "";
+        }
 
-    /// <summary>Never empty, as that would mean that we are back.</summary>
-    internal string AwayMessage => Ours(Config.AwayMessage, App.Preferences.AwayMessage) is { Length: > 0 } text ? text : "Away";
+        return IsConnected ? Ours(text) : "";
+    }
+
+    internal long? ReadyAt => _readyAt;
+
+    private static string OwnOrUsual(string own, string usual) => own.Length > 0 ? own : usual;
+
+    private string Ours(string text, Conversation? where = null) => OneLine(Variables.Fill(text, this, where ?? Server));
+
+    /// <summary>While an extension looked something up, we may have left the network or the channel.</summary>
+    internal async Task<bool> PrepareAsync(string text, Conversation? where = null)
+    {
+        var ready = _readyAt;
+        var entered = where?.EnteredAt;
+        var wish = _wish;
+        await App.Extensions.PrepareAsync(text);
+        return ready == _readyAt && wish == _wish && !App.IsLeaving && App.Networks.Contains(this)
+            && (where is null || (!where.IsClosed && where.EnteredAt == entered));
+    }
+
+    internal async Task<string?> KickMessageAsync(Conversation? where)
+    {
+        var text = OwnOrUsual(Config.KickMessage, App.Preferences.KickMessage);
+        return await PrepareAsync(text, where) ? Ours(text) : null;
+    }
+
+    private string AwayMessage => OwnOrUsual(Config.AwayMessage, App.Preferences.AwayMessage);
+
+    /// <summary>The automatic away message, filled in, or null if the connection changed in the meantime.</summary>
+    public async Task<string?> AutoAwayMessageAsync()
+    {
+        var text = OwnOrUsual(App.Preferences.AutoAwayMessage, AwayMessage);
+        return await PrepareAsync(text) && IsConnected ? AwayReason(text) : null;
+    }
+
+    // An empty reason would mean we were back.
+    private string AwayReason(string text) => Ours(text) is { Length: > 0 } reason ? reason : "Away";
 
     /// <summary>The reply to a program that asked something. The connection's own thread asks, so it only reads what is replaced whole.</summary>
     private string? CtcpReply(CtcpQuestion question)
@@ -1120,7 +1175,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // The usual one keeps nobody in, however long it gets with what it is filled with.
-        var usual = Ours(Config.PartMessage, App.Preferences.PartMessage, channel);
+        var text = OwnOrUsual(Config.PartMessage, App.Preferences.PartMessage);
+        if (!await PrepareAsync(text, channel) || !channel.IsIn)
+        {
+            return false;
+        }
+
+        var usual = Ours(text, channel);
         return await SendAsync(async irc =>
         {
             try
@@ -2117,6 +2178,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>When the server was last asked to mark the user back because they wrote something.</summary>
     private long? _returningAt;
+    private int _awayRequest;
 
     internal AwayAnswers AwayAnswers { get; }
 
@@ -2129,8 +2191,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public async Task<bool> GoAwayAsync(string reason = "", TimeSpan? time = null)
     {
         ArgumentNullException.ThrowIfNull(reason);
+        var asked = ++_awayRequest;
+        var text = OneLine(reason);
+        if (text.Length == 0)
+        {
+            var usual = AwayMessage;
+            if (!await PrepareAsync(usual) || asked != _awayRequest)
+            {
+                return false;
+            }
+
+            text = AwayReason(usual);
+        }
+
         _isTellingAway = App.IsUserActing && !IsAway;
-        if (!await SendAsync("AWAY", OneLine(reason) is { Length: > 0 } text ? text : AwayMessage))
+        if (!await SendAsync("AWAY", text))
         {
             _isTellingAway = false;
             return false;
@@ -2148,6 +2223,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Marks the user back.</summary>
     public async Task<bool> ComeBackAsync()
     {
+        _awayRequest++;
         if (!IsConnected)
         {
             _irc?.StopRestoringAway();

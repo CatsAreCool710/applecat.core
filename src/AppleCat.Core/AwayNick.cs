@@ -28,18 +28,38 @@ internal sealed class AwayNick(ChatNetwork network)
     private string? _before;
     private string? _asked;
     private bool _isAsking;
+    private Task? _recognizing;
 
     /// <summary>The nick that others know us by, while we have the one for being away. Otherwise null.</summary>
-    public string? Usual => _before is not null && _asked is not null && IsNow(_asked) ? _before
+    public string? Usual => _asked is not null && IsNow(_asked) ? _before : null;
 
-        // Through a bouncer we can have been away since before AppleCat was started.
-        : network.Config.Nick is { Length: > 0 } own && Text.Length > 0 && !IsNow(own) && IsNow(Of(own)) ? own : null;
+    // A bouncer may give us the away nick on connecting. Check once, never on every mention.
+    private bool AlreadyAway()
+    {
+        if (Usual is not null)
+        {
+            return true;
+        }
+
+        if (network.Config.Nick is { Length: > 0 } own && !IsNow(own) && IsNow(Of(own)))
+        {
+            (_before, _asked) = (own, network.Nick);
+            return true;
+        }
+
+        return false;
+    }
 
     private string Text => (network.Config.AwayNick is { Length: > 0 } own ? own : network.App.Preferences.AwayNick).Trim();
 
-    public void WentAway()
+    public void WentAway() => _ = network.WatchAsync(ChangeAsync());
+
+    private async Task ChangeAsync()
     {
-        if (_isAsking || Text.Length == 0 || network.HasNoNetwork || Usual is not null)
+        var text = Text;
+        var before = network.Nick;
+        if (_isAsking || text.Length == 0 || network.HasNoNetwork || !await network.PrepareAsync(text)
+            || !network.IsAway || !IsNow(before) || text != Text || _isAsking || AlreadyAway())
         {
             return;
         }
@@ -60,8 +80,19 @@ internal sealed class AwayNick(ChatNetwork network)
         Take(nick);
     }
 
-    public void Returned()
+    public void Returned() => _ = network.WatchAsync(ReturnAsync());
+
+    private async Task ReturnAsync()
     {
+        if (_recognizing is { IsCompleted: false } waiting)
+        {
+            await waiting;
+            if (_recognizing != waiting || network.IsAway || !network.IsConnected)
+            {
+                return;
+            }
+        }
+
         // The server may not have answered yet when it was only for a moment.
         var nick = _isAsking ? _before : Usual;
         (_before, _asked, _isAsking) = (null, null, false);
@@ -72,7 +103,26 @@ internal sealed class AwayNick(ChatNetwork network)
     }
 
     /// <summary>We have another nick now, whoever asked for it.</summary>
-    public void Changed() => _isAsking = false;
+    public void Changed()
+    {
+        _isAsking = false;
+        _recognizing = null;
+        if (Usual is null && Text.Length > 0 && network.Config.Nick is { Length: > 0 } own && !IsNow(own))
+        {
+            _recognizing = RecognizeAsync();
+            _ = network.WatchAsync(_recognizing);
+        }
+    }
+
+    private async Task RecognizeAsync()
+    {
+        var text = Text;
+        var nick = network.Nick;
+        if (await network.PrepareAsync(text) && text == Text && IsNow(nick) && !_isAsking)
+        {
+            AlreadyAway();
+        }
+    }
 
     public void Refused(string nick)
     {
