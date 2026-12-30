@@ -53,6 +53,41 @@ public sealed class OutsideTests : IDisposable
         new(new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero).AddMinutes(minute), kind, "ann", text);
 
     [Fact]
+    public void The_first_letter_in_an_English_description_stays_English()
+    {
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+        Assert.Equal("Image", Wording.Capital("image"));
+    }
+
+    [Theory]
+    [InlineData(1800)]
+    [InlineData(2100)]
+    public void An_unusual_date_can_still_be_told(int year)
+    {
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("ar-SA");
+        var time = new DateTimeOffset(year, 3, 3, 15, 0, 0, TimeSpan.Zero);
+        var now = DateTimeOffset.UnixEpoch;
+        var local = time.ToLocalTime();
+        var expected = local.ToString("f", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(expected, Wording.Moment(time));
+        Assert.Equal(expected, Wording.Until(time, now));
+        Assert.Equal(expected, Wording.Coming(time, now));
+        Assert.Equal(local.ToString("D", System.Globalization.CultureInfo.InvariantCulture), Wording.Day(time));
+        Assert.Equal(local.ToString("yyyy", System.Globalization.CultureInfo.InvariantCulture), Wording.Time(time, TimeFormat.Custom, false, "yyyy"));
+    }
+
+    [Fact]
+    public void The_hour_alone_can_be_chosen_as_the_time() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.Null(Wording.WhyNotTimePattern("H"));
+        Assert.NotNull(Wording.WhyNotTimePattern("%"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set timestamp_format H"));
+        var time = DateTimeOffset.UnixEpoch;
+        Assert.Equal(time.ToLocalTime().ToString("%H", System.Globalization.CultureInfo.CurrentCulture), new Wording(() => t.App.Preferences).Time(time));
+    });
+
+    [Fact]
     public void Find_passes_pages_that_are_hidden_and_takes_in_only_what_it_needs() => OneThread.Run(async () =>
     {
         var history = new HistoryStore(null);

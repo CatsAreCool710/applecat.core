@@ -381,7 +381,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         {
             foreach (var network in _joined.Where(c => c.IsIn).Distinct().GroupBy(c => c.Network))
             {
-                var names = network.Select(c => c.Name).ToList();
+                var names = network.Select(c => c.SpokenTitle).ToList();
                 Connection(network.Key, names.Count > 5 ? $"joined {names.Count} channels" : "joined " + string.Join(", ", names));
             }
 

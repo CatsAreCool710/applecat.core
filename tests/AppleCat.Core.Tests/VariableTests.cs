@@ -40,6 +40,18 @@ public sealed class VariableTests
         public override long GetTimestamp() => 0;
     }
 
+    [Fact]
+    public void The_start_time_stays_the_same_after_sleep() => OneThread.Run(async () =>
+    {
+        var clock = new SleepingClock();
+        await using var t = new TestApp(clock: clock);
+        var started = Variables.Fill("$F", t.Network);
+        var formatted = Variables.Fill("${F:yyyy-MM-dd HH:mm}", t.Network);
+        clock.Now = clock.Now.AddMonths(6);
+        Assert.Equal(started, Variables.Fill("$F", t.Network));
+        Assert.Equal(formatted, Variables.Fill("${F:yyyy-MM-dd HH:mm}", t.Network));
+    });
+
     [Theory]
     [InlineData("th-TH")]
     [InlineData("fa-IR")]

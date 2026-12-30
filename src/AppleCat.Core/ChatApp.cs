@@ -108,6 +108,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>When this began, as a timestamp of the clock.</summary>
     internal long StartedAt { get; }
 
+    internal DateTimeOffset StartedOn => _startedOn;
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string About, Func<string> Read, object? Owner)> _variables = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The variables that the program and scripts added, in order of their names.</summary>

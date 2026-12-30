@@ -236,13 +236,9 @@ public static class Options
                 };
                 if (format == TimeFormat.Custom)
                 {
-                    try
+                    if (Wording.WhyNotTimePattern(v) is { } problem)
                     {
-                        _ = DateTime.UnixEpoch.ToString(v, CultureInfo.CurrentCulture);
-                    }
-                    catch (FormatException)
-                    {
-                        return $"{v} isn't a pattern for a time";
+                        return problem;
                     }
 
                     p.TimePattern = v;

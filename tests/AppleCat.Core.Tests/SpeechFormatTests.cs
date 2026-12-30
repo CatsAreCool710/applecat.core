@@ -113,6 +113,46 @@ public sealed class SpeechFormatTests
     }
 
     [Fact]
+    public void Signs_written_as_text_stay_when_emoji_are_left_out()
+    {
+        var p = new Preferences { SpokenEmoji = SpokenEmoji.None };
+        Assert.Equal("go", SpokenText.Clean("⌚⏰ go", p));
+        Assert.Equal("✗ no ✓ yes ★ ➡ ⬅", SpokenText.Clean("✗ no ✓ yes ★ ➡ ⬅", p));
+        Assert.Equal("go", SpokenText.Clean("➡️⬅️ go", p));
+    }
+
+    [Fact]
+    public void A_number_and_a_count_are_separated_without_an_extra_space() =>
+        Assert.Equal("3, 3 😀", SpokenText.Clean("3 😀😀😀", new Preferences { SpokenEmoji = SpokenEmoji.CountRepeats }));
+
+    [Fact]
+    public void Copying_a_line_without_the_time_leaves_out_the_brackets()
+    {
+        var p = new Preferences { TimeLevels = Levels.None };
+        var wording = new Wording(() => p);
+        var line = new ChatLine(wording) { Kind = LineKind.Message, Time = DateTimeOffset.UnixEpoch, Sender = "ann", Text = "hello []", Level = Levels.Public };
+        var format = Wording.CopyFormats[2].Format;
+        Assert.Equal("ann: hello []", wording.Copied(line, format));
+        p.TimeLevels = Levels.Public;
+        Assert.Equal($"[{wording.Time(line)}] ann: hello []", wording.Copied(line, format));
+    }
+
+    [Fact]
+    public void The_list_of_channels_after_joining_uses_plain_names() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        await using var t = ModelTests.InChannel(out var a, clock);
+        var b = t.Network.Open("#new_cats", ConversationKind.Channel);
+        b.IsIn = true;
+        t.App.Preferences.SpeaksPlainNames = true;
+        t.App.Announcer.JoinedToo(a);
+        t.App.Announcer.JoinedToo(b);
+        clock.Advance(TimeSpan.FromSeconds(3));
+        t.App.Announcer.Tick();
+        Assert.Contains(t.Listener.Said, s => s.Contains("joined a, new cats", StringComparison.OrdinalIgnoreCase));
+    });
+
+    [Fact]
     public void Emoji_and_links_can_be_short()
     {
         var p = new Preferences { SpokenEmoji = SpokenEmoji.CountRepeats, SpokenLinks = SpokenLinks.Site };

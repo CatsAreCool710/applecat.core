@@ -132,7 +132,7 @@ public static partial class Variables
         DateTimeOffset? moment = name switch
         {
             "time" or "date" or "day" or "Z" => Now(network),
-            "F" => Now(network) - network.App.Clock.GetElapsedTime(network.App.StartedAt),
+            "F" => Started(network),
             _ => null,
         };
         try
@@ -157,7 +157,7 @@ public static partial class Variables
         "J" => ChatApp.Version,
         "app" => "AppleCat " + ChatApp.Version,
         "running" => Length(network.App.Clock.GetElapsedTime(network.App.StartedAt)),
-        "F" => (Now(network) - network.App.Clock.GetElapsedTime(network.App.StartedAt)).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+        "F" => Started(network).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
         "K" => "/",
         "R" => network.ServerSoftware,
         "connected" => network.ConnectedFor is { } time ? Length(time) : "",
@@ -222,6 +222,9 @@ public static partial class Variables
     /// <summary>The time here. A proxy is there to hide where we are, so then it is UTC.</summary>
     private static DateTimeOffset Now(ChatNetwork network) =>
         network.App.Clock.GetUtcNow() is var now && network.UsesProxy ? now : now.ToLocalTime();
+
+    private static DateTimeOffset Started(ChatNetwork network) =>
+        network.UsesProxy ? network.App.StartedOn : network.App.StartedOn.ToLocalTime();
 
     private static string Length(TimeSpan time) => time.Days > 0 ? $"{time.Days}d {time.Hours}h" : time.Hours > 0 ? $"{time.Hours}h {time.Minutes}m" : $"{time.Minutes}m";
 

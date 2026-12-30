@@ -470,8 +470,13 @@ internal static class SpokenText
             if (count > 0 && countsRepeats)
             {
                 // "5" and three of a kind would be heard as 53.
-                var isAfterNumber = count > 1 && all.ToString().TrimEnd() is { Length: > 0 } before && char.IsDigit(before[^1]);
-                all.Append(isAfterNumber ? ", " : "").Append(count > 1 ? $"{count} {last}" : last);
+                if (count > 1 && all.ToString().TrimEnd() is { Length: > 0 } before && char.IsDigit(before[^1]))
+                {
+                    all.Length = before.Length;
+                    all.Append(", ");
+                }
+
+                all.Append(count > 1 ? $"{count} {last}" : last);
             }
 
             (last, count) = ("", 0);
@@ -504,7 +509,19 @@ internal static class SpokenText
     private static bool IsEmoji(string part)
     {
         Rune.DecodeFromUtf16(part, out var first, out _);
-        return first.Value is (>= 0x1F000 and <= 0x1FAFF) or (>= 0x2600 and <= 0x27BF) or (>= 0x2B00 and <= 0x2BFF)
-            || part.AsSpan().ContainsAny('\uFE0F', '\u20E3');
+        if (part.AsSpan().ContainsAny('\uFE0F', '\u20E3'))
+        {
+            return true;
+        }
+
+        // Among the common signs only those with emoji presentation by default count on their own.
+        return !part.Contains('\uFE0E', StringComparison.Ordinal) && first.Value is
+            0x231A or 0x231B or (>= 0x23E9 and <= 0x23EC) or 0x23F0 or 0x23F3 or 0x25FD or 0x25FE
+            or 0x2614 or 0x2615 or (>= 0x2648 and <= 0x2653) or 0x267F or 0x2693 or 0x26A1
+            or 0x26AA or 0x26AB or 0x26BD or 0x26BE or 0x26C4 or 0x26C5 or 0x26CE or 0x26D4
+            or 0x26EA or 0x26F2 or 0x26F3 or 0x26F5 or 0x26FA or 0x26FD or 0x2705 or 0x270A
+            or 0x270B or 0x2728 or 0x274C or 0x274E or (>= 0x2753 and <= 0x2755) or 0x2757
+            or (>= 0x2795 and <= 0x2797) or 0x27B0 or 0x27BF or 0x2B1B or 0x2B1C or 0x2B50 or 0x2B55
+            or (>= 0x1F000 and <= 0x1FAFF);
     }
 }

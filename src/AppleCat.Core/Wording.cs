@@ -129,6 +129,11 @@ public sealed class Wording(Func<Preferences> preferences)
             format = format.Replace("{nick}: ", "* {nick} ", StringComparison.OrdinalIgnoreCase);
         }
 
+        if (format.Contains("[[{time}]]", StringComparison.OrdinalIgnoreCase) && Time(line).Length == 0)
+        {
+            format = format.Replace("[[{time}]]", "", StringComparison.OrdinalIgnoreCase);
+        }
+
         return SpeechFormats.Fill(format, name => name switch
         {
             "nick" => line.Sender,
@@ -250,6 +255,28 @@ public sealed class Wording(Func<Preferences> preferences)
         return Time(time, choice.TimeFormat, choice.TimeHasSeconds, choice.TimePattern);
     }
 
+    /// <summary>One letter alone would mean something else in a standard date or time format.</summary>
+    private static string TimePattern(string pattern)
+    {
+        var own = pattern.Trim();
+        return own.Length == 1 ? "%" + own : own;
+    }
+
+    /// <summary>Why a pattern for the time of a message can't be used.</summary>
+    public static string? WhyNotTimePattern(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        try
+        {
+            _ = DateTime.UnixEpoch.ToString(TimePattern(pattern), Culture);
+            return null;
+        }
+        catch (FormatException)
+        {
+            return $"{pattern} isn't a pattern for a time";
+        }
+    }
+
     /// <summary>A time in some format. A pattern that means nothing gives the time as Windows is set.</summary>
     public static string Time(DateTimeOffset time, TimeFormat format, bool hasSeconds, string pattern)
     {
@@ -258,22 +285,29 @@ public sealed class Wording(Func<Preferences> preferences)
         {
             TimeFormat.Hours24 => hasSeconds ? "HH:mm:ss" : "HH:mm",
             TimeFormat.Hours12 => hasSeconds ? "h:mm:ss tt" : "h:mm tt",
-
-            // One letter alone would mean something else.
-            TimeFormat.Custom => pattern.Trim() is { Length: > 0 } own ? own.Length == 1 ? "%" + own : own : usual,
+            TimeFormat.Custom => TimePattern(pattern) is { Length: > 0 } own ? own : usual,
             _ => usual,
         };
         try
         {
-            return time.ToLocalTime().ToString(wanted, Culture).Trim();
+            return LocalTime(time, wanted).Trim();
         }
         catch (FormatException)
         {
-            return time.ToLocalTime().ToString(usual, Culture);
+            return LocalTime(time, usual);
         }
     }
 
-    public static string Day(DateTimeOffset time) => time.ToLocalTime().ToString("D", Culture);
+    private static string LocalTime(DateTimeOffset time, string format)
+    {
+        var local = time.ToLocalTime();
+        var culture = Culture;
+        var calendar = culture.DateTimeFormat.Calendar;
+        return local.ToString(format, local.DateTime < calendar.MinSupportedDateTime || local.DateTime > calendar.MaxSupportedDateTime
+            ? CultureInfo.InvariantCulture : culture);
+    }
+
+    public static string Day(DateTimeOffset time) => LocalTime(time, "D");
 
     private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice, bool addsRole = true, bool isInList = false)
     {
@@ -377,7 +411,7 @@ public sealed class Wording(Func<Preferences> preferences)
         };
     }
 
-    internal static string Capital(string text) => text.Length == 0 ? text : char.ToUpper(text[0], Culture) + text[1..];
+    internal static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     public static string Reactions(ImmutableArray<Reaction> reactions) =>
         string.Join(", ", reactions.Select(r => $"{r.Text} from {Names(r.Nicks)}"));
@@ -734,7 +768,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
     /// <summary>When something ends: the time, with the day when that isn't today.</summary>
     public static string Until(DateTimeOffset time, DateTimeOffset now) =>
-        time.ToLocalTime().ToString(time.ToLocalTime().Date == now.ToLocalTime().Date ? "t" : "f", Culture);
+        LocalTime(time, time.ToLocalTime().Date == now.ToLocalTime().Date ? "t" : "f");
 
     /// <summary>"on", "off" or "off until 14:30".</summary>
     public static string Muted(DateTimeOffset? until, DateTimeOffset now) =>
@@ -746,7 +780,7 @@ public sealed class Wording(Func<Preferences> preferences)
         ArgumentNullException.ThrowIfNull(line);
         if (!line.Group.IsEmpty)
         {
-            return ("Message", string.Join('\n', line.Group.Select(l => $"{l.Time.ToLocalTime().ToString("t", Culture)} {Irc.Text.FormattedText.Strip(l.OwnText)}")));
+            return ("Message", string.Join('\n', line.Group.Select(l => $"{LocalTime(l.Time, "t")} {Irc.Text.FormattedText.Strip(l.OwnText)}")));
         }
 
         if (!line.IsChat || line.IsDeleted)
@@ -779,10 +813,10 @@ public sealed class Wording(Func<Preferences> preferences)
     public static string Coming(DateTimeOffset time, DateTimeOffset now)
     {
         var days = (time.ToLocalTime().Date - now.ToLocalTime().Date).Days;
-        return days is 0 or 1 ? $"{(days == 0 ? "" : "tomorrow ")}at {time.ToLocalTime().ToString("t", Culture)}" : Moment(time);
+        return days is 0 or 1 ? $"{(days == 0 ? "" : "tomorrow ")}at {LocalTime(time, "t")}" : Moment(time);
     }
 
-    public static string Moment(DateTimeOffset time) => time.ToLocalTime().ToString("f", Culture);
+    public static string Moment(DateTimeOffset time) => LocalTime(time, "f");
 
     /// <summary>What the server knows about someone, a line for each thing.</summary>
     /// <summary>!12345cats is one of several channels !cats, on networks with such channels. The first five signs only tell them apart.</summary>
