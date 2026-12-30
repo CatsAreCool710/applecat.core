@@ -250,9 +250,42 @@ public sealed class CommandTests
         Assert.Equal("/say a  b", t.App.Preferences.CommandKeys[kept]);
     });
 
+    [Theory]
+    [InlineData("Command+Delete", "Ctrl+Backspace")]
+    [InlineData("Command+Forward Delete", "Ctrl+Delete")]
+    [InlineData("Command+Forward Delete, Forward Delete, Forward Delete, Forward Delete", "Ctrl+Delete, Delete, Delete, Delete")]
+    [InlineData("Command+Return", "Ctrl+Enter")]
+    public void A_binding_keeps_the_same_name_and_says_the_keys_of_the_mac(string shown, string kept) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var before = Needs.IsMac;
+        try
+        {
+            Needs.IsMac = () => true;
+            t.App.Client = new KeyClient(t.App);
+            async Task<string> Bind(string text)
+            {
+                Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/bind " + text));
+                return t.App.Announcer.Last;
+            }
+
+            Assert.Equal($"{shown}: /say Delete", await Bind($"{shown} /say Delete"));
+            Assert.Equal("/say Delete", t.App.Preferences.CommandKeys[kept]);
+            Assert.Equal($"{shown}: /say Delete", await Bind(shown));
+            Assert.Contains($"{shown}: /say Delete", await Bind("-list"), StringComparison.Ordinal);
+            Assert.Equal($"{shown}: no command", await Bind("-delete " + shown));
+            Assert.Empty(t.App.Preferences.CommandKeys);
+        }
+        finally
+        {
+            Needs.IsMac = before;
+        }
+    });
+
     [Fact]
     public void Keys_run_commands_and_take_each_others_place() => OneThread.Run(async () =>
     {
+        Needs.IsMac = () => false;
         await using var t = new TestApp();
         var here = t.App.Networks[0].Server;
         var client = new KeyClient(t.App);
@@ -340,6 +373,18 @@ public sealed class CommandTests
 
         public string? KeyOf(string text)
         {
+            if (text.StartsWith("Command+", StringComparison.Ordinal))
+            {
+                return text switch
+                {
+                    "Command+Delete" => "Ctrl+Backspace",
+                    "Command+Forward Delete" => "Ctrl+Delete",
+                    "Command+Forward Delete, Forward Delete, Forward Delete, Forward Delete" => "Ctrl+Delete, Delete, Delete, Delete",
+                    "Command+Return" => "Ctrl+Enter",
+                    _ => null,
+                };
+            }
+
             var parts = Shortcuts.Split(text);
             return Array.TrueForAll(parts, p => p.Length < 7 && !p.Contains(' ', StringComparison.Ordinal) && !p.Contains('/', StringComparison.Ordinal)
                 && (p.Contains('+', StringComparison.Ordinal) || p.Length < 3)) && !text.StartsWith('-')

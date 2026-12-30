@@ -22,6 +22,25 @@ namespace AppleCat.Core;
 /// <summary>Shortcuts of more than one key, such as "Ctrl+K, C": what is held together, a comma, and what is pressed after it.</summary>
 public static partial class Shortcuts
 {
+    /// <summary>What the Mac calls a shortcut. In a sentence, "Enter" by itself can be a verb.</summary>
+    public static string OnMac(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return MacKeys().Replace(text, m => m.Value switch
+        {
+            "Ctrl+Tab" => "Control+Tab",
+            "Ctrl+Shift+Tab" => "Control+Shift+Tab",
+            "Ctrl" => "Command",
+            "Alt" => "Option",
+            "Enter" => "Return",
+            "Backspace" => "Delete",
+            _ => "Forward Delete",
+        });
+    }
+
+    [GeneratedRegex(@"\b(?:Ctrl\+(?:Shift\+)?Tab|Ctrl|Alt)\b|(?<=\+)(?:Enter|Backspace|Delete)\b|(?:^|(?<=, ))(?:Enter|Backspace|Delete)(?=$|, )")]
+    private static partial Regex MacKeys();
+
     /// <summary>The parts of a text. A comma that is a key itself stays one.</summary>
     public static string[] Split(string text)
     {

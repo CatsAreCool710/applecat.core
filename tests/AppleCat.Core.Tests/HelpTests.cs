@@ -174,6 +174,13 @@ public class HelpTests
         }
     }
 
+    [Theory]
+    [InlineData("mac", "Enter a name with Option+Return, then press Command+Delete or Command+Forward Delete")]
+    [InlineData("linux", "Enter a name with Alt+Enter, then press Ctrl+Backspace or Ctrl+Delete")]
+    [InlineData("windows", "Enter a name with Alt+Enter, then press Ctrl+Backspace or Ctrl+Delete")]
+    public void Only_the_key_is_called_return(string system, string expected) =>
+        Assert.Equal(expected, Help.Fitting("Enter a name with Alt+Enter, then press Ctrl+Backspace or Ctrl+Delete", "desktop", system));
+
     [Fact]
     public void Marks_leave_whole_sentences()
     {
