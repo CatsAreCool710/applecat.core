@@ -41,6 +41,32 @@ public sealed class AlertTests
     }
 
     [Fact]
+    public void A_notification_ends_when_read_closed_or_removed_except_for_a_test() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, []);
+        t.Network.Handle(Said("ann", "me: hello"));
+        var mention = Assert.Single(t.Alerts);
+        Assert.False(mention.IsOver);
+        a.MarkAllRead();
+        Assert.True(mention.IsOver);
+        Assert.False((mention with { Kind = AlertKind.Reaction }).IsOver);
+
+        t.Network.Handle(Said("ann", "hello there", "me"));
+        var closed = t.Alerts[^1];
+        Assert.False(closed.IsOver);
+        await t.Network.CloseAsync(closed.Conversation);
+        Assert.True(closed.IsOver);
+        Assert.False((closed with { Kind = AlertKind.Test }).IsOver);
+
+        t.Network.Handle(Said("bob", "hello again", "me"));
+        var gone = t.Alerts[^1];
+        Assert.False(gone.IsOver);
+        await t.App.RemoveNetworkAsync(t.Network, forgetsHistory: false);
+        Assert.True(gone.IsOver);
+        Assert.False((gone with { Kind = AlertKind.Test }).IsOver);
+    });
+
+    [Fact]
     public void Notifies_of_what_was_chosen_and_says_what_it_is() => OneThread.Run(async () =>
     {
         var alerts = new List<Alert>();

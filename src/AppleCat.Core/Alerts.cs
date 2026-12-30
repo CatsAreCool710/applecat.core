@@ -53,6 +53,11 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
     public bool CanReply => Kind is AlertKind.Mention or AlertKind.PrivateMessage or AlertKind.Message && Conversation.IsTalk && Line.IsChat
         && (!Line.IsEncrypted || Conversation.Network.Preferences.NotifiesEncrypted);
 
+    /// <summary>It can be taken out of the list of notifications.</summary>
+    public bool IsOver => Kind != AlertKind.Test && (Conversation.IsClosed || (Conversation.IsTalk
+        ? (Conversation.Unread == 0 && Kind != AlertKind.Reaction) || Conversation.Network.App.IsReading(Conversation)
+        : Conversation.Network.App.IsActive));
+
     public string Title => Kind switch
     {
         AlertKind.Mention or AlertKind.Message when Line.IsChat && !Conversation.IsPrivate => $"{Wording.Shorten(Line.Sender)} in {Conversation.Title}",

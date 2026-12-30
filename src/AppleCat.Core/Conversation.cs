@@ -127,6 +127,10 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>A channel or a chat: somewhere to say things.</summary>
     public bool IsTalk => Kind is ConversationKind.Channel or ConversationKind.Chat or ConversationKind.Direct;
 
+    /// <summary>The conversation or the network it belongs to was closed.</summary>
+    public bool IsClosed => Kind == ConversationKind.Window ? !Network.App.Windows.Contains(this)
+        : !Network.App.Networks.Contains(Network) || !Network.Conversations.Contains(this);
+
     /// <summary>With one other person, through the server or straight.</summary>
     public bool IsPrivate => Kind is ConversationKind.Chat or ConversationKind.Direct;
 
