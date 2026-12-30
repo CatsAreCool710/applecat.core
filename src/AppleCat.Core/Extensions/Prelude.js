@@ -506,6 +506,10 @@
 
     // Sentences in as few messages as they fit in, since servers cut off what is too long. One that is longer goes on in the next.
     messages(sentences, room = 370) {
+      if (!Number.isInteger(room) || room < 16) {
+        throw new RangeError("Give messages a whole number of at least 16 bytes");
+      }
+
       const size = text => [...text].reduce((sum, c) => sum + (c < "\u0080" ? 1 : c < "\u0800" ? 2 : c.length > 1 ? 4 : 3), 0);
       const made = [];
       let last = "";
@@ -522,6 +526,10 @@
           last = part;
         } else {
           for (const letter of host.letters(part)) {
+            if (size(letter) > room) {
+              throw new RangeError("There isn't room for even one letter in a message");
+            }
+
             if (last && size(last + letter) > room) {
               made.push(last);
               last = "";

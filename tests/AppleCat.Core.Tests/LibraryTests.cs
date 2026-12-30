@@ -456,21 +456,41 @@ public sealed class LibraryTests : IDisposable
     [InlineData("99999999 weeks", null)]
     public void Times_are_read(string text, int? seconds) => Assert.Equal(seconds, Phrases.ReadDuration(text)?.TotalSeconds);
 
+    [Theory]
+    [InlineData("3")]
+    [InlineData("15")]
+    [InlineData("NaN")]
+    [InlineData("16.5")]
+    public void A_message_needs_room_for_a_whole_letter(string room) => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Assert.Contains("at least 16 bytes", Load(t, "pack", $"applecat.messages('🐈', {room});"), StringComparison.Ordinal);
+        t.Failures.Clear();
+    });
+
+    [Fact]
+    public void A_letter_too_long_for_one_message_is_reported_whole() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Assert.Contains("one letter", Load(t, "pack", "applecat.messages('👩‍👩‍👧‍👦', 16);"), StringComparison.Ordinal);
+        t.Failures.Clear();
+    });
+
     [Fact]
     public void Sentences_go_into_messages_that_fit() => OneThread.Run(async () =>
     {
         await using var t = App();
         Assert.Null(Load(t, "says", """
-            applecat.command("pack", (text, where) => where.print(JSON.stringify(applecat.messages(text.split("|"), 12))));
+            applecat.command("pack", (text, where) => where.print(JSON.stringify(applecat.messages(text.split("|"), 16))));
             """));
         async Task<string> Packed(string text) => await Type(t, "/pack " + text) ? Last(t) : "";
         Assert.Equal("""["one. two.","three four."]""", await Packed("one.|two.||three four."));
-        Assert.Equal("""["one two","three four","five"]""", await Packed("one two three four five"));
-        Assert.Equal("""["abcdefghijkl","mno p"]""", await Packed("abcdefghijklmno p"));
+        Assert.Equal("""["one two three","four five"]""", await Packed("one two three four five"));
+        Assert.Equal("""["abcdefghijklmnop","q p"]""", await Packed("abcdefghijklmnopq p"));
 
         // Servers count bytes, and letters with more of them are never cut in two.
-        Assert.Equal("""["äöüäöü","äö"]""", await Packed("äöüäöüäö"));
-        Assert.Equal("""["🐈🐈🐈","🐈"]""", await Packed("🐈🐈🐈🐈"));
+        Assert.Equal("""["äöüäöüäö","äö"]""", await Packed("äöüäöüäöäö"));
+        Assert.Equal("""["🐈🐈🐈🐈","🐈"]""", await Packed("🐈🐈🐈🐈🐈"));
     });
 
     private static MessageEvent In(string channel, string nick, string text) => new()
