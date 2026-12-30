@@ -6,6 +6,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- The foot of every page gives the public channel for help
+- AppleCat can follow the system's Do not disturb for sounds or speech without losing answers
+- The settings help explains which keys open buffers 11 to 20
 - `/atag` is short for `/buffer server`, which chooses the network that a buffer is about
 - Sounds and sound themes can be wav, mp3, flac, ogg and opus files, which all systems play. m4a files that were added before stay. `OwnSounds.IsSound` tells whether a file is one of them
 - Moving a buffer up or down in the list goes past those that the list shows, and not past closed Status windows or channels in other buffers
@@ -270,6 +273,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- The download pages name the files to choose under Assets
+- On desktops Alt+Q through P and Alt+A through Semicolon give way to menus. For buffers 11 to 20 use Alt+Shift+1 to 0, or Command+Option+1 to 0 on a Mac. Use /bind Alt+Q /11 to bring a key back
+- On Windows /bind says when a new shortcut takes a key from a menu or from editing text
 - When you go away or come back on several networks at once, by yourself or with `/aaway`, it is said once, such as "You are away on 3 networks", with one sound (`AwayTogether`).
 - Joining several channels at once uses the keys that are saved for them, and goes out in as few lines as the server takes
 - The script guide points to libraries for shared functions
@@ -422,6 +428,17 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- AppleCat can tell a missing list of networks from a confirmed removal on ZNC
+- A late page no longer replaces the one you asked for after the server stops labeling replies
+- Editing a newer script leaves an earlier draft alone
+- Saving a script and typing more leaves other drafts alone
+- A request to remove a network on a bouncer waits for confirmation
+- The terminal and desktop can give the same shortcut to different commands
+- Resetting shortcuts in the terminal or desktop keeps those of the other program
+- If settings couldn't be read, AppleCat says whether it kept a copy
+- The terminal can use /view to read the latest message or one by number
+- When a channel in a buffer of your own changes its name, you can still reply to its earlier messages
+- Keep the history when the system has no search for words
 - Going away on every network, or by itself, leaves out the bouncer's own connection, which counted as one more network, even when hidden
 - /script test keeps what it found when the computer is too busy to finish, and says that not everything was tried
 - Lines that were there before a channel was put into a buffer with others name their channel too, with the network when there are several. They say the new name of a network that is renamed
