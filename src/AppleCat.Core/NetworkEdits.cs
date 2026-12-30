@@ -40,9 +40,12 @@ public static partial class NetworkEdits
         static bool IsBad(string text) => text.Length == 0 || text.Any(char.IsWhiteSpace);
         static bool IsPort(int port) => port is > 0 and < 65536;
         var hasBouncer = config.Bouncer != BouncerKind.None;
+        var parsed = TypedServer.Read(config.Host).Server;
         return config switch
         {
             _ when IsBad(config.Host) => new(nameof(config.Host), "Type the server's address, such as irc.libera.chat"),
+            _ when parsed?.Port is { } port => new(nameof(config.Host), $"Put {port} into the field for the port"),
+            _ when parsed is null || (config.Host != parsed.Host && config.Host != $"[{parsed.Host}]") => new(nameof(config.Host), "Type only the server's address, such as irc.libera.chat"),
             _ when !IsPort(config.Port) => new(nameof(config.Port), "The port is a number from 1 to 65535, usually 6697"),
             _ when config.ProxyUse == ProxyUse.On && IsBad(config.ProxyHost) => new(nameof(config.ProxyHost), "Type the proxy's address"),
             _ when config.ProxyUse == ProxyUse.On && !IsPort(config.ProxyPort) => new(nameof(config.ProxyPort), "The proxy port is a number from 1 to 65535"),
@@ -195,7 +198,7 @@ public static partial class NetworkEdits
             Secrets.Server(old.Id), Secrets.Bouncer(old.Id), Secrets.Proxy(old.Id), Secrets.Certificate(old.Id),
         }.Any(IsNew);
         Keep(app, secrets);
-        if (!config.Host.Equals(old.Host, StringComparison.OrdinalIgnoreCase))
+        if (!config.Host.Equals(old.Host, StringComparison.OrdinalIgnoreCase) && !CommonNetworks.SameKnownNetwork(old.Host, config.Host))
         {
             // Another server has another NickServ.
             config.NickServAddress = "";

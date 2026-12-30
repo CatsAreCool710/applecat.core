@@ -22,6 +22,46 @@ namespace AppleCat.Core.Tests;
 public class TypedServerTests
 {
     [Theory]
+    [InlineData("irc.example.org:6697", "6697")]
+    [InlineData("irc.example.org/path", "address")]
+    [InlineData("irc.example.org:", "address")]
+    [InlineData("2001:db8::", null)]
+    [InlineData("[2001:db8::1]", null)]
+    [InlineData("[2001:db8::1]:7000", "7000")]
+    [InlineData("2001:db8::1", null)]
+    [InlineData("irc.example.org", null)]
+    public void The_host_field_takes_only_an_address(string host, string? part)
+    {
+        var config = new NetworkConfig { Host = host, Nick = "me" };
+        var why = NetworkEdits.WhyNot(config, false);
+        if (part is null)
+        {
+            Assert.Null(why);
+        }
+        else
+        {
+            Assert.Equal(nameof(config.Host), why?.Field);
+            Assert.Contains(part, why?.Text, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(host, config.Copy().Host);
+    }
+
+    [Theory]
+    [InlineData("irc.libera.chat", "second.libera.chat", true)]
+    [InlineData("second.libera.chat", "third.libera.chat", true)]
+    [InlineData("second.libera.chat", "irc.example.org", false)]
+    [InlineData("irc.example.org", "other.example.org", false)]
+    public void Another_server_of_the_same_known_network_keeps_the_service_address(string first, string second, bool same) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Host = first, NickServAddress = "from.test", ConnectAtStart = false });
+        var changed = t.Network.Config.Copy();
+        changed.Host = second;
+        NetworkEdits.Change(t.Network, changed, new Dictionary<string, string>());
+        Assert.Equal(same ? "from.test" : "", t.Network.Config.NickServAddress);
+    });
+
+    [Theory]
     [InlineData("irc.example.org", null, null, 6697)]
     [InlineData("irc.example.org:7000", 7000, null, 7000)]
     [InlineData("irc.example.org/7000", 7000, null, 7000)]

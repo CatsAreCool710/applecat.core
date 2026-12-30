@@ -182,6 +182,12 @@ public static class CommonNetworks
             || (host is { Length: > 0 } && (entry.Servers.Any(s => s.Host.Equals(host, StringComparison.OrdinalIgnoreCase)) || (isCommon && IsUnder(host, Domain(entry.Host)))));
     }
 
+    internal static bool SameKnownNetwork(string first, string second) => Hosts.Any(host =>
+    {
+        var common = new NetworkConfig { Host = host };
+        return IsNetwork(common, "", first) && IsNetwork(common, "", second);
+    });
+
     /// <summary>Whether it is one of the well-known networks, at its usual server.</summary>
     internal static bool IsCommon(NetworkConfig entry) => Hosts.Contains(entry.Host);
 
