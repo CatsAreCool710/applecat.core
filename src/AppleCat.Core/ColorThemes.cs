@@ -16,6 +16,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -246,8 +248,17 @@ public static class ColorThemes
     }
 
     /// <summary>The names of files can have less in them than those of themes.</summary>
-    private static string FileOf(string dataFolder, string name) =>
-        Path.Combine(dataFolder, Folder, Uri.EscapeDataString(name.Trim().ToLowerInvariant()).Replace("*", "%2A", StringComparison.Ordinal) + ".json");
+    private static string FileOf(string dataFolder, string name)
+    {
+        var file = Uri.EscapeDataString(name.Trim().ToLowerInvariant()).Replace("*", "%2A", StringComparison.Ordinal);
+        if (file.Length > 250)
+        {
+            var ending = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(file)).AsSpan(0, 8));
+            file = file[..80] + "-" + ending;
+        }
+
+        return Path.Combine(dataFolder, Folder, file + ".json");
+    }
 
     private static (string, int)[] Apart() =>
     [

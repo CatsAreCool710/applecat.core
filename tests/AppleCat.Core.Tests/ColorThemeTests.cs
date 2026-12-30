@@ -106,6 +106,22 @@ public sealed class ColorThemeTests : IDisposable
     }
 
     [Fact]
+    public void Long_names_that_start_alike_keep_two_themes()
+    {
+        var start = new string('Я', 59);
+        foreach (var letter in "аб")
+        {
+            ColorThemes.Save(_folder, new() { Name = start + letter, Colors = new() { ["text"] = "#000000" } });
+        }
+
+        Assert.Equal(start + "а", ColorThemes.Find(_folder, start + "А")?.Name);
+        Assert.Equal(start + "б", ColorThemes.Find(_folder, start + "б")?.Name);
+        ColorThemes.Remove(_folder, start + "А");
+        Assert.Null(ColorThemes.Find(_folder, start + "а"));
+        Assert.NotNull(ColorThemes.Find(_folder, start + "б"));
+    }
+
+    [Fact]
     public void The_themes_have_colors_that_can_be_read_as_they_are()
     {
         Assert.Equal(ColorThemes.Own.Length, ColorThemes.Own.Select(t => t.Name.ToUpperInvariant()).Distinct().Count());
