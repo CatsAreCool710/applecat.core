@@ -312,6 +312,29 @@ public sealed class ImportCasesTests
     }
 
     [Theory]
+    [InlineData("#a,#b,#c k1,k2", "#a k1|#b k2|#c")]
+    [InlineData("#a,#b,#c", "#a|#b|#c")]
+    [InlineData("#a k1", "#a k1")]
+    [InlineData("#a,meow", "#a meow")]
+    [InlineData("#a,#meow", "#a #meow")]
+    [InlineData("#a", "#a")]
+    public void Lists_of_channels_in_one_line_are_read(string line, string expected)
+    {
+        var its = Assert.Single(Importing.Read($"N=Example\nI=ann\nF=12\nS=irc.example.org/6697\nJ={line}\n"));
+        Assert.Equal(expected.Split('|'), its.Config.Channels.Select(c => $"{c.Name} {its.Secrets.GetValueOrDefault(Secrets.ChannelKey(its.Config.Id, c.Name))}".TrimEnd()));
+    }
+
+    [Theory]
+    [InlineData("", "2 channels, password not included")]
+    [InlineData(" meow", "2 channels, 1 channel key, password not included")]
+    public void The_key_of_a_channel_is_not_the_password(string key, string says)
+    {
+        var its = Assert.Single(Importing.Read($"[server]\nexample.addresses = \"irc.example.org/6697\"\nexample.password = \"${{sec.data.example}}\"\nexample.autojoin = \"#cats,#dogs{key}\"\n"));
+        Assert.Contains(says, its.ToString(), StringComparison.Ordinal);
+        Assert.Contains("The password isn't in the file for example. It goes into the network's settings, under Login", Importing.Told([its]), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("servers = ( { address = \"irc.example.org\"; chatnet = \"Net\" port = \"6667\" } )")]
     [InlineData("servers = ( { address \"irc.example.org\"; chatnet = \"Net\"; port = \"6667\"; }, );")]
     [InlineData("servers = ( { address = \"irc.example.org\"; chatnet = \"Net\"; port = \"6667\"; ")]

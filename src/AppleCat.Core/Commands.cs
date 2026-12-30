@@ -1575,24 +1575,29 @@ public static partial class Commands
             return await Usage(c, "join");
         }
 
-        if (words.Length == many.Count && channels.Contains(',', StringComparison.Ordinal))
-        {
-            var group = channels.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                .Select(n => new ChannelToJoin(c.Network.Rules.IsChannel(n) ? n : "#" + n)).ToArray();
-            if (group.Length > 1 && Array.TrueForAll(group, n => c.Network.Find(n.Name) is null
-                && !c.Network.Config.Channels.Exists(known => c.Network.Names.Equals(n.Name, known.Name))))
-            {
-                await c.App.JoinTogetherAsync(c.Network, group);
-                return true;
-            }
-        }
-
         var keys = words.Length > many.Count ? words[many.Count].Split(',') : [];
-        foreach (var (index, channel) in channels.Split(',', StringSplitOptions.RemoveEmptyEntries).Index())
+        var group = channels.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select((n, i) => new ChannelToJoin(c.Network.Rules.IsChannel(n) ? n : "#" + n, i < keys.Length && keys[i].Length > 0 ? keys[i] : null))
+            .DistinctBy(n => n.Name, c.Network.Names).ToList();
+
+        // Those that we are in only open, and the last of the others opens once we are in it.
+        var others = group.FindAll(n => c.Network.Find(n.Name) is not { IsIn: true });
+        if (others.Count < 2)
         {
-            await c.App.JoinAsync(c.Network, channel, index < keys.Length ? keys[index] : null);
+            foreach (var channel in group)
+            {
+                await c.App.JoinAsync(c.Network, channel.Name, channel.Key);
+            }
+
+            return true;
         }
 
+        if (group.FindLast(n => c.Network.Find(n.Name) is { IsIn: true }) is { } known)
+        {
+            await c.App.JoinAsync(c.Network, known.Name);
+        }
+
+        await c.App.JoinTogetherAsync(c.Network, [.. others]);
         return true;
     }
 

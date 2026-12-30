@@ -6,6 +6,7 @@ Without a #, AppleCat adds one. Alone, it joins the channel that you were last i
 - `/join #cats`: joins #cats
 - `/join #cats,#dogs`: joins both
 - `/join #club secret`: joins with the channel's key
+- `/join #club,#den one,two`: joins both, each with its own key, in the same order. One without a key gets the one that is saved for it
 See: part, cycle, list, invite, knock
 
 ## part
@@ -1116,6 +1117,7 @@ The channels that a network joins on connecting, with their keys and what to do 
 - `/channel add #cats Example`: joins it whenever that network connects
 - `/channel add #cats,#dogs Example`: keeps each channel separately
 - `/channel add #cats Example KEY`: the same for a channel with a key
+- `/channel add #cats,#dogs Example KEY,KEY`: the same for several, with the keys in the same order
 - `/channel add -noauto #cats Example`: keeps it without joining it
 - `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick, and without -bots such a command doesn't run
 - `/channel modify -auto #cats`: joins it on connecting from now on

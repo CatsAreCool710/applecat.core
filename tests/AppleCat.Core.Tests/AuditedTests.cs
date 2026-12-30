@@ -186,8 +186,7 @@ public sealed class AuditedTests : IDisposable
             await using (t)
             {
                 Assert.True(await Type(t, a, "/join #b, #c secret"));
-                Assert.Equal("JOIN #b secret", await server.Expect("JOIN"));
-                Assert.Equal("JOIN #c", await server.Expect("JOIN"));
+                Assert.Equal("JOIN #b,#c secret", await server.Expect("JOIN"));
                 await server.Send(":me!u@h JOIN #b", ":me!u@h JOIN #c");
                 await t.Until(() => t.Network.Find("#b")?.IsIn == true && t.Network.Find("#c")?.IsIn == true, "in both");
                 Assert.True(await Type(t, a, "/msg ann,bob hello"));

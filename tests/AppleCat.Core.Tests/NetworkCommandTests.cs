@@ -261,6 +261,16 @@ public class NetworkCommandTests
         Assert.Empty(t.Network.Config.Channels);
         Assert.Equal(["#a", "#b", "#c"], other.Config.Channels.Select(c => c.Name));
         Assert.All(other.Config.Channels, c => Assert.False(other.JoinsOnConnect(c)));
+
+        string? Key(string channel) => t.Secrets.Find(Secrets.ChannelKey(other.Config.Id, channel));
+        Assert.True(await Type(t, "/channel add #a,#b,#d Other one,,three"));
+        Assert.Equal(["#a", "#b", "#c", "#d"], other.Config.Channels.Select(c => c.Name));
+        Assert.Equal([true, false, false, true], other.Config.Channels.Select(c => c.HasKey));
+        Assert.Equal(("one", null, "three"), (Key("#a"), Key("#b"), Key("#d")));
+        Assert.True(await Type(t, "/channel add #a,#d Other ,-"));
+        Assert.Equal(("one", null), (Key("#a"), Key("#d")));
+        Assert.False(await Type(t, "/channel add #a,#d Other one,two,three"));
+        Assert.Contains("more keys than channels", Last(t), StringComparison.Ordinal);
     });
 
     [Fact]

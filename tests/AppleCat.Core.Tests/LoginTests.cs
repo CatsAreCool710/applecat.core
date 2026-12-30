@@ -67,6 +67,32 @@ public class LoginTests
         Assert.Contains("second", await server.Expect("PRIVMSG NickServ"), StringComparison.Ordinal);
         await Commands.TypedAsync(t.App, t.Network.Server, "/join #dogs typed");
         Assert.Equal("JOIN #dogs typed", await server.Expect("JOIN"));
+
+        // The same for several at once: only the key that was typed goes.
+        await Commands.TypedAsync(t.App, t.Network.Server, "/part #cats");
+        await server.Expect("PART");
+        await server.Send(":me!u@h PART #cats");
+        await t.Until(() => t.Network.Find("#cats") is not { IsIn: true }, "left");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #birds,#cats typed");
+        Assert.Equal(["JOIN #birds typed", "JOIN #cats"], [await server.Expect("JOIN"), await server.Expect("JOIN")]);
+    });
+
+    [Fact]
+    public void Several_channels_at_once_get_the_keys_that_are_saved() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        t.App.Secrets.Keep(Secrets.ChannelKey(config.Id, "#b"), "saved");
+        _ = t.Network.ConnectAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #a,#b,#c ,,typed");
+        Assert.Equal("JOIN #b,#c,#a saved,typed", await server.Expect("JOIN"));
+        await server.Send(":me!u@h JOIN #a", ":me!u@h JOIN #b", ":me!u@h JOIN #c");
+        await t.Until(() => t.App.Current?.Name == "#c", "the last one opens");
+        Assert.Equal(("saved", "typed"), (t.Secrets.Find(Secrets.ChannelKey(config.Id, "#b")), t.Secrets.Find(Secrets.ChannelKey(config.Id, "#c"))));
+        Assert.Null(t.Secrets.Find(Secrets.ChannelKey(config.Id, "#a")));
     });
 
     [Fact]

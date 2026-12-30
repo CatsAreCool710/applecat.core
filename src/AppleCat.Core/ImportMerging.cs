@@ -74,10 +74,7 @@ public sealed class ImportResult
             }
             else if (network.IsConnected)
             {
-                foreach (var channel in joins)
-                {
-                    await network.JoinAsync(channel, network.App.Secrets.Find(Secrets.ChannelKey(network.Config.Id, channel)));
-                }
+                await network.JoinAsync([.. joins.Select(channel => new ChannelToJoin(channel))]);
             }
         }
     }

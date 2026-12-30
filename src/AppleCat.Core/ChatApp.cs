@@ -1421,11 +1421,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>Joins new channels together and opens the last one asked for.</summary>
+    /// <summary>Joins channels together and opens the last one asked for.</summary>
     internal Task JoinTogetherAsync(ChatNetwork network, ChannelToJoin[] channels)
     {
         _joining = (network, channels[^1].Name, CommandNow?.Asked ?? Ask());
-        return network.SendAsync(irc => irc.JoinAsync(channels));
+        return network.JoinAsync(channels);
     }
 
     /// <summary>Joins a channel, and opens it when we are in.</summary>

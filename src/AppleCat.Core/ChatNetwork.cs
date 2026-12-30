@@ -2550,32 +2550,76 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     public Task<bool> JoinAsync(string channel, string? key = null)
     {
-        foreach (var name in channel.Split(','))
+        if (channel.Contains(',', StringComparison.Ordinal))
         {
-            _newKeys.Remove(name);
-            ForgetLinkKey(name);
-            _joinsAsked.Add(name);
+            var keys = (key ?? "").Split(',');
+            return JoinAsync([.. channel.Split(',', StringSplitOptions.RemoveEmptyEntries).Select((name, i) => new ChannelToJoin(name, i < keys.Length ? keys[i] : null))]);
         }
 
-        if (OpenClaimed(channel.Split(',')) is { } opened)
+        return StartJoin(channel, key) ?? SendAsync(irc => irc.JoinAsync(channel, KeyFor(channel, key)));
+    }
+
+    /// <summary>Joins several channels in as few lines as the server takes. One without a key gets the one that is saved for it.</summary>
+    public async Task<bool> JoinAsync(IReadOnlyList<ChannelToJoin> channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        var isDone = true;
+        List<ChannelToJoin> together = [];
+        foreach (var channel in channels)
+        {
+            if (StartJoin(channel.Name, channel.Key) is { } opened)
+            {
+                isDone &= await opened;
+            }
+            else if (!string.IsNullOrEmpty(channel.Key) && _irc?.IsLessPrivate == true)
+            {
+                // A typed key goes there all the same. Together, the library would leave it out.
+                isDone &= await SendAsync(irc => irc.JoinAsync(channel.Name, channel.Key));
+            }
+            else
+            {
+                together.Add(new(channel.Name, KeyFor(channel.Name, channel.Key)));
+            }
+        }
+
+        return (together.Count == 0 || await SendAsync(irc => irc.JoinAsync(together))) && isDone;
+    }
+
+    /// <summary>Notes that the user wants to be in a channel. Not null when we are in it already and it only had to open.</summary>
+    private Task<bool>? StartJoin(string channel, string? key)
+    {
+        _newKeys.Remove(channel);
+        ForgetLinkKey(channel);
+        _joinsAsked.Add(channel);
+        if (OpenClaimed([channel]) is { } opened)
         {
             return opened;
         }
 
-        foreach (var (name, itsKey) in channel.Split(',').Zip((key ?? "").Split(',')).Where(k => k.Second.Length > 0))
+        if (!string.IsNullOrEmpty(key))
         {
-            _newKeys[name] = itsKey;
+            _newKeys[channel] = key;
         }
 
-        // Without a key, the one that worked before. No server minds one that isn't needed.
-        var known = string.IsNullOrEmpty(key) && !channel.Contains(',', StringComparison.Ordinal) ? App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel)) : key;
-        if (string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(known) && _irc?.IsLessPrivate == true)
+        return null;
+    }
+
+    /// <summary>Without a key, the one that worked before. No server minds one that isn't needed.</summary>
+    private string? KeyFor(string channel, string? typed)
+    {
+        if (!string.IsNullOrEmpty(typed))
+        {
+            return typed;
+        }
+
+        var known = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel));
+        if (!string.IsNullOrEmpty(known) && _irc?.IsLessPrivate == true)
         {
             Trouble($"The key of {channel} wasn't sent, because this server has no encryption. /join {channel} and the key does it anyway");
-            known = null;
+            return null;
         }
 
-        return SendAsync(irc => irc.JoinAsync(channel, string.IsNullOrEmpty(known) ? null : known));
+        return string.IsNullOrEmpty(known) ? null : known;
     }
 
     /// <summary>Changes a topic, or takes it away when the text is empty. In an encrypted channel it is encrypted too.</summary>

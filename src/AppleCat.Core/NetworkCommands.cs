@@ -494,7 +494,7 @@ public static partial class Commands
         }
 
         channel = channel[0] is '#' or '&' or '+' or '!' ? channel : "#" + channel;
-        if (what == "add" && after.Count == 0 && channel.Contains(',', StringComparison.Ordinal))
+        if (what == "add" && channel.Contains(',', StringComparison.Ordinal))
         {
             var names = channel.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(network.Rules.ReadChannelName).ToArray();
             if (names.Length == 0 || names.Contains(null))
@@ -502,8 +502,17 @@ public static partial class Commands
                 return await Usage(c, "channel");
             }
 
+            var keys = after.Count > 0 ? after[0].Split(',') : [];
+            if (keys.Length > names.Length)
+            {
+                return await Problem(c, "There are more keys than channels. They go in the same order, with a comma after each");
+            }
+
+            // One that is there twice counts once, with its first key.
+            var keyOf = names.OfType<string>().Select((name, i) => (Name: name, Key: i < keys.Length ? keys[i] : "")).GroupBy(k => k.Name, network.Names)
+                .ToDictionary(g => g.Key, g => g.Select(k => k.Key).FirstOrDefault(k => k.Length > 0), network.Names);
             var channels = names.OfType<string>().Distinct(network.Names).ToList();
-            var plain = !typed.Given.Any(o => o != "network");
+            var plain = after.Count == 0 && !typed.Given.Any(o => o != "network");
             if (plain && channels.Find(name => network.Config.Channels.Exists(ch => network.Names.Equals(ch.Name, name) && network.JoinsOnConnect(ch))) is { } duplicate)
             {
                 return await Problem(c, $"There is a channel {duplicate} in {network.Title} already. /channel modify changes it");
@@ -511,7 +520,7 @@ public static partial class Commands
 
             foreach (var name in channels)
             {
-                network.KeepChannel(name, null, typed.Has("auto") || plain ? true : typed.Has("noauto") ? false : null,
+                network.KeepChannel(name, keyOf[name] == "-" ? "" : keyOf[name], typed.Has("auto") || plain ? true : typed.Has("noauto") ? false : null,
                     typed.Has("bots") ? typed["bots"] : null, typed.Has("botcmd") ? NetworkDraft.JoinCommands(NetworkDraft.ReadCommands(typed["botcmd"])) : null);
             }
 

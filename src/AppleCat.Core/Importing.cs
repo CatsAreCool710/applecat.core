@@ -137,6 +137,11 @@ public sealed class ImportedNetwork
             text.Append(", ").Append(Wording.Count(Config.Channels.Count, "channel", "channels"));
         }
 
+        if (Config.Channels.Count(c => c.HasKey) is > 0 and var keys)
+        {
+            text.Append(", ").Append(Wording.Count(keys, "channel key", "channel keys"));
+        }
+
         text.Append(HasPassword ? ", with password" : LacksPassword ? ", password not included" : "").Append(Certificate is null ? "" : ", with certificate");
         text.Append(LacksProxy ? ", proxy not included" : Config.ProxyUse == ProxyUse.On ? ", through a proxy" : "");
         return text.Append(Config.ConnectAtStart && !LacksProxy && LostLogin is null ? ", connects when AppleCat starts" : "").Append(Commands > 0 ? $", {Wording.Count(Commands, "command", "commands")} on connecting" : "").ToString();
@@ -362,7 +367,7 @@ public static partial class Importing
         var lacking = added.Where(n => n.LacksPassword && !n.HasPassword && n.LostLogin is null).Select(n => n.Config.ToString()).ToList();
         if (lacking.Count > 0)
         {
-            text += $". Type the password again for {string.Join(", ", lacking)}";
+            text += $". The password isn't in the file for {string.Join(", ", lacking)}. It goes into the network's settings, under Login";
         }
 
         if (added.Where(n => n.LacksCertificate).ToList() is { Count: > 0 } without)
@@ -422,7 +427,6 @@ public static partial class Importing
         if (key.Length > 0)
         {
             to.Secrets[Core.Secrets.ChannelKey(to.Config.Id, name)] = key;
-            to.HasPassword = true;
         }
 
         to.IsOwn = true;
@@ -1177,7 +1181,7 @@ public static partial class Importing
             }
 
             made.IsOwn |= made.LostLogin is not null;
-            foreach (var (channel, key) in its['J'].Select(j => j.Split(',', 2)).Select(j => (j[0], j.Length > 1 ? j[1] : "")))
+            foreach (var (channel, key) in its['J'].SelectMany(ChannelsOfLetter))
             {
                 AddChannel(made, channel, key);
             }
@@ -1187,6 +1191,23 @@ public static partial class Importing
         }
 
         return all;
+    }
+
+    /// <summary>
+    /// A line is a channel, or that and its key after a comma. Older versions have all channels in one
+    /// line, and after a space the keys of the first ones. No name and no key has a space or a comma.
+    /// </summary>
+    private static IEnumerable<(string Channel, string Key)> ChannelsOfLetter(string line)
+    {
+        var space = line.IndexOf(' ', StringComparison.Ordinal);
+        var parts = (space < 0 ? line : line[..space]).Split(',');
+        if (space < 0 && (parts.Length < 3 || !parts.Skip(1).Any(p => p is ['#' or '&' or '+' or '!', ..])))
+        {
+            return [(parts[0], line.Length > parts[0].Length ? line[(parts[0].Length + 1)..] : "")];
+        }
+
+        var keys = space < 0 ? [] : line[(space + 1)..].Trim().Split(',');
+        return parts.Select((name, i) => (name, i < keys.Length ? keys[i] : ""));
     }
 
     /// <summary>In milliseconds. None of them needs more than a moment, whatever is in a file.</summary>
