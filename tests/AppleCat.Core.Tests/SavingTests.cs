@@ -178,14 +178,16 @@ public sealed class SavingTests : IDisposable
         var gate = (Lock)typeof(SettingsStore).GetField("_writing", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(store)!;
         using var release = new ManualResetEventSlim();
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var writer = Task.Run(() =>
+        // The writer stands in for a busy disk. It mustn't take a worker away from the saves and their time limits.
+        var writer = Task.Factory.StartNew(() =>
         {
             lock (gate)
             {
                 held.SetResult();
-                release.Wait(TimeSpan.FromSeconds(5), Stop);
+                return release.Wait(TimeSpan.FromSeconds(5), Stop);
             }
-        }, Stop);
+        }, Stop, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        bool released;
         await held.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop);
         try
         {
@@ -206,7 +208,7 @@ public sealed class SavingTests : IDisposable
         finally
         {
             release.Set();
-            await writer;
+            released = await writer;
             if (!isLeaving)
             {
                 await app.DisposeAsync();
@@ -215,6 +217,7 @@ public sealed class SavingTests : IDisposable
             await store.SaveAsync(new Settings());
         }
 
+        Assert.True(released, "The writer let go before the window released it");
         await CheckHistoryAsync();
     });
 }
