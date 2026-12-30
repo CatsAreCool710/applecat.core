@@ -271,6 +271,9 @@ public sealed class ChatLine : ObservableObject
 
     public SendState SendState { get; private set; }
 
+    /// <summary>When this line of ours was kept, before the server gave it a time of its own.</summary>
+    internal DateTimeOffset? KeptAt { get; set; }
+
     /// <summary>It is the newest message of ours that the other one in a private chat has read.</summary>
     public bool IsRead
     {

@@ -1286,6 +1286,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             var shown = new ChatLine(App.Wording)
             {
                 StoredId = Task.FromResult(line.Id),
+                KeptAt = line.IsOwn ? line.Time : null,
                 Time = line.Time,
                 Kind = line.Kind,
                 Level = (line.Level & Levels.All) is not Levels.None and var level ? level : LevelOf(line.Kind, conversation.IsPrivate, line.IsMention),
@@ -3554,7 +3555,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (e is { IsHistory: true, IsOwn: true } && own?.FindUnconfirmed(line) is { } unsure)
         {
-            var before = unsure.SendState == SendState.Done ? StoredLine.Of(unsure) : null;
+            var before = unsure.KeptAt is { } at ? StoredLine.Of(unsure) with { Time = at } : null;
             if (!own.Confirm(unsure, e.Time, e.MessageId))
             {
                 return;
@@ -3563,7 +3564,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             if (before is not null)
             {
                 // It was kept when it was sent, by our clock.
-                App.History.Confirm(Config.Id, Key(own.Name), before, e.Time, e.MessageId!);
+                App.History.Confirm(Config.Id, Key(own.Name), before, e.Time, e.MessageId);
             }
             else
             {
@@ -3785,6 +3786,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         // Nobody expects something encrypted to be in a file for all to read, unless they said so.
         var isWanted = Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Encrypts(conversation)));
+        if (line.IsOwn)
+        {
+            line.KeptAt = line.Time;
+        }
+
         var stored = StoredLine.Of(line);
         if (line.SendState == SendState.Failed)
         {

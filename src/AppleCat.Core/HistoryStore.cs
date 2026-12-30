@@ -169,7 +169,7 @@ public sealed partial class HistoryStore : IAsyncDisposable
     }, 0L, problem: Writing);
 
     /// <summary>Gives a message of ours the time and the identifier that the server has for it.</summary>
-    internal void Confirm(string networkId, string conversation, StoredLine line, DateTimeOffset time, string messageId) => Do(db =>
+    internal void Confirm(string networkId, string conversation, StoredLine line, DateTimeOffset time, string? messageId) => Do(db =>
     {
         const string Same = "network = $network AND conversation = $conversation AND time = $time AND kind = $kind AND sender = $sender AND text = $text AND message_id IS NULL AND id NOT IN (SELECT id FROM forgetting)";
         (string, object?)[] values =
