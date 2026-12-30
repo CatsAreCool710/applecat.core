@@ -227,7 +227,8 @@ public sealed partial record ExtensionInfo
             Files = info.Files.IsDefaultOrEmpty ? [] :
             [
                 .. info.Files.Where(f => f is { Name.Length: > 0 }).Take(50)
-                    .Select(f => new ExtensionFile(One(f.Name).Replace('\\', '/'), One(f.About), One(f.Source, 500), One(f.License))),
+                    .Select(f => new ExtensionFile(One(f.Name).Replace('\\', '/'), One(f.About), One(f.Source, 500), One(f.License)))
+                    .DistinctBy(f => f.Name, StringComparer.OrdinalIgnoreCase),
             ],
             IsLibrary = info.IsLibrary && info.Kind == "script",
             Libraries = info.Libraries.IsDefaultOrEmpty ? [] :

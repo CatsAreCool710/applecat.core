@@ -68,8 +68,24 @@ internal sealed class ScriptTrial : IDisposable
     private ScriptTrial(string from, string name, ClientKind kind, IEnumerable<string> libraries)
     {
         _name = name;
+        try
+        {
+            CopyScripts(from, libraries.Prepend(name));
+            _app = MakeApp(kind);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+
+        _app.Failed += Failed;
+    }
+
+    private void CopyScripts(string from, IEnumerable<string> scriptsToCopy)
+    {
         var scripts = Directory.CreateDirectory(Path.Combine(_folder, "scripts")).FullName;
-        foreach (var one in libraries.Prepend(name))
+        foreach (var one in scriptsToCopy)
         {
             File.Copy(Path.Combine(from, one + ".js"), Path.Combine(scripts, one + ".js"));
             foreach (var file in ExtensionInfo.OfScript(one, File.ReadAllText(Path.Combine(from, one + ".js"))).Files.Select(f => f.Name))
@@ -83,7 +99,10 @@ internal sealed class ScriptTrial : IDisposable
                 }
             }
         }
+    }
 
+    private ChatApp MakeApp(ClientKind kind)
+    {
         var settings = new Settings
         {
             Networks =
@@ -91,7 +110,7 @@ internal sealed class ScriptTrial : IDisposable
                 new NetworkConfig { Name = "Trial", Host = "127.0.0.1", Port = _server.Port, UseTls = false, Nick = "me", Channels = [new ChannelConfig { Name = TrialServer.Channel }] },
             ],
         };
-        _app = new ChatApp(settings, null, new MemorySecretStore(), new MemorySecurePromiseStore(), new HistoryStore(null), _silent, _clock)
+        return new ChatApp(settings, null, new MemorySecretStore(), new MemorySecurePromiseStore(), new HistoryStore(null), _silent, _clock)
         {
             IsActive = true,
             Kind = kind,
@@ -101,7 +120,6 @@ internal sealed class ScriptTrial : IDisposable
             DataFolder = _folder,
             UsualLogFolder = Path.Combine(_folder, "logs"),
         };
-        _app.Failed += Failed;
     }
 
     private ChatNetwork Network => _app.Networks[0];

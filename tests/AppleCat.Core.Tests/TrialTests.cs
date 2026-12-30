@@ -64,6 +64,39 @@ public sealed class TrialTests : IDisposable
         } });
         """;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_word_list_is_copied_once_or_named_as_missing(bool present) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var folder = Directory.CreateDirectory(Path.Combine(t.App.Extensions.ScriptFolder, "guess"));
+        if (present)
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "words.txt"), "cat", TestContext.Current.CancellationToken);
+        }
+
+        const string Source = """
+            // Guess a number
+            // @version 1.0.0
+            // @author A
+            // @license MIT
+            // @needs 0.1.0, API 11
+            // @file words.txt Words
+            // @file words.txt Words again
+            applecat.command("guess", async (_, where) => where.print(await files.read("words.txt")));
+            """;
+        await File.WriteAllTextAsync(t.App.Extensions.ScriptPath("guess"), Source, TestContext.Current.CancellationToken);
+        Assert.Equal("Words", Assert.Single(ExtensionInfo.OfScript("guess", Source).Files).About);
+        var result = await ScriptTrial.RunAsync(t.App, "guess").WaitAsync(TimeSpan.FromSeconds(45), TestContext.Current.CancellationToken);
+        Assert.Equal(!present, result.Problems.Any(p => p.Contains("words.txt", StringComparison.Ordinal)));
+        if (present)
+        {
+            Assert.Empty(result.Problems);
+            Assert.Equal(1, result.Examples);
+        }
+    });
+
     [Fact]
     public void A_good_one_has_nothing_to_mend() => OneThread.Run(async () =>
     {
