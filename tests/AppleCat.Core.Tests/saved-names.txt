@@ -1244,6 +1244,7 @@ ChannelConfig.Bots
 ChannelConfig.HasKey
 ChannelConfig.IsLeft
 ChannelConfig.Name
+ChannelConfig.Unknown
 ClosedHistory: Ask
 ClosedHistory: Delete
 ClosedHistory: Keep
@@ -1293,6 +1294,7 @@ ConversationConfig.SpeechFilters
 ConversationConfig.Spoken
 ConversationConfig.TellsAway
 ConversationConfig.Typing
+ConversationConfig.Unknown
 ConversationConfig.Unspoken
 ConversationConfig.WasRenamed
 ConversationConfig.WasSharedMuted
@@ -1488,6 +1490,7 @@ NetworkConfig.Spoken
 NetworkConfig.SpokenName
 NetworkConfig.TimedModes
 NetworkConfig.TrustedSenders
+NetworkConfig.Unknown
 NetworkConfig.Unspoken
 NetworkConfig.UnwantedCapabilities
 NetworkConfig.UploadHosts
@@ -1963,6 +1966,7 @@ Preferences.TreeSide
 Preferences.TreeSize
 Preferences.TreeWidth
 Preferences.TrustedSites
+Preferences.Unknown
 Preferences.UnwantedSites
 Preferences.UpdateChannel
 Preferences.UpdateCheck
@@ -2042,6 +2046,7 @@ Settings.Preferences
 Settings.ProgramCheckedAt
 Settings.SkippedVersion
 Settings.Splits
+Settings.Unknown
 Settings.Version
 Settings.Window
 Settings.Windows
@@ -2207,6 +2212,7 @@ WindowConfig.Places
 WindowConfig.Shown
 WindowConfig.SoundsMutedUntil
 WindowConfig.Spoken
+WindowConfig.Unknown
 WindowPlace.Height
 WindowPlace.IsFullScreen
 WindowPlace.IsMaximized

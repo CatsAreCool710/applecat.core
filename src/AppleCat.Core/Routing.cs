@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace AppleCat.Core;
@@ -36,6 +37,9 @@ public enum RoutePlace
 /// <summary>A window made by the user, which takes the lines of its levels.</summary>
 public sealed class WindowConfig
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     public string Name { get; set; } = "";
 
     /// <summary>The lines it takes.</summary>

@@ -306,6 +306,9 @@ public enum ThemeChoice
 /// <summary>A channel to be in.</summary>
 public sealed class ChannelConfig
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     public string Name { get; set; } = "";
 
     /// <summary>It has a key, which is kept with the passwords.</summary>
@@ -325,6 +328,9 @@ public sealed class ChannelConfig
 /// <summary>What is remembered about one conversation.</summary>
 public sealed class ConversationConfig
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     public string Name { get; set; } = "";
 
     /// <summary>Nothing of it is heard, mentions included.</summary>
@@ -472,6 +478,9 @@ public enum ProxyUse
 /// <summary>Everything about a network except its passwords.</summary>
 public sealed class NetworkConfig
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     /// <summary>The settings for everywhere, while one here is being changed that starts from them.</summary>
     [JsonIgnore]
     internal Preferences? Usual { get; set; }
@@ -746,6 +755,9 @@ public sealed class NetworkConfig
 /// <summary>Everything the user can choose, apart from networks.</summary>
 public sealed class Preferences : ISoundChoice
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     internal const Levels UsualSpokenLevels = Levels.All;
 
     internal const Levels UsualActivityLevels =
@@ -2171,6 +2183,9 @@ public sealed record HistoryLimits(int Days, int EventDays, int Megabytes, int L
 /// <summary>What is saved in settings.json.</summary>
 public sealed class Settings
 {
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Unknown { get; set; }
+
     /// <summary>Goes up when what is usual changes for those who never chose something else.</summary>
     public int Version { get; set; } = 1;
 

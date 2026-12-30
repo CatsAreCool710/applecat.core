@@ -348,6 +348,11 @@ public static partial class Commands
 
         options = Needs.In(c.App, options);
         var found = Options.Find(options, name);
+        if (found.IsEmpty && on is Preferences { Unknown: { } newer } && newer.Keys.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return Problem(c, $"{name} belongs to a newer version of AppleCat");
+        }
+
         if (value.Length == 0 && !isDefault && !isClearing)
         {
             // Asked about, every setting with that in its name is of interest, not only the one called so.
