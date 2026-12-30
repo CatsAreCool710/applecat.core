@@ -4811,6 +4811,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    private async Task TakeEarlierLinesAsync(Conversation where, Conversation earlier)
+    {
+        await Task.WhenAll(where.Loading, earlier.Loading);
+        if (!Conversations.Contains(where))
+        {
+            return;
+        }
+
+        where.TakeEarlierLines(earlier);
+        if (!earlier.HasAllStored)
+        {
+            // The two buffers can have loaded different stretches of the same history.
+            (where.OldestStored, where.HasAllStored) = (null, false);
+        }
+    }
+
     private void Renamed(ChannelRenamedEvent e)
     {
         App.Later.Renamed(this, e.OldName, e.NewName);
@@ -4854,19 +4870,22 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             timer.Where = where;
         }
 
+        string? waiting = null;
         if (Find(e.NewName) is { Kind: ConversationKind.Channel, IsIn: false } earlier && earlier != where)
         {
             // This is already the name of our joined channel. Closing in the usual way
             // would tell the connection to forget it.
             App.Closing(earlier);
+            waiting = earlier.WithWaiting(earlier.Draft);
             Conversations.Remove(earlier);
             _withoutHistory.Remove(earlier);
             App.LookAtList();
-            where.TakeEarlierLines(earlier);
+            where.Loading = TakeEarlierLinesAsync(where, earlier);
         }
 
         if (!Names.Equals(e.OldName, e.NewName))
         {
+            waiting ??= Config.Conversations.Find(c => Names.Equals(c.Name, e.NewName))?.Draft;
             Config.Conversations.RemoveAll(c => Names.Equals(c.Name, e.NewName));
         }
 
@@ -4887,6 +4906,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         where.Name = e.NewName;
         RememberChannel(e.NewName);
         App.LookAtList();
+        if (waiting is { Length: > 0 })
+        {
+            where.Give(waiting);
+        }
+
         Tell(where, LineKind.Channel, Levels.Crap, $"{e.OldName} is now {e.NewName}{(e.Reason.Length > 0 ? ": " + e.Reason : "")}", e);
     }
 
