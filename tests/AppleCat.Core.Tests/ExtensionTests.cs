@@ -72,6 +72,54 @@ public sealed class ExtensionTests : IDisposable
     private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
 
     [Fact]
+    public void A_working_update_loads_an_enabled_script_even_after_a_failure() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(all.ScriptFolder);
+        File.WriteAllText(all.ScriptPath("own"), "missing();");
+        t.App.Settings.Extensions["own"] = new() { IsOn = true };
+        all.Start();
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Null(all.Find("own"));
+
+        var file = Path.Combine(_folder, "own.js");
+        File.WriteAllText(file, "applecat.command('hello', () => applecat.speak('fixed'));");
+        Assert.Null(all.Install(ExtensionPackage.OfScript(file), loads: false));
+        Assert.True(await Type(t, "/hello"));
+        Assert.Equal("fixed", Said(t)[^1]);
+    });
+
+    [Fact]
+    public void When_a_script_update_fails_the_old_script_and_its_files_come_back() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "own")).FullName;
+        ExtensionPackage Make(string version, string start = "")
+        {
+            var file = Path.Combine(_folder, "own.js");
+            File.WriteAllText(Path.Combine(folder, "words.txt"), version);
+            File.WriteAllText(file, $"// @version {version}\n// @file words.txt Words\n{start}\napplecat.command('hello', () => applecat.speak('{version}'));");
+            return ExtensionPackage.OfScript(file);
+        }
+
+        Assert.Null(all.Install(Make("1.0"), loads: true));
+        var problem = all.Install(Make("1.1", "missing();"), loads: false);
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Contains("from before is still there", problem, StringComparison.Ordinal);
+        Assert.Equal("1.0", all.InfoOf("own", false).Version);
+        Assert.Equal("1.0", File.ReadAllText(Path.Combine(all.ScriptFolder, "own", "words.txt")));
+        Assert.True(await Type(t, "/hello"));
+        Assert.Equal("1.0", Said(t)[^1]);
+        Assert.Null(all.Install(Make("1.2"), loads: false));
+        Assert.True(await Type(t, "/hello"));
+        Assert.Equal("1.2", Said(t)[^1]);
+    });
+
+    [Fact]
     public void A_typing_mistake_keeps_the_previous_script_running() => OneThread.Run(async () =>
     {
         await using var t = Start("applecat.command('hello', () => applecat.speak('still here'));");

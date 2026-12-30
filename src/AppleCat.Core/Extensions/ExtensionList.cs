@@ -301,57 +301,6 @@ public sealed class ExtensionList(ChatApp app)
         return problem;
     }
 
-    /// <summary>
-    /// Puts a library in place of an older one. When a script that worked with the old one doesn't work
-    /// with this one, the old one comes back. Returns what is wrong, or how to undo it.
-    /// </summary>
-    private (string? Problem, Action Undo) InstallLibrary(ExtensionPackage package)
-    {
-        var (name, path) = (package.Info.Name, ScriptPath(package.Info.Name));
-        var users = UsersOf(name).Where(u => Find(u) is { IsPlugin: false }).ToList();
-        string? before = null;
-        void Undo()
-        {
-            TryFile(() =>
-            {
-                if (before is null)
-                {
-                    File.Delete(path);
-                }
-                else
-                {
-                    File.WriteAllText(path, before);
-                }
-            });
-            foreach (var user in users)
-            {
-                Load(user, isPlugin: false);
-            }
-
-            Change();
-        }
-
-        try
-        {
-            before = File.Exists(path) ? File.ReadAllText(path) : null;
-            package.PutIn(ScriptFolder);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            app.Report(e);
-            return ($"{name} couldn't be installed: {e.Message}", () => { });
-        }
-
-        if (ReloadUsersOf(name) is { } mistake)
-        {
-            Undo();
-            return ($"{mistake}. So the {name} from before is still there", () => { });
-        }
-
-        Change();
-        return (null, Undo);
-    }
-
     /// <summary>What to say when a script was removed: also which libraries nobody needs any more.</summary>
     public string Farewell(ExtensionInfo info)
     {
@@ -713,7 +662,7 @@ public sealed class ExtensionList(ChatApp app)
     internal string? WhyNot(ExtensionInfo info)
     {
         return WhyNotHere(info) is { } why ? why
-            : !info.IsPlugin && info.IsLibrary != InfoOf(info.Name, isPlugin: false).IsLibrary && Available(isPlugin: false).Contains(info.Name, StringComparer.OrdinalIgnoreCase)
+            : !info.IsPlugin && LibraryName(info.Name) is { } known && info.IsLibrary != InfoOf(known, isPlugin: false).IsLibrary
                 ? $"You have {(info.IsLibrary ? "a script that is" : "a library")} called {info.Name} already. Give it another name first"
             : Available(!info.IsPlugin).Contains(info.Name, StringComparer.OrdinalIgnoreCase) ? $"There is a {(info.IsPlugin ? "script" : "plugin")} called {info.Name} already"
             : null;
@@ -721,81 +670,157 @@ public sealed class ExtensionList(ChatApp app)
 
     private string NotFor(string name) => $"{name} works only in {(app.Kind == ClientKind.Cli ? "the desktop version of AppleCat" : "the terminal version of AppleCat")}";
 
-    /// <summary>
-    /// Installs a package in place of an older one, whose settings stay, and loads it if that is
-    /// wanted or it was loaded before. Returns what is wrong, or null.
-    /// </summary>
+    private Task _installing = Task.CompletedTask;
+
+    /// <summary>Installs a package, keeping its settings. Use InstallAsync from the window.</summary>
     public string? Install(ExtensionPackage package, bool loads) => Install(package, loads, []);
 
-    /// <summary>The same together with the libraries that it needs. Either all of them are there afterwards, or everything is as it was.</summary>
-    internal string? Install(ExtensionPackage package, bool loads, IReadOnlyList<ExtensionPackage> libraries)
+    internal string? Install(ExtensionPackage package, bool loads, IReadOnlyList<ExtensionPackage> libraries) =>
+        !_installing.IsCompleted ? "Another extension is being installed" : InstallAsync(package, loads, libraries, inBackground: false).GetAwaiter().GetResult();
+
+    /// <summary>Installs a package, and loads it if requested or if it was on. Returns what went wrong, or null.</summary>
+    public Task<string?> InstallAsync(ExtensionPackage package, bool loads) => InstallAsync(package, loads, []);
+
+    internal async Task<string?> InstallAsync(ExtensionPackage package, bool loads, IReadOnlyList<ExtensionPackage> libraries, bool inBackground = true)
+    {
+        // Two different scripts can bring along the same library. Give each install its turn.
+        var before = _installing;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _installing = done.Task;
+        try
+        {
+            await before;
+            return app.IsLeaving ? "AppleCat is closing" : await PutInAsync(package, loads, libraries, inBackground);
+        }
+        finally
+        {
+            done.SetResult();
+        }
+    }
+
+    private async Task<string?> PutInAsync(ExtensionPackage package, bool loads, IReadOnlyList<ExtensionPackage> libraries, bool inBackground)
     {
         if (libraries.Append(package).Select(WhyNot).FirstOrDefault(p => p is not null) is { } problem)
         {
             return problem;
         }
 
-        if (package.Info.IsLibrary)
+        Task Files(Action change)
         {
-            return InstallLibrary(package).Problem;
+            if (inBackground)
+            {
+                return Task.Run(change);
+            }
+
+            change();
+            return Task.CompletedTask;
         }
 
-        var undo = new Stack<Action>();
-        string? Undone(string why)
+        var changed = new Stack<Action<bool>>();
+        var running = new HashSet<(string Name, bool IsPlugin)>();
+        async Task<string?> Finish(bool undo, string? why, string? previous = null)
         {
-            while (undo.TryPop(out var back))
+            while (changed.TryPop(out var finish))
             {
-                back();
+                try
+                {
+                    await Files(() => finish(undo));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    app.Report(e);
+                    previous = null;
+                    why = $"{why} {(undo ? "The previous files couldn't be put back" : "The old files couldn't be taken away")}: {e.Message}";
+                }
+            }
+
+            if (previous is not null)
+            {
+                why += $". So the {previous} from before is still there";
+            }
+
+            if (undo && !app.IsLeaving)
+            {
+                foreach (var (name, plugin) in running)
+                {
+                    if (app.Settings.Extensions.GetValueOrDefault(name) is { IsOn: true } && Load(name, plugin) is { } error)
+                    {
+                        why += $" {name} couldn't be loaded again: {error}";
+                    }
+                }
             }
 
             return why;
         }
 
-        foreach (var library in libraries)
+        foreach (var part in libraries.Append(package))
         {
-            var (wrong, back) = InstallLibrary(library);
-            if (wrong is not null)
+            var info = part.Info;
+            if (info.Libraries.Select(WhyNoLibrary).FirstOrDefault(p => p is not null) is { } missing)
             {
-                return Undone(wrong);
+                return await Finish(true, $"{info.Name} can't be installed. {missing}");
             }
 
-            undo.Push(back);
-        }
-
-        if (package.Info.Libraries.Select(WhyNoLibrary).FirstOrDefault(p => p is not null) is { } missing)
-        {
-            return Undone($"{package.Info.Name} can't be installed. {missing}");
-        }
-
-        var info = package.Info;
-        var old = Find(info.Name);
-        if (old is not null)
-        {
-            Unload(old);
-        }
-
-        try
-        {
-            package.PutIn(info.IsPlugin ? PluginFolder : ScriptFolder);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            app.Report(e);
-            if (old is not null)
+            // A package may spell the same name differently. Keep the name used for its files and settings.
+            var known = Available(info.IsPlugin).FirstOrDefault(n => n.Equals(info.Name, StringComparison.OrdinalIgnoreCase));
+            var name = known ?? info.Name;
+            if (info.IsPlugin && name != info.Name)
             {
-                Load(info.Name, info.IsPlugin);
+                return await Finish(true, $"The plugin is called {name} here. Use a package with the same capital letters");
             }
 
-            return Undone($"{info.Name} couldn't be installed: {e.Message}");
+            if (Find(name) is { } old)
+            {
+                running.Add((old.Name, old.IsPlugin));
+                Unload(old);
+            }
+
+            var folder = info.IsPlugin ? PluginFolder : ScriptFolder;
+            try
+            {
+                await Files(() => changed.Push(part.ReplaceIn(folder, name, waits: inBackground)));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                app.Report(e);
+                return await Finish(true, $"{info.Name} couldn't be installed: {e.Message}");
+            }
+
+            if (app.IsLeaving)
+            {
+                return await Finish(true, "AppleCat is closing");
+            }
+
+            if (info.IsLibrary)
+            {
+                foreach (var user in UsersOf(info.Name).Where(u => Find(u) is { IsPlugin: false }))
+                {
+                    running.Add((user, false));
+                }
+
+                if (ReloadUsersOf(info.Name) is { } mistake)
+                {
+                    return await Finish(true, mistake, info.Name);
+                }
+
+                Change();
+            }
+            else if (loads || app.Settings.Extensions.GetValueOrDefault(name) is { IsOn: true })
+            {
+                if (Load(name, info.IsPlugin) is { } wrong)
+                {
+                    return known is not null
+                        ? await Finish(true, $"{name} couldn't be loaded: {wrong}", name)
+                        : await Finish(false, $"{info.Name} is installed, but couldn't be loaded: {wrong}");
+                }
+            }
+            else
+            {
+                Change();
+            }
         }
 
-        if (!loads && old is null)
-        {
-            Change();
-            return null;
-        }
-
-        return Load(info.Name, info.IsPlugin) is { } mistake ? $"{info.Name} is installed, but couldn't be loaded: {mistake}" : null;
+        return await Finish(false, null);
     }
 
     /// <summary>Unloads it and deletes its files. Its settings and what it kept stay. Returns what is wrong, or null.</summary>

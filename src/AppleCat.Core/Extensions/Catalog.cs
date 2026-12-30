@@ -217,7 +217,7 @@ public sealed class Catalog(ChatApp app) : IDisposable
             }
         }
 
-        return all.Install(package, loads, libraries);
+        return await all.InstallAsync(package, loads, libraries);
     }
 
     private async Task<ExtensionPackage> GetAsync(CatalogItem item)

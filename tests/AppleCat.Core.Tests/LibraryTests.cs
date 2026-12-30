@@ -229,6 +229,22 @@ public sealed class LibraryTests : IDisposable
     });
 
     [Fact]
+    public void When_a_new_script_fails_its_previous_library_comes_back_too() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        Offer(("tally", Library("1.0.0", "one: () => 1")), ("ann", User("ann", "1.0.0", "1.0.0")));
+        Assert.True(await Type(t, "/script install ann"));
+        Offer(("tally", Library("1.1.0", "one: () => 2")), ("ann", User("ann", "1.1.0", "1.1.0") + "\nmissing();"));
+        Assert.False(await Type(t, "/script update ann"));
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.Equal("1.0.0", t.App.Extensions.InfoOf("tally", false).Version);
+        Assert.Equal("1.0.0", t.App.Extensions.InfoOf("ann", false).Version);
+        Assert.True(await Type(t, "/ann"));
+        Assert.Equal("1", Last(t));
+    });
+
+    [Fact]
     public void A_newer_script_gets_the_newer_library_first() => OneThread.Run(async () =>
     {
         await using var t = App();
