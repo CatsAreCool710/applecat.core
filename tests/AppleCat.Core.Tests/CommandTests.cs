@@ -122,6 +122,7 @@ public sealed class CommandTests
     [InlineData("/catchup extra")]
     [InlineData("/save extra")]
     [InlineData("/cancel extra")]
+    [InlineData("/keys extra")]
     [InlineData("/toggle speech extra")]
     [InlineData("/nick bad nick")]
     public void An_extra_word_gets_the_usage_instead_of_being_ignored(string text) => OneThread.Run(async () =>

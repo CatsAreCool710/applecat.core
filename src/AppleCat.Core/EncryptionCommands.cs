@@ -52,6 +52,11 @@ public static partial class Commands
             "Talks Off-the-Record in this private chat: encrypted, with proof of who is there. INIT starts it or agrees to it, FINISH ends it, AUTH and AUTHQ compare a secret", Otr),
         new("keys", "", "Lists the channels and private chats that are encrypted, without their keys", c =>
         {
+            if (c.Rest.Length > 0)
+            {
+                return Usage(c, "keys");
+            }
+
             var names = c.Network.Fish.Names.Concat(c.Network.Conversations.Where(o => o.IsEncrypted).Select(o => o.Name)).Distinct(c.Network.Names).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
             c.App.Announcer.Answer(names.Count == 0 ? "Nothing is encrypted here" : "Encrypted: " + Wording.And(names));
             return Yes;

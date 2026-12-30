@@ -20,6 +20,11 @@ using AppleCat.Irc.Session;
 
 namespace AppleCat.Core.Extensions;
 
+/// <summary>Where a system keeps deleted files, such as the Recycle Bin.</summary>
+/// <param name="Name">As in "from the Recycle Bin".</param>
+/// <param name="Take">Puts a file there. Without a place for it, it stays where it is, and the answer is false.</param>
+public sealed record ScriptTrash(string Name, Func<string, bool> Take);
+
 /// <summary>The scripts and plugins that are loaded, and the places where they hear of things.</summary>
 public sealed partial class ExtensionList(ChatApp app)
 {
@@ -304,13 +309,19 @@ public sealed partial class ExtensionList(ChatApp app)
         return problem;
     }
 
+    /// <summary>Where the system keeps deleted files for a while. A script can be the only copy of what somebody wrote.</summary>
+    public ScriptTrash? Trash { get; set; }
+
+    private string? _trashed;
+
     /// <summary>What to say when a script was removed: also which libraries nobody needs any more.</summary>
     public string Farewell(ExtensionInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
         var left = info.Libraries.IsDefaultOrEmpty ? [] : info.Libraries.Where(l => Available(isPlugin: false).Contains(l.Name, StringComparer.OrdinalIgnoreCase) && UsersOf(l.Name).Count == 0).Select(l => l.Name).ToList();
         var parted = _parted is { } last && last.Name.Equals(info.Name, StringComparison.OrdinalIgnoreCase) && last.Words.Length > 0 ? ". " + last.Words : "";
-        return $"{info.Name} removed{parted}" + (left.Count == 0 ? "" : $". No other script needs {Wording.And(left)}. To remove {(left.Count == 1 ? "it" : "them")} too, type {string.Join(" and ", left.Select(l => "/script remove " + l))}");
+        var back = Trash is { } trash && info.Name.Equals(_trashed, StringComparison.OrdinalIgnoreCase) ? $". You can get the script back from {trash.Name}" : "";
+        return $"{info.Name} removed{parted}{back}" + (left.Count == 0 ? "" : $". No other script needs {Wording.And(left)}. To remove {(left.Count == 1 ? "it" : "them")} too, type {string.Join(" and ", left.Select(l => "/script remove " + l))}");
     }
 
     /// <summary>Where a script is, or would be.</summary>
@@ -897,6 +908,7 @@ public sealed partial class ExtensionList(ChatApp app)
             app.SaveSoon();
         }
 
+        var isInTrash = false;
         try
         {
             if (isPlugin)
@@ -907,10 +919,17 @@ public sealed partial class ExtensionList(ChatApp app)
             {
                 // The script last, so that it can be removed again when this doesn't work.
                 ExtensionPackage.Delete(Path.Combine(ScriptFolder, known));
-                File.Delete(Path.Combine(ScriptFolder, known + ".js"));
+                var script = Path.Combine(ScriptFolder, known + ".js");
+                isInTrash = Trash?.Take(script) == true;
+                if (!isInTrash)
+                {
+                    File.Delete(script);
+                }
             }
 
-            return Part(known, isPlugin, deletesData);
+            var problem = Part(known, isPlugin, deletesData);
+            _trashed = isInTrash ? known : null;
+            return problem;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

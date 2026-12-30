@@ -319,6 +319,32 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(isChanged ? DraftState.ScriptChanged : DraftState.None, new ScriptDraft(path).State);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_removed_script_can_be_got_back_where_the_system_keeps_it(bool hasPlace) => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var extensions = t.App.Extensions;
+        var path = extensions.ScriptPath("own");
+        var bin = path + ".kept";
+        extensions.Trash = new("the bin", f =>
+        {
+            Assert.Equal(path, f);
+            if (hasPlace)
+            {
+                File.Move(f, bin);
+            }
+
+            return hasPlace;
+        });
+        var gone = extensions.InfoOf("own", isPlugin: false);
+        Assert.Null(extensions.Remove("own", isPlugin: false));
+        Assert.False(File.Exists(path));
+        Assert.Equal(hasPlace, File.Exists(bin));
+        Assert.Equal("own removed" + (hasPlace ? ". You can get the script back from the bin" : ""), extensions.Farewell(gone));
+    });
+
     [Fact]
     public void Starting_from_a_saved_script_leaves_another_editors_draft_alone() => OneThread.Run(async () =>
     {
