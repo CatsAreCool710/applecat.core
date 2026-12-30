@@ -280,6 +280,19 @@ public sealed class MissedTests
         Assert.Contains(t.Conversation("#a").Lines, l => l.Text == "missed");
     });
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public void Without_a_connection_time_catching_up_uses_the_clock(int days) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Start);
+        await using var t = new TestApp(clock: clock);
+        var chat = t.Network.OpenChat("ann");
+        t.Network.Handle(new ReadyEvent { Time = DateTimeOffset.MinValue.AddDays(days) });
+        Assert.True(chat.IsCaughtUp);
+        Assert.Equal(clock.GetUtcNow(), chat.Config?.CaughtUpTo);
+    });
+
     [Fact]
     public void An_unfinished_list_of_chats_is_asked_for_again_after_reconnecting() => OneThread.Run(async () =>
     {

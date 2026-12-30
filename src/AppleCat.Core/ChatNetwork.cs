@@ -1628,9 +1628,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Opens the private chats that people wrote in while we were away.</summary>
     private async Task FindMissedChatsAsync(DateTimeOffset arrivedAt)
     {
+        // A connection event without a time has no week before it.
+        arrivedAt = arrivedAt.ToUniversalTime();
+        if (arrivedAt < DateTimeOffset.MinValue.AddDays(7) || arrivedAt > DateTimeOffset.MaxValue.AddMinutes(-1))
+        {
+            arrivedAt = App.Clock.GetUtcNow();
+        }
+
+        var weekAgo = arrivedAt >= DateTimeOffset.MinValue.AddDays(7) ? arrivedAt.AddDays(-7) : DateTimeOffset.MinValue;
         if (!HasServerHistory || _irc is not { } irc)
         {
-            _chatsBeforeHistory = Config.ChatsSeenUpTo ?? SeenBefore ?? arrivedAt.AddDays(-7);
+            _chatsBeforeHistory = Config.ChatsSeenUpTo ?? SeenBefore ?? weekAgo;
             if (!Can("znc.in/playback"))
             {
                 Played(arrivedAt);
@@ -1644,7 +1652,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         DateTimeOffset? until = null;
         try
         {
-            var since = Config.ChatsSeenUpTo ?? _chatsBeforeHistory ?? await App.History.NewestAsync(Config.Id) ?? arrivedAt.AddDays(-7);
+            var since = Config.ChatsSeenUpTo ?? _chatsBeforeHistory ?? await App.History.NewestAsync(Config.Id) ?? weekAgo;
             _chatsBeforeHistory = null;
             SeenBefore = since;
             (var all, until) = await FindConversationsAsync(irc, since, arrivedAt.AddMinutes(1));
