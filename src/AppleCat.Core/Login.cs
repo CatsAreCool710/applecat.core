@@ -45,7 +45,7 @@ public sealed partial class ChatNetwork
 
     private async Task<bool> LogInAsync(string? account, string? password, bool mayTellNickServ)
     {
-        _newPassword = null;
+        (_newPassword, _offered) = (null, null);
         if (!IsConnected || _irc is not { } irc)
         {
             return Failed("Not connected");
@@ -165,41 +165,6 @@ public sealed partial class ChatNetwork
         Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && !ProvesPassword && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password
             ? $"PRIVMSG {NickServName} :{Identify(Config.Account, password, Config.Nick.Trim())}" : null;
 
-    /// <summary>NickServ asked, and there is no login. One question on each connection.</summary>
-    private async Task OfferLoginAsync(string address)
-    {
-        if (_hasOfferedLogin || !App.Preferences.OffersLogin || Config.Bouncer != BouncerKind.None || Account is not null || App.Client is not { } client)
-        {
-            return;
-        }
-
-        _hasOfferedLogin = true;
-        var answers = await client.AskAsync(new Question($"Log in to {Title}",
-            $"NickServ at {address} says that the nick {Nick} belongs to an account. If it is yours, type its password.",
-            [
-                new("password", "Password") { Kind = Extensions.ExtensionSettingKind.Secret },
-                new("keep", "Log in with it each time I connect", "off") { Kind = Extensions.ExtensionSettingKind.Switch },
-            ])
-        { Yes = "Log in" });
-        if (answers is not [{ Length: > 0 } password, var keep] || !IsConnected || _nickServ != address)
-        {
-            return;
-        }
-
-        if (keep == "on")
-        {
-            // The better way where the server has it, and nobody can listen.
-            Config.Login = _capabilities.Contains("sasl") && Config.UseTls ? LoginKind.Password : LoginKind.NickServ;
-            (Config.Account, Config.KnownLogin) = (Nick, "");
-            App.Secrets.Keep(Core.Secrets.Account(Config.Id), password);
-            App.SaveSoon();
-        }
-
-        await IdentifyAsync(Nick, password);
-    }
-
-    private bool _hasOfferedLogin;
-
     // ---- QuakeNet, whose Q takes a proof of the password in place of the password.
 
     private const string Q = "Q@CServe.quakenet.org";
@@ -240,7 +205,7 @@ public sealed partial class ChatNetwork
     {
         _hasOfferedLogin = false;
         _proving = null;
-        _newPassword = null;
+        (_newPassword, _offered) = (null, null);
         _nickServ = null;
         _identifiedAt = null;
         _answered = 0;
@@ -276,6 +241,11 @@ public sealed partial class ChatNetwork
         if (remark == SoundEvent.Identified && address == _nickServ)
         {
             NickServWasRight();
+        }
+
+        if (remark is SoundEvent.Identified or SoundEvent.IdentifyFailed)
+        {
+            OfferAnswered(address, remark == SoundEvent.Identified);
         }
 
         if (remark == SoundEvent.Identify && !HasLogin)

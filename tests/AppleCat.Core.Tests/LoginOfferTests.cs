@@ -54,7 +54,10 @@ public class LoginOfferTests
         await server.Accept();
         await server.Send(Asks);
         Assert.Equal("PRIVMSG NickServ :IDENTIFY hunter2", await server.Expect("PRIVMSG"));
-        await server.Send(Asks, ":s NOTICE me :end");
+
+        // Only what worked is kept.
+        Assert.Equal((LoginKind.None, null), (t.Network.Config.Login, t.Secrets.Find(Secrets.Account(t.Network.Config.Id))));
+        await server.Send(Asks, ":NickServ!s@services NOTICE me :You are now identified for me.", ":s NOTICE me :end");
         await t.Until(() => t.Network.Server.Lines.Any(l => l.PlainText.EndsWith("end", StringComparison.Ordinal)), "the end");
         var question = Assert.Single(client.Questions);
         Assert.Contains("s@services", question.Text, StringComparison.Ordinal);

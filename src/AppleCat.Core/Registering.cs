@@ -147,16 +147,18 @@ public sealed partial class ChatNetwork
         if (message.Command.ToUpperInvariant() is "PRIVMSG" or "NS" or "NICKSERV" or "AUTHSERV"
             && CommandCall.Split(text).First.ToUpperInvariant() is "IDENTIFY" or "LOGIN" or "AUTH" or "ID")
         {
-            _newPassword = null;
+            (_newPassword, _offered) = (null, null);
         }
     }
 
     /// <summary>Logs in to an account whenever the network connects.</summary>
     public void KeepLogin(string account, string password)
     {
-        (Config.Account, Config.Login, Config.KnownLogin) = (account, Can("sasl") ? LoginKind.Password : LoginKind.NickServ, "");
+        // The better way where the server has it, and nobody can listen.
+        (Config.Account, Config.Login, Config.KnownLogin) = (account, OffersSasl && IsConnectionEncrypted ? LoginKind.Password : LoginKind.NickServ, "");
         App.Secrets.Keep(Core.Secrets.Account(Config.Id), password);
         App.SaveSoon();
+        RefreshSettings();
     }
 
     private void LoggedIn(string account)
@@ -164,6 +166,12 @@ public sealed partial class ChatNetwork
         // NickServ may have refused it, and then a login that works is with another password.
         var made = _newPassword;
         _newPassword = null;
+        if (_offered is { } offered && Names.Equals(account, offered.Nick))
+        {
+            _offered = null;
+            KeepOffered(offered, account);
+        }
+
         if (made is var (password, nick, at) && Names.Equals(account, nick) && App.Clock.GetElapsedTime(at) < TimeSpan.FromMinutes(10))
         {
             KeepLogin(account, password);
