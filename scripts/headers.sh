@@ -23,9 +23,11 @@ set -eu
 cd "$(dirname "$0")/.."
 
 missing=$(git ls-files --cached --others --exclude-standard -- '*.cs' '*.js' '*.sh' '.githooks/*' \
-    | while read -r file; do
-        [ ! -f "$file" ] || head -n 25 "$file" | grep -q 'SPDX-License-Identifier' || echo "$file"
-    done)
+    | while read -r file; do [ ! -f "$file" ] || printf '%s\0' "$file"; done \
+    | xargs -0 awk '
+        FNR == 1 { if (name != "" && !found) print name; name = FILENAME; found = 0 }
+        FNR <= 25 && /SPDX-License-Identifier/ { found = 1 }
+        END { if (name != "" && !found) print name }')
 [ -n "$missing" ] || exit 0
 
 if [ "${1:-}" != --add ]; then
