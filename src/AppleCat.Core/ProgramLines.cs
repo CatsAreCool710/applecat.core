@@ -15,7 +15,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using AppleCat.Irc.Text;
@@ -30,41 +32,104 @@ internal sealed partial class ProgramLines
 
     private static readonly Encoding _old = Old();
     private readonly List<byte> _begun = [];
+    private bool _started;
+    private Encoding? _wide;
 
     /// <summary>What is whole now.</summary>
     public IEnumerable<string> Add(ReadOnlyMemory<byte> bytes)
     {
         for (var i = 0; i < bytes.Length; i++)
         {
-            var one = bytes.Span[i];
-            if (one != (byte)'\n')
+            _begun.Add(bytes.Span[i]);
+            if (!_started)
             {
-                _begun.Add(one);
+                _started = Start();
+                if (!_started || _begun.Count == 0)
+                {
+                    continue;
+                }
             }
 
-            if (one == (byte)'\n' || _begun.Count >= Longest)
+            if (EndsLine())
             {
-                yield return Take();
+                var width = _wide is null ? 1 : 2;
+                _begun.RemoveRange(_begun.Count - width, width);
+                yield return Take(_begun.Count);
+            }
+            else if (_begun.Count >= Longest)
+            {
+                yield return Take(Whole());
             }
         }
     }
 
-    /// <summary>The last line, when nothing ended it.</summary>
-    public string? End() => _begun.Count == 0 ? null : Take();
-
-    private string Take()
+    /// <summary>A mark at the start, or a zero in every other byte, tells how the program writes.</summary>
+    private bool Start()
     {
-        var text = TextEncodings.Decode([.. _begun], _old);
+        switch (_begun)
+        {
+            case [0xff, 0xfe]:
+                _wide = Encoding.Unicode;
+                break;
+            case [0xfe, 0xff]:
+                _wide = Encoding.BigEndianUnicode;
+                break;
+            case [0xef, 0xbb, 0xbf]:
+                break;
+            case [_, 0, _, 0]:
+                _wide = Encoding.Unicode;
+                return true;
+            case [0, _, 0, _]:
+                _wide = Encoding.BigEndianUnicode;
+                return true;
+            default:
+                return _begun.Count >= 4 || (_begun[^1] == '\n' && !_begun.Contains(0));
+        }
+
         _begun.Clear();
+        return true;
+    }
+
+    private bool EndsLine() => _wide is null ? _begun[^1] == '\n'
+        : _begun.Count % 2 == 0 && (_wide == Encoding.Unicode ? _begun is [.., 10, 0] : _begun is [.., 0, 10]);
+
+    /// <summary>Leave an unfinished letter at the start of the next piece.</summary>
+    private int Whole()
+    {
+        if (_wide is not null)
+        {
+            // The first half of a surrogate pair.
+            return _begun[_wide == Encoding.Unicode ? ^1 : ^2] is >= 0xd8 and <= 0xdb ? Longest - 2 : Longest;
+        }
+
+        var bytes = CollectionsMarshal.AsSpan(_begun);
+        var start = Longest - 1;
+        while (start > Longest - 4 && bytes[start] is >= 0x80 and <= 0xbf)
+        {
+            start--;
+        }
+
+        return Rune.DecodeFromUtf8(bytes[start..], out _, out _) == OperationStatus.NeedMoreData ? start : Longest;
+    }
+
+    /// <summary>The last line, when nothing ended it.</summary>
+    public string? End() => _begun.Count == 0 ? null : Take(_begun.Count);
+
+    private string Take(int count)
+    {
+        var bytes = CollectionsMarshal.AsSpan(_begun)[..count];
+        var encoding = _wide ?? (System.Text.Unicode.Utf8.IsValid(bytes) ? Encoding.UTF8 : _old);
+        var text = encoding.GetString(bytes);
+        _begun.RemoveRange(0, count);
         return Clean(text);
     }
 
     /// <summary>What a terminal would show of a line in the end: without colors, and only what was written over the rest.</summary>
     internal static string Clean(string text)
     {
-        text = Escapes().Replace(text, "").TrimEnd('\r');
-        text = text[(text.LastIndexOf('\r') + 1)..].Replace("\t", "  ", StringComparison.Ordinal);
-        return string.Concat(text.Where(c => !char.IsControl(c))).TrimEnd();
+        text = Escapes().Replace(text, "").Replace("\t", "  ", StringComparison.Ordinal);
+        text = string.Concat(text.Where(c => c == '\r' || !char.IsControl(c))).TrimEnd('\r');
+        return text[(text.LastIndexOf('\r') + 1)..].TrimEnd();
     }
 
     /// <summary>What programs on Windows write in when they don't know UTF-8.</summary>

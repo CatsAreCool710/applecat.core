@@ -190,6 +190,51 @@ public sealed class ExecTests : IDisposable
     [InlineData("-kill", "Which program? /exec lists them")]
     public void A_wrong_option_is_told(string text, string wrong) => Assert.Equal(wrong, ExecRequest.Read(text).Wrong);
 
+    [Theory]
+    [InlineData(1200, false)]
+    [InlineData(1200, true)]
+    [InlineData(1201, false)]
+    [InlineData(1201, true)]
+    [InlineData(65001, false)]
+    [InlineData(65001, true)]
+    public void A_program_can_write_wide_letters_one_byte_at_a_time(int code, bool mark)
+    {
+        var encoding = Encoding.GetEncoding(code);
+        var reader = new ProgramLines();
+        List<string> lines = [];
+        // One of the bytes of 上 is also the end of a line.
+        foreach (var one in (mark ? encoding.GetPreamble() : []).Concat(encoding.GetBytes("Ubuntu\r\nDebian\r\n上へ\nlast")))
+        {
+            lines.AddRange(reader.Add(new byte[] { one }));
+        }
+
+        Assert.Equal(["Ubuntu", "Debian", "上へ"], lines);
+        Assert.Equal("last", reader.End());
+        Assert.Null(reader.End());
+    }
+
+    [Theory]
+    [InlineData(65001, "я")]
+    [InlineData(65001, "月")]
+    [InlineData(65001, "🐈")]
+    [InlineData(1200, "🐈")]
+    [InlineData(1201, "🐈")]
+    public void A_programs_long_lines_break_between_letters(int code, string letter)
+    {
+        var encoding = Encoding.GetEncoding(code);
+        var text = (letter == "月" ? "XX" : "X") + string.Concat(Enumerable.Repeat(letter, 5000));
+        var reader = new ProgramLines();
+        var lines = reader.Add((code == 65001 ? Array.Empty<byte>() : encoding.GetPreamble()).Concat(encoding.GetBytes(text + "\r\n")).ToArray()).ToList();
+        Assert.True(lines.Count > 1);
+        Assert.Equal(text, string.Concat(lines));
+        Assert.All(lines, line => Assert.InRange(encoding.GetByteCount(line), 1, 4000));
+        Assert.Null(reader.End());
+    }
+
+    [Fact]
+    public void A_return_at_the_end_of_program_output_is_not_an_overwrite() =>
+        Assert.Equal("done", ProgramLines.Clean("start\rdone\r\0"));
+
     [Fact]
     public void Lines_come_out_as_a_terminal_would_show_them()
     {
