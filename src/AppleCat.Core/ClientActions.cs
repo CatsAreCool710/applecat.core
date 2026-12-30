@@ -143,6 +143,9 @@ public interface IClientActions
     /// </summary>
     string? KeyOf(string text) => null;
 
+    /// <summary>A sentence for /bind about what these keys usually do in a text field or menu, when that matters.</summary>
+    string? UsualKeyUse(string keys) => null;
+
     /// <summary>The action that has these keys now.</summary>
     ClientAction? ActionWith(string keys) => null;
 

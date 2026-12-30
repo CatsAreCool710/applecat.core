@@ -355,6 +355,24 @@ public sealed class CommandTests
         Assert.Equal("F8: /say " + here, t.App.Announcer.Last);
     });
 
+    [Theory]
+    [InlineData("Ctrl+Left /away lunch", "Ctrl+Left: /away lunch. Ctrl+Left usually moves by a word")]
+    [InlineData("Ctrl+Left networks", "Ctrl+Left: networks. Ctrl+Left usually moves by a word")]
+    [InlineData("networks Ctrl+Left", "networks: Ctrl+Left. Ctrl+Left usually moves by a word")]
+    [InlineData("F10 /back", "F10: /back. F10 usually opens the menu")]
+    public void Binding_keys_says_once_what_they_usually_do(string bind, string answer) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var client = new KeyClient(t.App);
+        t.App.Client = client;
+        Assert.Null(client.Bind("networks", ""));
+        var here = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/bind " + bind));
+        Assert.Equal(answer, t.App.Announcer.Last);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/bind Ctrl+Left"));
+        Assert.DoesNotContain("usually", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
     [Fact]
     public void Keys_run_commands_and_take_each_others_place() => OneThread.Run(async () =>
     {
@@ -451,8 +469,20 @@ public sealed class CommandTests
             return null;
         }
 
+        public string? UsualKeyUse(string keys) => keys switch
+        {
+            "Ctrl+Left" => "Ctrl+Left usually moves by a word",
+            "F10" => "F10 usually opens the menu",
+            _ => null,
+        };
+
         public string? KeyOf(string text)
         {
+            if (text == "Ctrl+Left")
+            {
+                return text;
+            }
+
             if (text.StartsWith("Command+", StringComparison.Ordinal))
             {
                 return text switch
