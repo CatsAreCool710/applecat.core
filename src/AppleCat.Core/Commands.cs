@@ -149,7 +149,12 @@ public static partial class Commands
         new("query", "NICK [MESSAGE]", "Opens a private chat", Query),
         new("goto", "NAME", "Goes to a buffer", c =>
         {
-            if (c.Rest.Length == 0 || c.App.Search(c.Rest) is not [{ } found, ..])
+            if (c.Rest.Length == 0)
+            {
+                return Usage(c, "goto");
+            }
+
+            if (c.App.Search(c.Rest) is not [{ } found, ..])
             {
                 return Problem(c, $"There is no buffer {Wording.Shorten(c.Rest, 40)}");
             }
@@ -326,6 +331,11 @@ public static partial class Commands
         new("unalias", "NAME", "Removes an alias", c =>
         {
             var name = c.Rest.TrimStart('/');
+            if (name.Length == 0)
+            {
+                return Usage(c, "unalias");
+            }
+
             return c.App.Settings.Aliases.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known
                 && c.App.Settings.Aliases.Remove(known) ? Saved(c, $"/{known} is gone") : Problem(c, $"You have no command {name}");
         }),
@@ -1509,9 +1519,14 @@ public static partial class Commands
             reason = next.After;
         }
 
-        if (names.Count == 0 || names.Find(n => c.Network.Find(n) is null) is { } unknown && names.Count == 1)
+        if (names.Count == 0)
         {
             return await Usage(c, "part");
+        }
+
+        if (names is [var only] && c.Network.Find(only) is null)
+        {
+            return await Problem(c, $"You aren't in {only}");
         }
 
         // Only channels: a list can have a nick in it too, and that would close a private chat for good.
@@ -1867,6 +1882,11 @@ public static partial class Commands
             return Tell(c, isBridge, "unbridge", "Relay bots", c.Network.Config.Bridges);
         }
 
+        if (!isBridge && !c.Network.IsBridge(who))
+        {
+            return Problem(c, $"{who} isn't marked as a relay bot");
+        }
+
         c.Network.SetBridge(who, isBridge);
         return Answer(c, isBridge ? $"{who} is marked as a relay bot. Its messages show who wrote them" : $"{who} is no longer marked as a relay bot");
     }
@@ -1876,6 +1896,11 @@ public static partial class Commands
         var nicks = c.Rest.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
         if (nicks.Length > 0)
         {
+            if (!isFriend && Array.Find(nicks, n => !c.Network.Config.Friends.Contains(n, c.Network.Names)) is { } unknown)
+            {
+                return Problem(c, $"{unknown} isn't a friend");
+            }
+
             c.Network.SetFriends(nicks, isFriend);
 
             var who = Wording.Names(nicks);

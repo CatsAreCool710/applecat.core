@@ -97,6 +97,10 @@ public static partial class Commands
                 return Answer(c, $"Saved. {SoundProfiles.Current(p)}");
             case "RENAME" when SoundProfiles.Find(p, c.Rest.Trim()) is null:
                 return RenameSoundProfile(c, name);
+            case "REMOVE" when name.Length == 0:
+                return Usage(c, "soundprofile");
+            case "REMOVE" when SoundProfiles.Find(p, name) is { IsOwn: false } builtIn:
+                return Problem(c, $"{builtIn.Name} is AppleCat's own and can't be removed");
             case "REMOVE" when SoundProfiles.Find(p, name) is { IsOwn: true } gone:
                 SoundProfiles.Rename(p, gone.Name, null);
                 c.App.ApplyPreferences();
@@ -389,6 +393,11 @@ public static partial class Commands
         if (found.Length != 1)
         {
             return Which(c.With(name), found);
+        }
+
+        if (on is Preferences && found[0].Name == "density" && value.Equals("custom", StringComparison.OrdinalIgnoreCase))
+        {
+            return Problem(c, "For a custom density, change message_spacing, line_height or compact_window");
         }
 
         if (isDefault && on is Conversation where && found[0] is NamedSetting<Conversation> buffer)

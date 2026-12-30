@@ -134,11 +134,18 @@ public static partial class Commands
 
                 app.Current = neighbor;
                 return neighbor.Kind == ConversationKind.Server || await Answer(c, neighbor.Network.SpokenName);
+            case "CONNECT" or "DISCONNECT" when name.Length == 0:
+                return await Usage(c, "network");
             case "CONNECT" when Named() is { } network:
                 app.Current = network.Server;
                 await network.ConnectAsync();
                 return true;
             case "DISCONNECT" when Named() is { } network:
+                if (network.State == Irc.Net.ConnectionState.Disconnected)
+                {
+                    return await Problem(c, $"{network.Title} isn't connected");
+                }
+
                 await network.DisconnectAsync();
                 return true;
             case "CONNECT" or "DISCONNECT":

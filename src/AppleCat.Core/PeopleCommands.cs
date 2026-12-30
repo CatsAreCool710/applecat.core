@@ -468,8 +468,9 @@ public static partial class Commands
             return Problem(c, "Which command? To say something, use /say TEXT");
         }
 
+        var replaces = timers.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         c.App.StartTimer(name, text, TimeSpan.FromSeconds(every), count, c.Conversation);
-        return Answer(c, $"{name} is started");
+        return Answer(c, replaces ? $"{name} is started in place of the one before" : $"{name} is started");
     }
 
     private static Task<bool> Highlight(CommandCall c)

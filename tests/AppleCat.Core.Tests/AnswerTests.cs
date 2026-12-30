@@ -37,6 +37,39 @@ public sealed class AnswerTests : IDisposable
         return t.App.Extensions.Loaded.Single();
     }
 
+    [Theory]
+    [InlineData("/network connect", "/network ")]
+    [InlineData("/network disconnect", "/network ")]
+    [InlineData("/unalias", "/unalias NAME")]
+    [InlineData("/goto", "/goto NAME")]
+    [InlineData("/soundprofile remove", "/soundprofile ")]
+    [InlineData("/soundprofile remove Default", "can't be removed")]
+    [InlineData("/unfriend zed", "zed isn't a friend")]
+    [InlineData("/unbridge zed", "zed isn't marked as a relay bot")]
+    [InlineData("/network disconnect Net", "Net isn't connected")]
+    [InlineData("/set density custom", "message_spacing")]
+    [InlineData("/part #nope", "You aren't in #nope")]
+    public void A_command_says_what_was_missing(string text, string expected) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.Server;
+        Assert.False(await Commands.TypedAsync(t.App, here, text));
+        Assert.Contains(expected, here.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.Contains(expected, t.Listener.Said[^1], StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_timer_replacing_another_says_so() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/timer Tea 1 60 echo one"));
+        Assert.Equal("Tea is started", here.Lines[^1].Text);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/timer tea 1 30 echo two"));
+        Assert.Equal("tea is started in place of the one before", here.Lines[^1].Text);
+        Assert.Single(t.App.Timers);
+    });
+
     [Fact]
     public void An_answer_is_a_line_where_the_command_was_typed() => OneThread.Run(async () =>
     {

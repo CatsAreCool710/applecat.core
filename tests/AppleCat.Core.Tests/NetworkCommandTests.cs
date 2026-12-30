@@ -74,6 +74,21 @@ public class NetworkCommandTests
     };
 
     [Fact]
+    public void An_extra_word_after_a_known_network_is_not_part_of_its_name() => OneThread.Run(async () =>
+    {
+        await using var app = ForAddresses();
+        var where = app.Networks[0].Server;
+        var run = Commands.Find(app, "connect")!.Run;
+        Assert.False(await run(new CommandCall(app, where, "Libera foo")));
+        Assert.Contains("port", where.Lines[^1].Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("There is no network", where.Lines[^1].Text, StringComparison.Ordinal);
+        Assert.Single(app.Networks);
+        var other = app.AddNetwork(new NetworkConfig { Name = "Libera foo", Host = "another.test", Nick = "me" });
+        Assert.True(await run(new CommandCall(app, where, "Libera foo")));
+        Assert.Same(other.Server, app.Current);
+    });
+
+    [Fact]
     public void An_address_and_a_short_network_name_are_kept_apart() => OneThread.Run(async () =>
     {
         await using var app = ForAddresses();
