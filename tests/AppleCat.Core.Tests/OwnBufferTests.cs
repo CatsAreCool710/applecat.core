@@ -95,9 +95,12 @@ public sealed class OwnBufferTests
         var pets = t.App.Windows[0];
         Assert.Equal([false, true, false, false, true], pets.Lines.Where(l => l.IsChat).Select(l => l.IsContinued));
 
-        // What concerns the whole network is there once, and each channel is still found by its name.
+        // News about the whole network goes to the server buffer once.
         t.Network.Tell(null, LineKind.Info, Levels.Crap, "news");
-        Assert.True(pets.Lines.Count(l => l.Text == "news") <= 1);
+        Assert.DoesNotContain(pets.Lines, l => l.Text == "news");
+        Assert.Single(t.Network.Server.Lines, l => l.Text == "news");
+
+        // Each channel is still found by its name.
         t.App.Current = birds;
         Say(t, "#dogs", "six");
         Assert.Contains("#dogs: 1 message", Assert.Single(Missed.List(t.App)), StringComparison.Ordinal);

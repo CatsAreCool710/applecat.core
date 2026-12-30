@@ -83,7 +83,6 @@ public sealed class SearchWordsTests
     public void A_wrong_date_is_a_problem(string typed)
     {
         Assert.Contains("isn't a date. Type it as in ", Read(typed).Problem, StringComparison.Ordinal);
-        Assert.False(Read(typed).IsEmpty && Read(typed).Problem is null);
     }
 
     [Theory]
