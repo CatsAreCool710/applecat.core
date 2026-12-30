@@ -200,21 +200,31 @@ public sealed class ExtensionList(ChatApp app)
             return missing;
         }
 
-        if (Find(known) is { } old)
+        var old = Find(known);
+        if (old is not null && old.IsPlugin != isPlugin)
         {
-            if (old.IsPlugin != isPlugin)
-            {
-                return $"There is a {(old.IsPlugin ? "plugin" : "script")} called {known} already";
-            }
-
-            Unload(old);
+            return $"There is a {(old.IsPlugin ? "plugin" : "script")} called {known} already";
         }
 
         var extension = new Extension(this, known, isPlugin, Path.Combine(isPlugin ? PluginFolder : ScriptFolder, "data", known));
         IDisposable? runner = null;
         try
         {
-            runner = isPlugin ? new PluginRunner(PluginPath(known)) : new ScriptRunner(extension, File.ReadAllText(Path.Combine(ScriptFolder, known + ".js")));
+            var source = isPlugin ? "" : File.ReadAllText(ScriptPath(known));
+            if (old is not null)
+            {
+                // A typing mistake in the editor mustn't take the running one away.
+                if (!isPlugin && FindMistake(source) is { } wrong)
+                {
+                    var problem = $"{wrong.What} in line {wrong.Line}";
+                    Note(known, problem);
+                    return problem;
+                }
+
+                Unload(old);
+            }
+
+            runner = isPlugin ? new PluginRunner(PluginPath(known)) : new ScriptRunner(extension, source);
 
             // It is in the list before it starts, since what it does then can reach it.
             _loaded.Add((extension, runner));
@@ -237,6 +247,8 @@ public sealed class ExtensionList(ChatApp app)
             _loaded.RemoveAll(l => l.Extension == extension);
             extension.Unload();
             runner?.Dispose();
+            app.UpdateRawLines();
+            UpdateConnecting();
             Change();
             return Words(e);
         }
@@ -528,6 +540,12 @@ public sealed class ExtensionList(ChatApp app)
             extension.Config.IsOn = false;
             Unload(extension);
             app.SaveSoon();
+        }
+        else if (app.Settings.Extensions.GetValueOrDefault(name) is { IsOn: true } config)
+        {
+            config.IsOn = false;
+            app.SaveSoon();
+            Change();
         }
     }
 

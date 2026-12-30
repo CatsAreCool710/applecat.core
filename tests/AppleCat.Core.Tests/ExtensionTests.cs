@@ -71,6 +71,16 @@ public sealed class ExtensionTests : IDisposable
 
     private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
 
+    [Fact]
+    public void A_typing_mistake_keeps_the_previous_script_running() => OneThread.Run(async () =>
+    {
+        await using var t = Start("applecat.command('hello', () => applecat.speak('still here'));");
+        Assert.Contains("line 1", Load(t, "own", "let = ;"), StringComparison.Ordinal);
+        t.Failures.Clear();
+        Assert.True(await Type(t, "/hello"));
+        Assert.Equal("still here", Said(t)[^1]);
+    });
+
     [Theory]
     [InlineData("needs 0.1.0, API 99", "needs a newer AppleCat")]
     [InlineData("systems Elsewhere", "works only on Elsewhere")]
@@ -83,6 +93,38 @@ public sealed class ExtensionTests : IDisposable
         Assert.False(await Type(t, "/script load own"));
         Assert.Contains(message, Said(t)[^1], StringComparison.Ordinal);
         Assert.Null(all.Find("own"));
+    });
+
+    [Fact]
+    public void An_unloaded_script_can_be_turned_off_after_it_failed_at_the_start() => OneThread.Run(async () =>
+    {
+        await using var t = Start();
+        var all = t.App.Extensions;
+        Directory.CreateDirectory(all.ScriptFolder);
+        File.WriteAllText(all.ScriptPath("own"), "missing();");
+        t.App.Settings.Extensions["own"] = new() { IsOn = true };
+        all.Start();
+        Assert.Single(t.Failures);
+        t.Failures.Clear();
+        Assert.False(await Type(t, "/plugin unload own"));
+        Assert.True(await Type(t, "/script unload OWN"));
+        Assert.Equal("own won't be loaded at the start any more", Said(t)[^1]);
+        Assert.False(t.App.Settings.Extensions["own"].IsOn);
+        all.Start();
+        Assert.Empty(t.Failures);
+    });
+
+    [Fact]
+    public void A_failed_script_leaves_no_capability_to_be_asked_for() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), folder: _folder) { Server = server };
+        Assert.Contains("missing", Load(t, "own", "applecat.wantCapability('example.org/badges'); missing();"), StringComparison.Ordinal);
+        t.Failures.Clear();
+        await t.App.StartAsync();
+        await server.Accept("message-tags example.org/badges");
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.DoesNotContain(await server.Rest(t), line => line.StartsWith("CAP REQ", StringComparison.Ordinal) && line.Contains("example.org/badges", StringComparison.Ordinal));
     });
 
     [Fact]
