@@ -721,15 +721,20 @@ public sealed class Wording(Func<Preferences> preferences)
         _ => "Not connected",
     };
 
-    public static string Disconnected(DisconnectedEvent e)
+    public static string Disconnected(DisconnectedEvent e) => Disconnected(e, early: true, plain: false);
+
+    internal static string Disconnected(DisconnectedEvent e, bool early, bool plain)
     {
         var what = e.Reason switch
         {
             DisconnectReason.Requested => "Disconnected",
+            DisconnectReason.Unreachable when NoSuchHost(e.Detail) => "There is no server by that name, or no internet",
             DisconnectReason.Unreachable => "Couldn't reach the server",
             DisconnectReason.ProxyFailed => "Proxy connection failed",
             DisconnectReason.CertificateRefused => "The server's certificate can't be trusted",
+            DisconnectReason.EncryptionFailed when early => "The port may be the wrong one. Encrypted connections are usually on port 6697",
             DisconnectReason.EncryptionFailed => "Encryption couldn't be set up",
+            DisconnectReason.Lost when plain => "Connection lost. This port may be for encrypted connections",
             DisconnectReason.Lost => "Connection lost",
             DisconnectReason.TimedOut => "The server stopped answering",
             DisconnectReason.LoginFailed => "Login failed",
@@ -740,8 +745,15 @@ public sealed class Wording(Func<Preferences> preferences)
             _ => "AppleCat error",
         };
         what += Because(e.Detail);
-        return e.RetryIn is { } wait ? $"{what.TrimEnd('.')}. Trying again in {Duration(wait)}{(e.LeavesIPv6 ? ", over IPv4 if possible" : "")}" : what;
+        return e.RetryIn is { } wait ? $"{what.TrimEnd().TrimEnd('.')}. Trying again in {Duration(wait)}{(e.LeavesIPv6 ? ", over IPv4 if possible" : "")}" : what;
     }
+
+    private static bool NoSuchHost(string detail) =>
+        detail.StartsWith("No such host", StringComparison.OrdinalIgnoreCase)
+        || detail.StartsWith("Resource temporarily unavailable", StringComparison.OrdinalIgnoreCase)
+        || detail.StartsWith("Name or service not known", StringComparison.OrdinalIgnoreCase)
+        || detail.StartsWith("Temporary failure in name resolution", StringComparison.OrdinalIgnoreCase)
+        || detail.StartsWith("nodename nor servname provided", StringComparison.OrdinalIgnoreCase);
 
     public static string LoginFailed(LoginFailedEvent e) => e.Failure switch
     {

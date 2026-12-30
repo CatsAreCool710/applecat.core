@@ -55,6 +55,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Whose WHOIS answer a window is to show, and when it was asked for.</summary>
     private (string Nick, long At)? _whoisFor;
     private bool _wasConnected;
+    private bool _heardFromServer;
     private bool _isSlow;
     private readonly Dictionary<string, long> _soundedAt = [];
 
@@ -2940,6 +2941,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void TakeIn(IrcEvent happened, MessageEvent? bridge)
     {
+        if (happened is RawLineEvent { IsFromServer: true } or RegisteredEvent or ReadyEvent or ServerReplyEvent
+            or CapabilitiesChangedEvent or ServerRulesChangedEvent or OwnModeChangedEvent or MessageEvent { IsHistory: false })
+        {
+            _heardFromServer = true;
+        }
+
         switch (happened)
         {
             case RawLineEvent raw:
@@ -4140,7 +4147,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         _sentElsewhere.Clear();
         App.Later.Left(this);
-        var text = Wording.Disconnected(e);
+        var early = !_wasConnected && !_heardFromServer;
+        _heardFromServer = false;
+        var plain = early && !(Config.Servers.ElementAtOrDefault(ServerIndex)?.IsEncrypted(Config.UseTls) ?? Config.UseTls)
+            && !(Config.UseTls && Config.Bouncer != BouncerKind.None);
+        var text = Wording.Disconnected(e, early, plain);
         TellSplits(all: true);
         _splitUsers.Clear();
         _registering?.TrySetResult(new AccountAnswer(false, false, "The connection was lost"));
@@ -4172,7 +4183,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         _cantConnect = e.Reason != DisconnectReason.Requested && (!_wasConnected || e.RetryIn is null);
-        LastProblem = e.Reason == DisconnectReason.Requested ? null : Wording.Disconnected(e with { RetryIn = null });
+        LastProblem = e.Reason == DisconnectReason.Requested ? null : Wording.Disconnected(e with { RetryIn = null }, early, plain);
         OnPropertyChanged(nameof(StateText));
         App.LookAtList();
         _wasConnected = false;
@@ -4289,7 +4300,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void NickRefused(NickRefusedEvent e)
     {
         AwayNick.Refused(e.Nick);
-        var text = $"The nick {e.Nick} was refused: {e.Detail}{(e.Trying is { } next ? $". Trying {next}" : "")}";
+        var text = $"The nick {e.Nick} was refused: {e.Detail}";
+        if (e.Trying is { } next)
+        {
+            text = $"{text.TrimEnd().TrimEnd('.')}. Trying {next}";
+        }
+
         if (e.Trying is not null && !_toldAboutNick)
         {
             _toldAboutNick = true;

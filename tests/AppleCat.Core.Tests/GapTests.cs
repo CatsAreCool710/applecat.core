@@ -283,6 +283,6 @@ public sealed class GapTests
 
     [Fact]
     public void A_sentence_ends_once() => Assert.Equal(
-        "Couldn't reach the server: No such host. Trying again in 5 seconds",
+        "There is no server by that name, or no internet: No such host. Trying again in 5 seconds",
         Wording.Disconnected(new DisconnectedEvent(DisconnectReason.Unreachable, "No such host.", TimeSpan.FromSeconds(5), null)));
 }
