@@ -81,32 +81,32 @@ Times are a `Date`, and how long something takes, such as `lag`, `retryIn` and `
 
 ### From networks
 
-Each has `e.network`, `e.where` (the buffer it belongs to, or `null` when that isn't open), `e.time` and `e.isHistory`. Stopping a message is as if it never came. Of anything else, only the telling is stopped: someone who quits is still gone from the list of people. Messages of people you ignore don't come, and the key of a channel is `[hidden]`.
+Each has `e.network`, `e.where` (the buffer it belongs to, or `null` when that isn't open), `e.time`, `e.isHistory` and `e.tags` (extra details from the server). `e.isAside` marks something from another time sent along with a page of history, such as a later reaction. Stopping a message is as if it never came. Of anything else, only the telling is stopped: someone who quits is still gone from the list of people. Messages of people you ignore don't come, and the key of a channel is `[hidden]`.
 
 `sender` has `name`, `user` and `host`, and so has `by`, but for `topic` and `topicSetBy`, where it is a text. `user`, `before` and `after` are a person, as in the `people` of a [buffer](#a-buffer). Each of `members` has a `user` and a `status`.
 
 These are the names, each with what it has besides. `any` stands for all of them, and `e.type` is the name.
 
 - `connectionState`: The connection's state changed. `state`.
-- `disconnected`: A connection ended or couldn't be opened. `reason`, `detail`, `retryIn`, `certificate`.
+- `disconnected`: A connection ended or couldn't be opened. `reason`, `detail`, `retryIn`, `certificate`. `leavesIPv6` says whether AppleCat will now prefer IPv4.
 - `lag`: How long the server took to answer. `lag`.
 - `rawLine`: A line as sent or received, with anything secret hidden. `line`, `isFromServer`.
 - `registered`: The server let us in under this nick. `nick`.
-- `ready`: The server has finished its greeting, so channels can be joined.
+- `ready`: The server has finished its greeting, so channels can be joined. `bouncer` tells the kind of bouncer, or `none`.
 - `channelsNotRestored`: The server kept us connected but left out some channels we were in. `channels` lists their names.
 - `bouncerReturned`: The bouncer reached its network again while we stayed connected to it. The server there may be another one.
-- `capabilitiesChanged`: The capabilities now in use. `enabled`.
+- `capabilitiesChanged`: The capabilities now in use. `enabled`. `offered` has everything the server offers, `refused` what it offered but refused, `rejected` the changes it just refused and `withdrawn` what it took back. `keepsProfiles` says whether people can have profiles.
 - `serverRulesChanged`: What the server says about itself changed. `rules`.
 - `serverSupport`: One line of what the server supports, as it sent it. `tokens`, `text`.
 - `ownAccountChanged`: Logged in to an account, or out of it when the account is null. `account`.
 - `loginFailed`: Logging in failed. `failure`, `detail`.
 - `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
-- `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`.
-- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `senderRoles`, `note`, `relayedBy`, `isFromBot`, `isEncrypted`, `isPrivateInChannel`, `isPublic`. Leave alone what is `isFromBot`, or two programs can answer each other for ever. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. `isTalk` (API 11) is whether a person says it now to everyone: a public message that isn't old, an action, a notice or from a bot. That is what a game or count for a channel takes, and it never repeats another. [Writing a game](games.md) tells more.
+- `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`. `onlyFor` says who in a channel can read it.
+- `message`: A message, from someone else or from us. `sender`, `conversation`, `text`, `kind`, `isOwn`, `messageId`, `replyTo`, `account`, `senderRoles`, `note`, `relayedBy`, `isFromBot`, `isEncrypted`, `isPrivateInChannel`, `isPublic`, `sendId` and `isFromServerOperator`. `logEvent` names what happened in a report to a server operator. Leave alone what is `isFromBot`, or two programs can answer each other for ever. `isPublic` is whether everyone in the channel could read it. It is false for a private message that is shown in a channel, one that is only for ops (`onlyFor`), and one that was encrypted. `isTalk` (API 11) is whether a person says it now to everyone: a public message that isn't old, an action, a notice or from a bot. That is what a game or count for a channel takes, and it never repeats another. [Writing a game](games.md) tells more.
 - `sendFailed`: A message of ours didn't get through. `sendId`, `target`, `text`, `detail`, `mayHaveArrived`.
-- `ctcpRequest`: Someone's program asked ours something, such as its version. `sender`, `target`, `command`, `argument`, `wasAnswered`.
+- `ctcpRequest`: Someone's program asked ours something, such as its version. `sender`, `target`, `command`, `argument`, `wasAnswered`. `account` is the sender's account if known.
 - `ctcpReply`: An answer to a question we asked someone's program. `sender`, `command`, `argument`.
-- `joined`: Someone joined a channel. `channel`, `user`, `isSelf`.
+- `joined`: Someone joined a channel. `channel`, `user`, `isSelf`. `isNetjoin` means two servers are back together. `isUnwanted` means we closed the channel while waiting to join and are leaving again.
 - `parted`: Someone left a channel. `channel`, `user`, `reason`, `isSelf`.
 - `kicked`: Someone was removed from a channel. `channel`, `nick`, `by`, `reason`, `isSelf`.
 - `quit`: Someone left the network. `user`, `reason`, `channels`, `isNetsplit`.
@@ -118,20 +118,20 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `topicSetBy`: Who set a channel's topic, and when. `channel`, `by`, `setAt`.
 - `channelCreated`: When a channel was made, sent with its modes. `channel`, `createdAt`.
 - `members`: Everyone in a channel, sent after joining and whenever the list is asked for. `channel`, `members`.
-- `userChanged`: Someone's details changed: their account, host, real name or being away. `before`, `after`, `awayReason`.
+- `userChanged`: Someone's details changed: their account, host, real name or being away. `before`, `after`, `awayReason`. `isLookedUp` means we asked for the account after a join.
 - `ownAwayChanged`: We became away, or came back. `isAway`.
-- `awayReply`: Someone is away, told when we message them. `nick`, `reason`.
+- `awayReply`: Someone is away, told when we message them. `nick`, `reason`. `away` gives details such as when they went away, if known.
 - `invited`: Someone was invited to a channel: us, or another person when the server tells operators. `channel`, `nick`, `by`, `isSelf`.
 - `whois`: What the server knows about someone, asked for with Whois. `user`, `server`, `channels`, `idle`, `signedOn`, `awayReason`, `isOperator`, `isSecure`, `other`.
-- `listedChannel`: One channel from the network's list. `channel`, `users`, `topic`.
+- `listedChannel`: One channel from the network's list. `channel`, `users`, `topic`. `modes` gives the channel modes when the server includes them.
 - `listEnded`: The end of the network's channel list.
 - `channelList`: A whole list of a channel, asked for with its mode alone. `channel`, `mode`, `entries`.
 - `messageOfTheDay`: The server's message of the day. `lines`.
 - `joinFailed`: A channel couldn't be joined. `channel`, `code`, `detail`.
 - `channelForwarded`: A channel sent us to another one instead. `channel`, `to`, `detail`.
 - `channelKeyChanged`: A channel got a key, or has none any more. `channel`, `key`, which is `[hidden]` or `null`.
-- `serverReply`: Anything else the server said, such as a command that AppleCat doesn't know. `severity`, `code`, `context`, `text`, `parameters`.
-- `lineSkipped`: A line that made our own code fail. `command`, `detail`.
+- `serverReply`: Anything else the server said, such as a command that AppleCat doesn't know. `severity`, `code`, `context`, `text`, `parameters`. `command` and `source` tell what it answered and who sent it.
+- `lineSkipped`: A line that made our own code fail. `command`, `detail`. `isOurs` means it was on its way out.
 - `typing`: Someone started or stopped typing. `sender`, `conversation`, `state`.
 - `clientTag`: Another program put a tag on a message without text, for others of its kind. `sender`, `conversation`, `name`, `value`.
 - `reaction`: Someone reacted to a message, or took a reaction back. `sender`, `conversation`, `messageId`, `reaction`, `isAdded`, `isOwn`.
@@ -287,7 +287,7 @@ A few functions of your own don't need a library. One is worth it when several s
 - `openLink(address)` opens a page of a website in the browser. Do that only when the user asked for it. Needs API 11.
 - `page(title, markdown)` shows a text in Markdown in a window, with its headings.
 - `status(text, name)` puts a short text in the status bar, which Say status reads. `null` takes it away.
-- `copy(text)` puts a text on the clipboard. `browse(address)` opens a web page. `openSettings()` opens the script's page in the settings.
+- `copy(text)` puts a text on the clipboard. `browse(address)` is the older name of `openLink(address)` and does the same. Use `openLink` in new scripts. `openSettings()` opens the script's page in the settings.
 - `transfers` are the files that were offered, sent and received: each with `nick`, `network` (its name), `name`, `size`, `moved`, `percent`, `state` (`offered`, `waiting`, `running`, `done` or `failed`), `isSending`, `path`, `problem`, `accept()`, `decline()` and `stop()`.
 - `setting(name, { about, default, choices, least, most, lines, secret, tab, variables, presets })` returns an object whose `value` is the setting now. Write `greeting.value = "Hi"` to change it as with `/set`. A value outside the choices or range throws an error and leaves the old value in place. Each script with settings has a page in the settings window, and `/set` has them too. `about` is what the setting is called there. With `variables: true` it is a text for `fill` with variables such as `$N` in it, so the settings list those of the script, or all when it adds none, and show an example. `presets` has texts to choose from, as `{ "Short": "$artist" }`.
   - `default: true` or `false` makes it a check box.
@@ -299,9 +299,10 @@ A few functions of your own don't need a library. One is worth it when several s
 - `key(service, { page, about, command, check, optional, name, what })` is a key of the user's own for a site, such as an API key. See [Keys for sites](#keys-for-sites).
 - `conversationSetting(name, options)` is one that every channel and private chat has for itself, with the same options but `secret`. It is in Buffer settings, and `/set` changes it for the open buffer. It returns an object with `get(where)` and `set(where, value)`.
 - `variable(name, value, about)` sets a variable for aliases, messages and CTCP replies, until it is set again. `null` takes it away. `variable("song", …)` of a script `radio.js` is `$radio.song` everywhere, and only `$song` in the script's own settings and `fill`. See [Names of variables](#names-of-variables). `fill(text, conversation)` fills in the variables that `/variables` lists.
-- `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too.
+- `every(seconds, run)` and `after(seconds, run)` return a number for `stop(number)`. `setTimeout` and `setInterval` are there too. AppleCat checks timers once a second, so even `setTimeout(run, 100)` can take a second.
 - `get(name)` and `set(name, value)` for AppleCat's settings, by the names that `/set` has.
 - `networks`, `conversations`, `current`, `network(name)`, `conversation(name)`
+- `applecat.rekey(kept)` changes the keys of an object that began with a network name to use the network's key. Call it at the start and on `ready`, when AppleCat knows how the server compares nicks.
 - `run(command)`, `print(text, options)`: in the open buffer. For a menu item, `run("/roll", { own: true })` runs the script's own command or, if it has none by that name, AppleCat's. It skips aliases and commands of other extensions. This works on a network or a buffer too.
 - `speak(text)` has a text spoken, when the user lets scripts speak (`speech_scripts`), Do not disturb is off, and AppleCat is in front or may speak in the background. Ten within ten seconds are the most, unless `speech_scripts_limit` says otherwise.
 - `play(sound, about)` plays one of AppleCat's sounds, such as `"mention"`, or a sound file, such as `"dice.wav"`. `about` says what it means and is shown for those who don't hear it. Sounds follow the user's settings: volume, Do not disturb, and whether they play in the background. A script can play five of its own files in ten seconds. The answer is `false` when a file stays silent.
@@ -317,7 +318,7 @@ A few functions of your own don't need a library. One is worth it when several s
 
 ### A network
 
-- `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `applecat.network(key)` finds it again, and `rekey(kept)` changes the keys of an object that began with the name. Do that at the start and on `ready`, as only then it is known how the server compares nicks. `id` is only for as long as the script runs.
+- `key` is always the same for a network, whatever the user calls it. Use it for what you keep about one. `applecat.network(key)` finds it again. `id` is only for as long as the script runs.
 - `name`, `host` (needs API 4), `nick`, `account`, `isConnected`, `isAway`, `capabilities`, `server`, `conversations`, and `state`, which is `disconnected`, `connecting`, `loggingIn`, `connected`, `waitingToReconnect` or `disconnecting`
 - `traffic`: how much IRC used of the connection since AppleCat was started, as `linesReceived`, `bytesReceived`, `linesSent` and `bytesSent`. Needs API 3.
 - `keepsHistory(name)` says whether the user's messages in a channel or private chat are saved on this computer, also when it isn't open. Don't keep what is said where they aren't. Needs API 7.
@@ -325,6 +326,7 @@ A few functions of your own don't need a library. One is worth it when several s
 - `say(target, text)` and `notice(target, text)` are promises of whether it went out. `send(command, ...parameters)`, `raw(line)`
 - `whisper(nick, text)` sends a notice to one person, without a line for the user, such as the cards of a player. Needs API 11.
 - `print(text, options)`, `run(command)`, `connect()`, `disconnect(reason)`
+- `toString()` and `toJSON()` give the network's name.
 
 ### A buffer
 
@@ -337,6 +339,7 @@ A few functions of your own don't need a library. One is worth it when several s
 - `tell(text)` says it in a channel or chat, as an action when it starts with `/me `, and only shows it to you in a server's window.
 - `print(text, { level, speak, notify, isError })` adds a line that only you see. It is spoken when the buffer is open, unless `speak` says otherwise. `notify: true` shows a notification too. `picture` and `pictureText` put a picture under it, such as `print("Your card", { picture: "queen.png", pictureText: "Queen of hearts" })`.
 - `run(command)`, `open()`, `close()`
+- `toString()` and `toJSON()` give the buffer's name.
 - Each of `people` has `nick`, `user`, `host`, `account`, `realName`, `isAway`, `isBot`, `isServerOperator` and `status`, such as `@+`. What the server didn't tell is `null`. `person(nick)` is one of them, or `null`.
 
 ### Servers with more to them
@@ -373,7 +376,7 @@ In a plugin these are `WantCapability`, `Tags`, `ServerReplyEvent`, `SenderRoles
 All of these return promises.
 
 - `fetch(address, { method, headers, body, form, redirect })`: the answer has `ok`, `status`, `url`, `headers`, `text()` and `json()`. `headers` is a `Map` with names in small letters, as in `answer.headers.get("content-type")`. An answer can have ten megabytes and has to come within thirty seconds. When you use a proxy for the open network, or for another that is connected, it goes through that proxy. `form` sends what a web page's form would, such as `{ title: "Cat", file: { path } }`. With `redirect: "manual"` an answer that leads elsewhere isn't followed, so a key in `headers` goes to no other site.
-- `new URL(address, base)`: the parts of an address, as in a browser: `href`, `protocol`, `hostname`, `port`, `pathname`, `search`, `hash`, and `searchParams.get(name)`. They can be read, but not changed. It throws when the text is no address, and `URL.canParse(address)` says so before. Needs API 11.
+- `new URL(address, base)`: the parts of an address, as in a browser: `href`, `protocol`, `username`, `host`, `hostname`, `port`, `origin`, `pathname`, `search`, `hash` and `searchParams`. `host` includes the port when given. `origin` includes the protocol and host. `searchParams.get(name)` reads a value. `toString()` and `toJSON()` give `href`. They can be read, but not changed. It throws when the text is no address, and `URL.canParse(address)` says so before. Needs API 11.
 - `files.read(path)`, `files.write(path, text)`, `files.append(path, text)`, `files.list(folder)`, `files.exists(path)`, `files.remove(path)`. A path without a folder is in the script's own folder, which `list` without a folder lists too. Names of folders end in `/` there.
 - `programs.run(program, ...parameters)`: gives `code`, `output` and `errors` when it has ended.
 

@@ -1072,8 +1072,7 @@ public sealed class ExtensionTests : IDisposable
         Assert.Same(message, t.App.Extensions.Filter(t.Network, message));
     });
 
-    [Fact]
-    public void Every_event_is_in_the_guide()
+    private static string ScriptGuide()
     {
         // These tests also run where there is no source.
         var at = new DirectoryInfo(AppContext.BaseDirectory);
@@ -1083,11 +1082,69 @@ public sealed class ExtensionTests : IDisposable
         }
 
         Assert.SkipWhen(at is null, "The guide isn't beside these tests");
-        var guide = File.ReadAllText(Path.Combine(at!.FullName, "docs", "scripting.md"));
-        Assert.All(EventKinds.All, k => Assert.Contains($"- `{k}`:", guide, StringComparison.Ordinal));
-        var told = System.Text.RegularExpressions.Regex.Matches(guide[guide.IndexOf("### From networks", StringComparison.Ordinal)..guide.IndexOf("## Everything a script has", StringComparison.Ordinal)], @"(?m)^- `(\w+)`:").Select(m => m.Groups[1].Value);
-        Assert.Empty(told.Except(EventKinds.All));
+        return File.ReadAllText(Path.Combine(at!.FullName, "docs", "scripting.md"));
     }
+
+    [Fact]
+    public void Every_event_is_in_the_guide()
+    {
+        var guide = ScriptGuide();
+        var events = guide[guide.IndexOf("### From networks", StringComparison.Ordinal)..guide.IndexOf("## Everything a script has", StringComparison.Ordinal)];
+        var told = System.Text.RegularExpressions.Regex.Matches(events, @"(?m)^- `(\w+)`:.*").ToDictionary(m => m.Groups[1].Value, m => m.Value, StringComparer.Ordinal);
+        Assert.Empty(told.Keys.Except(EventKinds.All));
+        var missing = new List<string>();
+        foreach (var kind in EventKinds.All)
+        {
+            Assert.True(told.TryGetValue(kind, out var line), kind);
+            foreach (var property in EventKinds.Find(kind)!.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                var name = ScriptValues.Lower(property.Name);
+                if (property.CanRead && !line.Contains($"`{name}`", StringComparison.Ordinal) && !events.Contains($"`e.{name}`", StringComparison.Ordinal))
+                {
+                    missing.Add($"{kind}.{name}");
+                }
+            }
+        }
+
+        Assert.True(missing.Count == 0, string.Join(", ", missing));
+    }
+
+    [Fact]
+    public void The_names_a_script_sees_are_in_the_guide() => OneThread.Run(async () =>
+    {
+        var guide = ScriptGuide();
+        await using var t = Start("""
+            applecat.command("names", (text, where) => {
+              const names = Object.getOwnPropertyNames;
+              const all = value => [...names(value), ...names(Object.getPrototypeOf(value))].filter(n => n !== "constructor");
+              const url = new URL("https://example.org/");
+              const lists = [names(applecat), all(where.network), all(where), names(where.lines(1)[0]), [...all(url), "canParse"]];
+              lists.forEach(list => where.print(list.join(" ")));
+            });
+            """);
+        t.Network.Handle(From("ann", "one"));
+        Assert.True(await Type(t, "/names"));
+        var lines = Texts(t).TakeLast(5).ToArray();
+        var missing = new List<string>();
+        void Check(int index, string kind, string section)
+        {
+            foreach (var name in lines[index].Split(' '))
+            {
+                if (name != "password" && !System.Text.RegularExpressions.Regex.IsMatch(section, $@"`(?:applecat\.|URL\.)?{name}(?:`|\()"))
+                {
+                    missing.Add($"{kind}.{name}");
+                }
+            }
+        }
+
+        string Part(string start, string end) => guide[guide.IndexOf(start, StringComparison.Ordinal)..guide.IndexOf(end, StringComparison.Ordinal)];
+        Check(0, "applecat", guide);
+        Check(1, "network", Part("### A network", "### A buffer"));
+        Check(2, "buffer", Part("### A buffer", "### Servers with more to them"));
+        Check(3, "line", Part("- `lines(count)`", "- `line(id)`"));
+        Check(4, "URL", Part("- `new URL(", "- `programs.run"));
+        Assert.True(missing.Count == 0, string.Join(", ", missing));
+    });
 
     [Fact]
     public void Scripts_leave_messages_whole_and_hear_nothing_of_the_ignored() => OneThread.Run(async () =>
