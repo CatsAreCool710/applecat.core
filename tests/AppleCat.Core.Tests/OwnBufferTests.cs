@@ -53,6 +53,36 @@ public sealed class OwnBufferTests
 
     private static string[] Chat(Conversation c) => [.. c.Lines.Where(l => l.IsChat).Select(l => $"{l.From} {l.PlainText}".Trim())];
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_channel_can_move_both_ways_between_buffers(bool command) => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out _, out _);
+        Say(t, "#cats", "hello");
+        var one = t.App.AddWindow("one", Levels.None)!;
+        var two = t.App.AddWindow("two", Levels.None)!;
+        foreach (var window in new[] { one, two, one })
+        {
+            t.App.Current = window;
+            if (command)
+            {
+                t.Listener.Take();
+                Assert.True(await Type(t, "/buffer add #cats"));
+                Assert.Contains(t.Listener.Take(), s => s.Contains($"{window.Name} has #cats", StringComparison.Ordinal));
+            }
+            else
+            {
+                Assert.True(t.App.Hold(window, cats));
+            }
+
+            Assert.Same(window, cats.Buffer);
+            Assert.Same(cats, Assert.Single(window.Parts));
+            Assert.Equal(["#cats hello"], Chat(window));
+            Assert.Empty(window == one ? two.Parts : one.Parts);
+        }
+    });
+
     [Fact]
     public void Several_channels_are_in_one_buffer_by_time_and_each_line_says_its_own() => OneThread.Run(async () =>
     {

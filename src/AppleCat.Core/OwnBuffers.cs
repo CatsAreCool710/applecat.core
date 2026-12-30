@@ -324,7 +324,19 @@ public sealed partial class ChatApp
     /// <summary>Finds what belongs in each of the user's buffers and is open now.</summary>
     private void LookAtParts()
     {
-        foreach (var window in Windows.ToList())
+        // A buffer earlier in the list may be taking a channel from a later one.
+        var windows = Windows.ToList();
+        foreach (var window in windows)
+        {
+            bool Stays(Conversation part) => window.Window!.Places.Exists(p =>
+                p.Network == part.Network.Config.Id && part.Network.Names.Equals(p.Name, part.Name));
+            if (window.Parts.Any(p => !Stays(p)))
+            {
+                window.SetParts([.. window.Parts.Where(Stays)]);
+            }
+        }
+
+        foreach (var window in windows)
         {
             if (window.Window!.Places.Count == 0 && window.Parts.Count == 0)
             {
