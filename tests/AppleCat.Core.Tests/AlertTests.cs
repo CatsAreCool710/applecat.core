@@ -40,6 +40,76 @@ public sealed class AlertTests
         return t;
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("half a sentence")]
+    public void A_reply_that_cannot_be_sent_waits_beside_the_draft(string draft) => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _, []);
+        var ann = t.Network.OpenChat("ann");
+        t.App.Current = ann;
+        ann.Draft = draft;
+        t.Network.Handle(Said("ann", "hello", "me"));
+        var alert = Assert.Single(t.Alerts);
+        Assert.False(await alert.ReplyAsync("one moment"));
+        Assert.Equal(draft, ann.Draft);
+        Assert.Equal("one moment", ann.TakeWaiting());
+        Assert.Empty(ann.TakeWaiting());
+
+        var box = draft;
+        ann.TextWaiting += () => box = string.Join(' ', new[] { box, ann.TakeWaiting() }.Where(s => s.Length > 0));
+        Assert.False(await alert.ReplyAsync("another"));
+        Assert.Equal(draft.Length == 0 ? "another" : draft + " another", box);
+        Assert.Empty(ann.TakeWaiting());
+        Assert.Equal(draft, ann.Draft);
+    });
+
+    [Fact]
+    public void The_box_takes_everything_waiting_for_it_once() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, []);
+        a.Give("one");
+        a.Give("two");
+        t.App.Current = a;
+        a.Draft = "the box before switching";
+        t.App.Current = t.Network.Server;
+        Assert.Equal("one two", a.TakeWaiting());
+        Assert.Empty(a.Waiting);
+        Assert.Equal("the box before switching", a.Draft);
+    });
+
+    [Theory]
+    [InlineData("ann")]
+    [InlineData("#a")]
+    public void A_reply_to_a_closed_buffer_waits_in_the_reopened_one(string name) => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _, []);
+        t.Network.Handle(Said("ann", "me: hello", name));
+        var alert = Assert.Single(t.Alerts);
+        await t.Network.CloseAsync(alert.Conversation);
+        Assert.Null(t.Network.Find(name));
+        Assert.False(await alert.ReplyAsync("one moment"));
+        Assert.NotNull(t.Network.Find(name));
+        Assert.NotSame(alert.Conversation, t.Network.Find(name));
+        Assert.Equal("one moment", t.Conversation(name).TakeWaiting());
+        Assert.Empty(alert.Conversation.Waiting);
+    });
+
+    [Fact]
+    public void A_reply_to_a_removed_network_can_be_copied() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _, []);
+        var other = t.App.AddNetwork(new NetworkConfig { Name = "Other", Host = "irc.test", Nick = "me" });
+        t.Network.Handle(Said("ann", "hello", "me"));
+        var alert = Assert.Single(t.Alerts);
+        await t.App.RemoveNetworkAsync(t.Network, forgetsHistory: false);
+        t.Listener.Take();
+        Assert.False(await alert.ReplyAsync("one moment"));
+        Assert.Contains(other.Server.Lines, l => l.Text.Contains("one moment", StringComparison.Ordinal));
+        Assert.Contains(t.Listener.Said, s => s.Contains("one moment", StringComparison.Ordinal));
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("message box", StringComparison.Ordinal));
+    });
+
     [Fact]
     public void A_notification_ends_when_read_closed_or_removed_except_for_a_test() => OneThread.Run(async () =>
     {

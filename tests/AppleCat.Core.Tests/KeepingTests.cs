@@ -219,7 +219,8 @@ public sealed class KeepingTests : IDisposable
         t.App.IsActive = false;
         t.Network.Handle(From("bob", "psst", "bob"));
         Assert.False(await t.Alerts[^1].ReplyAsync("one moment"));
-        Assert.Equal("one moment", t.Conversation("bob").Draft);
+        Assert.Empty(t.Conversation("bob").Draft);
+        Assert.Equal("one moment", t.Conversation("bob").TakeWaiting());
         Assert.True(t.Conversation("bob").Unread > 0);
     });
 

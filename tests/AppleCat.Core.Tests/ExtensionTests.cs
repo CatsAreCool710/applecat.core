@@ -72,6 +72,36 @@ public sealed class ExtensionTests : IDisposable
     private static List<string> Texts(TestApp t, string where = "ann") => [.. t.Conversation(where).Lines.Where(l => l.Kind != LineKind.Day).Select(l => l.PlainText)];
 
     [Fact]
+    public void A_script_gives_text_without_losing_the_draft() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("addwords", (text, where) => {
+              where.draft = text;
+              applecat.speak(where.draft);
+            });
+            """);
+        var ann = t.Conversation("ann");
+        ann.Draft = "started";
+        Assert.True(await Type(t, "/addwords more"));
+        Assert.Equal("started", ann.Draft);
+        Assert.Contains("started more", Said(t));
+        Assert.Equal("more", ann.TakeWaiting());
+    });
+
+    [Fact]
+    public void A_script_does_not_overwrite_the_open_box() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.command("addwords", (text, where) => { where.draft = text; });
+            """);
+        var client = new ExtensionWindowTests.Program { Input = "started" };
+        t.App.Client = client;
+        Assert.True(await Type(t, "/addwords more"));
+        Assert.Equal("started", client.Input);
+        Assert.Equal("more", t.Conversation("ann").TakeWaiting());
+    });
+
+    [Fact]
     public void What_a_plugin_needs_is_found_beside_it()
     {
         // No list of .NET says so in an app on a Mac.

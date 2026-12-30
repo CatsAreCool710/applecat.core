@@ -428,18 +428,7 @@ internal sealed class ScriptRunner : IDisposable
         Give("conversationLoadOlder", a => Later(Thing<Conversation>(a[0]) is var where && IsHidden(where) ? Task.FromResult(0) : where.Network.LoadOlderAsync(where), count => (double)count));
         Do("conversationOpen", a => App.Current = Thing<Conversation>(a[0]));
         Do("conversationClose", a => Watch(Thing<Conversation>(a[0]).Network.CloseAsync(Thing<Conversation>(a[0]))));
-        Do("setDraft", a =>
-        {
-            var where = Thing<Conversation>(a[0]);
-            if (where == App.Current && App.Client is { } client)
-            {
-                client.Input = Text(a, 1);
-            }
-            else
-            {
-                where.Draft = Text(a, 1);
-            }
-        });
+        Do("setDraft", a => Thing<Conversation>(a[0]).Give(Text(a, 1)));
         Do("print", a =>
         {
             if (Kept(a[0]) is { } where)
@@ -963,7 +952,7 @@ internal sealed class ScriptRunner : IDisposable
         "isCurrent" => where == App.Current,
         "isEncrypted" => where.IsEncrypted,
         "network" => Number(where.Network),
-        "draft" => IsHidden(where) ? "" : (where == App.Current && App.Client is { } client ? client.Input : where.Draft) is var draft && Commands.HasSecret(App, where, draft) ? "" : draft,
+        "draft" => IsHidden(where) ? "" : where.WithWaiting(where == App.Current && App.Client is { } client ? client.Input : where.Draft) is var draft && Commands.HasSecret(App, where, draft) ? "" : draft,
         "keepsHistory" => where.IsKept,
         "people" => List(where.People.Select(p =>
         {

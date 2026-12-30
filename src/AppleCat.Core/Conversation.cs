@@ -346,6 +346,37 @@ public sealed partial class Conversation : ObservableObject
     [ObservableProperty]
     private int _mentions;
 
+    private readonly List<string> _waiting = [];
+
+    /// <summary>Text for the message box, kept apart from what the user is writing.</summary>
+    public IReadOnlyList<string> Waiting => _waiting;
+
+    /// <summary>A reply, link or other text is ready for the box of this conversation.</summary>
+    public event Action? TextWaiting;
+
+    /// <summary>Adds text after what is already in the message box, even if it isn't open yet.</summary>
+    public void Give(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length > 0)
+        {
+            _waiting.Add(text);
+            TextWaiting?.Invoke();
+            Network.App.SaveSoon();
+        }
+    }
+
+    /// <summary>What to append to the message box, once.</summary>
+    public string TakeWaiting()
+    {
+        var text = string.Join(' ', _waiting);
+        _waiting.Clear();
+        return text;
+    }
+
+    internal string WithWaiting(string draft) => _waiting.Count == 0 ? draft
+        : draft.Length == 0 ? string.Join(' ', _waiting) : string.Join(' ', _waiting.Prepend(draft));
+
     /// <summary>What the message box holds while another conversation is open.</summary>
     public string Draft { get; set; } = "";
 

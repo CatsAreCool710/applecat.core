@@ -81,16 +81,38 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
             return false;
         }
 
-        if (await where.Network.App.AsUserAsync(() => where.IsPrivate ? where.Network.SayAsync(where, text)
-            : where.Network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId)))
+        var network = where.Network;
+        var app = network.App;
+        if (app.Networks.Contains(network) && await app.AsUserAsync(() => where.IsPrivate ? network.SayAsync(where, text)
+            : network.SayAsync(where, Replies.Write(where, Line, text), replyTo: Line.MessageId)))
         {
             where.MarkAllRead();
             return true;
         }
 
         // It was typed outside the message box, and would be gone.
-        where.Draft = where.Draft.Length == 0 ? text : $"{where.Draft.TrimEnd()} {text}";
-        where.Network.App.Announcer.Say($"What you wrote is in the message box of {where.SpokenTitle}");
+        if (!app.Networks.Contains(network))
+        {
+            var answer = $"Not sent to {where.SpokenTitle}, because {network.Title} was removed: {text}";
+            if ((app.Current?.Network ?? app.Networks.FirstOrDefault()) is { } other)
+            {
+                app.Reply(other.Server, answer);
+            }
+            else
+            {
+                app.Announcer.Say(answer);
+            }
+
+            return false;
+        }
+
+        if (where.IsClosed)
+        {
+            where = where.IsPrivate ? network.OpenChat(where.Name) : network.OpenLeft(where.Name);
+        }
+
+        where.Give(text);
+        app.Announcer.Say($"What you wrote is in the message box of {where.SpokenTitle}");
         return false;
     }
 }
