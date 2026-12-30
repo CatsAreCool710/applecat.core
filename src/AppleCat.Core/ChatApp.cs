@@ -371,6 +371,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public Uploads Uploads => field ??= new Uploads(this);
 
+    internal bool SavesSettings => _store is not null;
+
     /// <summary>Mentions, links, and going from one message with some words to the next.</summary>
     public Finding Finding => field ??= new Finding(this);
 
@@ -2338,7 +2340,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         {
             if (_store is not null)
             {
-                await save(_store, WithoutSecrets());
+                var settings = WithoutSecrets();
+                Uploads.KeepDrafts(settings);
+                await save(_store, settings);
                 _savingProblem = null;
             }
 

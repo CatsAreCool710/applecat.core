@@ -635,10 +635,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         var config = conversation.Remember();
         var draft = conversation.WithWaiting(conversation.Draft);
-        config.Draft = conversation.IsKept && !Encrypts(conversation.Name) && Otr.StateOf(conversation.Name) == OtrState.Off
-            && !App.DirectChats.IsSecret(this, conversation.Name) && !Commands.HasSecret(App, conversation, draft) ? draft : "";
+        config.Draft = CanKeepDraft(conversation, draft) ? draft : "";
         config.IsDraftTyped = config.Draft.Length > 0 && conversation.IsDraftTyped && conversation.Waiting.Count == 0;
     }
+
+    internal bool CanKeepDraft(Conversation conversation, string draft) =>
+        conversation.IsKept && !Encrypts(conversation.Name) && Otr.StateOf(conversation.Name) == OtrState.Off
+        && !App.DirectChats.IsSecret(this, conversation.Name) && !Commands.HasSecret(App, conversation, draft);
 
     public void CheckNow() => _irc?.CheckNow();
 

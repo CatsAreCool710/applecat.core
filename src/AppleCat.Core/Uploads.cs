@@ -32,6 +32,9 @@ public sealed class Upload(Conversation where, string name, long size, Stream co
 
     public long Size { get; } = size;
 
+    /// <summary>The text from the message box, or null for a file.</summary>
+    public string? Text { get; internal init; }
+
     /// <summary>How much of it went out, in percent.</summary>
     public int Percent
     {
@@ -61,6 +64,41 @@ public sealed class Uploads(ChatApp app)
     private readonly List<Upload> _running = [];
 
     public IReadOnlyList<Upload> Running => _running;
+
+    /// <summary>Ask before closing when these texts would be lost. Others come back in the message box.</summary>
+    public IReadOnlyList<Upload> UnsavedTexts => [.. _running.Where(u => u.Text is not null && !CanKeep(u))];
+
+    private bool CanKeep(Upload upload)
+    {
+        var where = upload.Where;
+        return upload.Text is { } text && app.SavesSettings && app.Networks.Contains(where.Network)
+            && app.Settings.Networks.Contains(where.Network.Config) && where.Network.CanKeepDraft(where, text);
+    }
+
+    // Only the copy for the disk. A chat closed and opened again while sending mustn't have the text twice.
+    internal void KeepDrafts(Settings saved)
+    {
+        for (var i = _running.Count - 1; i >= 0; i--)
+        {
+            var upload = _running[i];
+            if (upload.Text is not { } text || !CanKeep(upload))
+            {
+                continue;
+            }
+
+            var where = upload.Where;
+            var conversations = saved.Networks[app.Settings.Networks.IndexOf(where.Network.Config)].Conversations;
+            var config = conversations.Find(c => where.Network.Names.Equals(c.Name, where.Name));
+            if (config is null)
+            {
+                config = new ConversationConfig { Name = where.Name };
+                conversations.Add(config);
+            }
+
+            config.Draft = config.Draft.Length > 0 ? text + "\n" + config.Draft : text;
+            config.IsDraftTyped = false;
+        }
+    }
 
     /// <summary>
     /// A file is at the server, and this is its link. A window puts it in the message box, so that
@@ -127,11 +165,13 @@ public sealed class Uploads(ChatApp app)
     public Task<bool> SendTextAsync(Conversation where, string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return SendAsync(where, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n"))), "text.txt");
+        return SendAsync(where, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n"))), "text.txt", isCleaned: false, text);
     }
 
     /// <summary>Puts a long text on the paste site in the settings, which everyone with the link can read.</summary>
-    public async Task<bool> PasteAsync(Conversation where, string text)
+    public Task<bool> PasteAsync(Conversation where, string text) => PasteAsync(where, text, isFile: false);
+
+    private async Task<bool> PasteAsync(Conversation where, string text, bool isFile)
     {
         ArgumentNullException.ThrowIfNull(where);
         ArgumentNullException.ThrowIfNull(text);
@@ -148,6 +188,7 @@ public sealed class Uploads(ChatApp app)
             return false;
         }
 
+        var draft = isFile ? null : text;
         text = text.ReplaceLineEndings("\n");
         await using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
         return await SendAsync(where, content, "The text", async stop =>
@@ -155,7 +196,7 @@ public sealed class Uploads(ChatApp app)
             using var own = new HttpClientHandler { UseCookies = false };
             using var web = Web(where.Network, own);
             return await site.SendAsync(web, text, stop);
-        });
+        }, text: draft);
     }
 
     /// <summary>Puts a text file there.</summary>
@@ -178,7 +219,7 @@ public sealed class Uploads(ChatApp app)
                 return false;
             }
 
-            return await PasteAsync(where, text);
+            return await PasteAsync(where, text, isFile: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -215,7 +256,7 @@ public sealed class Uploads(ChatApp app)
     /// <summary>Sends what is in a stream, and closes it.</summary>
     public Task<bool> SendAsync(Conversation where, Stream content, string name) => SendAsync(where, content, name, isCleaned: false);
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, bool isCleaned)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, bool isCleaned, string? text = null)
     {
         await using var _ = content;
         var network = where.Network;
@@ -228,15 +269,20 @@ public sealed class Uploads(ChatApp app)
         }
 
         return await SendAsync(where, content, name, stop => site is null
-            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), isCleaned);
+            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), isCleaned, text);
     }
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, bool isCleaned = false)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, bool isCleaned = false, string? text = null)
     {
         var network = where.Network;
         using var stop = new CancellationTokenSource();
-        var upload = new Upload(where, name, content.Length, content, stop) { SaidAt = app.Clock.GetTimestamp() };
+        var upload = new Upload(where, name, content.Length, content, stop) { SaidAt = app.Clock.GetTimestamp(), Text = text };
         _running.Add(upload);
+        if (text is not null)
+        {
+            app.SaveSoon();
+        }
+
         app.Announcer.Answer($"Sending {name}{(isCleaned ? " without its hidden data" : "")}, {Size(content.Length)}");
         Uri link;
         try
@@ -268,6 +314,10 @@ public sealed class Uploads(ChatApp app)
         finally
         {
             _running.Remove(upload);
+            if (text is not null)
+            {
+                app.SaveSoon();
+            }
         }
 
         app.Sound(SoundEvent.UploadDone, null);
