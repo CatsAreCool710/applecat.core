@@ -556,6 +556,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public async Task StartAsync()
     {
         await History.ReadyAsync();
+        await OpenPasswordsAsync();
         if (_store is not null && await Task.Run(ErrorLog.TakeUnsaved))
         {
             TellProblem("The last changes to your settings weren't saved");
@@ -2204,7 +2205,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Announcer.Problem(trouble);
         }
 
-        if (Secrets.Problem is { } lost && lost != _secretProblem)
+        if ((_hasAskedForPasswords || Secrets is not MovableSecrets) && Secrets.Problem is { } lost && lost != _secretProblem)
         {
             _secretProblem = lost;
             Announcer.Problem(lost);

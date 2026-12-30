@@ -189,7 +189,8 @@ public interface IClientActions
     Task<ClientAnswer>? RestoreBackupAsync(string path, string password) => null;
 
     /// <summary>Puts a copy that needs no installation into a folder, with the user's data if wanted. Null when the program has none.</summary>
-    Task<ClientAnswer>? CopyPortableAsync(string folder, bool hasData) => null;
+    /// <param name="passwords">Where the copy has the key to the saved passwords that it gets, or null for the same as here. A new password for them is asked for.</param>
+    Task<ClientAnswer>? CopyPortableAsync(string folder, bool hasData, PasswordStorage? passwords = null) => null;
 
     /// <summary>Gets the newest version and installs it, which ends the program a moment after this answers. Null when it can't.</summary>
     Task<ClientAnswer>? UpdateAsync() => null;

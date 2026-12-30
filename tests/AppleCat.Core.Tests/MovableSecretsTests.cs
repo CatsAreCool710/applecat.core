@@ -1,0 +1,247 @@
+// AppleCat.Core, what AppleCat does on every system
+// Copyright (C) 2026 Jeremiah Ticket
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY
+// WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+// PARTICULAR PURPOSE. See the GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Security.Cryptography;
+
+namespace AppleCat.Core.Tests;
+
+public sealed class MovableSecretsTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("applecat").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private static SystemKeys With(params IKeyPlace[] places) => new("keyring", "In the keyring", places);
+
+    private string CopyOf(string folder)
+    {
+        var copy = Directory.CreateDirectory(Path.Combine(_folder, Guid.NewGuid().ToString("N"))).FullName;
+        foreach (var file in Directory.GetFiles(folder))
+        {
+            File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+        }
+
+        return copy;
+    }
+
+    [Fact]
+    public void A_copied_folder_opens_its_passwords_only_when_the_user_wants_that()
+    {
+        var here = With(new Place());
+        var secrets = new MovableSecrets(_folder, here);
+        secrets.Keep("net/account", "open sesame");
+        Assert.Equal((PasswordStorage.System, true), (secrets.Storage, secrets.IsKept("net/account")));
+
+        // Another computer has another keyring.
+        var elsewhere = With(new Place());
+        Assert.Null(new MovableSecrets(CopyOf(_folder), elsewhere).Find("net/account"));
+
+        Assert.Null(secrets.Change(PasswordStorage.Folder));
+        Assert.Equal("open sesame", secrets.Find("net/account"));
+        var there = new MovableSecrets(CopyOf(_folder), elsewhere);
+        Assert.Equal((PasswordStorage.Folder, "open sesame", null), (there.Storage, there.Find("net/account"), there.Problem));
+
+        Assert.Null(secrets.Change(PasswordStorage.System));
+        Assert.Null(new MovableSecrets(CopyOf(_folder), elsewhere).Find("net/account"));
+        Assert.Equal("open sesame", new MovableSecrets(_folder, here).Find("net/account"));
+    }
+
+    [Fact]
+    public void A_password_opens_them_and_nothing_else_does()
+    {
+        var secrets = new MovableSecrets(_folder, With(new Place()));
+        secrets.Keep("net/account", "open sesame");
+        Assert.NotNull(secrets.Change(PasswordStorage.Password, ""));
+        Assert.Null(secrets.Change(PasswordStorage.Password, "cats and dogs"));
+
+        var there = new MovableSecrets(CopyOf(_folder), With());
+        Assert.True(there.IsLocked);
+        Assert.Null(there.Find("net/account"));
+        Assert.True(there.MayHave("net/account"));
+        Assert.False(there.IsKept("net/account"));
+        Assert.NotNull(there.Change(PasswordStorage.Folder));
+        Assert.False(there.Unlock("cats"));
+        Assert.True(there.Unlock("cats and dogs"));
+        Assert.Equal((false, "open sesame", true), (there.IsLocked, there.Find("net/account"), there.IsKept("net/account")));
+
+        // A new password takes the place of the old one.
+        Assert.Null(there.Change(PasswordStorage.Password, "birds"));
+        foreach (var file in Directory.GetFiles(_folder, "*", SearchOption.AllDirectories))
+        {
+            var bytes = File.ReadAllBytes(file);
+            Assert.True(bytes.AsSpan().IndexOf("open sesame"u8) < 0 && bytes.AsSpan().IndexOf("cats and dogs"u8) < 0, file);
+        }
+    }
+
+    [Fact]
+    public void Without_a_place_the_user_is_asked_once()
+    {
+        var secrets = new MovableSecrets(_folder, With());
+        Assert.True(secrets.NeedsChoice);
+        secrets.Keep("net/account", "open sesame");
+        Assert.False(secrets.IsKept("net/account"));
+        Assert.Empty(Directory.GetFiles(_folder));
+
+        // What was typed before the choice is saved too.
+        Assert.Null(secrets.Change(PasswordStorage.Folder));
+        Assert.True(secrets.IsKept("net/account"));
+        Assert.Equal("open sesame", new MovableSecrets(_folder, With()).Find("net/account"));
+
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "other")).FullName;
+        new MovableSecrets(other, With()).SaveNone();
+        Assert.False(new MovableSecrets(other, With()).NeedsChoice);
+
+        // A keyring that is there one day is used.
+        new MovableSecrets(other, With(new Place())).Keep("net/account", "a");
+        Assert.Equal(2, Directory.GetFiles(other).Length);
+    }
+
+    [Fact]
+    public void What_the_system_encrypted_one_by_one_moves_too()
+    {
+        var system = With(new Place()) with { OneByOne = static f => new Older(f) };
+        new Older(_folder).Keep("net/account", "open sesame");
+        var secrets = new MovableSecrets(_folder, system);
+        Assert.Equal("open sesame", secrets.Find("net/account"));
+        Assert.False(File.Exists(Path.Combine(_folder, "secrets.key")));
+
+        Assert.Null(secrets.Change(PasswordStorage.Folder));
+        Assert.Equal("open sesame", new MovableSecrets(CopyOf(_folder), With()).Find("net/account"));
+
+        // AppleCat ended between the two files.
+        new Older(_folder).Keep("net/server", "half");
+        Assert.Equal(("open sesame", "half"), (new MovableSecrets(_folder, system) is var again ? again.Find("net/account") : null, again.Find("net/server")));
+        Assert.Equal("half", new MovableSecrets(CopyOf(_folder), With()).Find("net/server"));
+    }
+
+    [Fact]
+    public void A_restored_folder_keeps_the_choice()
+    {
+        var secrets = new MovableSecrets(_folder, With());
+        secrets.Change(PasswordStorage.Password, "cats");
+        var next = Directory.CreateDirectory(Path.Combine(_folder, "next")).FullName;
+        secrets.OpenNext(next).Keep("net/account", "open sesame");
+        var restored = new MovableSecrets(next, With());
+        Assert.True(restored.Unlock("cats"));
+        Assert.Equal("open sesame", restored.Find("net/account"));
+
+        Assert.NotNull(new MovableSecrets(_folder, With()).OpenNext(next).Problem);
+
+        // A copy can have another choice, which changes nothing here.
+        secrets.Keep("net/account", "a");
+        var copy = CopyOf(_folder);
+        Assert.Null(secrets.ChangeCopy(copy, PasswordStorage.Folder, null));
+        Assert.Equal((PasswordStorage.Password, "a"), (secrets.Storage, new MovableSecrets(copy, With()).Find("net/account")));
+        Assert.True(new MovableSecrets(_folder, With()).IsLocked);
+    }
+
+    [Theory]
+    [InlineData("""{"Place":"password","Where":"AAAA"}""")]
+    [InlineData("""{"Place":"password","Where":"////////////////////////////////////////////////////////////////////////////////////////"}""")]
+    [InlineData("""{"Place":"folder","Where":"no key"}""")]
+    [InlineData("null")]
+    [InlineData("no JSON")]
+    public void A_damaged_key_changes_nothing(string text)
+    {
+        File.WriteAllText(Path.Combine(_folder, "secrets.key"), text);
+        File.WriteAllText(Path.Combine(_folder, "secrets.json"), """{"a":"AAAA"}""");
+        var secrets = new MovableSecrets(_folder, With(new Place()));
+        Assert.True(!secrets.IsLocked || !secrets.Unlock("cats"));
+        Assert.NotNull(secrets.Problem);
+        Assert.NotNull(secrets.Change(PasswordStorage.Folder));
+        secrets.Keep("b", "c");
+        Assert.Equal((text, """{"a":"AAAA"}"""), (File.ReadAllText(Path.Combine(_folder, "secrets.key")), File.ReadAllText(Path.Combine(_folder, "secrets.json"))));
+    }
+
+    [Fact]
+    public void The_command_asks_for_the_password_and_the_next_start_does_too() => OneThread.Run(async () =>
+    {
+        var secrets = new MovableSecrets(_folder, With(new Place()));
+        var client = new Asked();
+        await using (var t = new TestApp(secrets: secrets))
+        {
+            t.App.Client = client;
+            secrets.Keep(Secrets.Aliases, "hi /msg NickServ identify sesame");
+            Task<bool> Set(string value) => Commands.TypedAsync(t.App, t.Network.Server, $"/set password_storage {value}");
+            Assert.False(await Set("somewhere"));
+            Assert.False(await Set("password"));
+            client.Answers.Enqueue(["cats", "dogs"]);
+            client.Answers.Enqueue(["cats", "cats"]);
+            Assert.True(await Set("password"));
+            Assert.Equal(PasswordStorage.Password, secrets.Storage);
+            Assert.True(await Set("folder"));
+            client.Answers.Enqueue(["cats", "cats"]);
+            Assert.True(await Set("password"));
+        }
+
+        var locked = new MovableSecrets(_folder, With());
+        await using var next = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", ConnectAtStart = false }, secrets: locked);
+        next.App.Client = client;
+        client.Answers.Enqueue(["birds"]);
+        client.Answers.Enqueue(["cats"]);
+        await next.App.StartAsync();
+        Assert.False(locked.IsLocked);
+        Assert.Equal("/msg NickServ identify sesame", next.App.Settings.Aliases["hi"]);
+        Assert.Contains("isn't the password", client.Questions[^1].Text, StringComparison.Ordinal);
+    });
+
+    private sealed class Asked : IClientActions
+    {
+        public Queue<string[]> Answers { get; } = new();
+
+        public List<Question> Questions { get; } = [];
+
+        public IReadOnlyList<ClientAction> Actions => [];
+
+        public string Input { get; set; } = "";
+
+        public string? Bind(string action, string? keys) => null;
+
+        public Task<IReadOnlyList<string>?> AskAsync(Question question)
+        {
+            Questions.Add(question);
+            return Task.FromResult<IReadOnlyList<string>?>(Answers.TryDequeue(out var answer) ? answer : null);
+        }
+    }
+
+    private sealed class Place : IKeyPlace
+    {
+        private readonly Dictionary<string, byte[]> _keys = [];
+
+        public string Name => "one";
+
+        public string? Keep(byte[] key)
+        {
+            var where = Guid.NewGuid().ToString("N");
+            _keys[where] = [.. key];
+            return where;
+        }
+
+        public byte[]? Find(string where) => _keys.GetValueOrDefault(where);
+
+        public bool Lacks(string where) => !_keys.ContainsKey(where);
+    }
+
+    /// <summary>As Windows has it: each is encrypted by the system.</summary>
+    private sealed class Older(string folder) : SecretFile(folder)
+    {
+        protected override byte[] Protect(byte[] secret, byte[] name) => [42, .. secret.Select(b => (byte)(b ^ 42))];
+
+        protected override byte[] Unprotect(byte[] secret, byte[] name) =>
+            secret[0] == 42 ? [.. secret.Skip(1).Select(b => (byte)(b ^ 42))] : throw new CryptographicException("not mine");
+    }
+}

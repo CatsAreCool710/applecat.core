@@ -90,7 +90,7 @@ public static class Options
     public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return [.. Program, ProxyPassword(app), PasteKey(app), .. app.SystemSettings, .. app.Extensions.Settings];
+        return [.. Program, ProxyPassword(app), PasteKey(app), .. app.PasswordChoice is { } secrets ? [ChatApp.PasswordStorageOf(secrets)] : Array.Empty<NamedSetting<Preferences>>(), .. app.SystemSettings, .. app.Extensions.Settings];
     }
 
     /// <summary>Those of <see cref="All"/> that make sense in this program.</summary>

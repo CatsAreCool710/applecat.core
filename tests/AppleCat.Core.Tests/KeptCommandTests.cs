@@ -186,6 +186,10 @@ public sealed class KeptCommandTests : IDisposable
         Assert.True(await Type(t, "/portable_copy"));
         Assert.Equal("portable_copy window", client.Did[^1]);
         Assert.False(await Type(t, "/portable_copy -data"));
+        Assert.True(await Type(t, $"/portable_copy -data -passwords folder {folder}"));
+        Assert.Equal($"copy {folder} True Folder", client.Did[^1]);
+        Assert.False(await Type(t, $"/portable_copy -data -passwords somewhere {folder}"));
+        Assert.False(await Type(t, $"/portable_copy -passwords folder {folder}"));
         Assert.True(await Type(t, "/update -install"));
         Assert.Equal("install", client.Did[^1]);
         Assert.True(await Type(t, "/update -skip"));
@@ -231,7 +235,8 @@ public sealed class KeptCommandTests : IDisposable
         public Task<ClientAnswer> RestoreBackupAsync(string path, string password) =>
             password == "wrong" ? throw new WrongPasswordException() : Task.FromResult(Do($"restore {path} {password}"));
 
-        public Task<ClientAnswer> CopyPortableAsync(string folder, bool hasData) => Task.FromResult(Do($"copy {folder} {hasData}"));
+        public Task<ClientAnswer> CopyPortableAsync(string folder, bool hasData, PasswordStorage? passwords) =>
+            Task.FromResult(Do($"copy {folder} {hasData}{(passwords is null ? "" : " " + passwords)}"));
 
         public Task<ClientAnswer> UpdateAsync() => Task.FromResult(Do("install"));
 

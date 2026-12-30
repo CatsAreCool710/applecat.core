@@ -23,17 +23,27 @@ namespace AppleCat.Core;
 public static partial class Commands
 {
     private static readonly ImmutableDictionary<string, bool> BackupOptions = ImmutableDictionary<string, bool>.Empty.Add("nohistory", false).Add("password", true).Add("yes", false);
-    private static readonly ImmutableDictionary<string, bool> CopyFolderOptions = ImmutableDictionary<string, bool>.Empty.Add("data", false);
+    private static readonly ImmutableDictionary<string, bool> CopyFolderOptions = ImmutableDictionary<string, bool>.Empty.Add("data", false).Add("passwords", true);
 
     private static ImmutableArray<Command> ToolCommands() =>
     [
         new("backup", "[create [-nohistory] [-password PASSWORD] [FILE], or restore [-password PASSWORD] -yes FILE]",
             "Keeps your settings, scripts and history in a file, or takes them back from one. Saved passwords are only in it with a password", BackupOf),
-        new("portable_copy", "[[-data] FOLDER]", "Creates a copy of AppleCat that keeps everything in its own folder. With -data it has your settings, history and passwords", async c =>
+        new("portable_copy", "[[-data [-passwords windows, folder or password]] FOLDER]", "Creates a copy of AppleCat that keeps everything in its own folder. With -data it has your settings, history and passwords", async c =>
         {
             var typed = CommandOptions.Read(c.Rest, CopyFolderOptions);
+            var place = typed["passwords"].ToUpperInvariant() switch
+            {
+                "WINDOWS" => PasswordStorage.System,
+                "FOLDER" => PasswordStorage.Folder,
+                "PASSWORD" => PasswordStorage.Password,
+                _ => (PasswordStorage?)null,
+            };
             return typed.Problem is { } wrong ? await Problem(c, wrong)
-                : typed.Words.Count > 0 ? await Told(c, c.App.Client?.CopyPortableAsync(Path.GetFullPath(Uploads.PathOf(Given(typed))), typed.Has("data")), "This program can't make portable copies")
+                : typed.Has("passwords") && place is null ? await Problem(c, "-passwords is windows, folder or password")
+                : place is PasswordStorage.Folder or PasswordStorage.Password && c.App.IsScriptActing ? await Problem(c, "Only the user can make a copy whose saved passwords work elsewhere")
+                : typed.Has("passwords") && !typed.Has("data") ? await Problem(c, "-passwords needs -data, as only then the copy gets saved passwords")
+                : typed.Words.Count > 0 ? await Told(c, c.App.Client?.CopyPortableAsync(Path.GetFullPath(Uploads.PathOf(Given(typed))), typed.Has("data"), place), "This program can't make portable copies")
                 : typed.Has("data") ? await Usage(c, "portable_copy")
                 : await OpenWindow(c, "portable_copy", "portable_copy");
         }),

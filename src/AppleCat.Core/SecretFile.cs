@@ -112,6 +112,15 @@ public abstract class SecretFile : ISecretStore
         }
     }
 
+    /// <summary>One as it is in the file, or null when it isn't there or is damaged.</summary>
+    private protected byte[]? Raw(string name)
+    {
+        lock (_lock)
+        {
+            return _secrets.TryGetValue(name, out var secret) ? KeyLock.Read(secret) : null;
+        }
+    }
+
     public bool MayHave(string name)
     {
         lock (_lock)

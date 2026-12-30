@@ -43,7 +43,7 @@ internal static partial class CommandCompletion
         ["speechfilter"] = ["-here"],
         ["rawlog"] = ["-window"],
         ["update"] = ["-install", "-skip"],
-        ["portable_copy"] = ["-data"],
+        ["portable_copy"] = ["-data", "-passwords"],
         ["format"] = ["-yes"],
         ["bind"] = ["-list", "-delete", "-reset", "-all", "-yes"],
     }.ToFrozenDictionary();

@@ -33,7 +33,7 @@ public static class Needs
     private static readonly string[] NotOnLinux = ["always_on_top"];
 
     /// <summary>A Mac always draws with its graphics card.</summary>
-    private static readonly string[] NotOnMac = ["graphics_acceleration"];
+    private static readonly string[] NotOnMac = ["graphics_acceleration", "password_storage"];
 
     /// <summary>What /buffer does with splits in a window. In a terminal, the screen is split in a way of its own.</summary>
     private static readonly string[] SplitsInWindows = ["swap_splits", "split_size", "grid", "row_size"];

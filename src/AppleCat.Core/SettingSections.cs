@@ -95,7 +95,7 @@ public static class SettingSections
         new("writing", "The message box", ["send_on_enter", "box_lines*", "nick_button", "cmdchars", "window_number_commands", "sent_history_apart", "read_receipts"]),
         new("uploads", "Uploads", ["upload_*"]),
         new("files", "Sending and getting files", ["file_*"]),
-        new("encryption", "Encrypted chats", ["keep_encrypted", "notify_encrypted", "scripts_read_encrypted", "otr_*", "fish_*", "speech_encrypted"]),
+        new("encryption", "Encrypted chats and saved passwords", ["keep_encrypted", "notify_encrypted", "scripts_read_encrypted", "otr_*", "fish_*", "speech_encrypted"]),
         new("logs", "Log files", ["log*"]),
         new("updates", "Updates", ["update_*", "show_whats_new"]),
         new("history", "What is kept", ["keep_*", "history_*", "event_days", "scrollback_lines"]),

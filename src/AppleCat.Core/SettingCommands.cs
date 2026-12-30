@@ -423,6 +423,23 @@ public static partial class Commands
             return Problem(c, $"The away nick can't use ${unknown}");
         }
 
+        if (found[0].Name == ChatApp.PasswordStorageName && c.App.PasswordChoice is { } secrets)
+        {
+            return MovePasswordsAsync(secrets);
+        }
+
+        async Task<bool> MovePasswordsAsync(MovableSecrets its)
+        {
+            var place = Enum.GetValues<PasswordStorage>().Where(p => its.NameOf(p).Equals(wanted.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            if (place.Count == 0)
+            {
+                return await Problem(c, $"{ChatApp.PasswordStorageName} is {Phrases.Join(found[0].Choices, "or")}");
+            }
+
+            var (problem, said) = await c.App.KeepPasswordsInAsync(place[0]);
+            return problem is null ? await Answer(c, said) : await Problem(c, problem);
+        }
+
         if (found[0].Name == "background_picture" && c.App.Client is { } client
             && !(on is Conversation && wanted.ToUpperInvariant() is "NONE" or "DEFAULT") && Backdrop.PathOf(wanted) is { Length: > 0 } path)
         {

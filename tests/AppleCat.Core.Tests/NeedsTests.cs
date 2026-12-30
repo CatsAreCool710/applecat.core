@@ -23,7 +23,7 @@ public sealed class NeedsTests
     [Fact]
     public void Everything_in_the_table_is_there()
     {
-        var known = Commands.All.Select(c => c.Name).Concat(Options.Program.Select(o => o.Name)).Concat(Options.Here.Select(o => o.Name)).Concat(Options.Network.Select(o => o.Name)).ToHashSet();
+        var known = Commands.All.Select(c => c.Name).Concat(Options.Program.Select(o => o.Name)).Concat(Options.Here.Select(o => o.Name)).Concat(Options.Network.Select(o => o.Name)).Append(ChatApp.PasswordStorageName).ToHashSet();
         Assert.Equal([], Needs.Names.Except(known));
     }
 
