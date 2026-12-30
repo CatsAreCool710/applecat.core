@@ -49,7 +49,34 @@ internal sealed class TrialServer : IDisposable
     public int Port { get; }
 
     /// <summary>The nicks that are in the channel besides the user.</summary>
-    public List<string> People { get; } = ["ann", "bob", "carol", Bot];
+    private readonly List<string> _people = ["ann", "bob", "carol", Bot];
+
+    public Task RenameAsync(string old, string nick)
+    {
+        lock (_lock)
+        {
+            _people[_people.IndexOf(old)] = nick;
+            return SendAsync($":{old}!{old}@example.org NICK :{nick}");
+        }
+    }
+
+    public Task QuitAsync(string nick)
+    {
+        lock (_lock)
+        {
+            _people.Remove(nick);
+            return SendAsync($":{nick}!{nick}@example.org QUIT :Bye");
+        }
+    }
+
+    public Task JoinAsync(string nick)
+    {
+        lock (_lock)
+        {
+            _people.Add(nick);
+            return SendAsync($":{nick}!{nick}@example.org JOIN {Channel}");
+        }
+    }
 
     /// <summary>What went to people and channels since the last time, and where.</summary>
     public IReadOnlyList<(string Where, string Text)> Take()
@@ -197,11 +224,21 @@ internal sealed class TrialServer : IDisposable
                 }
 
                 break;
-            case "JOIN":
+            case "JOIN" or "NAMES":
                 foreach (var channel in first.Split(','))
                 {
-                    await SendAsync($":{nick}!{nick}@example.org JOIN {channel}");
-                    await Reply($"353 {nick} = {channel} :@{nick} {(channel.Equals(Channel, StringComparison.OrdinalIgnoreCase) ? string.Join(' ', People) : "")}");
+                    if (command == "JOIN")
+                    {
+                        await SendAsync($":{nick}!{nick}@example.org JOIN {channel}");
+                    }
+
+                    string names;
+                    lock (_lock)
+                    {
+                        names = channel.Equals(Channel, StringComparison.OrdinalIgnoreCase) ? string.Join(' ', _people) : "";
+                    }
+
+                    await Reply($"353 {nick} = {channel} :@{nick} {names}");
                     await Reply($"366 {nick} {channel} :End of the list");
                 }
 
@@ -213,7 +250,13 @@ internal sealed class TrialServer : IDisposable
                 await Reply($"315 {nick} {first} :End of the list");
                 break;
             case "WHOIS":
-                await Reply(People.Contains(last) ? $"311 {nick} {last} {last} example.org * :{last}" : $"401 {nick} {last} :No such nick");
+                bool here;
+                lock (_lock)
+                {
+                    here = _people.Contains(last, StringComparer.OrdinalIgnoreCase);
+                }
+
+                await Reply(here ? $"311 {nick} {last} {last} example.org * :{last}" : $"401 {nick} {last} :No such nick");
                 await Reply($"318 {nick} {last} :End of the answer");
                 break;
             case "MODE" when words.Count == 2 && first.StartsWith('#'):

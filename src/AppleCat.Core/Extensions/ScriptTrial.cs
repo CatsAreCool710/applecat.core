@@ -326,12 +326,12 @@ internal sealed class ScriptTrial : IDisposable
         _doing = $"someone changes their nick after {example}";
         await _server.SayAsync("ann", "in");
         await _server.SayAsync("ann", "1");
-        await _server.SendAsync(":ann!ann@example.org NICK :anna");
+        await _server.RenameAsync("ann", "anna");
         await _server.SayAsync("anna", "2");
-        await _server.SendAsync(":carol!carol@example.org QUIT :Bye");
+        await _server.QuitAsync("carol");
         await PassAsync(20);
-        await _server.SendAsync(":anna!ann@example.org NICK :ann");
-        await _server.SendAsync($":carol!carol@example.org JOIN {TrialServer.Channel}");
+        await _server.RenameAsync("anna", "ann");
+        await _server.JoinAsync("carol");
         await SettleAsync();
         CountFlood(example);
         await LoseAsync();

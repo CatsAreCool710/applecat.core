@@ -98,6 +98,50 @@ public sealed class TrialTests : IDisposable
     });
 
     [Fact]
+    public async Task The_trial_server_remembers_who_is_still_in_the_channel()
+    {
+        Directory.CreateDirectory(_folder);
+        using var server = new TrialServer();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync(System.Net.IPAddress.Loopback, server.Port, limit.Token);
+        var stream = client.GetStream();
+        using var reader = new StreamReader(stream);
+        await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)) { AutoFlush = true, NewLine = "\r\n" };
+        async Task<string?> Next() => await reader.ReadLineAsync(limit.Token);
+        async Task Check(string here, string gone)
+        {
+            await writer.WriteLineAsync("WHOIS " + here);
+            Assert.Contains($"311 me {here} ", await Next(), StringComparison.Ordinal);
+            Assert.Contains("318 me ", await Next(), StringComparison.Ordinal);
+            await writer.WriteLineAsync("WHOIS " + gone);
+            Assert.Contains($"401 me {gone} ", await Next(), StringComparison.Ordinal);
+            Assert.Contains("318 me ", await Next(), StringComparison.Ordinal);
+            await writer.WriteLineAsync("NAMES #test");
+            var names = (await Next())!.Split(' ');
+            Assert.Contains(here, names);
+            Assert.DoesNotContain(gone, names);
+            Assert.Contains("366 me #test", await Next(), StringComparison.Ordinal);
+        }
+
+        await writer.WriteLineAsync("PING :ready");
+        Assert.Contains("PONG", await Next(), StringComparison.Ordinal);
+        await server.RenameAsync("ann", "anna");
+        Assert.Contains("NICK :anna", await Next(), StringComparison.Ordinal);
+        await Check("anna", "ann");
+        await server.QuitAsync("carol");
+        Assert.Contains("QUIT", await Next(), StringComparison.Ordinal);
+        await Check("anna", "carol");
+        await server.JoinAsync("carol");
+        Assert.Contains("JOIN", await Next(), StringComparison.Ordinal);
+        await Check("carol", "ann");
+        await server.RenameAsync("anna", "ann");
+        Assert.Contains("NICK :ann", await Next(), StringComparison.Ordinal);
+        await Check("ann", "anna");
+    }
+
+    [Fact]
     public void A_good_one_has_nothing_to_mend() => OneThread.Run(async () =>
     {
         var result = await Try(Good);
