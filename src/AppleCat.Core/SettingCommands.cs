@@ -598,7 +598,8 @@ public static partial class Commands
     private static (string Keys, string After)? KeysIn(IClientActions client, string text)
     {
         var words = CommandCall.Words(text);
-        for (var count = Math.Min(words.Length, 6); count > 0; count--)
+        // A saved Delete takes two words on the Mac, Forward Delete.
+        for (var count = Math.Min(words.Length, Needs.IsMac() ? 12 : 6); count > 0; count--)
         {
             if (client.KeyOf(string.Join(' ', words[..count])) is { } keys)
             {
@@ -614,6 +615,8 @@ public static partial class Commands
 
         return null;
     }
+
+    private static string ShownKeys(string keys) => Needs.IsMac() ? Shortcuts.OnMac(keys) : keys;
 
     /// <summary>-delete and -reset. Null for -list with a text, which is as without it.</summary>
     private static Task<bool>? BindOption(CommandCall c, IClientActions client, string option, string text)
@@ -653,11 +656,11 @@ public static partial class Commands
         if (isDelete)
         {
             var had = client.ActionWith(keys);
-            return had is null ? hadCommand ? Answer(c, $"{keys}: no command") : Problem(c, $"{keys} has no shortcut")
+            return had is null ? hadCommand ? Answer(c, $"{ShownKeys(keys)}: no command") : Problem(c, $"{ShownKeys(keys)} has no shortcut")
                 : client.Bind(had.Name, "") is { } wrong ? Problem(c, wrong) : Answer(c, $"{had.Name}: no shortcut");
         }
 
-        return client.ResetKeys(keys) is { } usual ? Answer(c, $"{usual.Name}: {usual.Keys}") : Answer(c, $"{keys}: nothing, as usual");
+        return client.ResetKeys(keys) is { } usual ? Answer(c, $"{usual.Name}: {usual.Keys}") : Answer(c, $"{ShownKeys(keys)}: nothing, as usual");
     }
 
     /// <summary>What keys do, or another command or action for them.</summary>
@@ -669,14 +672,14 @@ public static partial class Commands
         if (what.Length == 0)
         {
             var longer = commands.Where(k => Shortcuts.IsStart(keys, k.Key)).ToList();
-            longer.ForEach(k => Show(c, $"{k.Key}: {ShownCommand(k.Value)}"));
+            longer.ForEach(k => Show(c, $"{ShownKeys(k.Key)}: {ShownCommand(k.Value)}"));
             return before is null && longer.Count > 0 ? Answer(c, Listed(c, Wording.Count(longer.Count, "shortcut", "shortcuts")))
-                : Answer(c, $"{keys}: {before ?? "nothing"}");
+                : Answer(c, $"{ShownKeys(keys)}: {before ?? "nothing"}");
         }
 
         if (what.Equals("none", StringComparison.OrdinalIgnoreCase))
         {
-            return BindOption(c, client, "-delete", keys)!;
+            return BindOption(c, client, "-delete", ShownKeys(keys))!;
         }
 
         if (!what.StartsWith('/'))
@@ -687,16 +690,22 @@ public static partial class Commands
                 return Problem(c, $"There is no action {word}. A command starts with a slash. /bind -list lists the actions");
             }
 
-            if (action.Keys == keys)
+            if (action.Keys == ShownKeys(keys))
             {
-                return Answer(c, $"{keys}: {action.Name}");
+                return Answer(c, $"{ShownKeys(keys)}: {action.Name}");
             }
 
             // Its first keys are in the menu. Any more are kept as those of a command, which every action is.
             if (action.Keys.Length == 0 && !keys.Contains(", ", StringComparison.Ordinal))
             {
+                if (client.Bind(action.Name, keys) is { } problem)
+                {
+                    return Problem(c, problem);
+                }
+
+                // A reserved shortcut can still have a command from before it was reserved.
                 client.BindCommand(keys, null);
-                return client.Bind(action.Name, keys) is { } problem ? Problem(c, problem) : Answer(c, Bound(action.Name));
+                return Answer(c, Bound(action.Name));
             }
 
             what = "/" + action.Name;
@@ -704,7 +713,7 @@ public static partial class Commands
 
         return client.BindCommand(keys, what) is { } wrong ? Problem(c, wrong) : Answer(c, Bound(ShownCommand(what)));
 
-        string Bound(string to) => before is null || before == to ? $"{keys}: {to}" : $"{keys}: {to}, no longer {before}";
+        string Bound(string to) => before is null || before == to ? $"{ShownKeys(keys)}: {to}" : $"{ShownKeys(keys)}: {to}, no longer {before}";
     }
 
     private static Task<bool> Bind(CommandCall c)
@@ -743,7 +752,7 @@ public static partial class Commands
             var found = client.Actions.Where(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase)
                 || (name.Length > 0 && a.About.Contains(name, StringComparison.OrdinalIgnoreCase)))
                 .Where(a => a.Keys.Length > 0 || isList || name.Length > 0).ToList();
-            var commands = ofCommands.Where(k => name.Length == 0 || k.Key.Contains(name, StringComparison.OrdinalIgnoreCase) || k.Value.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var commands = ofCommands.Where(k => name.Length == 0 || ShownKeys(k.Key).Contains(name, StringComparison.OrdinalIgnoreCase) || k.Value.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
             if (name.Length + keys.Length > 0 && (found.Count + commands.Count == 0 || keys.Length > 0))
             {
                 return Problem(c, $"There is nothing called {name} to give a shortcut");
@@ -756,7 +765,7 @@ public static partial class Commands
 
             foreach (var (chord, command) in commands)
             {
-                Show(c, $"{chord}: {ShownCommand(command)}");
+                Show(c, $"{ShownKeys(chord)}: {ShownCommand(command)}");
             }
 
             return Answer(c, Listed(c, Wording.Count(found.Count + commands.Count, "shortcut", "shortcuts")));

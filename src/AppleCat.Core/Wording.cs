@@ -521,9 +521,11 @@ public sealed class Wording(Func<Preferences> preferences)
     }
 
     /// <summary>Which keys choose a suggestion, now that one is chosen or not.</summary>
-    public static string SuggestionKeys(int count, bool isChosen, bool enterTakesFirst) =>
-        isChosen ? "Enter to use it"
-        : (enterTakesFirst ? "Enter to use it" : "Tab to use it") + (count > 1 ? ", Down arrow to choose" : "");
+    public static string SuggestionKeys(int count, bool isChosen, bool enterTakesFirst)
+    {
+        var use = Needs.IsMac() ? "Return to use it" : "Enter to use it";
+        return isChosen ? use : (enterTakesFirst ? use : "Tab to use it") + (count > 1 ? ", Down arrow to choose" : "");
+    }
 
     /// <summary>"3 joined, 1 left": several of them in one line.</summary>
     internal static string Grouped(IEnumerable<Levels> levels)

@@ -347,7 +347,12 @@ public sealed class LaterMessageTests
         }
         else if (answer == "timeout")
         {
-            clock.Advance(TimeSpan.FromSeconds(11));
+            // The server can have the question before we begin to wait for its answer.
+            await t.Until(() =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                return message.IsLate;
+            }, "giving up on the answer");
         }
         else
         {

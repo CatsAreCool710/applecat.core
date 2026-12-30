@@ -65,6 +65,8 @@ public sealed class Upload(Conversation where, string name, long size, Stream co
 public sealed record HeldBackFile(Conversation Where, string Name, string Why)
 {
     internal Func<Stream> Open { get; init; } = () => Stream.Null;
+
+    internal string Description { get; init; } = "";
 }
 
 /// <summary>Sends files to where a server keeps them, and hands out the links.</summary>
@@ -122,7 +124,8 @@ public sealed class Uploads(ChatApp app)
     /// <param name="path">The file.</param>
     /// <param name="keepsHidden">A picture goes with all that is hidden in it, whatever the setting says.</param>
     /// <param name="tellsNotEncrypted">In an encrypted chat it is said that the file itself isn't encrypted. For when nobody was asked about that.</param>
-    public async Task<bool> SendFileAsync(Conversation where, string path, bool keepsHidden = false, bool tellsNotEncrypted = false)
+    /// <param name="description">What a picture shows, which goes before its link.</param>
+    public async Task<bool> SendFileAsync(Conversation where, string path, bool keepsHidden = false, bool tellsNotEncrypted = false, string description = "")
     {
         Stream content;
         try
@@ -137,8 +140,12 @@ public sealed class Uploads(ChatApp app)
         }
 
         var name = Path.GetFileName(path);
-        return keepsHidden ? await SendAsync(where, content, name, cleanedFrom: null, tellsNotEncrypted) : await SendCheckedAsync(where, content, name, () => Open(path), tellsNotEncrypted);
+        return keepsHidden ? await SendAsync(where, content, name, cleanedFrom: null, tellsNotEncrypted, description: description)
+            : await SendCheckedAsync(where, content, name, () => Open(path), tellsNotEncrypted, description);
     }
+
+    /// <summary>Sends a picture and puts the description before its link.</summary>
+    public Task<bool> SendFileAsync(Conversation where, string path, string description) => SendFileAsync(where, path, keepsHidden: false, description: description);
 
     private static FileStream Open(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
@@ -180,7 +187,7 @@ public sealed class Uploads(ChatApp app)
             return false;
         }
 
-        var isSent = await SendAsync(where, content, file.Name, cleanedFrom: null, tellsNotEncrypted);
+        var isSent = await SendAsync(where, content, file.Name, cleanedFrom: null, tellsNotEncrypted, description: file.Description);
         if (isSent && ReferenceEquals(HeldBack, file))
         {
             HeldBack = null;
@@ -189,11 +196,11 @@ public sealed class Uploads(ChatApp app)
         return isSent;
     }
 
-    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name, Func<Stream> open, bool tellsNotEncrypted = false)
+    private async Task<bool> SendCheckedAsync(Conversation where, Stream content, string name, Func<Stream> open, bool tellsNotEncrypted = false, string description = "")
     {
         if (!app.Preferences.CleansPictures)
         {
-            return await SendAsync(where, content, name, cleanedFrom: null, tellsNotEncrypted);
+            return await SendAsync(where, content, name, cleanedFrom: null, tellsNotEncrypted, description: description);
         }
 
         CheckedFile file;
@@ -210,16 +217,16 @@ public sealed class Uploads(ChatApp app)
 
         if (file is { Clean: null, Trouble: null })
         {
-            return await SendAsync(where, content, name, cleanedFrom: null, tellsNotEncrypted);
+            return await SendAsync(where, content, name, cleanedFrom: null, tellsNotEncrypted, description: description);
         }
 
         await content.DisposeAsync();
         if (file.Clean is { } clean)
         {
-            return await SendAsync(where, new MemoryStream(clean), PictureNames.WithoutDate(name), cleanedFrom: name, tellsNotEncrypted);
+            return await SendAsync(where, new MemoryStream(clean), PictureNames.WithoutDate(name), cleanedFrom: name, tellsNotEncrypted, description: description);
         }
 
-        HeldBack = new(where, name, file.Trouble!.Replace($". {HiddenData.AsItIs}", "", StringComparison.Ordinal)) { Open = open };
+        HeldBack = new(where, name, file.Trouble!.Replace($". {HiddenData.AsItIs}", "", StringComparison.Ordinal)) { Open = open, Description = description };
         app.Announcer.Problem($"{name} wasn't sent: {file.Trouble}");
         return false;
     }
@@ -320,7 +327,10 @@ public sealed class Uploads(ChatApp app)
     /// <summary>Sends what is in a stream, and closes it.</summary>
     public Task<bool> SendAsync(Conversation where, Stream content, string name) => SendAsync(where, content, name, cleanedFrom: null);
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, string? cleanedFrom, bool tellsNotEncrypted = false, string? text = null)
+    /// <summary>Sends a picture in a stream, with the description before its link.</summary>
+    public Task<bool> SendAsync(Conversation where, Stream content, string name, string description) => SendAsync(where, content, name, cleanedFrom: null, description: description);
+
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, string? cleanedFrom, bool tellsNotEncrypted = false, string? text = null, string description = "")
     {
         await using var _ = content;
         var network = where.Network;
@@ -333,10 +343,10 @@ public sealed class Uploads(ChatApp app)
         }
 
         return await SendAsync(where, content, name, stop => site is null
-            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), cleanedFrom, tellsNotEncrypted, text);
+            ? network.UploadAsync(content, name, MimeUtility.GetMimeMapping(name), stop) : ToSiteAsync(network, site, content, name, stop), cleanedFrom, tellsNotEncrypted, text, description);
     }
 
-    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, string? cleanedFrom = null, bool tellsNotEncrypted = false, string? text = null)
+    private async Task<bool> SendAsync(Conversation where, Stream content, string name, Func<CancellationToken, Task<Uri>> send, string? cleanedFrom = null, bool tellsNotEncrypted = false, string? text = null, string description = "")
     {
         var network = where.Network;
         using var stop = new CancellationTokenSource();
@@ -410,11 +420,12 @@ public sealed class Uploads(ChatApp app)
         }
 
         app.Sound(SoundEvent.UploadDone, null);
+        var line = string.IsNullOrWhiteSpace(description) ? link.AbsoluteUri : $"{description.Trim().ReplaceLineEndings(" ")} {link.AbsoluteUri}";
         if (where.IsClosed)
         {
             if ((app.Networks.Contains(network) ? network.Server : app.Current) is { } stillOpen)
             {
-                app.Reply(stillOpen, link.AbsoluteUri);
+                app.Reply(stillOpen, line);
                 return true;
             }
 
@@ -423,15 +434,15 @@ public sealed class Uploads(ChatApp app)
 
         if (Finished is { } finished)
         {
-            finished(where, link.AbsoluteUri);
+            finished(where, line);
             return true;
         }
 
-        return where.IsTalk ? await app.AsUserAsync(() => network.SayAsync(where, link.AbsoluteUri)) : Told();
+        return where.IsTalk ? await app.AsUserAsync(() => network.SayAsync(where, line)) : Told();
 
         bool Told()
         {
-            app.Announcer.Answer(link.AbsoluteUri);
+            app.Announcer.Answer(line);
             return true;
         }
     }

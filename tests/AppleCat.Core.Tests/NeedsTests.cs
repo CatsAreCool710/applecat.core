@@ -58,6 +58,12 @@ public sealed class NeedsTests
             Assert.True(t.App.Preferences.ShowsWaitingOnTaskbar);
             Assert.All(Options.Offered(t.App), o => Assert.DoesNotMatch(@"taskbar|Ctrl|\bAlt\b", o.About));
             Assert.Contains("Command", Options.Offered(t.App).Single(o => o.Name == "mouse_zoom").About, StringComparison.Ordinal);
+            foreach (var name in new[] { "send_on_enter", "suggestion_enter", "fold_messages", "nick_click" })
+            {
+                var about = Options.Offered(t.App).Single(o => o.Name == name).About;
+                Assert.Contains("Return", about, StringComparison.Ordinal);
+                Assert.DoesNotContain("Enter", about, StringComparison.Ordinal);
+            }
 
             (Needs.IsLinux, Needs.IsMac) = (() => true, () => false);
             Assert.All(Options.Offered(t.App), o => Assert.DoesNotContain("on the taskbar", o.About, StringComparison.Ordinal));

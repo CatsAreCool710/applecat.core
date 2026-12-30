@@ -209,6 +209,79 @@ public sealed class PasteGuardTests
         Assert.Empty(t.App.Uploads.Running);
     });
 
+    private sealed class Pictures : HttpMessageHandler
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var form = await request.Content!.ReadAsStringAsync(cancellationToken);
+            Assert.DoesNotContain("black cat", form, StringComparison.Ordinal);
+            Assert.DoesNotContain("white dog", form, StringComparison.Ordinal);
+            var first = form.Contains("first.png", StringComparison.Ordinal);
+            if (first)
+            {
+                Started.SetResult();
+                await Finish.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+            }
+
+            return new(System.Net.HttpStatusCode.Created) { Content = new StringContent(first ? "https://files.example/1" : "https://files.example/2") };
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "A black cat", "A black cat https://files.example/1")]
+    [InlineData(true, "A black cat", "A black cat https://files.example/1")]
+    [InlineData(false, "", "https://files.example/1")]
+    public void Each_picture_keeps_its_description_with_its_link(bool closed, string description, string expected) => OneThread.Run(async () =>
+    {
+        using var site = new Pictures();
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), web: site) { Server = server };
+        t.App.Preferences.UserModes = "+i";
+        t.App.Preferences.UploadSite = "https://files.example/up";
+        t.App.Preferences.CleansPictures = false;
+        var connecting = t.Network.ConnectAsync();
+        await server.Accept();
+        await server.Expect("MODE me +i");
+        await connecting;
+        var ann = t.Network.OpenChat("ann");
+        var texts = new List<string>();
+        t.App.Uploads.Finished += (_, text) => texts.Add(text);
+        var file = Path.Combine(Directory.CreateDirectory(t.App.DataFolder).FullName, "second.png");
+        await File.WriteAllTextAsync(file, "second", TestContext.Current.CancellationToken);
+        var first = t.App.Uploads.SendAsync(ann, new MemoryStream([1]), "first.png", description);
+        try
+        {
+            await site.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Assert.True(await t.App.Uploads.SendFileAsync(ann, file, "A white dog"));
+            Assert.Single(texts);
+            if (closed)
+            {
+                await t.Network.CloseAsync(ann);
+            }
+        }
+        finally
+        {
+            site.Finish.SetResult();
+            await first;
+        }
+
+        Assert.True(await first);
+        if (closed)
+        {
+            Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains(expected, StringComparison.Ordinal));
+            Assert.Contains(expected, t.App.Announcer.Last, StringComparison.Ordinal);
+            Assert.Equal("A white dog https://files.example/2", Assert.Single(texts));
+        }
+        else
+        {
+            Assert.Equal(["A white dog https://files.example/2", expected], texts);
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

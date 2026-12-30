@@ -57,6 +57,11 @@ internal static class SettingWords
         var system = Needs.IsMac() ? Mac : Needs.IsLinux() ? Linux : "";
         var other = Array.Find(All, o => o.Setting == setting.Name && o.System == system);
         var about = Help.KeysOf(other?.About ?? setting.About, system);
+        if (system == Mac && setting.Name is "send_on_enter" or "suggestion_enter" or "fold_messages" or "nick_click")
+        {
+            about = about.Replace("Enter", "Return", StringComparison.Ordinal);
+        }
+
         if (other?.Name is not { } name)
         {
             return about == setting.About ? setting : setting with { About = about };
