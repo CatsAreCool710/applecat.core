@@ -114,6 +114,61 @@ public sealed class CommandTests
         Assert.StartsWith("/kb stands for /kickban $*. /kickban [-host, -nick, -user, -domain, -normal or -account", await Type("/help kb"), StringComparison.Ordinal);
     });
 
+    [Theory]
+    [InlineData("/colors extra")]
+    [InlineData("/lag extra")]
+    [InlineData("/count extra")]
+    [InlineData("/urls extra")]
+    [InlineData("/catchup extra")]
+    [InlineData("/save extra")]
+    [InlineData("/cancel extra")]
+    [InlineData("/toggle speech extra")]
+    [InlineData("/nick bad nick")]
+    public void An_extra_word_gets_the_usage_instead_of_being_ignored(string text) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.Server;
+        Assert.False(await Commands.TypedAsync(t.App, here, text));
+        Assert.StartsWith(text.Split(' ')[0], here.Lines[^1].Text, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("#dogs", true)]
+    [InlineData("#dog", false)]
+    public void Clear_only_empties_the_named_buffer(string name, bool present) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var cats = t.App.Current = t.Network.Open("#cats", ConversationKind.Channel);
+        var dogs = t.Network.Open("#dogs", ConversationKind.Channel);
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/echo meow"));
+        Assert.True(await Commands.TypedAsync(t.App, dogs, "/echo woof"));
+        Assert.Equal(present, await Commands.TypedAsync(t.App, cats, "/clear " + name));
+        Assert.Contains(cats.Lines, l => l.Text == "meow");
+        Assert.Equal(!present, dogs.Lines.Any(l => l.Text == "woof"));
+        Assert.Same(cats, t.App.Current);
+    });
+
+    [Theory]
+    [InlineData("Other Network", true)]
+    [InlineData("Missing", false)]
+    public void Reconnect_uses_the_network_that_was_named(string name, bool present) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        var settings = server.Config();
+        settings.Name = "Other Network";
+        var other = t.App.AddNetwork(settings);
+        Assert.Equal(present, await Commands.TypedAsync(t.App, t.Network.Server, "/reconnect " + name));
+        if (present)
+        {
+            await server.Accept();
+            await t.Until(() => other.IsConnected || t.Network.IsConnected, "the connection");
+            Assert.True(other.IsConnected);
+        }
+
+        Assert.Equal(Irc.Net.ConnectionState.Disconnected, t.Network.State);
+    });
+
     [Fact]
     public void Adds_changes_and_removes_networks() => OneThread.Run(async () =>
     {

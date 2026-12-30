@@ -205,7 +205,7 @@ public static partial class Commands
                 : RecentMessages.At(c.Conversation, back) is null ? Problem(c, "No message")
                 : Ask(c.With(back.ToString(System.Globalization.CultureInfo.InvariantCulture)), WindowRequest.View);
         }),
-        new("cancel", "", "Cancels queued messages", c => c.Network.CancelSendingAsync()),
+        Alone("cancel", "Cancels queued messages", c => c.Network.CancelSendingAsync()),
 
         new("topic", "[CHANNEL] [TOPIC]", "Shows or changes the topic. A - alone removes it", Topic),
         new("names", "[-ops] [-halfops] [-voices] [-normal] [-count] [CHANNEL]",
@@ -261,8 +261,8 @@ public static partial class Commands
         new("friend", "[NICKS]", "Adds friends and tells you when they go online or offline, or lists friends", c => Friend(c, true), "notify"),
         new("unfriend", "NICKS", "Removes friends", c => Friend(c, false)),
 
-        new("nick", "NICK", "Changes your nick", c => c.Rest.Length == 0 ? Usage(c, "nick")
-            : c.Network.SendAsync(irc => irc.ChangeNickAsync(CommandCall.Split(c.Rest).First))),
+        new("nick", "NICK", "Changes your nick", c => CommandCall.Words(c.Rest) is [var nick]
+            ? c.Network.SendAsync(irc => irc.ChangeNickAsync(nick)) : Usage(c, "nick")),
         new("away", "[-time 30m] [REASON]", "Sets you away, for as long as you like or for a time. Without anything, sets you back when you are away", c =>
             ReadAway(c) is not { } away ? NoTime(c) : c.Rest.Length == 0 && c.Network.IsAway ? c.Network.ComeBackAsync() : c.Network.GoAwayAsync(away.Reason, away.Time)),
         new("awaylist", "[CHANNEL]", "Lists who is away in a channel, for how long and why", c =>
@@ -300,10 +300,16 @@ public static partial class Commands
             await c.Network.DisconnectAsync(c.Rest.Length > 0 ? c.Rest : null);
             return true;
         }, "quit"),
-        new("reconnect", "", "Disconnects and connects again", async c =>
+        new("reconnect", "[NETWORK]", "Disconnects and connects again, here or on the network you name", async c =>
         {
-            await c.Network.DisconnectAsync();
-            await c.Network.ConnectAsync();
+            var network = c.Rest.Length == 0 ? c.Network : NamedNetwork(c.App, NetworkName(c.Rest));
+            if (network is null)
+            {
+                return await Problem(c, $"There is no network {c.Rest}");
+            }
+
+            await network.DisconnectAsync();
+            await network.ConnectAsync();
             return true;
         }),
         new("lag", "[-all]", "Measures the lag to the server, or to every connected network", LagAsync, "lagcheck"),
@@ -327,15 +333,27 @@ public static partial class Commands
 
         new("debugreport", "", "Shows a report about AppleCat to send to whoever looks into a fault. It has no messages, names or passwords", c => Ask(c, WindowRequest.DebugReport)),
         new("search", "[WORDS]", "Searches the history on this computer. \"exact words\", from:NICK, in:BUFFER, on:NETWORK, before:DAY, after:DAY, during:DAY, has:link and mentions:me narrow it down", c => c.App.Finding.Read(c.Rest).Problem is { } wrong ? Problem(c, wrong) : Ask(c, WindowRequest.Search)),
-        new("clear", "[-all]", "Clears what is on screen here, or in every buffer. The history stays", c =>
+        new("clear", "[NAME or -all]", "Clears what is on screen here, in a named buffer or in every buffer. The history stays", c =>
         {
             var all = IsAll(c.Rest);
-            foreach (var one in (all ? c.App.Conversations : [c.Conversation.Buffer]).SelectMany(b => b.Parts.Append(b)).ToList())
+            var here = c.Conversation.Buffer;
+            if (!all && c.Rest.Length > 0)
+            {
+                var wanted = c.Network.Find(c.Rest) ?? (c.App.Conversations.Where(w => w.Title.Equals(c.Rest, StringComparison.OrdinalIgnoreCase)).ToList() is [var found] ? found : null);
+                if (wanted is null)
+                {
+                    return Problem(c, $"There is no single buffer named {c.Rest}");
+                }
+
+                here = wanted.Buffer;
+            }
+
+            foreach (var one in (all ? c.App.Conversations : [here]).SelectMany(b => b.Parts.Append(b)).ToList())
             {
                 one.Clear();
             }
 
-            c.App.Announcer.Speak(all ? "All cleared" : "Cleared");
+            c.App.Announcer.Speak(all ? "All cleared" : c.Rest.Length > 0 ? $"{here.Title} cleared" : "Cleared");
             return Yes;
         }),
         new("ftts", "[on, off, here or background]", "Turns all speech on or off. With here, only for this buffer, and with background, only while AppleCat is in the background", c =>
@@ -1407,6 +1425,10 @@ public static partial class Commands
         c.App.Reply(c.Conversation, text);
         return Task.FromResult(false);
     }
+
+    /// <summary>A command that takes no words after its name.</summary>
+    private static Command Alone(string name, string about, Func<CommandCall, Task<bool>> run) =>
+        new(name, "", about, c => c.Rest.Length == 0 ? run(c) : Problem(c, $"/{name} takes nothing after it"));
 
     private static Task<bool> Usage(CommandCall c, string name)
     {

@@ -130,7 +130,12 @@ public static partial class Commands
         }),
         new("catchup", "[NUMBER]", "Reads what you haven't read here, up to 20 messages or as many as you say", c =>
         {
-            var most = int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 20;
+            var most = 20;
+            if (c.Rest.Length > 0 && (!int.TryParse(c.Rest, NumberStyles.None, CultureInfo.InvariantCulture, out most) || most < 1))
+            {
+                return Usage(c, "catchup");
+            }
+
             var first = c.Conversation.Buffer.FirstUnread is { } unread ? c.Conversation.Buffer.Lines.IndexOf(unread) : -1;
             var lines = first < 0 ? [] : c.Conversation.Buffer.Lines.Skip(first).Where(l => l.IsChat).ToList();
             return lines.Count == 0 ? Answer(c, "Nothing unread here")
@@ -160,7 +165,7 @@ public static partial class Commands
         new("bookmarks", "[TEXT, goto NUMBER, copy NUMBER, note NUMBER TEXT or remove NUMBER]", "Lists your bookmarks, the newest first, or goes to one or copies it", SavedMessages),
         new("layout", "[save [-yes] [NAME], load NAME, remove [-yes] NAME, reset or list]",
             "Saves the numbers of all buffers, the pins and the windows of their own under a name, to go back to with load. save alone keeps every number as it is now, and reset lets them follow the list again", Layout),
-        new("count", "", "Counts the users here, and the ops and voices among them", c =>
+        Alone("count", "Counts the users here, and the ops and voices among them", c =>
         {
             var people = c.Conversation.People;
             string Many(char sign, string one, string many) => people.Count(p => p.Status.StartsWith(sign)) is > 0 and var n ? ", " + Wording.Count(n, one, many) : "";

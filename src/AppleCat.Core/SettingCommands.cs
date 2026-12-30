@@ -29,15 +29,20 @@ public static partial class Commands
             c => SetOption(c, Options.All(c.App), c.App.Preferences, new Preferences(), () => Always(c.App.ApplyPreferences))),
         new("toggle", "NAME", "Turns a setting on or off", c =>
         {
-            var found = Options.Find([.. Options.Offered(c.App).Where(o => o.IsSwitch)], CommandCall.Split(c.Rest).First);
-            if (found.IsEmpty && NotHere(c, Options.All(c.App), CommandCall.Split(c.Rest).First) is { } why)
+            if (CommandCall.Words(c.Rest) is not [var name])
+            {
+                return Usage(c, "toggle");
+            }
+
+            var found = Options.Find([.. Options.Offered(c.App).Where(o => o.IsSwitch)], name);
+            if (found.IsEmpty && NotHere(c, Options.All(c.App), name) is { } why)
             {
                 return Problem(c, why);
             }
 
-            if (c.Rest.Length == 0 || found.Length != 1)
+            if (found.Length != 1)
             {
-                return c.Rest.Length == 0 ? Usage(c, "toggle") : Which(c, found);
+                return Which(c, found);
             }
 
             if (found[0].Write(c.App.Preferences, "toggle") is { } wrong)
@@ -223,6 +228,11 @@ public static partial class Commands
         if (first.Equals("-reset", StringComparison.OrdinalIgnoreCase))
         {
             return ResetColors(c, rest);
+        }
+
+        if (c.Rest.Length > 0 && !IsAll(c.Rest))
+        {
+            return Usage(c, "colors");
         }
 
         var all = Enumerable.Range(0, IsAll(c.Rest) ? 99 : 16);

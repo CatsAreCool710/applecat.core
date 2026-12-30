@@ -330,6 +330,7 @@ See: set, levels
 ## clear
 What is cleared stays in the history. Going up from the first message loads it again.
 - `/clear`: clears this buffer
+- `/clear #cats`: clears the buffer named #cats
 - `/clear -all`: clears every buffer
 See: scrollback
 
@@ -1036,6 +1037,7 @@ See: connect, rmreconns
 
 ## reconnect
 - `/reconnect`: disconnects and connects again
+- `/reconnect Work`: does that on the network called Work
 See: connect, rmreconns, connecting
 
 ## rmrejoins
