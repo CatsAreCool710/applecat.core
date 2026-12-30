@@ -54,8 +54,18 @@ public sealed record StoredLine(
     public long Id { get; init; }
 }
 
+/// <summary>The end of what the person was shown, even if more arrives before they answer.</summary>
+internal readonly record struct HistoryEnd(long LastId, int Count);
+
+/// <summary>A read that must finish before anything can be replaced or deleted.</summary>
+internal sealed class HistoryException(string message) : Exception(message);
+
 /// <summary>A conversation that something is kept from.</summary>
-public sealed record SavedConversation(string NetworkId, string Name, int Count, DateTimeOffset First, DateTimeOffset Last);
+public sealed record SavedConversation(string NetworkId, string Name, int Count, DateTimeOffset First, DateTimeOffset Last)
+{
+    /// <summary>When exporting before deletion, stop at the last line that was counted for the question.</summary>
+    internal HistoryEnd? End { get; init; }
+}
 
 /// <summary>A message found by searching, and where it was.</summary>
 public sealed record FoundLine(string NetworkId, string Conversation, StoredLine Line);
@@ -549,6 +559,29 @@ public sealed class HistoryStore : IAsyncDisposable
         return found.ToImmutable();
     }, []);
 
+    // Times are whole milliseconds. The first included time and the first excluded one both round up.
+    private static long? Boundary(DateTimeOffset? value) => value is { } time
+        ? time.ToUnixTimeMilliseconds() + (time.Ticks % TimeSpan.TicksPerMillisecond == 0 ? 0 : 1) : null;
+
+    /// <summary>Counts the lines and marks where to stop in the same read.</summary>
+    internal Task<HistoryEnd> EndAsync(string networkId, string conversation, DateTimeOffset? since = null, DateTimeOffset? until = null) => AskOrFailAsync(db =>
+    {
+        using var command = Command(db, """
+            SELECT COALESCE(MAX(id), 0), COUNT(*), COUNT(*) FILTER (WHERE typeof(time) <> 'integer') FROM lines
+            WHERE network = $network AND conversation = $conversation AND is_deleted = 0
+                AND (typeof(time) <> 'integer' OR (time >= $since AND ($until IS NULL OR time < $until)))
+            """, ("$network", networkId), ("$conversation", conversation),
+            ("$since", Boundary(since) ?? long.MinValue), ("$until", Boundary(until)));
+        using var reader = command.ExecuteReader();
+        reader.Read();
+        if (reader.GetInt32(2) != 0)
+        {
+            throw new InvalidDataException("A line has no readable time");
+        }
+
+        return new HistoryEnd(reader.GetInt64(0), reader.GetInt32(1));
+    });
+
     /// <summary>Forgets a conversation, or a whole network when that is null.</summary>
     public void Forget(string networkId, string? conversation) => _ = ForgetAsync(networkId, conversation);
 
@@ -571,15 +604,18 @@ public sealed class HistoryStore : IAsyncDisposable
     /// What is kept from a conversation since a time, oldest first and some at a time, so that a long
     /// one never has to be in memory whole. Each page begins after the last line of the one before it.
     /// </summary>
-    internal Task<ImmutableArray<StoredLine>> PageAsync(string networkId, string conversation, DateTimeOffset since, StoredLine? after, int limit) => Ask(db =>
+    internal Task<ImmutableArray<StoredLine>> PageAsync(
+        string networkId, string conversation, DateTimeOffset? since, DateTimeOffset? until, long lastId, StoredLine? after, int limit) => AskOrFailAsync(db =>
     {
         using var command = Command(db, $"""
             SELECT {Columns} FROM lines
-            WHERE network = $network AND conversation = $conversation AND time >= $time AND (time > $time OR id > $id)
+            WHERE network = $network AND conversation = $conversation AND is_deleted = 0 AND id <= $last
+                AND time >= $time AND ($until IS NULL OR time < $until) AND (time > $time OR id > $id)
             ORDER BY time, id LIMIT $limit
             """,
             ("$network", networkId), ("$conversation", conversation), ("$limit", limit),
-            ("$time", after?.Time.ToUnixTimeMilliseconds() ?? since.ToUnixTimeMilliseconds()), ("$id", after?.Id ?? 0));
+            ("$time", after?.Time.ToUnixTimeMilliseconds() ?? Boundary(since) ?? long.MinValue), ("$id", after?.Id ?? 0),
+            ("$until", Boundary(until)), ("$last", lastId));
         using var reader = command.ExecuteReader();
         var lines = ImmutableArray.CreateBuilder<StoredLine>();
         while (reader.Read())
@@ -588,7 +624,7 @@ public sealed class HistoryStore : IAsyncDisposable
         }
 
         return lines.ToImmutable();
-    }, []);
+    });
 
     /// <summary>Forgets everything from before a time, or only what nobody said, such as joins.</summary>
     public void ForgetBefore(DateTimeOffset time, bool onlyEvents = false) => Do(db =>
@@ -897,18 +933,32 @@ public sealed class HistoryStore : IAsyncDisposable
         }
     });
 
-    private Task<T> Ask<T>(Func<SqliteConnection, T> question, T otherwise)
+    private Task<T> AskOrFailAsync<T>(Func<SqliteConnection, T> question) => Ask(question, default!, mustFinish: true);
+
+    private Task<T> Ask<T>(Func<SqliteConnection, T> question, T otherwise, bool mustFinish = false)
     {
         var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Failed()
+        {
+            if (mustFinish)
+            {
+                answer.TrySetException(new HistoryException(Problem ?? "The history is closed"));
+            }
+            else
+            {
+                answer.TrySetResult(otherwise);
+            }
+        }
+
         if (!_work.Writer.TryWrite(db =>
         {
             if (db is null || !Try(() => answer.TrySetResult(question(db))))
             {
-                answer.TrySetResult(otherwise);
+                Failed();
             }
         }))
         {
-            answer.TrySetResult(otherwise);
+            Failed();
         }
 
         return answer.Task;

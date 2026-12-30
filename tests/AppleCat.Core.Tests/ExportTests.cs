@@ -17,6 +17,7 @@
 
 using System.IO.Compression;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 
 namespace AppleCat.Core.Tests;
 
@@ -216,6 +217,159 @@ public sealed class ExportTests : IDisposable
         Assert.True(File.Exists(other));
         Assert.Equal("keep me", await File.ReadAllTextAsync(other, TestContext.Current.CancellationToken));
         Assert.Equal(fails ? 1 : 2, Directory.GetFiles(_folder).Length);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_export_reads_all_pages_even_when_the_clock_is_behind(bool hide) => OneThread.Run(async () =>
+    {
+        await using var t = With();
+        var tomorrow = t.App.Clock.GetUtcNow().AddDays(1);
+        for (var i = 0; i < 2001; i++)
+        {
+            t.App.History.Add(t.Network.Config.Id, "#cats", Said("ann", $"line {i}", tomorrow));
+        }
+
+        var path = In("tomorrow.txt");
+        var result = await t.App.ExportAsync([await Only(t)], path, new ExportChoice { HidesNicks = hide });
+        Assert.Null(result.Problem);
+        Assert.Equal(2001, result.Lines);
+        Assert.Contains("line 2000", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    });
+
+    private sealed class AfterPage(Action change) : IProgress<int>
+    {
+        private bool _done;
+
+        public void Report(int value)
+        {
+            if (!_done)
+            {
+                _done = true;
+                change();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_export_stops_at_the_lines_it_found_at_the_start(bool delete) => OneThread.Run(async () =>
+    {
+        await using var t = With();
+        var network = t.Network.Config.Id;
+        var history = t.App.History;
+        for (var i = 0; i < 2001; i++)
+        {
+            history.Add(network, "#cats", Said("ann", $"line {i}", DateTimeOffset.UnixEpoch));
+        }
+
+        var path = In("together.txt");
+        await File.WriteAllTextAsync(path, "earlier file", TestContext.Current.CancellationToken);
+        var progress = new AfterPage(() =>
+        {
+            if (delete)
+            {
+                history.Forget(network, "#cats");
+            }
+
+            history.Add(network, "#cats", Said("ann", "just arrived", DateTimeOffset.UnixEpoch));
+        });
+        var result = await t.App.ExportAsync([await Only(t)], path, progress: progress);
+        var written = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+        if (delete)
+        {
+            Assert.NotNull(result.Problem);
+            Assert.Equal("earlier file", written);
+        }
+        else
+        {
+            Assert.Null(result.Problem);
+            Assert.Equal(2001, result.Lines);
+            Assert.Contains("line 2000", written, StringComparison.Ordinal);
+            Assert.DoesNotContain("just arrived", written, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(delete ? 1 : 2002, (await Only(t)).Count);
+        var latest = await history.LatestAsync(network, "#cats", 1);
+        Assert.Equal("just arrived", latest[^1].Text);
+    });
+
+    [Fact]
+    public void An_export_counts_and_reads_only_the_times_in_the_chosen_range() => OneThread.Run(async () =>
+    {
+        await using var t = With(Said("ann", "before"), Said("ann", "wanted", Noon.AddMilliseconds(1)), Said("ann", "outside", Noon.AddMilliseconds(2)));
+        var history = t.App.History;
+        var network = t.Network.Config.Id;
+        var since = Noon.AddTicks(1);
+        var until = Noon.AddMilliseconds(2);
+        var end = await history.EndAsync(network, "#cats", since, until);
+        Assert.Equal(1, end.Count);
+        var page = await history.PageAsync(network, "#cats", since, until, end.LastId, null, 10);
+        Assert.Equal("wanted", Assert.Single(page).Text);
+    });
+
+    [Fact]
+    public void A_late_confirmation_cannot_replace_one_exported_line_with_another() => OneThread.Run(async () =>
+    {
+        await using var t = With();
+        var network = t.Network.Config.Id;
+        var history = t.App.History;
+        StoredLine Mine(int i) => Said("me", $"line {i}") with { IsOwn = true };
+        for (var i = 0; i < 2001; i++)
+        {
+            history.Add(network, "#cats", Mine(i));
+        }
+
+        var progress = new AfterPage(() =>
+        {
+            history.Confirm(network, "#cats", Mine(0), Noon.AddMinutes(1), "a");
+            history.Confirm(network, "#cats", Mine(2000), Noon.AddMinutes(-1), "b");
+        });
+        var path = In("late.txt");
+        var result = await t.App.ExportAsync([await Only(t)], path, progress: progress);
+        Assert.NotNull(result.Problem);
+        Assert.False(File.Exists(path));
+    });
+
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(2001, false, false)]
+    [InlineData(2001, true, false)]
+    [InlineData(3, false, true)]
+    [InlineData(3, true, true)]
+    public void An_unreadable_page_does_not_replace_the_last_export(int count, bool zip, bool badText) => OneThread.Run(async () =>
+    {
+        var path = In("history.db");
+        var network = new NetworkConfig { Name = "Net", Host = "irc.example", Nick = "me" };
+        await using (var history = new HistoryStore(path))
+        {
+            for (var i = 0; i < count; i++)
+            {
+                history.Add(network.Id, "#cats", Said("ann", $"line {i}", DateTimeOffset.UnixEpoch));
+            }
+        }
+
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var change = db.CreateCommand();
+            change.CommandText = badText ? "UPDATE lines SET time = 'unreadable' WHERE id = 2"
+                : "UPDATE lines SET time = 9223372036854775807 WHERE id = (SELECT MAX(id) FROM lines)";
+            Assert.Equal(1, change.ExecuteNonQuery());
+        }
+
+        await using var t = new TestApp(network, history: new HistoryStore(path), folder: _folder);
+        var previous = In("previous");
+        await File.WriteAllTextAsync(previous, "complete", TestContext.Current.CancellationToken);
+        var result = await t.App.ExportAsync([new SavedConversation(network.Id, "#cats", count, default, default)], previous, new ExportChoice { IsZip = zip, Until = badText && zip ? Noon : null });
+        Assert.NotNull(result.Problem);
+        Assert.Contains("#cats", result.Problem, StringComparison.Ordinal);
+        Assert.Contains("can't be read", result.Problem, StringComparison.Ordinal);
+        Assert.Equal((0, 0), (result.Files, result.Lines));
+        Assert.Equal("complete", await File.ReadAllTextAsync(previous, TestContext.Current.CancellationToken));
+        Assert.NotNull(t.App.History.Problem);
     });
 
     [Fact]
