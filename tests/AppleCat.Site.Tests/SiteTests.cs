@@ -177,6 +177,37 @@ public sealed class SiteTests : IDisposable
     }
 
     [Fact]
+    public void Every_page_gives_a_way_to_ask_for_help_without_an_account()
+    {
+        Guides();
+        Plugins();
+        Scripts();
+        Pages.Contents(Site);
+        foreach (var path in Directory.GetFiles(Site, "*.html", SearchOption.AllDirectories))
+        {
+            using var page = Read(Path.GetRelativePath(Site, path));
+            var footer = page.QuerySelector("footer")!;
+            Assert.Contains("You can also ask in #applecat on irc.stormux.org.", footer.TextContent, StringComparison.Ordinal);
+            Assert.Contains("public", footer.TextContent, StringComparison.Ordinal);
+            Assert.Contains("passwords", footer.TextContent, StringComparison.Ordinal);
+            Assert.Equal("#applecat on irc.stormux.org", footer.QuerySelector("a[href='ircs://irc.stormux.org:6697/applecat']")?.TextContent);
+        }
+    }
+
+    [Theory]
+    [InlineData("ircs://irc.stormux.org:6697/applecat", "https://example.org/")]
+    [InlineData("#applecat on irc.stormux.org", "the channel")]
+    [InlineData("public", "open")]
+    [InlineData("Don't post", "Post")]
+    public void The_checker_notices_when_the_way_to_ask_for_help_is_missing(string before, string after)
+    {
+        Guides();
+        var file = Path.Combine(Site, "404.html");
+        File.WriteAllText(file, File.ReadAllText(file).Replace(before, after, StringComparison.Ordinal));
+        Assert.Contains("404.html: gives no public channel for help", PageCheck.Problems(Site));
+    }
+
+    [Fact]
     public void A_missing_address_has_a_way_back_from_any_depth()
     {
         Guides();
@@ -188,6 +219,12 @@ public sealed class SiteTests : IDisposable
         foreach (var node in page.QuerySelectorAll("[href]"))
         {
             var target = node.GetAttribute("href")!;
+            if (target == "ircs://irc.stormux.org:6697/applecat")
+            {
+                Assert.Equal("#applecat on irc.stormux.org", node.TextContent);
+                continue;
+            }
+
             Assert.True(target.StartsWith('#') || target.StartsWith("/applecat/", StringComparison.Ordinal) || target.StartsWith("https://", StringComparison.Ordinal), target);
         }
     }
