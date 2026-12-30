@@ -334,4 +334,41 @@ public class LoginKeepTests
         t.Secrets.Keep(Secrets.Account(t.Network.Config.Id), "hunter2");
         Assert.Equal(["PRIVMSG NickServ :AUTH me ann hunter2"], t.Network.BuildSettings(null).CommandsOnConnect);
     });
+
+    [Theory]
+    [InlineData("INVALID_PASSWORD me")]
+    [InlineData("INVALID_PASSWORD")]
+    [InlineData("invalid_username ME")]
+    [InlineData("WEAK_PASSWORD *")]
+    public void A_refused_account_is_answered_at_once(string problem) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var (t, _) = await Connect(server, server.Config(), capabilities: "draft/account-registration");
+        await using (t)
+        {
+            var making = t.Network.RegisterAsync("me", "", "hunter2");
+            await server.Expect("REGISTER");
+
+            // About something else, with a word that is used for accounts too.
+            await Mark(server, t, ":s FAIL JOIN TEMPORARILY_UNAVAILABLE #cats :Channel busy", ":s FAIL MONITOR INVALID_PARAMS bob :No");
+            Assert.False(making.IsCompleted);
+            await server.Send($":s FAIL REGISTER {problem} :Not this one");
+            Assert.Equal(new AccountAnswer(false, false, "Not this one"), await making);
+
+            making = t.Network.RegisterAsync("me", "me@example.org", "hunter2");
+            await server.Expect("REGISTER");
+            await server.Send(":s REGISTER VERIFICATION_REQUIRED me :Look at your mail");
+            Assert.True((await making).NeedsCode);
+            var finishing = t.Network.FinishAccountAsync("1");
+            await server.Expect("VERIFY");
+            await server.Send(":s FAIL VERIFY invalid_code me :Wrong code");
+            Assert.Equal(new AccountAnswer(false, true, "Wrong code"), await finishing);
+            finishing = t.Network.FinishAccountAsync("2");
+            await server.Expect("VERIFY");
+            await Mark(server, t, ":s FAIL JOIN TEMPORARILY_UNAVAILABLE #cats :Channel busy");
+            await server.Send(":s VERIFY SUCCESS me :Done");
+            Assert.True((await finishing).IsDone);
+            Assert.Equal("hunter2", Kept(t).Item3);
+        }
+    });
 }
