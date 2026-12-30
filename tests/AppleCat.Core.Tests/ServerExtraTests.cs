@@ -42,6 +42,28 @@ public sealed class ServerExtraTests : IDisposable
     }
 
     [Fact]
+    public void A_message_follows_forty_channels_in_four_lines_and_the_last_channel_opens() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.Current = t.Network.Server;
+        t.App.Preferences.GoesToJoined = true;
+        var names = Enumerable.Range(1, 40).Select(i => "#cats" + i).ToArray();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/join " + string.Join(',', names)));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/msg bot after"));
+        await server.Expect("PRIVMSG bot after");
+        var lines = (await server.Rest(t)).Where(l => l.StartsWith("JOIN ", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.Equal(names, lines.SelectMany(l => l[5..].Split(',')));
+        Assert.True(server.Received.IndexOf(lines[^1]) < server.Received.IndexOf("PRIVMSG bot after"));
+        await server.Send(":me!u@h JOIN #cats1", ":me!u@h JOIN #cats40");
+        await t.Until(() => t.App.Current?.Name == "#cats40", "the last channel opens");
+    });
+
+    [Fact]
     public void News_of_what_the_server_offers_cannot_be_turned_off() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

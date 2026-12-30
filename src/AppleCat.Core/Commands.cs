@@ -1449,6 +1449,18 @@ public static partial class Commands
             return await Usage(c, "join");
         }
 
+        if (words.Length == many.Count && channels.Contains(',', StringComparison.Ordinal))
+        {
+            var group = channels.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(n => new ChannelToJoin(c.Network.Rules.IsChannel(n) ? n : "#" + n)).ToArray();
+            if (group.Length > 1 && Array.TrueForAll(group, n => c.Network.Find(n.Name) is null
+                && !c.Network.Config.Channels.Exists(known => c.Network.Names.Equals(n.Name, known.Name))))
+            {
+                await c.App.JoinTogetherAsync(c.Network, group);
+                return true;
+            }
+        }
+
         var keys = words.Length > many.Count ? words[many.Count].Split(',') : [];
         foreach (var (index, channel) in channels.Split(',', StringSplitOptions.RemoveEmptyEntries).Index())
         {
