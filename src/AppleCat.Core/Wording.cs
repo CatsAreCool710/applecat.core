@@ -191,6 +191,54 @@ public sealed class Wording(Func<Preferences> preferences)
         return preferences.ShowsEmptyMode && line.SenderStatus.Length == 0 && line.Kind is LineKind.Message or LineKind.Notice && (line.Level & Levels.Public) != Levels.None;
     }
 
+    /// <summary>A line to read as text. The message keeps its own formatting, apart from the words around it.</summary>
+    public ImmutableArray<TextSpan> MarkedLine(ChatLine line, TimePlace place)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (!line.IsChat || line.IsDeleted)
+        {
+            return [new(Line(line, place), default)];
+        }
+
+        // A format can put the words anywhere, even more than once, and the nick or a reply can
+        // have the very same words. Keep their place while the rest of the line is put together.
+        var marker = Guid.NewGuid().ToString("N");
+        var skip = 0;
+        var text = Whole(line, place, null, "", "", isPrivate: false, mark: start =>
+        {
+            skip = start;
+            return marker;
+        });
+
+        var words = ImmutableArray.CreateBuilder<TextSpan>();
+        foreach (var part in FormattedText.Parse(line.ShownText))
+        {
+            if (skip < part.Text.Length)
+            {
+                words.Add(skip == 0 ? part : part with { Text = part.Text[skip..] });
+            }
+
+            skip = Math.Max(0, skip - part.Text.Length);
+        }
+
+        var result = ImmutableArray.CreateBuilder<TextSpan>();
+        var pieces = text.Split(marker, StringSplitOptions.None);
+        for (var i = 0; i < pieces.Length; i++)
+        {
+            if (i > 0)
+            {
+                result.AddRange(words);
+            }
+
+            if (pieces[i].Length > 0)
+            {
+                result.Add(new(pieces[i], default));
+            }
+        }
+
+        return result.ToImmutable();
+    }
+
     /// <summary>A line as one sentence, with its time wherever it is wanted.</summary>
     public string Line(ChatLine line, TimePlace place) => Whole(line, place, null, "", "", isPrivate: false);
 
@@ -216,7 +264,7 @@ public sealed class Wording(Func<Preferences> preferences)
     /// <summary>A line that a command of AppleCat's own listed.</summary>
     internal string Answered(ChatLine line) => preferences() is { SkipsAnswerTimes: false } choice ? AddTime(line.Text, "", Time(line), choice.ListTime) : line.Text;
 
-    private string Whole(ChatLine line, TimePlace place, SpeechFormats? formats, string channel, string network, bool isPrivate, bool isContinued = false)
+    private string Whole(ChatLine line, TimePlace place, SpeechFormats? formats, string channel, string network, bool isPrivate, bool isContinued = false, Func<int, string>? mark = null)
     {
         var choice = preferences();
         var format = isContinued ? "{message}" : SpeechFormats.InUse(Pick(line, isPrivate, channel.Length > 0), formats, choice.SpeechFormats);
@@ -231,7 +279,7 @@ public sealed class Wording(Func<Preferences> preferences)
             }
         }
 
-        return AddTime(Body(line, format, time, channel, network, isPrivate, choice), format, time, place);
+        return AddTime(Body(line, format, time, channel, network, isPrivate, choice, mark: mark), format, time, place);
     }
 
     private static string AddTime(string text, string format, string time, TimePlace place) =>
@@ -315,7 +363,7 @@ public sealed class Wording(Func<Preferences> preferences)
 
     public static string Day(DateTimeOffset time) => LocalTime(time, "D");
 
-    private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice, bool addsRole = true, bool isInList = false)
+    private static string Body(ChatLine line, string format, string time, string channel, string network, bool isPrivate, Preferences choice, bool addsRole = true, bool isInList = false, Func<int, string>? mark = null)
     {
         string Fill(string nick, string message) => SpeechFormats.FillSpoken(format, name => name switch
         {
@@ -389,14 +437,14 @@ public sealed class Wording(Func<Preferences> preferences)
         }
 
         var how = line.SpokenFormatting ?? choice.SpokenFormatting;
-        if (!line.IsDeleted && how != SpeechFormatting.None && !ReferenceEquals(line.ShownPlainText, line.ShownText))
+        if (mark is null && !line.IsDeleted && how != SpeechFormatting.None && !ReferenceEquals(line.ShownPlainText, line.ShownText))
         {
             said = DescribeFormatting(FormattedText.Parse(line.ShownText), how, skip, said.Length);
         }
 
         said += more;
 
-        var text = line.IsDeleted ? "deleted message" : SpokenText.Clean(said, choice);
+        var text = line.IsDeleted ? "deleted message" : mark?.Invoke(skip) ?? SpokenText.Clean(said, choice);
         var isAction = line.Kind == LineKind.Action;
 
         // The format for private messages has no words of its own for an action.

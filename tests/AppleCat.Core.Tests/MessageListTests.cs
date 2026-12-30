@@ -67,6 +67,48 @@ public sealed class MessageListTests
     }
 
     [Fact]
+    public void Reading_a_buffer_keeps_the_marks_in_the_message_only()
+    {
+        var (wording, preferences) = Custom();
+        preferences.SpeechFormats.Message = "{message} said {nick}";
+        var line = Line(wording, text: "at \u001efive\u001e \u0002six");
+        var parts = wording.MarkedLine(line, TimePlace.Before);
+        Assert.Equal(wording.Time(line) + " at five six said ann", string.Concat(parts.Select(p => p.Text)));
+        Assert.Equal("five", Assert.Single(parts, p => p.Style.Strikethrough).Text);
+        Assert.Equal("six", Assert.Single(parts, p => p.Style.Bold).Text);
+        Assert.Contains("five struck out", wording.Line(line), StringComparison.Ordinal);
+        line.Delete();
+        Assert.DoesNotContain(wording.MarkedLine(line, TimePlace.Before), p => p.Text.Contains("five", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_reply_in_the_buffer_keeps_the_marks_after_the_name()
+    {
+        var (wording, preferences) = Custom();
+        preferences.SpeechFormats.Message = "{message} {nick} {message}";
+        var answer = Line(wording, text: "\u001dann: when?");
+        answer.RepliesTo = Line(wording, text: "one");
+        var parts = wording.MarkedLine(answer, TimePlace.None);
+        Assert.Equal(["when?", "when?"], parts.Where(p => p.Style.Italic).Select(p => p.Text));
+        Assert.Contains("replying to ann", string.Concat(parts.Select(p => p.Text)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\u0002")]
+    public void Reading_as_text_keeps_links_and_emoji_even_if_speech_leaves_them_out(string mark)
+    {
+        var (wording, preferences) = Custom();
+        preferences.SpokenEmoji = SpokenEmoji.None;
+        preferences.SpokenLinks = SpokenLinks.Site;
+        const string Words = "hello \U0001F408 https://example.org/path";
+        var line = Line(wording, text: mark + Words + mark);
+        Assert.DoesNotContain("\U0001F408", wording.Line(line), StringComparison.Ordinal);
+        Assert.DoesNotContain("/path", wording.Line(line), StringComparison.Ordinal);
+        Assert.EndsWith(Words, string.Concat(wording.MarkedLine(line, TimePlace.Before).Select(p => p.Text)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Formatting_stops_where_a_message_is_folded_even_with_a_reply()
     {
         var (wording, preferences) = Custom();
