@@ -409,7 +409,7 @@ public sealed class CommandTests
         Assert.Null(client.Bind("networks", ""));
         var here = t.Network.Server;
         Assert.True(await Commands.TypedAsync(t.App, here, "/bind " + bind));
-        Assert.Equal(answer, t.App.Announcer.Last);
+        Assert.Equal(OperatingSystem.IsMacOS() ? answer.Replace("Ctrl", "Command", StringComparison.Ordinal) : answer, t.App.Announcer.Last);
         Assert.True(await Commands.TypedAsync(t.App, here, "/bind Ctrl+Left"));
         Assert.DoesNotContain("usually", t.App.Announcer.Last, StringComparison.Ordinal);
     });
@@ -512,7 +512,7 @@ public sealed class CommandTests
 
         public string? UsualKeyUse(string keys) => keys switch
         {
-            "Ctrl+Left" => "Ctrl+Left usually moves by a word",
+            "Ctrl+Left" => (OperatingSystem.IsMacOS() ? "Command" : "Ctrl") + "+Left usually moves by a word",
             "F10" => "F10 usually opens the menu",
             _ => null,
         };
