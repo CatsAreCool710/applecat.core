@@ -238,7 +238,7 @@ public static partial class Importing
 
         // Only asking for a file on another computer would tell that one who we are.
         var (file, key) = (Uploads.PathOf(its.File), its.Key.Length > 0 ? Uploads.PathOf(its.Key) : "");
-        if (IsElsewhere(file) || IsElsewhere(key))
+        if (!LocalFiles.IsHere(file) || (key.Length > 0 && !LocalFiles.IsHere(key)))
         {
             LacksCertificate(network);
             return;
@@ -260,8 +260,6 @@ public static partial class Importing
         network.LacksCertificate = true;
         network.LostLogin = network.LogsInWithCertificate ? "with a certificate" : network.LostLogin;
     }
-
-    private static bool IsElsewhere(string path) => path is ['/' or '\\', '/' or '\\', ..];
 
     /// <summary>What to tell once some were added.</summary>
     public static string Told(IReadOnlyCollection<ImportedNetwork> added, ImportConnect connects = ImportConnect.None)
