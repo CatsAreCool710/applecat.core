@@ -122,6 +122,24 @@ public sealed class OperatorTests
     });
 
     [Fact]
+    public void Unban_leaves_and_names_bans_it_cannot_judge() => OneThread.Run(async () =>
+    {
+        var (server, t) = await In();
+        using (server)
+        {
+            await using (t)
+            {
+                await server.Send(":s 367 me #a ann!*@* me 1", ":s 367 me #a $~j:#members me 1", ":s 367 me #a $~z me 1", ":s 367 me #a U:* me 1", ":s 368 me #a :End");
+                await t.Until(() => t.Conversation("#a").Listings.ContainsKey('b'), "listed");
+                Assert.True(await Type(t, "/unban ann"));
+                var sent = await server.Rest(t);
+                Assert.Equal("MODE #a -b ann!*@*", Assert.Single(sent, l => l.StartsWith("MODE #a -", StringComparison.Ordinal)));
+                Assert.Contains("3 bans can't be judged and stay: $~j:#members, $~z, U:*", t.Listener.Said[^1], StringComparison.Ordinal);
+            }
+        }
+    });
+
+    [Fact]
     public void Bans_go_by_what_was_asked_and_can_be_lifted_after_someone_left() => OneThread.Run(async () =>
     {
         var (server, t) = await In();

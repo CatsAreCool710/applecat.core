@@ -39,6 +39,25 @@ public class ServerBanTests
         Assert.Equal(["KLINE", "*@bad.example", "Bye"], ServerBans.Add(ServerBanKind.KLine, program, "*@bad.example", "", "Bye"));
     }
 
+    [Theory]
+    [InlineData("$~j:#members")]
+    [InlineData("$j:*")]
+    [InlineData("$~z")]
+    [InlineData("$z")]
+    [InlineData("U:*")]
+    [InlineData("!U:*")]
+    [InlineData("$~unknown:ann")]
+    [InlineData("~time:30:$~z")]
+    public void Unknown_bans_never_match_even_when_reversed(string mask)
+    {
+        foreach (var name in new[] { "ann", "bob" })
+        {
+            var user = new Irc.Session.UserInfo(name, "u", "home.example");
+            Assert.False(BanMasks.Fits(mask, user, Irc.Protocol.CaseMapping.Rfc1459));
+            Assert.Null(BanMasks.Match(mask, user, Irc.Protocol.CaseMapping.Rfc1459));
+        }
+    }
+
     [Fact]
     public void A_nick_is_reserved_where_there_are_no_Q_lines() =>
         Assert.Equal(["RESV", "10", "NickServ1", "No reason given"], ServerBans.Add(ServerBanKind.QLine, "solanum", "NickServ1", "10m", " "));

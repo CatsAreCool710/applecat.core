@@ -219,6 +219,10 @@ public static partial class Commands
         var isQuiet = isAmongBans && BanMasks.IsQuiet(form("a!*@*").Value);
         string[] known = [.. (entries ?? []).Select(e => e.Mask).Where(m => !isQuiet || BanMasks.IsQuiet(m))];
         var values = new List<string>();
+        var unknown = new HashSet<string>();
+        var kind = list switch { _ when isQuiet => "quiet", 'q' => "quiet", 'e' or 'I' => "exception", _ => "ban" };
+        string LeftAlone() => $"{Wording.Count(unknown.Count, kind, kind + "s")} can't be judged and {(unknown.Count == 1 ? "stays" : "stay")}: {string.Join(", ", unknown)}";
+
         foreach (var name in names)
         {
             if (int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
@@ -237,10 +241,23 @@ public static partial class Commands
             {
                 var user = where?.FindPerson(name)?.Member.User ?? where?.FindGone(name);
                 user = user is { Host.Length: > 0 } ? user : await c.Network.LookUpAsync(name) ?? user ?? new UserInfo(name);
-                var fitting = known.Where(k => (!isAmongBans || BanMasks.IsQuiet(k) == isQuiet) && BanMasks.Fits(k, user, c.Network.Rules.CaseMapping)).ToList();
+                var fitting = new List<string>();
+                foreach (var entry in known.Where(k => !isAmongBans || BanMasks.IsQuiet(k) == isQuiet))
+                {
+                    switch (BanMasks.Match(entry, user, c.Network.Rules.CaseMapping))
+                    {
+                        case true:
+                            fitting.Add(entry);
+                            break;
+                        case null:
+                            unknown.Add(entry);
+                            break;
+                    }
+                }
+
                 if (fitting.Count == 0)
                 {
-                    return await Problem(c, $"No {list switch { _ when isQuiet => "quiet", 'q' => "quiet", 'e' or 'I' => "exception", _ => "ban" }} in {channel} that can be seen fits {name}");
+                    return await Problem(c, $"No {kind} in {channel} that can be seen fits {name}" + (unknown.Count > 0 ? ". " + LeftAlone() : ""));
                 }
 
                 values.AddRange(fitting);
@@ -256,7 +273,9 @@ public static partial class Commands
         }
 
         values = [.. values.Distinct()];
-        return await SetModes(c, channel, '-', list, values, v => c.Network.Forget(channel, list, v));
+        unknown.ExceptWith(values);
+        return await SetModes(c, channel, '-', list, values, v => c.Network.Forget(channel, list, v))
+            && (unknown.Count == 0 || await Answer(c, LeftAlone()));
     }
 
     /// <summary>Sets or removes a mode for many, as many at once as the server takes, and tells of each that was sent.</summary>

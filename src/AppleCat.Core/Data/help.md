@@ -827,6 +827,7 @@ With a nick, AppleCat makes the mask: of the host, or what you choose with the s
 See: unban, bans, kickban, exceptions, masks, times
 
 ## unban
+When AppleCat can't tell whether a ban fits a nick, it leaves the ban in place and tells you which it is.
 - `/unban ann`: removes the bans that fit ann
 - `/unban 2`: removes the second that /bans lists
 See: ban, bans
