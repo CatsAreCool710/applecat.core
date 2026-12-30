@@ -372,6 +372,10 @@ public sealed class ExtensionTests : IDisposable
         "applecat.seconds('1h')", "applecat.messages(text)", "applecat.openLink(url)", "net.whisper(nick, text)",
         "e.isTalk", "new URL(text)", "URL.canParse(text)", "applecat.command('a', { forms:{} })", "applecat.command('b', { words: {} })")]
     [InlineData(11, "applecat.command('a', { forms })", "applecat.command('a', { words: choices, run })")]
+    [InlineData(11, "applecat.command('a', { run() {}, words })", "applecat.command('b', { run() {}, forms: choices })",
+        "applecat.command('c', { 'words': choices, run })", "applecat.command('d', { forms, run })")]
+    [InlineData(11, "applecat['command']('a', { forms: {} })", "const opts = { words: {} }; applecat.command('a', opts)",
+        "function start() { const opts = { forms }; applecat.command('a', opts); }")]
     public void The_script_check_knows_when_each_feature_came(int api, params string[] examples) =>
         CheckFeatures(api, examples);
 
@@ -412,6 +416,42 @@ public sealed class ExtensionTests : IDisposable
             };
             CheckFeatures(api, example);
         }
+    }
+
+    [Theory]
+    [InlineData("complete: (words, where) => suggest(words, where)")]
+    [InlineData("complete: function (forms, where) { return []; }")]
+    [InlineData("complete: (one, words, where) => []")]
+    [InlineData("complete: suggest(words, where)")]
+    [InlineData("about: 'words, forms and examples'")]
+    [InlineData("run() { const own = { words: {} }; }")]
+    public void Names_inside_command_values_do_not_raise_the_api_number(string member)
+    {
+        Directory.CreateDirectory(_folder);
+        var file = Path.Combine(_folder, "own.js");
+        File.WriteAllText(file, $"// A test.\n// @needs 0.1.0, API 10\napplecat.command('a', {{ {member} }});");
+        var problems = ExtensionCheck.Script(file);
+        Assert.DoesNotContain(problems, line => line.Contains("came with API", StringComparison.Ordinal));
+        Assert.DoesNotContain(problems, line => line.StartsWith("It has a mistake", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Another_variable_with_the_same_name_is_unrelated_to_the_command()
+    {
+        Directory.CreateDirectory(_folder);
+        var file = Path.Combine(_folder, "own.js");
+        File.WriteAllText(file, "// A test.\n// @needs 0.1.0, API 10\nconst opts = { words: {} }; function start(opts) { applecat.command('a', opts); }");
+        Assert.DoesNotContain(ExtensionCheck.Script(file), line => line.Contains("came with API", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_unfinished_command_still_reports_the_parse_error()
+    {
+        Directory.CreateDirectory(_folder);
+        var file = Path.Combine(_folder, "own.js");
+        File.WriteAllText(file, "// A test.\n// @needs 0.1.0, API 10\napplecat.command('a', { forms: {");
+        var problem = Assert.Throws<InvalidDataException>(() => ExtensionCheck.Script(file));
+        Assert.Contains("The script has a mistake", problem.Message, StringComparison.Ordinal);
     }
 
     [Fact]
