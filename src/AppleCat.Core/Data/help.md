@@ -1257,6 +1257,9 @@ For the networks, channels and users of soju or ZNC. It works on any network, an
 - `/bouncer remove Example`: says what goes with it. With -yes, removes it from the bouncer
 - `/bouncer import Example`: adds one that the bouncer has to AppleCat
 - `/bouncer off Example`: disconnects the bouncer from it
+- `/bouncer commands Example`: asks ZNC to list the commands it sends when it connects. You need the perform module. Soju can't list them
+- `/bouncer commands Example /msg bot hello`: replaces those commands. Separate commands with a semicolon
+- `/bouncer commands Example none`: removes all of them
 - `/bouncer away Example off`: on soju, no longer marks you as away there while none of your programs is connected
 - `/bouncer trust Example 54:39:3F…`: accepts the certificate with this fingerprint from its server, even when it has expired or signed itself
 - `/bouncer trust Example none`: goes back to the usual check, on soju

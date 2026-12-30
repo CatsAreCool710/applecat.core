@@ -216,6 +216,123 @@ public sealed class BouncerTests : IDisposable
         Assert.DoesNotContain(t.App.Conversations.SelectMany(c => c.Lines), l => l.Text.Contains("hunter2", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData("| 2  | MODE me | MODE me |", true)]
+    [InlineData("| ?  | MODE me | MODE me |", false)]
+    [InlineData("| 2", false)]
+    public void Taking_away_ZNC_commands_counts_them_and_removes_the_last_one_first(string second, bool complete) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Bouncer, config.BouncerUser, config.BouncerNetwork) = (BouncerKind.Znc, "me", "libera");
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        async Task Tell()
+        {
+            await server.Expect("PING applecat-networks");
+            await server.Send(":*status!znc@znc.in PRIVMSG me :| libera | Yes | irc.test | me!u@h | 12 |", ":s PONG s applecat-networks");
+        }
+
+        await Tell();
+        await t.Until(() => t.Network.BouncerNetworks.Count == 1, "the network");
+        var clear = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer commands libera none");
+        await Tell();
+        Assert.Equal("ZNC *perform List", await server.Expect("ZNC *perform "));
+        foreach (var line in new[]
+        {
+            "+----+---------+----------+", "| Id | Perform | Expanded |", "+----+---------+----------+",
+            "| 1  | WHOIS me | WHOIS me |", second, "+----+---------+----------+",
+        })
+        {
+            await server.Send($":*perform!znc@znc.in PRIVMSG me :{line}");
+        }
+
+        Assert.Equal(complete, await clear.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+        var lines = await server.Rest(t);
+        string[] expected = complete ? ["ZNC *perform List", "ZNC *perform :Del 2", "ZNC *perform :Del 1"] : ["ZNC *perform List"];
+        Assert.Equal(expected, lines.Where(l => l.StartsWith("ZNC *perform ", StringComparison.Ordinal)));
+        Assert.Contains(complete ? "2 commands" : "Nothing was changed", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("; ;")]
+    public void An_empty_request_cannot_clear_soju_commands(string extra) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(Soju["sasl ".Length..]);
+        await t.Until(() => t.Network.IsConnected, "connected");
+        (config.Bouncer, config.BouncerNetwork) = (BouncerKind.Soju, "libera");
+        t.Network.Handle(Told("7", "libera"));
+
+        var listed = Commands.TypedAsync(t.App, t.Network.Server, $"/bouncer commands libera {extra}");
+        await server.Expect("PING applecat-networks");
+        await server.Send(":s PONG s applecat-networks");
+
+        await listed.WaitAsync(TimeSpan.FromSeconds(25), TestContext.Current.CancellationToken);
+        var lines = await server.Rest(t);
+        Assert.DoesNotContain(lines, l => l.Contains("network update", StringComparison.Ordinal));
+        Assert.Contains("libera", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Asking_ZNC_for_the_commands_on_connect_leaves_them_alone() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        (config.Bouncer, config.BouncerUser, config.BouncerNetwork) = (BouncerKind.Znc, "me", "libera");
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        async Task Tell()
+        {
+            await server.Expect("PING applecat-networks");
+            await server.Send(":*status!znc@znc.in PRIVMSG me :| libera | Yes | irc.test | me!u@h | 12 |", ":s PONG s applecat-networks");
+        }
+
+        await Tell();
+        await t.Until(() => t.Network.BouncerNetworks.Count == 1, "the network");
+        var listed = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer commands libera");
+        await Tell();
+        Assert.True(await listed.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var lines = await server.Rest(t);
+        Assert.Equal(["ZNC *perform List"], lines.Where(l => l.StartsWith("ZNC *perform ", StringComparison.Ordinal)));
+        Assert.DoesNotContain(lines, l => l.Contains("LoadMod", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_command_typed_on_one_line_stays_one_command_on_soju() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept(Soju["sasl ".Length..]);
+        await t.Until(() => t.Network.IsConnected, "connected");
+        (config.Bouncer, config.BouncerNetwork) = (BouncerKind.Soju, "libera");
+        t.Network.Handle(Told("7", "libera"));
+
+        var set = Commands.SetBouncerCommandsAsync(t.Network, "libera", ["/msg bot hello; there"]);
+        var sent = await server.Expect("PRIVMSG BouncerServ :network update ");
+        Assert.Equal("PRIVMSG BouncerServ :network update \"libera\" -connect-command \"PRIVMSG bot :hello; there\"", sent);
+        await server.Expect("PING applecat-networks");
+        await server.Send(":s PONG s applecat-networks");
+        Assert.True(await set.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        var clear = Commands.TypedAsync(t.App, t.Network.Server, "/bouncer commands libera none");
+        await server.Expect("PING applecat-networks");
+        await server.Send(":s PONG s applecat-networks");
+        Assert.Equal("PRIVMSG BouncerServ :network update \"libera\" -connect-command \"\"", await server.Expect("PRIVMSG BouncerServ :network update "));
+        await server.Expect("PING applecat-networks");
+        await server.Send(":s PONG s applecat-networks");
+        Assert.True(await clear.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Contains("libera", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
     [Fact]
     public void Tells_soju_about_users_and_channels() => OneThread.Run(async () =>
     {
