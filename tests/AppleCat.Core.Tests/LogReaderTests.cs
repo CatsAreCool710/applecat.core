@@ -112,6 +112,70 @@ public sealed class LogReaderTests
         Assert.DoesNotContain("***", line.Line.Text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Dec 01 20:00:", " ")]
+    [InlineData("2026-12-01 20:00:", "\t")]
+    public void A_tab_can_come_after_a_sign_or_a_nick(string stamp, string gap)
+    {
+        var reader = new LogReader(Berlin);
+        var lines = Read(reader, "--- Day changed Tue Dec 01 2026\n"
+            + $"{stamp}01{gap}-->\tann (a@example.org) has joined #cats\n"
+            + $"{stamp}02{gap} ann\thello\n"
+            + $"{stamp}03\t\tand one more line\n"
+            + $"{stamp}04{gap}-ann-\ta notice\n"
+            + $"{stamp}05{gap} *\tann waves\n"
+            + $"{stamp}06{gap}<--\tann has left #cats\n"
+            + $"{stamp}07{gap}*\tbob has quit (gone)\n");
+        Assert.Equal(0, reader.LeftOut);
+        Assert.Equal([Levels.Joins, Levels.Parts, Levels.Quits], lines.Where(l => l.IsEvent).Select(l => l.Line.Level));
+        Assert.Equal(
+            [(LineKind.Message, "hello"), (LineKind.Message, "and one more line"), (LineKind.Notice, "a notice"), (LineKind.Action, "waves")],
+            lines.Where(l => !l.IsEvent).Select(l => (l.Line.Kind, l.Line.Text)));
+        Assert.All(lines.Where(l => !l.IsEvent), l => Assert.Equal("ann", l.Line.Sender));
+        Assert.Equal("2026-12-01 20:00:03", Time(lines[2]));
+    }
+
+    [Fact]
+    public void A_continuation_belongs_only_to_the_previous_speaker()
+    {
+        var reader = new LogReader(Berlin, new DateTime(2026, 12, 1));
+        var lines = Read(reader, "20:00\t\tno one\n20:01 #cats *\tann waves\n20:02\t\tand smiles\n20:03\t\t--- Day changed 2028-02-03\n"
+            + "20:04 <--\tann has left #cats\n20:05\t\tno one now\n20:06 <bob> a tab\tin a message");
+        Assert.Equal(2, reader.LeftOut);
+        Assert.Equal(["waves", "and smiles", "--- Day changed 2028-02-03", "ann has left #cats", "a tab\tin a message"], lines.Select(l => l.Line.Text));
+        Assert.All(lines.Take(3), l => Assert.Equal(("#cats", LineKind.Action, "ann"), (l.Place, l.Line.Kind, l.Line.Sender)));
+    }
+
+    [Theory]
+    [InlineData("bob (b@example.org) Quit (Ping timeout)", Levels.Quits)]
+    [InlineData("Now talking in #cats", Levels.Crap)]
+    [InlineData("Topic is 'Cats and dogs'", Levels.Crap)]
+    [InlineData("Set by ann on Tue Dec 01 20:00:00 2026", Levels.Crap)]
+    [InlineData("Disconnected", Levels.Crap)]
+    [InlineData("Rejoined channel #cats", Levels.Crap)]
+    [InlineData("Attempting to rejoin channel #cats", Levels.Crap)]
+    public void A_program_can_also_write_a_star_before_its_own_lines(string text, Levels level)
+    {
+        var line = Assert.Single(Read("2026-12-01 20:00:00 * " + text)).Line;
+        Assert.Equal((level == Levels.Quits ? LineKind.Traffic : LineKind.Info, level, "", text), (line.Kind, line.Level, line.Sender, line.Text));
+    }
+
+    [Theory]
+    [InlineData("Now is happy")]
+    [InlineData("bob quit smoking")]
+    [InlineData("bob Quit (smoking)")]
+    [InlineData("Topic is asking")]
+    [InlineData("Set by ann on a shelf")]
+    [InlineData("Set by ann on a shelf on Dec 01 2026")]
+    [InlineData("Disconnected for a minute")]
+    [InlineData("Rejoined channel one")]
+    [InlineData("Attempting to rejoin channel one")]
+    public void Similar_actions_still_belong_to_the_speaker(string text)
+    {
+        var line = Assert.Single(Read("2026-12-01 20:00:00 * " + text)).Line;
+        Assert.Equal((LineKind.Action, text), (line.Kind, line.Sender + " " + line.Text));
+    }
+
     [Fact]
     public void What_our_own_logs_have_reads_back()
     {

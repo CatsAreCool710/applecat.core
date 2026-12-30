@@ -58,6 +58,9 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
     /// <summary>It says itself when a new day starts, so nothing has to be concluded from its times.</summary>
     private bool _tellsDays;
 
+    /// <summary>Whose words continue when the next line has an empty first column.</summary>
+    private SaidLine? _previous;
+
     /// <summary>Lines that make no sense here.</summary>
     public int LeftOut { get; private set; }
 
@@ -70,6 +73,8 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
     /// <summary>What a line says, or null when it says nothing for the history. Those have to come in order.</summary>
     public LogLine? Read(string text)
     {
+        var previous = _previous;
+        _previous = null;
         text = text.TrimEnd('\r', '\n').TrimStart('\uFEFF');
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -84,19 +89,26 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
         }
 
         var rest = time.Success ? time.Groups["rest"].Value : text;
-        if (TakeDay(rest, time.Success))
+        var gap = time.Groups["gap"].Value;
+        var continues = gap.IndexOf('\t') != gap.LastIndexOf('\t');
+        if (!continues && TakeDay(rest, time.Success))
         {
             return null;
         }
 
-        if (!time.Success || Say(rest, time.Groups["gap"].Value.Contains('\t', StringComparison.Ordinal)) is not { } said)
+        if (!time.Success || Say(rest, continues, previous) is not { } said)
         {
             LeftOut++;
             return null;
         }
 
-        return MomentOf(time) is { } moment
-            ? new LogLine(said.Line with { Time = moment }, time.Groups["second"].Success || time.Groups["unix"].Success, said.Place) : null;
+        if (MomentOf(time) is not { } moment)
+        {
+            return null;
+        }
+
+        _previous = said.Line.Sender.Length > 0 ? said : null;
+        return new LogLine(said.Line with { Time = moment }, time.Groups["second"].Success || time.Groups["unix"].Success, said.Place);
     }
 
     // ---- When it was.
@@ -228,16 +240,21 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
 
     private readonly record struct SaidLine(StoredLine Line, string Place = "");
 
-    private SaidLine? Say(string text, bool hasTabs)
+    private SaidLine? Say(string text, bool continues, SaidLine? previous)
     {
-        if ((hasTabs && text.Split('\t', 2) is [var who, var what] ? Column(FormattedText.Strip(who).Trim(), what) : null) is { } column)
+        if (continues)
         {
-            return new(column);
+            return previous is { } before ? new(before.Line with { Text = text }, before.Place) : null;
         }
 
         if (Speech(text) is { } said)
         {
             return new(said);
+        }
+
+        if (text.IndexOf('\t') is > 0 and var tab && Column(FormattedText.Strip(text[..tab]).Trim(), text[(tab + 1)..]) is { } column)
+        {
+            return new(column);
         }
 
         // Several buffers in one log. Each line then says where it is from.
@@ -248,17 +265,9 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
     private bool IsPlace(string text) => text[0] is '#' or '&'
         || networks?.Any(n => text.StartsWith(n, StringComparison.OrdinalIgnoreCase) && (text.Length == n.Length || text[n.Length] == '/')) == true;
 
-    /// <summary>A nick, or a sign for what isn't said by anyone, and the text after a tab.</summary>
+    /// <summary>A nick and the text after a tab, where the nick can stand by itself.</summary>
     private static StoredLine? Column(string who, string text)
     {
-        switch (who)
-        {
-            case "*":
-                return Speech("* " + text);
-            case "" or "-->" or "<--" or "--" or "***" or "-!-" or "=!=":
-                return Event(text);
-        }
-
         who = who is ['<', .., '>'] ? who[1..^1] : who;
         return Nick().Match(who) is { Success: true } nick ? new(default, LineKind.Message, nick.Groups["nick"].Value, text) : null;
     }
@@ -278,9 +287,15 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
             return new(default, LineKind.Message, message.Groups["nick"].Value, message.Groups["text"].Value, RelayedBy: message.Groups["via"].Value);
         }
 
-        if (text.StartsWith("* ", StringComparison.Ordinal))
+        if (text is ['*', ' ' or '\t', ..])
         {
-            return Happened().IsMatch(text[2..]) ? Event(text[2..])
+            var rest = text[2..];
+            if (Information().Match(rest) is { Success: true } info && (!info.Groups["date"].Success || Day().Match(info.Groups["date"].Value).Length == info.Groups["date"].Length))
+            {
+                return new(default, LineKind.Info, "", rest, Level: Levels.Crap);
+            }
+
+            return Happened().IsMatch(rest) ? Event(rest)
                 : Action().Match(text) is { Success: true } action ? new(default, LineKind.Action, action.Groups["nick"].Value, action.Groups["text"].Value) : null;
         }
 
@@ -314,7 +329,7 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
     /// <summary>The time before a line, alone or in brackets.</summary>
     [GeneratedRegex(@"^(?<open>\[)?(?:"
         + @"(?:(?<year>[0-9]{4})[-/.](?<month>[0-9][0-9])[-/.](?<day>[0-9][0-9])[T _]+|(?<month>" + Months + @")\s+(?<day>[0-9]{1,2})\s+)?"
-        + @"(?<hour>[01]?[0-9]|2[0-3]):(?<minute>[0-5][0-9])(?::(?<second>[0-5][0-9])(?:[.,](?<part>[0-9]{1,7}))?)?(?:\s?(?<half>[AP]M)\b)?\s?(?<zone>[Zz]|[+-][01][0-9]:?[0-5][0-9])?"
+        + @"(?<hour>[01]?[0-9]|2[0-3]):(?<minute>[0-5][0-9])(?::(?<second>[0-5][0-9])(?:[.,](?<part>[0-9]{1,7}))?)?(?:\s?(?<half>[AP]M)\b)?(?:\s?(?<zone>[Zz]|[+-][01][0-9]:?[0-5][0-9]))?"
         + @"|(?<unix>[0-9]{9,10}(?:\.[0-9]{1,6})?))(?(open)\])(?<gap>\s+)(?<rest>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex Time();
 
@@ -338,7 +353,7 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
     [GeneratedRegex(@"^(?:-{3,}|\*{3,}|={3,}|-!-)\s*(?:day|date|new day|log|logging|session|begin|end)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Ruled();
 
-    [GeneratedRegex(@"^(?:<[^\s>]|\* |-[^\s-]\S*- )", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:<[^\s>]|\*\s|-[^\s-]\S*-\s)", RegexOptions.CultureInvariant)]
     private static partial Regex Said();
 
     /// <summary>A sign for the status can be before the nick.</summary>
@@ -358,11 +373,14 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
     [GeneratedRegex(@"^(?:-!-|\*{2,}|-->|<--|--|->|<-|=!=)\s+", RegexOptions.CultureInvariant)]
     private static partial Regex EventSign();
 
-    [GeneratedRegex(@"^(?<place>[^\t<>]{1,120}?) (?<rest>(?:<[^<>]{1,100}>|\* \S|-[^\s-]\S*- |-!- ).*)$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(?<place>[^\t<>]{1,120}?) (?<rest>(?:<[^<>]{1,100}>|\*\s\S|-[^\s-]\S*-\s|-!-\s).*)$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex Shared();
 
+    [GeneratedRegex(@"^(?:Now talking in [#&]\S+|Topic is '.*'|Set by \S+ on (?<date>.+)|Disconnected|(?:Rejoined|Attempting to rejoin) channel [#&]\S+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex Information();
+
     /// <summary>What programs write about someone who comes or goes, where the line begins as an action does, or with nothing.</summary>
-    [GeneratedRegex(@"^(?:(?:Joins|Parts|Quits): \S|(?:\S+ \(\S+@\S+\) |\S+ )(?:has )?(?:joined|left|quit)(?:$|:? \(|\s[#&]\S*(?:$| \())|\S+ (?:is now known as \S+$|sets mode: |changes topic to |was kicked (?:by|from) ))", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:(?:Joins|Parts|Quits): \S|\S+ \(\S+@\S+\) Quit \(|(?:\S+ \(\S+@\S+\) |\S+ )(?:has )?(?:joined|left|quit)(?:$|:? \(|\s[#&]\S*(?:$| \())|\S+ (?:is now known as \S+$|sets mode: |changes topic to |was kicked (?:by|from) ))", RegexOptions.CultureInvariant)]
     private static partial Regex Happened();
 
     /// <summary>The first word that says what happened. One after it can be in a reason, and one before it is a nick.</summary>
