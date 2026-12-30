@@ -155,7 +155,7 @@ public sealed partial class ChatApp
         string Now() => secrets.NameOf(secrets.Storage);
         return new(PasswordStorageName, "Where the key to your saved passwords is: with the system, in AppleCat's folder, or there and locked with a password", names, _ => Now(),
             (_, v) => v.Equals(Now(), StringComparison.OrdinalIgnoreCase) ? null : $"Type /set {PasswordStorageName} {v}")
-        { Section = "encryption", IsForUser = true, IsFixed = true, Usual = names[0] };
+        { Section = "encryption", IsForUser = true, IsFixed = true, Usual = names[(int)secrets.System.Usual] };
     }
 
     /// <summary>What the setting for it is called. It is there only where the user has the choice.</summary>

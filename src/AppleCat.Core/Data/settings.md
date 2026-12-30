@@ -727,7 +727,7 @@ See: upload
 - `/set upload_field document`: the site's form calls the file document
 
 ## password_storage
-Your saved passwords are encrypted, and this is where the key to them is.{windows: Only a portable copy has this setting.}
+Your saved passwords are encrypted, and this is where the key to them is.{windows: Only a portable copy has this setting. It is folder at first, but passwords saved with Windows before stay there until you change it.}
 - {windows:windows}{linux:keyring}: {windows:Windows keeps it, for your user on this computer}{linux:the keyring of the desktop has it, or systemd where there is none}. In a copy of the folder on another computer, you type your passwords again
 - folder: it is in AppleCat's folder. When you copy the folder, the passwords go along, and anyone who has a copy can use them
 - password: it is in the folder too, locked with a password of your own. AppleCat asks for that at each start. If you forget it, the saved passwords are lost

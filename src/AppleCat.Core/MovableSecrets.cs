@@ -64,6 +64,12 @@ public sealed record SystemKeys(string Name, string Label, IReadOnlyList<IKeyPla
 
     /// <summary>The user is offered the choice. Without it, only a choice that was made elsewhere can be changed.</summary>
     public bool HasChoice { get; init; } = true;
+
+    /// <summary>
+    /// Where the key goes at first. In the folder makes sense for a program that is carried around. What
+    /// is saved with the system already stays there until the user changes it.
+    /// </summary>
+    public PasswordStorage Usual { get; init; }
 }
 
 /// <summary>
@@ -145,9 +151,18 @@ public sealed class MovableSecrets : ISecretStore
                 return Read(note);
             }
 
-            if (note is null && System.OneByOne is { } open)
+            if (note is null)
             {
-                return open(_folder);
+                var older = System.OneByOne?.Invoke(_folder);
+                if (System.Usual == PasswordStorage.Folder && older is null or { Names.Count: 0, Problem: null } && StartInFolder() is { } open)
+                {
+                    return open;
+                }
+
+                if (older is not null)
+                {
+                    return older;
+                }
             }
 
             // One that had no place before can have one now.
@@ -165,6 +180,23 @@ public sealed class MovableSecrets : ISecretStore
         {
             ErrorLog.Write(e);
             return new ForgetfulSecrets("Your saved passwords couldn't be read: " + e.Message);
+        }
+    }
+
+    /// <summary>Null when nothing can be written there, as on a stick that is locked.</summary>
+    private KeyedSecrets? StartInFolder()
+    {
+        try
+        {
+            var key = RandomNumberGenerator.GetBytes(KeySize);
+            Write(NoteFor(key, PasswordStorage.Folder, null)!);
+            Storage = PasswordStorage.Folder;
+            return new KeyedSecrets(_folder, key);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ErrorLog.Write(e);
+            return null;
         }
     }
 
@@ -230,7 +262,8 @@ public sealed class MovableSecrets : ISecretStore
                 return "Your saved passwords can't be read now, so where they are kept can't be changed";
             }
 
-            if (storage == Storage && storage != PasswordStorage.Password && !_hasNoPlace)
+            // One without a key of ours has nothing that says so yet, and could start in the folder next time.
+            if (storage == Storage && storage != PasswordStorage.Password && old is not null)
             {
                 return null;
             }
@@ -260,6 +293,13 @@ public sealed class MovableSecrets : ISecretStore
             return null;
         }
     }
+
+    /// <summary>
+    /// Where a portable copy of this folder has its key when the user doesn't say. A copy is made to be
+    /// used elsewhere. Null is the same as here: with the user's password, or when nothing can be read now.
+    /// </summary>
+    public PasswordStorage? UsualForCopy =>
+        Storage == PasswordStorage.Password || (_now is not SecretFile && !_hasNoPlace) ? null : PasswordStorage.Folder;
 
     /// <summary>
     /// Changes where the key is in a copy of this folder, and leaves this one as it is. Gives what went
@@ -318,7 +358,10 @@ public sealed class MovableSecrets : ISecretStore
             {
                 // Passwords that have to be saved mustn't get lost without a word.
                 var next = new MovableSecrets(folder, System);
-                return next._hasNoPlace ? new ForgetfulSecrets(Forgets) : next;
+                return next._hasNoPlace ? new ForgetfulSecrets(Forgets)
+                    // It was the user's choice, so it isn't as at first again.
+                    : System.Usual != PasswordStorage.System && next.Change(PasswordStorage.System) is { } problem ? new ForgetfulSecrets(problem)
+                    : next;
             }
 
             if (_now is not KeyedSecrets now)

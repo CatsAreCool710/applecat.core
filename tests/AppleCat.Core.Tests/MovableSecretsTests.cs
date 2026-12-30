@@ -128,6 +128,57 @@ public sealed class MovableSecretsTests : IDisposable
         Assert.Equal("half", new MovableSecrets(CopyOf(_folder), With()).Find("net/server"));
     }
 
+    /// <summary>As in a portable copy on Windows.</summary>
+    [Fact]
+    public void A_program_to_carry_around_starts_with_the_key_in_its_folder()
+    {
+        var system = With(new Place()) with { OneByOne = static f => new Older(f), Usual = PasswordStorage.Folder };
+        var secrets = new MovableSecrets(_folder, system);
+        Assert.Equal((PasswordStorage.Folder, null, "folder"), (secrets.Storage, secrets.Problem, ChatApp.PasswordStorageOf(secrets).Usual));
+        secrets.Keep("net/account", "open sesame");
+        Assert.Equal("open sesame", new MovableSecrets(CopyOf(_folder), With()).Find("net/account"));
+
+        // The choice of the system stays, also with nothing saved, and in a folder that is restored.
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "other")).FullName;
+        Assert.Null(new MovableSecrets(other, system).Change(PasswordStorage.System));
+        var chosen = new MovableSecrets(other, system);
+        Assert.Equal(PasswordStorage.System, chosen.Storage);
+        var next = Directory.CreateDirectory(Path.Combine(_folder, "next")).FullName;
+        Assert.Null(chosen.OpenNext(next).Problem);
+        Assert.Equal(PasswordStorage.System, new MovableSecrets(next, system).Storage);
+
+        // Those that are with the system since before stay there, until the user says otherwise.
+        var before = Directory.CreateDirectory(Path.Combine(_folder, "before")).FullName;
+        new Older(before).Keep("net/account", "a");
+        var old = new MovableSecrets(before, system);
+        Assert.Equal((PasswordStorage.System, "a"), (old.Storage, old.Find("net/account")));
+        Assert.False(File.Exists(Path.Combine(before, "secrets.key")));
+        Assert.Null(old.Change(PasswordStorage.System));
+        old.Keep("net/account", null);
+        Assert.Equal(PasswordStorage.System, new MovableSecrets(before, system).Storage);
+    }
+
+    [Fact]
+    public void A_portable_copy_has_its_passwords_in_the_folder_unless_there_is_one_for_them()
+    {
+        var installed = With(new Place()) with { OneByOne = static f => new Older(f), HasChoice = false };
+        var secrets = new MovableSecrets(_folder, installed);
+        Assert.Equal((PasswordStorage.System, PasswordStorage.Folder), (secrets.Storage, secrets.UsualForCopy));
+        Assert.False(File.Exists(Path.Combine(_folder, "secrets.key")));
+
+        // Chosen for a copy with nothing saved, the system is what it starts with.
+        var copy = Directory.CreateDirectory(Path.Combine(_folder, "copy")).FullName;
+        Assert.Null(secrets.ChangeCopy(copy, PasswordStorage.System, null));
+        Assert.Equal(PasswordStorage.System, new MovableSecrets(copy, installed with { HasChoice = true, Usual = PasswordStorage.Folder }).Storage);
+
+        var locked = new MovableSecrets(copy, With());
+        Assert.Null(locked.UsualForCopy);
+        var own = Directory.CreateDirectory(Path.Combine(_folder, "own")).FullName;
+        var withPassword = new MovableSecrets(own, With());
+        Assert.Null(withPassword.Change(PasswordStorage.Password, "cats"));
+        Assert.Null(withPassword.UsualForCopy);
+    }
+
     [Fact]
     public void A_restored_folder_keeps_the_choice()
     {
@@ -176,7 +227,14 @@ public sealed class MovableSecretsTests : IDisposable
         {
             t.App.Client = client;
             secrets.Keep(Secrets.Aliases, "hi /msg NickServ identify sesame");
-            Task<bool> Set(string value) => Commands.TypedAsync(t.App, t.Network.Server, $"/set password_storage {value}");
+            // On a Mac the keychain has the key, so the command isn't there. What it does goes the same way.
+            async Task<bool> Set(string value)
+            {
+                var done = await Commands.TypedAsync(t.App, t.Network.Server, $"/set password_storage {value}");
+                Assert.False(done && OperatingSystem.IsMacOS());
+                return done || (OperatingSystem.IsMacOS() && Enum.TryParse<PasswordStorage>(value, ignoreCase: true, out var storage) && (await t.App.KeepPasswordsInAsync(storage)).Problem is null);
+            }
+
             Assert.False(await Set("somewhere"));
             Assert.False(await Set("password"));
             client.Answers.Enqueue(["cats", "dogs"]);

@@ -1430,8 +1430,8 @@ See: portable_copy, import, export
 A portable copy runs from its folder without being installed, such as from a USB stick. One that is there already gets this version and keeps its data.
 - `/portable_copy`: asks for the folder
 - `/portable_copy E:\AppleCat`: creates one there
-- `/portable_copy -data E:\AppleCat`: with your settings, history and saved passwords. The passwords only work for you on this computer
-- `/portable_copy -data -passwords folder E:\AppleCat`: the passwords work on every computer, for anyone who has the copy
+- `/portable_copy -data E:\AppleCat`: with your settings, history and saved passwords. The passwords work on every computer, for anyone who has the copy. If yours are locked with a password, so are those in the copy
+- `/portable_copy -data -passwords windows E:\AppleCat`: the passwords only work for you on this computer
 - `/portable_copy -data -passwords password E:\AppleCat`: they work on every computer, and the copy asks for a password of your own at each start
 In the copy, `/set password_storage` changes that later.
 See: backup, update

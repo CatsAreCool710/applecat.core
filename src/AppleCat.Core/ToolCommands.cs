@@ -23,6 +23,10 @@ namespace AppleCat.Core;
 public static partial class Commands
 {
     private static readonly ImmutableDictionary<string, bool> BackupOptions = ImmutableDictionary<string, bool>.Empty.Add("nohistory", false).Add("password", true).Add("yes", false);
+    /// <summary>A script can't have passwords work elsewhere, whosever copy it is.</summary>
+    private static PasswordStorage? UsualPlace(ChatApp app) =>
+        (app.Secrets as MovableSecrets)?.UsualForCopy is { } usual ? app.IsScriptActing ? PasswordStorage.System : usual : null;
+
     private static readonly ImmutableDictionary<string, bool> CopyFolderOptions = ImmutableDictionary<string, bool>.Empty.Add("data", false).Add("passwords", true);
 
     private static ImmutableArray<Command> ToolCommands() =>
@@ -43,7 +47,7 @@ public static partial class Commands
                 : typed.Has("passwords") && place is null ? await Problem(c, "-passwords is windows, folder or password")
                 : place is PasswordStorage.Folder or PasswordStorage.Password && c.App.IsScriptActing ? await Problem(c, "Only the user can make a copy whose saved passwords work elsewhere")
                 : typed.Has("passwords") && !typed.Has("data") ? await Problem(c, "-passwords needs -data, as only then the copy gets saved passwords")
-                : typed.Words.Count > 0 ? await Told(c, c.App.Client?.CopyPortableAsync(Path.GetFullPath(Uploads.PathOf(Given(typed))), typed.Has("data"), place), "This program can't make portable copies")
+                : typed.Words.Count > 0 ? await Told(c, c.App.Client?.CopyPortableAsync(Path.GetFullPath(Uploads.PathOf(Given(typed))), typed.Has("data"), place ?? UsualPlace(c.App)), "This program can't make portable copies")
                 : typed.Has("data") ? await Usage(c, "portable_copy")
                 : await OpenWindow(c, "portable_copy", "portable_copy");
         }),
