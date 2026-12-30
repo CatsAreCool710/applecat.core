@@ -304,6 +304,7 @@ See: url, copy
 - `/url goto 2`: goes to the message with the second newest
 - `/url -all`: lists the links of every buffer
 A link that may be fake isn't opened at once: AppleCat says where it really goes and what is wrong with it, and asks. That is when the site's name has letters of another alphabet that look like ordinary ones, or another name stands in front of an @. `/set link_guard off` turns this off.
+An ftp or gemini link opens in another program than a web page, so AppleCat always asks first. It doesn't for the sites in link_trusted. An irc link opens in AppleCat.
 See: urls, copy
 
 ## copy

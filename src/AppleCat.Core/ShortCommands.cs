@@ -237,6 +237,9 @@ public static partial class Commands
 
         var found = LinksIn(c.Conversation).Reverse().Skip(back - 1).ToList();
         return isGoing && found.Count > 0 ? GoTo(c, (found[0].Where, found[0].Line), "")
-            : found.Count > 0 && found[0].Link is var wanted ? Ask(c.With(wanted), copies ? WindowRequest.Copy : WindowRequest.Browse) : Answer(c, "No links here");
+            : found.Count == 0 ? Answer(c, "No links here")
+            : copies ? Ask(c.With(found[0].Link), WindowRequest.Copy)
+            : c.App.OpeningOf(found[0].Link) is { Problem: { } problem } ? Problem(c, problem)
+            : Ask(c.With(found[0].Link), WindowRequest.Browse);
     }
 }

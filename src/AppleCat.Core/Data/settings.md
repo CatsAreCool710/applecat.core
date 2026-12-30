@@ -109,7 +109,7 @@ Whoever sends you very much in a short time can be ignored for some minutes. It 
 See: flooding, ignore
 
 ## link_guard
-Before a link is opened that looks like something else than it is, AppleCat says why and asks.
+Before a link is opened that looks like something else than it is, AppleCat says why and asks. It asks about ftp and gemini links too, also when link_guard is off, because another program opens them. The sites in link_trusted aren't asked about.
 See: links
 
 ## spam

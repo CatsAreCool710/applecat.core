@@ -29,7 +29,10 @@ namespace AppleCat.Core;
 public sealed record LinkWarning(string Site, string Reason)
 {
     /// <summary>What to ask before opening it. No is the safe answer.</summary>
-    public string Question => $"This link may be fake.\n\nIt goes to {Site}.\n\n{Reason}\n\nOpen it anyway?";
+    public string Question => QuestionAbout("");
+
+    /// <summary>The question, with a sentence more about the link, or none.</summary>
+    internal string QuestionAbout(string more) => $"This link may be fake.\n\nIt goes to {Site}.\n\n{Reason}\n\n{(more.Length == 0 ? "" : more + "\n\n")}Open it anyway?";
 
     /// <summary>What to tell when it was copied.</summary>
     public string Notice => $"Careful, this link may be fake. It goes to {Site}. {Reason}";
@@ -61,18 +64,17 @@ public static class LinkGuard
             return null;
         }
 
-        var site = PlainNameOf(link);
-        if (unwanted?.Any(IsPartOf) == true)
+        var site = SiteOf(link);
+        if (IsAnyOf(link, unwanted))
         {
             return new(site, "It is one of the sites that you want to be asked about.");
         }
 
-        if (trusted?.Any(IsPartOf) == true)
+        if (IsAnyOf(link, trusted))
         {
             return null;
         }
 
-        bool IsPartOf(string known) => site.Equals(known, StringComparison.OrdinalIgnoreCase) || site.EndsWith("." + known, StringComparison.OrdinalIgnoreCase);
         if (link.Scheme != Uri.UriSchemeMailto && link.UserInfo.Length > 0 && (link.Scheme is "http" or "https" || link.UserInfo.Contains('.', StringComparison.Ordinal)))
         {
             // Browsers take it as a user name, which hardly any site has a use for.
@@ -101,8 +103,17 @@ public static class LinkGuard
             {
                 return new(site, $"It starts with {string.Join('.', labels[..(end + 1)])}, but is a part of {string.Join('.', labels[^2..])}.");
             }
+        }
 
+        if (link.Scheme is "http" or "https" or "ftp" or "gemini")
+        {
             var file = Uri.UnescapeDataString(link.AbsolutePath.Split('/')[^1]);
+            if (link.Scheme is "ftp" or "gemini")
+            {
+                // An ftp link can say after the name how the file is sent.
+                file = file.Split(';')[0].TrimEnd('.', ' ');
+            }
+
             if (Programs.FirstOrDefault(p => file.EndsWith(p, StringComparison.OrdinalIgnoreCase)) is not null)
             {
                 return new(site, $"It is a file that can do anything to your computer: {Wording.Shorten(Visible(file), 80)}.");
@@ -126,6 +137,10 @@ public static class LinkGuard
         ArgumentNullException.ThrowIfNull(text);
         return Links.Find(text, ServerRules.Default).Where(l => !l.IsChannel).Select(l => Check(l.Target, trusted, unwanted)).FirstOrDefault(w => w is not null);
     }
+
+    /// <summary>Whether a link goes to one of these sites, or to a part of one.</summary>
+    internal static bool IsAnyOf(Uri link, IReadOnlyList<string>? sites) => sites is { Count: > 0 } && SiteOf(link) is var site
+        && sites.Any(s => site.Equals(s, StringComparison.OrdinalIgnoreCase) || site.EndsWith("." + s, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsDeceptive(string label, string ending)
     {
@@ -177,7 +192,7 @@ public static class LinkGuard
     /// <summary>With ordinary letters for others that look like them. Unicode's list has some for ordinary ones too, such as rn for m.</summary>
     internal static string Plain(string text) => string.Concat(text.EnumerateRunes().Select(r => r.IsAscii ? r.ToString() : Unicode.ReplaceConfusablesCharacters(r.ToString())));
 
-    private static string PlainNameOf(Uri link)
+    internal static string SiteOf(Uri link)
     {
         try
         {
