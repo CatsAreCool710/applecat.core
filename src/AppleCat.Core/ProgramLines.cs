@@ -40,27 +40,45 @@ internal sealed partial class ProgramLines
     {
         for (var i = 0; i < bytes.Length; i++)
         {
-            _begun.Add(bytes.Span[i]);
-            if (!_started)
+            if (_started)
             {
-                _started = Start();
-                if (!_started || _begun.Count == 0)
+                if (Put(bytes.Span[i]) is { } line)
                 {
-                    continue;
+                    yield return line;
                 }
+
+                continue;
             }
 
-            if (EndsLine())
+            _begun.Add(bytes.Span[i]);
+            _started = Start();
+            if (_started && _begun.Count > 0)
             {
-                var width = _wide is null ? 1 : 2;
-                _begun.RemoveRange(_begun.Count - width, width);
-                yield return Take(_begun.Count);
-            }
-            else if (_begun.Count >= Longest)
-            {
-                yield return Take(Whole());
+                // Even the first few bytes can have a whole line.
+                var first = _begun.ToArray();
+                _begun.Clear();
+                foreach (var one in first)
+                {
+                    if (Put(one) is { } line)
+                    {
+                        yield return line;
+                    }
+                }
             }
         }
+    }
+
+    private string? Put(byte one)
+    {
+        _begun.Add(one);
+        if (EndsLine())
+        {
+            var width = _wide is null ? 1 : 2;
+            _begun.RemoveRange(_begun.Count - width, width);
+            return Take(_begun.Count);
+        }
+
+        return _begun.Count >= Longest ? Take(Whole()) : null;
     }
 
     /// <summary>A mark at the start, or a zero in every other byte, tells how the program writes.</summary>
@@ -83,7 +101,7 @@ internal sealed partial class ProgramLines
                 _wide = Encoding.BigEndianUnicode;
                 return true;
             default:
-                return _begun.Count >= 4 || (_begun[^1] == '\n' && !_begun.Contains(0));
+                return _begun.Count >= 4 || (_begun.Count >= 2 && _begun.Contains((byte)'\n') && !_begun.Contains(0));
         }
 
         _begun.Clear();

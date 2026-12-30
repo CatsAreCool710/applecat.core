@@ -191,6 +191,18 @@ public sealed class ExecTests : IDisposable
     public void A_wrong_option_is_told(string text, string wrong) => Assert.Equal(wrong, ExecRequest.Read(text).Wrong);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_early_line_ending_is_read_in_the_programs_encoding(bool wide)
+    {
+        var reader = new ProgramLines();
+        byte[] bytes = wide ? Encoding.Unicode.GetBytes("\nUbuntu\n上へ\n") : [65, 0, 10, 66, 10];
+        string[] expected = wide ? ["", "Ubuntu", "上へ"] : ["A", "B"];
+        Assert.Equal(expected, reader.Add(bytes));
+        Assert.Null(reader.End());
+    }
+
+    [Theory]
     [InlineData(1200, false)]
     [InlineData(1200, true)]
     [InlineData(1201, false)]
