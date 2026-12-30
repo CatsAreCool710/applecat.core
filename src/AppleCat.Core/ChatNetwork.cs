@@ -115,6 +115,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _asked = new Dictionary<string, long>(Names);
         _renamed = new Dictionary<string, (string, DateTimeOffset, bool)>(Names);
         _newKeys = new Dictionary<string, string>(Names);
+        _linkKeys = new Dictionary<string, string>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
         _readAsked = new Dictionary<string, TaskCompletionSource<DateTimeOffset?>>(Names);
         Strangers = new Strangers(this);
@@ -928,7 +929,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
-            Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
+            Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, _linkKeys.GetValueOrDefault(ch.Name) ?? (ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null)))],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = c.ProxyUse != ProxyUse.On ? UsesProxy ? App.Proxy : null : new ProxySettings
             {
@@ -2199,11 +2200,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Keys that channels are being joined with. Only one that works is kept.</summary>
     private readonly Dictionary<string, string> _newKeys;
 
+    /// <summary>Those that came with a link, for joining as soon as there is a connection.</summary>
+    private readonly Dictionary<string, string> _linkKeys;
+
+    /// <summary>A key from a link was tried, or the user wants something else. The one that is saved counts again.</summary>
+    private void ForgetLinkKey(string channel)
+    {
+        if (_linkKeys.Remove(channel))
+        {
+            RefreshSettings();
+        }
+    }
+
     public Task<bool> JoinAsync(string channel, string? key = null)
     {
         foreach (var name in channel.Split(','))
         {
             _newKeys.Remove(name);
+            ForgetLinkKey(name);
         }
 
         foreach (var (name, itsKey) in channel.Split(',').Zip((key ?? "").Split(',')).Where(k => k.Second.Length > 0))
@@ -3165,6 +3179,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 {
                     // Trying again wouldn't help, whatever it was before.
                     _newKeys.Remove(e.Channel);
+                    ForgetLinkKey(e.Channel);
                     _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, e.Channel)) ?? "");
                 }
 
@@ -4053,6 +4068,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, e.Channel), key);
         }
 
+        var hadLinkKey = _linkKeys.Remove(e.Channel);
         var where = Open(e.Channel, ConversationKind.Channel);
         where.IsIn = true;
         _kicked.Remove(where.Name);
@@ -4062,6 +4078,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         where.TopicSetBy = "";
         Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts), e, isSaid: false);
         RememberChannel(e.Channel);
+        if (hadLinkKey)
+        {
+            RefreshSettings();
+        }
+
         if (IsSettled)
         {
             App.Sound(SoundEvent.OwnJoin, null);
@@ -4193,12 +4214,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return false;
     }
 
-    /// <summary>Joins a channel whenever the network connects.</summary>
+    /// <summary>Joins a channel whenever the network connects. The key is only kept once it worked.</summary>
     internal void AlwaysJoin(string channel, string? key)
     {
-        if (key is not null)
+        if (string.IsNullOrEmpty(key))
         {
-            App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel), key);
+            ForgetLinkKey(channel);
+        }
+        else
+        {
+            _newKeys[channel] = _linkKeys[channel] = key;
         }
 
         RememberChannel(channel);

@@ -17,6 +17,7 @@
 
 using System.Diagnostics;
 using AppleCat.Core.Extensions;
+using AppleCat.Irc.Net;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 using Microsoft.Extensions.Time.Testing;
@@ -281,4 +282,60 @@ public sealed class KeepingTests : IDisposable
     [InlineData("const { run: r } = applecat; r('/exec calc.exe');", ScriptFacts.Hidden)]
     public void A_program_is_told_of_however_it_is_started(string script, string uses) =>
         Assert.Equal(uses, string.Join(' ', ScriptFacts.Of(script).Uses));
+
+    [Theory]
+    [InlineData(true, "saved")]
+    [InlineData(false, "saved")]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    public void The_key_of_a_link_is_kept_once_it_worked(bool isRight, string? saved) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config("#A");
+        config.ConnectAtStart = false;
+        config.Channels[0].HasKey = saved is not null;
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.ChannelKey(config.Id, "#A"), saved);
+        await t.App.StartAsync();
+        string? Kept() => t.Secrets.Find(Secrets.ChannelKey(config.Id, "#a"));
+
+        var link = IrcLink.Parse("irc://127.0.0.1/%23a?fromlink")!;
+        Assert.Equal("fromlink", link.Key);
+        var plan = LinkPlan.For(t.App, link);
+        Assert.Equal(saved is null ? "Connect to Net and join #a?" : "Connect to Net and join #a with the key from the link, and not the one that is saved?", plan.Question);
+        await plan.FollowAsync(link);
+        Assert.Equal(saved, Kept());
+        await server.Accept();
+        Assert.Equal("JOIN #A fromlink", await server.Expect("JOIN"));
+        await server.Send(isRight ? ":me!u@h JOIN #A" : ":s 475 me #A :Cannot join channel (+k)", ":s NOTICE me :mark");
+        await t.Until(() => t.Network.Server.Lines.Any(l => l.Text == "mark"), "answered");
+        Assert.Equal(isRight ? "fromlink" : saved, Kept());
+
+        // And that one is used the next time, also when the connection comes back by itself.
+        server.Hang();
+        await t.Until(() => t.Network.State == ConnectionState.WaitingToReconnect, "lost");
+        t.Network.CheckNow();
+        await server.Accept();
+        Assert.Equal(("JOIN #A " + (isRight ? "fromlink" : saved)).Trim(), await server.Expect("JOIN"));
+    });
+
+    [Fact]
+    public void Another_key_than_that_of_the_link_can_be_typed() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.ConnectAtStart = false;
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await t.App.ConnectToJoinAsync(t.Network, "#a", "fromlink");
+        await server.Accept();
+        await server.Expect("JOIN #a fromlink");
+        await t.Until(() => t.Network.IsConnected, "connected");
+        await Commands.TypedAsync(t.App, t.Network.Server, "/join #a typed");
+        await server.Expect("JOIN #a typed");
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a") is { IsIn: true }, "in");
+        Assert.Equal("typed", t.Secrets.Find(Secrets.ChannelKey(config.Id, "#a")));
+        Assert.Equal("typed", Assert.Single(t.Network.BuildSettings(null).Channels).Key);
+    });
 }

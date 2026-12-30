@@ -315,12 +315,14 @@ public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNet
             return new(known, null, network, "");
         }
 
+        var key = link is { Channel: { } channel, Key.Length: > 0 } && app.Secrets.Find(Secrets.ChannelKey(network.Config.Id, channel)) is { Length: > 0 } saved && saved != link.Key
+            ? " with the key from the link, and not the one that is saved" : "";
         return network.IsConnected && link.Channel is null ? new(network.Server, null, network, "")
             : new(null, null, network, (network.IsConnected, link.Channel) switch
             {
-                (true, _) => $"Join {link.Channel} on {network.Title}?",
+                (true, _) => $"Join {link.Channel} on {network.Title}{key}?",
                 (false, null) => $"Connect to {network.Title}?",
-                _ => $"Connect to {network.Title} and join {link.Channel}?",
+                _ => $"Connect to {network.Title} and join {link.Channel}{key}?",
             });
     }
 

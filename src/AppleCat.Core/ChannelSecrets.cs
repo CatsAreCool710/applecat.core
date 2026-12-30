@@ -83,6 +83,11 @@ public sealed partial class ChatNetwork
     /// <summary>Compared by the server's rules, as they may have been saved in other letters.</summary>
     private void ForgetSecretsOf(string channel, bool onlyCommand = false)
     {
+        if (!onlyCommand)
+        {
+            _linkKeys.Remove(channel);
+        }
+
         foreach (var (secret, _, _) in ChannelSecrets().Where(s => (s.IsCommand || !onlyCommand) && Names.Equals(s.Channel, channel.ToUpperInvariant())).ToList())
         {
             App.Secrets.Keep(secret, null);
