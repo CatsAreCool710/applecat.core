@@ -430,6 +430,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- With `autofocus_query` on, `/msg` goes to the new chat even when the message takes a moment to go out
 - AppleCat can tell a missing list of networks from a confirmed removal on ZNC
 - A late page no longer replaces the one you asked for after the server stops labeling replies
 - Editing a newer script leaves an earlier draft alone

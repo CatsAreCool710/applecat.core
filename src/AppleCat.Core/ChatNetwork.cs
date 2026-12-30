@@ -4331,7 +4331,20 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             MessageKind.Notice => LineKind.Notice,
             _ => LineKind.Message,
         };
-        var where = Find(name) ?? (Rules.IsChannel(name) || e.Kind == MessageKind.Notice || LineRedactor.IsKnownService(name) || !Preferences.OpensOwnChats ? Here() : OpenChat(name));
+        var where = Find(name);
+        if (where is null && (Rules.IsChannel(name) || e.Kind == MessageKind.Notice || LineRedactor.IsKnownService(name) || !Preferences.OpensOwnChats))
+        {
+            where = Here();
+        }
+        else if (where is null)
+        {
+            where = OpenChat(name);
+            if (TakesWanted(name))
+            {
+                App.ChatOpened(where);
+            }
+        }
+
         var line = new ChatLine(App.Wording)
         {
             Time = e.Time,

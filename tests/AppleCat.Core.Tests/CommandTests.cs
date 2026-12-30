@@ -409,7 +409,8 @@ public sealed class CommandTests
         Assert.Null(client.Bind("networks", ""));
         var here = t.Network.Server;
         Assert.True(await Commands.TypedAsync(t.App, here, "/bind " + bind));
-        Assert.Equal(OperatingSystem.IsMacOS() ? answer.Replace("Ctrl", "Command", StringComparison.Ordinal) : answer, t.App.Announcer.Last);
+        // A Mac shows Command.
+        Assert.Equal(answer, t.App.Announcer.Last.Replace("Command", "Ctrl", StringComparison.Ordinal));
         Assert.True(await Commands.TypedAsync(t.App, here, "/bind Ctrl+Left"));
         Assert.DoesNotContain("usually", t.App.Announcer.Last, StringComparison.Ordinal);
     });

@@ -226,6 +226,23 @@ public sealed class NewChatTests
         Assert.Equal(where, t.App.Current is { Kind: ConversationKind.Chat } chat ? chat.Name : "");
     });
 
+    /// <summary>A message that has to wait before it goes out opens the chat too, which can be after the command is done.</summary>
+    [Fact]
+    public void A_chat_that_opens_with_a_waiting_message_is_gone_to_as_well() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Preferences.GoesToNewChats = true;
+        t.App.Current = t.Network.Server;
+        t.Network.Handle(new MessageQueuedEvent(1, "bob", "hello", MessageKind.Message));
+        Assert.NotNull(t.Network.Find("bob"));
+        Assert.Same(t.Network.Server, t.App.Current);
+
+        t.Network.Wants("ann");
+        t.Network.Handle(new MessageQueuedEvent(2, "ann", "hi", MessageKind.Message));
+        Assert.Equal("ann", t.App.Current?.Name);
+        Assert.Single(t.Conversation("ann").Lines, l => l.Text == "hi");
+    });
+
     /// <summary>The chat opens with what the library says of the message, which can be after the command is done.</summary>
     [Fact]
     public void A_chat_that_opens_after_msg_is_done_is_gone_to_as_well() => OneThread.Run(async () =>

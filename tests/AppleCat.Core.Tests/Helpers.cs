@@ -177,7 +177,7 @@ internal sealed class TestApp : IAsyncDisposable
         {
             if (i > seconds * 60)
             {
-                Assert.Fail($"Never: {what}. Failures: {string.Join("\n", Failures)}\n"
+                Assert.Fail($"Never: {what}. Failures: {string.Join("\n", Failures)}\nIn: {App.Current?.Name}, a dialog: {App.HasDialog}\n"
                     + string.Join("\n", App.Conversations.SelectMany(c => c.Lines.TakeLast(6).Select(l => $"{c.Name}: {l}"))));
             }
 
