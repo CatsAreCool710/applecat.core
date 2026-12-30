@@ -113,6 +113,72 @@ public sealed class ConnectedTests
     });
 
     [Fact]
+    public void Friends_already_online_are_heard_together_and_not_again_after_a_short_break() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(clock: clock);
+        var n = t.Network;
+        t.App.Preferences.NotifiesFriends = true;
+        string[] friends = ["ann", "bob", "cat", "dan", "eve", "fay"];
+        n.SetFriends([.. friends, "gus", "hal"], true);
+
+        void Connect(bool returns = false)
+        {
+            n.Handle(new ConnectionStateEvent(ConnectionState.Connected));
+            t.Listener.Take();
+            t.Alerts.Clear();
+            t.Sounds.Clear();
+            n.Handle(new PresenceEvent(friends[0], true));
+            n.Handle(new ReadyEvent());
+            foreach (var name in friends.Skip(1))
+            {
+                n.Handle(new PresenceEvent(name, true));
+            }
+
+            if (returns)
+            {
+                n.Handle(new PresenceEvent("hal", true));
+            }
+
+            Assert.All(friends, name => Assert.Contains(name, n.OnlineFriends));
+            clock.Advance(TimeSpan.FromSeconds(5));
+            n.Tick();
+        }
+
+        string[] Onlines() => [.. t.Listener.Take().Where(l => l.Contains("online", StringComparison.Ordinal))];
+        Connect();
+        Assert.Equal(["6 friends are online: ann, bob, cat, dan, eve, fay"], Onlines());
+        Assert.Equal("6 friends are online: ann, bob, cat, dan, eve, fay", Assert.Single(t.Alerts, a => a.Kind == AlertKind.Friend).Line.Text);
+        Assert.Single(t.Sounds, s => s == SoundEvent.NotifyOnline);
+
+        n.Handle(new PresenceEvent("gus", true));
+        Assert.Equal(["gus is online"], Onlines());
+
+        void Lost()
+        {
+            n.Handle(new DisconnectedEvent(DisconnectReason.Lost, "", TimeSpan.FromSeconds(1), null));
+            n.Handle(new ConnectionStateEvent(ConnectionState.WaitingToReconnect));
+        }
+
+        Lost();
+        Connect();
+        Assert.Empty(Onlines());
+        Assert.DoesNotContain(t.Alerts, a => a.Kind == AlertKind.Friend);
+        Assert.DoesNotContain(SoundEvent.NotifyOnline, t.Sounds);
+
+        Lost();
+        Connect(returns: true);
+        Assert.Equal(["hal is online"], Onlines());
+        Assert.Single(t.Alerts, a => a.Kind == AlertKind.Friend);
+        Assert.Single(t.Sounds, s => s == SoundEvent.NotifyOnline);
+
+        Lost();
+        clock.Advance(TimeSpan.FromHours(1));
+        Connect();
+        Assert.Equal(["6 friends are online: ann, bob, cat, dan, eve, fay"], Onlines());
+    });
+
+    [Fact]
     public void A_sound_that_fails_does_not_interrupt_connecting() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

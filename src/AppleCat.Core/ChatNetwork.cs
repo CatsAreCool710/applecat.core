@@ -4124,6 +4124,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (state == ConnectionState.Connected)
         {
             _wasConnected = true;
+            _friendsAt = App.Clock.GetTimestamp();
+            if (_lostFriendsAt is not { } lost || App.Clock.GetElapsedTime(lost) > TimeSpan.FromMinutes(2))
+            {
+                _friendsBefore.Clear();
+            }
+
             Tell(null, LineKind.Info, Levels.ClientNotice, "Connected", isSaid: false);
 
             // The library sends the others, as they are.
@@ -4202,6 +4208,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         _sentElsewhere.Clear();
         App.Later.Left(this);
+        if (_wasConnected || e.Reason == DisconnectReason.Requested)
+        {
+            _lostFriendsAt = e.Reason == DisconnectReason.Requested ? null : App.Clock.GetTimestamp();
+            // If the first announcement hadn't gone out yet, don't lose it.
+            _friendsBefore = [.. OnlineFriends.Except(_firstFriends, Names)];
+        }
+
+        _firstFriends.Clear();
+        _friendsAt = null;
         var early = !_wasConnected && !_heardFromServer;
         _heardFromServer = false;
         var plain = early && !(Config.Servers.ElementAtOrDefault(ServerIndex)?.IsEncrypted(Config.UseTls) ?? Config.UseTls)
@@ -5310,8 +5325,34 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    private long? _friendsAt;
+    private long? _lostFriendsAt;
+    private List<string> _friendsBefore = [];
+    private readonly List<string> _firstFriends = [];
+
+    private void TellFirstFriends()
+    {
+        if (_friendsAt is not { } at || App.Clock.GetElapsedTime(at) < TimeSpan.FromSeconds(3))
+        {
+            return;
+        }
+
+        _friendsAt = null;
+        _friendsBefore.Clear();
+        var names = _firstFriends.Where(n => OnlineFriends.Contains(n, Names)).ToList();
+        _firstFriends.Clear();
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        FriendChanged(names.Count == 1 ? $"{names[0]} is online" : $"{Wording.Count(names.Count, "friend", "friends")} are online: {string.Join(", ", names.Take(10))}"
+            + (names.Count > 10 ? $" and {names.Count - 10} more" : ""), true);
+    }
+
     private void Presence(PresenceEvent e)
     {
+        TellFirstFriends();
         if (Find(e.Nick) is { Kind: ConversationKind.Chat } chat)
         {
             chat.IsOnline = e.IsOnline;
@@ -5336,11 +5377,35 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         var text = $"{e.Nick} is {(e.IsOnline ? "online" : "offline")}";
         Tell(null, LineKind.Info, Levels.ClientNotice, text, e, isSaid: false);
-        App.Announcer.Friend(this, text);
-        if (!e.IsHistory)
+        if (_friendsAt is not null && !e.IsHistory && !App.IsQuiet)
         {
-            App.Sound(e.IsOnline ? SoundEvent.NotifyOnline : SoundEvent.NotifyOffline, null);
-            if (e.IsOnline ? Preferences.NotifiesFriends : Preferences.NotifiesFriendsGone)
+            if (e.IsOnline)
+            {
+                if (!_friendsBefore.Contains(e.Nick, Names))
+                {
+                    _firstFriends.Add(e.Nick);
+                }
+
+                return;
+            }
+
+            _friendsBefore.RemoveAll(n => Names.Equals(n, e.Nick));
+            if (_firstFriends.RemoveAll(n => Names.Equals(n, e.Nick)) > 0)
+            {
+                return;
+            }
+        }
+
+        FriendChanged(text, e.IsOnline, e.IsHistory);
+    }
+
+    private void FriendChanged(string text, bool online, bool isHistory = false)
+    {
+        App.Announcer.Friend(this, text);
+        if (!isHistory)
+        {
+            App.Sound(online ? SoundEvent.NotifyOnline : SoundEvent.NotifyOffline, null);
+            if (online ? Preferences.NotifiesFriends : Preferences.NotifiesFriendsGone)
             {
                 App.Alert(AlertKind.Friend, Server, text);
             }
@@ -5797,6 +5862,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         Otr.Tick();
         OfferIfDue();
+        TellFirstFriends();
         TellSplits();
         DoLater();
         EndReplay();
