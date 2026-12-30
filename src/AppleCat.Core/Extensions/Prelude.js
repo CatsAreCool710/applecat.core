@@ -459,24 +459,26 @@
     // So that nobody can make a script answer again and again: the first times in so many seconds, for each key.
     limit(times, seconds) {
       const before = new Map();
-      const recent = key => (before.get(key) ?? []).filter(at => Date.now() - at < seconds * 1000);
+      const recent = (key, now) => (before.get(key) ?? []).filter(at => now - at < seconds * 1000);
       return Object.freeze({
         allows(key = "") {
+          const now = host.elapsed();
           if (before.size > 1000) {
             for (const other of before.keys()) {
-              if (recent(other).length === 0) before.delete(other);
+              if (recent(other, now).length === 0) before.delete(other);
             }
           }
 
-          const its = recent(key);
+          const its = recent(key, now);
           const isFine = its.length < times;
-          before.set(key, isFine ? [...its, Date.now()] : its);
+          before.set(key, isFine ? [...its, now] : its);
           return isFine;
         },
         // How many seconds until it is allowed again.
         left(key = "") {
-          const its = recent(key);
-          return its.length < times ? 0 : Math.max(0, (its[0] + seconds * 1000 - Date.now()) / 1000);
+          const now = host.elapsed();
+          const its = recent(key, now);
+          return its.length < times ? 0 : Math.max(0, (its[0] + seconds * 1000 - now) / 1000);
         },
       });
     },

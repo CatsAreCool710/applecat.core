@@ -899,6 +899,38 @@ public sealed class ExtensionTests : IDisposable
         Assert.Contains("first second", Said(t));
     });
 
+    private sealed class AdjustedClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public TimeSpan Passed { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Passed.Ticks;
+    }
+
+    [Fact]
+    public void Setting_the_clock_back_does_not_extend_a_scripts_wait() => OneThread.Run(async () =>
+    {
+        var clock = new AdjustedClock();
+        await using var t = Start("""
+            const limit = applecat.limit(1, 10);
+            applecat.command("allowed", () => {
+                applecat.speak(limit.left() + " " + limit.allows());
+            });
+            """, clock);
+        Assert.True(await Type(t, "/allowed"));
+        clock.Now = clock.Now.AddHours(-2);
+        clock.Passed = TimeSpan.FromSeconds(3);
+        Assert.True(await Type(t, "/allowed"));
+        clock.Passed = TimeSpan.FromSeconds(10);
+        Assert.True(await Type(t, "/allowed"));
+        Assert.Equal(["0 true", "7 false", "0 true"], Said(t));
+    });
+
     [Fact]
     public void Timers_run_with_the_clock_of_the_app() => OneThread.Run(async () =>
     {
