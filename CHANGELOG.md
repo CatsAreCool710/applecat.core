@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Sounds and sound themes can be wav, mp3, flac, ogg and opus files, which all systems play. m4a files that were added before stay. `OwnSounds.IsSound` tells whether a file is one of them
 - Moving a buffer up or down in the list goes past those that the list shows, and not past closed Status windows or channels in other buffers
 - `ChatApp.HasOwnStatus` for a program with a status buffer of its own, and `ChatApp.Numbering` for one with other numbers, which commands such as /buffer close 5 10 then take
 - /set show_own_away_once on tells once that you are away on several networks, and otherwise each line names its network

@@ -43,7 +43,7 @@ A sound profile chooses which events have a sound. Each event can also be turned
 See: soundprofile, soundtheme, personsound
 
 ## event_sounds
-Each event has two settings: sound.NAME turns its sound on or off, and sound_file.NAME is a file of your own for it.
+Each event has two settings: sound.NAME turns its sound on or off, and sound_file.NAME is a file of your own for it: wav, mp3, flac, ogg or opus.
 See: sounds, soundprofile, soundtheme
 
 ## sound_flood

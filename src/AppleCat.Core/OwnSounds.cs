@@ -30,8 +30,14 @@ public static partial class OwnSounds
     private const int MostOfZip = 200;
     private const int LongestName = 40;
 
-    /// <summary>The kinds of files that can be sounds.</summary>
-    public static ImmutableArray<string> Kinds { get; } = ["wav", "mp3", "ogg", "flac", "m4a", "opus"];
+    /// <summary>
+    /// The kinds of files that can be sounds: those that Windows, the Mac and Linux all play, so that
+    /// what someone shares is heard everywhere.
+    /// </summary>
+    public static ImmutableArray<string> Kinds { get; } = ["wav", "mp3", "flac", "ogg", "opus"];
+
+    /// <summary>Kinds that could be added before. Those that are here stay.</summary>
+    private static readonly string[] _former = ["m4a"];
 
     /// <summary>What /personsound and /own_sounds understand in the place of a name.</summary>
     private static readonly string[] _taken = ["choose", "off", "play", "pause", "resume", "add", "remove", "rename", "list", "import"];
@@ -43,7 +49,7 @@ public static partial class OwnSounds
         try
         {
             return !Directory.Exists(folder) ? []
-                : [.. Directory.EnumerateFiles(folder).Where(IsSound).Select(f => new OwnSound(Path.GetFileNameWithoutExtension(f), f)).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)];
+                : [.. Directory.EnumerateFiles(folder).Where(f => IsSound(f) || IsFormer(f)).Select(f => new OwnSound(Path.GetFileNameWithoutExtension(f), f)).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -53,7 +59,12 @@ public static partial class OwnSounds
 
     public static OwnSound? Find(string dataFolder, string name) => List(dataFolder).FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsSound(string path) => Kinds.Contains(Path.GetExtension(path).TrimStart('.').ToLowerInvariant());
+    /// <summary>Whether a file is of a kind that plays everywhere.</summary>
+    public static bool IsSound(string path) => Kinds.Contains(EndingOf(path));
+
+    private static bool IsFormer(string path) => _former.Contains(EndingOf(path));
+
+    private static string EndingOf(string path) => Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
 
     /// <summary>Why a sound can't have this name, or null.</summary>
     public static string? WhyNot(string dataFolder, string name, string now = "")

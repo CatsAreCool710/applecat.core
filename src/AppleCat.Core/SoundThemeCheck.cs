@@ -44,8 +44,13 @@ public static class SoundThemeCheck
         foreach (var file in Directory.EnumerateFiles(folder).Order(StringComparer.OrdinalIgnoreCase))
         {
             var (name, ending) = (Path.GetFileNameWithoutExtension(file), Path.GetExtension(file));
-            if (!SoundThemes.IsSound(file))
+            if (!OwnSounds.IsSound(file))
             {
+                if (SoundThemes.EventOf(file) is not null && ending.Length > 0)
+                {
+                    found.Add($"{name}{ending} is left out. {Phrases.Join(OwnSounds.Kinds)} files play on every system");
+                }
+
                 continue;
             }
 

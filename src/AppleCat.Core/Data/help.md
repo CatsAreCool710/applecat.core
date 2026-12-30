@@ -549,7 +549,7 @@ A color is made lighter or darker when it couldn't be read. It stays with the ni
 See: friend, colors, colortheme, personsound
 
 ## own_sounds
-AppleCat keeps a copy of each, so they still play when the files are gone, and a backup has them too.
+Sounds can be wav, mp3, flac, ogg or opus files. AppleCat keeps a copy of each, so they still play when the files are gone, and a backup has them too.
 {desktop:- `/own_sounds add`: finds a sound or a zip file with several in a window}
 - `/own_sounds add ~/Downloads/meow.wav`: or takes it by its name
 - `/own_sounds play meow`: plays it

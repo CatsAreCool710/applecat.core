@@ -43,10 +43,7 @@ public static class SoundThemes
     private const long MostOfAll = 50 * 1024 * 1024;
     private const int MostOfAbout = 16 * 1024;
 
-    private static readonly string[] Endings = [".wav", ".ogg", ".mp3", ".flac", ".m4a", ".opus"];
     private static readonly ImmutableDictionary<string, SoundEvent> ByFile = Sounds.All.ToImmutableDictionary(s => s.File, s => s.Event, StringComparer.OrdinalIgnoreCase);
-
-    internal static bool IsSound(string file) => Endings.Contains(Path.GetExtension(file).ToLowerInvariant());
 
     /// <summary>The event that a sound is for, by the name of its file.</summary>
     internal static SoundEvent? EventOf(string file) => ByFile.TryGetValue(Path.GetFileNameWithoutExtension(file), out var sound) ? sound : null;
@@ -64,7 +61,7 @@ public static class SoundThemes
         File.WriteAllLines(Path.Combine(folder, "names.txt"),
         [
             "Put a sound here for each event that you want, named after it, such as mention.wav.",
-            $"It can be {Phrases.Join(Endings.Select(e => e[1..]), "or")}. What has none keeps AppleCat's own sound.",
+            $"It can be {Phrases.Join(OwnSounds.Kinds, "or")}. What has none keeps AppleCat's own sound.",
             "This list stays out of the theme.",
             .. Sounds.All.GroupBy(s => s.Group).SelectMany(g => new[] { "", g.Key }.Concat(g.Select(s => $"{s.File}: {s.Name}"))),
         ]);
@@ -74,7 +71,7 @@ public static class SoundThemes
     public static void Pack(string folder, string path)
     {
         var (name, author, description) = Read(File.ReadAllText(Path.Combine(folder, About))) ?? throw new InvalidDataException("Its theme.txt needs a line that starts with Name: and one with Author:");
-        var files = Directory.EnumerateFiles(folder).Where(f => IsSound(f) && EventOf(f) is not null && new FileInfo(f).Length <= MostOfSound)
+        var files = Directory.EnumerateFiles(folder).Where(f => OwnSounds.IsSound(f) && EventOf(f) is not null && new FileInfo(f).Length <= MostOfSound)
             .GroupBy(f => EventOf(f)!.Value).ToDictionary(g => g.Key, g => g.Order(StringComparer.OrdinalIgnoreCase).First());
         if (files.Count == 0)
         {
@@ -161,7 +158,7 @@ public static class SoundThemes
             {
                 // Only the name counts, and only names that are known, so nothing gets out of the folder.
                 var ending = Path.GetExtension(entry.Name).ToLowerInvariant();
-                if (Endings.Contains(ending) && ByFile.TryGetValue(Path.GetFileNameWithoutExtension(entry.Name), out var sound) && !known.Contains(sound)
+                if (OwnSounds.IsSound(entry.Name) && ByFile.TryGetValue(Path.GetFileNameWithoutExtension(entry.Name), out var sound) && !known.Contains(sound)
                     && Unpack(entry, Math.Min(MostOfSound, left)) is { } bytes)
                 {
                     known.Add(sound);
@@ -252,6 +249,12 @@ public static class SoundThemes
         if (Read(text) is null)
         {
             throw new InvalidDataException("A theme needs a name and an author of up to 80 characters");
+        }
+
+        // Someone else's computer may not play it, and they would hear nothing.
+        if (files.Where(f => File.Exists(f.Value) && !OwnSounds.IsSound(f.Value)).Select(f => Sounds.Of(f.Key).Name).Order(StringComparer.CurrentCulture).ToList() is { Count: > 0 } others)
+        {
+            throw new InvalidDataException($"A theme can have {Phrases.Join(OwnSounds.Kinds)} files, which play on every system. The sound for {Phrases.Join(others)} is of another kind");
         }
 
         ThemeFile.Write(path, next => Pack(next, text, files));

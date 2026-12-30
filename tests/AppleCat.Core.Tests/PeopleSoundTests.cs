@@ -197,6 +197,10 @@ public sealed class PeopleSoundTests : IDisposable
         Assert.False(await Type(t, $"/own_sounds add {In("gone.wav")}"));
         Assert.False(await Type(t, "/own_sounds add"));
         Assert.False(await Type(t, "/own_sounds play nothing"));
+
+        // One for an event is of the same kinds, whether it is a copy or not.
+        Assert.False(await Type(t, $"/set sound_file.mention {Made("cats.wma")}"));
+        Assert.True(await Type(t, $"/set sound_file.mention {Made("cats.opus")}"));
     });
 
     [Fact]
@@ -204,7 +208,7 @@ public sealed class PeopleSoundTests : IDisposable
     {
         using (var zip = ZipFile.Open(In("all.zip"), ZipArchiveMode.Create))
         {
-            foreach (var name in new[] { "a/meow.wav", "../../out.wav", "readme.txt", "purr.ogg" })
+            foreach (var name in new[] { "a/meow.wav", "../../out.wav", "readme.txt", "purr.ogg", "hiss.m4a" })
             {
                 using var to = new StreamWriter(zip.CreateEntry(name).Open());
                 to.Write(name);
@@ -217,6 +221,12 @@ public sealed class PeopleSoundTests : IDisposable
         Assert.Equal(["meow", "out", "purr"], OwnSounds.Add(In("data"), In("all.zip")).Select(s => s.Name).Order(StringComparer.Ordinal));
         Assert.Equal(3, Directory.GetFiles(In("data"), "*", SearchOption.AllDirectories).Length);
         Assert.False(File.Exists(In("out.wav")));
+
+        // What came in before stays, but no more of that kind, which not every system plays.
+        File.WriteAllText(In("hiss.m4a"), "hiss");
+        Assert.Throws<InvalidDataException>(() => OwnSounds.Add(In("data"), In("hiss.m4a")));
+        File.Copy(In("hiss.m4a"), Path.Combine(Path.GetDirectoryName(OwnSounds.List(In("data"))[0].Path)!, "hiss.m4a"));
+        Assert.Contains("hiss", OwnSounds.List(In("data")).Select(s => s.Name));
         ZipFile.Open(In("none.zip"), ZipArchiveMode.Create).Dispose();
         Assert.Throws<InvalidDataException>(() => OwnSounds.Add(In("data"), In("none.zip")));
     }

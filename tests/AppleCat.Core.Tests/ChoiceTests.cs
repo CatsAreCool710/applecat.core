@@ -252,7 +252,7 @@ public sealed class ChoiceTests : IDisposable
 
         await using var t = new TestApp(folder: _folder);
         const string About = "Name: Beeps\nAuthor: Jane\nDescription: Short";
-        var theme = SoundThemes.Add(_folder, Zip(("beeps/Theme.TXT", About), ("beeps/own_message.WAV", "one"), ("other/own_message.wav", "two"), ("../../join.ogg", "j"), ("cats.wav", "no"), ("part.exe", "no")));
+        var theme = SoundThemes.Add(_folder, Zip(("beeps/Theme.TXT", About), ("beeps/own_message.WAV", "one"), ("other/own_message.wav", "two"), ("../../join.ogg", "j"), ("kick.m4a", "no"), ("cats.wav", "no"), ("part.exe", "no")));
         Assert.Equal(("Beeps, by Jane", "Short"), (theme.Title, theme.Description));
         Assert.Equal([SoundEvent.OwnMessage, SoundEvent.Join], theme.Files.Keys.Order());
         Assert.Equal("one", File.ReadAllText(theme.Files[SoundEvent.OwnMessage]));
@@ -270,6 +270,10 @@ public sealed class ChoiceTests : IDisposable
         var shared = Path.Combine(_folder, "mine.zip");
         SoundThemes.Make(shared, "Mine", "Me", "", SoundThemes.List(_folder)[0].Files);
         Assert.Equal("Mine, by Me", SoundThemes.Add(_folder, shared).Title);
+        var former = Path.Combine(_folder, "former.m4a");
+        File.WriteAllText(former, "m");
+        var why = Assert.Throws<InvalidDataException>(() => SoundThemes.Make(Path.Combine(_folder, "none.zip"), "Mine", "Me", "", new Dictionary<SoundEvent, string> { [SoundEvent.Kick] = former }));
+        Assert.Contains(Sounds.Of(SoundEvent.Kick).Name, why.Message, StringComparison.Ordinal);
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/soundtheme remove beeps"));
         Assert.Equal("", t.App.Preferences.SoundTheme);
         Assert.Null(SoundThemes.Find(_folder, "..\\themes"));

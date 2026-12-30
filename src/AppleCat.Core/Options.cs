@@ -717,7 +717,8 @@ public static class Options
             .. Sounds.All.Select(s => new NamedSetting<Preferences>($"sound_file.{s.File}", $"Your own file for: {s.Name}", [],
                 p => p.SoundFiles.GetValueOrDefault(s.Event, ""),
                 (p, v) => v.Length == 0 ? Done(() => p.SoundFiles.Remove(s.Event))
-                    : !File.Exists(v) ? $"There is no file {v}" : Done(() => p.SoundFiles[s.Event] = v))),
+                    : !File.Exists(v) ? $"There is no file {v}"
+                    : !OwnSounds.IsSound(v) ? $"Sounds can be {Phrases.Join(OwnSounds.Kinds)} files, which play on every system" : Done(() => p.SoundFiles[s.Event] = v))),
         ]),
     ];
 
