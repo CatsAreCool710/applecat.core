@@ -99,6 +99,35 @@ public sealed class PresetCommandTests : IDisposable
         Assert.Equal("/away", p.CommandKeys["Ctrl+N"]);
     });
 
+    [Theory]
+    [InlineData(ClientKind.Gui, "", "terminal/")]
+    [InlineData(ClientKind.Cli, "terminal/", "")]
+    public void A_reset_leaves_the_other_programs_shortcuts_alone(ClientKind kind, string own, string other) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var p = t.App.Preferences;
+        t.App.Kind = kind;
+        t.App.Client = new Client(p, own);
+        p.Keys[own + "search"] = "F7";
+        p.Keys[own + "networks"] = "";
+        p.Keys[other + "search"] = "F9";
+        p.Keys["unloaded"] = "F8";
+        p.CommandKeys[own + "Ctrl+N, C"] = "/away";
+        p.CommandKeys[other + "Ctrl+F"] = "/back";
+        Assert.True(await Type(t, "/bind -reset -all"));
+        Assert.StartsWith("1 shortcut that you changed", Last(t), StringComparison.Ordinal);
+        Assert.Equal("F7", p.Keys[own + "search"]);
+        Assert.Equal("F9", p.Keys[other + "search"]);
+        Assert.True(await Type(t, "/bind -reset -all -yes"));
+        Assert.Equal("1 shortcut is the usual again", Last(t));
+        Assert.False(p.Keys.ContainsKey(own + "search"));
+        Assert.Empty(p.Keys[own + "networks"]);
+        Assert.Equal("F9", p.Keys[other + "search"]);
+        Assert.Equal("F8", p.Keys["unloaded"]);
+        Assert.Equal("/away", p.CommandKeys[own + "Ctrl+N, C"]);
+        Assert.Equal("/back", p.CommandKeys[other + "Ctrl+F"]);
+    });
+
     [Fact]
     public void Sound_profiles_are_renamed() => OneThread.Run(async () =>
     {
@@ -163,13 +192,13 @@ public sealed class PresetCommandTests : IDisposable
         Assert.Empty(cats.Lines);
     });
 
-    private sealed class Client(Preferences preferences) : IClientActions
+    private sealed class Client(Preferences preferences, string prefix = "") : IClientActions
     {
         private static readonly (string Name, string Keys)[] Usual = [("networks", "Ctrl+N"), ("search", "Ctrl+F")];
 
         public string Input { get; set; } = "";
 
-        public IReadOnlyList<ClientAction> Actions => [.. Usual.Select(u => new ClientAction(u.Name, u.Name, preferences.Keys.GetValueOrDefault(u.Name, u.Keys), () => true))];
+        public IReadOnlyList<ClientAction> Actions => [.. Usual.Select(u => new ClientAction(u.Name, u.Name, preferences.Keys.GetValueOrDefault(prefix + u.Name, u.Keys), () => true))];
 
         public string? Bind(string action, string? keys) => null;
 

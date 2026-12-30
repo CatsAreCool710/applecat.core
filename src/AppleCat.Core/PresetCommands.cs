@@ -137,18 +137,32 @@ public static partial class Commands
         var p = c.App.Preferences;
         var own = new Dictionary<string, string>(p.Keys);
         var before = client.Actions;
-        Shortcuts.ResetAll(p.Keys, p.CommandKeys.Keys, keys =>
+        var prefix = c.App.Kind == ClientKind.Cli ? Shortcuts.TerminalPrefix : "";
+        foreach (var action in before)
         {
-            // The program looks at the keys as they are now.
-            c.App.ApplyPreferences();
-            return client.ActionWith(keys)?.Name;
-        });
+            p.Keys.Remove(prefix + action.Name);
+        }
+
+        // Look at the usual keys again before keeping a command's first key free.
+        c.App.ApplyPreferences();
+        foreach (var keys in Shortcuts.CommandsFor(p, c.App.Kind).Keys)
+        {
+            if (client.ActionWith(Shortcuts.Split(keys)[0]) is { } taken)
+            {
+                p.Keys[prefix + taken.Name] = "";
+            }
+        }
+
         c.App.ApplyPreferences();
         var count = before.Join(client.Actions, a => a.Name, a => a.Name, (old, now) => old.Keys != now.Keys).Count(isOther => isOther);
-        if (count > 0 && !isSure)
+        if (!isSure)
         {
             p.Keys = own;
             c.App.ApplyPreferences();
+        }
+
+        if (count > 0 && !isSure)
+        {
             return Answer(c, $"{Wording.Count(count, "shortcut", "shortcuts")} that you changed would be the usual again. Those of commands stay. To do it, type /bind -reset -all -yes");
         }
 
