@@ -47,6 +47,7 @@ public sealed class PhraseTests
     [InlineData("\u0002bold\u000F \u000304,01red\u0003 \u0016turned\u0016 \u001Dslanted \u0004ff0000hex", "bold red turned slanted hex")]
     [InlineData("one\ttwo\r\nthree\u0085four\u2028five\n\n\nsix", "one two three four five six")]
     [InlineData("a\u202Egnos\u202C \u2067b\u2069", "agnos b")]
+    [InlineData("\uFEFFc\u200Ba\u2060t", "cat")]
     [InlineData("a\0b\u0001c\u001Bd\u007Fe\u009Bf", "abcdef")]
     [InlineData("\u0003\u00004,5x", "4,5x")]
     [InlineData("\u0003\u202E\u00034x\u0003", "x")]

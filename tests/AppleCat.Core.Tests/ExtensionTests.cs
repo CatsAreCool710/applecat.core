@@ -520,9 +520,19 @@ public sealed class ExtensionTests : IDisposable
     public void An_endless_script_is_stopped_after_waiting_too() => OneThread.Run(async () =>
     {
         await using var t = Start("applecat.command('own', async () => { await files.write('a.txt', 'x'); while (true) {} });");
-        _ = Type(t, "/own");
-        await t.Until(() => t.App.Extensions.Find("own") is null, "stopped");
+        Assert.False(await Type(t, "/own").WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.Null(t.App.Extensions.Find("own"));
         t.Failures.Clear();
+    });
+
+    [Fact]
+    public void A_command_that_waits_ends_with_its_script() => OneThread.Run(async () =>
+    {
+        await using var t = Start("applecat.command('own', () => new Promise(() => {}));");
+        var command = Type(t, "/own");
+        Assert.False(command.IsCompleted);
+        t.App.Extensions.Unload(t.App.Extensions.Find("own")!);
+        Assert.False(await command.WaitAsync(TimeSpan.FromSeconds(20)));
     });
 
     [Fact]

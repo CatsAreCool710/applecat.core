@@ -66,6 +66,9 @@ internal sealed class ScriptRunner : IDisposable
     private sealed record Known(string Name, string Key, string Title, string Kind, JsValue Network);
     private int _last;
     private readonly Dictionary<JsValue, JsValue> _refused = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The commands that still run, as they can wait for something.</summary>
+    private readonly HashSet<TaskCompletionSource<bool>> _commands = [];
     private Dictionary<string, string>? _store;
     private JsValue _show = JsValue.Undefined;
     private bool _isUnloaded;
@@ -163,6 +166,14 @@ internal sealed class ScriptRunner : IDisposable
         _isUnloaded = true;
         _ending.Cancel();
         _ending.Dispose();
+
+        // Nothing of the script runs anymore, so it can't end them itself.
+        foreach (var command in _commands.ToList())
+        {
+            command.TrySetResult(false);
+        }
+
+        _commands.Clear();
     }
 
     /// <summary>What went wrong in a script, with the line, or null when it was something else.</summary>
@@ -797,15 +808,18 @@ internal sealed class ScriptRunner : IDisposable
     private Task<bool> Command(JsValue run, CommandCall call)
     {
         var done = new TaskCompletionSource<bool>();
+        _commands.Add(done);
         Call(run, call.Rest, Number(call.Conversation),
             new ClrFunction(_engine, "done", (_, given) =>
             {
+                _commands.Remove(done);
                 done.TrySetResult(given[0].AsBoolean());
                 return JsValue.Undefined;
             }),
             new ClrFunction(_engine, "fail", (_, given) =>
             {
                 _extension.Report(new InvalidOperationException(Mistake(given[0])));
+                _commands.Remove(done);
                 done.TrySetResult(false);
                 return JsValue.Undefined;
             }));

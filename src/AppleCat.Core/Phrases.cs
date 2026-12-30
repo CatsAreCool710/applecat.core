@@ -59,8 +59,9 @@ public static partial class Phrases
 
     /// <summary>
     /// A text from elsewhere, such as the title of a page or a song, as plain words on one line: without colors and
-    /// formatting, signs that turn the direction of what follows, and all other signs that nobody sees. Use it for
-    /// whatever goes into a message or a variable and wasn't written by the user.
+    /// formatting, signs that turn the direction of what follows, control characters and spaces without width. Those
+    /// that some scripts and emoji need stay, such as the joiners. Use it for whatever goes into a message or a
+    /// variable and wasn't written by the user.
     /// </summary>
     public static string Plain(string text)
     {
@@ -71,7 +72,7 @@ public static partial class Phrases
     [GeneratedRegex(@"[\t-\r\u0085\u2028\u2029]+", RegexOptions.CultureInvariant)]
     private static partial Regex LineEnds();
 
-    [GeneratedRegex(@"[\p{Cc}\u202A-\u202E\u2066-\u2069]", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"[\p{Cc}\u200B\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]", RegexOptions.CultureInvariant)]
     private static partial Regex Unseen();
 
     /// <summary>1 room, 5 rooms, 5,445 rooms. <paramref name="many"/> is for words that get more than an s, such as entries.</summary>
