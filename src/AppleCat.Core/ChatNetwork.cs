@@ -2111,20 +2111,49 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(reason);
         _isTellingAway = App.IsUserActing && !IsAway;
-        App.AutoAway.ReturnAfter(this, time);
-        App.Quiet.WentAway(this);
-        if (await SendAsync("AWAY", OneLine(reason) is { Length: > 0 } text ? text : AwayMessage))
+        if (!await SendAsync("AWAY", OneLine(reason) is { Length: > 0 } text ? text : AwayMessage))
         {
-            return true;
+            _isTellingAway = false;
+            return false;
         }
 
-        _isTellingAway = false;
-        App.AutoAway.Returned(this);
-        return false;
+        if (App.AutoAway.ReturnAfter(this, time) is { } until)
+        {
+            _irc?.StopRestoringAway(until);
+        }
+
+        App.Quiet.WentAway(this);
+        return true;
     }
 
     /// <summary>Marks the user back.</summary>
-    public Task<bool> ComeBackAsync() => SendAsync("AWAY");
+    public async Task<bool> ComeBackAsync()
+    {
+        if (!IsConnected)
+        {
+            _irc?.StopRestoringAway();
+            BackWhileDisconnected();
+            Reply("You are back once this connects");
+        }
+        else if (!await SendAsync("AWAY"))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void BackWhileDisconnected()
+    {
+        App.AutoAway.Returned(this);
+        _isTellingAway = false;
+        _toldAway.Clear();
+        AwayText = "";
+        WasAway = false;
+        OwnAway = null;
+        AwayAnswers.Returned();
+        _returningAt = null;
+    }
 
     /// <summary>
     /// Tells the channels that were chosen for it. Only of what the user does themselves, not of
@@ -2301,7 +2330,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         ForgetNewPassword(message);
         if (message.Command.Equals("AWAY", StringComparison.OrdinalIgnoreCase))
         {
+            HushSent(message);
+            if (!await SendAsync(irc => irc.SendAsync(message)))
+            {
+                return false;
+            }
+
             AwayText = message.Parameters.FirstOrDefault() ?? "";
+            return true;
         }
 
         if (!IsForEncrypted(message))
@@ -4231,6 +4267,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             _wasLost = false;
             App.Alert(AlertKind.Connection, Server, "Connected again");
+        }
+
+        if (App.AutoAway.IsOver(this) && !IsAway)
+        {
+            BackWhileDisconnected();
         }
 
         App.Quiet.Connected(this);

@@ -29,30 +29,47 @@ internal sealed class AutoAway(ChatApp app)
     /// <summary>The networks that it marked away, and when.</summary>
     private readonly Dictionary<ChatNetwork, long> _away = [];
     private readonly Dictionary<ChatNetwork, DateTimeOffset> _until = [];
+    private readonly HashSet<ChatNetwork> _returning = [];
     private bool _isLocked;
 
     /// <summary>The computer is locked now.</summary>
     public bool IsLocked => _isLocked;
 
     /// <summary>The user goes away on a network, for a time or until they say so.</summary>
-    public void ReturnAfter(ChatNetwork network, TimeSpan? time)
+    public DateTimeOffset? ReturnAfter(ChatNetwork network, TimeSpan? time)
     {
         _away.Remove(network);
         if (time is { } wait)
         {
-            _until[network] = app.Clock.GetUtcNow() + wait;
+            return _until[network] = app.Clock.GetUtcNow() + wait;
         }
-        else
-        {
-            _until.Remove(network);
-        }
+
+        _until.Remove(network);
+        return null;
     }
+
+    public bool IsOver(ChatNetwork network) => _until.TryGetValue(network, out var until) && until <= app.Clock.GetUtcNow();
 
     /// <summary>How much of a set time is left, in whole minutes, or null for none.</summary>
     public TimeSpan? LeftOf(ChatNetwork network) =>
         _until.TryGetValue(network, out var until) ? TimeSpan.FromMinutes(Math.Ceiling((until - app.Clock.GetUtcNow()).TotalMinutes)) : null;
 
     public void Returned(ChatNetwork network) => _until.Remove(network);
+
+    private async Task ReturnAsync(ChatNetwork network, DateTimeOffset until)
+    {
+        try
+        {
+            if (await network.ComeBackAsync() && _until.GetValueOrDefault(network) == until)
+            {
+                _until.Remove(network);
+            }
+        }
+        finally
+        {
+            _returning.Remove(network);
+        }
+    }
 
     public void Locked(bool isLocked)
     {
@@ -62,12 +79,12 @@ internal sealed class AutoAway(ChatApp app)
 
     public void Tick()
     {
-        foreach (var (network, _) in _until.Where(u => u.Value <= app.Clock.GetUtcNow() && u.Key.IsConnected).ToList())
+        foreach (var (network, until) in _until.Where(u => u.Value <= app.Clock.GetUtcNow()).ToList())
         {
-            _until.Remove(network);
-            if (network.IsAway)
+            // The greeting can finish before the answer to AWAY arrives.
+            if (network is { IsConnected: true, IsAway: true } && _returning.Add(network))
             {
-                _ = network.ComeBackAsync();
+                _ = network.WatchAsync(ReturnAsync(network, until));
             }
         }
 

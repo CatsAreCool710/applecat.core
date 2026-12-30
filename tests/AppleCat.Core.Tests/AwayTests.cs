@@ -213,6 +213,81 @@ public class AwayTests
         Assert.Equal([SoundEvent.GoneAway], t.Sounds);
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void The_end_of_an_away_time_is_remembered_through_a_break(bool early, bool isBack) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        var n = t.Network;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => n.ConnectedFor is not null, "connected");
+        Assert.True(await Commands.TypedAsync(t.App, n.Server, "/away -time 10m lunch"));
+        await server.Expect("AWAY lunch");
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => n.IsAway, "away");
+        server.Hang();
+        await t.Until(() => n.State == Irc.Net.ConnectionState.WaitingToReconnect, "lost");
+        var since = server.Received.Count;
+        if (isBack)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, n.Server, "/back"));
+            Assert.Contains("You are back once this connects", t.App.Announcer.Last, StringComparison.Ordinal);
+        }
+        else
+        {
+            clock.Advance(TimeSpan.FromMinutes(10));
+            t.App.AutoAway.Tick();
+        }
+
+        n.CheckNow();
+        await server.Accept(early ? "draft/pre-away" : "");
+        await t.Until(() => n.ConnectedFor is not null, "connected again");
+        t.App.AutoAway.Tick();
+        Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("AWAY", StringComparison.Ordinal));
+        Assert.False(n.IsAway);
+        Assert.Null(t.App.AutoAway.LeftOf(n));
+        Assert.Empty(n.AwayText);
+    });
+
+    [Fact]
+    public void Failing_to_go_away_does_not_replace_the_old_message_or_its_time() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        var n = t.Network;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => n.ConnectedFor is not null, "connected");
+        Assert.True(await Commands.TypedAsync(t.App, n.Server, "/away -time 10m lunch"));
+        await server.Expect("AWAY lunch");
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => n.IsAway, "away");
+        server.Hang();
+        await t.Until(() => n.State == Irc.Net.ConnectionState.WaitingToReconnect, "lost");
+        Assert.False(await Commands.TypedAsync(t.App, n.Server, "/away dinner"));
+        Assert.Equal("lunch", n.AwayText);
+        Assert.Equal(TimeSpan.FromMinutes(10), t.App.AutoAway.LeftOf(n));
+        n.CheckNow();
+        await server.Accept();
+        await server.Expect("AWAY lunch");
+        clock.Advance(TimeSpan.FromMinutes(10));
+        t.App.AutoAway.Tick();
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => n.IsAway, "away again");
+        t.App.AutoAway.Tick();
+        Assert.Equal("AWAY", await server.Expect("AWAY"));
+        await server.Send(":s 305 me :Back");
+        await t.Until(() => !n.IsAway, "back");
+        Assert.Null(t.App.AutoAway.LeftOf(n));
+    });
+
     [Fact]
     public void Away_for_a_time_ends_by_itself() => OneThread.Run(async () =>
     {
