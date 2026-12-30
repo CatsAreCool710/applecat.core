@@ -298,7 +298,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// Whether a channel may open when joining it succeeds. Not while the user is writing: the
     /// rest of the message would go to the new channel.
     /// </summary>
-    public Func<bool> MayOpen { get; set; } = () => true;
+    public Func<bool> MayOpen
+    {
+        get => HasDialog ? static () => false : field;
+        set;
+    } = () => true;
+
+    /// <summary>Whether the last message is on screen. The terminal can be showing older messages.</summary>
+    public Func<bool> IsEndShown { get; set; } = () => true;
 
     /// <summary>Lets the window answer keys between many events.</summary>
     public Func<Task> Pause { get; set; } = () => Task.CompletedTask;
@@ -1191,6 +1198,18 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public bool IsReading(Conversation conversation) => IsActive && IsAt(conversation);
 
+    /// <summary>New messages are in sight. Those behind a dialog are spoken but still unread.</summary>
+    public bool Sees(Conversation conversation) => IsReading(conversation) && !HasDialog && IsEndShown();
+
+    /// <summary>The last dialog closed, or the end of the buffer came into view.</summary>
+    public void LookedAgain()
+    {
+        if (Current is { } here && Sees(here))
+        {
+            here.Buffer.MarkAllRead();
+        }
+    }
+
     internal void JoinedChannel(Conversation conversation)
     {
         // Only one the user just asked for, not all of them after connecting.
@@ -1541,10 +1560,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         Announcer.Forget(newValue);
         Extensions.OnSwitched(newValue);
-        if (IsActive)
-        {
-            newValue?.Buffer.MarkAllRead();
-        }
+        LookedAgain();
 
         if (isSameBuffer && newValue!.IsPart)
         {
@@ -1572,7 +1588,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             var missed = Preferences.CatchUpMinutes > 0 && _leftAt is { } left && Clock.GetElapsedTime(left) >= TimeSpan.FromMinutes(Preferences.CatchUpMinutes) ? Missed.Text(this) : null;
             _leftAt = null;
             Announcer.Forget(Current);
-            Current?.Buffer.MarkAllRead();
+            LookedAgain();
             if (missed is not null)
             {
                 Announcer.Speak(missed);

@@ -55,7 +55,7 @@ public sealed record Alert(AlertKind Kind, Conversation Conversation, ChatLine L
 
     /// <summary>It can be taken out of the list of notifications.</summary>
     public bool IsOver => Kind != AlertKind.Test && (Conversation.IsClosed || (Conversation.IsTalk
-        ? (Conversation.Unread == 0 && Kind != AlertKind.Reaction) || Conversation.Network.App.IsReading(Conversation)
+        ? (Conversation.Unread == 0 && Kind != AlertKind.Reaction) || Conversation.Network.App.Sees(Conversation)
         : Conversation.Network.App.IsActive));
 
     public string Title => Kind switch
@@ -159,7 +159,7 @@ public sealed partial class ChatApp
         if (isWanted && !where.IsMuted && !IsQuiet && !where.MutesNotifications
             && !(p.QuietStopsNotifications && Quiet.Holds(from ?? line.Sender, from is not null || kind == AlertKind.PrivateMessage || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None)))
         {
-            Alerted?.Invoke(new Alert(kind, where, line, IsReading(where), isSpoken && Announcer.IsHeard));
+            Alerted?.Invoke(new Alert(kind, where, line, Sees(where), isSpoken && Announcer.IsHeard));
         }
     }
 

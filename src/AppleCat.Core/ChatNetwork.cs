@@ -1229,7 +1229,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         conversation.OldestStored = stored[0];
         conversation.ForgetReplayed();
-        var readUpTo = countsUnread && !App.IsReading(conversation) ? conversation.Config?.ReadUpTo : null;
+        var readUpTo = countsUnread && !App.Sees(conversation) ? conversation.Config?.ReadUpTo : null;
         var added = 0;
         foreach (var line in stored)
         {
@@ -1479,7 +1479,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
 
             HasAll(conversation, arrivedAt);
-            if (App.IsReading(conversation))
+            if (App.Sees(conversation))
             {
                 conversation.MarkAllRead();
             }
@@ -1511,7 +1511,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
             conversation.ForgetReplayed();
             HasAll(conversation, time);
-            if (App.IsReading(conversation))
+            if (App.Sees(conversation))
             {
                 conversation.MarkAllRead();
             }
@@ -1761,7 +1761,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Handle(happened);
         }
 
-        if (App.IsReading(conversation))
+        if (App.Sees(conversation))
         {
             conversation.MarkAllRead();
         }
@@ -2698,7 +2698,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Counts a line as unread, or everything as read when the user is looking.</summary>
     private void Count(Conversation where, ChatLine line)
     {
-        if (App.IsReading(where))
+        if (App.Sees(where))
         {
             where.MarkAllRead();
         }
@@ -3567,12 +3567,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             Replayed(where, line);
             var readUpTo = where.Config?.ReadUpTo ?? (where.Kind is ConversationKind.Chat or ConversationKind.Window ? SeenBefore : null);
-            if (!line.IsOwn && !ignoring.IsNoActivity && App.IsReading(where) && line.IsChat && e.Time > readUpTo)
+            if (!line.IsOwn && !ignoring.IsNoActivity && App.Sees(where) && line.IsChat && e.Time > readUpTo)
             {
                 // It is open, so nothing is unread, but this is where what was missed starts.
                 where.MissedFrom(line);
             }
-            else if (!line.IsOwn && !ignoring.IsNoActivity && !App.IsReading(where) && where.HasActivity(level)
+            else if (!line.IsOwn && !ignoring.IsNoActivity && !App.Sees(where) && where.HasActivity(level)
                 && where.Kind != ConversationKind.Server && !(e.Time <= readUpTo))
             {
                 if (readUpTo is not null)
@@ -3592,7 +3592,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 App.LinkPreviews.Arrived(where, line);
             }
 
-            if (App.IsReading(where) || (!line.IsOwn && !ignoring.IsNoActivity && !treatment.HasFlag(Extensions.Treatment.NotCounted)))
+            if (App.Sees(where) || (!line.IsOwn && !ignoring.IsNoActivity && !treatment.HasFlag(Extensions.Treatment.NotCounted)))
             {
                 Count(where, line);
             }
@@ -3675,7 +3675,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             SoundOnce(remark, "", 5);
         }
-        else if ((isMention || isPrivate) && !App.Preferences.PlaysWhenReading && App.IsReading(where))
+        else if ((isMention || isPrivate) && !App.Preferences.PlaysWhenReading && App.Sees(where))
         {
             // It is being read already.
         }
@@ -3811,7 +3811,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         };
         where.Add(line);
         Keep(nick, line);
-        if (App.IsReading(where))
+        if (App.Sees(where))
         {
             where.MarkAllRead();
         }

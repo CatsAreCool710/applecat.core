@@ -79,6 +79,28 @@ public sealed class NewChatTests
     });
 
     [Fact]
+    public void Neither_a_join_nor_a_chat_opens_behind_a_dialog() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.GoesToNewChats = true;
+        t.App.Preferences.GoesToJoined = true;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        t.App.Current = t.Network.Server;
+        await t.App.JoinAsync(t.Network, "#cats");
+        await server.Expect("JOIN #cats");
+        t.App.HasDialog = true;
+        await server.Send(":me!u@h JOIN #cats");
+        await t.Until(() => t.Network.Find("#cats")?.IsIn == true, "joined");
+        Assert.Same(t.Network.Server, t.App.Current);
+        t.Network.Handle(From("ann", "hello"));
+        Assert.NotNull(t.Network.Find("ann"));
+        Assert.Same(t.Network.Server, t.App.Current);
+    });
+
+    [Fact]
     public void A_network_can_have_its_own() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

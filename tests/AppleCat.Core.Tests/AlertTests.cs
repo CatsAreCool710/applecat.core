@@ -387,6 +387,57 @@ public sealed class AlertTests
     });
 
     [Fact]
+    public void A_dialog_leaves_the_open_channel_unread_but_heard() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, []);
+        t.App.Current = a;
+        t.App.IsActive = true;
+        t.App.HasDialog = true;
+        t.App.Preferences.PlaysWhenReading = false;
+        t.Listener.Take();
+        t.Sounds.Clear();
+        t.Network.Handle(Said("ann", "me: hello"));
+        var alert = Assert.Single(t.Alerts);
+        Assert.False(alert.IsSeen);
+        Assert.False(alert.IsOver);
+        Assert.Equal(1, a.Unread);
+        Assert.Contains(SoundEvent.Mention, t.Sounds);
+        Assert.Contains("me: hello", Assert.Single(t.Listener.Take()), StringComparison.Ordinal);
+        t.App.IsActive = false;
+        t.App.IsActive = true;
+        Assert.Equal(1, a.Unread);
+        t.App.Current = t.Network.Server;
+        t.App.Current = a;
+        Assert.Equal(1, a.Unread);
+        t.App.HasDialog = false;
+        t.App.IsEndShown = () => false;
+        t.App.LookedAgain();
+        Assert.Equal(1, a.Unread);
+        t.App.IsEndShown = () => true;
+        t.App.LookedAgain();
+        Assert.Equal(0, a.Unread);
+        Assert.True(alert.IsOver);
+    });
+
+    [Fact]
+    public void Messages_below_the_visible_lines_wait_for_the_user() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, []);
+        t.App.Current = a;
+        t.App.IsEndShown = () => false;
+        t.App.IsActive = true;
+        t.Network.Handle(Said("ann", "me: hello"));
+        Assert.False(Assert.Single(t.Alerts).IsSeen);
+        Assert.Equal(1, a.Unread);
+        t.App.IsActive = false;
+        t.App.IsEndShown = () => true;
+        t.App.LookedAgain();
+        Assert.Equal(1, a.Unread);
+        t.App.IsActive = true;
+        Assert.Equal(0, a.Unread);
+    });
+
+    [Fact]
     public void What_belongs_to_messages_is_heard_where_they_are() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a, []);

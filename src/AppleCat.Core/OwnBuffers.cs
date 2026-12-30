@@ -270,7 +270,7 @@ public sealed partial class ChatApp
         Splits.Leave(part);
         config.Places.Add(new HeldPlace { Network = part.Network.Config.Id, Name = part.Name });
         LookAtList();
-        if (IsReading(buffer))
+        if (Sees(buffer))
         {
             buffer.MarkAllRead();
         }

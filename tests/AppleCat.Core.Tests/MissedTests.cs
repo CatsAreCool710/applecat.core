@@ -439,6 +439,35 @@ public sealed class MissedTests
     });
 
     [Fact]
+    public void Read_markers_and_receipts_wait_for_the_dialog_to_close() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.SendsReadReceipts = true;
+        await t.App.StartAsync();
+        await server.Accept("message-tags echo-message server-time draft/read-marker");
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var ann = t.Network.OpenChat("ann");
+        t.App.Current = ann;
+        t.App.HasDialog = true;
+        await server.Send("@msgid=m1 :ann!a@h PRIVMSG me :hello");
+        await t.Until(() => ann.Find("m1") is not null, "hello");
+        t.App.Tick();
+
+        // The library sends the markers together every few seconds.
+        t.Network.TellRead(t.Network.OpenChat("bob"), t.Network.ServerTime);
+        await server.Expect("MARKREAD bob timestamp=");
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("MARKREAD ann timestamp=", StringComparison.Ordinal) || l.Contains("/read=m1 ", StringComparison.Ordinal));
+        Assert.Equal(1, ann.Unread);
+        t.App.HasDialog = false;
+        t.App.LookedAgain();
+        t.App.Tick();
+        await server.Expect("MARKREAD ann timestamp=");
+        Assert.Contains("@+hexdroid.org/read=m1 TAGMSG ann", server.Received);
+        Assert.Equal(0, ann.Unread);
+    });
+
+    [Fact]
     public void What_was_not_read_still_counts_after_a_restart() => OneThread.Run(async () =>
     {
         var history = new HistoryStore(null);
