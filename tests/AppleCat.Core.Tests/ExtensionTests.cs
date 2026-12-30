@@ -128,6 +128,35 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Two_mistakes_that_take_turns_are_told_once_each() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider();
+        await using var t = Start("", clock);
+        var all = t.App.Extensions;
+        void Tell(string text) => all.Report(all.Find("own")!, new InvalidOperationException(text));
+        for (var i = 0; i < 20; i++)
+        {
+            Tell("first");
+            Tell("second");
+        }
+
+        var count = t.Failures.Count;
+        t.Failures.Clear();
+        Assert.Equal(2, count);
+        Assert.Equal(["own: first", "own: second"], Said(t));
+        Tell("third");
+        Tell("fourth");
+        Assert.Single(t.Failures);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Tell("first");
+        Assert.Equal(2, t.Failures.Count);
+        Assert.Null(all.Load("own", false));
+        Tell("first");
+        Assert.Equal(3, t.Failures.Count);
+        t.Failures.Clear();
+    });
+
+    [Fact]
     public void A_script_gives_text_without_losing_the_draft() => OneThread.Run(async () =>
     {
         await using var t = Start("""

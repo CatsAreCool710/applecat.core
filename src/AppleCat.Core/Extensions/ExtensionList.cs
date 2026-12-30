@@ -25,7 +25,7 @@ public sealed class ExtensionList(ChatApp app)
 {
     private readonly List<(Extension Extension, IDisposable Runner)> _loaded = [];
     private readonly AsyncLocal<ImmutableHashSet<string>?> _running = new();
-    private readonly Dictionary<string, (string Text, long At)> _reported = [];
+    private readonly Dictionary<string, List<(string Text, long At)>> _reported = new(StringComparer.OrdinalIgnoreCase);
     private bool _isSending;
     private bool _isSpeaking;
     private bool _isOnLine;
@@ -227,6 +227,7 @@ public sealed class ExtensionList(ChatApp app)
             runner = isPlugin ? new PluginRunner(PluginPath(known)) : new ScriptRunner(extension, source);
 
             // It is in the list before it starts, since what it does then can reach it.
+            _reported.Remove(known);
             _loaded.Add((extension, runner));
             if (runner is ScriptRunner script)
             {
@@ -918,22 +919,28 @@ public sealed class ExtensionList(ChatApp app)
 
     internal void Report(Extension extension, Exception mistake)
     {
-        // The same one again and again is only told once in a while.
-        var text = Words(mistake);
-        if (_reported.TryGetValue(extension.Name, out var last) && last.Text == text && app.Clock.GetElapsedTime(last.At) < TimeSpan.FromMinutes(1))
-        {
-            return;
-        }
-
-        _reported[extension.Name] = (text, app.Clock.GetTimestamp());
-        Note(extension.Name, text);
-        app.Report(new ExtensionMistake(extension, mistake));
         if (!extension.IsPlugin && ScriptRunner.IsRunaway(mistake) && !extension.IsUnloaded)
         {
             extension.Config.IsOn = false;
             Unload(extension);
         }
 
+        // Two mistakes can take turns, and one can have different words each time.
+        var text = Words(mistake);
+        if (!_reported.TryGetValue(extension.Name, out var recent))
+        {
+            _reported[extension.Name] = recent = [];
+        }
+
+        recent.RemoveAll(last => app.Clock.GetElapsedTime(last.At) >= TimeSpan.FromMinutes(10));
+        if (recent.Count >= 3 || recent.Any(last => last.Text == text))
+        {
+            return;
+        }
+
+        recent.Add((text, app.Clock.GetTimestamp()));
+        Note(extension.Name, text);
+        app.Report(new ExtensionMistake(extension, mistake));
         app.Announcer.Problem($"{extension.Name}: {text}");
     }
 
