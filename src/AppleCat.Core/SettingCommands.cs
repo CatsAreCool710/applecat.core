@@ -676,8 +676,14 @@ public static partial class Commands
             // Its first keys are in the menu. Any more are kept as those of a command, which every action is.
             if (action.Keys.Length == 0 && !keys.Contains(", ", StringComparison.Ordinal))
             {
+                if (client.Bind(action.Name, keys) is { } problem)
+                {
+                    return Problem(c, problem);
+                }
+
+                // A reserved shortcut can still have a command from before it was reserved.
                 client.BindCommand(keys, null);
-                return client.Bind(action.Name, keys) is { } problem ? Problem(c, problem) : Answer(c, Bound(action.Name));
+                return Answer(c, Bound(action.Name));
             }
 
             what = "/" + action.Name;

@@ -282,6 +282,28 @@ public sealed class CommandTests
         }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_command_stays_until_the_action_can_take_its_keys(bool reserved) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var client = new KeyClient(t.App) { IsReserved = reserved };
+        t.App.Client = client;
+        Assert.Null(client.BindCommand("Ctrl+N", "/say hello"));
+        Assert.Equal(!reserved, await Commands.TypedAsync(t.App, t.Network.Server, "/bind Ctrl+N networks"));
+        if (reserved)
+        {
+            Assert.Equal("/say hello", t.App.Preferences.CommandKeys["Ctrl+N"]);
+            Assert.Empty(Assert.Single(client.Actions).Keys);
+        }
+        else
+        {
+            Assert.Empty(t.App.Preferences.CommandKeys);
+            Assert.Equal("Ctrl+N", Assert.Single(client.Actions).Keys);
+        }
+    });
+
     [Fact]
     public void Keys_run_commands_and_take_each_others_place() => OneThread.Run(async () =>
     {
@@ -352,8 +374,15 @@ public sealed class CommandTests
 
         public IReadOnlyList<ClientAction> Actions => [new("networks", "Networks", _networks, () => true)];
 
+        public bool IsReserved { get; init; }
+
         public string? Bind(string action, string? keys)
         {
+            if (IsReserved)
+            {
+                return $"{keys} is reserved";
+            }
+
             _networks = keys ?? "Ctrl+N";
             app.Preferences.CommandKeys.Remove(_networks);
             return null;
