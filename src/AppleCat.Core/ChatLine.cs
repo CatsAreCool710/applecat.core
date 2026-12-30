@@ -71,6 +71,9 @@ public sealed class ChatLine : ObservableObject
 
     internal ChatLine(Wording wording) => _wording = wording;
 
+    /// <summary>The row in the history once it is written, or zero if it was not kept.</summary>
+    internal Task<long>? StoredId { get; set; }
+
     public required DateTimeOffset Time { get; set; }
 
     public required LineKind Kind { get; init; }

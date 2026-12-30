@@ -63,7 +63,7 @@ internal sealed class HistoryException(string message) : Exception(message);
 /// <summary>A conversation that something is kept from.</summary>
 public sealed record SavedConversation(string NetworkId, string Name, int Count, DateTimeOffset First, DateTimeOffset Last)
 {
-    /// <summary>When exporting before deletion, stop at the last line that was counted for the question.</summary>
+    /// <summary>The last line counted for the question.</summary>
     internal HistoryEnd? End { get; init; }
 }
 
@@ -150,6 +150,12 @@ public sealed class HistoryStore : IAsyncDisposable
         using var command = Command(db, Adding, Values(networkId, conversation, line));
         command.ExecuteNonQuery();
     });
+
+    internal Task<long> StoreAsync(string networkId, string conversation, StoredLine line) => Ask(db =>
+    {
+        using var command = Command(db, Adding + " RETURNING id", Values(networkId, conversation, line));
+        return command.ExecuteScalar() is long id ? id : 0;
+    }, 0L);
 
     /// <summary>Gives a message of ours the time and the identifier that the server has for it.</summary>
     internal void Confirm(string networkId, string conversation, StoredLine line, DateTimeOffset time, string messageId) => Do(db =>
@@ -547,13 +553,16 @@ public sealed class HistoryStore : IAsyncDisposable
     public Task<ImmutableArray<SavedConversation>> ListAsync() => Ask(db =>
     {
         using var command = Command(db,
-            "SELECT network, conversation, COUNT(*), MIN(time), MAX(time) FROM lines WHERE is_deleted = 0 GROUP BY network, conversation ORDER BY MAX(time) DESC");
+            "SELECT network, conversation, COUNT(*), MIN(time), MAX(time), MAX(id) FROM lines WHERE is_deleted = 0 GROUP BY network, conversation ORDER BY MAX(time) DESC");
         using var reader = command.ExecuteReader();
         var found = ImmutableArray.CreateBuilder<SavedConversation>();
         while (reader.Read())
         {
             found.Add(new SavedConversation(reader.GetString(0), reader.GetString(1), reader.GetInt32(2),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4))));
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)))
+            {
+                End = new HistoryEnd(reader.GetInt64(5), reader.GetInt32(2)),
+            });
         }
 
         return found.ToImmutable();
@@ -586,15 +595,17 @@ public sealed class HistoryStore : IAsyncDisposable
     public void Forget(string networkId, string? conversation) => _ = ForgetAsync(networkId, conversation);
 
     /// <summary>The same, and gives how many lines are gone from the file, or null when it couldn't be done.</summary>
-    public Task<int?> ForgetAsync(string networkId, string? conversation) => Ask<int?>(db =>
+    public Task<int?> ForgetAsync(string networkId, string? conversation) => ForgetAsync(networkId, conversation, long.MaxValue);
+
+    internal Task<int?> ForgetAsync(string networkId, string? conversation, long lastId) => Ask<int?>(db =>
     {
         // By itself, so that it is known now whether the disk took it.
         _transaction?.Commit();
         _transaction?.Dispose();
         _transaction = null;
         using var command = Command(db,
-            "DELETE FROM lines WHERE network = $network AND ($conversation IS NULL OR conversation = $conversation)",
-            ("$network", networkId), ("$conversation", conversation));
+            "DELETE FROM lines WHERE network = $network AND ($conversation IS NULL OR conversation = $conversation) AND id <= $last",
+            ("$network", networkId), ("$conversation", conversation), ("$last", lastId));
         var count = command.ExecuteNonQuery();
         _isForgetting = true;
         return count;

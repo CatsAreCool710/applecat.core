@@ -91,6 +91,7 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>Lines on their way to the server that were cleared from the screen. They must not come back when they arrive.</summary>
     private readonly Dictionary<long, ChatLine> _clearedWaiting = [];
     private readonly HashSet<ChatLine> _replayed = [];
+    private readonly HashSet<ChatLine> _unreadLines = [];
 
     /// <summary>The newest of our lines that a window took. The server's history has them too.</summary>
     private readonly Queue<ChatLine> _elsewhere = [];
@@ -1260,6 +1261,7 @@ public sealed partial class Conversation : ObservableObject
             foreach (var one in line.Group)
             {
                 _replayed.Remove(one);
+                _unreadLines.Remove(one);
                 if (one.MessageId is { } its)
                 {
                     _byId.Remove(its);
@@ -1267,12 +1269,103 @@ public sealed partial class Conversation : ObservableObject
             }
 
             _replayed.Remove(line);
+            _unreadLines.Remove(line);
             _place = _place == line ? null : _place;
             FirstUnread = FirstUnread == line ? Lines.FirstOrDefault(l => !l.IsSeparator) : FirstUnread;
             HasAllStored = false;
             HasAllFromServer = false;
             OldestStored = new StoredLine(Lines[0].Time, LineKind.Message, "", "") { Id = long.MaxValue };
         }
+    }
+
+    internal long ForgotThrough { get; private set; }
+
+    /// <summary>Leave newer messages and anything that has not made it to disk in place.</summary>
+    internal void ClearThrough(long lastId)
+    {
+        ForgotThrough = Math.Max(ForgotThrough, lastId);
+        bool Removed(ChatLine line) => line.StoredId is { IsCompletedSuccessfully: true, Result: > 0 } row && row.Result <= lastId;
+
+        foreach (var group in Lines.Where(l => !l.Group.IsEmpty && l.Group.Any(Removed)).ToList())
+        {
+            Spread(group);
+        }
+
+        var first = FirstUnread;
+        var replaceFirst = first is not null && Removed(first);
+        if (replaceFirst)
+        {
+            FirstUnread = null;
+        }
+
+        if (Place is { } place && Removed(place))
+        {
+            Place = null;
+        }
+
+        if (ReplyingTo is { } reply && Removed(reply))
+        {
+            ReplyingTo = null;
+        }
+
+        var needsDay = false;
+        for (var i = Lines.Count - 1; i >= 0; i--)
+        {
+            var line = Lines[i];
+            if (line.Kind == LineKind.Day)
+            {
+                if (!needsDay)
+                {
+                    Lines.RemoveAt(i);
+                }
+
+                needsDay = false;
+                continue;
+            }
+
+            if (!Removed(line))
+            {
+                if (line.RepliesTo is { } original && Removed(original))
+                {
+                    line.RepliesTo = null;
+                    line.Changed();
+                }
+
+                needsDay |= !line.IsSeparator;
+                continue;
+            }
+
+            Lines.RemoveAt(i);
+            if (line.MessageId is { } id)
+            {
+                _byId.Remove(id);
+            }
+
+            if (line.SendId is { } sendId)
+            {
+                _bySendId.Remove(sendId);
+            }
+
+            _replayed.Remove(line);
+            _unreadLines.Remove(line);
+        }
+
+        if (replaceFirst)
+        {
+            FirstUnread = Lines.FirstOrDefault(l => _unreadLines.Contains(l) || l.Group.Any(_unreadLines.Contains));
+        }
+
+        Unread = Math.Min(Unread, _unreadLines.Count);
+        Mentions = Math.Min(Mentions, _unreadLines.Count(l => l.IsMention || (l.IsChat && (l.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None)));
+        _hasMention &= _unreadLines.Any(l => l.IsMention);
+        _wasMissedSeen |= Unread == 0;
+        if (OldestStored?.Id <= lastId)
+        {
+            OldestStored = null;
+            HasAllStored = false;
+        }
+
+        OnPropertyChanged(nameof(Spoken));
     }
 
     /// <summary>Clears what is on screen. The history file keeps it.</summary>
@@ -1294,6 +1387,7 @@ public sealed partial class Conversation : ObservableObject
         Lines.Clear();
         _byId.Clear();
         _bySendId.Clear();
+        _unreadLines.Clear();
         _replayed.Clear();
     }
 
@@ -1343,6 +1437,7 @@ public sealed partial class Conversation : ObservableObject
 
     internal void CountUnread(ChatLine line)
     {
+        _unreadLines.Add(line);
         Unread++;
         if (line.IsMention || (line.IsChat && (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None))
         {
@@ -1396,6 +1491,7 @@ public sealed partial class Conversation : ObservableObject
             FirstUnread = rest.FirstOrDefault();
         }
 
+        _unreadLines.RemoveWhere(l => l.Time <= time);
         Unread = Math.Min(Unread, rest.Count);
         _wasMissedSeen |= Unread == 0;
         Mentions = Math.Min(Mentions, IsPrivate ? rest.Count : rest.Count(l => l.IsMention));
@@ -1411,6 +1507,7 @@ public sealed partial class Conversation : ObservableObject
             part.MarkAllRead();
         }
 
+        _unreadLines.Clear();
         Unread = 0;
         Mentions = 0;
         _hasMention = false;

@@ -1048,13 +1048,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Conversations.Remove(conversation);
         App.LookAtList();
         _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, conversation.Name)) ?? "");
-        if (conversation.IsTalk && isByUser && App.Preferences.ClosedHistory == ClosedHistory.Delete)
+        if (conversation.IsTalk && isByUser)
         {
-            App.DeleteHistory(Config.Id, HistoryKey(conversation.Name));
-        }
-        else if (conversation.IsTalk && isByUser && App.Preferences.ClosedHistory == ClosedHistory.Ask && App.Client is { } client)
-        {
-            _ = WatchAsync(AskToDeleteAsync(client, conversation));
+            App.HistoryOnClosing(this, conversation);
         }
 
         App.SaveSoon();
@@ -1085,70 +1081,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return await SendAsync(irc => irc.PartAsync(channel.Name, usual)) || (usual.Length > 0 && IsConnected && await SendAsync(irc => irc.PartAsync(channel.Name)));
     }
 
-    private async Task AskToDeleteAsync(IClientActions client, Conversation closed)
-    {
-        var key = HistoryKey(closed.Name);
-        if ((await App.History.LatestAsync(Config.Id, key, 1, null)).IsEmpty
-            || await client.AskAsync(new Question("History of a closed buffer", $"{closed.Title} is closed. Its history is still on this computer. Deleting it can't be undone, but text logs and bookmarks stay.",
-            [
-                new("what", "What to do with it", "keep")
-                {
-                    Kind = Extensions.ExtensionSettingKind.Choice,
-                    Choices = ["keep", "delete", "export"],
-                    ChoiceLabels = ["Keep it", "Delete it", "Export it to a text file, then delete it"],
-                },
-                new("always", "Always keep or delete it from now on, without asking", "off") { Kind = Extensions.ExtensionSettingKind.Switch },
-            ])) is not [var what, var always])
-        {
-            return;
-        }
-
-        if (what == "export")
-        {
-            await ExportAndDeleteAsync(closed, key);
-            return;
-        }
-
-        if (always == "on")
-        {
-            App.Preferences.ClosedHistory = what == "delete" ? ClosedHistory.Delete : ClosedHistory.Keep;
-            App.SaveSoon();
-        }
-
-        if (what == "delete" && await App.DeleteHistoryAsync(Config.Id, key) is null)
-        {
-            Tell($"The history of {closed.Title} couldn't be deleted. The error log says why");
-        }
-    }
-
     /// <summary>Tells what became of something that has no buffer any more.</summary>
-    private void Tell(string text)
+    internal void Tell(string text)
     {
         Server.Add(NewLine(LineKind.Info, Levels.ClientCrap, text, Present));
         App.Announcer.Say(text);
-    }
-
-    private async Task ExportAndDeleteAsync(Conversation closed, string key)
-    {
-        List<SavedConversation> which = [new(Config.Id, key, 0, default, default)];
-        var usual = App.ExportPath(which, new());
-
-        // What was exported before may be all that is left of it.
-        var path = usual;
-        for (var number = 2; File.Exists(path); number++)
-        {
-            path = Path.ChangeExtension(usual, null) + $" {number}{Path.GetExtension(usual)}";
-        }
-
-        var (_, _, lines, problem) = await App.ExportAsync(which, path);
-        if (problem is not null)
-        {
-            Tell($"The history of {closed.Title} is kept, because it couldn't be exported: {problem}");
-            return;
-        }
-
-        var isDeleted = await App.DeleteHistoryAsync(Config.Id, key) is not null;
-        Tell($"{Wording.Count(lines, "line", "lines")} of {closed.Title} exported to {path}, {(isDeleted ? "and its history is deleted" : "but its history couldn't be deleted. The error log says why")}");
     }
 
     internal Conversation Open(string name, ConversationKind kind)
@@ -1273,6 +1210,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         var before = conversation.OldestStored;
         var stored = await App.History.LatestAsync(Config.Id, Key(conversation), limit, before);
+        if (conversation.ForgotThrough > 0)
+        {
+            stored = stored.RemoveAll(l => l.Id <= conversation.ForgotThrough);
+        }
         if (conversation.OldestStored != before)
         {
             // Meanwhile others were loaded, or so much was said that the oldest lines are only in the history file by now.
@@ -1293,6 +1234,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             var shown = new ChatLine(App.Wording)
             {
+                StoredId = Task.FromResult(line.Id),
                 Time = line.Time,
                 Kind = line.Kind,
                 Level = (line.Level & Levels.All) is not Levels.None and var level ? level : LevelOf(line.Kind, conversation.IsPrivate, line.IsMention),
@@ -3793,7 +3735,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
         if (isWanted && (!isEvent || Preferences.KeepsEvents) && (its?.KeepsHistory ?? Config.KeepsHistory ?? App.Preferences.KeepsHistory))
         {
-            App.History.Add(Config.Id, Key(conversation), stored);
+            line.StoredId = App.History.StoreAsync(Config.Id, Key(conversation), stored);
         }
 
         // Older messages that were asked for aren't news, and would be out of place in the text.

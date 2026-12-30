@@ -313,12 +313,15 @@ public static partial class Commands
         var where = network is null ? name : $"{name} on {c.App.NetworkOf(found) ?? ChatApp.RemovedNetwork}";
         if (!typed.Has("yes"))
         {
+            c.App.AskedToDelete(found);
             var again = network is null ? name : $"-network {CommandOptions.Quoted(network)} {name}";
             return await Answer(c, $"{where} has {Wording.Count(found.Count, "line", "lines")} in the history. To delete them for good, type /deletehistory {again} -yes. Text logs and bookmarks stay");
         }
 
-        return await c.App.DeleteHistoryAsync(found.NetworkId, found.Name) is null
+        var asked = c.App.ConfirmedDeletion(found);
+        var count = await c.App.DeleteHistoryAsync(asked);
+        return count is null
             ? await Problem(c, $"The history of {where} couldn't be deleted{(c.App.History.Problem is { } why ? ": " + why : "")}")
-            : await Answer(c, $"{Wording.Count(found.Count, "line", "lines")} deleted from the history of {where}");
+            : await Answer(c, $"{Wording.Count(count.Value, "line", "lines")} deleted from the history of {where}{await c.App.NewerLinesAsync(asked)}");
     }
 }
