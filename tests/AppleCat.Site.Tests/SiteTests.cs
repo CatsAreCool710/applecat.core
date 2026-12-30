@@ -156,6 +156,7 @@ public sealed class SiteTests : IDisposable
         Guides(without);
         Plugins();
         Scripts();
+        Pages.Contents(Site);
         using var home = Read("index.html");
         if (without == "all")
         {
@@ -189,5 +190,34 @@ public sealed class SiteTests : IDisposable
             var target = node.GetAttribute("href")!;
             Assert.True(target.StartsWith('#') || target.StartsWith("/applecat/", StringComparison.Ordinal) || target.StartsWith("https://", StringComparison.Ordinal), target);
         }
+    }
+
+    [Fact]
+    public void Every_page_is_in_the_contents_and_leads_back_to_it()
+    {
+        Guides();
+        Plugins();
+        Scripts();
+        Pages.Contents(Site);
+        using var contents = Read("contents/index.html");
+        Assert.NotEmpty(contents.QuerySelectorAll("main h2"));
+        var links = contents.QuerySelectorAll("main a");
+        Assert.All(links, a => Assert.False(string.IsNullOrWhiteSpace(a.TextContent)));
+        var targets = links.Select(a => new Uri(new Uri("https://example.org/applecat/contents/"), a.GetAttribute("href")).AbsolutePath).ToList();
+        foreach (var path in Directory.GetFiles(Site, "*.html", SearchOption.AllDirectories))
+        {
+            var name = Path.GetRelativePath(Site, path).Replace('\\', '/');
+            var address = "/applecat/" + (name.EndsWith("index.html", StringComparison.Ordinal) ? name[..^10] : name);
+            using var page = Read(name);
+            var back = page.QuerySelector("footer a[href$='contents/']");
+            Assert.NotNull(back);
+            Assert.Equal("/applecat/contents/", new Uri(new Uri("https://example.org" + address), back.GetAttribute("href")).AbsolutePath);
+            if (name != "contents/index.html")
+            {
+                Assert.Contains(address, targets);
+            }
+        }
+
+        Assert.Empty(PageCheck.Problems(Site));
     }
 }

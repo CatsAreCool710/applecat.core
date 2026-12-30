@@ -18,6 +18,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using AngleSharp.Html.Parser;
 using AppleCat.Core;
 
 namespace AppleCat.Site;
@@ -80,6 +81,7 @@ internal static class Pages
             <h1>{Encode(title)}</h1>
             {body}</main>
             <footer>
+            <p><a href="{up}contents/">All pages</a></p>
             <p>AppleCat is free software under the GPL, version 3 or later. <a href="https://github.com/CatsAreCool710?tab=repositories&amp;q=applecat">Its source is on GitHub</a>.</p>
             </footer>
             </body>
@@ -90,6 +92,44 @@ internal static class Pages
         // Each part of the site is published by itself, so each brings the same style.
         using var style = new StreamReader(typeof(Pages).Assembly.GetManifestResourceStream("style.css")!);
         Write(Path.Combine(output, "style.css"), style.ReadToEnd());
+    }
+
+    /// <summary>All the guides and both catalogs are in place by now.</summary>
+    public static void Contents(string output)
+    {
+        var parser = new HtmlParser();
+        var pages = Directory.GetFiles(output, "*.html", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(output, path).Replace('\\', '/'))
+            .Where(path => path != "contents/index.html")
+            .Order(StringComparer.Ordinal)
+            .GroupBy(path => path.Contains('/', StringComparison.Ordinal) && path != "docs/index.html" ? path.Split('/')[0] : "");
+        var list = new StringBuilder();
+        foreach (var group in pages)
+        {
+            var heading = group.Key switch
+            {
+                "" => "AppleCat",
+                "mac" => "Mac",
+                _ => char.ToUpperInvariant(group.Key[0]) + group.Key[1..],
+            };
+            list.Append(CultureInfo.InvariantCulture, $"<h2>{Encode(heading)}</h2>\n<ul>\n");
+            foreach (var file in group)
+            {
+                using var page = parser.ParseDocument(File.ReadAllText(Path.Combine(output, file)));
+                var name = page.QuerySelector("h1")?.TextContent ?? page.Title ?? file;
+                if (file.Contains("/dev/", StringComparison.Ordinal) && !file.EndsWith("/dev/index.html", StringComparison.Ordinal))
+                {
+                    name += ", development builds";
+                }
+
+                var link = file.EndsWith("index.html", StringComparison.Ordinal) ? file[..^"index.html".Length] : file;
+                list.Append(CultureInfo.InvariantCulture, $"<li><a href=\"../{Encode(link)}\">{Encode(name)}</a></li>\n");
+            }
+
+            list.Append("</ul>\n");
+        }
+
+        Save(output, "contents", 1, "All pages", "contents", list.ToString());
     }
 
     public static void Write(string path, string text) => File.WriteAllText(path, text.ReplaceLineEndings("\n"));

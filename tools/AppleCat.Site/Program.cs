@@ -27,6 +27,8 @@ const string Usage = """
           The project of the Windows help file.
       AppleCat.Site catalog scripts|plugins PACKAGES-FOLDER OUTPUT-FOLDER
           The list of scripts or plugins, with a page for each.
+      AppleCat.Site contents SITE-FOLDER
+          All pages by section, once the guides and both catalogs are in place.
       AppleCat.Site check SITE-FOLDER
           Whether every page of the finished site has what screen readers and keyboards need, and links that work.
     """;
@@ -43,6 +45,9 @@ try
             return 0;
         case ["catalog", "scripts" or "plugins", var packages, var output]:
             CatalogPages.Write(args[1], packages, output);
+            return 0;
+        case ["contents", var site]:
+            Pages.Contents(site);
             return 0;
         case ["check", var folder]:
             var problems = PageCheck.Problems(folder);
