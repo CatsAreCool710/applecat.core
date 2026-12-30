@@ -191,6 +191,95 @@ public class QuietTests
         Assert.StartsWith("! /sounds", await Type(t, "/sounds off soon"), StringComparison.Ordinal);
     });
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void When_the_system_is_quiet_answers_still_get_through(bool sounds, bool speech) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = InChannel(out var a, clock);
+        t.App.IsActive = false;
+        t.App.Quiet.SystemMutesSounds = sounds;
+        t.App.Quiet.SystemMutesSpeech = speech;
+        t.Sounds.Clear();
+        t.Network.Handle(Said("ann", "me!"));
+        Assert.Equal(1, a.Unread);
+        Assert.Single(t.Alerts);
+        Assert.Equal(!sounds, t.Sounds.Contains(SoundEvent.Mention));
+        Assert.Equal(!speech, t.Listener.Take().Contains("ann on #a: me!"));
+        Assert.False(t.App.Quiet.IsOn);
+        Assert.Equal("! No filters", await Type(t, "/filter"));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Quiet.SystemMutesSounds = false;
+        t.App.Quiet.SystemMutesSpeech = false;
+        t.Sounds.Clear();
+        t.Network.Handle(Said("bob", "me!", second: 60));
+        Assert.Contains(SoundEvent.Mention, t.Sounds);
+        Assert.Contains("bob on #a: me!", t.Listener.Take());
+    });
+
+    [Fact]
+    public void The_system_can_quiet_what_a_script_plays_or_says() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _);
+        t.App.Quiet.SystemMutesSounds = true;
+        t.App.Quiet.SystemMutesSpeech = true;
+        t.App.Preferences.SpeaksScripts = true;
+        t.App.Announcer.FromScript("hello");
+        Assert.Empty(t.Listener.Take());
+        Assert.False(t.App.SoundFile("test.wav", "test"));
+
+        t.App.Quiet.SystemMutesSounds = false;
+        t.App.Quiet.SystemMutesSpeech = false;
+        t.App.Announcer.FromScript("hello");
+        Assert.Equal(["hello"], t.Listener.Take());
+        Assert.True(t.App.SoundFile("test.wav", "test"));
+    });
+
+    [Fact]
+    public void A_persons_sound_is_for_a_message_even_when_it_is_named_connected() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out _);
+        t.App.Preferences.SoundsOfPeople = [new() { Who = "ann", Sound = "connected" }];
+        t.App.Quiet.SystemMutesSounds = true;
+        t.Network.Handle(Said("ann", "first"));
+        Assert.DoesNotContain(SoundEvent.Connected, t.Sounds);
+        t.App.Quiet.SystemMutesSounds = false;
+        t.Network.Handle(Said("ann", "second", second: 1));
+        Assert.Contains(SoundEvent.Connected, t.Sounds);
+    });
+
+    [Fact]
+    public void News_of_progress_waits_while_the_system_is_quiet() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        await using var t = InChannel(out _, clock);
+        var files = t.App.Files;
+        files.Take(t.Network, new CtcpRequestEvent(new("ann"), "me", "DCC", "SEND cats.txt 2130706433 1234 100", true));
+        var file = Assert.Single(files.All);
+        file.State = TransferState.Running;
+        try
+        {
+            t.App.Quiet.SystemMutesSpeech = true;
+            file.Moved = 25;
+            clock.Advance(TimeSpan.FromSeconds(11));
+            files.Tick();
+            Assert.Empty(t.Listener.Take());
+            t.App.Quiet.SystemMutesSpeech = false;
+            file.Moved = 50;
+            clock.Advance(TimeSpan.FromSeconds(11));
+            files.Tick();
+            Assert.Equal(["cats.txt: 50%"], t.Listener.Take());
+        }
+        finally
+        {
+            file.State = TransferState.Done;
+            file.Closed.SetResult();
+        }
+    });
+
     [Fact]
     public void Do_not_disturb_holds_back_all_but_what_it_should() => OneThread.Run(async () =>
     {
