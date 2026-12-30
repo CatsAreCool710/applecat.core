@@ -98,6 +98,7 @@ public class LoginOfferTests
         const string Challenge = "3afabede5c2859fd821e315f889d9a6c";
         await server.Send($":Q!TheQBot@elsewhere NOTICE me :CHALLENGE {Challenge} HMAC-SHA-256", $":Q!TheQBot@CServe.quakenet.org NOTICE me :CHALLENGE {Challenge} HMAC-MD5 HMAC-SHA-256 LEGACY-MD5");
         var answer = await server.Expect("PRIVMSG Q@CServe.quakenet.org :CHALLENGEAUTH");
+        await server.Rest(t);
         Assert.EndsWith($"CHALLENGEAUTH fishking {ChallengeAuth.Answer("fishking", "iLOVEfish12345", Challenge)} HMAC-SHA-256", answer, StringComparison.Ordinal);
         Assert.Single(server.Received, l => l.Contains("CHALLENGEAUTH", StringComparison.Ordinal));
     });

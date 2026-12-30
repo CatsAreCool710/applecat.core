@@ -122,7 +122,6 @@ public static class OwnCertificate
         return Convert.ToBase64String([(byte)(2 + (point.Y![^1] & 1)), .. point.X!]);
     }
 
-    /// <summary>What accounts know it by. Networks differ in which of the two they take.</summary>
     /// <summary>What to say to someone whose text isn't one.</summary>
     public const string NoFingerprint = "That isn't a certificate's fingerprint. It has 64 or 128 digits and letters from A to F";
 
@@ -142,6 +141,7 @@ public static class OwnCertificate
         return all.Contains(null) ? null : [.. all.OfType<string>().Distinct()];
     }
 
+    /// <summary>What accounts know it by. Networks differ in which of the two they take.</summary>
     public static (string Sha256, string Sha512) FingerprintsOf(X509Certificate2 certificate)
     {
         ArgumentNullException.ThrowIfNull(certificate);

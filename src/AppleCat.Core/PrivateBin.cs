@@ -59,7 +59,7 @@ internal static class PrivateBin
         JsonNode? said = null;
         try
         {
-            said = JsonNode.Parse(await answer.Content.ReadAsStringAsync(stop));
+            said = JsonNode.Parse(await WebText.ReadAsync(answer.Content, stop));
         }
         catch (JsonException)
         {

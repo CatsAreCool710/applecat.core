@@ -1530,7 +1530,7 @@ public sealed class ExtensionTests : IDisposable
         {
             foreach (var name in lines[index].Split(' '))
             {
-                if (name != "password" && !System.Text.RegularExpressions.Regex.IsMatch(section, $@"`(?:applecat\.|URL\.)?{name}(?:`|\()"))
+                if (!System.Text.RegularExpressions.Regex.IsMatch(section, $@"`(?:applecat\.|URL\.)?{name}(?:`|\()"))
                 {
                     missing.Add($"{kind}.{name}");
                 }

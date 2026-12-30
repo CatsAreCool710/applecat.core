@@ -347,7 +347,7 @@ public sealed class PasteGuardTests
     public void PrivateBin_gets_only_what_it_cannot_read(string site, string address, string start) => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        var web = new Site { Answer = "{\"status\":0,\"id\":\"ab12\",\"url\":\"/?ab12\",\"deletetoken\":\"x\"}" };
+        var web = new Site { Answer = "{\"status\":0,\"id\":\"ab12\",\"url\":\"/?ab12\",\"deletetoken\":\"x\"}", EncodingName = "utf8" };
         await using var t = new TestApp(server.Config(), web: web) { Server = server };
         _ = t.Network.ConnectAsync();
         await server.Accept();
