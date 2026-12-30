@@ -4102,10 +4102,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    private bool _toldAboutNick;
+
     private void NickRefused(NickRefusedEvent e)
     {
         AwayNick.Refused(e.Nick);
         var text = $"The nick {e.Nick} was refused: {e.Detail}{(e.Trying is { } next ? $". Trying {next}" : "")}";
+        if (e.Trying is not null && !_toldAboutNick)
+        {
+            _toldAboutNick = true;
+            text += $". To change it for good, type /network modify -nick NEW {CommandOptions.Quoted(Title)}";
+        }
+
         Tell(null, LineKind.Error, Levels.ClientError, text, e, isSaid: e.Trying is not null, Preferences.ErrorsGo);
         if (e.Trying is null)
         {

@@ -19,6 +19,24 @@ using System.Collections.Immutable;
 
 namespace AppleCat.Core;
 
+/// <summary>Choosing a nick before the network's rules are known.</summary>
+public static class Nicks
+{
+    /// <summary>What makes a nick impossible, or what to ask if only some networks take it.</summary>
+    public static (string? Problem, string? Question) WhyDoubtful(string nick)
+    {
+        ArgumentNullException.ThrowIfNull(nick);
+        if (nick.Length == 0 || nick.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) || char.IsAsciiDigit(nick[0])
+            || nick[0] is '#' or '&' or ':' or '@' or '+' or '/' or '-')
+        {
+            return ("A nick is one word that starts with a letter, such as ann or ann_away", null);
+        }
+
+        return nick.All(c => char.IsAsciiLetterOrDigit(c) || c is '[' or ']' or '\\' or '`' or '_' or '^' or '{' or '|' or '}' or '-')
+            ? (null, null) : (null, $"Most networks refuse {nick} as a nick. Use it anyway?");
+    }
+}
+
 /// <summary>The color that the user gave someone's nick on a network, in place of the automatic one.</summary>
 public sealed record NickColor
 {

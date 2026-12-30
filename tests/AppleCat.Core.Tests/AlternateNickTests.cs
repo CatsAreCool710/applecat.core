@@ -15,6 +15,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Irc.Session;
+
 namespace AppleCat.Core.Tests;
 
 public sealed class AlternateNickTests
@@ -53,6 +55,21 @@ public sealed class AlternateNickTests
         t.Network.Config.OtherNicks = ["ann"];
         Assert.Equal(["ann"], t.Network.BuildSettings(null).OtherNicks);
         Assert.Contains("alternate_nick: changed", DebugReport.Of(t.App), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_refused_nick_says_once_where_to_change_it_for_good() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "My Net", Host = "irc.test", Nick = "ann!" });
+        t.Network.Handle(new NickRefusedEvent("ann", null, "Taken"));
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains("/network modify", StringComparison.Ordinal));
+        t.Network.Handle(new NickRefusedEvent("ann!", "ann_", "Bad nick"));
+        t.Network.Handle(new NickRefusedEvent("ann_", "Guest604", "Taken"));
+        const string hint = "To change it for good, type /network modify -nick NEW \"My Net\"";
+        Assert.Single(t.Network.Server.Lines, l => l.Text.Contains(hint, StringComparison.Ordinal));
+        Assert.Single(t.Listener.Said, s => s.Contains(hint, StringComparison.Ordinal));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/network modify -nick ann \"My Net\""));
+        Assert.Equal("ann", t.Network.Config.Nick);
     });
 
     [Fact]
