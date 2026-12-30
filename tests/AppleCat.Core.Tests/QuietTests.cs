@@ -41,8 +41,30 @@ public class QuietTests
     [InlineData("a?b*", "axb c", false)]
     [InlineData("a?b*", "a?b c", true)]
     [InlineData(@"c:\x*", @"c:\x y", true)]
+    [InlineData("*", "", true)]
+    [InlineData("**", "hello", true)]
+    [InlineData("a**b", "a\nxB", true)]
+    [InlineData("a*b", "ab\n", true)]
+    [InlineData("a*b", "a\nb", true)]
+    [InlineData("ab*bc", "abc", false)]
+    [InlineData("*ab*ab", "aBaB", true)]
+    [InlineData("*ab*ab", "ab", false)]
+    [InlineData("ab*", "abc", true)]
+    [InlineData("*ab", "abc", false)]
     [InlineData("", "anything", false)]
     public void A_filter_fits(string filter, string text, bool fits) => Assert.Equal(fits, Filters.Fits([filter], text));
+
+    [Fact]
+    public void Two_hundred_filters_can_check_a_thousand_messages_in_a_second()
+    {
+        var patterns = Enumerable.Range(1, 200).Select(n => "*part" + n + "*other*").ToArray();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 1_000; i++)
+        {
+            Assert.False(Filters.Fits(patterns, "Testing a line from the channel"));
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Only {i + 1} messages in a second");
+        }
+    }
 
     [Fact]
     public void Filters_hide_what_others_say_everywhere_or_in_one_channel() => OneThread.Run(async () =>

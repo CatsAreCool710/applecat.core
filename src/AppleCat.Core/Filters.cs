@@ -15,8 +15,6 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Text.RegularExpressions;
-
 namespace AppleCat.Core;
 
 /// <summary>Texts that hide what others say: anywhere in a message, or with a * in it, as the whole of it.</summary>
@@ -31,9 +29,30 @@ internal static class Filters
             return pattern.Length > 0 && text.Contains(pattern, StringComparison.OrdinalIgnoreCase);
         }
 
-        // Without backtracking, no pattern can take long.
-        return Regex.IsMatch(
-            text, $"^{string.Join(".*", pattern.Split('*').Select(Regex.Escape))}$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking);
+        var rest = pattern.AsSpan();
+        var left = text.AsSpan();
+        var first = rest.IndexOf('*');
+        if (!left.StartsWith(rest[..first], StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        rest = rest[(first + 1)..];
+        left = left[first..];
+        while (rest.IndexOf('*') is >= 0 and var star)
+        {
+            var at = left.IndexOf(rest[..star], StringComparison.OrdinalIgnoreCase);
+            if (at < 0)
+            {
+                return false;
+            }
+
+            left = left[(at + star)..];
+            rest = rest[(star + 1)..];
+        }
+
+        // As before, the end can be just before a final line feed.
+        return left.EndsWith(rest, StringComparison.OrdinalIgnoreCase)
+            || (left.EndsWith('\n') && left[..^1].EndsWith(rest, StringComparison.OrdinalIgnoreCase));
     }
 }
