@@ -918,12 +918,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>The encoding of that name, or the usual one from before UTF-8 when there is none or this computer doesn't know it.</summary>
-    internal static Encoding EncodingOf(string name)
+    internal static Encoding EncodingOf(string name) => NamedEncoding(name) ?? Irc.Text.TextEncodings.Western;
+
+    internal static string? WhyNotEncoding(string name) => name.Length > 0 && NamedEncoding(name) is null
+        ? $"There is no encoding called {name}. Try utf-8 or cp1251" : null;
+
+    private static Encoding? NamedEncoding(string name)
     {
         if (name.Length > 0)
         {
             try
             {
+                // Some code pages are known by number but not by the short name, such as cp1251.
+                if (name.StartsWith("cp", StringComparison.OrdinalIgnoreCase)
+                    && int.TryParse(name.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var page) && page is > 0 and <= 65535)
+                {
+                    name = CodePagesEncodingProvider.Instance.GetEncoding(page)?.WebName ?? name;
+                }
+
                 return Irc.Text.TextEncodings.Get(name);
             }
             catch (ArgumentException)
@@ -932,7 +944,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
-        return Irc.Text.TextEncodings.Western;
+        return null;
     }
 
     // ---- Conversations.

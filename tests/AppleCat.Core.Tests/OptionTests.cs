@@ -26,7 +26,7 @@ public class OptionTests
 {
     /// <summary>What to try with each setting, so that some of it is taken by any kind.</summary>
     private static readonly string[] _tries =
-        ["60", "on", "off", "2", "7", "30", "450", "0.5", "x", "ALL -JOINS", "HH:mm", "#112233", "a; b", "50%", "Arial", "+i", @"C:\x", "/x", "/say x", "1000-2000", "https://example.org/x", "%Y.log", "{message} from {nick}",
+        ["60", "on", "off", "2", "7", "30", "450", "0.5", "x", "ALL -JOINS", "HH:mm", "#112233", "a; b", "50%", "Arial", "+i", @"C:\x", "/x", "/say x", "1000-2000", "https://example.org/x", "utf-8", "%Y.log", "{message} from {nick}",
          "1200-2000", "120", "/!", "custom nick", "ann = red", string.Concat(Enumerable.Repeat("ab", 32)), typeof(OptionTests).Assembly.Location];
 
     /// <summary>The names of the properties that some setting changes.</summary>
@@ -57,6 +57,58 @@ public class OptionTests
 
     private static List<string> Missing<T>(HashSet<string> changed, params string[] others) =>
         [.. typeof(T).GetProperties().Where(p => p is { CanRead: true, CanWrite: true } && p.SetMethod!.IsPublic).Select(p => p.Name).Except(changed).Except(others).Order(StringComparer.Ordinal)];
+
+    [Theory]
+    [InlineData("http://example.org", false)]
+    [InlineData("https://example.org", true)]
+    [InlineData("", true)]
+    public void The_site_chosen_for_uploads_is_one_that_can_be_used(string text, bool works)
+    {
+        var option = Options.Program.Single(o => o.Name == "upload_site");
+        var p = new Preferences { UploadSite = "https://previous.test" };
+        var why = option.Write(p, text);
+        Assert.Equal(works, why is null);
+        if (!works)
+        {
+            Assert.Contains("https", why, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Equal(works ? text : "https://previous.test", p.UploadSite);
+    }
+
+    [Theory]
+    [InlineData("utf-8", true)]
+    [InlineData("cp1251", true)]
+    [InlineData("nonsense", false)]
+    [InlineData("", true)]
+    public void The_chosen_encoding_is_one_that_can_be_used(string text, bool works)
+    {
+        var option = Options.Network.Single(o => o.Name == "encoding");
+        var config = new NetworkConfig { OldEncoding = "utf-8" };
+        var why = option.Write(config, text);
+        Assert.Equal(works, why is null);
+        if (!works)
+        {
+            Assert.Contains("encoding", why, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Equal(works ? text : "utf-8", config.OldEncoding);
+    }
+
+    [Theory]
+    [InlineData("cp1251", 1251)]
+    [InlineData("CP1251", 1251)]
+    [InlineData("windows-1251", 1251)]
+    [InlineData("utf-8", 65001)]
+    public void The_network_uses_the_encoding_chosen_by_name(string name, int code) =>
+        Assert.Equal(code, ChatNetwork.EncodingOf(name).CodePage);
+
+    [Fact]
+    public void The_network_window_refuses_an_encoding_that_is_not_available()
+    {
+        var config = new NetworkConfig { Host = "irc.example.org", Nick = "me", OldEncoding = "nonsense" };
+        Assert.Equal(nameof(config.OldEncoding), NetworkEdits.WhyNot(config, false)?.Field);
+    }
 
     [Fact]
     public void Every_setting_has_a_command()

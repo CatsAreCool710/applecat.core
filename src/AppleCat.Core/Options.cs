@@ -643,7 +643,10 @@ public static class Options
             Choice<Preferences, ClosedHistory>("history_closed", "What becomes of a buffer's history on this computer when you close it: keep, delete, or ask each time", p => p.ClosedHistory, (p, v) => p.ClosedHistory = v),
             Switch<Preferences>("history_messages_only", "Brings only what people said when you go back in a buffer, and not joins, parts and the like", p => p.LoadsOnlyMessages, (p, v) => p.LoadsOnlyMessages = v),
             Switch<Preferences>("upload_clean_pictures", "Removes what is hidden in a picture before it is uploaded: where and when it was taken, with what, and the like", p => p.CleansPictures, (p, v) => p.CleansPictures = v),
-            Text<Preferences>("upload_site", "A web address that takes files on networks that don't, and answers with the link. It gets the files and sees your address, or that of your proxy", p => p.UploadSite, (p, v) => p.UploadSite = v),
+            new("upload_site", "A web address that takes files on networks that don't, and answers with the link. It gets the files and sees your address, or that of your proxy", [], p => p.UploadSite, (p, v) =>
+                v.Length == 0 || Uri.TryCreate(v.Trim(), UriKind.Absolute, out var site) && site.Scheme == "https"
+                    ? Done(() => p.UploadSite = v)
+                    : "upload_site has to be an address that starts with https"),
             Text<Preferences>("upload_field", "What that site calls the file in its form", p => p.UploadField, (p, v) => p.UploadField = v),
             Number<Preferences>("history_fetch", "How many messages of each buffer to ask the server for after you were away, or 0 for none", p => p.HistoryFetch, (p, v) => p.HistoryFetch = v, 0, 10000),
             Switch<Preferences>("keep_encrypted", "Keeps messages of encrypted channels and chats too, as text that anyone with your files can read", p => p.KeepsEncrypted, (p, v) => p.KeepsEncrypted = v),
@@ -776,7 +779,8 @@ public static class Options
         Text<NetworkConfig>("proxy_user", "Your user name on the proxy", c => c.ProxyUser, (c, v) => c.ProxyUser = v),
         Text<NetworkConfig>("user_modes", "Your own modes to set after connecting, such as +ix", c => c.UserModes, (c, v) => c.UserModes = v),
         Texts<NetworkConfig>("commands", "What to do after connecting, with ; between commands", c => c.CommandsOnConnect, (c, v) => Done(() => c.CommandsOnConnect = v)),
-        Text<NetworkConfig>("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", c => c.OldEncoding, (c, v) => c.OldEncoding = v),
+        new("encoding", "What older messages that aren't UTF-8 are written in, or nothing for Western European", [], c => c.OldEncoding,
+            (c, v) => ChatNetwork.WhyNotEncoding(v) ?? Done(() => c.OldEncoding = v)),
         Switch<NetworkConfig>("encoding_out", "Writes messages in that too, where others can't read UTF-8", c => c.SendsOldEncoding, (c, v) => c.SendsOldEncoding = v),
         Text<NetworkConfig>("spoken_name", "What the network is called in speech, or nothing for its name", c => c.SpokenName, (c, v) => c.SpokenName = v),
         new("color", "A color that marks the network and its buffers in lists: a name such as blue, or a number such as #0080FF. Nothing for none", [], c => c.Color,

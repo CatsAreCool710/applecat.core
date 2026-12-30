@@ -49,6 +49,7 @@ public static partial class NetworkEdits
             _ when !IsPort(config.Port) => new(nameof(config.Port), "The port is a number from 1 to 65535, usually 6697"),
             _ when config.ProxyUse == ProxyUse.On && IsBad(config.ProxyHost) => new(nameof(config.ProxyHost), "Type the proxy's address"),
             _ when config.ProxyUse == ProxyUse.On && !IsPort(config.ProxyPort) => new(nameof(config.ProxyPort), "The proxy port is a number from 1 to 65535"),
+            _ when ChatNetwork.WhyNotEncoding(config.OldEncoding) is { } problem => new(nameof(config.OldEncoding), problem),
             _ when IsBad(config.Nick) => new(nameof(config.Nick), "Type a nick, without spaces"),
             _ when hasBouncer && config.BouncerUser.Length == 0 => new(nameof(config.BouncerUser), "Type your username on the bouncer"),
             _ when !hasBouncer && config.Login is LoginKind.Password or LoginKind.NickServ && !hasPassword => new(Password, "Type the password"),
