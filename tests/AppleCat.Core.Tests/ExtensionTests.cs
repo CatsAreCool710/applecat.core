@@ -205,6 +205,112 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void A_draft_remembers_the_script_that_was_open_before_typing() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var draft = new ScriptDraft(path);
+        Assert.Equal(DraftState.None, draft.State);
+        draft.Keep("first");
+        var kept = new ScriptDraft(path);
+        Assert.Equal(DraftState.There, kept.State);
+        Assert.Equal("first", kept.Text);
+
+        var time = File.GetLastWriteTimeUtc(path);
+        Assert.Null(t.App.Extensions.Save("own", "2"));
+        File.SetLastWriteTimeUtc(path, time);
+        draft.Keep("second");
+        var changed = new ScriptDraft(path);
+        Assert.Equal(DraftState.ScriptChanged, changed.State);
+        Assert.Equal("second", changed.Text);
+        changed.Keep("third");
+        Assert.Equal(DraftState.ScriptChanged, new ScriptDraft(path).State);
+        changed.Forget();
+        Assert.Equal(DraftState.None, new ScriptDraft(path).State);
+    });
+
+    [Theory]
+    [InlineData(-1, DraftState.ScriptChanged)]
+    [InlineData(1, DraftState.There)]
+    public void Older_drafts_are_compared_by_time(int days, DraftState expected) => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        File.WriteAllText(path + ".unsaved", "before");
+        File.SetLastWriteTimeUtc(path + ".unsaved", File.GetLastWriteTimeUtc(path).AddDays(days));
+        var draft = new ScriptDraft(path);
+        Assert.Equal(expected, draft.State);
+        Assert.Equal("before", draft.Text);
+    });
+
+    [Fact]
+    public void An_unreadable_draft_stays_even_when_the_new_changes_are_forgotten() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var old = path + ".unsaved";
+        File.WriteAllText(old, "unread");
+        ScriptDraft draft;
+        using (var held = File.Open(old, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            draft = new ScriptDraft(path);
+            Assert.Equal(DraftState.Unreadable, draft.State);
+            Assert.Equal(old, draft.FileName);
+        }
+
+        draft.Forget();
+        draft.Keep("new");
+        Assert.NotEqual(old, draft.FileName);
+        Assert.Equal("new", new ScriptDraft(path).Text);
+        draft.Forget();
+        Assert.Equal("unread", File.ReadAllText(old));
+        Assert.Equal("unread", new ScriptDraft(path).Text);
+    });
+
+    [Fact]
+    public void Two_editors_do_not_overwrite_each_others_drafts() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var original = new ScriptDraft(path);
+        original.Keep("initial");
+        var second = new ScriptDraft(path);
+        original.Keep("first");
+        second.Keep("second");
+        Assert.NotEqual(original.FileName, second.FileName);
+        Assert.Equal("first", File.ReadAllText(original.FileName));
+        var third = new ScriptDraft(path);
+        second.Keep("second again");
+        third.Keep("third");
+        second.Forget();
+        Assert.Equal("third", new ScriptDraft(path).Text);
+        third.Forget();
+        Assert.Equal("first", new ScriptDraft(path).Text);
+    });
+
+    [Fact]
+    public void An_unreadable_draft_marker_leaves_both_files_alone() => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var original = new ScriptDraft(path);
+        original.Keep("first");
+        var mark = original.FileName + ".from";
+        var before = File.ReadAllText(mark);
+        using (var held = File.Open(mark, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var second = new ScriptDraft(path);
+            Assert.Equal(DraftState.Unreadable, second.State);
+            second.Keep("second");
+            Assert.NotEqual(original.FileName, second.FileName);
+            second.Forget();
+        }
+
+        Assert.Equal(before, File.ReadAllText(mark));
+        Assert.Equal("first", new ScriptDraft(path).Text);
+    });
+
+    [Fact]
     public void A_script_gives_text_without_losing_the_draft() => OneThread.Run(async () =>
     {
         await using var t = Start("""
