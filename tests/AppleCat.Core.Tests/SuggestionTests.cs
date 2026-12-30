@@ -39,8 +39,21 @@ public sealed class SuggestionTests
     public void Emoji_are_found_by_name(string name, string emoji) => Assert.Equal(emoji, Emoji.Find(name).FirstOrDefault()?.Text);
 
     [Theory]
+    [InlineData("lol")]
+    [InlineData("jacol")]
+    [InlineData("thum")]
+    public void A_guess_is_offered_but_is_not_sent(string name)
+    {
+        Assert.NotEmpty(Emoji.Find(name));
+        Assert.Null(Emoji.Finish($":{name}:", name.Length + 2));
+    }
+
+    [Theory]
     [InlineData("I :heart:", "I ❤️")]
     [InlineData(":tada:", "🎉")]
+    [InlineData(":smile:", "😄")]
+    [InlineData(":+1:", "👍")]
+    [InlineData(":100:", "💯")]
     [InlineData("see you at 10:30:", null)]
     [InlineData("http://a.test:", null)]
     [InlineData(":zzqqxx:", null)]

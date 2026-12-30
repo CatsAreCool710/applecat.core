@@ -28,6 +28,7 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
     /// <summary>Names that chat programs share, where the words of the emoji's own name would give another.</summary>
     private static readonly Dictionary<string, string> Shared = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["100"] = "hundred points",
         ["smile"] = "grinning face with smiling eyes",
         ["grin"] = "beaming face with smiling eyes",
         ["laughing"] = "grinning squinting face",
@@ -71,7 +72,9 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
     /// word of their name, then as a keyword, and then those that only start like it. When there
     /// are none, those with its letters in order, as "jacol" has for the jack-o-lantern.
     /// </summary>
-    public static ImmutableArray<Emoji> Find(string name)
+    public static ImmutableArray<Emoji> Find(string name) => Find(name, finishes: false);
+
+    private static ImmutableArray<Emoji> Find(string name, bool finishes)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (name is ['+' or '-', ..])
@@ -89,6 +92,18 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
 
         var shared = Shared.GetValueOrDefault(name);
         var found = All.Select(e => (Emoji: e, Rank: e.Name == shared ? 1 : e.Rank(name, whole, typed) is 1 && shared is not null ? 2 : e.Rank(name, whole, typed))).Where(e => e.Rank > 0).ToList();
+        if (finishes)
+        {
+            // Guesses and shared keywords such as "lol" are for the list, not for sending.
+            if (found.Count == 0)
+            {
+                return [];
+            }
+
+            var best = found.MinBy(e => e.Rank);
+            return best.Rank is >= 1 and <= 3 && found.Count(e => e.Rank == best.Rank) == 1 ? [best.Emoji] : [];
+        }
+
         return found.Count > 0 ? [.. found.OrderBy(e => e.Rank).ThenBy(e => e.Rank < 5 ? e.Emoji._whole.Length : 0).Select(e => e.Emoji)]
             : whole.Length < 2 ? [] : [.. All.Where(e => e._whole[0] == whole[0] && IsInOrder(whole, e._whole)).OrderBy(e => e._whole.Length)];
     }
@@ -103,7 +118,7 @@ public sealed record Emoji(string Text, string Name, ImmutableArray<string> Keyw
         }
 
         var start = text.LastIndexOf(':', caret - 2);
-        return start >= 0 && NameAt(text, start, caret - 1) is { } name && Find(name) is [var best, ..] && SkinTones.Apply(best.Text, tone) is var emoji
+        return start >= 0 && NameAt(text, start, caret - 1) is { } name && Find(name, finishes: true) is [var best] && SkinTones.Apply(best.Text, tone) is var emoji
             ? (text[..start] + emoji + text[caret..], start + emoji.Length, best) : null;
     }
 
