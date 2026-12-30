@@ -169,6 +169,10 @@ public static partial class SettingHelp
             var preset = offers.Presets.Where(p => p.Value != offers.Usual && p.Value.Contains('$', StringComparison.Ordinal)).DefaultIfEmpty(offers.Presets[0]).MinBy(p => Math.Abs(p.Value.Length - 40));
             lines.Add($"For example, {command} {setting.Name} {preset.Value}: that is {preset.Name}, one of those texts");
         }
+        else if (setting.Owner is { Setting: { Kind: ExtensionSettingKind.Number } number })
+        {
+            lines.Add($"For example, {command} {setting.Name} {number.Usual}");
+        }
         else if (setting.IsSwitch)
         {
             var isOn = on is null ? setting.Read(usual) == "on" : setting.Read(on) == "on";

@@ -32,6 +32,36 @@ public sealed class SettingHelpTests
     }
 
     [Fact]
+    public void A_number_in_a_script_has_an_example_with_its_original_value() => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-setting-");
+        try
+        {
+            await using var t = new TestApp(folder: folder.FullName);
+            var all = t.App.Extensions;
+            Directory.CreateDirectory(all.ScriptFolder);
+            await File.WriteAllTextAsync(all.ScriptPath("sample"), """
+                applecat.setting("times", { about: "How often", default: 2, least: 1, most: 9 });
+                applecat.conversationSetting("size", { about: "How big", default: 3, least: 1, most: 9 });
+                """, TestContext.Current.CancellationToken);
+            Assert.Null(all.Load("sample", isPlugin: false));
+            var here = t.Network.OpenChat("ann");
+            t.App.Current = here;
+            Assert.True(await Commands.TypedAsync(t.App, here, "/set sample.times 5"));
+            Assert.True(await Commands.TypedAsync(t.App, here, "/chanset sample.size 6"));
+            Assert.Contains("For example, /set sample.times 2", await Ask(t, "/help sample.times"));
+            Assert.Contains("For example, /set sample.size 3", SettingHelp.For(t.App, "sample.size", here)!);
+            Assert.Contains("For example, /chanset sample.size 3", SettingHelp.For(t.App, "sample.size", here, "chanset")!);
+            Assert.True(await Commands.TypedAsync(t.App, here, "/set sample.size 3"));
+            Assert.Equal("3", Options.For(here).First(o => o.Name == "sample.size").Read(here));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
+    [Fact]
     public void Every_setting_tells_what_it_can_be_and_how_it_is() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
