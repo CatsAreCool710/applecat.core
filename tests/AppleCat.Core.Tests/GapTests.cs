@@ -113,7 +113,7 @@ public sealed class GapTests
     public void Channels_stay_open_and_are_only_joined_if_wanted() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config("#a", "#b"));
+        await using var t = new TestApp(server.Config("#a", "#b")) { Server = server };
         t.App.Preferences.KeepsLeftChannels = true;
         t.Network.Find("#b")!.JoinsOnConnect = false;
         Assert.Equal(["#a"], t.Network.BuildSettings(null).Channels.Select(c => c.Name));
@@ -143,7 +143,7 @@ public sealed class GapTests
     public void Making_an_account_answers_the_window() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config());
+        await using var t = new TestApp(server.Config()) { Server = server };
         _ = t.Network.ConnectAsync();
         await server.Accept("draft/account-registration");
         await t.Until(() => t.Network.MakesAccounts, "it");
@@ -165,7 +165,7 @@ public sealed class GapTests
     public void An_account_made_with_NickServ_is_used_from_then_on() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config());
+        await using var t = new TestApp(server.Config()) { Server = server };
         _ = t.Network.ConnectAsync();
         await server.Accept();
         await t.Until(() => t.Network.IsConnected, "the network");
@@ -196,7 +196,7 @@ public sealed class GapTests
     public void Leaving_can_keep_one_channel_open() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
-        await using var t = new TestApp(server.Config());
+        await using var t = new TestApp(server.Config()) { Server = server };
         _ = t.Network.ConnectAsync();
         await server.Accept();
         await server.Send(":me!u@h JOIN #a", ":me!u@h JOIN #b");

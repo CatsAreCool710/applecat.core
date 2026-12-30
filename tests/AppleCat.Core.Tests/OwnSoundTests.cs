@@ -27,7 +27,7 @@ public sealed class OwnSoundTests
     {
         using var server = new ScriptedServer();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await using var t = new TestApp(server.Config(), clock: clock);
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
         t.App.Preferences.LimitsSounds = false;
         t.App.IsActive = true;
         await t.App.StartAsync();
@@ -77,7 +77,7 @@ public sealed class OwnSoundTests
     {
         using var server = new ScriptedServer();
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
-        await using var t = new TestApp(server.Config("#a"), clock: clock);
+        await using var t = new TestApp(server.Config("#a"), clock: clock) { Server = server };
         t.App.Preferences.LimitsSounds = false;
         t.App.IsActive = true;
         await t.App.StartAsync();
