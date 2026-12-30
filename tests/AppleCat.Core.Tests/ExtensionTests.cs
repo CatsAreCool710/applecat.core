@@ -650,6 +650,29 @@ public sealed class ExtensionTests : IDisposable
     });
 
     [Fact]
+    public void Examples_in_script_help_are_plain_and_name_the_scripts_settings() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.help(`
+            - \`/set own.show off\`: \`/set own.show on\` turns it on again
+            - \`/set own.size 3\`: changes it here
+            - \`/set own.\`: lists this script's settings
+            - \`/set other.show off\`: turns it off elsewhere
+
+            ## show
+            - \`/set OWN.sho on\`: turns it on
+            - \`/set own.SHOW off\`: turns it off
+            `);
+            applecat.conversationSetting("size", { about: "Size", default: 2, least: 1, most: 4 });
+            applecat.setting("show", { about: "Show it", default: true });
+            """);
+        Assert.True(await Type(t, "/help script own"));
+        var examples = t.App.Extensions.Check("own", isPlugin: false).Where(s => s.Contains("/set ", StringComparison.Ordinal));
+        Assert.Contains("OWN.sho", Assert.Single(examples), StringComparison.Ordinal);
+        Assert.Contains("For example, /set own.show off: /set own.show on turns it on again", Texts(t));
+    });
+
+    [Fact]
     public void Its_help_has_its_commands_settings_texts_and_variables() => OneThread.Run(async () =>
     {
         await using var t = Start("""
