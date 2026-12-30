@@ -3425,6 +3425,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Noticed(e, sender, text, isPrivate);
         if (e.SendId is { } sendId && FindSent(sendId) is { } sent)
         {
+            sent.Line.Correct(text);
             if (sent.Where.Confirm(sent.Line, e.Time, e.MessageId))
             {
                 Keep(name ?? "", sent.Line);

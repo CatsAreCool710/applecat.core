@@ -24,6 +24,53 @@ namespace AppleCat.Core.Tests;
 /// <summary>The app with a real connection, to a server that follows a script.</summary>
 public sealed class ConnectedTests
 {
+    [Theory]
+    [InlineData("hello (filtered)", "hello (filtered)")]
+    [InlineData("hello   ", "hello")]
+    public void A_message_has_the_words_the_server_sent_on(string returned, string expected) => OneThread.Run(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-echo-");
+        try
+        {
+            using var server = new ScriptedServer();
+            await using (var t = new TestApp(server.Config(), history: new HistoryStore(Path.Combine(folder.FullName, "history.db"))) { Server = server })
+            {
+                var preferences = t.App.Preferences;
+                (preferences.WritesLogs, preferences.LogFolder, preferences.LogsMarks) = (true, folder.FullName, false);
+                var ann = t.Network.OpenChat("ann");
+                t.App.Current = ann;
+                await t.App.StartAsync();
+                await server.Accept("message-tags batch labeled-response echo-message");
+                await t.Until(() => t.Network.IsConnected, "connected");
+                Assert.True(await Commands.TypedAsync(t.App, ann, "hello"));
+                var sent = await server.Expect("@");
+                Assert.Contains("PRIVMSG ann hello", sent, StringComparison.Ordinal);
+                var label = sent[(sent.IndexOf("label=", StringComparison.Ordinal) + 6)..].Split(';', ' ')[0];
+                await t.Until(() => ann.Lines.Any(l => l.SendState == SendState.Sending), "the line before the echo");
+                var line = Assert.Single(ann.Lines, l => l.IsChat);
+                Assert.Equal("hello", line.ShownPlainText);
+                Assert.Contains("hello", line.Spoken, StringComparison.Ordinal);
+                t.Listener.Take();
+                await server.Send($"@label={label};msgid=one :me!u@h PRIVMSG ann :{returned}");
+                await t.Until(() => line.MessageId == "one", "echo");
+                Assert.Same(line, Assert.Single(ann.Lines, l => l.IsChat));
+                Assert.Equal(expected, line.Text);
+                Assert.Equal(expected, line.ShownPlainText);
+                Assert.Contains(expected, line.Spoken, StringComparison.Ordinal);
+                Assert.Single(t.Listener.Said, text => text.Contains(expected, StringComparison.Ordinal));
+                var kept = await t.App.History.LatestAsync(t.Network.Config.Id, "ann", 10).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                Assert.Equal(expected, Assert.Single(kept, l => l.IsOwn).Text);
+            }
+
+            var lines = await File.ReadAllLinesAsync(Path.Combine(folder.FullName, "Net", "ann.log"), TestContext.Current.CancellationToken);
+            Assert.EndsWith(expected, Assert.Single(lines, l => l.Contains("hello", StringComparison.Ordinal)), StringComparison.Ordinal);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    });
+
     [Fact]
     public void Problems_showing_requests_or_files_do_not_stop_the_other_windows() => OneThread.Run(async () =>
     {

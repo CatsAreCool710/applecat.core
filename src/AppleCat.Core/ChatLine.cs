@@ -101,10 +101,12 @@ public sealed class ChatLine : ObservableObject
     {
         get => _groupText ?? _text;
 
-        // Characters that turn the direction around can make a link look like it goes somewhere else.
-        init => _text = value.AsSpan().ContainsAny('\u202D', '\u202E')
-            ? value.Replace("\u202D", "", StringComparison.Ordinal).Replace("\u202E", "", StringComparison.Ordinal) : value;
+        init => _text = TextOf(value);
     }
+
+    // Characters that turn the direction around can make a link look like it goes somewhere else.
+    private static string TextOf(string value) => value.AsSpan().ContainsAny('\u202D', '\u202E')
+        ? value.Replace("\u202D", "", StringComparison.Ordinal).Replace("\u202E", "", StringComparison.Ordinal) : value;
 
     private string _text = "";
     private string? _groupText;
@@ -359,6 +361,22 @@ public sealed class ChatLine : ObservableObject
     {
         SendState = state;
         Trouble = trouble;
+        Changed();
+    }
+
+    /// <summary>The server can take formatting out or change words before passing a message on.</summary>
+    internal void Correct(string text)
+    {
+        if (IsSecret || _text.AsSpan().TrimEnd(' ').SequenceEqual(text.AsSpan().TrimEnd(' ')))
+        {
+            return;
+        }
+
+        _text = TextOf(text);
+        _plainText = null;
+        _shownText = RepliesTo is null ? null : Replies.WithoutQuote(Text, RepliesTo);
+        Preview = null;
+        MorePictures = [];
         Changed();
     }
 
