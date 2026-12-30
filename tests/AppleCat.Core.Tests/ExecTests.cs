@@ -17,6 +17,7 @@
 
 using System.Text;
 using AppleCat.Core;
+using Microsoft.Extensions.Time.Testing;
 
 namespace AppleCat.Core.Tests;
 
@@ -63,6 +64,147 @@ public sealed class ExecTests : IDisposable
 
         Assert.True(await Type(t, "/exec exit 3"));
         await t.Until(() => Lines(t)[^1] == "Process %0 (exit 3) ended with code 3", "the code");
+    });
+
+    [Theory]
+    [InlineData("on")]
+    [InlineData("off")]
+    [InlineData("background")]
+    [InlineData("elsewhere")]
+    public void Late_output_follows_the_speech_settings_and_waits_its_turn(string how) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(folder: _folder, clock: clock);
+        var chat = t.Network.OpenChat("ann");
+        t.App.Current = chat;
+        var first = how == "on" ? "" : "echo first&& ";
+        Assert.True(await Commands.TypedAsync(t.App, chat, "/exec -name asks " + first + Waiting));
+        if (first.Length > 0)
+        {
+            await t.Until(() => chat.Lines.Any(l => l.Text == "first"), "the first line");
+            Assert.Contains(t.Listener.Said, s => s.Contains("first", StringComparison.Ordinal));
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(3));
+        t.App.Preferences.Speaks = how != "off";
+        t.App.Preferences.SpeaksInBackground = false;
+        t.App.IsActive = how != "background";
+        if (how == "elsewhere")
+        {
+            t.App.Current = t.Network.Server;
+        }
+
+        t.Listener.Take();
+        Assert.True(await Type(t, "/exec -in asks hello"));
+        await t.Until(() => t.App.Programs.Running.IsEmpty, "the end");
+        Assert.Contains(chat.Lines, l => l.Text == "got hello");
+        Assert.Contains(chat.Lines, l => l.Text.EndsWith("ended with code 0", StringComparison.Ordinal));
+        var said = t.Listener.Take();
+        Assert.Equal(how == "on", said.Any(s => s.Contains("got hello", StringComparison.Ordinal)));
+        Assert.Equal(how == "on", said.Any(s => s.Contains("ended with code", StringComparison.Ordinal)));
+        Assert.DoesNotContain(said, s => s.StartsWith('!'));
+    });
+
+    [Fact]
+    public void The_time_a_line_arrives_decides_whether_it_is_an_answer() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(folder: _folder, clock: clock);
+        t.App.Current = t.Network.Server;
+        t.App.Preferences.Speaks = false;
+        using var process = new System.Diagnostics.Process();
+        var running = new ExecProcess(0, new ExecRequest(), t.Network.Server, process, new(0, 0, ExecEnding.Never));
+        using var first = new MemoryStream("early\n"u8.ToArray());
+        using var second = new MemoryStream("late\n"u8.ToArray());
+        clock.Advance(TimeSpan.FromMilliseconds(1800));
+        await running.ReadAsync(first, isError: false);
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        await running.ReadAsync(second, isError: false);
+        await t.Until(() => Lines(t).Contains("late"), "both lines");
+        Assert.Contains(t.Listener.Said, s => s.Contains("early", StringComparison.Ordinal));
+        Assert.DoesNotContain(t.Listener.Said, s => s.Contains("late", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Another_twenty_lines_are_read_after_a_pause() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(folder: _folder, clock: clock);
+        t.App.Current = t.Network.Server;
+        using var process = new System.Diagnostics.Process();
+        var running = new ExecProcess(0, new ExecRequest(), t.Network.Server, process, new(0, 0, ExecEnding.Never));
+        using var first = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("many\n", 25))));
+        using var second = new MemoryStream("another\n"u8.ToArray());
+        await running.ReadAsync(first, isError: false);
+        await t.Until(() => Lines(t).Contains("many"), "the first part");
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await running.ReadAsync(second, isError: false);
+        await t.Until(() => Lines(t).Contains("another"), "the second part");
+        Assert.Single(t.Listener.Said, s => s.Contains("The rest is only shown", StringComparison.Ordinal));
+        Assert.Contains(t.Listener.Said, s => s.Contains("another", StringComparison.Ordinal) && !s.StartsWith('!'));
+    });
+
+    [Fact]
+    public void A_program_answers_again_after_twenty_lines() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        t.App.Current = t.Network.Server;
+        var rows = string.Concat(Enumerable.Range(1, 25).Select(i => $"echo row{i}&& "));
+        Assert.True(await Type(t, "/exec -name rows " + rows + Waiting));
+        await t.Until(() => Lines(t).Contains("row25"), "all the rows");
+        var said = string.Join(" ", t.Listener.Take());
+        Assert.Contains("row20", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("row21", said, StringComparison.Ordinal);
+        Assert.Contains("The rest is only shown", said, StringComparison.Ordinal);
+        Assert.True(await Type(t, "/exec -in rows hello"));
+        await t.Until(() => t.App.Programs.Running.IsEmpty, "the end");
+        Assert.Contains(t.Listener.Said, s => s.Contains("got hello", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("-limit 5", 5, "8 lines, the last 3 not shown")]
+    [InlineData("-quiet", 0, "8 lines not shown")]
+    public void The_number_left_out_is_told_even_of_a_short_output(string option, int shown, string count) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        t.App.Current = t.Network.Server;
+        var rows = OperatingSystem.IsWindows() ? "for /l %i in (1,1,8) do @echo row%i" : "for i in $(seq 8); do echo row$i; done";
+        Assert.True(await Type(t, $"/exec - {option} {rows}"));
+        await t.Until(() => t.App.Programs.Running.IsEmpty, "the end");
+        Assert.Equal(shown, Lines(t).Count(l => l.StartsWith("row", StringComparison.Ordinal)));
+        Assert.Contains(count, Lines(t));
+        Assert.Contains(t.Listener.Said, s => s.Contains(count, StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void A_program_goes_on_in_the_server_buffer_when_its_chat_closes() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var chat = t.Network.OpenChat("ann");
+        Assert.True(await Commands.TypedAsync(t.App, chat, "/exec -name asks " + Waiting));
+        await t.Network.CloseAsync(chat);
+        Assert.True(await Type(t, "/exec -in asks hello"));
+        await t.Until(() => t.App.Programs.Running.IsEmpty, "the end");
+        Assert.Contains("got hello", Lines(t));
+        Assert.Single(Lines(t), l => l.Contains("asks", StringComparison.Ordinal) && l.Contains("shown here", StringComparison.Ordinal));
+        Assert.EndsWith("ended with code 0", Lines(t)[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain(chat.Lines, l => l.Text == "got hello");
+        Assert.DoesNotContain(t.Listener.Said, s => s.StartsWith('!') && s.Contains("got hello", StringComparison.Ordinal) && !s.Contains("shown here", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void The_window_option_takes_precedence_over_the_closed_chat() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(folder: _folder);
+        var first = t.Network.OpenChat("ann");
+        var other = t.Network.OpenChat("bob");
+        Assert.True(await Commands.TypedAsync(t.App, first, "/exec -name asks " + Waiting));
+        await t.Network.CloseAsync(first);
+        Assert.True(await Commands.TypedAsync(t.App, other, "/exec -window %0"));
+        Assert.True(await Type(t, "/exec -in asks hello"));
+        await t.Until(() => t.App.Programs.Running.IsEmpty, "the end");
+        Assert.Contains(other.Lines, l => l.Text == "got hello");
+        Assert.DoesNotContain("got hello", Lines(t));
     });
 
     [Fact]

@@ -1600,7 +1600,7 @@ See: timer, msg
 See: timer, alias
 
 ## exec
-Runs a program or a command of the system's shell, with all that you may do on this computer, and doesn't ask first. Only you see and hear what it writes, unless you send it somewhere. Up to 20 lines are read to you, and of more you hear how many there are.
+Runs a program or a command of the system's shell, with all that you may do on this computer, and doesn't ask first. Only you see and hear what it writes, unless you send it somewhere. AppleCat reads up to 20 lines at a time. After three seconds of quiet or /exec -in, it starts counting again. The first two seconds of output are an answer to your command. After that, the speech settings of the buffer apply. When the program ends, AppleCat says how many lines weren't shown.
 
 Options go before the command and can be shortened, as -o for -out. In an alias, leave out variables with the words of others, such as $topic, as the shell would run what they wrote.
 - `/exec {windows:ipconfig}{linux:ip addr}{mac:ifconfig}`: shows what it writes
@@ -1609,12 +1609,12 @@ Options go before the command and can be shortened, as -o for -out. In an alias,
 - `/exec -msg ann whoami`: sends it to ann, and with -notice as notices
 - `/exec - COMMAND`: doesn't say that it ended
 - `/exec -name build COMMAND`: gives it a name, to use in place of its number
-- `/exec -quiet COMMAND`: shows nothing of what it writes
+- `/exec -quiet COMMAND`: tells how many lines it wrote without showing them
 - `/exec -nosh COMMAND`: starts the program itself, without the shell
 - `/exec`: lists what is running, with numbers
 - `/exec -close`: ends everything that is running, and sends no more of it. `/exec -close %0` ends only number 0
 - `/exec -in %0 yes`: writes yes to it, as if you typed it there
-- `/exec -window %0`: shows its output here from now on
+- `/exec -window %0`: shows its output here from now on. When you close the buffer, new lines go to the server buffer
 - `/exec -int %0`: {windows:ends it, as -term, -kill, -hup and -stop do}{linux mac:sends it a signal, as with -term, -kill, -hup or -stop}
 
 Everything it writes goes out, however much that is: a few lines at once, and then one every two seconds, so that the server doesn't disconnect you.
