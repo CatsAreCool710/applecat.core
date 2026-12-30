@@ -1790,7 +1790,7 @@ A buffer that you make can show several channels and private chats together, tak
 - `/buffer name animals`: gives the buffer another name
 - `/buffer new notices NOTICES SNOTES`: makes one that has all notices
 - `/buffer level ALL -NOTICES`: takes everything but notices from now on
-- `/buffer server Example`: takes lines only from that network. `*` is all of them
+- `/buffer server Example`: takes lines only from that network. `*` is all of them. `/atag Example` is short for it
 - `/buffer close`: closes it. Its channels stay joined, and go back to their own places
 
 The messages of all of them are in one list, by time, and each says which channel it is from. What you type goes to one of them, and commands, the topic and the nick list are about that one. What is unread counts for all of them together. A channel is in one buffer at a time, and comes back to it when you join it again. With `/set autoclose_windows on`, a buffer closes with the last one in it. `/set print_active_channel off` leaves out the channel's name in new lines of the one you type to.

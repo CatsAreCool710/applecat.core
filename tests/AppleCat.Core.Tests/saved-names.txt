@@ -65,6 +65,7 @@ $window
 /amsg
 /anick
 /as
+/atag
 /away
 /awayfor
 /awaylist

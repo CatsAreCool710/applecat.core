@@ -85,6 +85,18 @@ public class AliasTests
         Assert.True(t.App.Settings.Aliases.ContainsKey("ww"));
     });
 
+    [Theory]
+    [InlineData("/buffer server")]
+    [InlineData("/atag")]
+    public void The_network_of_a_buffer_has_a_short_command(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.True(await Commands.TypedAsync(t.App, t.App.Current!, "/buffer new notices NOTICES"));
+        Assert.True(await Commands.TypedAsync(t.App, t.App.Current!, $"{command} {t.Network.Title}"), t.App.Announcer.Last);
+        Assert.Contains(t.Network.Title, t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.False(await Commands.TypedAsync(t.App, t.App.Current!, command + " nowhere"));
+    });
+
     [Fact]
     public void They_work_where_commands_do() => OneThread.Run(async () =>
     {
