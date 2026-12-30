@@ -132,6 +132,12 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
         }
 
         var plain = FormattedText.Strip(text);
+        // A nick like day or log can follow the same sign as a day heading.
+        if (ruled && EventSign().Match(plain) is { Success: true } sign && What().IsMatch(plain[sign.Length..]))
+        {
+            return false;
+        }
+
         var word = DateWord().Match(plain);
         var found = _dates.Day.Match(plain);
         if (!found.Success || (!ruled && !word.Success && plain.Remove(found.Index, found.Length).Any(char.IsLetter))

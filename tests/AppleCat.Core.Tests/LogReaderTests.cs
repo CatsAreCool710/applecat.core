@@ -258,6 +258,19 @@ public sealed class LogReaderTests
         Assert.Equal((1, 1, 0), (reader.WithoutDay, reader.WithoutYear, reader.LeftOut));
     }
 
+    [Theory]
+    [InlineData("-!- day has joined #cats", Levels.Joins)]
+    [InlineData("-!- log has quit (away)", Levels.Quits)]
+    [InlineData("-!- Day [d@example.org] has left #cats", Levels.Parts)]
+    [InlineData("*** session has quit (back on 2027-01-01)", Levels.Quits)]
+    public void A_nick_that_sounds_like_a_date_does_not_change_the_day(string text, Levels level)
+    {
+        var lines = Read($"--- Day changed 2026-12-01\n20:00 {text}\n20:01 <ann> hello");
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(level, lines[0].Line.Level);
+        Assert.Equal("2026-12-01 20:01:00", Time(lines[1]));
+    }
+
     [Fact]
     public void German_months_in_dates_and_in_day_lines_agree()
     {
