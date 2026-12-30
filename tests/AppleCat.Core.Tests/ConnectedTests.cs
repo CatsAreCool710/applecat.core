@@ -117,6 +117,24 @@ public sealed class ConnectedTests
     });
 
     [Fact]
+    public void Reconnecting_before_the_server_closes_sends_the_ignores_again() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        t.App.Preferences.IgnoresOnServer = true;
+        t.Network.SetIgnored("bob", true);
+        await t.App.StartAsync();
+        await server.Accept(tokens: "SILENCE=3 ");
+        await server.Expect("SILENCE +bob!*@*");
+        var leaving = t.Network.DisconnectAsync();
+        await server.Expect("QUIT");
+        await t.Network.ConnectAsync();
+        await server.Accept(tokens: "SILENCE=3 ");
+        await leaving.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await server.Expect("SILENCE +bob!*@*");
+    });
+
+    [Fact]
     public void Connects_joins_talks_and_leaves() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

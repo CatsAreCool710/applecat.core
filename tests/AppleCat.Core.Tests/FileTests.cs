@@ -81,6 +81,29 @@ public sealed class FileTests : IDisposable
         Assert.Equal(expected, FileTransfers.IsPublic(IPAddress.Parse(address)));
 
     [Fact]
+    public void A_file_fails_when_the_proxy_cannot_be_reached() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        using var peer = DccListener.Open(0, 0);
+        var config = t.Network.Config;
+        config.ProxyUse = ProxyUse.On;
+        config.ProxyHost = "127.0.0.1";
+        using (var closed = DccListener.Open(0, 0))
+        {
+            config.ProxyPort = closed.Port;
+        }
+
+        await server.Send(Dcc($"SEND cat.png 2130706433 {peer.Port} 10"));
+        await t.Until(() => t.App.Files.Offered(t.Network) is not null, "offered");
+        var file = t.App.Files.Offered(t.Network)!;
+        Assert.False(await t.App.Files.AcceptAsync(file).WaitAsync(TimeSpan.FromSeconds(10), Stop));
+        Assert.Equal(TransferState.Failed, file.State);
+        Assert.NotEmpty(file.Problem);
+        Assert.Contains(SoundEvent.DccFailed, t.Sounds);
+    });
+
+    [Fact]
     public void Takes_a_file_only_when_told_to_and_goes_on_where_it_broke_off() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

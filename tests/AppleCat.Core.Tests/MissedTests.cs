@@ -281,6 +281,42 @@ public sealed class MissedTests
     });
 
     [Fact]
+    public void An_unfinished_list_of_chats_is_asked_for_again_after_reconnecting() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.ChatsSeenUpTo = Start;
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(config, clock: clock) { Server = server };
+        t.App.ConnectionClock = clock;
+        var open = t.Network.OpenChat("friend");
+        await t.App.StartAsync();
+        await server.Accept(History);
+        await server.Expect("CHATHISTORY TARGETS");
+        await server.Send(":s BATCH +t draft/chathistory-targets", "PING :started");
+        await server.Expect("PONG");
+        clock.Advance(TimeSpan.FromSeconds(31));
+        await server.Expect("CHATHISTORY LATEST friend");
+        await server.Send(Page("p", "friend", []));
+        await t.Until(() => open.IsCaughtUp, "the search ended");
+        Assert.Equal(Start, config.ChatsSeenUpTo);
+
+        server.Hang();
+        await t.Until(() => t.Network.State == ConnectionState.WaitingToReconnect, "notices the loss");
+        t.Network.CheckNow();
+        await server.Accept(History);
+        await Targets(server, ("ann", 10));
+        await server.Expect("CHATHISTORY AFTER ann");
+        await server.Send(":s BATCH +a chathistory ann", $"@batch=a;time={Stamp(10)};msgid=a :ann!u@h PRIVMSG me :hello", ":s BATCH -a");
+        await server.Expect("CHATHISTORY AFTER friend");
+        await server.Send(Page("p", "friend", []));
+        await server.Expect("CHATHISTORY LATEST ann");
+        await server.Send(":s BATCH +a chathistory ann", $"@batch=a;time={Stamp(10)};msgid=a :ann!u@h PRIVMSG me :hello", ":s BATCH -a");
+        await t.Until(() => config.ChatsSeenUpTo > Start, "the whole answer");
+        Assert.Contains(t.Conversation("ann").Lines, l => l.Text == "hello");
+    });
+
+    [Fact]
     public void Catching_up_goes_on_where_the_connection_broke() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
