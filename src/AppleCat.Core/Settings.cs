@@ -2367,6 +2367,9 @@ public sealed partial class SettingsStore(string folder)
     /// <summary>True only if the unreadable file was copied to settings.json.broken.</summary>
     public bool HasCopy { get; private set; }
 
+    /// <summary>Neither settings file existed when the settings were opened.</summary>
+    public bool IsNew { get; private set; }
+
     private readonly List<string> _toCopy = [];
     private string? _skippedIn;
 
@@ -2389,7 +2392,7 @@ public sealed partial class SettingsStore(string folder)
     private async Task<Settings> ReadAsync(long started)
     {
         HasUnreadableIgnoreTimes = false;
-        HasCopy = IsOlder = false;
+        HasCopy = IsOlder = IsNew = false;
         Skipped = [];
         Problem = _skippedIn = null;
         _toCopy.Clear();
@@ -2480,6 +2483,7 @@ public sealed partial class SettingsStore(string folder)
             return Clean(settings);
         }
 
+        IsNew = Problem is null;
         return new Settings();
     }
 

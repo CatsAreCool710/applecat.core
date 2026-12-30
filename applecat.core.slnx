@@ -4,4 +4,5 @@
   <Project Path="tools/AppleCat.Site/AppleCat.Site.csproj" />
   <Project Path="tests/AppleCat.TestPlugin/AppleCat.TestPlugin.csproj" />
   <Project Path="tests/AppleCat.Core.Tests/AppleCat.Core.Tests.csproj" />
+  <Project Path="tests/AppleCat.Site.Tests/AppleCat.Site.Tests.csproj" />
 </Solution>

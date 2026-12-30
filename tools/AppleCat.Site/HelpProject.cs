@@ -25,7 +25,7 @@ namespace AppleCat.Site;
 internal static partial class HelpProject
 {
     // Its viewer is an old browser, so this is plain. It follows Windows' own colors and text size.
-    private const string Style = "body{font:100%/1.5 'Segoe UI',sans-serif;margin:1em 1.5em}code,pre{font-family:Consolas,monospace}h2{margin-top:1.6em}h3{margin-bottom:.2em}p{margin:.4em 0}";
+    private const string Style = "body{font:100%/1.5 'Segoe UI',sans-serif;margin:1em 1.5em}code,pre{font-family:Consolas,monospace}pre{white-space:pre-wrap;word-wrap:break-word}h2{margin-top:1.6em}h3{margin-bottom:.2em}p{margin:.4em 0}";
 
     public static void Write(List<Guide> guides, string output, string version)
     {
@@ -34,7 +34,7 @@ internal static partial class HelpProject
         var index = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var guide in guides)
         {
-            var (file, body) = (guide.Name + ".html", guide.Body(name => name + ".html"));
+            var (file, body) = (guide.Name + ".html", guide.Body(name => name.StartsWith("../", StringComparison.Ordinal) ? new Uri(Core.Extensions.Catalog.Site, name[3..]).AbsoluteUri : name + ".html"));
             Pages.Write(Path.Combine(output, file), Core.HelpPage.Document(guide.Title, body, Style));
             Entry(contents, guide.Title, file);
             index[guide.Title] = file;

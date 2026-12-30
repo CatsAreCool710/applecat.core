@@ -56,8 +56,11 @@ internal static class CatalogPages
         var list = new StringBuilder(isPlugins
             ? "<p>Plugins are programs that can do anything that AppleCat can. Install one only when you trust who made it.</p>\n"
             : "<p>Scripts add commands and more to AppleCat. Each page says what a script uses besides AppleCat, such as the web.</p>\n");
-        list.Append(CultureInfo.InvariantCulture, $"<p>In AppleCat, type /{one} find to see this list, and /{one} install and a name to get one. /{one} find -category games lists those of one category.</p>\n");
-        foreach (var group in items.GroupBy(i => i.Info.Group).OrderBy(g => Categories.RankOf(g.Key)).ToList())
+        var groups = items.GroupBy(i => i.Info.Group).OrderBy(g => Categories.RankOf(g.Key)).ToList();
+        var first = groups.Select(g => g.Key).FirstOrDefault(g => Categories.All.Contains(g));
+        var example = first is null ? "" : $" /{one} find -category {Categories.TypedAs(first)} lists those of one category.";
+        list.Append(CultureInfo.InvariantCulture, $"<p>In AppleCat, type /{one} find to see this list, and /{one} install and a name to get one.{example}</p>\n");
+        foreach (var group in groups)
         {
             if (group.Key.Length > 0)
             {
@@ -77,10 +80,11 @@ internal static class CatalogPages
 
         // This part is a folder of the site, and its front page is one up.
         Save(output, "", 1, isPlugins ? "Plugins" : "Scripts", kind, list.ToString());
-        items.ForEach(i => Save(output, i.Info.Name, 2, i.Info.Name, kind, Details(i, one)));
+        var names = items.ToDictionary(i => i.Info.Name, i => i.Info.Name, StringComparer.OrdinalIgnoreCase);
+        items.ForEach(i => Save(output, i.Info.Name, 2, i.Info.Name, kind, Details(i, one, names)));
     }
 
-    private static string Details(CatalogItem item, string kind)
+    private static string Details(CatalogItem item, string kind, Dictionary<string, string> names)
     {
         var info = item.Info;
         var page = new StringBuilder($"<p>{Encode(info.About)}</p>\n<ul>\n");
@@ -99,7 +103,14 @@ internal static class CatalogPages
         Add("Works on", Encode(info.SystemNames.Length > 0 ? info.SystemNames : "Windows, Linux and macOS"));
         Add("Works in", Encode(info.AppNames.Length > 0 ? info.AppNames : "the desktop and terminal versions"));
         Add("Needs AppleCat", Encode(info.NeedsInWords));
-        Add("Uses", info.IsPlugin ? "anything, because it is a plugin" : item.Uses.Length > 0 ? Encode(string.Join(", ", item.Uses)) : "nothing besides AppleCat");
+        foreach (var need in info.Libraries)
+        {
+            var name = Encode(names.GetValueOrDefault(need.Name) ?? need.Name);
+            var version = need.Version.Length == 0 ? "" : $" {Encode(need.Version)} or later";
+            Add("Needs the library", $"<a href=\"../{name}/\">{name}</a>{version}");
+        }
+
+        Add("Uses", info.IsPlugin ? "anything, because it is a plugin" : item.Uses.Length > 0 ? Encode(string.Join(", ", item.Uses)) : info.Libraries.IsEmpty ? "nothing besides AppleCat" : "");
         Add("Size", $"{Math.Max(1, item.Size / 1024)} KB");
         page.Append("</ul>\n");
         foreach (var change in info.Changes)
@@ -108,6 +119,7 @@ internal static class CatalogPages
         }
 
         page.Append(CultureInfo.InvariantCulture, $"<h2>Install</h2>\n<p>In AppleCat, type <code>/{kind} install {Encode(info.Name)}</code>. ")
+            .Append(info.Libraries.Length switch { 0 => "", 1 => "AppleCat installs the library too. ", _ => "AppleCat installs the libraries too. " })
             .Append(CultureInfo.InvariantCulture, $"Or <a href=\"../packages/{info.Name}{ExtensionPackage.Ending}\">download {Encode(info.Name)}</a> and open the file. AppleCat asks before it installs it.</p>\n")
             .Append(CultureInfo.InvariantCulture, $"<p><a href=\"../\">All {kind}s</a>.</p>\n");
         return page.ToString();

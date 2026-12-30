@@ -34,10 +34,10 @@ internal static class PageCheck
             return [$"{folder} has no pages"];
         }
 
-        return [.. pages.SelectMany(page => Problems(page.Key, page.Value, pages).Select(problem => $"{Path.GetRelativePath(folder, page.Key)}: {problem}"))];
+        return [.. pages.SelectMany(page => Problems(folder, page.Key, page.Value, pages).Select(problem => $"{Path.GetRelativePath(folder, page.Key)}: {problem}"))];
     }
 
-    private static IEnumerable<string> Problems(string file, IDocument page, Dictionary<string, AngleSharp.Html.Dom.IHtmlDocument> pages)
+    private static IEnumerable<string> Problems(string folder, string file, IDocument page, Dictionary<string, AngleSharp.Html.Dom.IHtmlDocument> pages)
     {
         if (string.IsNullOrEmpty(page.DocumentElement.GetAttribute("lang")))
         {
@@ -101,6 +101,12 @@ internal static class PageCheck
 
             if (Uri.TryCreate(link, UriKind.Absolute, out var elsewhere) && !elsewhere.IsFile)
             {
+                if (elsewhere.GetLeftPart(UriPartial.Path).StartsWith(Pages.GitHub, StringComparison.OrdinalIgnoreCase)
+                    && elsewhere.Segments.Length > 2 && !Pages.IsRepository(elsewhere.Segments[2].TrimEnd('/')))
+                {
+                    yield return $"links to an unknown repository, {link}";
+                }
+
                 if (element.LocalName != "a")
                 {
                     yield return $"takes {link} from another server";
@@ -110,7 +116,10 @@ internal static class PageCheck
             }
 
             var parts = link.Split('#', 2);
-            var target = parts[0].Length == 0 ? file : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, Uri.UnescapeDataString(parts[0])));
+            var local = Uri.UnescapeDataString(parts[0]);
+            var target = local.Length == 0 ? file : local.StartsWith(Pages.Root, StringComparison.Ordinal)
+                ? Path.GetFullPath(Path.Combine(folder, local[Pages.Root.Length..]))
+                : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, local));
             if (Directory.Exists(target))
             {
                 target = Path.Combine(target, "index.html");
