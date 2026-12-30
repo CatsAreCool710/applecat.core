@@ -130,6 +130,49 @@ public sealed class HistoryMaintenanceTests : IDisposable
         Assert.Empty(await again.SearchAsync("hello").WaitAsync(limit));
     });
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Removing_a_network_says_whether_its_history_was_deleted(bool fails, bool fromThere) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(history: new HistoryStore(FileName));
+        var other = t.App.AddNetwork(new() { Name = "Other", Host = "irc.test", Nick = "me" });
+        var history = t.App.History;
+        history.Add(other.Config.Id, "#a", Line(1, "hello"));
+        var limit = TimeSpan.FromSeconds(10);
+        await history.ReadyAsync().WaitAsync(limit);
+        if (fails)
+        {
+            using var db = Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "CREATE TRIGGER full BEFORE DELETE ON lines BEGIN SELECT RAISE(ABORT, 'full'); END";
+            command.ExecuteNonQuery();
+        }
+
+        var here = t.Network.Server;
+        t.App.Current = fromThere ? other.Server : here;
+        var worked = await Commands.TypedAsync(t.App, t.App.Current, "/network remove -history -yes Other").WaitAsync(limit);
+        Assert.DoesNotContain(other, t.App.Networks);
+        Assert.Same(here, t.App.Current);
+        var reply = here.Lines[^1].Text;
+        if (fails)
+        {
+            Assert.StartsWith("Removed Other. Its history couldn't be deleted", reply, StringComparison.Ordinal);
+            Assert.Contains("full", reply, StringComparison.Ordinal);
+            Assert.Contains("/deletehistory", reply, StringComparison.Ordinal);
+            Assert.False(worked);
+            Assert.Single(await history.ReadListAsync().WaitAsync(limit));
+        }
+        else
+        {
+            Assert.True(worked);
+            Assert.Equal("Removed Other and its history", reply);
+            Assert.Empty(await history.ReadListAsync().WaitAsync(limit));
+        }
+    });
+
     [Fact]
     public void The_list_only_counts_lines_still_there_and_uses_the_indexes() => OneThread.Run(async () =>
     {

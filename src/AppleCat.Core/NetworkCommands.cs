@@ -210,7 +210,17 @@ public static partial class Commands
                 + $"To remove it and delete them for good, type /network remove -history -yes {CommandOptions.Quoted(unwanted.Title)}");
         }
 
-        await app.RemoveNetworkAsync(unwanted, forgets);
+        var problem = await app.RemoveNetworkAsync(unwanted, forgets);
+        if (c.Conversation.Network == unwanted && (app.Current ?? app.Networks.FirstOrDefault()?.Server) is { } here)
+        {
+            c = new CommandCall(app, here, c.Rest);
+        }
+
+        if (problem is not null)
+        {
+            return await Problem(c, problem);
+        }
+
         return await Answer(c, $"Removed {unwanted.Title}{(saved.Count == 0 ? "" : forgets ? " and its history" : ". Its history stays")}");
     }
 

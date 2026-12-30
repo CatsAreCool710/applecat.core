@@ -792,8 +792,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
-    public async Task RemoveNetworkAsync(ChatNetwork network, bool forgetsHistory)
+    /// <summary>Forgets a network, with its passwords. Gives the reply if its history couldn't be deleted, or null when all went well.</summary>
+    public async Task<string?> RemoveNetworkAsync(ChatNetwork network, bool forgetsHistory)
     {
         foreach (var conversation in network.Conversations)
         {
@@ -832,10 +832,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         DirectChats.StopAll(network);
         await network.DisconnectAsync();
         await network.DisposeAsync();
-        if (forgetsHistory)
+        if (forgetsHistory && await History.ForgetAsync(id, null) is null)
         {
-            History.Forget(id, null);
+            return $"Removed {network.Title}. Its history couldn't be deleted: {History.Problem ?? "The history is closed"}. Use /deletehistory -network removed with the name of a buffer to try again";
         }
+
+        return null;
     }
 
     /// <summary>
