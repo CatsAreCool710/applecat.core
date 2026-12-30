@@ -1666,6 +1666,7 @@ Preferences.HasLargeTargets
 Preferences.HasMessageButtons
 Preferences.HasNumberCommands
 Preferences.HasRoleHeadings
+Preferences.HasTerminalCommands
 Preferences.HasThickFocus
 Preferences.HiddenLevels
 Preferences.HidesChannelIds

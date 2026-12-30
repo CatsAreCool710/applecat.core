@@ -305,6 +305,57 @@ public sealed class CommandTests
     });
 
     [Fact]
+    public void Free_keys_come_over_once_and_stay_apart_after_saving()
+    {
+        var saved = System.Text.Json.JsonSerializer.Deserialize(
+            """{"Preferences":{"CommandKeys":{"F1":"/say desktop"}}}""", SettingsJson.Default.Settings)!;
+        var p = saved.Preferences;
+        Assert.False(p.HasTerminalCommands);
+        p.CommandKeys["F9"] = "/say either";
+        p.CommandKeys["Ctrl+K"] = "/say desktop too";
+        p.CommandKeys["terminal/Ctrl+K, C"] = "/clear";
+        Shortcuts.StartTerminal(p, keys => keys == "F1" ? null : keys);
+        var terminal = Shortcuts.CommandsFor(p, ClientKind.Cli);
+        Assert.Equal(2, terminal.Count);
+        Assert.Equal("/say either", terminal["F9"]);
+        Assert.Equal("/clear", terminal["Ctrl+K, C"]);
+        terminal.Remove("F9");
+        terminal["F8"] = "/say terminal";
+        Shortcuts.SetCommands(p, ClientKind.Cli, terminal);
+        var desktop = Shortcuts.CommandsFor(p, ClientKind.Gui);
+        Assert.Equal(3, desktop.Count);
+        Assert.Equal("/say either", desktop["F9"]);
+        desktop["F8"] = "/say desktop";
+        Shortcuts.SetCommands(p, ClientKind.Gui, desktop);
+
+        var loaded = saved.Copy().Preferences;
+        Assert.True(loaded.HasTerminalCommands);
+        Shortcuts.StartTerminal(loaded, keys => keys);
+        Assert.Equal(terminal, Shortcuts.CommandsFor(loaded, ClientKind.Cli));
+        Assert.Equal(desktop, Shortcuts.CommandsFor(loaded, ClientKind.Gui));
+    }
+
+    [Theory]
+    [InlineData(ClientKind.Gui, "desktop", "terminal")]
+    [InlineData(ClientKind.Cli, "terminal", "desktop")]
+    public void Bind_says_only_what_the_keys_do_in_this_program(ClientKind kind, string here, string other) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Kind = kind;
+        t.App.Client = new KeyClient(t.App);
+        var keys = t.App.Preferences.CommandKeys;
+        keys["F8"] = "/say desktop";
+        keys["terminal/F8"] = "/say terminal";
+        var server = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, server, "/bind -list"));
+        Assert.Contains("F8: /say " + here, t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.DoesNotContain("/say " + other, t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.DoesNotContain("terminal/", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, server, "/bind F8"));
+        Assert.Equal("F8: /say " + here, t.App.Announcer.Last);
+    });
+
+    [Fact]
     public void Keys_run_commands_and_take_each_others_place() => OneThread.Run(async () =>
     {
         Needs.IsMac = () => false;

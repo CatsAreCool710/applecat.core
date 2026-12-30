@@ -1622,6 +1622,10 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Commands that keys run, such as "Ctrl+F2" for "/away lunch".</summary>
     public Dictionary<string, string> CommandKeys { get; set; } = [];
 
+    /// <summary>The terminal has taken what it can from the old, shared list, even if it has no commands now.</summary>
+    [JsonInclude]
+    internal bool HasTerminalCommands { get; set; }
+
     /// <summary>Joins, parts and quits say where someone connects from.</summary>
     public bool ShowsHosts { get; set; }
 

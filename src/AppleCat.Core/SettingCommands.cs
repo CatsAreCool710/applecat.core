@@ -625,7 +625,7 @@ public static partial class Commands
             return Problem(c, $"{text} isn't a shortcut or an action");
         }
 
-        var hadCommand = c.App.Preferences.CommandKeys.ContainsKey(keys);
+        var hadCommand = Shortcuts.CommandsFor(c.App.Preferences, c.App.Kind).ContainsKey(keys);
         if (hadCommand)
         {
             client.BindCommand(keys, null);
@@ -644,7 +644,7 @@ public static partial class Commands
     /// <summary>What keys do, or another command or action for them.</summary>
     private static Task<bool> BindKeys(CommandCall c, IClientActions client, string keys, string what)
     {
-        var commands = c.App.Preferences.CommandKeys;
+        var commands = Shortcuts.CommandsFor(c.App.Preferences, c.App.Kind);
         var had = client.ActionWith(keys);
         var before = had?.Name ?? (commands.TryGetValue(keys, out var old) ? ShownCommand(old) : null);
         if (what.Length == 0)
@@ -702,7 +702,7 @@ public static partial class Commands
         }
 
         var (name, keys) = CommandCall.Split(c.Rest);
-        var ofCommands = c.App.Preferences.CommandKeys;
+        var ofCommands = Shortcuts.CommandsFor(c.App.Preferences, c.App.Kind);
         if (name.ToUpperInvariant() is "-DELETE" or "-RESET" or "-LIST" && BindOption(c, client, name, keys) is { } done)
         {
             return done;

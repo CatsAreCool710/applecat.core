@@ -22,6 +22,66 @@ namespace AppleCat.Core;
 /// <summary>Shortcuts of more than one key, such as "Ctrl+K, C": what is held together, a comma, and what is pressed after it.</summary>
 public static partial class Shortcuts
 {
+    /// <summary>How the settings tell the terminal's shortcuts apart from those of the window.</summary>
+    public const string TerminalPrefix = "terminal/";
+
+    /// <summary>A copy for one program. The name in the settings can be different from the keys to press.</summary>
+    public static Dictionary<string, string> CommandsFor(Preferences preferences, ClientKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        var terminal = kind == ClientKind.Cli;
+        return preferences.CommandKeys.Where(k => k.Key.StartsWith(TerminalPrefix, StringComparison.Ordinal) == terminal)
+            .ToDictionary(k => terminal ? k.Key[TerminalPrefix.Length..] : k.Key, k => k.Value);
+    }
+
+    /// <summary>Replaces one program's shortcuts without changing any of the other's.</summary>
+    public static void SetCommands(Preferences preferences, ClientKind kind, IReadOnlyDictionary<string, string> commands)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        ArgumentNullException.ThrowIfNull(commands);
+        var terminal = kind == ClientKind.Cli;
+        var all = preferences.CommandKeys;
+        var next = all.Where(k => k.Key.StartsWith(TerminalPrefix, StringComparison.Ordinal) != terminal).ToDictionary();
+        foreach (var (keys, command) in commands)
+        {
+            if (!keys.StartsWith(TerminalPrefix, StringComparison.Ordinal))
+            {
+                next[terminal ? TerminalPrefix + keys : keys] = command;
+            }
+        }
+
+        preferences.CommandKeys = next;
+        if (terminal)
+        {
+            preferences.HasTerminalCommands = true;
+        }
+    }
+
+    /// <summary>
+    /// The first time old settings are used in a terminal, keep commands on keys that have nothing of their own there.
+    /// The terminal supplies the name of a free shortcut or null for one that can't be used.
+    /// </summary>
+    public static void StartTerminal(Preferences preferences, Func<string, string?> free)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        ArgumentNullException.ThrowIfNull(free);
+        if (preferences.HasTerminalCommands)
+        {
+            return;
+        }
+
+        var commands = CommandsFor(preferences, ClientKind.Cli);
+        foreach (var (keys, command) in CommandsFor(preferences, ClientKind.Gui))
+        {
+            if (free(keys) is { Length: > 0 } use && !commands.Keys.Any(k => k == use || IsStart(k, use) || IsStart(use, k)))
+            {
+                commands.Add(use, command);
+            }
+        }
+
+        SetCommands(preferences, ClientKind.Cli, commands);
+    }
+
     /// <summary>What the Mac calls a shortcut. In a sentence, "Enter" by itself can be a verb.</summary>
     public static string OnMac(string text)
     {
