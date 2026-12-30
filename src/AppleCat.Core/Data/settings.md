@@ -642,7 +642,7 @@ See: awaytell
 
 ## back_announce_text
 $awaytime is how long you were away.
-- `/set back_announce_text /me is back[ after $awaytime]`: "ann is back after 2 hours"
+- `/set back_announce_text /me is back[ after $awaytime]`: "ann is back after 2h 5m"
 
 ## ban_type
 - host: *!*@example.org, everyone from that address

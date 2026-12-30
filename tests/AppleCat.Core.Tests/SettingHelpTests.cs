@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace AppleCat.Core.Tests;
 
@@ -112,6 +113,26 @@ public sealed class SettingHelpTests
         }
 
         Assert.Equal("/set -clear away_nick", examples[1].Text);
+    });
+
+    [Fact]
+    public void The_example_of_coming_back_uses_the_time_as_it_will_be_sent() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        var example = Assert.Single(SettingHelp.AllExamples(t.App), e => e.Text.StartsWith("/set back_announce_text ", StringComparison.Ordinal));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, example.Text));
+        await server.Send(":s 306 me :You are away");
+        await t.Until(() => t.Network.OwnAway is not null, "away");
+        clock.Advance(TimeSpan.FromMinutes(125));
+        var (text, isAction) = Variables.Compose(t.App.Preferences.BackNews, t.Network);
+        Assert.True(isAction);
+        Assert.Equal("is back after 2h 5m", text);
+        Assert.Equal("ann " + text, example.About.Trim('"'));
     });
 
     [Fact]
