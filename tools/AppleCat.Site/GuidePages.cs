@@ -68,14 +68,22 @@ internal static partial class GuidePages
 
         // Each heading there is the title of a guide, so that the guide can lead to it.
         var different = Guide.ReadOne(differences);
-        var text = different.Body(name => name.StartsWith("../", StringComparison.Ordinal) ? name : $"../windows/{name}/");
+        string? GuideOf(string name) => all.FirstOrDefault(s => (s.Stable ?? s.Dev)?.Any(g => g.Name == name) == true).Section?.Name;
+        string BetweenSections(string name)
+        {
+            var section = name.Split('/')[1];
+            return all.Any(s => s.Section.Name == section && (s.Stable ?? s.Dev) is null) ? $"../{section}/" : name;
+        }
+
+        var text = different.Body(name => name.StartsWith("../", StringComparison.Ordinal) ? BetweenSections(name)
+            : GuideOf(name) is { } place ? $"../{place}/{name}/" : "../");
         var places = Headings().Matches(text).ToDictionary(m => WebUtility.HtmlDecode(m.Groups["text"].Value), m => m.Groups["id"].Value, StringComparer.Ordinal);
         if (isWhole && places.Keys.FirstOrDefault(p => !all.Any(s => (s.Stable ?? s.Dev)!.Any(g => g.Title == p))) is { } wrong)
         {
             throw new InvalidDataException($"{differences} has the heading {wrong}, which isn't the title of a guide.");
         }
 
-        Save(output, "", 0, "AppleCat", "home", Home());
+        Save(output, "", 0, "AppleCat", "home", Home(GuideOf));
         Save(output, "docs", 1, different.Title, "docs", $"<p>Each version has guides of its own:</p>\n{Versions("../")}{text}");
         foreach (var (section, stable, dev) in all)
         {
@@ -111,7 +119,7 @@ internal static partial class GuidePages
                 var next = guides.ElementAtOrDefault(guides.IndexOf(guide) + 1);
                 var others = string.Join(", ", all.Where(o => o.Section != section && (o.Stable ?? o.Dev)?.Any(g => g.Name == guide.Name) == true)
                     .Select(o => $"<a href=\"{up}../{o.Section.Name}/{guide.Name}/\">{Encode(o.Section.Of)}</a>"));
-                Save(output, $"{folder}/{guide.Name}", depth + 1, guide.Title, section.Name, guide.Body(name => name.StartsWith("../", StringComparison.Ordinal) ? up + name : $"../{name}/")
+                Save(output, $"{folder}/{guide.Name}", depth + 1, guide.Title, section.Name, guide.Body(name => name.StartsWith("../", StringComparison.Ordinal) ? up + BetweenSections(name) : $"../{name}/")
                     + $"<p>{(next is null ? "" : $"Next: <a href=\"../{next.Name}/\">{Encode(next.Title)}</a>. ")}<a href=\"../\">All guides for {Encode(section.Of)}</a>.</p>\n"
                     + (others.Length > 0 ? $"<p>This page for other versions: {others}.{(places.TryGetValue(guide.Title, out var place) ? $" <a href=\"{up}../docs/#{place}\">Where they differ</a>." : "")}</p>\n" : ""),
                     $"{guide.Title}, {section.Title}");
@@ -122,7 +130,18 @@ internal static partial class GuidePages
     private static string Versions(string up) =>
         "<ul>\n" + string.Concat(_sections.Select(s => $"<li><a href=\"{up}{s.Name}/\">{Encode(s.Title)}</a></li>\n")) + "</ul>\n";
 
-    private static string Home() => $"""
+    private static string Home(Func<string, string?> guideOf)
+    {
+        var references = new StringBuilder();
+        foreach (var (name, title) in new[] { ("scripting", "Writing scripts"), ("games", "Writing games"), ("plugins", "Writing plugins") })
+        {
+            if (guideOf(name) is { } section)
+            {
+                references.Append(CultureInfo.InvariantCulture, $"<li><a href=\"{section}/{name}/\">{title}</a></li>\n");
+            }
+        }
+
+        return $"""
         <p>AppleCat is an IRC client for Windows, the Mac and Linux, made to work as well with a screen reader as without one. It is free software.</p>
         <ul>
         <li>Several networks at once, with bouncers such as ZNC and soju</li>
@@ -138,10 +157,10 @@ internal static partial class GuidePages
         <ul>
         <li><a href="scripts/">Scripts</a> add commands, games and more, and work in every version unless they say otherwise.</li>
         <li><a href="plugins/">Plugins</a> are programs, and some are only for some systems.</li>
-        <li><a href="windows/scripting/">Writing scripts</a> has all that a script can do, and there are pages about <a href="windows/games/">games</a> and <a href="windows/plugins/">plugins</a>.</li>
-        </ul>
+        {references}</ul>
 
         """;
+    }
 
     [GeneratedRegex("<h2 id=\"(?<id>[^\"]+)\">(?<text>[^<]*)</h2>")]
     private static partial Regex Headings();

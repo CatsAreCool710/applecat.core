@@ -144,4 +144,34 @@ public sealed class SiteTests : IDisposable
         Pages.Save(Site, "", 0, "AppleCat", "home", $"<a href=\"{Wrong}\">There</a>");
         Assert.Contains(PageCheck.Problems(Site), p => p.Contains(Wrong, StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData("windows")]
+    [InlineData("mac")]
+    [InlineData("linux")]
+    [InlineData("terminal")]
+    [InlineData("all")]
+    public void A_missing_guide_does_not_hold_up_the_site(string without)
+    {
+        Guides(without);
+        Plugins();
+        Scripts();
+        using var home = Read("index.html");
+        if (without == "all")
+        {
+            Assert.Null(home.QuerySelector("a[href$='/scripting/']"));
+        }
+        else
+        {
+            using var page = Read(without + "/index.html");
+            Assert.Contains("guides aren't on this site yet", page.Body!.TextContent, StringComparison.Ordinal);
+            var section = without == "windows" ? "mac" : "windows";
+            foreach (var topic in new[] { "scripting", "games", "plugins" })
+            {
+                Assert.NotNull(home.QuerySelector($"a[href='{section}/{topic}/']"));
+            }
+        }
+
+        Assert.Empty(PageCheck.Problems(Site));
+    }
 }
