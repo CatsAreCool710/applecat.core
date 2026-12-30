@@ -53,6 +53,50 @@ public static class ErrorLog
         }
     }
 
+    /// <summary>The settings file itself couldn't keep this for next time.</summary>
+    internal static void Unsaved(string problem)
+    {
+        if (Path is not { } path)
+        {
+            return;
+        }
+
+        lock (Lock)
+        {
+            Write("Settings couldn't be saved: " + problem);
+            try
+            {
+                PrivateFile.Create(path + ".unsaved").Dispose();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The folder with the log may be full too.
+            }
+        }
+    }
+
+    internal static bool TakeUnsaved()
+    {
+        lock (Lock)
+        {
+            if (Path is not { } path || !File.Exists(path + ".unsaved"))
+            {
+                return false;
+            }
+
+            try
+            {
+                File.Delete(path + ".unsaved");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Say it even if we can't take the mark away.
+            }
+
+            return true;
+        }
+    }
+
     public static void Write(string text)
     {
         if (Path is null)

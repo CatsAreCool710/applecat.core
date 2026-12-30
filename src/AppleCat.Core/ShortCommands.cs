@@ -105,11 +105,8 @@ public static partial class Commands
             var waiting = c.App.Networks.SelectMany(n => n.StopRejoining()).ToList();
             return Answer(c, waiting.Count == 0 ? "No channel is waiting to be joined again" : $"Not going back to {Phrases.Join(waiting)}");
         }),
-        new("save", "", "Saves all settings now. AppleCat does that by itself too, a moment after each change", c =>
-        {
-            c.App.SaveNow();
-            return Answer(c, "Settings saved");
-        }),
+        new("save", "", "Saves all settings now. AppleCat does that by itself too, a moment after each change", async c =>
+            await c.App.SaveNowAsync() is { } problem ? await Problem(c, "Settings couldn't be saved: " + problem) : await Answer(c, "Settings saved")),
         new("beep", "[SOUND]", "Plays a sound, such as in an alias or a timer. Alone, it is the one for mentions", c =>
             PlaySounds(c, c.Rest.Length > 0 ? c.Rest : Sounds.All.First(s => s.Event == SoundEvent.Mention).File)),
         new("cat", "[-all] FILE", "Shows a text file here that only you see", Cat),

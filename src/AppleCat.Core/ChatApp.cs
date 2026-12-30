@@ -547,6 +547,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public async Task StartAsync()
     {
         await History.ReadyAsync();
+        if (_store is not null && await Task.Run(ErrorLog.TakeUnsaved))
+        {
+            TellProblem("The last changes to your settings weren't saved");
+        }
+
         if (Settings.IsRunning)
         {
             TellProblem("AppleCat didn't close properly last time");
@@ -2284,7 +2289,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     private string? _secretProblem;
 
-    /// <summary>Saves the settings before going on, for when AppleCat closes.</summary>
+    /// <summary>Only for a system sign-out that cannot wait for another turn of the main loop.</summary>
     public void SaveNow() => Save(static (store, settings) =>
     {
         store.Save(settings);
@@ -2292,9 +2297,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }).GetAwaiter().GetResult();
 
     /// <summary>Saves the settings while the window goes on, however slow the disk is.</summary>
-    private Task SaveAsync() => Save(static (store, settings) => store.SaveAsync(settings));
+    private Task<string?> SaveAsync() => Save(static (store, settings) => store.SaveAsync(settings));
 
-    private async Task Save(Func<SettingsStore, Settings, Task> save)
+    /// <summary>Saves while the window goes on. Returns the problem for the caller to tell, or null.</summary>
+    public Task<string?> SaveNowAsync() => Save(static (store, settings) => store.SaveAsync(settings), tells: false);
+
+    private async Task<string?> Save(Func<SettingsStore, Settings, Task> save, bool tells = true)
     {
         _saveAt = _saveSometimeAt = null;
         RememberOpen();
@@ -2311,16 +2319,20 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 await save(_store, WithoutSecrets());
                 _savingProblem = null;
             }
+
+            return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         {
             // A virus scanner can be in the way for a moment.
             _saveSometimeAt ??= Clock.GetTimestamp();
-            if (IsNews(e.Message, ref _savingProblem))
+            if (tells && IsNews(e.Message, ref _savingProblem))
             {
                 Report(e);
                 Announcer.Problem("Settings couldn't be saved: " + e.Message);
             }
+
+            return e.Message;
         }
     }
 
@@ -2445,7 +2457,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>How long servers may take to say goodbye.</summary>
+    /// <summary>How long to wait for each save and for servers to say goodbye.</summary>
     public TimeSpan LeavingLimit { get; set; } = TimeSpan.FromSeconds(7);
 
     /// <summary>
@@ -2474,12 +2486,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Finish(Programs.CloseAll);
         SoundsToHear = 0;
         Finish(RawLog.Dispose);
-        SaveNow();
+        await FinishAsync(() => SaveAsync().WaitAsync(LeavingLimit));
 
         await FinishAsync(() => LeaveAllAsync().WaitAsync(LeavingLimit));
         Finish(() => StopImportingLog());
         Settings.IsRunning = false;
-        SaveNow();
+        await FinishAsync(LastSaveAsync);
         try
         {
             await History.DisposeAsync();
@@ -2515,6 +2527,24 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             }
         }
 #pragma warning restore CA1031
+
+        async Task LastSaveAsync()
+        {
+            string? problem;
+            try
+            {
+                problem = await SaveNowAsync().WaitAsync(LeavingLimit);
+            }
+            catch (TimeoutException e)
+            {
+                problem = e.Message;
+            }
+
+            if (problem is not null)
+            {
+                await Task.Run(() => ErrorLog.Unsaved(problem)).WaitAsync(LeavingLimit);
+            }
+        }
 
         async Task LeaveAllAsync()
         {

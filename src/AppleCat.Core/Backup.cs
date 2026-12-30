@@ -117,7 +117,11 @@ public static class Backup
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentException.ThrowIfNullOrEmpty(path);
-        app.SaveNow();
+        if (await app.SaveNowAsync() is { } problem)
+        {
+            app.TellProblem("Settings couldn't be saved: " + problem);
+        }
+
         // What has passwords in it goes with the passwords, as in the file of the settings.
         var settings = app.WithoutSecrets();
         settings.IsRunning = false;
