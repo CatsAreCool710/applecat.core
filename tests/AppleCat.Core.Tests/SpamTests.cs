@@ -65,6 +65,63 @@ public class SpamTests
         Assert.Single(t.Listener.Said, s => s.Contains("isn't a time", StringComparison.Ordinal));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_flood_in_two_places_keeps_the_original_entry(bool stops) => OneThread.Run(async () =>
+    {
+        await using var t = Start(out var cats);
+        (t.App.Preferences.AutoIgnoreLevels, t.App.Preferences.AutoIgnoreLines) = (Levels.Public | Levels.Msgs, 2);
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/ignore *!u@h CTCPS"));
+        for (var i = 1; i <= 3; i++)
+        {
+            Say(t, "bob", $"line {i}", "me");
+            Say(t, "bob", $"line {i}");
+        }
+
+        Assert.Equal(3, t.Network.IgnoredEntries.Count);
+        if (stops)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, cats, "/unignore *!u@h"));
+            Assert.Empty(t.Network.IgnoredEntries);
+        }
+        else
+        {
+            _clock.Advance(TimeSpan.FromMinutes(5));
+            t.App.Tick();
+            Assert.Equal("*!u@h CTCPS", Assert.Single(t.Network.Config.Ignored));
+        }
+    });
+
+    [Fact]
+    public void Spam_does_not_replace_other_entries() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out _);
+        t.App.Preferences.SpamIgnoreMinutes = 5;
+        t.Network.Config.Ignored = ["*!u@h CTCPS", "*!u@h JOINS -until 2039-01-01T01:00:00Z", "*!u@h PUBLIC -pattern *rare*"];
+        for (var i = 1; i <= 3; i++)
+        {
+            Say(t, "ann", $"Cheap fish for everyone here! {i}");
+        }
+
+        Assert.Equal(4, t.Network.IgnoredEntries.Count);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        t.App.Tick();
+        Assert.Equal(3, t.Network.Config.Ignored.Count);
+    });
+
+    [Fact]
+    public void A_permanent_entry_that_covers_the_flood_is_enough() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out _);
+        (t.App.Preferences.AutoIgnoreLevels, t.App.Preferences.AutoIgnoreLines) = (Levels.Public, 1);
+        t.Network.Config.Ignored = ["*!u@h PUBLIC MSGS"];
+        var source = new IrcSource("bob", "u", "h");
+        Assert.False(t.Network.AutoIgnore.Count(source, Levels.Public));
+        Assert.True(t.Network.AutoIgnore.Count(source, Levels.Public));
+        Assert.Equal("*!u@h PUBLIC MSGS", Assert.Single(t.Network.Config.Ignored));
+    });
+
     [Fact]
     public void Whoever_floods_is_ignored_for_a_while() => OneThread.Run(async () =>
     {

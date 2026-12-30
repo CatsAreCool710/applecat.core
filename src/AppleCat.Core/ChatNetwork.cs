@@ -2469,6 +2469,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.SilenceAll();
     }
 
+    internal void IgnoreForAWhile(string mask, string what)
+    {
+        Config.Ignored = IgnoredLines.WithForAWhile(Config.Ignored, mask, what);
+        App.SaveSoon();
+        App.SilenceAll();
+    }
+
     /// <summary>Whom and what is ignored here, and on every network.</summary>
     public IReadOnlyList<IgnoredEntry> IgnoredEntries
     {
@@ -3436,7 +3443,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             // With the address, as whoever floods a channel has another nick soon.
             var mask = e.Sender is { User.Length: > 0, Host.Length: > 0 } ? $"*!{e.Sender.User}@{e.Sender.Host}" : sender;
-            SetIgnored(mask, true, IgnoredLines.WriteUntil(App.Clock.GetUtcNow().AddMinutes(App.Preferences.SpamIgnoreMinutes)));
+            IgnoreForAWhile(mask, IgnoredLines.WriteUntil(App.Clock.GetUtcNow().AddMinutes(App.Preferences.SpamIgnoreMinutes)));
             Tell(own, LineKind.Info, Levels.ClientNotice, $"Ignoring {sender} for {Phrases.Count(App.Preferences.SpamIgnoreMinutes, "minute")}, for spam. /unignore {mask} ends it");
         }
 

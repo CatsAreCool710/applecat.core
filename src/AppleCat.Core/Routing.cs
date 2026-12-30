@@ -112,6 +112,34 @@ internal sealed record IgnoredLines(string Mask, Levels Levels, string Pattern)
         return all;
     }
 
+    /// <summary>Floods and spam can renew a temporary entry but must leave the user's other choices alone.</summary>
+    public static List<string> WithForAWhile(List<string> list, string mask, string what)
+    {
+        var added = Parse($"{mask} {what}");
+        List<string> all = [];
+        foreach (var entry in list)
+        {
+            var known = Parse(entry);
+            if (!known.IsExcept && known.Pattern.Length == 0 && known.Mask.Equals(mask, StringComparison.OrdinalIgnoreCase))
+            {
+                if (known.Until is null && (known.Levels & Levels.Marks) == Levels.None && (known.Levels & added.Levels) == added.Levels)
+                {
+                    return list;
+                }
+
+                if (known.Until is not null && known.Levels == added.Levels)
+                {
+                    continue;
+                }
+            }
+
+            all.Add(entry);
+        }
+
+        all.Add($"{mask} {what}");
+        return all;
+    }
+
     /// <summary>Those that aren't over.</summary>
     public static List<string> Current(List<string> list, DateTimeOffset now) => [.. list.Where(i => Parse(i).Until is not { } until || until > now)];
 
