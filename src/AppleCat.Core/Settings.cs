@@ -1437,7 +1437,7 @@ public sealed class Preferences : ISoundChoice
 
     public int AutoIgnoreSeconds { get; set; } = 8;
 
-    /// <summary>A private chat goes along when someone writes from another nick, but the same address.</summary>
+    /// <summary>A private chat goes along when someone writes from another nick, but the same account and address.</summary>
     public bool FollowsChats { get; set; } = true;
 
     /// <summary>Who goes away and comes back is only shown in the channel that is open, and not in all of them.</summary>
@@ -2193,6 +2193,9 @@ public sealed class Settings
     /// <summary>Which of the aliases, keys and other commands that are kept a script set, by a sum of each.</summary>
     public List<string> ScriptCommands { get; set; } = [];
 
+    /// <summary>The user was told of networks of a bouncer that send the same password on connecting, as one may have it from the other.</summary>
+    public bool HasToldCopiedCommands { get; set; }
+
     /// <summary>What the user chose for scripts and plugins, by name.</summary>
     public Dictionary<string, Extensions.ExtensionConfig> Extensions { get; set; } = [];
 
@@ -2586,6 +2589,7 @@ public sealed partial class SettingsStore(string folder)
             network.OtherNicks ??= [];
             network.Channels ??= [];
             network.CommandsOnConnect ??= [];
+            network.CertificateFile = OwnCertificate.PathFor(network.CertificateFile ?? "");
             network.UserModes ??= "";
             network.LogName = LogStyle.WhyNotName(network.LogName ?? "") is null ? network.LogName : null;
             network.TimedModes ??= [];

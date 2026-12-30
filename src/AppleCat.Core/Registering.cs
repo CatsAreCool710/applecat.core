@@ -33,15 +33,20 @@ public sealed record AccountAnswer(bool IsDone, bool NeedsCode, string Text)
 /// <summary>Making an account with the server itself. Other networks have NickServ for that.</summary>
 public sealed partial class ChatNetwork
 {
+    /// <summary>What servers answer when no account is made. Some of these words are used for other commands too.</summary>
     private static readonly string[] RegisterProblems =
     [
         "ACCOUNT_EXISTS", "BAD_ACCOUNT_NAME", "ACCOUNT_NAME_MUST_BE_NICK", "NEED_NICK", "ALREADY_AUTHENTICATED", "WEAK_PASSWORD", "UNACCEPTABLE_PASSWORD",
         "INVALID_EMAIL", "UNACCEPTABLE_EMAIL", "INVALID_CODE", "COMPLETE_CONNECTION_REQUIRED", "TEMPORARILY_UNAVAILABLE", "INVALID_PARAMS", "DISALLOWED",
+        "INVALID_PASSWORD", "INVALID_USERNAME", "ALREADY_REGISTERED", "USERNAME_EXISTS", "UNKNOWN_ERROR",
     ];
 
     private const int LongestPassword = 300;
 
     private TaskCompletionSource<AccountAnswer>? _registering;
+
+    /// <summary>The account that it is about, or * for that of our nick.</summary>
+    private string _registeringWhat = "*";
 
     /// <summary>An account that waits for its code, with the password it was made with.</summary>
     private (string Account, string Password)? _unverified;
@@ -111,7 +116,7 @@ public sealed partial class ChatNetwork
     {
         var answer = new TaskCompletionSource<AccountAnswer>();
         _registering?.TrySetCanceled();
-        _registering = answer;
+        (_registering, _registeringWhat) = (answer, words[0]);
         try
         {
             return await SendAsync(command, words) ? await answer.Task.WaitAsync(TimeSpan.FromSeconds(60), App.Clock)
@@ -147,16 +152,18 @@ public sealed partial class ChatNetwork
         if (message.Command.ToUpperInvariant() is "PRIVMSG" or "NS" or "NICKSERV" or "AUTHSERV"
             && CommandCall.Split(text).First.ToUpperInvariant() is "IDENTIFY" or "LOGIN" or "AUTH" or "ID")
         {
-            _newPassword = null;
+            (_newPassword, _offered) = (null, null);
         }
     }
 
     /// <summary>Logs in to an account whenever the network connects.</summary>
     public void KeepLogin(string account, string password)
     {
-        (Config.Account, Config.Login, Config.KnownLogin) = (account, Can("sasl") ? LoginKind.Password : LoginKind.NickServ, "");
+        // The better way where the server has it, and nobody can listen.
+        (Config.Account, Config.Login, Config.KnownLogin) = (account, OffersSasl && IsConnectionEncrypted ? LoginKind.Password : LoginKind.NickServ, "");
         App.Secrets.Keep(Core.Secrets.Account(Config.Id), password);
         App.SaveSoon();
+        RefreshSettings();
     }
 
     private void LoggedIn(string account)
@@ -164,6 +171,12 @@ public sealed partial class ChatNetwork
         // NickServ may have refused it, and then a login that works is with another password.
         var made = _newPassword;
         _newPassword = null;
+        if (_offered is { } offered && Names.Equals(account, offered.Nick))
+        {
+            _offered = null;
+            KeepOffered(offered, account);
+        }
+
         if (made is var (password, nick, at) && Names.Equals(account, nick) && App.Clock.GetElapsedTime(at) < TimeSpan.FromMinutes(10))
         {
             KeepLogin(account, password);
@@ -175,7 +188,10 @@ public sealed partial class ChatNetwork
     private bool TakeAccountAnswer(IrcEvent e) => _registering is { } waiting && e switch
     {
         AccountCreatedEvent made => waiting.TrySetResult(new AccountAnswer(!made.NeedsVerification, made.NeedsVerification, made.Text)),
-        ServerReplyEvent { Severity: ReplySeverity.Error } no when RegisterProblems.Contains(no.Code) => waiting.TrySetResult(new AccountAnswer(false, false, no.Text)),
+        ServerReplyEvent { Severity: ReplySeverity.Error } no when RegisterProblems.Contains(no.Code, StringComparer.OrdinalIgnoreCase) && IsAboutAccount(no) => waiting.TrySetResult(new AccountAnswer(false, false, no.Text)),
         _ => false,
     };
+
+    /// <summary>The library doesn't say which command was refused, but the answer names what it was about: here an account, and otherwise a channel or a person.</summary>
+    private bool IsAboutAccount(ServerReplyEvent no) => no.Context is not [var about, ..] || about == "*" || Names.Equals(about, _registeringWhat) || (_registeringWhat == "*" && Names.Equals(about, Nick));
 }

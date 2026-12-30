@@ -137,6 +137,58 @@ public class SpamTests
         Assert.Contains("names 3 people", string.Join(" ", t.Network.Spam.Caught.Select(c => c.Reason)), StringComparison.OrdinalIgnoreCase);
     });
 
+    private void SayFrom(TestApp t, string who, string host, string text) =>
+        t.Network.Handle(new MessageEvent { Sender = new IrcSource(who, "u", host), Conversation = "#a", Text = text, Kind = MessageKind.Message, Time = _clock.GetUtcNow() });
+
+    [Fact]
+    public void Nobody_is_spam_for_what_others_repeat() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out var cats);
+        (t.App.Preferences.HidesSpam, t.App.Preferences.SpamIgnoreMinutes) = (true, 5);
+        const string text = "Good morning to all of you";
+        int From(string nick) => cats.Lines.Count(l => l.IsChat && l.Sender == nick);
+
+        // Two others repeat her, and she says it again, also when her first one is long ago.
+        SayFrom(t, "ann", "a.test", text);
+        _clock.Advance(TimeSpan.FromSeconds(t.App.Preferences.SpamSeconds - 10));
+        SayFrom(t, "x1", "x1.test", text);
+        SayFrom(t, "x2", "x2.test", text);
+        SayFrom(t, "x1", "x1.test", text);
+        _clock.Advance(TimeSpan.FromSeconds(20));
+        SayFrom(t, "Ann", "a.test", text);
+        SayFrom(t, "x2", "x2.test", text);
+        Assert.Equal((1, 1, 1, 0), (From("ann"), From("Ann"), From("x1"), From("x2")));
+
+        // Nobody is ignored for what several wrote.
+        Assert.Empty(t.Network.IgnoredEntries);
+
+        // What she repeats doesn't make spam of somebody else's answer.
+        SayFrom(t, "ann", "a.test", "Is anyone here at all");
+        SayFrom(t, "ann", "a.test", "Is anyone here at all");
+        SayFrom(t, "bob", "b.test", "Is anyone here at all?");
+        Assert.Equal(1, From("bob"));
+
+        // But three times from her is as with anyone.
+        SayFrom(t, "ann", "a.test", "Is anyone here at all");
+        Assert.Contains("a.test", Assert.Single(t.Network.IgnoredEntries).Mask, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("x1", "x2", "x3")]
+    [InlineData("x1", "x1", "x1")]
+    public void One_who_repeats_it_is_ignored_with_any_nick(params string[] nicks) => OneThread.Run(async () =>
+    {
+        await using var t = Start(out _);
+        t.App.Preferences.SpamIgnoreMinutes = 5;
+        foreach (var nick in nicks)
+        {
+            Assert.Empty(t.Network.IgnoredEntries);
+            SayFrom(t, nick, "same.test", "Come and see my new site");
+        }
+
+        Assert.Equal("*!u@same.test", Assert.Single(t.Network.IgnoredEntries).Mask);
+    });
+
     [Theory]
     [InlineData("NickSerV", "hello", null)]
     [InlineData("N1ckServ", "Your password is needed", "isn't NickServ")]

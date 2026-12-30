@@ -45,7 +45,7 @@ public sealed partial class ChatNetwork
 
     private async Task<bool> LogInAsync(string? account, string? password, bool mayTellNickServ)
     {
-        _newPassword = null;
+        (_newPassword, _offered) = (null, null);
         if (!IsConnected || _irc is not { } irc)
         {
             return Failed("Not connected");
@@ -65,7 +65,7 @@ public sealed partial class ChatNetwork
         {
             if (account is null && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } saved)
             {
-                return mayTellNickServ ? await IdentifyAsync(Config.Account, saved) : NotKnown();
+                return mayTellNickServ ? await IdentifyAsync(Config.LoginAccount, saved) : NotKnown();
             }
 
             return Failed(Config.Bouncer == BouncerKind.None
@@ -153,52 +153,20 @@ public sealed partial class ChatNetwork
     }
 
     /// <summary>DALnet only takes passwords that go to its services by their whole name.</summary>
-    private string NickServName => Config.NickServName.Length > 0 ? Config.NickServName : Config.Host.EndsWith("dal.net", StringComparison.OrdinalIgnoreCase) ? NickServ + "@services.dal.net" : NickServ;
+    internal string NickServName => Config.NickServName.Length > 0 ? Config.NickServName : Config.Host.EndsWith("dal.net", StringComparison.OrdinalIgnoreCase) ? NickServ + "@services.dal.net" : NickServ;
 
     /// <summary>What to tell NickServ. Some know the account only by the nick that asks, so leave that out.</summary>
     private string Identify(string account, string password, string nick) => Config.NickServCommand.Length > 0
         ? NetworkEdits.FillLogin(Config.NickServCommand, account.Length > 0 ? account.Trim() : nick, OneLine(password), nick) :
         "IDENTIFY " + (account.Length == 0 || account.Equals(nick, StringComparison.OrdinalIgnoreCase) ? "" : account.Trim() + " ") + OneLine(password);
 
-    /// <summary>The line that logs in through NickServ on connecting, if that is wanted.</summary>
+    /// <summary>
+    /// The line that logs in through NickServ on connecting, if that is wanted. The server can give us
+    /// another nick than the one that belongs to the account, so the account is named.
+    /// </summary>
     private string? IdentifyLine() =>
-        Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && !ProvesPassword && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password
-            ? $"PRIVMSG {NickServName} :{Identify(Config.Account, password, Config.Nick.Trim())}" : null;
-
-    /// <summary>NickServ asked, and there is no login. One question on each connection.</summary>
-    private async Task OfferLoginAsync(string address)
-    {
-        if (_hasOfferedLogin || !App.Preferences.OffersLogin || Config.Bouncer != BouncerKind.None || Account is not null || App.Client is not { } client)
-        {
-            return;
-        }
-
-        _hasOfferedLogin = true;
-        var answers = await client.AskAsync(new Question($"Log in to {Title}",
-            $"NickServ at {address} says that the nick {Nick} belongs to an account. If it is yours, type its password.",
-            [
-                new("password", "Password") { Kind = Extensions.ExtensionSettingKind.Secret },
-                new("keep", "Log in with it each time I connect", "off") { Kind = Extensions.ExtensionSettingKind.Switch },
-            ])
-        { Yes = "Log in" });
-        if (answers is not [{ Length: > 0 } password, var keep] || !IsConnected || _nickServ != address)
-        {
-            return;
-        }
-
-        if (keep == "on")
-        {
-            // The better way where the server has it, and nobody can listen.
-            Config.Login = _capabilities.Contains("sasl") && Config.UseTls ? LoginKind.Password : LoginKind.NickServ;
-            (Config.Account, Config.KnownLogin) = (Nick, "");
-            App.Secrets.Keep(Core.Secrets.Account(Config.Id), password);
-            App.SaveSoon();
-        }
-
-        await IdentifyAsync(Nick, password);
-    }
-
-    private bool _hasOfferedLogin;
+        NickServPassword is { } password && !ProvesPassword && !TakesOnlyPassword
+            ? $"PRIVMSG {NickServName} :{Identify(Config.Account, password, NamesAccount ? "" : Config.Nick.Trim())}" : null;
 
     // ---- QuakeNet, whose Q takes a proof of the password in place of the password.
 
@@ -240,7 +208,7 @@ public sealed partial class ChatNetwork
     {
         _hasOfferedLogin = false;
         _proving = null;
-        _newPassword = null;
+        (_newPassword, _offered) = (null, null);
         _nickServ = null;
         _identifiedAt = null;
         _answered = 0;
@@ -276,6 +244,16 @@ public sealed partial class ChatNetwork
         if (remark == SoundEvent.Identified && address == _nickServ)
         {
             NickServWasRight();
+        }
+
+        if (remark is SoundEvent.Identified or SoundEvent.IdentifyFailed)
+        {
+            if (remark == SoundEvent.IdentifyFailed && AnswerWithoutAccount(address))
+            {
+                return;
+            }
+
+            OfferAnswered(address, remark == SoundEvent.Identified);
         }
 
         if (remark == SoundEvent.Identify && !HasLogin)

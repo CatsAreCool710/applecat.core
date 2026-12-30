@@ -35,7 +35,8 @@ public sealed partial class SpamGuard(ChatNetwork network)
     /// <summary>Services that people like to pass for.</summary>
     private static readonly string[] Services = ["NickServ", "ChanServ", "MemoServ", "HostServ", "OperServ", "AuthServ", "SaslServ", "BouncerServ"];
 
-    private readonly Queue<(long At, string Nick, string Text)> _said = [];
+    /// <summary>What was said, from which address, and who said it first.</summary>
+    private readonly Queue<(long At, string Nick, string Address, string Text, string First)> _said = [];
     private readonly List<SpamMessage> _caught = [];
     private readonly HashSet<string> _warned = new(StringComparer.OrdinalIgnoreCase);
 
@@ -44,8 +45,18 @@ public sealed partial class SpamGuard(ChatNetwork network)
 
     public void Forget() => _caught.Clear();
 
-    /// <summary>Why a message is spam, or null when it isn't. It is remembered, to know the next ones by.</summary>
-    internal string? Check(string nick, Conversation? channel, string where, string text, DateTimeOffset time)
+    /// <summary>
+    /// Why a message is spam, or null when it isn't. It is remembered, to know the next ones by. Others can
+    /// repeat what somebody said, so whoever said it first counts only by what came from them, and nobody
+    /// is to be ignored for what others wrote.
+    /// </summary>
+    /// <param name="nick">Who wrote it.</param>
+    /// <param name="address">Their user name and host, or empty when they aren't known.</param>
+    /// <param name="channel">The channel, or null in private.</param>
+    /// <param name="where">Its name, for the list.</param>
+    /// <param name="text">What they wrote.</param>
+    /// <param name="time">When.</param>
+    internal (string Reason, bool IsAllTheirs)? Check(string nick, string address, Conversation? channel, string where, string text, DateTimeOffset time)
     {
         var p = network.App.Preferences;
         if (!p.GuardsSpam || network.Strangers.IsFamiliar(nick) || channel?.FindPerson(nick)?.Member.Status.Length > 0)
@@ -60,13 +71,18 @@ public sealed partial class SpamGuard(ChatNetwork network)
         }
 
         string? reason = null;
+        var isAllTheirs = true;
         var letters = string.Concat(text.Where(char.IsLetter)).ToLowerInvariant();
-        _said.Enqueue((now, nick, letters));
+        var before = letters.Length >= FewestLetters ? _said.FirstOrDefault(s => s.Text == letters).First : null;
+        _said.Enqueue((now, nick, address, letters, before ?? nick));
         if (letters.Length >= FewestLetters)
         {
             // It can come from many nicks, with other numbers at the end each time.
             var same = _said.Where(s => s.Text == letters).ToList();
-            if (same.Count >= p.SpamRepeats)
+            var theirs = same.Count(s => network.Names.Equals(s.Nick, nick) || (address.Length > 0 && s.Address.Equals(address, StringComparison.OrdinalIgnoreCase)));
+            isAllTheirs = theirs >= p.SpamRepeats;
+            var isFirst = before is null || network.Names.Equals(before, nick);
+            if (isAllTheirs || (!isFirst && same.Count(s => !network.Names.Equals(s.Nick, before)) + 1 >= p.SpamRepeats))
             {
                 reason = same.Select(s => s.Nick).Distinct(network.Names).Count() is > 1 and var many ? $"{many} people wrote the same" : $"Written {same.Count} times";
             }
@@ -75,7 +91,7 @@ public sealed partial class SpamGuard(ChatNetwork network)
         if (reason is null && channel is not null && p.SpamNames > 0
             && text.Split([' ', ',', ':', ';'], StringSplitOptions.RemoveEmptyEntries).Select(w => w.TrimStart('@')).Distinct(network.Names).Count(w => channel.FindPerson(w) is not null) is var names && names >= p.SpamNames)
         {
-            reason = $"Names {names} people";
+            (reason, isAllTheirs) = ($"Names {names} people", true);
         }
 
         if (reason is not null)
@@ -87,7 +103,7 @@ public sealed partial class SpamGuard(ChatNetwork network)
             }
         }
 
-        return reason;
+        return reason is null ? null : (reason, isAllTheirs);
     }
 
     /// <summary>What to be careful about with a private message, or null. The same is said once for each person.</summary>

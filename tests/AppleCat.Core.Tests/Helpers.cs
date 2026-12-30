@@ -44,6 +44,16 @@ internal sealed class Listener : ISpeaker
 /// <summary>Runs a test on one thread, as the window does.</summary>
 internal static class OneThread
 {
+    /// <summary>
+    /// Each test holds a thread while it waits, and new ones come slowly. With enough from the start, the
+    /// servers of other tests answer in time on a busy computer too.
+    /// </summary>
+    static OneThread()
+    {
+        ThreadPool.GetMinThreads(out var workers, out var ports);
+        _ = ThreadPool.SetMinThreads(Math.Max(workers, 100), ports);
+    }
+
     public static bool IsOn => SynchronizationContext.Current is Context
         || SynchronizationContext.Current?.GetType().Name == "DispatcherSynchronizationContext";
 
@@ -226,7 +236,7 @@ internal sealed class ScriptedServer : IDisposable
     /// <summary>The name and password that the client logged in with.</summary>
     public string Login { get; private set; } = "";
 
-    public async Task Accept(string capabilities = "", string tokens = "")
+    public async Task Accept(string capabilities = "", string tokens = "", string nick = "me")
     {
         _client?.Dispose();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
@@ -257,7 +267,7 @@ internal sealed class ScriptedServer : IDisposable
             await Send(":s 900 me me!u@h me :You are logged in", ":s 903 me :Done");
         }
 
-        await Send(":s 001 me :Welcome me!u@h", $":s 005 me {tokens}CHANTYPES=# PREFIX=(ov)@+ MODES=4 :ok", ":s 376 me :End");
+        await Send($":s 001 {nick} :Welcome {nick}!u@h", $":s 005 {nick} {tokens}CHANTYPES=# PREFIX=(ov)@+ MODES=4 :ok", $":s 376 {nick} :End");
     }
 
     public async Task Send(params string[] lines)

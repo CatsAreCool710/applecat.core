@@ -2034,6 +2034,7 @@ Settings.CatalogCheckedAt
 Settings.CatalogTrouble
 Settings.DialogSizes
 Settings.Extensions
+Settings.HasToldCopiedCommands
 Settings.IsRunning
 Settings.IsSetUp
 Settings.LastVersion

@@ -90,6 +90,11 @@ public static partial class Commands
         static bool IsPlace(string word) => Verbs.Of("network").Contains(word);
     }
 
+    /// <summary>/connect takes what /server does. The words of a network's name are no password.</summary>
+    private static bool HasConnectSecret(string typed) => HasNetworkSecret("server", "connect " + typed)
+        && (typed.Contains('.', StringComparison.Ordinal) || typed.Contains(':', StringComparison.Ordinal)
+            || CommandCall.Split(CommandCall.Split(typed).After).First.TrimStart('+') is { Length: > 0 } port && port.All(char.IsAsciiDigit));
+
     private static async Task<bool> Network(CommandCall c)
     {
         var app = c.App;
@@ -499,7 +504,8 @@ public static partial class Commands
         bool? joins = typed.Has("auto") || (what == "add" && saysNothing) ? true : typed.Has("noauto") ? false : null;
         network.KeepChannel(channel, after.Count == 0 ? null : after[0] == "-" ? "" : after[0], joins,
             typed.Has("bots") ? typed["bots"] : null, typed.Has("botcmd") ? NetworkDraft.JoinCommands(NetworkDraft.ReadCommands(typed["botcmd"])) : null);
-        return await Answer(c, $"{(known is null ? "Added" : "Changed")} {channel} {(known is null ? "to" : "in")} {network.Title}");
+        var lacksBot = network.Config.Channels.Find(k => network.Names.Equals(k.Name, channel)) is { } kept && ChatNetwork.LacksBot(kept, c.App.Secrets.Find(Secrets.ChannelCommand(network.Config.Id, kept.Name)));
+        return await Answer(c, $"{(known is null ? "Added" : "Changed")} {channel} {(known is null ? "to" : "in")} {network.Title}{(lacksBot ? ". " + ChatNetwork.WithoutBot(channel) : "")}");
     }
 
     private static void ListChannels(CommandCall c, ChatNetwork network)

@@ -46,6 +46,25 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public void A_certificate_is_found_on_every_system() => OneThread.Run(async () =>
+    {
+        // As it was saved on Windows before, and as it is saved now.
+        Directory.CreateDirectory(In("one", "certificates"));
+        File.WriteAllText(In("one", "certificates", "a.pfx"), "x");
+        File.WriteAllText(In("one", "settings.json"), """{"Networks":[{"Name":"Net","CertificateFile":"certificates\\a.pfx"},{"Name":"Own","CertificateFile":"D:\\keys\\a.pfx"},{"Name":"None","CertificateFile":null}]}""");
+        var settings = new SettingsStore(In("one")).Load();
+        Assert.Equal(["certificates/a.pfx", @"D:\keys\a.pfx", ""], settings.Networks.Take(3).Select(n => n.CertificateFile));
+
+        await using var t = new TestApp(folder: In("one"), settings: settings);
+        Assert.True(File.Exists(t.App.Networks[0].CertificatePath));
+        var (made, password) = OwnCertificate.MakeFor(t.App, t.App.Networks[0].Config);
+        Assert.StartsWith("certificates/", made, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(In("one"), made)));
+        var (copied, _) = OwnCertificate.CopyFor(t.App, new NetworkConfig { Id = "other" }, Path.Combine(In("one"), made), "", password);
+        Assert.StartsWith("certificates/other-", copied, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void Everything_comes_back_on_another_computer() => OneThread.Run(async () =>
     {
         var path = await MakeAsync(hasHistory: true, "secret");

@@ -115,6 +115,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _asked = new Dictionary<string, long>(Names);
         _renamed = new Dictionary<string, (string, DateTimeOffset, bool)>(Names);
         _newKeys = new Dictionary<string, string>(Names);
+        _linkKeys = new Dictionary<string, string>(Names);
+        _joinsAsked = new HashSet<string>(Names);
+        _claimed = new Dictionary<string, JoinedEvent>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
         _readAsked = new Dictionary<string, TaskCompletionSource<DateTimeOffset?>>(Names);
         Strangers = new Strangers(this);
@@ -235,6 +238,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (_newChats.Count >= MostNewChats)
         {
+            TellMany("Many people write at once. Further ones are in the server's buffer");
             return false;
         }
 
@@ -618,6 +622,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 _irc.UpdateSettings(BuildSettings(null));
             }
 
+            if (_certificateProblem is { } problem && !IsConnected)
+            {
+                Tell(null, LineKind.Error, Levels.ClientError, $"Your certificate couldn't be read: {problem.TrimEnd('.')}, so the server doesn't get it");
+            }
+
             _irc.WatchFor(FriendsToWatch);
             _irc.Connect(server);
             App.Announcer.Connection(this, IsConnected ? "already connected" : "connecting");
@@ -715,10 +724,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public void Reconfigure(NetworkConfig config)
     {
         // What happened while it was being edited stays.
-        var oldTitle = Title;
+        var (oldTitle, before) = (Title, Config.Channels);
         config.KeepStateOf(Config);
         config.AcceptedCertificates = config.Servers.Any(s => Config.Servers.Any(o => o.Host.Equals(s.Host, StringComparison.OrdinalIgnoreCase))) ? Config.AcceptedCertificates : [];
         Config = config;
+        foreach (var gone in before.Where(b => !config.Channels.Exists(c => Names.Equals(c.Name, b.Name)) && Find(b.Name) is not { IsIn: true }).ToList())
+        {
+            ForgetSecretsOf(gone.Name);
+        }
+
         ForgetPreferences();
         if (Title != oldTitle)
         {
@@ -842,6 +856,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Why the certificate couldn't be read the last time, where the login works without it, or null.</summary>
+    private string? _certificateProblem;
+
     internal NetworkSettings BuildSettings(DateTimeOffset? seenUpTo)
     {
         var (c, its) = (Config, Preferences);
@@ -851,6 +868,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         // It is shown to the server whatever the login, or no account could ever be told of it.
         X509Certificate2? certificate = null;
+        _certificateProblem = CertificatePath is { } gone && !File.Exists(gone) ? $"There is no file {gone}" : null;
         if (CertificatePath is { } file && (c.NeedsCertificate || File.Exists(file)))
         {
             try
@@ -859,7 +877,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
             catch (Exception e) when (!c.NeedsCertificate && e is CryptographicException or IOException or UnauthorizedAccessException)
             {
-                // The password still works.
+                // The password still works. The user hears of it when they connect.
+                _certificateProblem = e.Message;
             }
         }
 
@@ -913,7 +932,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
-            Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null))],
+            Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, _linkKeys.GetValueOrDefault(ch.Name) ?? (ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null)))],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = c.ProxyUse != ProxyUse.On ? UsesProxy ? App.Proxy : null : new ProxySettings
             {
@@ -2184,11 +2203,30 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Keys that channels are being joined with. Only one that works is kept.</summary>
     private readonly Dictionary<string, string> _newKeys;
 
+    /// <summary>Those that came with a link, for joining as soon as there is a connection.</summary>
+    private readonly Dictionary<string, string> _linkKeys;
+
+    /// <summary>A key from a link was tried, or the user wants something else. The one that is saved counts again.</summary>
+    private void ForgetLinkKey(string channel)
+    {
+        if (_linkKeys.Remove(channel))
+        {
+            RefreshSettings();
+        }
+    }
+
     public Task<bool> JoinAsync(string channel, string? key = null)
     {
         foreach (var name in channel.Split(','))
         {
             _newKeys.Remove(name);
+            ForgetLinkKey(name);
+            _joinsAsked.Add(name);
+        }
+
+        if (OpenClaimed(channel.Split(',')) is { } opened)
+        {
+            return opened;
         }
 
         foreach (var (name, itsKey) in channel.Split(',').Zip((key ?? "").Split(',')).Where(k => k.Second.Length > 0))
@@ -3127,6 +3165,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case ChannelForwardedEvent e:
                 Tell(Find(e.Channel), LineKind.Info, Levels.ClientNotice, $"{e.Channel} sends you on to {e.To}", e, place: Preferences.ChannelErrorsGo);
+                if (_joinsAsked.Remove(e.Channel))
+                {
+                    _joinsAsked.Add(e.To);
+                }
+
                 App.JoinsInstead(this, e.Channel, e.To);
                 break;
             case ChannelKeyChangedEvent { IsHistory: false } e when Config.Channels.Find(c => Names.Equals(c.Name, e.Channel)) is { } known:
@@ -3150,6 +3193,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 {
                     // Trying again wouldn't help, whatever it was before.
                     _newKeys.Remove(e.Channel);
+                    ForgetLinkKey(e.Channel);
+                    _joinsAsked.Remove(e.Channel);
                     _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, e.Channel)) ?? "");
                 }
 
@@ -3322,10 +3367,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        if (isPrivate && !isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None)
-        {
-            FollowChat(e, name!);
-        }
+        var sameAddress = isPrivate && !isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None ? FollowChat(e, name!) : [];
 
         if (isPrivate && !isDirect)
         {
@@ -3375,6 +3417,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             if (!isPrivate)
             {
                 own = MayOpenStray() ? Open(name, ConversationKind.Channel) : null;
+                if (own is null)
+                {
+                    TellMany("The server sends messages from many channels that you aren't in. Further ones are in its buffer");
+                }
             }
             else if (!isDirect && !e.IsOwn && (level & Preferences.ChatLevels) != Levels.None && !LineRedactor.IsKnownService(name) && !MayOpenChat())
             {
@@ -3384,6 +3430,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 own = OpenChat(name);
                 isNewChat = !e.IsHistory && !isDirect && (!e.IsOwn || TakesWanted(name));
+                if (sameAddress.Count > 0)
+                {
+                    Tell(own, LineKind.Info, Levels.ClientNotice, $"The same address as {Wording.Names(sameAddress)} had. It can be someone else");
+                }
             }
         }
 
@@ -3404,9 +3454,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var isSpam = !e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect && !LineRedactor.IsKnownService(sender, e.Sender.Host)
-            && Spam.Check(sender, isPrivate ? null : own, isPrivate ? sender : name, Irc.Text.FormattedText.Strip(text), e.Time) is not null;
-        if (isSpam && App.Preferences.SpamIgnoreMinutes > 0)
+        var spam = !e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect && !LineRedactor.IsKnownService(sender, e.Sender.Host)
+            ? Spam.Check(sender, e.Sender is { User.Length: > 0, Host.Length: > 0 } ? $"{e.Sender.User}@{e.Sender.Host}" : "", isPrivate ? null : own, isPrivate ? sender : name,
+                Irc.Text.FormattedText.Strip(text), e.Time) : null;
+        var isSpam = spam is not null;
+        if (spam is { IsAllTheirs: true } && App.Preferences.SpamIgnoreMinutes > 0)
         {
             // With the address, as whoever floods a channel has another nick soon.
             var mask = e.Sender is { User.Length: > 0, Host.Length: > 0 } ? $"*!{e.Sender.User}@{e.Sender.Host}" : sender;
@@ -3919,6 +3971,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _motdAskedAt = null;
         _capabilities = [];
         (OfferedCapabilities, RefusedCapabilities, WithdrawnCapabilities) = (ImmutableSortedDictionary<string, string>.Empty, [], []);
+        _claimed.Clear();
+        _toldMany.Clear();
         Profiles.Reset();
         _hasAllChats = false;
         if (_listedAt is not null)
@@ -3959,6 +4013,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         else if (IdentifyLine() is not null)
         {
             _identifiedAt = App.Clock.GetTimestamp();
+            NameAccount();
+        }
+        else if (TakesOnlyPassword && NickServPassword is not null)
+        {
+            TellOnlyPassword(isLessPrivate);
         }
         else if (!isLessPrivate && ProvesPassword && Config is { Login: LoginKind.NickServ, Bouncer: BouncerKind.None } && App.Secrets.Find(Core.Secrets.Account(Config.Id)) is { Length: > 0 } password)
         {
@@ -4027,12 +4086,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        if (!MayOpenJoined(e))
+        {
+            return;
+        }
+
         _closing.Remove(e.Channel);
         if (_newKeys.Remove(e.Channel, out var key))
         {
             App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, e.Channel), key);
         }
 
+        var hadLinkKey = _linkKeys.Remove(e.Channel);
         var where = Open(e.Channel, ConversationKind.Channel);
         where.IsIn = true;
         _kicked.Remove(where.Name);
@@ -4042,6 +4107,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         where.TopicSetBy = "";
         Tell(where, LineKind.Traffic, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts), e, isSaid: false);
         RememberChannel(e.Channel);
+        if (hadLinkKey)
+        {
+            RefreshSettings();
+        }
+
         if (IsSettled)
         {
             App.Sound(SoundEvent.OwnJoin, null);
@@ -4061,6 +4131,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var known = Config.Channels.Find(c => Names.Equals(c.Name, channel));
         if (known is null)
         {
+            ForgetOldCommand(channel);
             Config.Channels.Add(known = new ChannelConfig { Name = channel });
         }
 
@@ -4114,36 +4185,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void ForgetChannel(ChannelConfig channel)
     {
         Config.Channels.Remove(channel);
-        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel.Name), null);
-        App.Secrets.Keep(Core.Secrets.ChannelCommand(Config.Id, channel.Name), null);
+        ForgetSecretsOf(channel.Name);
         RefreshSettings();
         App.SaveSoon();
-    }
-
-    /// <summary>Runs what was set for a channel, once it is known who is in it. $0 is the nick of the bot.</summary>
-    private async Task RunChannelCommandsAsync(Conversation where)
-    {
-        if (Config.Channels.Find(c => Names.Equals(c.Name, where.Name)) is not { } channel
-            || App.Secrets.Find(Core.Secrets.ChannelCommand(Config.Id, channel.Name)) is not { Length: > 0 } commands)
-        {
-            return;
-        }
-
-        var masks = channel.Bots.Split((char[])[' ', ','], StringSplitOptions.RemoveEmptyEntries);
-        var bot = masks.Select(m => where.People.FirstOrDefault(p =>
-            (m[0] != '@' || p.Status.AsSpan().ContainsAny("~&!@")) && BanMasks.Fits(m.TrimStart('@'), p.Member.User, Rules.CaseMapping))).FirstOrDefault(p => p is not null);
-        if (masks.Length > 0 && bot is null)
-        {
-            return;
-        }
-
-        foreach (var command in Commands.SplitCommands(commands))
-        {
-            if (!IsExposed(command))
-            {
-                await App.DoKeptAsync(command, () => Commands.TypedAsync(App, where, Commands.FillNick(command, bot?.Nick ?? "", where)));
-            }
-        }
     }
 
     internal bool JoinsOnConnect(ChannelConfig channel) =>
@@ -4199,12 +4243,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return false;
     }
 
-    /// <summary>Joins a channel whenever the network connects.</summary>
+    /// <summary>Joins a channel whenever the network connects. The key is only kept once it worked.</summary>
     internal void AlwaysJoin(string channel, string? key)
     {
-        if (key is not null)
+        if (string.IsNullOrEmpty(key))
         {
-            App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel), key);
+            ForgetLinkKey(channel);
+        }
+        else
+        {
+            _newKeys[channel] = _linkKeys[channel] = key;
         }
 
         RememberChannel(channel);
@@ -4213,12 +4261,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void ForgetChannel(string channel)
     {
         Config.Channels.RemoveAll(c => Names.Equals(c.Name, channel));
-        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel), null);
+        ForgetSecretsOf(channel);
         App.SaveSoon();
     }
 
     private void Left(string channel, UserInfo who, string text, IrcEvent e, bool isSelf)
     {
+        if (isSelf && !e.IsHistory)
+        {
+            _claimed.Remove(channel);
+        }
+
         var kick = e as KickedEvent;
         if (e.IsHistory || !isSelf)
         {
@@ -4384,30 +4437,34 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// Someone new writes from the address that a chat had last. It is taken for the same person, unless
-    /// the account is another one, the other nick is still around, or something of the chat is only for that nick, such as a key.
+    /// Someone new writes from the address that a chat had last. With the same account it is the same person, unless
+    /// the other nick is still around, or something of the chat is only for that nick, such as a key. Otherwise it can be
+    /// anyone, as many people can share an address. Gives the chats that had it, when nothing says whether it is the same person.
     /// </summary>
-    private void FollowChat(MessageEvent e, string nick)
+    private List<string> FollowChat(MessageEvent e, string nick)
     {
         if (!Preferences.FollowsChats || e.IsHistory || Find(nick) is not null || e.Sender is not { User.Length: > 0, Host.Length: > 0 } || Config.Conversations.Exists(c => Names.Equals(c.Name, nick)))
         {
-            return;
+            return [];
         }
 
         var address = $"{e.Sender.User}@{e.Sender.Host}";
         var fitting = Conversations.Where(c => c.Kind == ConversationKind.Chat && address.Equals(c.CameFrom?.Address, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (fitting is not [var chat] || (e.Account is { } account && chat.CameFrom?.Account is { } earlierAccount && !Names.Equals(account, earlierAccount))
+        static bool IsAccount(string? name) => name is not (null or "" or "*" or "0");
+        var unproven = fitting.Where(c => !IsAccount(e.Account) || !IsAccount(c.CameFrom?.Account)).Select(c => c.Name).ToList();
+        if (fitting.FindAll(c => IsAccount(e.Account) && Names.Equals(e.Account, c.CameFrom?.Account)) is not [var chat]
             || (_renamed.TryGetValue(chat.Name, out var now) && !now.HasGone) || Encrypts(chat.Name) || Otr.StateOf(chat.Name) != OtrState.Off || Config.Friends.Contains(chat.Name, Names)
             || Conversations.Any(c => c.Kind == ConversationKind.Channel && c.FindPerson(chat.Name) is not null))
         {
-            return;
+            return unproven;
         }
 
         var before = chat.Name;
-        Tell(chat, LineKind.Traffic, Levels.Nicks, $"{before} is {nick} now, from the same address", e);
+        Tell(chat, LineKind.Traffic, Levels.Nicks, $"{before} is {nick} now, with the same account and address", e);
         _renamed[nick] = (_renamed.Remove(before, out var earlier) ? earlier.Nick : before, App.Clock.GetUtcNow(), true);
         Strangers.Renamed(before, nick);
         Rename(chat, nick);
+        return [];
     }
 
     private void Rename(Conversation chat, string nick)
@@ -4767,14 +4824,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var key = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, e.OldName));
         if (where.Config is { } config)
         {
             Fish.Rename(config, e.NewName);
         }
 
-        ForgetChannel(e.OldName);
-        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, e.NewName), key);
+        RenameInSettings(e.OldName, e.NewName);
         App.History.Rename(Config.Id, Key(e.OldName), Key(e.NewName));
         where.Name = e.NewName;
         RememberChannel(e.NewName);

@@ -228,6 +228,49 @@ public sealed class GapTests
         Assert.DoesNotContain(a.Lines, l => l.PlainText == "hello");
     });
 
+    [Theory]
+    [InlineData("Fault with Jean Example in it", "Jean")]
+    [InlineData("Fault with ~jexam in it", "jexam")]
+    [InlineData("Fault with jean|gone in it", "jean")]
+    [InlineData("Fault with friendly in it", "friendly")]
+    [InlineData("Fault with [Someone] in it", "someone")]
+    [InlineData("Fault with proxy.home.test in it", "proxy.home")]
+    [InlineData("Fault with other.server.test in it", "other.server")]
+    [InlineData("Fault in the line 'PRIVMSG NickServ :identify hunter2'", "hunter2")]
+    [InlineData("Fault in PASS me:hunter2", "hunter2")]
+    [InlineData("Fault in :me!u@h NICKSERV IDENTIFY hunter2", "hunter2")]
+    [InlineData("Fault in JOIN #cats hunter2", "hunter2")]
+    [InlineData("Fault in PRIVMSG Helper :login me hunter2", "hunter2")]
+    public void The_debug_report_has_no_names_or_passwords_from_errors(string error, string secret) => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var cats);
+        var c = t.Network.Config;
+        (c.RealName, c.UserName, c.AwayNick, c.ProxyHost, c.NickServName) = ("Jean Example", "jexam", "jean|gone", "proxy.home.test", "Helper");
+        c.Friends.Add("friendly");
+        c.OtherServers.Add("other.server.test");
+        cats.SetPerson(new ChannelMember(new UserInfo("[Someone]", "u", "h", null), ""));
+        cats.SetPerson(new ChannelMember(new UserInfo("System", "u", "h", null), ""));
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var before = ErrorLog.Path;
+        try
+        {
+            ErrorLog.Path = path;
+            ErrorLog.Write(error + "\n   at System.Text.Json.Read()\nLogin failed for a reason");
+            var report = DebugReport.Of(t.App);
+            Assert.Contains("Fault", report, StringComparison.Ordinal);
+            Assert.DoesNotContain(secret, report, StringComparison.OrdinalIgnoreCase);
+
+            // What helps to find the fault is still there.
+            Assert.Contains("   at System.Text.Json.Read()", report, StringComparison.Ordinal);
+            Assert.Contains("Login failed for a reason", report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            ErrorLog.Path = before;
+            File.Delete(path);
+        }
+    });
+
     [Fact]
     public void The_debug_report_tells_nothing_of_the_user() => OneThread.Run(async () =>
     {

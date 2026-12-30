@@ -89,4 +89,58 @@ public sealed class LogListTests
             File.Delete(path);
         }
     });
+
+    /// <summary>A link to a folder. Windows lets everyone make only one kind.</summary>
+    private static async Task Link(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        using var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target]) { CreateNoWindow = true, RedirectStandardOutput = true })!;
+        await made.StandardOutput.ReadToEndAsync();
+        await made.WaitForExitAsync();
+        Assert.Equal(0, made.ExitCode);
+    }
+
+    [Fact]
+    public void Links_in_a_folder_of_logs_are_not_followed() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var root = Directory.CreateTempSubdirectory("applecat-logs").FullName;
+        string In(params string[] names) => Path.Combine([root, .. names]);
+        try
+        {
+            foreach (var folder in new[] { In("logs", "2019"), In("elsewhere") })
+            {
+                Directory.CreateDirectory(folder);
+                File.WriteAllLines(Path.Combine(folder, "#cats.log"), ["2019-03-01 10:00:00 <ann> hello"]);
+            }
+
+            await Link(In("logs", "2019", "back"), In("logs"));
+            await Link(In("logs", "away"), In("elsewhere"));
+            await Link(In("chosen"), In("logs"));
+
+            var list = new LogList(t.App);
+            await list.AddAsync([In("logs")]);
+            Assert.Equal([In("logs", "2019", "#cats.log")], list.Logs.Select(l => l.Path));
+
+            // The folder that the user chose can be a link itself.
+            list = new LogList(t.App);
+            await list.AddAsync([In("chosen")]);
+            Assert.Equal([In("chosen", "2019", "#cats.log")], list.Logs.Select(l => l.Path));
+        }
+        finally
+        {
+            // The links first, so that nothing behind them is deleted.
+            foreach (var link in new[] { In("logs", "2019", "back"), In("logs", "away"), In("chosen") }.Where(Directory.Exists))
+            {
+                Directory.Delete(link);
+            }
+
+            Directory.Delete(root, recursive: true);
+        }
+    });
 }

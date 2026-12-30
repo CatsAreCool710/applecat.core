@@ -44,12 +44,16 @@ public static class OwnCertificate
         stream.Write(made.Export(X509ContentType.Pkcs12, password));
     }
 
+    /// <summary>The settings can go to another system, so the path has the sign there that all of them take.</summary>
+    internal static string PathFor(string saved) =>
+        saved.StartsWith(Backup.Certificates + "\\", StringComparison.OrdinalIgnoreCase) ? saved.Replace('\\', '/') : saved;
+
     /// <summary>Makes one for a network, in the program's own folder. Gives the file, which is relative to that, and its password.</summary>
     public static (string File, string Password) MakeFor(ChatApp app, NetworkConfig config)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
-        var file = Path.Combine(Backup.Certificates, $"{config.Id}-{app.Clock.GetUtcNow().ToUnixTimeSeconds()}.pfx");
+        var file = $"{Backup.Certificates}/{config.Id}-{app.Clock.GetUtcNow().ToUnixTimeSeconds()}.pfx";
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         Make(Path.Combine(app.DataFolder, file), password, "AppleCat", app.Clock.GetUtcNow());
         return (file, password);
@@ -74,7 +78,7 @@ public static class OwnCertificate
             throw new CryptographicException("The certificate has no key");
         }
 
-        var file = Path.Combine(Backup.Certificates, $"{config.Id}-{app.Clock.GetUtcNow().ToUnixTimeSeconds()}.pfx");
+        var file = $"{Backup.Certificates}/{config.Id}-{app.Clock.GetUtcNow().ToUnixTimeSeconds()}.pfx";
         var made = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         var full = Path.Combine(app.DataFolder, file);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);

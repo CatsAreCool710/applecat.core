@@ -17,6 +17,7 @@
 
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using AppleCat.Irc.Protocol;
 
 namespace AppleCat.Core;
 
@@ -82,17 +83,52 @@ public static partial class DebugReport
             text = text.Replace(home, "~", StringComparison.OrdinalIgnoreCase);
         }
 
-        var names = app.Networks.SelectMany(n => new[] { n.Config.Name, n.Config.Host, n.Config.Nick, n.Nick, n.Config.Account, n.Config.BouncerUser }
-            .Concat(n.Conversations.Select(c => c.Name))).Append(Environment.UserName);
+        text = string.Join('\n', text.Split('\n').Select(l => WithoutSecrets(app, l)));
+        var p = app.Preferences;
+        text = Without(text, app.Networks.SelectMany(n => (IEnumerable<string>)[n.Config.Name, n.Config.Host, n.Config.Nick, n.Nick, n.Config.Account, n.Config.BouncerUser,
+                n.Config.RealName, n.Config.UserName, n.Config.AwayNick, n.Config.ProxyHost, n.Config.ProxyUser, .. n.Config.OtherNicks, .. n.Config.Servers.Select(s => s.Host),
+                .. n.Conversations.Select(c => c.Name), .. n.Config.Channels.Select(c => c.Name)])
+            .Concat([Environment.UserName, p.UsualNick, p.AwayNick, p.ProxyHost, p.ProxyUser, .. p.AlternateNicks.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)]));
 
-        // A name of one or two letters would take pieces out of every word.
-        foreach (var name in names.Where(n => n?.Length > 2).Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(n => n.Length))
+        // People can be called like anything in the program, so the lines that only say where in it an error was stay as they are.
+        var people = app.Networks.SelectMany(n => n.Config.Friends.Concat(n.Config.Known).Concat(n.Conversations.SelectMany(c => c.People.Select(m => m.Nick)))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        text = string.Join('\n', text.Split('\n').Select(l => l.StartsWith("   at ", StringComparison.Ordinal) ? l : Without(l, people)));
+        return Address().Replace(text, "…");
+    }
+
+    /// <summary>Takes out names, but none of one or two letters, which would take pieces out of every sentence.</summary>
+    private static string Without(string text, IEnumerable<string?> names)
+    {
+        foreach (var name in names.OfType<string>().Where(n => n.Length > 2 && text.Contains(n, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(n => n.Length).ToList())
         {
             text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(name)}(?!\w)", "…", RegexOptions.IgnoreCase);
         }
 
-        return Address().Replace(text, "…");
+        return text;
     }
+
+    /// <summary>An error can have a line for the server in it, which can have a password in it.</summary>
+    private static string WithoutSecrets(ChatApp app, string line)
+    {
+        foreach (var (service, isBitlBee) in app.Networks.Select(n => (n.NickServName, n.IsBitlBee)).Append(("NickServ", false)).Distinct())
+        {
+            foreach (var at in Command().Matches(line).Select(m => m.Index))
+            {
+                var rest = LineRedactor.Redact(line[at..], service, isBitlBee);
+                if (rest != line[at..])
+                {
+                    line = line[..at] + rest;
+                    break;
+                }
+            }
+        }
+
+        return line;
+    }
+
+    /// <summary>Where a line for a server can begin, whose commands are in capitals.</summary>
+    [GeneratedRegex(@"(?<![\w])[A-Z][A-Z0-9]+(?= )")]
+    private static partial Regex Command();
 
     [GeneratedRegex(@"\b\d{1,3}(\.\d{1,3}){3}\b|\[[0-9a-f:]{4,}\]|\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.IgnoreCase)]
     private static partial Regex Address();

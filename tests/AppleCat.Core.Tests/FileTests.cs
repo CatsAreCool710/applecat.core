@@ -30,6 +30,33 @@ public sealed class FileTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    private sealed class PlainFile(string folder) : SecretFile(folder)
+    {
+        protected override byte[] Protect(byte[] secret, byte[] name) => secret;
+
+        protected override byte[] Unprotect(byte[] secret, byte[] name) => secret;
+    }
+
+    [Fact]
+    public void A_password_without_a_value_is_as_good_as_none()
+    {
+        File.WriteAllText(Path.Combine(_folder, "secrets.json"), """{"a":null,"b":"aHVudGVyMg==","c":""}""");
+        var file = new PlainFile(_folder);
+        Assert.Null(file.Find("a"));
+        Assert.False(file.MayHave("a"));
+        Assert.False(file.IsKept("a"));
+        Assert.Equal("hunter2", file.Find("b"));
+        Assert.Equal(["b", "c"], file.Names);
+        Assert.Null(file.Problem);
+
+        // It can be set again, and what was there stays.
+        file.Keep("a", "new");
+        file = new PlainFile(_folder);
+        Assert.Equal(("new", "hunter2"), (file.Find("a"), file.Find("b")));
+        File.WriteAllText(Path.Combine(_folder, "secrets.json"), "null");
+        Assert.Empty(new PlainFile(_folder).Names);
+    }
+
     private async Task<TestApp> Connect(ScriptedServer server)
     {
         var t = new TestApp(server.Config()) { Server = server };

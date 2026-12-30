@@ -605,7 +605,7 @@ Spam is the same text again and again, from one person or several, or a message 
 - `/spam`: lists what it caught last
 - `/spam clear`: forgets that list
 
-The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come. `/set spam_ignore 5` also ignores who sent spam for 5 minutes.
+The setting spam_hide doesn't show it at all, and spam_repeats says how often the same text has to come. `/set spam_ignore 5` also ignores who wrote the same that often themselves, with one nick or several from the same address, for 5 minutes. Whoever said something first never counts as spam because others repeat it.
 See: ignore, flooding, filter, requests, set
 
 ## unignore
@@ -1061,6 +1061,10 @@ A network that you have already isn't added a second time. It keeps what you set
 From a file with servers = ( and chatnets = {, all about networks, servers and channels comes along: which connect at the start, channels to join and those that are only kept, commands on connecting and joining, modes, sending speed, the IP version and certificates. Only commands that tell the network something are taken over, such as /msg and /mode, as others could start programs. AppleCat says so when some stay behind.
 
 When AppleCat can't tell what a server is, because its address isn't like those of the network and nothing looks like a bouncer, it asks, and so it does before an encrypted network goes through a bouncer without encryption. Type the command again with your answer. Passwords for an encrypted server aren't used for one without encryption.
+
+A SOCKS5 or HTTP proxy comes along with the networks that went through it. Some programs keep it in another file than the networks, so leave both files in one folder. When a proxy can't be taken over, or nothing says whether there was one, AppleCat tells you, and the network doesn't connect by itself. Set its proxy first, and then turn on connecting when AppleCat starts. A proxy that you set here is never replaced.
+
+The same goes for a login that can't be taken over, such as one with a key, a certificate or a password that isn't in the file. AppleCat names those networks, and they don't connect by themselves until you turn that on.
 - `/import C:\Users\ann\config`: adds the networks that you changed something in, such as the nick or channels
 - `/import -all C:\Users\ann\config`: adds the ones that the program came with too
 - `/import -list C:\Users\ann\config`: only lists what is in the file, and which of it you have already
@@ -1089,7 +1093,7 @@ The channels that a network joins on connecting, with their keys and what to do 
 - `/channel add #cats Example`: joins it whenever that network connects
 - `/channel add #cats Example KEY`: the same for a channel with a key
 - `/channel add -noauto #cats Example`: keeps it without joining it
-- `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick
+- `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick, and without -bots such a command doesn't run
 - `/channel modify -auto #cats`: joins it on connecting from now on
 - `/channel remove #cats Example`: takes it from the list
 See: join, network, chanset

@@ -41,7 +41,9 @@ public abstract class SecretFile : ISecretStore
         _path = Path.Combine(folder, "secrets.json");
         try
         {
-            _secrets = File.Exists(_path) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(_path)) ?? [] : [];
+            // A file that was edited by hand can have a name without a value, which is as good as none.
+            _secrets = File.Exists(_path) ? new((JsonSerializer.Deserialize<Dictionary<string, string?>>(File.ReadAllText(_path)) ?? [])
+                .Where(s => s.Value is not null).Select(s => KeyValuePair.Create(s.Key, s.Value!))) : [];
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {

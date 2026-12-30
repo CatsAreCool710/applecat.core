@@ -596,4 +596,40 @@ public sealed class ImportCasesTests
             _ends.Dispose();
         }
     }
+
+    /// <summary>How often a line is there in a file of 20 MB at most, or what is in each.</summary>
+    public static TheoryData<string, string, string, int> LargeFiles => new()
+    {
+        { "names", "", "N=\n", 0 },
+        { "names, spread", "", "N=a\nI=b\n", 0 },
+        { "empty lines", "", "\n", 0 },
+        { "spaces", "", "  \t", 0 },
+        { "spaces after servers", "servers", " \n", 0 },
+        { "many servers without an end", "", "servers ", 0 },
+        { "one name", "a", "a.addresses", 0 },
+        { "letters", "", "N=Net#\nS=irc#.example.org/6667\n\n", 2000 },
+        { "servers", "[servers]\n", "n#=Net#SERVER:irc#.example.org:6667GROUP:Net#\n", 2000 },
+        { "servers of one", "[servers]\n", "n#=NetSERVER:irc#.example.org:6667GROUP:Net\n", 1 },
+        { "servers on one line", "[servers]\nn0=", "SERVER:a:1", 1 },
+        { "dotted", "[server]\n", "Net#.addresses = \"irc#.example.org/6697\"\n", 2000 },
+        { "braces", "servers = (\n", "{ address = \"irc#.example.org\"; chatnet = \"Net#\"; },\n", 2000 },
+        { "open braces", "servers = (\n", "{", 0 },
+    };
+
+    [Theory]
+    [MemberData(nameof(LargeFiles))]
+    public async Task A_large_file_is_read_in_a_moment(string kind, string start, string line, int count)
+    {
+        Assert.NotEmpty(kind);
+        var text = new StringBuilder(start);
+        for (var i = 0; i < 100_000; i++)
+        {
+            text.Append(line.Replace("#", $"{i}", StringComparison.Ordinal));
+        }
+
+        // The longest takes about two seconds. Before, some took more than ten times that, and minutes for a file of the largest size.
+        var stop = TimeSpan.FromSeconds(12);
+        var found = await Task.Run(() => Importing.Read(text.ToString()), TestContext.Current.CancellationToken).WaitAsync(stop, TestContext.Current.CancellationToken);
+        Assert.Equal(count, found.Count);
+    }
 }

@@ -69,6 +69,18 @@ public sealed class ImportedNetwork
     /// <summary>The user said that the network should go through it, also without encryption.</summary>
     internal bool IsMeantAsBouncer { get; set; }
 
+    /// <summary>How it logged in there when that didn't come along, as in "with a key, which can't be taken over", or null. It never connects by itself then.</summary>
+    public string? LostLogin { get; internal set; }
+
+    /// <summary>It went through a proxy that couldn't be taken over, so it never connects by itself.</summary>
+    public bool LacksProxy { get; internal set; }
+
+    /// <summary>It went through the proxy of the whole program, if there was one, and nothing here says so.</summary>
+    internal bool MayLackProxy { get; set; }
+
+    /// <summary>What didn't come along and matters, in whole sentences for the user.</summary>
+    internal List<string> Losses { get; } = [];
+
     /// <summary>One like it, to change without changing this one.</summary>
     internal ImportedNetwork Copy()
     {
@@ -81,6 +93,9 @@ public sealed class ImportedNetwork
             Certificate = Certificate,
             LogsInWithCertificate = LogsInWithCertificate,
             LacksCertificate = LacksCertificate,
+            LostLogin = LostLogin,
+            LacksProxy = LacksProxy,
+            MayLackProxy = MayLackProxy,
             HasPassword = HasPassword,
             Commands = Commands,
             SharedHosts = SharedHosts,
@@ -91,6 +106,7 @@ public sealed class ImportedNetwork
             copy.Secrets[name] = secret;
         }
 
+        copy.Losses.AddRange(Losses);
         return copy;
     }
 
@@ -119,7 +135,8 @@ public sealed class ImportedNetwork
         }
 
         text.Append(HasPassword ? ", with password" : LacksPassword ? ", password not included" : "").Append(Certificate is null ? "" : ", with certificate");
-        return text.Append(Config.ConnectAtStart ? ", connects when AppleCat starts" : "").Append(Commands > 0 ? $", {Wording.Count(Commands, "command", "commands")} on connecting" : "").ToString();
+        text.Append(LacksProxy ? ", proxy not included" : Config.ProxyUse == ProxyUse.On ? ", through a proxy" : "");
+        return text.Append(Config.ConnectAtStart && !LacksProxy && LostLogin is null ? ", connects when AppleCat starts" : "").Append(Commands > 0 ? $", {Wording.Count(Commands, "command", "commands")} on connecting" : "").ToString();
     }
 }
 
@@ -132,11 +149,19 @@ public static partial class Importing
     private const int Largest = 20_000_000;
     private const int MostNetworks = 2000;
 
-    /// <summary>Reads files. Throws an <see cref="IOException"/> when one is too big or can't be read.</summary>
-    public static async Task<IReadOnlyList<ImportedNetwork>> ReadAsync(IEnumerable<string> paths, CancellationToken cancellation = default)
+    /// <summary>Reads files, without keeping the window waiting. Throws an <see cref="IOException"/> when one is too big or can't be read.</summary>
+    public static Task<IReadOnlyList<ImportedNetwork>> ReadAsync(IEnumerable<string> paths, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(paths);
+        var all = paths.ToList();
+        return Task.Run(() => ReadAllAsync(all, cancellation), cancellation);
+    }
+
+    private static async Task<IReadOnlyList<ImportedNetwork>> ReadAllAsync(IReadOnlyList<string> paths, CancellationToken cancellation)
+    {
         List<ImportedNetwork> all = [];
+        List<string> texts = [];
+        var proxies = new FoundProxies();
         foreach (var path in paths)
         {
             if (new FileInfo(path).Length > Largest)
@@ -144,8 +169,13 @@ public static partial class Importing
                 throw new IOException($"{Path.GetFileName(path)} is too big to be a settings file");
             }
 
-            all.AddRange(Read(TextOf(await File.ReadAllBytesAsync(path, cancellation))));
+            texts.Add(TextOf(await File.ReadAllBytesAsync(path, cancellation)));
+            await ReadBesideAsync(path, proxies, cancellation);
         }
+
+        // What was chosen counts more than what is beside it.
+        texts.ForEach(t => proxies.Read(t.ReplaceLineEndings("\n")));
+        texts.ForEach(t => all.AddRange(Read(t, proxies)));
 
         return all;
     }
@@ -168,12 +198,28 @@ public static partial class Importing
     public static IReadOnlyList<ImportedNetwork> Read(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        var proxies = new FoundProxies();
+        proxies.Read(text.ReplaceLineEndings("\n"));
+        return Read(text, proxies);
+    }
+
+    private static IReadOnlyList<ImportedNetwork> Read(string text, FoundProxies proxies)
+    {
         text = text.TrimStart('\uFEFF').ReplaceLineEndings("\n");
-        var found = text.AsSpan().TrimStart() is ['{', ..] ? FromJson(text)
-            : Braces().IsMatch(text) ? FromBraces(text)
-            : Dotted().IsMatch(text) ? FromDotted(text)
-            : ServerLine().IsMatch(text) ? FromSections(text)
-            : Letters().IsMatch(text) ? FromLetters(text) : [];
+        List<ImportedNetwork> found;
+        try
+        {
+            found = text.AsSpan().TrimStart() is ['{', ..] ? FromJson(text)
+                : Braces().IsMatch(text) ? FromBraces(text)
+                : Dotted().IsMatch(text) ? FromDotted(text, proxies)
+                : ServerLine().IsMatch(text) ? FromSections(text)
+                : HasLetters(text) ? FromLetters(text, proxies) : [];
+        }
+        catch (RegexMatchTimeoutException e)
+        {
+            throw new IOException("This file can't be read", e);
+        }
+
         return Together([.. found.Where(n => Uri.CheckHostName(n.Config.Host) != UriHostNameType.Unknown).Take(MostNetworks).Select(Tidy)]);
     }
 
@@ -207,9 +253,9 @@ public static partial class Importing
 
         // Only asking for a file on another computer would tell that one who we are.
         var (file, key) = (Uploads.PathOf(its.File), its.Key.Length > 0 ? Uploads.PathOf(its.Key) : "");
-        if (IsElsewhere(file) || IsElsewhere(key))
+        if (!LocalFiles.IsHere(file) || (key.Length > 0 && !LocalFiles.IsHere(key)))
         {
-            network.LacksCertificate = true;
+            LacksCertificate(network);
             return;
         }
 
@@ -220,11 +266,15 @@ public static partial class Importing
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException or NotSupportedException)
         {
-            network.LacksCertificate = true;
+            LacksCertificate(network);
         }
     }
 
-    private static bool IsElsewhere(string path) => path is ['/' or '\\', '/' or '\\', ..];
+    private static void LacksCertificate(ImportedNetwork network)
+    {
+        network.LacksCertificate = true;
+        network.LostLogin = network.LogsInWithCertificate ? "with a certificate" : network.LostLogin;
+    }
 
     /// <summary>What to tell once some were added.</summary>
     public static string Told(IReadOnlyCollection<ImportedNetwork> added, ImportConnect connects = ImportConnect.None)
@@ -237,7 +287,7 @@ public static partial class Importing
             + (starting.Count == 0 ? "None connects by itself until you turn that on" + (connects == ImportConnect.All ? "" : ". /connect and the name connects one now")
             : $"{(starting.Count == added.Count ? added.Count == 1 ? "It connects" : "They connect" : starting.Count == 1 ? Names(starting) + " connects" : "These connect")} {now}when AppleCat starts"
                 + (starting.Count > 1 && starting.Count < added.Count ? ": " + Names(starting) : ""));
-        var lacking = added.Where(n => n.LacksPassword && !n.HasPassword).Select(n => n.Config.ToString()).ToList();
+        var lacking = added.Where(n => n.LacksPassword && !n.HasPassword && n.LostLogin is null).Select(n => n.Config.ToString()).ToList();
         if (lacking.Count > 0)
         {
             text += $". Type the password again for {string.Join(", ", lacking)}";
@@ -330,6 +380,8 @@ public static partial class Importing
     /// <summary>What refers to something kept elsewhere can't be read from here.</summary>
     private static string Readable(string password) => password.Contains("${", StringComparison.Ordinal) || password.Any(char.IsControl) ? "" : password.Trim();
 
+    private const string LoginByKey = "with a key, which can't be taken over";
+
     private static void AddLogin(ImportedNetwork to, string account, string password, LoginKind kind = LoginKind.Password)
     {
         to.Config.Account = account;
@@ -342,7 +394,7 @@ public static partial class Importing
         }
         else if (account.Length > 0)
         {
-            to.LacksPassword = true;
+            (to.LacksPassword, to.LostLogin) = (true, "with a password that isn't in the file");
         }
     }
 
@@ -402,7 +454,12 @@ public static partial class Importing
                     config.BouncerNetwork = Text("bouncerNetworkName");
                     made.LacksPassword = true;
                 }
-                else if (Is("saslEnabled") && Text("saslMechanism") != "EXTERNAL")
+                else if (Is("saslEnabled") && Text("saslMechanism").Equals("EXTERNAL", StringComparison.OrdinalIgnoreCase))
+                {
+                    made.LogsInWithCertificate = true;
+                    LacksCertificate(made);
+                }
+                else if (Is("saslEnabled"))
                 {
                     AddLogin(made, Text("saslAuthcid") is { Length: > 0 } account ? account : config.Nick, "");
                 }
@@ -416,6 +473,7 @@ public static partial class Importing
                     }
                 }
 
+                made.LacksProxy = HasProxy(its);
                 made.HasCommands = Text("autoCommandsText").Trim().Length > 0 || Text("serviceAuthCommand").Trim().Length > 0;
                 config.ConnectAtStart = Is("autoConnect");
                 made.IsOwn |= Is("hasConnected") || Is("isFavourite") || config.Bouncer != BouncerKind.None || made.HasCommands;
@@ -490,7 +548,17 @@ public static partial class Importing
             (config.Nick, config.OtherNicks) = (Of("nick", "nick", "default_nick"), [Of("alternate_nick", "alternate_nick")]);
             (config.UserName, config.RealName) = (Of("username", "user_name"), Of("realname", "real_name"));
             config.UserModes = its?.Text("usermode") is { Length: > 0 } modes ? modes : Usual("usermode");
-            config.ProxyUse = servers.Exists(s => IsYes(s.Text("no_proxy"))) ? ProxyUse.Off : ProxyUse.Default;
+            var isAround = servers.FindAll(s => IsYes(s.Text("no_proxy"))).Count;
+            if (IsYes(Usual("use_proxy")) && isAround < servers.Count)
+            {
+                // All of its servers go one way here, and then rather through it.
+                SetProxy(made, WrittenProxy(Usual("proxy_address"), Usual("proxy_port"), Usual("proxy_string"), Usual("proxy_password")));
+            }
+            else
+            {
+                config.ProxyUse = isAround > 0 ? ProxyUse.Off : ProxyUse.Default;
+            }
+
             config.AcceptedCertificates = [.. servers.SelectMany(s => new[] { s.Text("tls_pinned_cert"), s.Text("ssl_pinned_cert") }).Select(OwnCertificate.ReadFingerprint).OfType<string>().Distinct()];
             Pace(config, "send_delay", its?.Text("cmdspeed") is { Length: > 0 } speed ? speed : First("cmd_queue_speed"));
             Pace(config, "send_at_once", its?.Text("cmdmax") is { Length: > 0 } most ? most : First("cmds_max_at_once"));
@@ -502,7 +570,16 @@ public static partial class Importing
             if (its?.Text("sasl_mechanism").Equals("EXTERNAL", StringComparison.OrdinalIgnoreCase) == true)
             {
                 (made.LogsInWithCertificate, config.Account) = (true, its.Text("sasl_username"));
-                (made.LacksCertificate, made.IsOwn) = (made.Certificate is null, true);
+                made.IsOwn = true;
+                if (made.Certificate is null)
+                {
+                    LacksCertificate(made);
+                }
+            }
+            else if (its?.Text("sasl_mechanism").StartsWith("ECDSA", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                // What is where the password would be is the name of a file.
+                (made.LostLogin, made.IsOwn) = (LoginByKey, true);
             }
             else if (its is not null)
             {
@@ -540,7 +617,14 @@ public static partial class Importing
         var made = to.Config.Channels[^1];
         NetworkEdits.SetJoinsOnConnect(to.Config, made.Name, IsYes(channel.Text("autojoin")));
         made.Bots = new string([.. channel.Text("botmasks").Where(c => !char.IsControl(c))]).Trim();
-        if (ReadCommands(to, channel.Text("autosendcmd")) is { Count: > 0 } commands)
+        var commands = ReadCommands(to, channel.Text("autosendcmd"));
+        if (ChatNetwork.LacksBot(made, string.Join(' ', commands)))
+        {
+            to.Commands -= commands.RemoveAll(c => c.Contains("$0", StringComparison.Ordinal));
+            to.Losses.Add($"The command of {made.Name} on {to.Config} is for a bot, and the file names none, so it wasn't imported");
+        }
+
+        if (commands.Count > 0)
         {
             to.Secrets[Core.Secrets.ChannelCommand(to.Config.Id, made.Name)] = NetworkDraft.JoinCommands(commands);
         }
@@ -776,7 +860,7 @@ public static partial class Importing
 
     // ---- network.option = "value".
 
-    private static List<ImportedNetwork> FromDotted(string text)
+    private static List<ImportedNetwork> FromDotted(string text, FoundProxies proxies)
     {
         Dictionary<string, Dictionary<string, string>> all = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> usual = [];
@@ -812,10 +896,10 @@ public static partial class Importing
             }
         }
 
-        return [.. all.Where(n => n.Value.GetValueOrDefault("addresses") is { Length: > 0 }).Select(n => Dotted(n.Key, n.Value, usual))];
+        return [.. all.Where(n => n.Value.GetValueOrDefault("addresses") is { Length: > 0 }).Select(n => Dotted(n.Key, n.Value, usual, proxies))];
     }
 
-    private static ImportedNetwork Dotted(string name, Dictionary<string, string> its, Dictionary<string, string> usual)
+    private static ImportedNetwork Dotted(string name, Dictionary<string, string> its, Dictionary<string, string> usual, FoundProxies proxies)
     {
         string Own(string option) => its.GetValueOrDefault(option, "");
         string Of(string option) => Own(option) is { Length: > 0 } own ? own : usual.GetValueOrDefault(option, "");
@@ -833,10 +917,38 @@ public static partial class Importing
 
         config.ConnectAtStart = IsYes(Of("autoconnect"));
 
+        if (Of("proxy") is { Length: > 0 } proxy)
+        {
+            SetProxy(made, proxies.Named.GetValueOrDefault(proxy));
+        }
+
         // Every network that is in this file was added by the user.
         made.IsOwn = true;
         AddServerPassword(made, Own("password"));
-        if (!Of("sasl_mechanism").Equals("external", StringComparison.OrdinalIgnoreCase))
+        string First(string option, string old) => Of(option) is { Length: > 0 } text ? text : Of(old);
+        var certificate = First("tls_cert", "ssl_cert");
+        var isElsewhere = certificate.Contains("${", StringComparison.Ordinal) || certificate.Contains("%h", StringComparison.Ordinal);
+        if (certificate.Length > 0 && !isElsewhere)
+        {
+            made.Certificate = (certificate, "", Readable(First("tls_password", "ssl_password")));
+        }
+
+        var mechanism = Of("sasl_mechanism").ToUpperInvariant();
+        made.LogsInWithCertificate = mechanism == "EXTERNAL";
+        if (made.Certificate is null && (made.LogsInWithCertificate || isElsewhere))
+        {
+            LacksCertificate(made);
+        }
+
+        if (made.LogsInWithCertificate)
+        {
+            config.Account = Plain("sasl_username");
+        }
+        else if (mechanism.StartsWith("ECDSA", StringComparison.Ordinal))
+        {
+            made.LostLogin = LoginByKey;
+        }
+        else
         {
             AddLogin(made, Plain("sasl_username"), Of("sasl_password"));
         }
@@ -859,13 +971,14 @@ public static partial class Importing
     {
         var nick = NickLine().Match(text) is { Success: true } found ? found.Groups[1].Value.Trim() : "";
         List<ImportedNetwork> all = [];
+        Dictionary<string, ImportedNetwork> byName = new(StringComparer.OrdinalIgnoreCase);
         foreach (Match match in ServerLine().Matches(text))
         {
             var (host, ports) = (match.Groups["host"].Value, match.Groups["ports"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             var chosen = ports.FirstOrDefault(p => p.StartsWith('+')) ?? ports.FirstOrDefault() ?? "";
             var (port, usesTls) = (Port(chosen.Split('-')[0]), chosen.StartsWith('+'));
             var name = match.Groups["group"].Value.Trim() is { Length: > 0 } group ? group : match.Groups["name"].Value.Trim();
-            if (all.Find(n => n.Config.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } known)
+            if (byName.TryGetValue(name, out var known))
             {
                 known.Config.OtherServers.Add(Server(host, port, usesTls));
                 continue;
@@ -873,6 +986,7 @@ public static partial class Importing
 
             var made = Make(name, host, port, usesTls);
             made.Config.Nick = nick;
+            byName[name] = made;
             all.Add(made);
         }
 
@@ -881,10 +995,34 @@ public static partial class Importing
 
     // ---- A letter for each thing, and an empty line between networks.
 
-    private static List<ImportedNetwork> FromLetters(string text)
+    /// <summary>Whether a network has a server, with only lines of that kind between them.</summary>
+    private static bool HasLetters(string text)
+    {
+        var isIn = false;
+        foreach (var line in text.AsSpan().EnumerateLines())
+        {
+            if (line is not [_, '=', ..])
+            {
+                isIn = false;
+            }
+            else if (line[0] == 'N')
+            {
+                isIn = true;
+            }
+            else if (isIn && line[0] == 'S')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static List<ImportedNetwork> FromLetters(string text, FoundProxies proxies)
     {
         const int UsesTls = 4;
         const int IsStarted = 8;
+        const int TakesProxy = 16;
         const int IsWanted = 64;
         List<ImportedNetwork> all = [];
         foreach (var part in text.Split("\nN=").Skip(text.StartsWith("N=", StringComparison.Ordinal) ? 0 : 1))
@@ -909,20 +1047,53 @@ public static partial class Importing
             (config.Nick, config.OtherNicks, config.UserName, config.RealName) = (Of('I'), [Of('i')], Of('U'), Of('R'));
             config.ConnectAtStart = (flags & IsStarted) != 0;
             made.IsOwn = (flags & IsWanted) != 0 || config.Nick.Length > 0;
+            if ((flags & TakesProxy) != 0 && proxies.ForAll is { } proxy)
+            {
+                SetProxy(made, proxy);
+            }
+
+            made.MayLackProxy = (flags & TakesProxy) != 0 && !proxies.KnowsForAll;
             var account = config.UserName.Length > 0 ? config.UserName : config.Nick;
-            switch (Port(Of('L')))
+            var (kind, password) = (Of('L').Length == 0 ? 0 : Port(Of('L')) is > 0 and var number ? number : Of('L') == "0" ? 0 : -1, Of('P'));
+            switch (kind)
             {
                 case 6 or 11 or 12 or 13:
-                    AddLogin(made, account, Of('P'));
+                    AddLogin(made, account, password);
                     break;
                 case 1 or 2 or 3 or 4:
-                    AddLogin(made, config.Nick, Of('P'), LoginKind.NickServ);
+                    AddLogin(made, config.Nick, password, LoginKind.NickServ);
+                    break;
+                case 0 or 7:
+                    AddServerPassword(made, password);
+
+                    // Older versions have a line of its own for each login.
+                    if (Of('A') is { Length: > 0 } sasl)
+                    {
+                        AddLogin(made, account, sasl);
+                    }
+                    else if (Of('B') is { Length: > 0 } nickServ)
+                    {
+                        AddLogin(made, config.Nick, nickServ, LoginKind.NickServ);
+                    }
+
+                    break;
+                case 8 when servers.TrueForAll(s => s.Host.EndsWith(".quakenet.org", StringComparison.OrdinalIgnoreCase)):
+                    // Q gets a proof of the password there, and not the password.
+                    AddLogin(made, account, password, LoginKind.NickServ);
+                    break;
+                case 9:
+                    made.LostLogin = its['C'].Any() ? "with commands of its own, which aren't taken over" : null;
+                    break;
+                case 10:
+                    made.LogsInWithCertificate = true;
+                    LacksCertificate(made);
                     break;
                 default:
-                    AddServerPassword(made, Of('P'));
+                    made.LostLogin = password.Length > 0 ? "another way, which AppleCat doesn't know" : null;
                     break;
             }
 
+            made.IsOwn |= made.LostLogin is not null;
             foreach (var (channel, key) in its['J'].Select(j => j.Split(',', 2)).Select(j => (j[0], j.Length > 1 ? j[1] : "")))
             {
                 AddChannel(made, channel, key);
@@ -935,18 +1106,18 @@ public static partial class Importing
         return all;
     }
 
-    [GeneratedRegex(@"^[^#\n]*\bservers[""']?\s*=?\s*\(", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    /// <summary>In milliseconds. None of them needs more than a moment, whatever is in a file.</summary>
+    private const int LongestSearch = 10_000;
+
+    [GeneratedRegex(@"^[^#\n]*\bservers[""']?(?>\s*)=?(?>\s*)\(", RegexOptions.Multiline | RegexOptions.IgnoreCase, LongestSearch)]
     private static partial Regex Braces();
 
-    [GeneratedRegex(@"^\s*[^\s=]+\.addresses = ", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^[ \t]*[^\s=]+\.addresses = ", RegexOptions.Multiline, LongestSearch)]
     private static partial Regex Dotted();
 
-    [GeneratedRegex(@"^n\d+=(?<name>[^\n]*?)SERVER:(?<host>[^:\s]+):(?<ports>[+\d,\- ]*)(?:GROUP:(?<group>[^\n]*))?$", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^n\d+=(?<name>[^\n]*?)SERVER:(?<host>[^:\s]+):(?<ports>[+\d,\- ]*)(?:GROUP:(?<group>[^\n]*))?$", RegexOptions.Multiline, LongestSearch)]
     private static partial Regex ServerLine();
 
-    [GeneratedRegex(@"^nick=([^\n]*)$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^nick=([^\n]*)$", RegexOptions.Multiline | RegexOptions.IgnoreCase, LongestSearch)]
     private static partial Regex NickLine();
-
-    [GeneratedRegex(@"^N=[^\n]*\n(?:.\=[^\n]*\n)*?S=", RegexOptions.Multiline)]
-    private static partial Regex Letters();
 }
