@@ -116,7 +116,7 @@ public sealed class OperatorTests
                 await Type(t, "/list cats");
                 Assert.Equal([(WindowRequest.Browse, "https://a.example/2"), (WindowRequest.Copy, "https://a.example/1"), (WindowRequest.ChannelList, "cats")], asked);
                 await Type(t, "/url 3");
-                Assert.Equal("No links here", t.App.Announcer.Last);
+                Assert.Equal("There are only 2 links here", t.App.Announcer.Last);
             }
         }
     });

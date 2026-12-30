@@ -232,8 +232,19 @@ public static partial class Commands
             return Usage(c, "url");
         }
 
-        var found = LinksIn(c.Conversation).Reverse().Skip(back - 1).ToList();
-        return isGoing && found.Count > 0 ? GoTo(c, (found[0].Where, found[0].Line), "")
-            : found.Count > 0 && found[0].Link is var wanted ? Ask(c.With(wanted), copies ? WindowRequest.Copy : WindowRequest.Browse) : Answer(c, "No links here");
+        var found = LinksIn(c.Conversation).ToList();
+        if (back > found.Count)
+        {
+            return Answer(c, found.Count switch
+            {
+                0 => "No links here",
+                1 => "There is only 1 link here",
+                _ => $"There are only {found.Count} links here",
+            });
+        }
+
+        var wanted = found[^back];
+        return isGoing ? GoTo(c, (wanted.Where, wanted.Line), "")
+            : Ask(c.With(wanted.Link), copies ? WindowRequest.Copy : WindowRequest.Browse);
     }
 }
