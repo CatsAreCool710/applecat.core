@@ -34,6 +34,7 @@ public sealed class DoNotDisturb(ChatApp app)
 
     /// <summary>The networks that it marked away.</summary>
     private readonly HashSet<ChatNetwork> _away = [];
+    private readonly HashSet<ChatNetwork> _back = [];
 
     private Preferences Preferences => app.Preferences;
 
@@ -46,6 +47,11 @@ public sealed class DoNotDisturb(ChatApp app)
     /// <summary>Turns it on, or off with null. Without <paramref name="isAway"/>, the settings say whether to be away.</summary>
     public void Set(DateTimeOffset? until, bool? isAway = null)
     {
+        if (!IsOn || until is null)
+        {
+            _back.Clear();
+        }
+
         Preferences.QuietUntil = until;
         Preferences.IsQuietAway = until is not null && (isAway ?? Preferences.QuietIsAway);
         app.ApplyPreferences();
@@ -77,6 +83,21 @@ public sealed class DoNotDisturb(ChatApp app)
 
     /// <summary>The user went away with a message of their own, which stays when this ends.</summary>
     internal void WentAway(ChatNetwork network) => _away.Remove(network);
+
+    internal void CameBack(ChatNetwork network)
+    {
+        _away.Remove(network);
+        if (IsOn)
+        {
+            _back.Add(network);
+        }
+    }
+
+    internal void Forget(ChatNetwork network)
+    {
+        _away.Remove(network);
+        _back.Remove(network);
+    }
 
     /// <summary>Whether it marked the user away there.</summary>
     internal bool IsAway(ChatNetwork network) => _away.Contains(network);
@@ -146,7 +167,7 @@ public sealed class DoNotDisturb(ChatApp app)
     {
         if (IsOn && Preferences.IsQuietAway)
         {
-            if (_away.Contains(network) || !isAwayAlready)
+            if (!_back.Contains(network) && (_away.Contains(network) || !isAwayAlready))
             {
                 _away.Add(network);
                 _ = network.SendAsync("AWAY", Away);

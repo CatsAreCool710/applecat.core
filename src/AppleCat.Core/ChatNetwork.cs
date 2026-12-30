@@ -2140,6 +2140,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return false;
         }
 
+        if (App.IsUserActing)
+        {
+            App.Quiet.CameBack(this);
+        }
+
         return true;
     }
 

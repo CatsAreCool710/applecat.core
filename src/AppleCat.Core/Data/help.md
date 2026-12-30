@@ -771,7 +771,7 @@ See: away, back, chanset
 See: away, back, allserv
 
 ## back
-- `/back`: sets you back
+- `/back`: sets you back. If the connection broke, you are back when it connects again. Do not disturb stays on without marking you away again
 See: away
 
 ## setname

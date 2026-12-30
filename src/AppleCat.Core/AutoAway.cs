@@ -56,6 +56,13 @@ internal sealed class AutoAway(ChatApp app)
 
     public void Returned(ChatNetwork network) => _until.Remove(network);
 
+    public void Forget(ChatNetwork network)
+    {
+        _away.Remove(network);
+        _until.Remove(network);
+        _returning.Remove(network);
+    }
+
     private async Task ReturnAsync(ChatNetwork network, DateTimeOffset until)
     {
         try

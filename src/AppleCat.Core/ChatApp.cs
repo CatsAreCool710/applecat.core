@@ -838,6 +838,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Networks.Remove(network);
         Settings.Networks.Remove(network.Config);
         Later.Forget(network);
+        AutoAway.Forget(network);
+        Quiet.Forget(network);
         network.KnowOnBouncer(network.Config.BouncerNetworkId, network.Config.BouncerNetwork);
         LookAtList();
         foreach (var window in Settings.Windows.Where(w => w.Network == network.Config.Id))

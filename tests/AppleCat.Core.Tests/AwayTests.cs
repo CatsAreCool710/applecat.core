@@ -289,6 +289,67 @@ public class AwayTests
     });
 
     [Fact]
+    public void Coming_back_during_do_not_disturb_lasts_across_a_reconnect() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        var n = t.Network;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => n.ConnectedFor is not null, "connected");
+        t.App.Quiet.Set(DoNotDisturb.Always, isAway: true);
+        await server.Expect("AWAY :Do not disturb");
+        await server.Send(":s 306 me :Away");
+        await t.Until(() => n.IsAway, "away");
+        Assert.True(await Commands.TypedAsync(t.App, n.Server, "/back"));
+        Assert.Equal("AWAY", await server.Expect("AWAY"));
+        await server.Send(":s 305 me :Back");
+        await t.Until(() => !n.IsAway, "back");
+        server.Hang();
+        await t.Until(() => n.State == Irc.Net.ConnectionState.WaitingToReconnect, "lost");
+        var since = server.Received.Count;
+        n.CheckNow();
+        await server.Accept();
+        await t.Until(() => n.ConnectedFor is not null, "connected again");
+        Assert.DoesNotContain(await server.Rest(t, since), l => l.StartsWith("AWAY", StringComparison.Ordinal));
+        Assert.False(t.App.Quiet.IsAway(n));
+        t.App.Quiet.Set(null);
+        t.App.Quiet.Set(DoNotDisturb.Always, isAway: true);
+        await server.Expect("AWAY :Do not disturb");
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Removing_a_network_forgets_its_away_settings(bool quiet) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        var n = t.Network;
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => n.ConnectedFor is not null, "connected");
+        if (quiet)
+        {
+            t.App.Quiet.Set(DoNotDisturb.Always, isAway: true);
+            Assert.True(t.App.Quiet.IsAway(n));
+        }
+        else
+        {
+            Assert.True(await Commands.TypedAsync(t.App, n.Server, "/away -time 10m lunch"));
+            Assert.NotNull(t.App.AutoAway.LeftOf(n));
+        }
+
+        await server.Expect("AWAY");
+        var removing = t.App.RemoveNetworkAsync(n, forgetsHistory: false);
+        await server.Expect("QUIT");
+        server.Hang();
+        Assert.Null(await removing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.False(t.App.Quiet.IsAway(n));
+        Assert.Null(t.App.AutoAway.LeftOf(n));
+    });
+
+    [Fact]
     public void Away_for_a_time_ends_by_itself() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
