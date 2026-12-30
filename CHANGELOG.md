@@ -277,6 +277,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `IClientActions.ShowHelp` takes a `HelpText`: the title and lines of what `/help` says, a `Body` in HTML with links to other help, and `Find` for what a link asks for. It takes the place of `HelpPlace`
 - Names of commands, settings, sounds and aliases are completed in alphabetical order, and so is what comes after `/help`, `/ns`, `/cs` and `/znc`. What is between two words comes before letters
 - `list_newest` is on at first. Whoever left the message list on its last line comes back to the newest
 - `/set password_storage` is now called `/set secret_storage`, as it is about more than passwords: keys of scripts and plugins, channel keys and encryption keys are kept with them

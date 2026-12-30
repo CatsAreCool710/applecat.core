@@ -603,7 +603,7 @@ public static class Options
             Switch<Preferences>("speech_suggestions", "Speaks the first suggestion when you pause", p => p.SpeaksSuggestions, (p, v) => p.SpeaksSuggestions = v),
             Switch<Preferences>("suggestion_keys", "Says and shows which keys choose a suggestion", p => p.TellsSuggestionKeys, (p, v) => p.TellsSuggestionKeys = v),
             Switch<Preferences>("suggestion_enter", "Enter uses the first suggestion when you haven't chosen one, instead of sending", p => p.EnterTakesSuggestion, (p, v) => p.EnterTakesSuggestion = v),
-            Switch<Preferences>("help_window", "/help and a name opens the help window at that, instead of answering in the message list", p => p.HelpOpensWindow, (p, v) => p.HelpOpensWindow = v),
+            Switch<Preferences>("help_window", "What /help says about a name is in a window of its own, with links to more help, instead of in the message list", p => p.HelpOpensWindow, (p, v) => p.HelpOpensWindow = v),
             Switch<Preferences>("emoji_names", "Turns names such as :heart: into emoji as you type", p => p.WritesEmoji, (p, v) => p.WritesEmoji = v),
             Switch<Preferences>("sent_history_apart", "The Up key goes through what you sent in that buffer, not everywhere", p => p.KeepsSentApart, (p, v) => p.KeepsSentApart = v),
             new("nick_suffix", "What Tab puts after a nick at the start of a message, such as : or ,", [], p => p.NickSuffix,

@@ -563,15 +563,15 @@ public sealed class CommandTests
 
         private string _keys = "Ctrl++";
 
-        public HelpPlace? Helped { get; private set; }
+        public HelpText? Helped { get; private set; }
 
         public bool HasHelp { get; init; }
 
         public bool OpensHelp { get; set; }
 
-        public bool ShowHelp(HelpPlace place)
+        public bool ShowHelp(HelpText text)
         {
-            Helped = place;
+            Helped = text;
             return HasHelp;
         }
 
@@ -603,33 +603,68 @@ public sealed class CommandTests
     }
 
     [Theory]
-    [InlineData("/help join", "Commands", "join")]
-    [InlineData("/help j", "Commands", "join")]
-    [InlineData("/help levels", "Commands", "topic-levels")]
-    [InlineData("/help timestamps", "Commands", "topic-timestamps")]
-    [InlineData("/help timestamp_format", "Settings help", "set-timestamp_format")]
-    [InlineData("/help set timestamps", "Settings help", "set-timestamps")]
-    [InlineData("/help network nick", "Settings help", "network-nick")]
+    [InlineData("/help join", "Help for join", "/join ")]
+    [InlineData("/help notifications", "Help for notifications", "/notifications ")]
+    [InlineData("/help speech", "Help for speech", "")]
+    [InlineData("/help timestamps", "Help for timestamps", "")]
+    [InlineData("/help set timestamps", "Help for set timestamps", "timestamps: ")]
+    [InlineData("/help topics", "Help for topics", "Topics: ")]
     [InlineData("/help nothing_like_this", null, null)]
-    public void Help_opens_at_what_was_asked_when_wanted(string typed, string? title, string? anchor) => OneThread.Run(async () =>
+    public void Help_is_read_apart_when_wanted(string typed, string? title, string? starts) => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
         var client = new Client { HasHelp = true };
         t.App.Client = client;
         var a = t.Network.Open("#a", ConversationKind.Channel);
-        await Commands.TypedAsync(t.App, a, "/help join");
+        await Commands.TypedAsync(t.App, a, typed);
         Assert.Null(client.Helped);
-        Assert.NotEmpty(a.Lines);
+        var before = a.Lines.Count;
+        var said = a.Lines.Where(l => l.Kind == LineKind.Info).Select(l => l.Text).ToList();
+        Assert.NotEmpty(said);
 
         client.OpensHelp = true;
-        var before = a.Lines.Count;
         await Commands.TypedAsync(t.App, a, typed);
-        Assert.Equal((title, anchor), (client.Helped?.Title, client.Helped?.Anchor));
-        if (client.Helped is { } place)
+        Assert.Equal(title, client.Helped?.Title);
+        if (client.Helped is { } text)
         {
-            Assert.Contains($" id=\"{anchor}\">", place.Body, StringComparison.Ordinal);
+            Assert.StartsWith(starts!, text.Lines[0], StringComparison.Ordinal);
             Assert.Equal(before, a.Lines.Count);
+            Assert.Equal(said, text.Lines);
         }
+    });
+
+    /// <summary>Every link in the help goes somewhere, and what it opens is what /help and that name says.</summary>
+    [Fact]
+    public void Links_in_the_help_open_other_help() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var a = t.Network.Open("#a", ConversationKind.Channel);
+        List<string> wrong = [];
+        var count = 0;
+        foreach (var name in Commands.All.Select(c => c.Name).Concat(Help.AllTopics.Select(h => h.Name)).Concat(SettingSections.In(t.App)).Append("topics").Distinct())
+        {
+            if (Commands.HelpAbout(t.App, a, name) is not { } text)
+            {
+                continue;
+            }
+
+            foreach (var link in text.Body.Split("href=\"")[1..].Select(l => l[..l.IndexOf('"', StringComparison.Ordinal)]).Distinct())
+            {
+                count++;
+                if (HelpText.AskedBy(link) is not { } asked || text.Find(asked) is not { Lines.IsEmpty: false })
+                {
+                    wrong.Add($"{name}: {link}");
+                }
+            }
+        }
+
+        Assert.True(wrong.Count == 0, string.Join("; ", wrong));
+        Assert.InRange(count, 500, 20_000);
+        Assert.Empty(a.Lines);
+        Assert.Contains("See also <a href=\"#help-part\">part</a>, ", Commands.HelpAbout(t.App, a, "join")!.Body, StringComparison.Ordinal);
+        Assert.Contains("<p><a href=\"#help-timestamp_format\">timestamp_format</a>: ", Commands.HelpAbout(t.App, a, "timestamps")!.Body, StringComparison.Ordinal);
+        Assert.Equal("set timestamps", HelpText.AskedBy("about:blank#help-set%20timestamps"));
+        Assert.Null(HelpText.AskedBy("https://example.org/#join"));
     });
 
     [Fact]

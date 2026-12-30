@@ -1553,7 +1553,7 @@ See: alias, ctcpreplies, echo
 - `/help levels`: tells about a topic
 - `/help topics`: lists the topics, and the subjects that settings are about
 
-What nothing is called is looked for in the names and descriptions of everything. The answer is in the message list. {desktop:With `/set help_window on`, or the box on the Typing tab of the Writing page in Settings, the help window opens at it instead.}{terminal:With `/set help_pager on`, the help opens at it in a pager such as less instead.}
+What nothing is called is looked for in the names and descriptions of everything. The answer is in the message list. {desktop:With `/set help_window on`, or the box on the Typing tab of the Writing page in Settings, it is in a window of its own instead, and the names in it are links to more help.}{terminal:With `/set help_pager on` it is in a pager such as less instead, and with `/set help_pager long` only what doesn't fit on the screen.}
 See: set, bind, plugin
 
 ## ctcpreplies

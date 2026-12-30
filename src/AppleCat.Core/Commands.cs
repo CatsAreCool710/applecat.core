@@ -80,6 +80,9 @@ public sealed class CommandCall(ChatApp app, Conversation conversation, string r
     /// <summary>Some of them were encrypted, and an answer may reach scripts.</summary>
     internal bool HasListedSecrets { get; set; }
 
+    /// <summary>Takes what /help says, which is written nowhere then.</summary>
+    internal Action<HelpText>? FindsHelp { get; init; }
+
     /// <summary>How many there were, when the answer reads all of them.</summary>
     internal string? Count { get; set; }
 
@@ -1307,7 +1310,7 @@ public static partial class Commands
 
         if (second.Length > 0 && name.ToUpperInvariant() is "SET" or "TOGGLE" or "NETWORK" or "CHANSET" && SettingHelp.For(c.App, second, c.Conversation, name) is { } asked)
         {
-            return Opens(c, SettingHelp.PlaceOf(c.App, second, c.Conversation, name), isSetting: true) ? Yes : Tell(c, asked);
+            return Tell(c, asked);
         }
 
         // Such as /help do not disturb.
@@ -1332,18 +1335,13 @@ public static partial class Commands
         var extension = c.App.Extensions.Find(name);
         if (extension is not null && command is null && topic is null)
         {
-            return Opens(c, HelpPage.PlaceOf(extension)) ? Yes : Tell(c, ExtensionHelp.Of(extension, c.Conversation));
+            return Tell(c, ExtensionHelp.Of(extension, c.Conversation));
         }
 
         var owner = command is null ? null : ExtensionHelp.OwnerOf(c.App, command);
         var subject = SettingHelp.SubjectOf(c.App, name) is { } about ? SettingHelp.Subject(c.App, about) : null;
         var setting = SettingHelp.For(c.App, name, c.Conversation);
         var isSubject = subject is not null && (setting is null || subject.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        var isSetting = command is null && topic is null && !isSubject && setting is not null;
-        if (Opens(c, command?.Name ?? (topic is not null ? "topic-" + topic.Name : isSubject ? "topic-" + subject!.Name : isSetting ? SettingHelp.PlaceOf(c.App, name, c.Conversation) : null), isSetting))
-        {
-            return Yes;
-        }
 
         if (command is null && topic is null)
         {
@@ -1378,7 +1376,7 @@ public static partial class Commands
         var all = c.App.Extensions;
         if (all.Loaded.FirstOrDefault(e => e.IsPlugin == isPlugin && e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } loaded)
         {
-            return Opens(c, HelpPage.PlaceOf(loaded)) ? Yes : Tell(c, ExtensionHelp.Of(loaded, c.Conversation));
+            return Tell(c, ExtensionHelp.Of(loaded, c.Conversation), $"{(isPlugin ? "plugin" : "script")} {loaded.Name}");
         }
 
         var kind = isPlugin ? "plugin" : "script";
@@ -1386,14 +1384,33 @@ public static partial class Commands
             ? $"{known} isn't loaded, and only tells how it is used when it is. /{kind} load {known} loads it" : $"There is no {kind} {name}. /{kind} list has yours");
     }
 
-    /// <summary>Opens the help there, when the user wants that instead of an answer in the list.</summary>
-    private static bool Opens(CommandCall c, string? anchor, bool isSetting = false) =>
-        anchor is not null && c.App.Client is { OpensHelp: true } client
-            && client.ShowHelp(isSetting ? HelpPage.SettingsAt(c.App, c.Conversation, anchor) : HelpPage.CommandsAt(c.App, anchor));
+    /// <summary>What /help says about something, or null when it knows nothing of that name.</summary>
+    /// <param name="asked">What comes after /help.</param>
+    internal static HelpText? HelpAbout(ChatApp app, Conversation where, string asked)
+    {
+        HelpText? found = null;
+        _ = asked.Length == 0 ? Yes : HelpWith(new CommandCall(app, where, asked) { FindsHelp = text => found = text });
+        return found;
+    }
 
     /// <summary>Help is always read in full.</summary>
-    private static Task<bool> Tell(CommandCall c, IEnumerable<string> lines)
+    /// <param name="asked">What it is about, when that isn't what was typed.</param>
+    /// <param name="linked">Names at the start of a line that have help of their own.</param>
+    private static Task<bool> Tell(CommandCall c, IEnumerable<string> lines, string? asked = null, IEnumerable<string>? linked = null)
     {
+        var client = c.App.Client is { OpensHelp: true } own && !c.App.IsHushed ? own : null;
+        if (c.FindsHelp is not null || client is not null)
+        {
+            var text = new HelpText($"Help for {asked ?? c.Rest.TrimStart('/')}", [.. lines], name => HelpAbout(c.App, c.Conversation, name)) { Linked = (linked ?? []).ToHashSet() };
+            c.FindsHelp?.Invoke(text);
+            if (c.FindsHelp is not null || client!.ShowHelp(text))
+            {
+                return Yes;
+            }
+
+            lines = text.Lines;
+        }
+
         foreach (var line in lines)
         {
             Show(c, line);
@@ -1411,7 +1428,7 @@ public static partial class Commands
         .. subject.Examples.Select(e => $"{e.Text}: {Help.Plain(e.About)}"),
         .. isSetting ? (string[])[$"/help set {subject.Name} is only about the setting {subject.Name}"] : [],
         .. subject.SeeAlso.IsEmpty ? (string[])[] : [$"See also /help {string.Join(", ", subject.SeeAlso)}"],
-    ]);
+    ], linked: subject.Examples.Select(e => e.Text).Where(n => !n.EndsWith(".NAME", StringComparison.Ordinal)));
 
     /// <summary>What to say when nothing has that name: what has it somewhere in it.</summary>
     private static string NoHelp(ChatApp app, string word)
@@ -1537,6 +1554,11 @@ public static partial class Commands
 
     private static Task<bool> Answer(CommandCall c, string text)
     {
+        if (c.FindsHelp is not null)
+        {
+            return Yes;
+        }
+
         // What was listed is in the message list already, so only how many there are comes after it.
         c.App.Reply(c.Conversation, c.Count ?? text, c.Count is null ? null : text);
         c.Count = null;
@@ -1545,6 +1567,11 @@ public static partial class Commands
 
     private static Task<bool> Problem(CommandCall c, string text)
     {
+        if (c.FindsHelp is not null)
+        {
+            return Task.FromResult(false);
+        }
+
         c.App.Unhush();
         c.App.Reply(c.Conversation, text);
         return Task.FromResult(false);

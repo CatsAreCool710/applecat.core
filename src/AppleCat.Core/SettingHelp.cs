@@ -240,16 +240,6 @@ public static partial class SettingHelp
         return [.. lines.Where(l => l.Length > 0)];
     }
 
-    /// <summary>The id that a setting has in the page of settings, looked for as <see cref="For"/> does, or null.</summary>
-    internal static string? PlaceOf(ChatApp app, string name, Conversation where, string of = "")
-    {
-        var isBuffer = of.Equals("chanset", StringComparison.OrdinalIgnoreCase);
-        var isNetwork = of.Equals("network", StringComparison.OrdinalIgnoreCase);
-        return !isBuffer && !isNetwork && Named(Options.Offered(app), name) is { } program ? "set-" + program.Name
-            : !isBuffer && Named(Needs.In(app, Options.Network), name) is { } network ? "network-" + network.Name
-            : Named(Needs.In(app, Options.For(where)), name) is { } buffer ? "chanset-" + buffer.Name : null;
-    }
-
     private static HelpSection? WrittenAboutAny(ChatApp app, NamedSetting<Preferences>? program, NamedSetting<NetworkConfig>? network, NamedSetting<Conversation>? buffer)
     {
         var texts = Written(app);

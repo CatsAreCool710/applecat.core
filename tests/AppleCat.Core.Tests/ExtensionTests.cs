@@ -854,7 +854,7 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(all, await Ask("/help script own"));
 
         var page = HelpPage.Of(t.App.Extensions.Find("own")!, t.App.Current);
-        Assert.Contains("<h2 id=\"mood\">/mood [WORD]</h2>", page, StringComparison.Ordinal);
+        Assert.Contains("<h2>/mood [WORD]</h2>", page, StringComparison.Ordinal);
         Assert.Contains("<h2>own.says</h2>", page, StringComparison.Ordinal);
 
         var command = await Ask("/help mood");
