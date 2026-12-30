@@ -1121,7 +1121,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         // The usual one keeps nobody in, however long it gets with what it is filled with.
         var usual = Ours(Config.PartMessage, App.Preferences.PartMessage, channel);
-        return await SendAsync(irc => irc.PartAsync(channel.Name, usual)) || (usual.Length > 0 && IsConnected && await SendAsync(irc => irc.PartAsync(channel.Name)));
+        return await SendAsync(async irc =>
+        {
+            try
+            {
+                await irc.PartAsync(channel.Name, usual);
+            }
+            catch (ArgumentException e) when (e.ParamName == "message" && usual.Length > 0 && IsConnected)
+            {
+                await irc.PartAsync(channel.Name);
+                Tell($"Left {channel.Name} without your message, which is too long");
+            }
+        });
     }
 
     /// <summary>Tells what became of something that has no buffer any more.</summary>

@@ -90,6 +90,21 @@ public sealed class AgreedTests : IDisposable
     });
 
     [Fact]
+    public void A_long_usual_part_message_gives_one_answer_when_we_leave() => OneThread.Run(async () =>
+    {
+        var (server, t) = await Join();
+        using var one = server;
+        await using var two = t;
+        t.App.Preferences.PartMessage = new string('x', 600);
+        t.Listener.Take();
+        await t.Network.CloseAsync(t.Conversation("#a"));
+        Assert.Equal("PART #a", await server.Expect("PART"));
+        Assert.Null(t.Network.Find("#a"));
+        Assert.Equal(["Left #a without your message, which is too long"], t.Listener.Take().Select(s => s.TrimStart('!', ' ')));
+        Assert.Contains(t.Network.Server.Lines, line => line.Text == "Left #a without your message, which is too long");
+    });
+
+    [Fact]
     public void An_unanswered_ban_list_belongs_only_to_one_connection() => OneThread.Run(async () =>
     {
         var (server, t) = await Join(clock: new FakeTimeProvider(DateTimeOffset.UtcNow));
