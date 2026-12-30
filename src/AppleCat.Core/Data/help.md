@@ -1229,9 +1229,11 @@ See: setname
 What a server offers besides plain IRC, such as message history or typing notices. AppleCat uses all that it knows, unless you turn some off. To see them as lines whenever you connect, type `/set show_capabilities on`.
 - `/cap`: lists what is in use, turned off, refused, and offered but not used
 - `/cap info`: the same as a page that says what each does, and what the server supports
-- `/cap off echo-message`: doesn't use one on this network, now and later
-- `/cap on echo-message`: uses it again
+- `/cap off echo-message`: asks the server to turn one off and leaves it out when you connect again
+- `/cap on echo-message`: asks for it again
 - `/cap request draft/example`: asks for one until you disconnect
+
+AppleCat tells you if the server refuses. You can't turn off `cap-notify`, the news of what the server offers. Without `batch`, AppleCat can't ask for missed messages.
 See: raw, set
 
 ## raw

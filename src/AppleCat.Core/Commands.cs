@@ -1369,7 +1369,7 @@ public static partial class Commands
             }
         }
 
-        return await Answer(c, "Profile saved");
+        return await Answer(c, "Profile sent");
     }
 
     private static Task<bool> Answer(CommandCall c, string text)
@@ -1523,7 +1523,7 @@ public static partial class Commands
                     return await Problem(c, "Not connected");
                 }
 
-                var off = network.Config.UnwantedCapabilities;
+                var off = ServerCapabilities.TurnedOff(network.Config);
                 void Tell(string title, IEnumerable<string> some)
                 {
                     if (string.Join(", ", some) is { Length: > 0 } text)
@@ -1546,9 +1546,14 @@ public static partial class Commands
                 c.App.ShowPage($"What {network.Title} offers", ServerCapabilities.Page(network));
                 return true;
             case "REQUEST" or "REQ" when names.Length > 0:
-                return await network.SendAsync(irc => irc.RequestCapabilitiesAsync([.. names.Select(n => n.TrimStart(':'))]));
+                return await network.AskForCapabilitiesAsync([.. names.Select(n => n.TrimStart(':'))]);
             case "ON" or "OFF" when names.Length == 1:
                 var isOn = what.Equals("on", StringComparison.OrdinalIgnoreCase);
+                if (names[0].Equals("cap-notify", StringComparison.OrdinalIgnoreCase))
+                {
+                    return await Problem(c, "News of what the server offers is part of this connection. You can't turn off cap-notify");
+                }
+
                 if (names[0].ToUpperInvariant() is "SASL" or "STS")
                 {
                     return await Problem(c, $"{names[0]} is used for logging in and encryption, and can't be turned off here");
@@ -1566,8 +1571,14 @@ public static partial class Commands
                 // Also without anything to switch now, or it would come back with the next connection.
                 network.RefreshSettings();
                 string[] now = network.IsConnected ? [.. known.Names.Where(n => isOn ? network.OfferedCapabilities.ContainsKey(n) && !network.Capabilities.Contains(n) : network.Capabilities.Contains(n))] : [];
-                return (now.Length == 0 || await network.SendAsync(irc => irc.RequestCapabilitiesAsync([.. now.Take(isOn ? 1 : now.Length).Select(n => isOn ? n : "-" + n)])))
-                    && await Answer(c, $"{names[0]} is {(isOn ? "on" : "off")} on {network.Title}");
+                var warning = !isOn && names[0].Equals("batch", StringComparison.OrdinalIgnoreCase) ? ". " + ServerCapabilities.WithoutBatch : "";
+                if (now.Length == 0)
+                {
+                    return await Answer(c, $"AppleCat will {(isOn ? "ask for" : "leave out")} {names[0]} when connecting to {network.Title}{warning}");
+                }
+
+                return await network.AskForCapabilitiesAsync([.. now.Take(isOn ? 1 : now.Length).Select(n => isOn ? n : "-" + n)])
+                    && await Answer(c, $"Asked the server to turn {(isOn ? "on" : "off")} {names[0]}{warning}");
             default:
                 return await Usage(c, "cap");
         }

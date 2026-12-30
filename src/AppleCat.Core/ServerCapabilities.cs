@@ -29,16 +29,17 @@ public sealed record ServerCapability(string Title, ImmutableArray<string> Names
 /// <summary>What servers offer besides plain IRC (IRCv3), what AppleCat uses of it, and what the user turned off.</summary>
 public static class ServerCapabilities
 {
+    internal const string WithoutBatch = "Without it, AppleCat can't ask for missed messages";
+
     /// <summary>All that AppleCat uses and that can be turned off, by what it does.</summary>
     public static ImmutableArray<ServerCapability> All { get; } =
     [
         new("Message details, such as IDs, replies and typing", ["message-tags"]),
         new("The server's time on messages", ["server-time", "znc.in/server-time-iso"]),
-        new("Lines that belong together", ["batch"]),
+        new("Lines that belong together. " + WithoutBatch, ["batch"]),
         new("Answers that say what they answer", ["labeled-response"]),
         new("Your own messages, sent back to you", ["echo-message"]),
         new("Clear error messages", ["standard-replies"]),
-        new("News of what the server offers", ["cap-notify"]),
         new("All of someone's roles, not only the highest", ["multi-prefix"]),
         new("Addresses in the nick list", ["userhost-in-names"]),
         new("Accounts and real names in joins", ["extended-join"]),
@@ -71,7 +72,13 @@ public static class ServerCapabilities
     ];
 
     /// <summary>What a name does, or null for one that AppleCat doesn't use.</summary>
-    public static string? TitleOf(string name) => All.FirstOrDefault(c => c.Names.Contains(name, StringComparer.OrdinalIgnoreCase))?.Title;
+    public static string? TitleOf(string name) => string.Equals(name, "cap-notify", StringComparison.OrdinalIgnoreCase)
+        ? "News of what the server offers"
+        : All.FirstOrDefault(c => c.Names.Contains(name, StringComparer.OrdinalIgnoreCase))?.Title;
+
+    // Older settings could have this on the list, though the server always sends it.
+    internal static IEnumerable<string> TurnedOff(NetworkConfig config) =>
+        config.UnwantedCapabilities.Where(n => !n.Equals("cap-notify", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether the user turned it off for a network.</summary>
     public static bool IsOff(NetworkConfig config, ServerCapability capability)
@@ -111,7 +118,7 @@ public static class ServerCapabilities
 
         string Named(string name) => $"{(TitleOf(name) is { } title ? title + ": " : "")}`{name}`{(network.OfferedCapabilities.GetValueOrDefault(name) is { Length: > 0 } value ? $", {value}" : "")}";
         var (offered, used) = (network.OfferedCapabilities, network.Capabilities);
-        var off = network.Config.UnwantedCapabilities;
+        var off = TurnedOff(network.Config);
         Part("In use", used.Select(Named));
         Part("Turned off by you", offered.Keys.Where(n => off.Contains(n, StringComparer.OrdinalIgnoreCase)).Select(Named));
         Part("Refused by the server", network.RefusedCapabilities.Select(Named));

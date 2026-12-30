@@ -42,6 +42,89 @@ public sealed class ServerExtraTests : IDisposable
     }
 
     [Fact]
+    public void News_of_what_the_server_offers_cannot_be_turned_off() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        await using var t = new TestApp(config) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept("batch cap-notify");
+        await t.Until(() => t.Network.Can("cap-notify"), "capabilities");
+        var here = t.Network.Server;
+        Assert.False(await Commands.TypedAsync(t.App, here, "/cap off CAP-NOTIFY"));
+        Assert.Empty(config.UnwantedCapabilities);
+        Assert.DoesNotContain(ServerCapabilities.All, c => c.Names.Contains("cap-notify"));
+        Assert.NotNull(ServerCapabilities.TitleOf("cap-notify"));
+
+        config.UnwantedCapabilities.Add("cap-notify");
+        Assert.DoesNotContain("cap-notify", t.Network.BuildSettings(null).UnwantedCapabilities);
+        Assert.DoesNotContain("Turned off by you", ServerCapabilities.Page(t.Network), StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, here, "/cap"));
+        Assert.DoesNotContain(here.Lines, l => l.Text.StartsWith("Turned off by you", StringComparison.Ordinal));
+        await server.Send("PING :done");
+        await server.Expect("PONG");
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("CAP REQ -", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_capability_request_can_be_refused(bool showsChanges) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.UnwantedCapabilities = ["away-notify"];
+        await using var t = new TestApp(config) { Server = server };
+        t.App.Preferences.ShowsCapabilities = showsChanges;
+        await t.App.StartAsync();
+        await server.Accept("batch");
+        await server.Send(":s CAP me NEW :away-notify");
+        await t.Until(() => t.Network.OfferedCapabilities.ContainsKey("away-notify"), "offered");
+        var here = t.Network.Server;
+        Assert.True(await Commands.TypedAsync(t.App, here, "/cap off batch"));
+        await server.Expect("CAP REQ -batch");
+        const string warning = "Without it, AppleCat can't ask for missed messages";
+        Assert.Contains(warning, ServerCapabilities.TitleOf("batch"), StringComparison.Ordinal);
+        Assert.Contains(here.Lines, l => l.Text.StartsWith("Asked the server to turn off batch", StringComparison.Ordinal) && l.Text.Contains(warning, StringComparison.Ordinal));
+        await server.Send(":s CAP me NAK :-batch");
+        await t.Until(() => here.Lines.Any(l => l.Text.Contains("refused to turn off batch", StringComparison.Ordinal)), "refused");
+        Assert.True(t.Network.Can("batch"));
+        Assert.True(await Commands.TypedAsync(t.App, here, "/cap on away-notify"));
+        await server.Expect("CAP REQ away-notify");
+        Assert.Contains(here.Lines, l => l.Text.StartsWith("Asked the server to turn on away-notify", StringComparison.Ordinal));
+        await server.Send(":s CAP me NAK :away-notify", ":s NOTICE me :after");
+        await t.Until(() => here.Lines.Any(l => l.Text.Contains("after", StringComparison.Ordinal)), "after both refusals");
+        Assert.False(t.Network.Can("away-notify"));
+        Assert.Equal(2, here.Lines.Count(l => l.Text.Contains("refused", StringComparison.OrdinalIgnoreCase)));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_user_is_told_of_each_refusal_even_with_capability_news_off(bool showsChanges) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config();
+        config.UnwantedCapabilities = ["away-notify"];
+        await using var t = new TestApp(config) { Server = server };
+        t.App.Preferences.ShowsCapabilities = showsChanges;
+        await t.App.StartAsync();
+        await server.Accept("batch");
+        await server.Send(":s CAP me NEW :away-notify");
+        await t.Until(() => t.Network.OfferedCapabilities.ContainsKey("away-notify"), "offered");
+        var here = t.Network.Server;
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.True(await Commands.TypedAsync(t.App, here, "/cap on away-notify"));
+            await server.Expect("CAP REQ away-notify");
+        }
+
+        await server.Send(":s CAP me NAK :away-notify", ":s CAP me NAK :away-notify", ":s NOTICE me :both answers");
+        await t.Until(() => here.Lines.Any(l => l.Text.Contains("both answers", StringComparison.Ordinal)), "after the refusals");
+        Assert.Equal(2, here.Lines.Count(l => l.Text.Contains("refused", StringComparison.OrdinalIgnoreCase)));
+    });
+
+    [Fact]
     public void A_script_says_more_about_a_message() => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();

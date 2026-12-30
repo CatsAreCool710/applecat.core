@@ -212,6 +212,7 @@ public class LoginOfferTests
         t.App.Client = new Asked("", "", "Fishing", "", "https://ann.example", "", "");
         await Commands.TypedAsync(t.App, t.Network.Server, "/profile");
         Assert.Equal("METADATA * SET homepage https://ann.example", await server.Expect("METADATA"));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text == "Profile sent");
         await server.Send(":bob!b@h NICK robert");
         await t.Until(() => t.Network.Profiles.Of("robert").Count == 1, "his new nick");
     });

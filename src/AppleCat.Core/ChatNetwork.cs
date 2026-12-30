@@ -903,7 +903,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ReconnectTries = its.ReconnectTries,
             Rejoins = its.Rejoins,
             ArrivalDelay = TimeSpan.FromSeconds(c.JoinDelay),
-            UnwantedCapabilities = [.. c.UnwantedCapabilities],
+            UnwantedCapabilities = [.. ServerCapabilities.TurnedOff(c)],
             WantsCapability = App.Extensions.WantsCapability,
             FreshSecrets = App.Extensions.SecretsFor(this),
             SendEncoding = c.SendsOldEncoding && c.OldEncoding.Length > 0 ? EncodingOf(c.OldEncoding) : Irc.Text.TextEncodings.Utf8,
@@ -1924,6 +1924,36 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     // ---- Doing things.
 
+    private readonly List<string> _askedCapabilities = [];
+
+    private bool AnsweredCapability(string name)
+    {
+        var index = _askedCapabilities.FindIndex(asked => asked.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            return false;
+        }
+
+        _askedCapabilities.RemoveAt(index);
+        return true;
+    }
+
+    internal async Task<bool> AskForCapabilitiesAsync(string[] names)
+    {
+        _askedCapabilities.AddRange(names);
+        if (await SendAsync(irc => irc.RequestCapabilitiesAsync(names)))
+        {
+            return true;
+        }
+
+        foreach (var name in names)
+        {
+            AnsweredCapability(name);
+        }
+
+        return false;
+    }
+
     /// <summary>Does something that needs the connection, and says so when there is none.</summary>
     internal Task<bool> SendAsync(Func<IrcNetwork, Task> action)
     {
@@ -2861,9 +2891,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Ready(e);
                 break;
             case CapabilitiesChangedEvent e:
+                var refused = e.Rejected.Where(AnsweredCapability).ToList();
+                foreach (var name in refused)
+                {
+                    Tell(null, LineKind.Error, Levels.ClientError, $"The server refused to turn {(name.StartsWith('-') ? "off" : "on")} {name.TrimStart('-')}", e);
+                }
+
+                _askedCapabilities.RemoveAll(n => e.Withdrawn.Contains(n.TrimStart('-')) || (n.StartsWith('-') ? !e.Enabled.Contains(n[1..]) : e.Enabled.Contains(n)));
                 if (Preferences.ShowsCapabilities)
                 {
-                    foreach (var news in ServerCapabilities.News(_capabilities, e.Enabled, [.. OfferedCapabilities.Keys], [.. e.Offered.Keys], RefusedCapabilities, e.Refused))
+                    foreach (var news in ServerCapabilities.News(_capabilities, e.Enabled, [.. OfferedCapabilities.Keys], [.. e.Offered.Keys], [.. RefusedCapabilities, .. refused], e.Refused))
                     {
                         Tell(null, LineKind.Info, Levels.Crap, news, e);
                     }
@@ -3938,6 +3975,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Profiles.Reset();
         _hasAllChats = false;
         _withoutHistory.Clear();
+        _askedCapabilities.Clear();
         _toldOfMissingChats = false;
         _chatsBeforeHistory = null;
         if (_listedAt is not null)
