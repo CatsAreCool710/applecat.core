@@ -2577,6 +2577,7 @@ public sealed partial class SettingsStore(string folder)
             network.OtherNicks ??= [];
             network.Channels ??= [];
             network.CommandsOnConnect ??= [];
+            network.CertificateFile = OwnCertificate.PathFor(network.CertificateFile ?? "");
             network.UserModes ??= "";
             network.LogName = LogStyle.WhyNotName(network.LogName ?? "") is null ? network.LogName : null;
             network.TimedModes ??= [];
