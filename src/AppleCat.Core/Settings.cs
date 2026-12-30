@@ -2190,6 +2190,9 @@ public sealed class Settings
     /// <summary>Networks of bouncers that the user was told of once, or that are or were here.</summary>
     public List<string> BouncerNetworksKnown { get; set; } = [];
 
+    /// <summary>The user was told of networks of a bouncer that send the same password on connecting, as one may have it from the other.</summary>
+    public bool HasToldCopiedCommands { get; set; }
+
     /// <summary>What the user chose for scripts and plugins, by name.</summary>
     public Dictionary<string, Extensions.ExtensionConfig> Extensions { get; set; } = [];
 

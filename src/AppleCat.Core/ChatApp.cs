@@ -534,6 +534,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             network.ForgetLeftSecrets();
         }
 
+        TellCopiedCommands();
         await ReopenAsync();
         Extensions.Start();
         foreach (var network in Networks.Where(n => n.Config.ConnectAtStart && Preferences.ConnectsAtStart && !n.Config.Servers.IsEmpty).ToList())
@@ -810,13 +811,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return direct;
         }
 
-        var config = bouncer.Config.Copy();
-        config.Id = Guid.NewGuid().ToString("N");
-        config.Name = network.Name;
-        config.BouncerNetwork = network.Name;
-        config.BouncerNetworkId = network.Id;
-        config.Channels = [];
-        config.KeepStateOf(new NetworkConfig());
+        var config = SameBouncer(bouncer.Config);
+        (config.Name, config.BouncerNetwork, config.BouncerNetworkId) = (network.Name, network.Name, network.Id);
         Secrets.Keep(Core.Secrets.Bouncer(config.Id), Secrets.Find(Core.Secrets.Bouncer(bouncer.Config.Id)));
         Secrets.Keep(Core.Secrets.Proxy(config.Id), Secrets.Find(Core.Secrets.Proxy(bouncer.Config.Id)));
         Secrets.Keep(Core.Secrets.Certificate(config.Id), Secrets.Find(Core.Secrets.Certificate(bouncer.Config.Id)));

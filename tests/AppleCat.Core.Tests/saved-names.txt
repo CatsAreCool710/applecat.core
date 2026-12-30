@@ -2024,6 +2024,7 @@ Settings.BouncerNetworksKnown
 Settings.CatalogCheckedAt
 Settings.DialogSizes
 Settings.Extensions
+Settings.HasToldCopiedCommands
 Settings.IsRunning
 Settings.IsSetUp
 Settings.LastVersion
