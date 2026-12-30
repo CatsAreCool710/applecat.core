@@ -24,6 +24,8 @@ namespace AppleCat.Core;
 /// <summary>Which masks in a channel's lists fit a person.</summary>
 public static partial class BanMasks
 {
+    private const int MostLevels = 5;
+
     /// <summary>
     /// Whether a mask fits someone, as far as can be told from here. Besides nick!user@host it knows
     /// the ways that servers write one for an account or a real name, such as $a:ann and ~account:ann.
@@ -32,24 +34,35 @@ public static partial class BanMasks
     {
         ArgumentNullException.ThrowIfNull(mask);
         ArgumentNullException.ThrowIfNull(user);
+        return Fits(mask, user, mapping, 0) == true;
+    }
+
+    /// <summary>The same, or null for a mask with more in each other than any server makes.</summary>
+    private static bool? Fits(string mask, UserInfo user, CaseMapping mapping, int depth)
+    {
+        if (depth > MostLevels)
+        {
+            return null;
+        }
+
         var isNamed = Named().IsMatch(mask);
         if (isNamed || Extended().IsMatch(mask))
         {
             var rest = isNamed ? mask : mask[1..];
             var (kind, value) = rest.Split(':', 2) is [var k, var v] ? (k, v) : (rest, "");
             var isNot = kind.StartsWith('~') || kind.StartsWith('!');
-            var fits = kind.TrimStart('~', '!') switch
+            bool? fits = kind.TrimStart('~', '!') switch
             {
                 "a" or "account" or "R" => user.Account is { } account && (value.Length == 0 || IrcMask.IsMatch(value, account, mapping)),
                 "r" or "realname" when value.Length > 0 => user.RealName is { } name && IrcMask.IsMatch(value, name, mapping),
                 "U" or "unauthed" => user.Account is null && IsAt(value),
 
                 // Of something else, such as not being able to talk, for whoever the rest fits.
-                "q" or "quiet" or "n" or "nickchange" or "j" or "join" or "m" or "msgbypass" or "f" or "forward" or "mute" or "blockcolor" or "stripcolor" => Fits(value, user, mapping),
-                "t" or "time" when value.Split(':', 2) is [_, var timed] => Fits(timed, user, mapping),
+                "q" or "quiet" or "n" or "nickchange" or "j" or "join" or "m" or "msgbypass" or "f" or "forward" or "mute" or "blockcolor" or "stripcolor" => Fits(value, user, mapping, depth + 1),
+                "t" or "time" when value.Split(':', 2) is [_, var timed] => Fits(timed, user, mapping, depth + 1),
                 _ => false,
             };
-            return fits != isNot;
+            return fits is { } known ? known != isNot : null;
         }
 
         // "m:mask" and the like, as some servers write the same.
@@ -58,7 +71,7 @@ public static partial class BanMasks
             {
                 'R' => user.Account is { } account && IrcMask.IsMatch(mask[2..], account, mapping),
                 'r' => user.RealName is { } name && IrcMask.IsMatch(mask[2..], name, mapping),
-                _ => Fits(mask[2..], user, mapping),
+                _ => Fits(mask[2..], user, mapping, depth + 1),
             }
             : IsAt(mask);
 

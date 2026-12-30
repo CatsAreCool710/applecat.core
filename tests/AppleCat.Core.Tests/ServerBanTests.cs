@@ -15,6 +15,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AppleCat.Irc.Protocol;
+using AppleCat.Irc.Session;
+
 namespace AppleCat.Core.Tests;
 
 public class ServerBanTests
@@ -50,4 +53,30 @@ public class ServerBanTests
     [InlineData("0", false)]
     [InlineData("soon", false)]
     public void Times_are_checked(string time, bool isFine) => Assert.Equal(isFine, ServerBans.WhyNotTime(time) is null);
+
+    [Theory]
+    [InlineData("m:m:ann!*@*", true)]
+    [InlineData("~q:~a:ann", true)]
+    [InlineData("~!q:ann!*@*", false)]
+    [InlineData("~t:5:m:m:m:m:ann!*@*", true)]
+    [InlineData("m:m:m:m:m:m:ann!*@*", false)]
+    public void Masks_can_be_in_each_other_to_a_point(string mask, bool fits) => Assert.Equal(fits, BanMasks.Fits(mask, _ann, CaseMapping.Rfc1459));
+
+    [Theory]
+    [InlineData("m:", "")]
+    [InlineData("~q:", "ann!*@*")]
+    [InlineData("~!q:", "ann!*@*")]
+    [InlineData("quiet:", "")]
+    [InlineData("~t:1:", "ann!*@*")]
+    [InlineData("~!m:", "bob!*@*")]
+    public void One_without_an_end_is_not_known(string part, string end)
+    {
+        // Far more than a stack takes, when each level asks the next one.
+        var mask = string.Concat(Enumerable.Repeat(part, 100_000)) + end;
+        Assert.False(BanMasks.Fits(mask, _ann, CaseMapping.Rfc1459));
+        Assert.False(BanMasks.Fits("~!q:" + mask, _ann, CaseMapping.Rfc1459));
+        Assert.Equal(BanMasks.IsQuiet(mask), BanMasks.IsQuiet(mask[..Math.Min(mask.Length, 40)]));
+    }
+
+    private static readonly UserInfo _ann = new("ann", "u", "example.org", "ann", "Ann");
 }
