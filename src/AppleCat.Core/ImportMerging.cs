@@ -39,7 +39,7 @@ public enum ImportConnect
 /// <summary>What came of importing networks.</summary>
 public sealed class ImportResult
 {
-    private readonly List<(ChatNetwork Network, bool Starts, bool HasMoved, List<string> Joins)> _all = [];
+    private readonly List<(ChatNetwork Network, bool Starts, bool HasMoved, List<string> Joins, bool IsHeld)> _all = [];
 
     /// <summary>Every network that was added, or that something was added to.</summary>
     public IReadOnlyList<ChatNetwork> Networks => [.. _all.Select(n => n.Network).Distinct()];
@@ -50,10 +50,16 @@ public sealed class ImportResult
     /// <summary>Connects to them. One that got another way to its network connects anew, and one that is connected joins its new channels.</summary>
     public async Task ConnectAsync(ImportConnect which = ImportConnect.Starting)
     {
-        foreach (var (network, starts, hasMoved, joins) in _all.ToList())
+        foreach (var (network, starts, hasMoved, joins, isHeld) in _all.ToList())
         {
             if (which == ImportConnect.None || (which == ImportConnect.Starting && !starts) || !network.App.Networks.Contains(network))
             {
+                continue;
+            }
+
+            if (isHeld && !network.IsConnected)
+            {
+                // It would go without the proxy that it had. The user can still do that.
                 continue;
             }
 
@@ -76,9 +82,9 @@ public sealed class ImportResult
         }
     }
 
-    internal void Add(ChatNetwork network, bool starts, bool hasMoved, List<string> joins) => _all.Add((network, starts, hasMoved, joins));
+    internal void Add(ChatNetwork network, bool starts, bool hasMoved, List<string> joins, bool isHeld) => _all.Add((network, starts, hasMoved, joins, isHeld));
 
-    internal bool WillConnect(ImportConnect which) => which != ImportConnect.None && _all.Exists(n => which == ImportConnect.All || n.Starts);
+    internal bool WillConnect(ImportConnect which) => which != ImportConnect.None && _all.Exists(n => (which == ImportConnect.All || n.Starts) && !n.IsHeld);
 }
 
 /// <summary>Putting imported networks together with those that are there, so that none is there twice.</summary>
@@ -94,7 +100,8 @@ public static partial class Importing
     /// <param name="Moves">It is reached another way from then on, through a bouncer.</param>
     /// <param name="Holds">The network that goes there in another way already, so that this one shouldn't connect by itself.</param>
     /// <param name="Leaves">What wasn't taken, and why, for the user.</param>
-    private sealed record Plan(ChatNetwork? Target, bool IsFresh, NetworkConfig Config, Dictionary<string, string> Secrets, List<string> Gains, List<string> Joins, bool Moves, ChatNetwork? Holds, string Leaves = "");
+    /// <param name="Held">Why it doesn't connect by itself.</param>
+    private sealed record Plan(ChatNetwork? Target, bool IsFresh, NetworkConfig Config, Dictionary<string, string> Secrets, List<string> Gains, List<string> Joins, bool Moves, ChatNetwork? Holds, string Leaves = "", Hold Held = Hold.No);
 
     /// <summary>Who logs in to a bouncer, and for which of its networks.</summary>
     internal sealed record BouncerPlace(string User, string Network);
@@ -108,6 +115,7 @@ public static partial class Importing
         HashSet<ChatNetwork> taken = [];
         List<ImportedNetwork> added = [];
         List<string> told = [];
+        List<(Hold Hold, ChatNetwork Network)> held = [];
         foreach (var network in networks.Select(n => Settle(app, n)).ToList())
         {
             var plan = PlanFor(app, network, taken);
@@ -115,7 +123,13 @@ public static partial class Importing
             var its = Carry(app, network, plan);
             var gains = plan.Gains.Where(g => g != ItsCertificate || !network.LacksCertificate).ToList();
             taken.Add(its);
-            result.Add(its, its.Config.ConnectAtStart && network.Config.ConnectAtStart, plan.Moves, plan.Joins);
+            result.Add(its, its.Config.ConnectAtStart && network.Config.ConnectAtStart, plan.Moves, plan.Joins, plan.Held != Hold.No);
+            if (plan.Held != Hold.No)
+            {
+                held.Add((plan.Held, its));
+                its.Config.ConnectAtStart = false;
+                app.SaveSoon();
+            }
 
             // What is told of it is what became of it.
             network.Config.ConnectAtStart &= its.Config.ConnectAtStart;
@@ -146,7 +160,14 @@ public static partial class Importing
             }
         }
 
-        result.Text = string.Join(". ", (added.Count > 0 ? [Told(added, connects)] : Array.Empty<string>()).Concat(told));
+        told.AddRange(held.Where(h => h.Hold == Hold.Proxy).Select(h => Told(h.Hold, [h.Network])));
+        if (held.Where(h => h.Hold == Hold.MaybeProxy).Select(h => h.Network).ToList() is { Count: > 0 } unsure)
+        {
+            told.Add(Told(Hold.MaybeProxy, unsure));
+        }
+
+        var how = connects == ImportConnect.All && !result.WillConnect(connects) ? ImportConnect.None : connects;
+        result.Text = string.Join(". ", (added.Count > 0 ? [Told(added, how)] : Array.Empty<string>()).Concat(told));
         if (added.Count == 0 && result.WillConnect(connects) && result.Networks.Any(n => !n.IsConnected))
         {
             result.Text += ". Connecting now";
@@ -204,7 +225,9 @@ public static partial class Importing
             return Merge(target, network);
         }
 
+        var held = HoldOf(app, network, null);
         var config = its.Copy();
+        config.ConnectAtStart &= held == Hold.No;
         config.Id = target?.Config.Id ?? its.Id;
         config.Name = config.Name.Length > 0 ? config.Name : target?.Config.Name ?? "";
         config.Nick = config.Nick.Length > 0 ? config.Nick : target?.Config.Nick is { Length: > 0 } nick ? nick : app.UsualNick;
@@ -222,7 +245,7 @@ public static partial class Importing
             : n.Config is { Bouncer: BouncerKind.None, ConnectAtStart: true } && !network.IsMeantAsBouncer && WouldExpose(n.Config, its) && IsThatOf(n.Config, place, its))) : null;
         config.ConnectAtStart &= other is null;
         return new Plan(target, isFresh, config, network.Secrets.ToDictionary(s => s.Key.Replace(its.Id, config.Id, StringComparison.Ordinal), s => s.Value), [],
-            [.. config.Channels.Select(c => c.Name).Where(c => NetworkEdits.JoinsOnConnect(config, c))], Moves: false, other);
+            [.. config.Channels.Select(c => c.Name).Where(c => NetworkEdits.JoinsOnConnect(config, c))], Moves: false, other, Held: held);
     }
 
     /// <summary>The user's network that this is, or null when it isn't there.</summary>
@@ -420,17 +443,24 @@ public static partial class Importing
             gains.Add("your real name");
         }
 
-        if (its.ConnectAtStart && !config.ConnectAtStart)
+        // One that is in use goes on as it is, but the file doesn't make it connect by itself.
+        var held = HoldOf(app, network, target);
+        if (held == Hold.Proxy && !IsNew(target))
+        {
+            leaves.Add($"{target.Title} went through a proxy there, and goes on without one here");
+        }
+
+        if (held == Hold.No && its.ConnectAtStart && !config.ConnectAtStart)
         {
             config.ConnectAtStart = true;
             gains.Add("connecting when AppleCat starts");
         }
 
-        return new Plan(target, false, config, secrets, gains, [.. joins.Where(c => NetworkEdits.JoinsOnConnect(its, c))], moves, null, string.Join(". ", leaves));
+        return new Plan(target, false, config, secrets, gains, [.. joins.Where(c => NetworkEdits.JoinsOnConnect(its, c))], moves, null, string.Join(". ", leaves), IsNew(target) ? held : Hold.No);
     }
 
     /// <summary>Nothing about it is the user's yet, so nothing is lost when it becomes another.</summary>
-    private static bool IsFresh(ChatNetwork network) => IsUntouched(network) && network.Config is { ConnectAtStart: false, Bouncer: BouncerKind.None, CommandsOnConnect.Count: 0, CertificateFile.Length: 0 }
+    private static bool IsFresh(ChatNetwork network) => IsUntouched(network) && network.Config is { ConnectAtStart: false, Bouncer: BouncerKind.None, ProxyUse: ProxyUse.Default, CommandsOnConnect.Count: 0, CertificateFile.Length: 0 }
         && string.IsNullOrEmpty(network.App.Secrets.Find(Core.Secrets.Server(network.Config.Id)));
 
     private static BouncerPlace? PlaceOf(ImportedNetwork network) => PlaceOf(network.Config, name => network.Secrets.GetValueOrDefault(name));

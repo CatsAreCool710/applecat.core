@@ -69,6 +69,12 @@ public sealed class ImportedNetwork
     /// <summary>The user said that the network should go through it, also without encryption.</summary>
     internal bool IsMeantAsBouncer { get; set; }
 
+    /// <summary>It went through a proxy that couldn't be taken over, so it never connects by itself.</summary>
+    public bool LacksProxy { get; internal set; }
+
+    /// <summary>It went through the proxy of the whole program, if there was one, and nothing here says so.</summary>
+    internal bool MayLackProxy { get; set; }
+
     /// <summary>What didn't come along and matters, in whole sentences for the user.</summary>
     internal List<string> Losses { get; } = [];
 
@@ -84,6 +90,8 @@ public sealed class ImportedNetwork
             Certificate = Certificate,
             LogsInWithCertificate = LogsInWithCertificate,
             LacksCertificate = LacksCertificate,
+            LacksProxy = LacksProxy,
+            MayLackProxy = MayLackProxy,
             HasPassword = HasPassword,
             Commands = Commands,
             SharedHosts = SharedHosts,
@@ -123,7 +131,8 @@ public sealed class ImportedNetwork
         }
 
         text.Append(HasPassword ? ", with password" : LacksPassword ? ", password not included" : "").Append(Certificate is null ? "" : ", with certificate");
-        return text.Append(Config.ConnectAtStart ? ", connects when AppleCat starts" : "").Append(Commands > 0 ? $", {Wording.Count(Commands, "command", "commands")} on connecting" : "").ToString();
+        text.Append(LacksProxy ? ", proxy not included" : Config.ProxyUse == ProxyUse.On ? ", through a proxy" : "");
+        return text.Append(Config.ConnectAtStart && !LacksProxy ? ", connects when AppleCat starts" : "").Append(Commands > 0 ? $", {Wording.Count(Commands, "command", "commands")} on connecting" : "").ToString();
     }
 }
 
@@ -141,6 +150,8 @@ public static partial class Importing
     {
         ArgumentNullException.ThrowIfNull(paths);
         List<ImportedNetwork> all = [];
+        List<string> texts = [];
+        var proxies = new FoundProxies();
         foreach (var path in paths)
         {
             if (new FileInfo(path).Length > Largest)
@@ -148,8 +159,13 @@ public static partial class Importing
                 throw new IOException($"{Path.GetFileName(path)} is too big to be a settings file");
             }
 
-            all.AddRange(Read(TextOf(await File.ReadAllBytesAsync(path, cancellation))));
+            texts.Add(TextOf(await File.ReadAllBytesAsync(path, cancellation)));
+            await ReadBesideAsync(path, proxies, cancellation);
         }
+
+        // What was chosen counts more than what is beside it.
+        texts.ForEach(t => proxies.Read(t.ReplaceLineEndings("\n")));
+        texts.ForEach(t => all.AddRange(Read(t, proxies)));
 
         return all;
     }
@@ -172,12 +188,19 @@ public static partial class Importing
     public static IReadOnlyList<ImportedNetwork> Read(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        var proxies = new FoundProxies();
+        proxies.Read(text.ReplaceLineEndings("\n"));
+        return Read(text, proxies);
+    }
+
+    private static IReadOnlyList<ImportedNetwork> Read(string text, FoundProxies proxies)
+    {
         text = text.TrimStart('\uFEFF').ReplaceLineEndings("\n");
         var found = text.AsSpan().TrimStart() is ['{', ..] ? FromJson(text)
             : Braces().IsMatch(text) ? FromBraces(text)
-            : Dotted().IsMatch(text) ? FromDotted(text)
+            : Dotted().IsMatch(text) ? FromDotted(text, proxies)
             : ServerLine().IsMatch(text) ? FromSections(text)
-            : Letters().IsMatch(text) ? FromLetters(text) : [];
+            : Letters().IsMatch(text) ? FromLetters(text, proxies) : [];
         return Together([.. found.Where(n => Uri.CheckHostName(n.Config.Host) != UriHostNameType.Unknown).Take(MostNetworks).Select(Tidy)]);
     }
 
@@ -420,6 +443,7 @@ public static partial class Importing
                     }
                 }
 
+                made.LacksProxy = HasProxy(its);
                 made.HasCommands = Text("autoCommandsText").Trim().Length > 0 || Text("serviceAuthCommand").Trim().Length > 0;
                 config.ConnectAtStart = Is("autoConnect");
                 made.IsOwn |= Is("hasConnected") || Is("isFavourite") || config.Bouncer != BouncerKind.None || made.HasCommands;
@@ -494,7 +518,17 @@ public static partial class Importing
             (config.Nick, config.OtherNicks) = (Of("nick", "nick", "default_nick"), [Of("alternate_nick", "alternate_nick")]);
             (config.UserName, config.RealName) = (Of("username", "user_name"), Of("realname", "real_name"));
             config.UserModes = its?.Text("usermode") is { Length: > 0 } modes ? modes : Usual("usermode");
-            config.ProxyUse = servers.Exists(s => IsYes(s.Text("no_proxy"))) ? ProxyUse.Off : ProxyUse.Default;
+            var isAround = servers.FindAll(s => IsYes(s.Text("no_proxy"))).Count;
+            if (IsYes(Usual("use_proxy")) && isAround < servers.Count)
+            {
+                // All of its servers go one way here, and then rather through it.
+                SetProxy(made, WrittenProxy(Usual("proxy_address"), Usual("proxy_port"), Usual("proxy_string"), Usual("proxy_password")));
+            }
+            else
+            {
+                config.ProxyUse = isAround > 0 ? ProxyUse.Off : ProxyUse.Default;
+            }
+
             config.AcceptedCertificates = [.. servers.SelectMany(s => new[] { s.Text("tls_pinned_cert"), s.Text("ssl_pinned_cert") }).Select(OwnCertificate.ReadFingerprint).OfType<string>().Distinct()];
             Pace(config, "send_delay", its?.Text("cmdspeed") is { Length: > 0 } speed ? speed : First("cmd_queue_speed"));
             Pace(config, "send_at_once", its?.Text("cmdmax") is { Length: > 0 } most ? most : First("cmds_max_at_once"));
@@ -787,7 +821,7 @@ public static partial class Importing
 
     // ---- network.option = "value".
 
-    private static List<ImportedNetwork> FromDotted(string text)
+    private static List<ImportedNetwork> FromDotted(string text, FoundProxies proxies)
     {
         Dictionary<string, Dictionary<string, string>> all = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> usual = [];
@@ -823,10 +857,10 @@ public static partial class Importing
             }
         }
 
-        return [.. all.Where(n => n.Value.GetValueOrDefault("addresses") is { Length: > 0 }).Select(n => Dotted(n.Key, n.Value, usual))];
+        return [.. all.Where(n => n.Value.GetValueOrDefault("addresses") is { Length: > 0 }).Select(n => Dotted(n.Key, n.Value, usual, proxies))];
     }
 
-    private static ImportedNetwork Dotted(string name, Dictionary<string, string> its, Dictionary<string, string> usual)
+    private static ImportedNetwork Dotted(string name, Dictionary<string, string> its, Dictionary<string, string> usual, FoundProxies proxies)
     {
         string Own(string option) => its.GetValueOrDefault(option, "");
         string Of(string option) => Own(option) is { Length: > 0 } own ? own : usual.GetValueOrDefault(option, "");
@@ -843,6 +877,11 @@ public static partial class Importing
         (config.UserName, config.RealName) = (Plain("username"), Plain("realname"));
 
         config.ConnectAtStart = IsYes(Of("autoconnect"));
+
+        if (Of("proxy") is { Length: > 0 } proxy)
+        {
+            SetProxy(made, proxies.Named.GetValueOrDefault(proxy));
+        }
 
         // Every network that is in this file was added by the user.
         made.IsOwn = true;
@@ -892,10 +931,11 @@ public static partial class Importing
 
     // ---- A letter for each thing, and an empty line between networks.
 
-    private static List<ImportedNetwork> FromLetters(string text)
+    private static List<ImportedNetwork> FromLetters(string text, FoundProxies proxies)
     {
         const int UsesTls = 4;
         const int IsStarted = 8;
+        const int TakesProxy = 16;
         const int IsWanted = 64;
         List<ImportedNetwork> all = [];
         foreach (var part in text.Split("\nN=").Skip(text.StartsWith("N=", StringComparison.Ordinal) ? 0 : 1))
@@ -920,6 +960,12 @@ public static partial class Importing
             (config.Nick, config.OtherNicks, config.UserName, config.RealName) = (Of('I'), [Of('i')], Of('U'), Of('R'));
             config.ConnectAtStart = (flags & IsStarted) != 0;
             made.IsOwn = (flags & IsWanted) != 0 || config.Nick.Length > 0;
+            if ((flags & TakesProxy) != 0 && proxies.ForAll is { } proxy)
+            {
+                SetProxy(made, proxy);
+            }
+
+            made.MayLackProxy = (flags & TakesProxy) != 0 && !proxies.KnowsForAll;
             var account = config.UserName.Length > 0 ? config.UserName : config.Nick;
             switch (Port(Of('L')))
             {
