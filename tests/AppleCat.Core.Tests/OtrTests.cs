@@ -159,10 +159,13 @@ public sealed class OtrTests
         Assert.Contains(t.Listener.Said, s => s.Contains("changed hands", StringComparison.Ordinal));
         Assert.False(await Commands.TypedAsync(t.App, t.Network.OpenChat("alice"), "secret"));
         Assert.Equal(isTheTalkerWhoMoves ? OtrState.Off : OtrState.Ended, t.Network.Otr.StateOf(isTheTalkerWhoMoves ? "bob" : "alice"));
-        Assert.DoesNotContain(server.Received, l => l.Contains("secret", StringComparison.Ordinal));
 
         await Commands.TypedAsync(t.App, t.Conversation("alice"), "/otr finish");
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("alice"), "in the open"));
+
+        // Once this one is there, everything before it is too.
+        await t.Until(() => server.Received.Any(l => l.Contains("in the open", StringComparison.Ordinal)), "the last one has arrived");
+        Assert.DoesNotContain(server.Received, l => l.Contains("secret", StringComparison.Ordinal));
     });
 
     /// <summary>A keyring that can be locked. New secrets are only in memory then, as on systems that have one.</summary>
