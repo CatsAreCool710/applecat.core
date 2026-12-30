@@ -109,13 +109,16 @@ internal sealed class ScriptRunner : IDisposable
 
         _show = api.Get("show");
         _engine.Execute(_source, _extension.Name + ".js");
+        FinishCall();
     }
 
     /// <summary>Runs something else in it, and gives the result as text.</summary>
     public string Evaluate(string text)
     {
         using var run = _limit.Begin();
-        return Call(_show, _engine.Evaluate(text, "eval")).ToString();
+        var shown = Call(_show, _engine.Evaluate(text, "eval")).ToString();
+        FinishCall();
+        return shown;
     }
 
     /// <summary>
@@ -196,6 +199,8 @@ internal sealed class ScriptRunner : IDisposable
         private long _startedAt;
 
         public override bool IsAmortizable => true;
+
+        public bool IsOutermost => _depth == 1;
 
         public Run Begin()
         {
@@ -807,8 +812,29 @@ internal sealed class ScriptRunner : IDisposable
     {
         using var limit = _limit.Begin();
         var result = _engine.Call(run, given);
-        _engine.Advanced.ProcessTasks();
+        FinishCall();
         return result;
+    }
+
+    // Settling a promise can itself run other waiting functions in Jint.
+    private readonly Queue<Action> _replies = [];
+
+    // A print can call the script again. What waits for an answer must see the whole change.
+    private void FinishCall()
+    {
+        if (_limit.IsOutermost)
+        {
+            do
+            {
+                while (_replies.TryDequeue(out var reply))
+                {
+                    reply();
+                }
+
+                _engine.Advanced.ProcessTasks();
+            }
+            while (_replies.Count > 0);
+        }
     }
 
     private async Task<bool> Command(JsValue run, CommandCall call)
@@ -1102,17 +1128,24 @@ internal sealed class ScriptRunner : IDisposable
             {
                 // The time that the script waited isn't time that it took.
                 using var limit = _limit.Begin();
-                _engine.Constraints.Reset();
-                if (wrong is null)
+                if (_limit.IsOutermost)
                 {
-                    promise.Resolve(with(result));
-                }
-                else
-                {
-                    promise.Reject(_engine.Intrinsics.Error.Construct(wrong));
+                    _engine.Constraints.Reset();
                 }
 
-                _engine.Advanced.ProcessTasks();
+                _replies.Enqueue(() =>
+                {
+                    if (wrong is null)
+                    {
+                        promise.Resolve(with(result));
+                    }
+                    else
+                    {
+                        promise.Reject(_engine.Intrinsics.Error.Construct(wrong));
+                    }
+                });
+
+                FinishCall();
                 return true;
             }, false);
         }

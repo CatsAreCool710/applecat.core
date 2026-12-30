@@ -867,6 +867,38 @@ public sealed class ExtensionTests : IDisposable
         Assert.False(await Type(t, "yes"));
     });
 
+    [Theory]
+    [InlineData("where.print('between')")]
+    [InlineData("where.network.server.loadOlder()")]
+    public void A_wait_in_a_script_goes_on_only_after_the_whole_call(string between) => OneThread.Run(async () =>
+    {
+        await using var t = Start($$"""
+            applecat.on("line", () => {});
+            applecat.command("order", (text, where) => {
+                let words = "first";
+                const done = (async () => { await Promise.resolve(); words += " third"; })();
+                {{between}};
+                words += " second";
+                return done.then(() => { applecat.speak(words); });
+            });
+            """);
+        Assert.True(await Type(t, "/order").WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Contains("first second third", Said(t));
+    });
+
+    [Fact]
+    public void Waiting_parts_of_a_starting_script_see_all_of_its_work() => OneThread.Run(async () =>
+    {
+        await using var t = Start("""
+            applecat.on("line", () => {});
+            let words = "first";
+            Promise.resolve().then(() => applecat.speak(words));
+            applecat.print("between");
+            words += " second";
+            """);
+        Assert.Contains("first second", Said(t));
+    });
+
     [Fact]
     public void Timers_run_with_the_clock_of_the_app() => OneThread.Run(async () =>
     {
