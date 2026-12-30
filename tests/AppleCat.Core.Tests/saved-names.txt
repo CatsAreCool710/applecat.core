@@ -1030,6 +1030,7 @@ $window
 /set sound_flood_count
 /set sound_flood_lull
 /set sound_flood_seconds
+/set sound_flood_together
 /set sound_hidden
 /set sound_important
 /set sound_limit
@@ -1937,6 +1938,7 @@ Preferences.SoundTheme
 Preferences.SoundVolume
 Preferences.SoundsHiddenEvents
 Preferences.SoundsOfPeople
+Preferences.SoundsTogether
 Preferences.Spacing
 Preferences.SpamIgnoreMinutes
 Preferences.SpamNames

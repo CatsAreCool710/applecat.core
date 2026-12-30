@@ -474,6 +474,15 @@ public sealed class RoutingTests
         SoundEvent[] many = [SoundEvent.Join, SoundEvent.Part, SoundEvent.Quit, SoundEvent.Nick, SoundEvent.Topic, SoundEvent.Message];
         Assert.All(many, sound => Assert.True(gate.Lets(sound)));
         Assert.All(many, sound => Assert.False(gate.Lets(sound)));
+
+        // One at a time, or more than usual, for who likes that better.
+        p.SoundGap = 250;
+        p.SoundsTogether = 1;
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal([SoundEvent.Join], many.Where(sound => gate.Lets(sound)));
+        p.SoundsTogether = 5;
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(many.Take(5), many.Where(sound => gate.Lets(sound)));
     }
 
     [Fact]

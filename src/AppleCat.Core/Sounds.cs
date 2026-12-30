@@ -256,9 +256,6 @@ internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider cloc
 {
     private static readonly TimeSpan SameGap = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>So many different ones may play together, such as a server's notice of a quit and the quit itself.</summary>
-    private const int MostTogether = 4;
-
     /// <summary>Catching up is over when nothing missed has come for this long.</summary>
     private static readonly TimeSpan CatchUpEnd = TimeSpan.FromSeconds(30);
 
@@ -296,7 +293,7 @@ internal sealed class SoundGate(Func<Preferences> preferences, TimeProvider cloc
         {
             var sameGap = rule != SoundRule.Personal && gap > SameGap ? gap : SameGap;
             if (Since(_lastOf.TryGetValue(sound, out var same) ? same : null) < sameGap
-                || (rule != SoundRule.Personal && _usual.Count >= MostTogether))
+                || (rule != SoundRule.Personal && _usual.Count >= p.SoundsTogether))
             {
                 return false;
             }

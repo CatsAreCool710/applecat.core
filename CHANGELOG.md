@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `sound_flood_together` says how many different sounds may play together with flood protection on. It is four at first, and 1 is one sound at a time.
 - The foot of every page gives the public channel for help
 - AppleCat can follow the system's Do not disturb for sounds or speech without losing answers
 - The settings help explains which keys open buffers 11 to 20

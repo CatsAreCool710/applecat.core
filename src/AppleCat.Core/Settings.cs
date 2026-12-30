@@ -1897,6 +1897,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Milliseconds before the same sound of a message or event plays again. Only a few different ones play in that time.</summary>
     public int SoundGap { get; set; } = 250;
 
+    /// <summary>So many different sounds may play within <see cref="SoundGap"/>, such as a server's notice of a quit and the quit itself.</summary>
+    public int SoundsTogether { get; set; } = 4;
+
     /// <summary>Milliseconds between the sounds of mentions and private messages.</summary>
     public int AlertGap { get; set; } = 250;
 
