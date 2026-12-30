@@ -2398,6 +2398,13 @@ public sealed partial class SettingsStore(string folder)
     /// <summary>True only if the unreadable file was copied to settings.json.broken.</summary>
     public bool HasCopy { get; private set; }
 
+    /// <summary>What AppleCat started with when the file couldn't be read, and where any copy is.</summary>
+    public string? ReadingProblem => Problem is { } unread
+        ? $"Your settings couldn't be read\n\nAppleCat starts with {(IsOlder ? "the ones saved before" : "the defaults")}. "
+            + (HasCopy ? $"A copy of the file is in {Path.GetDirectoryName(_path)}. " : "No copy was made at startup. ")
+            + unread
+        : null;
+
     /// <summary>Neither settings file existed when the settings were opened.</summary>
     public bool IsNew { get; private set; }
 
