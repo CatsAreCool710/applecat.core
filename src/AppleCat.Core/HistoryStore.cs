@@ -86,10 +86,17 @@ public sealed partial class HistoryStore : IAsyncDisposable
 
     private bool _isForgetting;
     private bool _isShrinking;
+    private bool _canSearch;
+    private const string NoSearch = "Searching the history for words needs SQLite with FTS5.";
 
     /// <summary>Opens the file, or makes it. With null, keeps everything in memory.</summary>
-    public HistoryStore(string? path)
+    public HistoryStore(string? path) : this(path, canSearch: true)
     {
+    }
+
+    internal HistoryStore(string? path, bool canSearch)
+    {
+        _canSearch = canSearch;
         var source = new SqliteConnectionStringBuilder { DataSource = path ?? ":memory:", Pooling = false }.ToString();
         _worker = Task.Factory.StartNew(() => Work(source), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
@@ -407,6 +414,12 @@ public sealed partial class HistoryStore : IAsyncDisposable
         var typed = words.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var unspaced = typed.Where(w => w.Any(SearchWords.IsUnspaced)).ToList();
         var query = Query(string.Join(' ', typed.Except(unspaced)), words.Exact.Where(e => !e.Any(SearchWords.IsUnspaced)));
+        if (!_canSearch && query.Length > 0)
+        {
+            Interlocked.CompareExchange(ref _news, NoSearch, null);
+            return [];
+        }
+
         if (words.Problem is not null || (words.IsEmpty && conversation is null && sender is null))
         {
             return [];
@@ -949,7 +962,7 @@ public sealed partial class HistoryStore : IAsyncDisposable
         }
 
         Problem = failure?.Message;
-        _news = failure is null ? null : $"{Writing}: {failure.Message}";
+        _news = failure is not null ? $"{Writing}: {failure.Message}" : _canSearch ? null : NoSearch;
 
         var reader = _work.Reader;
         if (db is not null)
@@ -961,7 +974,7 @@ public sealed partial class HistoryStore : IAsyncDisposable
             });
         }
 
-        var isIndexing = db is not null;
+        var isIndexing = db is not null && _canSearch;
         while ((!_leaving && (_isForgetting || isIndexing)) || reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
         {
             if (db is null)
@@ -1047,7 +1060,7 @@ public sealed partial class HistoryStore : IAsyncDisposable
         db?.Dispose();
     }
 
-    private static SqliteConnection? Open(string source, out SqliteException? failure)
+    private SqliteConnection? Open(string source, out SqliteException? failure)
     {
         var db = new SqliteConnection(source);
         try
@@ -1163,7 +1176,7 @@ public sealed partial class HistoryStore : IAsyncDisposable
         }
     }
 
-    private static void Prepare(SqliteConnection db)
+    private void Prepare(SqliteConnection db)
     {
         using var version = Command(db, "PRAGMA user_version");
         var made = (long)version.ExecuteScalar()!;
@@ -1262,27 +1275,12 @@ public sealed partial class HistoryStore : IAsyncDisposable
             CREATE INDEX IF NOT EXISTS mentions ON lines (time) WHERE is_mention = 1;
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_id ON lines (network, conversation, message_id) WHERE message_id IS NOT NULL;
             CREATE UNIQUE INDEX IF NOT EXISTS once_by_text ON lines (network, conversation, time, sender, text, kind) WHERE message_id IS NULL;
-            CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (
-                text, content = 'lines', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2');
-            CREATE TRIGGER IF NOT EXISTS line_added AFTER INSERT ON lines BEGIN
-                INSERT INTO words (rowid, text) VALUES (new.id, COALESCE(new.plain, new.text));
-            END;
-            CREATE TRIGGER IF NOT EXISTS line_removed AFTER DELETE ON lines BEGIN
-                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
-            END;
-            CREATE TRIGGER IF NOT EXISTS line_changed AFTER UPDATE OF text ON lines BEGIN
-                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
-                INSERT INTO words (rowid, text) VALUES (new.id, new.text);
-                UPDATE lines SET plain = NULL WHERE id = new.id AND new.plain IS NOT NULL;
-            END;
-            CREATE TRIGGER IF NOT EXISTS line_indexed AFTER UPDATE OF plain ON lines WHEN new.plain IS NOT NULL BEGIN
-                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
-                INSERT INTO words (rowid, text) VALUES (new.id, new.plain);
-            END;
-            INSERT INTO words (words, rank) VALUES ('secure-delete', 1);
             PRAGMA user_version = 4;
             """);
         command.ExecuteNonQuery();
+
+        _canSearch = _canSearch && Number(db, "SELECT sqlite_compileoption_used('ENABLE_FTS5')") != 0;
+        PrepareSearch(db, _canSearch);
 
         // The unique indexes still see a line that is waiting to be deleted. If the
         // same message comes again, finish deleting just that row before storing it.
@@ -1303,6 +1301,58 @@ public sealed partial class HistoryStore : IAsyncDisposable
             """);
         room.ExecuteNonQuery();
         changes.Commit();
+    }
+
+    private static void PrepareSearch(SqliteConnection db, bool canSearch)
+    {
+        if (!canSearch)
+        {
+            // On an existing history even adding a line would otherwise try to use the missing module.
+            using var pause = Command(db, """
+                DROP TRIGGER IF EXISTS line_added;
+                DROP TRIGGER IF EXISTS line_removed;
+                DROP TRIGGER IF EXISTS line_changed;
+                DROP TRIGGER IF EXISTS line_indexed;
+                CREATE TRIGGER IF NOT EXISTS line_without_index AFTER UPDATE OF text ON lines BEGIN
+                    UPDATE lines SET plain = NULL WHERE id = new.id AND new.plain IS NOT NULL;
+                END;
+                """);
+            pause.ExecuteNonQuery();
+            return;
+        }
+
+        using var search = Command(db, """
+            CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (
+                text, content = 'lines', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2');
+            CREATE TRIGGER IF NOT EXISTS line_added AFTER INSERT ON lines BEGIN
+                INSERT INTO words (rowid, text) VALUES (new.id, COALESCE(new.plain, new.text));
+            END;
+            CREATE TRIGGER IF NOT EXISTS line_removed AFTER DELETE ON lines BEGIN
+                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
+            END;
+            CREATE TRIGGER IF NOT EXISTS line_changed AFTER UPDATE OF text ON lines BEGIN
+                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
+                INSERT INTO words (rowid, text) VALUES (new.id, new.text);
+                UPDATE lines SET plain = NULL WHERE id = new.id AND new.plain IS NOT NULL;
+            END;
+            CREATE TRIGGER IF NOT EXISTS line_indexed AFTER UPDATE OF plain ON lines WHEN new.plain IS NOT NULL BEGIN
+                INSERT INTO words (words, rowid, text) VALUES ('delete', old.id, COALESCE(old.plain, old.text));
+                INSERT INTO words (rowid, text) VALUES (new.id, new.plain);
+            END;
+            INSERT INTO words (words, rank) VALUES ('secure-delete', 1);
+            """);
+        search.ExecuteNonQuery();
+
+        // Rows may have been added, edited or deleted while the index was unavailable.
+        if (Number(db, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'line_without_index')") != 0)
+        {
+            using var rebuild = Command(db, """
+                DROP TRIGGER line_without_index;
+                INSERT INTO words (words) VALUES ('delete-all');
+                INSERT INTO words (rowid, text) SELECT id, COALESCE(plain, text) FROM lines;
+                """);
+            rebuild.ExecuteNonQuery();
+        }
     }
 
     private void Do(Action<SqliteConnection> action) => _work.Writer.TryWrite(db =>
