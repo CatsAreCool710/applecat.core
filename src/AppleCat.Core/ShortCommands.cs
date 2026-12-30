@@ -250,6 +250,8 @@ public static partial class Commands
 
         var wanted = found[^back];
         return isGoing ? GoTo(c, (wanted.Where, wanted.Line), "")
-            : Ask(c.With(wanted.Link), copies ? WindowRequest.Copy : WindowRequest.Browse);
+            : copies ? Ask(c.With(wanted.Link), WindowRequest.Copy)
+            : c.App.OpeningOf(wanted.Link) is { Problem: { } problem } ? Problem(c, problem)
+            : Ask(c.With(wanted.Link), WindowRequest.Browse);
     }
 }

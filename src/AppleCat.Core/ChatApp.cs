@@ -1892,8 +1892,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// What to ask before opening a link, since it may be fake, or null. Whatever opens a link asks this
-    /// first, wherever the link came from.
+    /// Why a link may be fake, or null. What opens a link uses <see cref="OpeningOf"/>, which has more to
+    /// ask about.
     /// </summary>
     public LinkWarning? WarningAbout(string target) => Preferences.GuardsLinks ? LinkGuard.Check(target, Preferences.TrustedSites, Preferences.UnwantedSites) : null;
 
