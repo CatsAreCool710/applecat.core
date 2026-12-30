@@ -52,6 +52,25 @@ public sealed class SuggestionTests
         Assert.True(done is null || done.Value.Caret == done.Value.Text.Length);
     }
 
+    [Theory]
+    [InlineData("plugin")]
+    [InlineData("script")]
+    [InlineData("history")]
+    public void Tab_offers_the_actions_the_command_describes(string name) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var usage = Commands.Find(t.App, name)!.Usage;
+        var actions = usage.Trim('[', ']').Split(", ").Select(part => part.Split(' ')[part.StartsWith("or ", StringComparison.Ordinal) ? 1 : 0]);
+        var text = $"/{name} ";
+        var choices = Completion.Start(t.Network.Server, text, text.Length)!.Choices;
+        Assert.Equal(actions.Order(StringComparer.Ordinal), choices.Order(StringComparer.Ordinal));
+        foreach (var word in choices)
+        {
+            var start = text + word;
+            Assert.Contains(word, Completion.Start(t.Network.Server, start, start.Length)!.Choices);
+        }
+    });
+
     [Fact]
     public void Offers_commands_nicks_channels_and_emoji_but_not_for_plain_words_or_passwords() => OneThread.Run(async () =>
     {
