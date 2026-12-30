@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using AppleCat.Irc.Text;
@@ -46,7 +47,7 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
 
     /// <summary>The newest time so far, on a clock on the wall.</summary>
     private DateTime? _last;
-    private DateTimeOffset _lastMoment = DateTimeOffset.MinValue;
+    private DateTimeOffset? _lastMoment;
 
     /// <summary>The clocks went back, and this is the hour after it.</summary>
     private bool _isSecondHour;
@@ -81,11 +82,11 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
             return null;
         }
 
-        var time = Time().Match(text);
+        var time = _dates.Time.Match(text);
         if (!time.Success && FormattedText.Strip(text) is var plain && plain != text)
         {
             // The time has a color of its own.
-            (text, time) = (plain, Time().Match(plain));
+            (text, time) = (plain, _dates.Time.Match(plain));
         }
 
         var rest = time.Success ? time.Groups["rest"].Value : text;
@@ -124,30 +125,41 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
         }
 
         // With a time before it, only a line that can't be someone's words.
-        if (hasTime ? !Ruled().IsMatch(text) : Said().IsMatch(text))
+        var ruled = Ruled().IsMatch(text);
+        if (!ruled && (hasTime || Said().IsMatch(text)))
         {
             return false;
         }
 
-        var found = Day().Match(FormattedText.Strip(text));
-        if (!found.Success || !(DateWord().IsMatch(text) || !text.Remove(found.Index, Math.Min(found.Length, text.Length - found.Index)).Any(char.IsLetter))
+        var plain = FormattedText.Strip(text);
+        var word = DateWord().Match(plain);
+        var found = _dates.Day.Match(plain);
+        if (!found.Success || (!ruled && !word.Success && plain.Remove(found.Index, found.Length).Any(char.IsLetter))
             || DayOf(found.Groups["year"].Value, found.Groups["month"].Value, found.Groups["day"].Value) is not { } date)
         {
-            return false;
+            if (!ruled && word is not { Success: true, Index: 0 })
+            {
+                return false;
+            }
+
+            // A day we can't read mustn't put the following lines on yesterday.
+            (_day, _last, _lastMoment, _isSecondHour) = (null, null, null, false);
+            WithoutDay++;
+            return true;
         }
 
         var hour = TimeSpan.TryParse(found.Groups["hour"].Value, CultureInfo.InvariantCulture, out var at) ? at : TimeSpan.Zero;
         _tellsDays |= hour == TimeSpan.Zero && !OpenWord().IsMatch(text);
-        (_day, _year, _last, _lastMoment) = (date, date.Year, date + hour, DateTimeOffset.MinValue);
+        (_day, _year, _last, _lastMoment, _isSecondHour) = (date, date.Year, date + hour, null, false);
         return true;
     }
 
-    private static DateTime? DayOf(string year, string month, string day)
+    private DateTime? DayOf(string year, string month, string day)
     {
         var y = int.Parse(year, CultureInfo.InvariantCulture);
         var d = int.Parse(day, CultureInfo.InvariantCulture);
         var m = int.TryParse(month, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number
-            : "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC".IndexOf(month[..3].ToUpperInvariant(), StringComparison.Ordinal) / 3 + 1;
+            : _dates.Month(month);
         return y is >= 1980 and < 9000 && m is >= 1 and <= 12 && d >= 1 && d <= DateTime.DaysInMonth(y, m) ? new DateTime(y, m, d) : null;
     }
 
@@ -220,7 +232,7 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
         }
 
         var moment = TypedTime.First(at, _zone);
-        _isSecondHour = _zone.IsAmbiguousTime(at) && (_isSecondHour || moment < _lastMoment.AddMinutes(-2));
+        _isSecondHour = _zone.IsAmbiguousTime(at) && (_isSecondHour || moment < _lastMoment?.AddMinutes(-2));
         if (_isSecondHour)
         {
             // The clocks went back, and the same hour comes a second time.
@@ -272,7 +284,7 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
         return Nick().Match(who) is { Success: true } nick ? new(default, LineKind.Message, nick.Groups["nick"].Value, text) : null;
     }
 
-    private static StoredLine? Speech(string text)
+    private StoredLine? Speech(string text)
     {
         var said = SpeechAsItIs(text);
 
@@ -280,7 +292,7 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
         return (said is null || said.Sender != FormattedText.Strip(said.Sender)) && FormattedText.Strip(text) is var plain && plain != text ? SpeechAsItIs(plain) : said;
     }
 
-    private static StoredLine? SpeechAsItIs(string text)
+    private StoredLine? SpeechAsItIs(string text)
     {
         if (Message().Match(text) is { Success: true } message)
         {
@@ -290,7 +302,7 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
         if (text is ['*', ' ' or '\t', ..])
         {
             var rest = text[2..];
-            if (Information().Match(rest) is { Success: true } info && (!info.Groups["date"].Success || Day().Match(info.Groups["date"].Value).Length == info.Groups["date"].Length))
+            if (Information().Match(rest) is { Success: true } info && (!info.Groups["date"].Success || _dates.Day.Match(info.Groups["date"].Value).Length == info.Groups["date"].Length))
             {
                 return new(default, LineKind.Info, "", rest, Level: Levels.Crap);
             }
@@ -324,21 +336,62 @@ internal sealed partial class LogReader(TimeZoneInfo zone, DateTime? day = null,
         return plain.Length == 0 ? null : new(default, kind, "", text.Trim(), Level: level);
     }
 
-    private const string Months = "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?";
+    // Keep the patterns with the names they recognize. A log can have been written on another computer.
+    private static readonly ConditionalWeakTable<CultureInfo, Dates> Calendars = [];
+
+    private readonly Dates _dates = Calendars.GetValue(CultureInfo.CurrentCulture, static culture => new Dates(culture));
+
+    private sealed class Dates
+    {
+        private readonly Dictionary<string, int> _months = new(StringComparer.OrdinalIgnoreCase) { ["Sept"] = 9, ["Mär"] = 3 };
+
+        public Dates(CultureInfo here)
+        {
+            foreach (var language in new[] { "en", "de", "fr", "es", "it", "pt", "nl", "sv", "pl", "ru", "tr", "fi" })
+            {
+                Add(CultureInfo.GetCultureInfo(language).DateTimeFormat, false);
+            }
+
+            Add(here.DateTimeFormat, true);
+            var names = @"(?:" + string.Join('|', _months.Where(p => p.Value > 0).Select(p => Regex.Escape(p.Key))) + @")\.?";
+            Time = TimeWith(names);
+            Day = DayWith(names);
+        }
+
+        public Regex Time { get; }
+
+        public Regex Day { get; }
+
+        public int Month(string name) => _months.GetValueOrDefault(name.TrimEnd('.'));
+
+        private void Add(DateTimeFormatInfo format, bool local)
+        {
+            foreach (var forms in new[] { format.MonthNames, format.AbbreviatedMonthNames, format.MonthGenitiveNames, format.AbbreviatedMonthGenitiveNames })
+            {
+                for (var i = 0; i < 12; i++)
+                {
+                    var name = forms[i].TrimEnd('.');
+                    if (name.Length > 0)
+                    {
+                        // A name for two months only counts in the language of this computer.
+                        _months[name] = local || !_months.TryGetValue(name, out var other) || other == i + 1 ? i + 1 : 0;
+                    }
+                }
+            }
+        }
+    }
 
     /// <summary>The time before a line, alone or in brackets.</summary>
-    [GeneratedRegex(@"^(?<open>\[)?(?:"
-        + @"(?:(?<year>[0-9]{4})[-/.](?<month>[0-9][0-9])[-/.](?<day>[0-9][0-9])[T _]+|(?<month>" + Months + @")\s+(?<day>[0-9]{1,2})\s+)?"
+    private static Regex TimeWith(string months) => new(@"^(?<open>\[)?(?:"
+        + @"(?:(?<year>[0-9]{4})[-/.](?<month>[0-9][0-9])[-/.](?<day>[0-9][0-9])[T _]+|(?<month>" + months + @")\s+(?<day>[0-9]{1,2})\s+)?"
         + @"(?<hour>[01]?[0-9]|2[0-3]):(?<minute>[0-5][0-9])(?::(?<second>[0-5][0-9])(?:[.,](?<part>[0-9]{1,7}))?)?(?:\s?(?<half>[AP]M)\b)?(?:\s?(?<zone>[Zz]|[+-][01][0-9]:?[0-5][0-9]))?"
-        + @"|(?<unix>[0-9]{9,10}(?:\.[0-9]{1,6})?))(?(open)\])(?<gap>\s+)(?<rest>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
-    private static partial Regex Time();
+        + @"|(?<unix>[0-9]{9,10}(?:\.[0-9]{1,6})?))(?(open)\])(?<gap>\s+)(?<rest>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
 
     /// <summary>A whole date somewhere in a line, with an hour or without.</summary>
-    [GeneratedRegex(@"(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\s+)?(?:"
-        + @"(?<month>" + Months + @")\s+(?<day>[0-9]{1,2}),?\s+(?:(?<hour>[0-9][0-9]:[0-9][0-9](?::[0-9][0-9])?)\s+)?(?:[A-Z]{3,5}\s+)?(?<year>[0-9]{4})"
-        + @"|(?<day>[0-9]{1,2})\s+(?<month>" + Months + @")\s+(?<year>[0-9]{4})(?:\s+(?<hour>[0-9][0-9]:[0-9][0-9](?::[0-9][0-9])?))?"
-        + @"|(?<year>[0-9]{4})-(?<month>[0-9][0-9])-(?<day>[0-9][0-9])(?:[T ](?<hour>[0-9][0-9]:[0-9][0-9](?::[0-9][0-9])?))?)(?![0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Day();
+    private static Regex DayWith(string months) => new(@"(?<!\w)(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\s+)?(?:"
+        + @"(?<month>" + months + @")\s+(?<day>[0-9]{1,2}),?\s+(?:(?<hour>[0-9][0-9]:[0-9][0-9](?::[0-9][0-9])?)\s+)?(?:[A-Z]{3,5}\s+)?(?<year>[0-9]{4})"
+        + @"|(?<day>[0-9]{1,2})\s+(?<month>" + months + @")\s+(?<year>[0-9]{4})(?:\s+(?<hour>[0-9][0-9]:[0-9][0-9](?::[0-9][0-9])?))?"
+        + @"|(?<year>[0-9]{4})-(?<month>[0-9][0-9])-(?<day>[0-9][0-9])(?:[T ](?<hour>[0-9][0-9]:[0-9][0-9](?::[0-9][0-9])?))?)(?![0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     [GeneratedRegex(@"^--- .+, exported [0-9-]{10} [0-9:]{5}(?<utc>, times in UTC)?$", RegexOptions.CultureInvariant)]
     private static partial Regex Exported();

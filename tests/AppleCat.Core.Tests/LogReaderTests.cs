@@ -212,6 +212,7 @@ public sealed class LogReaderTests
     [InlineData("**** BEGIN LOGGING AT Thu Dec 24 23:58:00 2026")]
     [InlineData("--- Log opened Thu Dec 24 23:58:00 2026")]
     [InlineData("--- Day changed Thu Dec 24 2026")]
+    [InlineData("-!- Day changed Thu Dec 24 2026")]
     [InlineData("--- 2026-12-24 ---")]
     [InlineData("[23:58] --- Log opened 24 December 2026")]
     [InlineData("Logging started on December 24, 2026")]
@@ -255,6 +256,89 @@ public sealed class LogReaderTests
         var reader = new LogReader(Berlin);
         Assert.Empty(Read(reader, "[12:00] <ann> a\nDec 24 12:00:00 <ann> b\n"));
         Assert.Equal((1, 1, 0), (reader.WithoutDay, reader.WithoutYear, reader.LeftOut));
+    }
+
+    [Fact]
+    public void German_months_in_dates_and_in_day_lines_agree()
+    {
+        var reader = new LogReader(Berlin);
+        var lines = Read(reader, """
+            --- Day changed Sa Nov 28 2026
+            20:00 <ann> one
+            --- Day changed Di Dez 01 2026
+            20:01 <ann> two
+            Dez 31 20:02 <ann> three
+            Jan 01 20:03 <ann> four
+            Mär 02 20:04 <ann> five
+            Mai 03 20:05 <ann> six
+            Okt 04 20:06 <ann> seven
+            --- Day changed 1 Dezember 2027
+            20:07 <ann> eight
+            """);
+        Assert.Equal(["2026-11-28", "2026-12-01", "2026-12-31", "2027-01-01", "2027-03-02", "2027-05-03", "2027-10-04", "2027-12-01"],
+            lines.Select(l => Time(l, "yyyy-MM-dd")));
+        Assert.Equal((0, 0, 0), (reader.LeftOut, reader.WithoutDay, reader.WithoutYear));
+    }
+
+    [Theory]
+    [InlineData("févr.", 2)]
+    [InlineData("agosto", 8)]
+    [InlineData("gennaio", 1)]
+    [InlineData("outubro", 10)]
+    [InlineData("maart", 3)]
+    [InlineData("januari", 1)]
+    [InlineData("październik", 10)]
+    [InlineData("июля", 7)]
+    [InlineData("Şubat", 2)]
+    [InlineData("joulukuu", 12)]
+    [InlineData("Sept", 9)]
+    public void Month_names_can_be_short_or_long(string month, int number)
+    {
+        var lines = Read($"--- Day changed 1 {month} 2026\n20:00 <ann> one\n{month} 02 20:00 <ann> two");
+        Assert.Equal([number, number], lines.Select(l => l.Line.Time.Month));
+    }
+
+    [Fact]
+    public void A_month_with_two_meanings_is_read_in_this_computers_language()
+    {
+        // In Polish "lip" means July and in Croatian it means June.
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("hr-HR");
+            Assert.Equal(6, Assert.Single(Read("lip 01 20:00 <ann> hi", year: 2026)).Line.Time.Month);
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pl-PL");
+            Assert.Equal(7, Assert.Single(Read("lip 01 20:00 <ann> hi", year: 2026)).Line.Time.Month);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Theory]
+    [InlineData("--- Day changed Xx Xyz 01 2026")]
+    [InlineData("-!- Day changed Xx Xyz 01 2026")]
+    [InlineData("--- Day changed Xx XyzJan 01 2026")]
+    [InlineData("[00:00] --- Day changed Xx Xyz 01 2026")]
+    [InlineData("Session Start: Xx Xyz 01 2026")]
+    [InlineData("--- Day changed 2026-11-31")]
+    public void An_unknown_day_does_not_put_lines_on_the_last_known_day(string heading)
+    {
+        var reader = new LogReader(Berlin);
+        var lines = Read(reader, $"--- Day changed 2026-11-28\n20:00 <ann> one\n{heading}\n20:01 <ann> two\n20:02 <ann> three\n--- Day changed 2026-12-02\n20:03 <ann> four");
+        Assert.Equal(["2026-11-28", "2026-12-02"], lines.Select(l => Time(l, "yyyy-MM-dd")));
+        Assert.Equal((3, 0), (reader.WithoutDay, reader.LeftOut));
+    }
+
+    [Theory]
+    [InlineData("2026-10-25 02:30:00 <ann> one\n2026-10-25 02:01:00 <ann> two")]
+    [InlineData("--- Day changed 2026-10-24\n23:00 <ann> earlier\n--- Day changed 2026-10-25\n02:30 <ann> one\n02:01 <ann> two")]
+    public void The_first_line_can_come_in_the_hour_that_comes_twice(string text)
+    {
+        var lines = Read(text);
+        Assert.Equal(TimeSpan.FromMinutes(31), lines[^1].Line.Time - lines[^2].Line.Time);
+        Assert.Equal(["2026-10-25 02:30:00", "2026-10-25 02:01:00"], lines.TakeLast(2).Select(l => Time(l)));
     }
 
     [Fact]

@@ -63,6 +63,21 @@ public sealed class LogImportTests : IDisposable
         """;
 
     [Fact]
+    public void Importing_reports_the_lines_whose_day_was_lost() => OneThread.Run(async () =>
+    {
+        await using var t = App();
+        var path = Log("logs/Example/#cats.log", "--- Day changed Sa Nov 28 2026\n20:00 <ann> one\n"
+            + "--- Day changed Tu Xyz 01 2026\n20:01 <bob> missing\n"
+            + "--- Day changed Mi Dez 02 2026\n20:02\tann\ttwo\n20:03\t\tthree\n");
+        Assert.True(await Type(t, $"/import_log {path}"));
+        Assert.Contains("2 other lines can't be imported", Last(t), StringComparison.Ordinal);
+        Assert.True(await Type(t, $"/import_log -yes {path}"));
+        var lines = await Kept(t);
+        Assert.Equal(["one", "two", "three"], lines.Select(l => l.Text));
+        Assert.Equal(["2026-11-28 20:00:00", "2026-12-02 20:02:00", "2026-12-02 20:03:00"], lines.Select(When));
+    });
+
+    [Fact]
     public void A_log_is_looked_at_first_and_then_imported_once() => OneThread.Run(async () =>
     {
         await using var t = App();
