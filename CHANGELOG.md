@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `ChatApp.HasOwnStatus` for a program with a status buffer of its own, and `ChatApp.Numbering` for one with other numbers, which commands such as /buffer close 5 10 then take
 - /set show_own_away_once on tells once that you are away on several networks, and otherwise each line names its network
 - /set show_joins_once on tells once when someone joins or leaves several channels of one buffer together
 - A quit or new nick is shown and said once in a buffer with several channels of that person, with the names of the channels

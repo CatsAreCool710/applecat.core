@@ -29,7 +29,7 @@ public static partial class Commands
         var (what, rest) = CommandCall.Split(c.Rest);
         if (int.TryParse(what, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
         {
-            return GoTo(c, app.Numbered.ElementAtOrDefault(number - 1), $"There is no buffer {number}");
+            return GoTo(c, app.ByNumber.ElementAtOrDefault(number - 1), $"There is no buffer {number}");
         }
 
         if (Needs.WhyNot(app, "buffer", what) is { } notHere)
@@ -40,7 +40,7 @@ public static partial class Commands
         switch (what.ToUpperInvariant())
         {
             case "" or "LIST":
-                foreach (var (index, window) in app.Numbered.Index().Where(w => w.Item is not null))
+                foreach (var (index, window) in app.ByNumber.Index().Where(w => w.Item is not null))
                 {
                     Show(c, $"{index + 1}. {window!.Spoken}{(window.Kind == ConversationKind.Server ? "" : $", {NetworkOf(window)}")}, {LevelText.Write(window.Levels)}");
                 }
@@ -131,7 +131,7 @@ public static partial class Commands
                     var place => int.TryParse(place, NumberStyles.None, CultureInfo.InvariantCulture, out var to) && to is >= 1 and <= 999 ? app.Layouts.Move(here, to) : null,
                 };
                 return isMoved is null ? Problem(c, "/buffer move needs up, down, first, last or a number")
-                    : Answer(c, $"{here.Title} is buffer {app.Numbered.ToList().IndexOf(here) + 1}");
+                    : Answer(c, $"{here.Title} is buffer {app.ByNumber.ToList().IndexOf(here) + 1}");
             case "ORDER":
                 return Order(c, rest.Trim());
             case "BESIDE" or "BELOW":
@@ -155,7 +155,7 @@ public static partial class Commands
                 return SizeSplit(c, rest.Trim().TrimEnd('%'));
             case "GOTO":
                 return int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out var at)
-                    ? GoTo(c, app.Numbered.ElementAtOrDefault(at - 1), $"There is no buffer {at}")
+                    ? GoTo(c, app.ByNumber.ElementAtOrDefault(at - 1), $"There is no buffer {at}")
                     : rest.Equals("active", StringComparison.OrdinalIgnoreCase) ? GoTo(c, app.NextWithActivity(), "Nothing unread")
                     : GoTo(c, app.Search(rest) is [{ } found, ..] ? found : null, "No buffer by that name");
             case "LAST":
@@ -220,7 +220,7 @@ public static partial class Commands
         }
 
         var where = name.Length == 0 ? c.Conversation.Buffer
-            : int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? app.Numbered.ElementAtOrDefault(number - 1)
+            : int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? app.ByNumber.ElementAtOrDefault(number - 1)
             : app.Search(name) is [{ } found, ..] ? found : null;
         if (where is null)
         {
@@ -410,7 +410,7 @@ public static partial class Commands
     private static Task<bool> MoveItem(CommandCall c, string name)
     {
         var isNumber = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number);
-        var to = isNumber ? c.App.Numbered.ElementAtOrDefault(number - 1)
+        var to = isNumber ? c.App.ByNumber.ElementAtOrDefault(number - 1)
             : c.App.Windows.FirstOrDefault(w => w.Window is { IsStatus: false } && w.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (to is null)
         {
@@ -426,7 +426,7 @@ public static partial class Commands
     /// <summary>Closes the buffers with these numbers. Protected ones stay.</summary>
     private static Task<bool> CloseRange(CommandCall c, int first, int last)
     {
-        var numbered = c.App.Numbered.ToList();
+        var numbered = c.App.ByNumber.ToList();
         var chosen = numbered.Where((b, i) => b is not null && i + 1 >= Math.Min(first, last) && i + 1 <= Math.Max(first, last)).Select(b => b!).ToList();
         if (chosen.Count == 0)
         {

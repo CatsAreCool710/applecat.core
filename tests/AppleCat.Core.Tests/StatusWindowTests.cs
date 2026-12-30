@@ -22,6 +22,33 @@ namespace AppleCat.Core.Tests;
 /// <summary>Status windows: one for each network or one for all, closed and opened again.</summary>
 public sealed class StatusWindowTests
 {
+    [Fact]
+    public void A_program_with_its_own_status_leaves_the_choices_of_another_alone() => OneThread.Run(async () =>
+    {
+        var settings = new Settings { Networks = [new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", HidesStatus = true }] };
+        settings.Preferences.UsesStatusWindow = true;
+        settings.Windows.Add(new WindowConfig { Name = "Status", IsStatus = true, IsClosed = true });
+        await using var t = new TestApp(settings: settings, hasOwnStatus: true);
+        var cats = t.Network.Open("#cats", ConversationKind.Channel);
+        var dogs = t.Network.Open("#dogs", ConversationKind.Channel);
+        t.App.LookAtList();
+        Assert.Null(t.App.StatusWindow);
+        Assert.False(t.Network.Server.IsStatusClosed);
+        Assert.True(t.Network.Server.IsListed);
+        Assert.False(t.App.CloseStatus(t.Network.Server));
+        Assert.True(t.Network.Config.HidesStatus);
+        Assert.True(Assert.Single(t.App.Settings.Windows).IsClosed);
+
+        // Its numbers are the ones that commands take.
+        t.App.Numbering = () => [null, dogs, cats];
+        t.App.Current = cats;
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/buffer 2"));
+        Assert.Same(dogs, t.App.Current);
+        Assert.True(await Commands.TypedAsync(t.App, dogs, "/buffer close 3"));
+        await t.Until(() => t.Network.Find("#cats") is null, "closed");
+        Assert.NotNull(t.Network.Find("#dogs"));
+    });
+
     private static Task<bool> Type(TestApp t, string text) => Commands.TypedAsync(t.App, t.App.Current!, text);
 
     private static TestApp Two(out Conversation cats, out ChatNetwork other, Settings? settings = null)

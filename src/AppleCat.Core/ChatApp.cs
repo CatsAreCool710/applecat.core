@@ -77,8 +77,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     public ChatApp(
         Settings settings, SettingsStore? store, ISecretStore secrets, ISecurePromiseStore promises,
-        HistoryStore history, ISpeaker speaker, TimeProvider? clock = null)
+        HistoryStore history, ISpeaker speaker, TimeProvider? clock = null, bool hasOwnStatus = false)
     {
+        HasOwnStatus = hasOwnStatus;
         Settings = settings;
         _forgot = HistoryLimits.Of(settings.Preferences);
         settings.AgreedLimits ??= _forgot;
@@ -980,6 +981,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>The buffers by the numbers that the program shows, when those are other ones than <see cref="Numbered"/>.</summary>
+    public Func<IReadOnlyList<Conversation?>>? Numbering { get; set; }
+
+    /// <summary>The buffers by the numbers that the user sees, for commands that take one.</summary>
+    internal IReadOnlyList<Conversation?> ByNumber => Numbering?.Invoke() ?? Numbered;
+
     /// <summary>The conversation that was open before this one.</summary>
     public Conversation? Previous => LastUsed(_ => true);
 
@@ -1119,7 +1126,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return;
         }
 
-        foreach (var config in Settings.Windows)
+        foreach (var config in Settings.Windows.Where(w => !w.IsStatus || !HasOwnStatus))
         {
             var bound = Networks.FirstOrDefault(n => n.Config.Id == config.Network);
             if (Windows.FirstOrDefault(w => w.Window == config) is not { } window)

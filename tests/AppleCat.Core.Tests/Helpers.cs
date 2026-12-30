@@ -120,7 +120,7 @@ internal sealed class TestApp : IAsyncDisposable
     private readonly string? _ownFolder;
 
     public TestApp(NetworkConfig? config = null, HistoryStore? history = null, TimeProvider? clock = null, Settings? settings = null, string? folder = null,
-        HttpMessageHandler? web = null, bool checksForUpdates = false, Irc.Net.SendPace? pace = null, ISecretStore? secrets = null)
+        HttpMessageHandler? web = null, bool checksForUpdates = false, Irc.Net.SendPace? pace = null, ISecretStore? secrets = null, bool hasOwnStatus = false)
     {
         if (!OneThread.IsOn)
         {
@@ -130,7 +130,7 @@ internal sealed class TestApp : IAsyncDisposable
 
         _ownFolder = folder is null ? Path.Combine(Path.GetTempPath(), $"applecat-tests-data-{Guid.NewGuid():N}") : null;
         settings ??= new Settings { Networks = [config ?? new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" }] };
-        App = new ChatApp(settings, null, secrets ?? Secrets, new Irc.Net.MemorySecurePromiseStore(), history ?? new HistoryStore(null), Listener, clock)
+        App = new ChatApp(settings, null, secrets ?? Secrets, new Irc.Net.MemorySecurePromiseStore(), history ?? new HistoryStore(null), Listener, clock, hasOwnStatus)
         {
             IsActive = true,
             Pace = pace ?? Irc.Net.SendPace.None,

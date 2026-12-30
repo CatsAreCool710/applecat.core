@@ -33,7 +33,7 @@ public sealed partial class Conversation
     /// <summary>The user closed this Status window. For a server, also when it is in one with the others.</summary>
     public bool IsStatusClosed
     {
-        get => Buffer.Window is { IsStatus: true } window ? window.IsClosed : Kind == ConversationKind.Server && Network.Config.HidesStatus;
+        get => !Network.App.HasOwnStatus && (Buffer.Window is { IsStatus: true } window ? window.IsClosed : Kind == ConversationKind.Server && Network.Config.HidesStatus);
         internal set
         {
             if (Buffer.Window is { IsStatus: true } window)
@@ -75,6 +75,13 @@ public sealed partial class Conversation
 
 public sealed partial class ChatApp
 {
+    /// <summary>
+    /// The program shows what all servers write in a place of its own that is always there, as one in a
+    /// terminal does. The Status windows that the user chose in another program with the same settings
+    /// stay as they are, and count for nothing here.
+    /// </summary>
+    public bool HasOwnStatus { get; }
+
     /// <summary>The Status window for all networks, or null when each has its own.</summary>
     public Conversation? StatusWindow => Windows.FirstOrDefault(w => w.Window!.IsStatus);
 
@@ -82,7 +89,7 @@ public sealed partial class ChatApp
     private void LookAtStatus()
     {
         var config = Settings.Windows.Find(w => w.IsStatus);
-        if (Preferences.UsesStatusWindow == config is not null)
+        if (HasOwnStatus || Preferences.UsesStatusWindow == config is not null)
         {
             return;
         }
@@ -129,6 +136,11 @@ public sealed partial class ChatApp
     {
         ArgumentNullException.ThrowIfNull(status);
         var buffer = status.Buffer;
+        if (HasOwnStatus && buffer.IsStatus)
+        {
+            return false;
+        }
+
         if (!buffer.IsStatus || (buffer.IsStatusClosed && !buffer.IsListed))
         {
             return true;
