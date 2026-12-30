@@ -92,6 +92,18 @@ public sealed record ExtensionData(string Name, bool? IsPlugin)
     }
 }
 
+/// <summary>What removed scripts and plugins left behind.</summary>
+/// <param name="Left">What was found.</param>
+/// <param name="Problem">Why nobody can tell what is left, or null. Never with something in the list.</param>
+public sealed record LeftData(IReadOnlyList<ExtensionData> Left, string? Problem)
+{
+    /// <summary>
+    /// What to say with the list when their passwords and keys can't be counted, as saved passwords can't be read now, such
+    /// as with a locked keyring. There can be more then than what is in the list. Null when all is counted.
+    /// </summary>
+    public string? Uncounted { get; init; }
+}
+
 /// <summary>What to ask before a script or plugin is removed.</summary>
 /// <param name="Text">What would be left, and what is deleted in any case, in one sentence.</param>
 /// <param name="Data">What it has.</param>

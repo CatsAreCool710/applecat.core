@@ -294,6 +294,69 @@ public sealed class LeftDataTests : IDisposable
     });
 
     [Fact]
+    public void Passwords_that_cannot_be_read_now_are_not_taken_for_none() => OneThread.Run(async () =>
+    {
+        var keyring = new Keyring { Kept = { "script/greet/key", "script/cat/key" } };
+        await using var t = new TestApp(folder: Data, secrets: keyring);
+        Assert.Equal(["cat", "greet"], t.App.Extensions.LeftBehind().Left.Select(d => d.Name));
+        Assert.Null(t.App.Extensions.LeftBehind().Uncounted);
+
+        // Nothing else is there, so the list is empty, and that isn't all.
+        keyring.Problem = "The keyring is locked.";
+        var found = t.App.Extensions.LeftBehind();
+        Assert.Empty(found.Left);
+        Assert.Equal("Their passwords and keys aren't counted here, because saved passwords can't be read now: The keyring is locked", found.Uncounted);
+        Assert.Equal("Removed scripts and plugins left no settings or files behind. Nobody can tell about their passwords and keys, because saved passwords can't be read now: The keyring is locked", found.Problem);
+        Assert.True(await Type(t, "/script cleanup"));
+        Assert.Equal("No removed script left settings or files behind. " + found.Uncounted, Last(t));
+        Assert.False(await Type(t, "/script cleanup greet"));
+        Assert.Equal("No script greet left settings or files behind. " + found.Uncounted, Last(t));
+
+        // What else there is can be deleted as always.
+        Kept("greet");
+        Assert.Null(t.App.Extensions.LeftBehind().Problem);
+        Assert.True(await Type(t, "/script cleanup"));
+        Assert.Contains(found.Uncounted!, Last(t), StringComparison.Ordinal);
+        Assert.True(await Type(t, "/script cleanup greet -yes"));
+        Assert.StartsWith("Deleted for good. greet: 1 file", Last(t), StringComparison.Ordinal);
+        Assert.EndsWith(found.Uncounted!, Last(t), StringComparison.Ordinal);
+        Assert.Null(t.App.Extensions.DeleteLeft([new("greet", false)]));
+        Write("greet");
+        Assert.Equal("greet is installed again, so its data stays", t.App.Extensions.DeleteLeft([new("greet", false)]));
+
+        // Its key is found once it can be read again. Where nothing was ever saved, nobody has to be told.
+        File.Delete(Path.Combine(Scripts, "greet.js"));
+        keyring.Problem = null;
+        Assert.Equal(1, t.App.Extensions.LeftBehind().Left.Single(d => d.Name == "greet").Secrets);
+        (keyring.Problem, keyring.HasNone) = ("There is no keyring", true);
+        Assert.Equal((null, null), (t.App.Extensions.LeftBehind().Problem, t.App.Extensions.LeftBehind().Uncounted));
+        Assert.True(await Type(t, "/script cleanup"));
+        Assert.Equal("No removed script left anything behind", Last(t));
+    });
+
+    /// <summary>What a system has that can't always give the key to the saved passwords.</summary>
+    private sealed class Keyring : ISecretStore
+    {
+        public HashSet<string> Kept { get; } = [];
+
+        public string? Problem { get; set; }
+
+        /// <summary>There never was one, so nothing can have been saved.</summary>
+        public bool HasNone { get; set; }
+
+        public IReadOnlyCollection<string> Names => Problem is null ? Kept : [];
+
+        public string? Find(string name) => Names.Contains(name) ? "abc" : null;
+
+        public bool MayHave(string name) => (Problem is not null && !HasNone) || Names.Contains(name);
+
+        public void Keep(string name, string? value)
+        {
+            _ = Problem is null && (value is null ? Kept.Remove(name) : Kept.Add(name));
+        }
+    }
+
+    [Fact]
     public void Shortcuts_of_its_actions_go_with_it() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(folder: Data);

@@ -192,11 +192,14 @@ public static partial class Commands
     private static Task<bool> CleanUp(CommandCall c, string name, bool isPlugin, bool isAll, bool isSure)
     {
         var (all, kind) = (c.App.Extensions, isPlugin ? "plugin" : "script");
-        var (left, problem) = all.LeftBehind();
-        if (problem is not null)
+        var found = all.LeftBehind();
+        if (found is { Problem: { } problem, Uncounted: null })
         {
             return Problem(c, problem);
         }
+
+        var left = found.Left;
+        var uncounted = found.Uncounted is { } missing ? ". " + missing : "";
 
         // What nobody can tell the kind of is with both.
         var its = left.Where(d => name.Length > 0 ? d.Name.Equals(name, StringComparison.OrdinalIgnoreCase) : d.IsPlugin is null || d.IsPlugin == isPlugin).ToList();
@@ -205,18 +208,18 @@ public static partial class Commands
             return isAll ? Usage(c, kind)
                 : all.Available(isPlugin).FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } here
                     ? Problem(c, $"{here} is still here, and so is its data. To remove both, type /{kind} remove {here} -data")
-                    : Problem(c, $"No {kind} {name} left anything behind");
+                    : Problem(c, $"No {kind} {name} left {(uncounted.Length > 0 ? "settings or files" : "anything")} behind{uncounted}");
         }
 
         if (its.Count == 0)
         {
-            return Answer(c, $"No removed {kind} left anything behind");
+            return Answer(c, $"No removed {kind} left {(uncounted.Length > 0 ? "settings or files" : "anything")} behind{uncounted}");
         }
 
         if (isSure && (name.Length > 0 || isAll))
         {
             var words = string.Join(". ", its.Select(d => $"{d.Name}: {d.Words}"));
-            return all.DeleteLeft(its) is { } wrong ? Problem(c, wrong) : Answer(c, "Deleted for good. " + words);
+            return all.DeleteLeft(its) is { } wrong ? Problem(c, wrong) : Answer(c, "Deleted for good. " + words + uncounted);
         }
 
         foreach (var data in its)
@@ -226,7 +229,7 @@ public static partial class Commands
         }
 
         var each = name.Length > 0 ? its[0].Name : isAll ? "-all" : null;
-        return Answer(c, Listed(c, Wording.Count(its.Count, $"removed {kind} left something behind", $"removed {kind}s left something behind"),
+        return Answer(c, Listed(c, Wording.Count(its.Count, $"removed {kind} left something behind", $"removed {kind}s left something behind") + uncounted,
             each is not null ? $". To delete it for good, type /{kind} cleanup {each} -yes" : $". To delete it for good, type /{kind} cleanup NAME, or /{kind} cleanup -all for all"));
     }
 

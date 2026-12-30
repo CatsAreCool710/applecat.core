@@ -39,9 +39,9 @@ public sealed partial class ExtensionList
 
     /// <summary>
     /// What is left of scripts and plugins that aren't here any more, whichever version removed them. Nothing of one that
-    /// is only turned off or can't be loaded is in it. The problem is why that can't be told.
+    /// is only turned off or can't be loaded is in it.
     /// </summary>
-    public (IReadOnlyList<ExtensionData> Left, string? Problem) LeftBehind()
+    public LeftData LeftBehind()
     {
         try
         {
@@ -50,18 +50,29 @@ public sealed partial class ExtensionList
             var configs = app.Settings.Extensions.Keys.Concat(app.Secrets.Names.Select(OwnerOfSecret).OfType<string>())
                 .Concat(Conversations().SelectMany(c => c.Added.Keys).Select(OwnerOfSetting).OfType<string>())
                 .Where(n => !scripts.Contains(n) && !plugins.Contains(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return ([.. ofScripts.Concat(ofPlugins).Concat(configs).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).Select(name =>
+            List<ExtensionData> left = [.. ofScripts.Concat(ofPlugins).Concat(configs).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).Select(name =>
             {
                 var (isScript, isPlugin) = (ofScripts.Contains(name, StringComparer.OrdinalIgnoreCase), ofPlugins.Contains(name, StringComparer.OrdinalIgnoreCase));
                 return Look(name, isScript == isPlugin ? isScript ? null : ConfigsOf(name).Select(c => c.Value.WasPlugin).FirstOrDefault(w => w is not null) : isPlugin, configs.Contains(name));
-            }).Where(d => !d.IsEmpty)], null);
+            }).Where(d => !d.IsEmpty)];
+            var why = WhyNotCounted();
+            return new(left, left.Count == 0 && why is not null ? $"Removed scripts and plugins left no settings or files behind. Nobody can tell about their passwords and keys, because {why}" : null)
+            {
+                Uncounted = why is null ? null : $"Their passwords and keys aren't counted here, because {why}",
+            };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             app.Report(e);
-            return ([], $"The folders of scripts and plugins can't be read, so nobody can tell what is left behind: {e.Message.TrimEnd('.')}");
+            return new([], $"The folders of scripts and plugins can't be read, so nobody can tell what is left behind: {e.Message.TrimEnd('.')}");
         }
     }
+
+    /// <summary>Why there can be saved passwords and keys that nobody knows about now, or null. Where nothing could ever be saved there are none.</summary>
+    private string? WhyNotCounted() =>
+        // No script has this name, so there can only be one when nobody can tell which there are.
+        app.Secrets.MayHave("script//")
+            ? "saved passwords can't be read now" + (app.Secrets.Problem is { Length: > 0 } problem ? ": " + problem.TrimEnd('.') : "") : null;
 
     private ExtensionData Look(string name, bool? isPlugin, bool hasSettings)
     {
@@ -276,11 +287,13 @@ public sealed partial class ExtensionList
     public string? DeleteLeft(IEnumerable<ExtensionData> which)
     {
         ArgumentNullException.ThrowIfNull(which);
-        var (left, problem) = LeftBehind();
-        if (problem is not null)
+        var found = LeftBehind();
+        if (found is { Problem: { } problem, Uncounted: null })
         {
             return problem;
         }
+
+        var left = found.Left;
 
         List<string> wrong = [];
         foreach (var data in which.ToList())
