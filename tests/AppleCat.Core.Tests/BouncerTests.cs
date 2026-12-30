@@ -28,6 +28,103 @@ public sealed class BouncerTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
+    private static BouncerNetworkEvent Told(string id, string name) => new(new BouncerNetwork(id,
+        ImmutableSortedDictionary<string, string>.Empty.Add("name", name).Add("state", "connected")), IsRemoved: false);
+
+    [Theory]
+    [InlineData("libra", "")]
+    [InlineData("", "12")]
+    [InlineData("", "")]
+    public void The_bouncer_says_when_it_did_not_find_the_network_we_asked_for(string name, string id) => OneThread.Run(async () =>
+    {
+        var config = new NetworkConfig
+        {
+            Name = "Bouncer",
+            Nick = "me",
+            Host = "bnc.test",
+            ConnectAtStart = false,
+            Bouncer = BouncerKind.Soju,
+            BouncerNetwork = name,
+            BouncerNetworkId = id,
+        };
+        await using var t = new TestApp(config);
+        for (var i = 0; i < 2; i++)
+        {
+            t.Network.Handle(Told("1", "other"));
+            t.Network.Handle(Told("2", "libera"));
+            t.Network.Handle(new ReadyEvent(BouncerKind.Soju));
+            var answers = t.Listener.Take().Where(s => s.Contains("nothing can be joined or said here", StringComparison.Ordinal));
+            if (name.Length + id.Length == 0)
+            {
+                Assert.Empty(answers);
+            }
+            else
+            {
+                var answer = Assert.Single(answers);
+                Assert.Contains(name.Length > 0 ? name : id, answer, StringComparison.Ordinal);
+                Assert.Contains("/bouncer list", answer, StringComparison.Ordinal);
+                if (name.Length > 0)
+                {
+                    Assert.Contains("libera", answer, StringComparison.Ordinal);
+                }
+            }
+
+            t.Network.Handle(new Irc.Net.DisconnectedEvent(Irc.Net.DisconnectReason.Requested, "", null, null));
+        }
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void A_network_known_by_name_can_follow_a_rename_on_the_bouncer(bool taken, bool ambiguous) => OneThread.Run(async () =>
+    {
+        var config = new NetworkConfig
+        {
+            Name = "Bouncer",
+            Nick = "me",
+            Host = "bnc.test",
+            ConnectAtStart = false,
+            Bouncer = BouncerKind.Soju,
+            BouncerUser = "ann",
+        };
+        await using var t = new TestApp(config);
+        ChatNetwork Add(string name, string id, int port) => t.App.AddNetwork(new NetworkConfig
+        {
+            Name = name,
+            Host = config.Host,
+            Port = port,
+            Nick = config.Nick,
+            ConnectAtStart = false,
+            Bouncer = config.Bouncer,
+            BouncerUser = config.BouncerUser,
+            BouncerNetwork = "Libera",
+            BouncerNetworkId = id,
+        });
+
+        var here = Add("Here", "", 6697);
+        var elsewhere = Add("Elsewhere", "", 6698);
+        var known = taken ? Add("Already here", "7", 6697) : here;
+        var duplicate = ambiguous ? Add("Duplicate", "", 6697) : null;
+        t.Network.Handle(Told("7", "libera"));
+        if (duplicate is not null)
+        {
+            t.Network.Handle(Told("7", "renamed"));
+            Assert.Equal(("", "Libera"), (duplicate.Config.BouncerNetworkId, duplicate.Config.BouncerNetwork));
+            Assert.Equal(("", "Libera"), (here.Config.BouncerNetworkId, here.Config.BouncerNetwork));
+            return;
+        }
+
+        Assert.Equal("7", known.Config.BouncerNetworkId);
+        t.Network.Handle(Told("7", "renamed"));
+        Assert.Equal("renamed", known.Config.BouncerNetwork);
+        Assert.Equal(("", "Libera"), (elsewhere.Config.BouncerNetworkId, elsewhere.Config.BouncerNetwork));
+        if (taken)
+        {
+            Assert.Equal(("", "Libera"), (here.Config.BouncerNetworkId, here.Config.BouncerNetwork));
+        }
+    });
+
     [Fact]
     public void What_soju_is_told_is_quoted()
     {

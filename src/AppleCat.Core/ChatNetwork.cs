@@ -4259,6 +4259,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.LookAtList();
         if (Config.Bouncer != BouncerKind.None)
         {
+            if (HasNoNetwork && !IsWholeBouncer)
+            {
+                var name = Config.BouncerNetwork;
+                var wanted = name.Length == 0 ? Config.BouncerNetworkId : name;
+                var closest = name.Length is > 0 and <= 128 ? BouncerNetworks.Values.Select(n => n.Name)
+                    .Where(n => n.Length is > 0 and <= 128 && !n.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    .MinBy(n => Extensions.ExtensionCheck.Distance(name, n)) : null;
+                Trouble($"Your bouncer has no network called {wanted}, so nothing can be joined or said here. /bouncer list names those it has"
+                    + (closest is null ? "" : $". Did you mean {closest}?"));
+            }
+
             _ = WatchAsync(TellOfBouncerNetworksAsync());
         }
         else if (e.Bouncer != BouncerKind.None)
@@ -5673,13 +5684,24 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         BouncerNetworks[e.Network.Id] = e.Network;
         OfferSoon();
-        ToldOfBouncer();
 
-        // Renamed there: the entries here that stand for it follow.
-        foreach (var entry in App.Networks.Where(n => n.Config.BouncerNetworkId == e.Network.Id && n.IsOnSameBouncer(this)))
+        // An imported entry may have only the name. Learn its number before the name changes.
+        var entries = App.Networks.Where(n => n.IsOnSameBouncer(this)).Select(n => n.Config).ToList();
+        var (id, name) = (e.Network.Id, e.Network.Name);
+        if (Config.Bouncer == BouncerKind.Soju && id.Length > 0 && name.Length > 0 && !entries.Any(c => c.BouncerNetworkId == id)
+            && entries.Where(c => c.BouncerNetworkId.Length == 0 && c.BouncerNetwork.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList() is [var known])
         {
-            entry.Config.BouncerNetwork = e.Network.Name;
+            known.BouncerNetworkId = id;
+            App.SaveSoon();
         }
+
+        foreach (var entry in entries.Where(c => id.Length > 0 && c.BouncerNetworkId == id && c.BouncerNetwork != name))
+        {
+            entry.BouncerNetwork = name;
+            App.SaveSoon();
+        }
+
+        ToldOfBouncer();
 
         // A bouncer lists them all again after each connection.
         var text = $"{e.Network.Name}: {(e.Network.State.Length > 0 ? e.Network.State : "known")}{(e.Network.Error is { } error ? ", " + error : "")}";
