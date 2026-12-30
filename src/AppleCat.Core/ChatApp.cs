@@ -529,6 +529,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Settings.IsRunning = true;
         ForgetOld();
         SaveSoon();
+        foreach (var network in Networks.ToList())
+        {
+            network.ForgetLeftSecrets();
+        }
+
         await ReopenAsync();
         Extensions.Start();
         foreach (var network in Networks.Where(n => n.Config.ConnectAtStart && Preferences.ConnectsAtStart && !n.Config.Servers.IsEmpty).ToList())

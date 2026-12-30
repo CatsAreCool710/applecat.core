@@ -715,10 +715,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public void Reconfigure(NetworkConfig config)
     {
         // What happened while it was being edited stays.
-        var oldTitle = Title;
+        var (oldTitle, before) = (Title, Config.Channels);
         config.KeepStateOf(Config);
         config.AcceptedCertificates = config.Servers.Any(s => Config.Servers.Any(o => o.Host.Equals(s.Host, StringComparison.OrdinalIgnoreCase))) ? Config.AcceptedCertificates : [];
         Config = config;
+        foreach (var gone in before.Where(b => !config.Channels.Exists(c => Names.Equals(c.Name, b.Name)) && Find(b.Name) is not { IsIn: true }).ToList())
+        {
+            ForgetSecretsOf(gone.Name);
+        }
+
         ForgetPreferences();
         if (Title != oldTitle)
         {
@@ -4061,6 +4066,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var known = Config.Channels.Find(c => Names.Equals(c.Name, channel));
         if (known is null)
         {
+            ForgetOldCommand(channel);
             Config.Channels.Add(known = new ChannelConfig { Name = channel });
         }
 
@@ -4114,36 +4120,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void ForgetChannel(ChannelConfig channel)
     {
         Config.Channels.Remove(channel);
-        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel.Name), null);
-        App.Secrets.Keep(Core.Secrets.ChannelCommand(Config.Id, channel.Name), null);
+        ForgetSecretsOf(channel.Name);
         RefreshSettings();
         App.SaveSoon();
-    }
-
-    /// <summary>Runs what was set for a channel, once it is known who is in it. $0 is the nick of the bot.</summary>
-    private async Task RunChannelCommandsAsync(Conversation where)
-    {
-        if (Config.Channels.Find(c => Names.Equals(c.Name, where.Name)) is not { } channel
-            || App.Secrets.Find(Core.Secrets.ChannelCommand(Config.Id, channel.Name)) is not { Length: > 0 } commands)
-        {
-            return;
-        }
-
-        var masks = channel.Bots.Split((char[])[' ', ','], StringSplitOptions.RemoveEmptyEntries);
-        var bot = masks.Select(m => where.People.FirstOrDefault(p =>
-            (m[0] != '@' || p.Status.AsSpan().ContainsAny("~&!@")) && BanMasks.Fits(m.TrimStart('@'), p.Member.User, Rules.CaseMapping))).FirstOrDefault(p => p is not null);
-        if (masks.Length > 0 && bot is null)
-        {
-            return;
-        }
-
-        foreach (var command in Commands.SplitCommands(commands))
-        {
-            if (!IsExposed(command))
-            {
-                await Commands.TypedAsync(App, where, command.Replace("$0", bot?.Nick ?? "", StringComparison.Ordinal));
-            }
-        }
     }
 
     internal bool JoinsOnConnect(ChannelConfig channel) =>
@@ -4213,7 +4192,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     private void ForgetChannel(string channel)
     {
         Config.Channels.RemoveAll(c => Names.Equals(c.Name, channel));
-        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, channel), null);
+        ForgetSecretsOf(channel);
         App.SaveSoon();
     }
 
@@ -4767,14 +4746,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var key = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, e.OldName));
         if (where.Config is { } config)
         {
             Fish.Rename(config, e.NewName);
         }
 
-        ForgetChannel(e.OldName);
-        App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, e.NewName), key);
+        RenameInSettings(e.OldName, e.NewName);
         App.History.Rename(Config.Id, Key(e.OldName), Key(e.NewName));
         where.Name = e.NewName;
         RememberChannel(e.NewName);

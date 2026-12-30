@@ -134,6 +134,11 @@ public static partial class Importing
                 told.Add(plan.Leaves);
             }
 
+            if (plan.Target is null || plan.IsFresh || plan.Gains.Count > 0)
+            {
+                told.AddRange(network.Losses);
+            }
+
             if (plan.Holds is { } other)
             {
                 told.Add(other.Config.Bouncer != BouncerKind.None ? $"{its.Title} doesn't connect by itself, as {other.Title} goes through your bouncer already"

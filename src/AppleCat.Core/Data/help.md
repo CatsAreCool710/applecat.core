@@ -1089,7 +1089,7 @@ The channels that a network joins on connecting, with their keys and what to do 
 - `/channel add #cats Example`: joins it whenever that network connects
 - `/channel add #cats Example KEY`: the same for a channel with a key
 - `/channel add -noauto #cats Example`: keeps it without joining it
-- `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick
+- `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick, and without -bots such a command doesn't run
 - `/channel modify -auto #cats`: joins it on connecting from now on
 - `/channel remove #cats Example`: takes it from the list
 See: join, network, chanset

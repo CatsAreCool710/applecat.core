@@ -69,6 +69,9 @@ public sealed class ImportedNetwork
     /// <summary>The user said that the network should go through it, also without encryption.</summary>
     internal bool IsMeantAsBouncer { get; set; }
 
+    /// <summary>What didn't come along and matters, in whole sentences for the user.</summary>
+    internal List<string> Losses { get; } = [];
+
     /// <summary>One like it, to change without changing this one.</summary>
     internal ImportedNetwork Copy()
     {
@@ -91,6 +94,7 @@ public sealed class ImportedNetwork
             copy.Secrets[name] = secret;
         }
 
+        copy.Losses.AddRange(Losses);
         return copy;
     }
 
@@ -540,7 +544,14 @@ public static partial class Importing
         var made = to.Config.Channels[^1];
         NetworkEdits.SetJoinsOnConnect(to.Config, made.Name, IsYes(channel.Text("autojoin")));
         made.Bots = new string([.. channel.Text("botmasks").Where(c => !char.IsControl(c))]).Trim();
-        if (ReadCommands(to, channel.Text("autosendcmd")) is { Count: > 0 } commands)
+        var commands = ReadCommands(to, channel.Text("autosendcmd"));
+        if (ChatNetwork.LacksBot(made, string.Join(' ', commands)))
+        {
+            to.Commands -= commands.RemoveAll(c => c.Contains("$0", StringComparison.Ordinal));
+            to.Losses.Add($"The command of {made.Name} on {to.Config} is for a bot, and the file names none, so it wasn't imported");
+        }
+
+        if (commands.Count > 0)
         {
             to.Secrets[Core.Secrets.ChannelCommand(to.Config.Id, made.Name)] = NetworkDraft.JoinCommands(commands);
         }
