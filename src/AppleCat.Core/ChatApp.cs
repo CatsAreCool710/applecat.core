@@ -1741,10 +1741,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Plays the sound for something, if it is on, wanted here and not one too many.</summary>
     /// <param name="isChosen">The user wants it in this place, whatever the profile says.</param>
     /// <param name="isWithAnother">It goes with one that played just now, so it isn't one too many.</param>
+    /// <param name="isPreview">The user asked to hear it now, so do not disturb doesn't matter.</param>
     /// <returns>Whether it played.</returns>
-    internal bool Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false, bool isChosen = false, bool isWithAnother = false)
+    internal bool Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false, bool isChosen = false, bool isWithAnother = false, bool isPreview = false)
     {
-        var whyNot = WhySilent(sound, where, from, isPrivate, isChosen)
+        var whyNot = WhySilent(sound, where, from, isPrivate, isChosen || isPreview, isPreview)
             ?? (isWithAnother || _gate.Lets(sound, age) ? null : "too many sounds at once, or it is about something old")
             ?? (Extensions.OnSound(sound) ? null : "a script or plugin stopped it");
         Debugging.Sounded(Sounds.Of(sound).File, whyNot);
@@ -1838,9 +1839,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal long SoundsToHear { get; set; }
 
     /// <summary>What the user turned off that a sound needs, or null when nothing holds it back.</summary>
-    private string? WhySilent(SoundEvent sound, Conversation? where, string? from, bool isPrivate, bool isChosen)
+    private string? WhySilent(SoundEvent sound, Conversation? where, string? from, bool isPrivate, bool isChosen, bool isPreview)
     {
-        var isAboutUs = isChosen ? from is null : sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed;
+        var isAboutUs = isPreview || (!isChosen && sound is SoundEvent.Connected or SoundEvent.Disconnected or SoundEvent.ConnectFailed or SoundEvent.IdentifyFailed or SoundEvent.SendFailed);
         return !Preferences.PlaysSounds ? "sounds are off"
             : !isChosen && !Sounds.IsOn(Preferences, sound) ? "it is off in the sound profile"
             : where is { MutesSounds: true } ? $"sounds are off in {where.Title}"
@@ -1903,7 +1904,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         _lostSounds.Remove(sound);
         if (PersonSounds.Named(sound) is { } known)
         {
-            Sound(known, null, isChosen: true);
+            Sound(known, null, isPreview: true);
         }
         else if (PersonSounds.FileOf(DataFolder, sound) is { } file)
         {

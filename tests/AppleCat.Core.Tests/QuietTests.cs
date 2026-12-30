@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using AppleCat.Core;
+using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 using Microsoft.Extensions.Time.Testing;
 using static AppleCat.Core.Tests.ModelTests;
@@ -189,6 +190,35 @@ public class QuietTests
         Assert.Single(t.Alerts);
         Assert.Null(a.NotificationsMutedUntil);
         Assert.StartsWith("! /sounds", await Type(t, "/sounds off soon"), StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Typing_has_no_sound_while_it_should_be_quiet(bool isSystem) => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a, new FakeTimeProvider(Noon));
+        a.Typing = TypingNews.Sound;
+        t.Sounds.Clear();
+        t.Network.Handle(new TypingEvent(new IrcSource("ann"), "#a", TypingState.Active));
+        Assert.Equal([SoundEvent.Typing], t.Sounds);
+
+        t.Sounds.Clear();
+        if (isSystem)
+        {
+            t.App.Quiet.SystemMutesSounds = true;
+        }
+        else
+        {
+            await Type(t, "/dnd on");
+        }
+
+        t.Network.Handle(new TypingEvent(new IrcSource("bob"), "#a", TypingState.Active));
+        Assert.Empty(t.Sounds);
+
+        // Asked for by the user, one is heard all the same.
+        t.App.TryPersonSound("mention", "bob");
+        Assert.Equal([SoundEvent.Mention], t.Sounds);
     });
 
     [Theory]

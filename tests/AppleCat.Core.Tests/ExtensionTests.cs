@@ -292,6 +292,33 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(DraftState.ScriptChanged, new ScriptDraft(path).State);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_draft_that_was_not_chosen_goes_once_the_newer_script_is_saved(bool isChanged) => OneThread.Run(async () =>
+    {
+        await using var t = Start("1");
+        var path = t.App.Extensions.ScriptPath("own");
+        var old = new ScriptDraft(path);
+        old.Keep("earlier");
+        File.WriteAllText(path, "updated");
+        var edit = new ScriptDraft(path);
+        edit.StartFromCurrent();
+        edit.Keep("latest");
+        if (isChanged)
+        {
+            old.Keep("another editor wrote on");
+        }
+
+        edit.ForgetDeclined();
+        edit.ForgetDeclined();
+        Assert.Equal(isChanged, File.Exists(old.FileName));
+        Assert.Equal(isChanged, File.Exists(old.FileName + ".from"));
+        Assert.Equal("latest", File.ReadAllText(edit.FileName));
+        edit.Forget();
+        Assert.Equal(isChanged ? DraftState.ScriptChanged : DraftState.None, new ScriptDraft(path).State);
+    });
+
     [Fact]
     public void Starting_from_a_saved_script_leaves_another_editors_draft_alone() => OneThread.Run(async () =>
     {

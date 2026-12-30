@@ -38,6 +38,7 @@ public sealed class ScriptDraft
     private string _from;
     private string? _mark;
     private int _number;
+    private (string FileName, string? Text, string? Mark)? _declined;
 
     public ScriptDraft(string path) : this(path, File.ReadAllText(path)) { }
 
@@ -89,13 +90,16 @@ public sealed class ScriptDraft
 
     private string Next => $"{_usual}.{_number + 1}";
 
-    private string Mark => FileName + ".from";
+    private const string MarkEnd = ".from";
+
+    private string Mark => FileName + MarkEnd;
 
     /// <summary>The user chose the script on disk. Leave the old draft for them and keep new changes separately.</summary>
     public void StartFromCurrent()
     {
         if (State is DraftState.There or DraftState.ScriptChanged)
         {
+            _declined = (FileName, Text, _mark);
             Advance();
             Text = _mark = null;
             _from = _original;
@@ -109,11 +113,13 @@ public sealed class ScriptDraft
         _number++;
     }
 
-    private string? ReadMark()
+    private string? ReadMark() => ReadMark(Mark);
+
+    private static string? ReadMark(string path)
     {
         try
         {
-            return File.ReadAllText(Mark);
+            return File.ReadAllText(path);
         }
         catch (FileNotFoundException)
         {
@@ -122,11 +128,13 @@ public sealed class ScriptDraft
     }
 
     // Another editor may have kept something in that file since it was opened.
-    private bool StillOurs()
+    private bool StillOurs() => IsStill(FileName, Text, _mark);
+
+    private static bool IsStill(string fileName, string? text, string? mark)
     {
         try
         {
-            return Text is not null && Text == File.ReadAllText(FileName) && _mark == ReadMark();
+            return text is not null && text == File.ReadAllText(fileName) && mark == ReadMark(fileName + MarkEnd);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -172,6 +180,21 @@ public sealed class ScriptDraft
         {
             File.Delete(half);
         }
+    }
+
+    /// <summary>
+    /// Forgets the draft that the script on disk was chosen over, once that is saved. Otherwise the question
+    /// about it would come each time.
+    /// </summary>
+    public void ForgetDeclined()
+    {
+        if (_declined is { } it && IsStill(it.FileName, it.Text, it.Mark))
+        {
+            File.Delete(it.FileName);
+            File.Delete(it.FileName + MarkEnd);
+        }
+
+        _declined = null;
     }
 
     /// <summary>Forgets only what was read or kept here. Anything unread stays where it was.</summary>
