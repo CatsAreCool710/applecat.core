@@ -22,6 +22,72 @@ public class HushedTests
 {
     private static Task<bool> Type(TestApp t, Conversation here, string text) => Commands.TypedAsync(t.App, here, text);
 
+    [Fact]
+    public void Canceling_a_paste_says_the_total_just_once() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(ModelTests.Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: clock, pace: Irc.Net.SendPace.Usual) { Server = server };
+        t.App.Preferences.SoundSwitches[SoundEvent.SendFailed] = true;
+        await t.App.StartAsync();
+        await server.Accept("echo-message");
+        await server.Expect("JOIN");
+        await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
+        await t.Until(() => t.Conversation("#a").IsIn, "joined");
+        var here = t.Conversation("#a");
+        t.App.Current = here;
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.True(await Type(t, here, $"paste {i}"));
+        }
+
+        await t.Until(() => here.Lines.Count(l => l.SendState == SendState.Sending) == 12, "the paste");
+        t.Listener.Take();
+        Assert.True(await Type(t, here, "/cancel"));
+        await server.Send(":ann!u@h PRIVMSG #a :after cancel");
+        await t.Until(() => here.Lines.Any(l => l.Text == "after cancel"), "after the cancellations");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        t.App.Tick();
+        var failed = here.Lines.Count(l => l.SendState == SendState.Failed);
+        Assert.InRange(failed, 2, 12);
+        var summary = $"{failed} messages not sent in #a";
+        Assert.Equal("! " + summary, Assert.Single(t.Listener.Said, s => s.Contains("not sent", StringComparison.OrdinalIgnoreCase)));
+        Assert.Single(here.Lines, l => l.Text == summary);
+        Assert.Single(t.Sounds, sound => sound == SoundEvent.SendFailed);
+    });
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(6, true)]
+    [InlineData(12, false)]
+    public void Failures_of_a_paste_are_spoken_together_after_the_reason(int count, bool lost) => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(ModelTests.Noon);
+        await using var t = ModelTests.InChannel(out var channel, clock);
+        t.App.Preferences.SoundSwitches[SoundEvent.SendFailed] = true;
+        for (var i = 0; i < count; i++)
+        {
+            t.Network.Handle(new Irc.Session.MessageQueuedEvent(i, "#a", $"piece {i}", Irc.Session.MessageKind.Message));
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            t.Network.Handle(new Irc.Session.SendFailedEvent(i, "#a", $"piece {i}", "Canceled", false));
+        }
+
+        if (lost)
+        {
+            t.Network.Handle(new Irc.Net.DisconnectedEvent(Irc.Net.DisconnectReason.Lost, "", null, null));
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        t.App.Tick();
+        Assert.Equal(count, channel.Lines.Count(l => l.SendState == SendState.Failed));
+        var report = count == 1 ? "Not sent: me: piece 0, Canceled" : $"{count} messages not sent in #a";
+        Assert.Equal(lost ? [$"{t.Network.SpokenName}: Connection lost", report] : [report], t.Listener.Take());
+        Assert.Equal(1, t.Sounds.Count(e => e == SoundEvent.SendFailed));
+    });
+
     [Theory]
     [InlineData("batch echo-message")]
     [InlineData("batch")]

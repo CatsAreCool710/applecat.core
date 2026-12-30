@@ -2475,8 +2475,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     public Task<bool> CancelSendingAsync() => SendAsync(async irc =>
-        Reply(await irc.CancelQueuedMessagesAsync() is > 0 and var count
-            ? $"{Wording.Count(count, "message", "messages")} not sent" : "No queued messages"));
+    {
+        var here = Here();
+        if (await irc.CancelQueuedMessagesAsync() == 0)
+        {
+            Reply("No queued messages");
+        }
+        else
+        {
+            // The failures give the command its one reply, with the buffer when there is only one.
+            _cancelledAt = here;
+        }
+    });
 
     // ---- Friends, bridges and ignoring.
 
@@ -3933,6 +3943,36 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         App.Trim(where);
     }
 
+    private Conversation? _cancelledAt;
+    private int _failedCount;
+    private long _firstFailure;
+    private string? _failedIn;
+    private ChatLine? _failedLine;
+    private string _failedText = "";
+
+    private void TellFailures()
+    {
+        if (_failedCount == 0 || App.Clock.GetElapsedTime(_firstFailure) < TimeSpan.FromMilliseconds(250))
+        {
+            return;
+        }
+
+        var text = _failedCount == 1 ? _failedText : $"{_failedCount} messages not sent" + (_failedIn is null ? "" : $" in {_failedIn}");
+        var line = _failedCount == 1 ? _failedLine : null;
+        (_failedCount, _failedText, _failedLine) = (0, "", null);
+        if (_cancelledAt is { } where)
+        {
+            _cancelledAt = null;
+            App.Reply(App.Conversations.Contains(where) ? where : Here(), text);
+        }
+        else
+        {
+            App.Announcer.Problem(text, line);
+        }
+
+        App.Sound(SoundEvent.SendFailed, null);
+    }
+
     private void Failed(SendFailedEvent e)
     {
         var sent = FindSent(e.SendId);
@@ -3946,8 +3986,18 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Keep(wasClosed ? closed.Name : e.Target.TrimStart([.. Rules.StatusMessageSymbols]), line);
         }
 
-        App.Announcer.Problem(line?.Spoken ?? $"Not sent to {e.Target}: {e.Detail}", line);
-        App.Sound(SoundEvent.SendFailed, null);
+        TellFailures();
+        if (_failedCount++ == 0)
+        {
+            _firstFailure = App.Clock.GetTimestamp();
+            _failedIn = e.Target;
+            _failedLine = line;
+            _failedText = line?.Spoken ?? $"Not sent to {e.Target}: {e.Detail}";
+        }
+        else if (!Names.Equals(_failedIn, e.Target))
+        {
+            _failedIn = null;
+        }
     }
 
     private void StateChanged(ConnectionState state)
@@ -5572,6 +5622,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         TellSplits();
         DoLater();
         EndReplay();
+        TellFailures();
         SilenceIfDue();
         TellThatRead();
         foreach (var conversation in Conversations.ToList())
