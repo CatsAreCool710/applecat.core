@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 
@@ -29,6 +30,28 @@ public sealed class VariableTests
         Text = text,
         Kind = MessageKind.Message,
     };
+
+    private sealed class SleepingClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 16, 18, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override long GetTimestamp() => 0;
+    }
+
+    [Theory]
+    [InlineData("th-TH")]
+    [InlineData("fa-IR")]
+    [InlineData("ar-SA")]
+    public void A_formatted_date_uses_the_same_calendar_as_the_plain_one(string culture) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(clock: new SleepingClock());
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        Assert.Equal(Variables.Fill("$date", t.Network), Variables.Fill("${date:yyyy-MM-dd}", t.Network));
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+        Assert.Equal(t.App.Clock.GetLocalNow().ToString("MMMM", CultureInfo.CurrentCulture), Variables.Fill("${date:MMMM}", t.Network));
+    });
 
     [Fact]
     public void Variables_know_the_conversation_and_what_happened() => OneThread.Run(async () =>

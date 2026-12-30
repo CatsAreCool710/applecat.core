@@ -124,7 +124,65 @@ internal sealed record IgnoredLines(string Mask, Levels Levels, string Pattern)
     }
 
     /// <summary>The words after the mask that say until when it is.</summary>
-    public static string WriteUntil(DateTimeOffset until) => $"{UntilWord} {until.ToUniversalTime():yyyy-MM-dd'T'HH:mm:ss'Z'}";
+    public static string WriteUntil(DateTimeOffset until) =>
+        string.Create(CultureInfo.InvariantCulture, $"{UntilWord} {until.ToUniversalTime():yyyy-MM-dd'T'HH:mm:ss'Z'}");
+
+    /// <summary>Older versions wrote the year and the time separators of the user's language.</summary>
+    internal static string? Repair(string entry, int year, out bool unreadable)
+    {
+        unreadable = false;
+        var (mask, rest) = CommandCall.Split(entry.Trim());
+        var at = rest.IndexOf(PatternWord, StringComparison.OrdinalIgnoreCase);
+        var words = CommandCall.Words(at < 0 ? rest : rest[..at]);
+        var place = Array.FindIndex(words, w => w.Equals(UntilWord, StringComparison.OrdinalIgnoreCase));
+        if (place < 0)
+        {
+            return entry;
+        }
+
+        var written = words.ElementAtOrDefault(place + 1) ?? "";
+        var date = written;
+        if (date.Length == 20 && date[10] == 'T' && date[19] == 'Z')
+        {
+            if (int.TryParse(date.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var saved))
+            {
+                if (saved < 2000)
+                {
+                    return null;
+                }
+
+                // Change the year before reading the day, since February can have 29 days.
+                if (saved > year + 400)
+                {
+                    date = (saved - 543).ToString("D4", CultureInfo.InvariantCulture) + date[4..];
+                }
+            }
+
+            if (date[13] == '.' && date[16] == '.')
+            {
+                date = date.Replace('.', ':');
+            }
+        }
+
+        if (!DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, out var end))
+        {
+            unreadable = true;
+            return null;
+        }
+
+        if (end.Year < 2000)
+        {
+            return null;
+        }
+
+        if (date == written)
+        {
+            return entry;
+        }
+
+        words[place + 1] = date;
+        return mask + " " + string.Join(' ', words) + (at < 0 ? "" : " " + rest[at..]);
+    }
 
     public static IgnoredLines Parse(string entry) => Read(entry, out _);
 
@@ -144,7 +202,7 @@ internal sealed record IgnoredLines(string Mask, Levels Levels, string Pattern)
         DateTimeOffset? until = null;
         if (words.FindIndex(w => w.Equals(UntilWord, StringComparison.OrdinalIgnoreCase)) is >= 0 and var place)
         {
-            until = DateTimeOffset.TryParse(words.ElementAtOrDefault(place + 1), CultureInfo.InvariantCulture, out var time) ? time : null;
+            until = DateTimeOffset.TryParse(words.ElementAtOrDefault(place + 1), CultureInfo.InvariantCulture, out var time) ? time : DateTimeOffset.MinValue;
             words.RemoveRange(place, Math.Min(2, words.Count - place));
         }
 

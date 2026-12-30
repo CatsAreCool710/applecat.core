@@ -2256,6 +2256,7 @@ public sealed partial class SettingsStore(string folder)
 
     public Settings Load()
     {
+        HasUnreadableIgnoreTimes = false;
         var settings = CommonNetworks.AddTo(Read());
         if (settings.Version < 3)
         {
@@ -2447,8 +2448,32 @@ public sealed partial class SettingsStore(string folder)
         }
     }
 
+    internal bool HasUnreadableIgnoreTimes { get; private set; }
+
+    private List<string> CleanIgnored(List<string>? list)
+    {
+        List<string> cleaned = [];
+        var year = DateTime.UtcNow.Year;
+        foreach (var entry in list ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(entry))
+            {
+                continue;
+            }
+
+            if (IgnoredLines.Repair(entry, year, out var unreadable) is { } kept)
+            {
+                cleaned.Add(kept);
+            }
+
+            HasUnreadableIgnoreTimes |= unreadable;
+        }
+
+        return cleaned;
+    }
+
     /// <summary>A file edited by hand can have nulls and doubles where there should be none.</summary>
-    private static Settings Clean(Settings settings)
+    private Settings Clean(Settings settings)
     {
         settings.Networks ??= [];
         settings.Preferences ??= new Preferences();
@@ -2510,7 +2535,7 @@ public sealed partial class SettingsStore(string folder)
         settings.Preferences.AwayAnswer ??= "";
         settings.Preferences.LogName = LogStyle.WhyNotName(settings.Preferences.LogName ?? "") is null ? settings.Preferences.LogName! : LogStyle.UsualName;
         settings.Preferences.ExtraLogs ??= [];
-        settings.Preferences.Ignored ??= [];
+        settings.Preferences.Ignored = CleanIgnored(settings.Preferences.Ignored);
         settings.Preferences.TrustedSites ??= [];
 
         // The names of actions had hyphens in earlier versions.
@@ -2564,7 +2589,7 @@ public sealed partial class SettingsStore(string folder)
             network.OtrKeys ??= [];
             network.OtrFingerprint ??= "";
             network.UploadHosts ??= [];
-            network.Ignored ??= [];
+            network.Ignored = CleanIgnored(network.Ignored);
             network.Conversations ??= [];
             network.Conversations.RemoveAll(c => c?.Name is null);
             network.AcceptedCertificates ??= [];

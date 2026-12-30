@@ -132,7 +132,7 @@ public static partial class Variables
         };
         try
         {
-            return moment is { } time ? time.ToString(format, CultureInfo.CurrentCulture)
+            return moment is { } time ? time.ToString(format, Wording.PlainDates)
                 : format.Equals("upper", StringComparison.OrdinalIgnoreCase) ? value.ToUpper(CultureInfo.CurrentCulture)
                 : format.Equals("lower", StringComparison.OrdinalIgnoreCase) ? value.ToLower(CultureInfo.CurrentCulture)
                 : decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number.ToString(format, CultureInfo.CurrentCulture)

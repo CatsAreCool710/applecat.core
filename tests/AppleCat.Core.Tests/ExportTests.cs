@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -82,6 +83,20 @@ public sealed class ExportTests : IDisposable
         Assert.StartsWith("--- #cats on Net, exported ", await Text(t, new ExportChoice { HasHeader = true }), StringComparison.Ordinal);
         Assert.All(ExportChoice.Times, time => Assert.Null(ExportChoice.WhyNotTime(time)));
         Assert.NotNull(ExportChoice.WhyNotTime("%"));
+    });
+
+    [Fact]
+    public void An_export_name_and_the_example_day_use_the_ordinary_year() => OneThread.Run(async () =>
+    {
+        var now = new DateTimeOffset(2026, 12, 28, 15, 0, 0, TimeSpan.Zero);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(now);
+        await using var t = new TestApp(clock: clock);
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+        var choice = new ExportChoice { IsUtc = true };
+        Assert.Equal("Export 2026-12-28 15.00", Path.GetFileName(t.App.ExportPath([], choice)));
+        Assert.Equal("Type a day such as 2026-12-28.", choice.In(ExportRange.Between, "never", "today", now).Problem);
+        Assert.False(await Commands.TypedAsync(t.App, t.Network.Server, $"/export -from never {In("wrong.txt")}"));
+        Assert.Contains(t.Listener.Said, s => s.Contains("-from takes a day such as 2026-12-28", StringComparison.Ordinal));
     });
 
     [Fact]

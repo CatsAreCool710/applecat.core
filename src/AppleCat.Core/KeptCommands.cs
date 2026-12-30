@@ -16,6 +16,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace AppleCat.Core;
 
@@ -178,7 +179,7 @@ public static partial class Commands
             }
 
             var at = ExportChoice.DayOf(typed[option], isEnd: option == "to", typed.Has("utc"), now);
-            problem ??= at is null ? $"-{option} takes a day such as {app.Clock.GetLocalNow():yyyy-MM-dd}" : null;
+            problem ??= at is null ? string.Create(CultureInfo.InvariantCulture, $"-{option} takes a day such as {app.Clock.GetLocalNow():yyyy-MM-dd}") : null;
             return at;
         }
 

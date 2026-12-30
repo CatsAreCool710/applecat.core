@@ -29,6 +29,28 @@ public sealed class Wording(Func<Preferences> preferences)
 {
     private static CultureInfo Culture => CultureInfo.CurrentCulture;
 
+    /// <summary>For dates sent to others, the same year as $date, but names in the user's language.</summary>
+    internal static CultureInfo PlainDates
+    {
+        get
+        {
+            var culture = Culture;
+            if (culture.DateTimeFormat.Calendar is GregorianCalendar)
+            {
+                return culture;
+            }
+
+            if (culture.OptionalCalendars.OfType<GregorianCalendar>().FirstOrDefault() is not { } calendar)
+            {
+                return CultureInfo.InvariantCulture;
+            }
+
+            var plain = (CultureInfo)culture.Clone();
+            plain.DateTimeFormat.Calendar = calendar;
+            return plain;
+        }
+    }
+
     /// <summary>A line as one sentence, as it is spoken when it arrives.</summary>
     public string Line(ChatLine line) => Line(line, preferences().SpokenTime);
 

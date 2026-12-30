@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using AppleCat.Irc.Protocol;
 using AppleCat.Irc.Session;
 
@@ -34,6 +35,35 @@ public class SpamTests
 
     private void Say(TestApp t, string who, string text, string where = "#a") =>
         t.Network.Handle(new MessageEvent { Sender = new IrcSource(who, "u", "h"), Conversation = where == "me" ? who : where, Text = text, Kind = MessageKind.Message, Time = _clock.GetUtcNow() });
+
+    [Theory]
+    [InlineData("th-TH")]
+    [InlineData("fa-IR")]
+    [InlineData("ar-SA")]
+    [InlineData("fi-FI")]
+    [InlineData("id-ID")]
+    public void Ignoring_for_an_hour_ends_after_one_hour(string culture) => OneThread.Run(async () =>
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        await using var t = Start(out var cats);
+        Assert.True(await Commands.TypedAsync(t.App, cats, "/ignore -time 1h bob"));
+        Assert.Equal("bob -until 2026-12-27T13:00:00Z", Assert.Single(t.Network.Config.Ignored));
+        _clock.Advance(TimeSpan.FromSeconds(3599));
+        Assert.True(t.Network.IsIgnored(new IrcSource("bob")));
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.False(t.Network.IsIgnored(new IrcSource("bob")));
+        t.App.Tick();
+        Assert.Empty(t.Network.Config.Ignored);
+    });
+
+    [Fact]
+    public void A_malformed_time_is_refused_when_typed() => OneThread.Run(async () =>
+    {
+        await using var t = Start(out var cats);
+        Assert.False(await Commands.TypedAsync(t.App, cats, "/ignore bob -until later"));
+        Assert.Empty(t.Network.Config.Ignored);
+        Assert.Single(t.Listener.Said, s => s.Contains("isn't a time", StringComparison.Ordinal));
+    });
 
     [Fact]
     public void Whoever_floods_is_ignored_for_a_while() => OneThread.Run(async () =>

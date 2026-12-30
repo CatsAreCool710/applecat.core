@@ -562,6 +562,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             TellProblem($"{Wording.Count(skipped.Count, "setting", "settings")} couldn't be read and {(skipped.Count == 1 ? "has its" : "have their")} usual value: {string.Join(", ", skipped.Take(5))}. The file from before is settings.json.broken");
         }
 
+        if (_store?.HasUnreadableIgnoreTimes == true)
+        {
+            TellProblem("AppleCat couldn't read when some ignore entries end. They no longer apply");
+        }
+
         if (History.Repaired is { } repaired)
         {
             TellProblem(repaired);

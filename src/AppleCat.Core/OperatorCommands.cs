@@ -344,6 +344,11 @@ public static partial class Commands
             return await Problem(c, $"There is no level {wrong}");
         }
 
+        if (ignored.Until == DateTimeOffset.MinValue)
+        {
+            return await Problem(c, "That isn't a time. Type -time 30 for minutes, 2h, or 1d");
+        }
+
         if ((ignored.Levels & Levels.All) == Levels.None)
         {
             return await Problem(c, "That leaves nothing to ignore");

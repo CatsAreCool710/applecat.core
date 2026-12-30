@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using AppleCat.Core.Extensions;
 
 namespace AppleCat.Core;
@@ -116,7 +117,7 @@ public sealed partial class ChatApp
         var ending = choice.MakesZip ? ".zip" : !isFolder && choice.Files == ExportFiles.One && which.Count == 1 ? choice.Ending : "";
         return Path.ChangeExtension(which.Count == 1 && !(choice.HidesNicks && !Irc.Protocol.ServerRules.Default.IsChannel(which[0].Name))
             ? ExportPath(NetworkOf(which[0]) ?? RemovedNetwork, NameOf(which[0]))
-            : Path.Combine(LogFolder, $"Export {Clock.GetLocalNow():yyyy-MM-dd HH.mm}.txt"), null) + ending;
+            : Path.Combine(LogFolder, string.Create(CultureInfo.InvariantCulture, $"Export {Clock.GetLocalNow():yyyy-MM-dd HH.mm}.txt")), null) + ending;
     }
 
     /// <summary>What was chosen for the last export, for the next one. Without the password.</summary>

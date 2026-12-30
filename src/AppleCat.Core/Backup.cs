@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
@@ -95,7 +96,7 @@ public static class Backup
     {
         ArgumentNullException.ThrowIfNull(app);
         folder ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } documents && Directory.Exists(documents) ? documents : app.DataFolder;
-        var name = Path.Combine(folder, $"AppleCat backup {app.Clock.GetLocalNow():yyyy-MM-dd}");
+        var name = Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"AppleCat backup {app.Clock.GetLocalNow():yyyy-MM-dd}"));
         var path = name + ".zip";
         for (var number = 2; File.Exists(path); number++)
         {

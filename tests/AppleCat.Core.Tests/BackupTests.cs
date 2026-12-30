@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using System.IO.Compression;
 
 namespace AppleCat.Core.Tests;
@@ -44,6 +45,15 @@ public sealed class BackupTests : IDisposable
         Assert.Equal([path], Directory.EnumerateFiles(_folder));
         return path;
     }
+
+    [Fact]
+    public void A_backup_uses_the_same_date_in_another_calendar() => OneThread.Run(async () =>
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 12, 28, 15, 0, 0, TimeSpan.Zero));
+        await using var t = new TestApp(clock: clock);
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+        Assert.Equal(In("AppleCat backup 2026-12-28.zip"), Backup.UsualPath(t.App, _folder));
+    });
 
     [Fact]
     public void Everything_comes_back_on_another_computer() => OneThread.Run(async () =>
