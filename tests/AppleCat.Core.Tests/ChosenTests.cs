@@ -199,6 +199,7 @@ public sealed class ChosenTests : IDisposable
         kept = await history.LatestAsync("net", "#cats", 5000);
         Assert.InRange(kept.Length, 100, 2500);
         Assert.Equal(now.AddMinutes(3999), kept.Max(l => l.Time));
+        await history.FinishForgettingAsync().WaitAsync(TimeSpan.FromSeconds(20));
         await history.DisposeAsync();
         Assert.InRange(new FileInfo(path).Length, 1, 1024 * 1024);
     });

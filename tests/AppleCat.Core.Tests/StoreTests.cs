@@ -173,6 +173,99 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void A_message_can_be_added_again_while_the_old_one_is_going() => OneThread.Run(async () =>
+    {
+        await using var history = new HistoryStore(null);
+        for (var i = 0; i < 12000; i++)
+        {
+            history.Add("n", "#old", Line(i, $"outgoing {i}"));
+        }
+
+        history.Add("n", "#old", Line(0, "first", "id"));
+        history.Add("n", "#old", Line(1, "earlier", "echo"));
+        var forgotten = history.ForgetAsync("n", "#old");
+        history.Add("n", "#old", Line(11999, "outgoing 11999"));
+        history.Add("n", "#old", Line(0, "replacement", "id"));
+        var sent = Line(2, "sent");
+        history.Add("n", "#old", sent);
+        history.Confirm("n", "#old", sent, Noon.AddMinutes(3), "echo");
+        Assert.Equal(12002, await forgotten.WaitAsync(TimeSpan.FromSeconds(45)));
+        await history.FinishForgettingAsync().WaitAsync(TimeSpan.FromSeconds(45));
+        var left = await history.LatestAsync("n", "#old", 5);
+        Assert.Equal(["replacement", "sent", "outgoing 11999"], left.Select(l => l.Text));
+        Assert.Equal("echo", left[1].MessageId);
+    });
+
+    [Fact]
+    public void A_large_deletion_leaves_time_to_keep_new_messages() => OneThread.Run(async () =>
+    {
+        var path = Path.Combine(_folder, "history.db");
+        var history = new HistoryStore(path);
+        await using (history)
+        {
+            for (var i = 0; i < 60000; i++)
+            {
+                history.Add("n", "#old", Line(i, $"vanishedword {i} some words in the old message"));
+            }
+
+            history.Add("n", "#other", Line(0, "here"));
+            await history.ReadyAsync().WaitAsync(TimeSpan.FromMinutes(2));
+            var forgotten = history.ForgetAsync("n", "#old");
+            for (var i = 0; i < 50; i++)
+            {
+                history.Add("n", "#old", Line(i, $"new message {i}"));
+            }
+
+            var other = history.LatestAsync("n", "#other", 1);
+            Assert.Equal("here", Assert.Single(await other.WaitAsync(TimeSpan.FromSeconds(1))).Text);
+            Assert.Equal(60000, await forgotten.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal(50, (await history.LatestAsync("n", "#old", 100)).Length);
+            Assert.Empty(await history.SearchAsync("vanishedword"));
+            Assert.Equal(50, (await history.ListAsync()).Single(s => s.Name == "#old").Count);
+            await history.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        await using var again = new HistoryStore(path);
+        Assert.Equal(50, (await again.LatestAsync("n", "#old", 100)).Length);
+        Assert.Empty(await again.SearchAsync("vanishedword"));
+        await again.FinishForgettingAsync().WaitAsync(TimeSpan.FromMinutes(2));
+        Assert.Empty(await again.SearchAsync("vanishedword"));
+        await again.DisposeAsync();
+        Assert.Equal(-1, File.ReadAllBytes(path).AsSpan().IndexOf("vanishedword"u8));
+        Assert.Null(again.Problem);
+    });
+
+    [Theory]
+    [InlineData(10, false)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    public void The_size_limit_deletes_only_the_number_shown(int megabytes, bool longerAtEnd) => OneThread.Run(async () =>
+    {
+        var path = Path.Combine(_folder, "history.db");
+        var bytes = megabytes * 1024L * 1024L;
+        await using (var history = new HistoryStore(path))
+        {
+            for (var i = 0; i < 60000; i++)
+            {
+                var message = longerAtEnd && i >= 59000 ? new string('x', 2200) : "some words of an ordinary message";
+                history.Add("n", "#a", Line(i, $"{i} {message}"));
+            }
+
+            var count = await history.CountForgottenAsync(null, null, bytes).WaitAsync(TimeSpan.FromMinutes(2));
+            Assert.True(count > 0);
+            history.ShrinkTo(bytes);
+            // Housekeeping can run again while the first deletion is still in progress.
+            history.ShrinkTo(bytes);
+            var left = Assert.Single(await history.ListAsync().WaitAsync(TimeSpan.FromMinutes(2)));
+            Assert.Equal(count, 60000 - left.Count);
+            Assert.Equal(Noon.AddMinutes(59999), left.Last);
+            await history.FinishForgettingAsync().WaitAsync(TimeSpan.FromMinutes(2));
+        }
+
+        Assert.InRange(new FileInfo(path).Length, bytes * 85 / 100, bytes * 105 / 100);
+    });
+
+    [Fact]
     public void History_pages_back_and_keeps_each_message_once() => OneThread.Run(async () =>
     {
         var path = Path.Combine(_folder, "history.db");

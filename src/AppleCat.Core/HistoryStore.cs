@@ -160,7 +160,7 @@ public sealed class HistoryStore : IAsyncDisposable
     /// <summary>Gives a message of ours the time and the identifier that the server has for it.</summary>
     internal void Confirm(string networkId, string conversation, StoredLine line, DateTimeOffset time, string messageId) => Do(db =>
     {
-        const string Same = "network = $network AND conversation = $conversation AND time = $time AND kind = $kind AND sender = $sender AND text = $text AND message_id IS NULL";
+        const string Same = "network = $network AND conversation = $conversation AND time = $time AND kind = $kind AND sender = $sender AND text = $text AND message_id IS NULL AND id NOT IN (SELECT id FROM forgetting)";
         (string, object?)[] values =
         [
             ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()), ("$kind", (int)line.Kind),
@@ -170,7 +170,7 @@ public sealed class HistoryStore : IAsyncDisposable
         if (change.ExecuteNonQuery() == 0)
         {
             // The server's is there already.
-            using var remove = Command(db, $"DELETE FROM lines WHERE {Same} AND EXISTS (SELECT 1 FROM lines WHERE network = $network AND conversation = $conversation AND message_id = $id)",
+            using var remove = Command(db, $"DELETE FROM lines WHERE {Same} AND EXISTS (SELECT 1 FROM kept_lines WHERE network = $network AND conversation = $conversation AND message_id = $id)",
                 [.. values, ("$id", messageId)]);
             remove.ExecuteNonQuery();
         }
@@ -198,7 +198,7 @@ public sealed class HistoryStore : IAsyncDisposable
     internal Task<int?> ImportAsync(string networkId, string conversation, IReadOnlyList<LogLine> lines, Func<StoredLine, string> keyOf) => Ask<int?>(db =>
     {
         using var look = Command(db, $"""
-            SELECT {Columns} FROM lines
+            SELECT {Columns} FROM kept_lines
             WHERE network = $network AND conversation = $conversation AND time >= $start AND time < $end
             ORDER BY time, id
             """, ("$network", networkId), ("$conversation", conversation), ("$start", 0L), ("$end", 0L));
@@ -269,7 +269,7 @@ public sealed class HistoryStore : IAsyncDisposable
         string networkId, string conversation, int limit, StoredLine? before = null) => Ask(db =>
     {
         using var start = Command(db, """
-            SELECT time FROM lines
+            SELECT time FROM kept_lines
             WHERE network = $network AND conversation = $conversation AND kind <= 2 AND (time < $time OR (time = $time AND id < $id))
             ORDER BY time DESC, id DESC LIMIT 1 OFFSET $skipped
             """,
@@ -279,7 +279,7 @@ public sealed class HistoryStore : IAsyncDisposable
 
         // By time, and then in the order they came.
         using var command = Command(db, $"""
-            SELECT {Columns} FROM lines
+            SELECT {Columns} FROM kept_lines
             WHERE network = $network AND conversation = $conversation AND (time < $time OR (time = $time AND id < $id))
                 AND time >= $from
             ORDER BY time DESC, id DESC LIMIT $limit
@@ -300,7 +300,7 @@ public sealed class HistoryStore : IAsyncDisposable
     /// <summary>The time of the newest message from a network that wasn't ours, or null. What was imported from logs only counts when that is wanted.</summary>
     public Task<DateTimeOffset?> NewestAsync(string networkId, bool hasImported = false) => Ask<DateTimeOffset?>(db =>
     {
-        using var command = Command(db, "SELECT time FROM lines WHERE network = $network AND is_own = 0 AND kind <= 2 AND ($all OR level & $imported = 0) ORDER BY time DESC LIMIT 1",
+        using var command = Command(db, "SELECT time FROM kept_lines WHERE network = $network AND is_own = 0 AND kind <= 2 AND ($all OR level & $imported = 0) ORDER BY time DESC LIMIT 1",
             ("$network", networkId), ("$all", hasImported), ("$imported", (int)Imported));
         return command.ExecuteScalar() is long time ? DateTimeOffset.FromUnixTimeMilliseconds(time) : null;
     }, null);
@@ -398,7 +398,7 @@ public sealed class HistoryStore : IAsyncDisposable
     {
         // Bytes come after every text.
         using var next = Command(db, """
-            SELECT network, conversation, time FROM lines WHERE (network, conversation) < ($network, $conversation)
+            SELECT network, conversation, time FROM kept_lines WHERE (network, conversation) < ($network, $conversation)
             ORDER BY network DESC, conversation DESC, time DESC LIMIT 1
             """, ("$network", Array.Empty<byte>()), ("$conversation", Array.Empty<byte>()));
         var all = new List<(string, string, long)>();
@@ -465,7 +465,7 @@ public sealed class HistoryStore : IAsyncDisposable
         var columns = string.Join(", ", Columns.Split(", ").Select(c => "l." + c));
         using var command = Command(db, $"""
             SELECT l.network, l.conversation, {columns} FROM {from}
-            WHERE l.is_deleted = 0 AND l.kind <= 2 AND {where}
+            WHERE l.id NOT IN (SELECT id FROM forgetting) AND l.is_deleted = 0 AND l.kind <= 2 AND {where}
             ORDER BY l.time DESC, l.id DESC LIMIT $limit
             """, [.. values, ("$limit", limit)]);
         using var reader = command.ExecuteReader();
@@ -486,7 +486,7 @@ public sealed class HistoryStore : IAsyncDisposable
         string networkId, string conversation, Func<StoredLine, bool> fits, StoredLine? before, int linesBefore, int linesAfter, int limit) => Ask(db =>
     {
         using var command = Command(db, $"""
-            SELECT {Columns} FROM lines
+            SELECT {Columns} FROM kept_lines
             WHERE network = $network AND conversation = $conversation AND (time < $time OR (time = $time AND id < $id))
             ORDER BY time DESC, id DESC
             """,
@@ -542,7 +542,7 @@ public sealed class HistoryStore : IAsyncDisposable
     internal void Rename(string networkId, string from, string to, string? place) => Do(db =>
     {
         using var command = Command(db,
-            "UPDATE OR IGNORE lines SET conversation = $to WHERE network = $network AND conversation = $from",
+            "UPDATE OR IGNORE lines SET conversation = $to WHERE network = $network AND conversation = $from AND id NOT IN (SELECT id FROM forgetting)",
             ("$network", networkId), ("$from", from), ("$to", to));
         command.ExecuteNonQuery();
         using var kept = Command(db,
@@ -555,7 +555,7 @@ public sealed class HistoryStore : IAsyncDisposable
     public Task<ImmutableArray<SavedConversation>> ListAsync() => Ask(db =>
     {
         using var command = Command(db,
-            "SELECT network, conversation, COUNT(*), MIN(time), MAX(time), MAX(id) FROM lines WHERE is_deleted = 0 GROUP BY network, conversation ORDER BY MAX(time) DESC");
+            "SELECT network, conversation, COUNT(*), MIN(time), MAX(time), MAX(id) FROM kept_lines WHERE is_deleted = 0 GROUP BY network, conversation ORDER BY MAX(time) DESC");
         using var reader = command.ExecuteReader();
         var found = ImmutableArray.CreateBuilder<SavedConversation>();
         while (reader.Read())
@@ -578,7 +578,7 @@ public sealed class HistoryStore : IAsyncDisposable
     internal Task<HistoryEnd> EndAsync(string networkId, string conversation, DateTimeOffset? since = null, DateTimeOffset? until = null) => AskOrFailAsync(db =>
     {
         using var command = Command(db, """
-            SELECT COALESCE(MAX(id), 0), COUNT(*), COUNT(*) FILTER (WHERE typeof(time) <> 'integer') FROM lines
+            SELECT COALESCE(MAX(id), 0), COUNT(*), COUNT(*) FILTER (WHERE typeof(time) <> 'integer') FROM kept_lines
             WHERE network = $network AND conversation = $conversation AND is_deleted = 0
                 AND (typeof(time) <> 'integer' OR (time >= $since AND ($until IS NULL OR time < $until)))
             """, ("$network", networkId), ("$conversation", conversation),
@@ -600,18 +600,64 @@ public sealed class HistoryStore : IAsyncDisposable
     public Task<int?> ForgetAsync(string networkId, string? conversation) => ForgetAsync(networkId, conversation, long.MaxValue);
 
     internal Task<int?> ForgetAsync(string networkId, string? conversation, long lastId) => Ask<int?>(db =>
+        BeginForgetting(db, "network = $network AND ($conversation IS NULL OR conversation = $conversation) AND id <= $last",
+            [("$network", networkId), ("$conversation", conversation), ("$last", lastId)]), null);
+
+    internal Task<int?> ForgetAsync(Plan plan) => Ask<int?>(db => BeginForgetting(db, Plan.Condition, plan.Values, plan.SizeId > 0, plan.Count), null);
+
+    // Save the exact rows, so that neither a change of time nor a new line can bring
+    // something else into the deletion when it continues after a restart.
+    private int BeginForgetting(SqliteConnection db, string condition, (string, object?)[] values, bool packs = false, int? expected = null)
     {
-        // By itself, so that it is known now whether the disk took it.
         _transaction?.Commit();
         _transaction?.Dispose();
         _transaction = null;
-        using var command = Command(db,
-            "DELETE FROM lines WHERE network = $network AND ($conversation IS NULL OR conversation = $conversation) AND id <= $last",
-            ("$network", networkId), ("$conversation", conversation), ("$last", lastId));
-        var count = command.ExecuteNonQuery();
+        using var transaction = db.BeginTransaction();
+        using var mark = Command(db, $"INSERT INTO forgetting (id) SELECT id FROM kept_lines WHERE {condition}", values);
+        var count = mark.ExecuteNonQuery();
+        if (expected is not null && count != expected)
+        {
+            throw new InvalidDataException("The history changed after it was counted");
+        }
+
+        if (count == 0)
+        {
+            return 0;
+        }
+
+        // A failure to delete must still be known before answering.
+        var shouldPack = packs || count > Number(db, "SELECT COUNT(*) FROM lines") / 10;
+        var more = ForgetSome(db);
+        if ((_isShrinking || shouldPack) && more)
+        {
+            using var later = Command(db, "UPDATE forgetting SET pack = 1 WHERE id = (SELECT MAX(id) FROM forgetting)");
+            later.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        _moreToForget = more;
         _isForgetting = true;
+        _isShrinking |= shouldPack;
         return count;
-    }, null);
+    }
+
+    private static bool ForgetSome(SqliteConnection db)
+    {
+        using var delete = Command(db, """
+            DELETE FROM lines WHERE id IN (SELECT id FROM forgetting ORDER BY id LIMIT 1000);
+            DELETE FROM forgetting WHERE id IN (SELECT id FROM forgetting ORDER BY id LIMIT 1000);
+            """);
+        delete.ExecuteNonQuery();
+        return Number(db, "SELECT EXISTS(SELECT 1 FROM forgetting)") != 0;
+    }
+
+    private bool _moreToForget;
+    private bool SizeIsChanging => _isForgetting || _moreToForget;
+    private volatile bool _leaving;
+    private TaskCompletionSource? _finishedForgetting;
+
+    internal Task FinishForgettingAsync() => Ask(db => _isForgetting
+        ? (_finishedForgetting ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task : Task.CompletedTask, Task.CompletedTask).Unwrap();
 
     /// <summary>
     /// What is kept from a conversation since a time, oldest first and some at a time, so that a long
@@ -621,7 +667,7 @@ public sealed class HistoryStore : IAsyncDisposable
         string networkId, string conversation, DateTimeOffset? since, DateTimeOffset? until, long lastId, StoredLine? after, int limit) => AskOrFailAsync(db =>
     {
         using var command = Command(db, $"""
-            SELECT {Columns} FROM lines
+            SELECT {Columns} FROM kept_lines
             WHERE network = $network AND conversation = $conversation AND is_deleted = 0 AND id <= $last
                 AND time >= $time AND ($until IS NULL OR time < $until) AND (time > $time OR id > $id)
             ORDER BY time, id LIMIT $limit
@@ -642,24 +688,99 @@ public sealed class HistoryStore : IAsyncDisposable
     /// <summary>Forgets everything from before a time, or only what nobody said, such as joins.</summary>
     public void ForgetBefore(DateTimeOffset time, bool onlyEvents = false) => Do(db =>
     {
-        var which = onlyEvents ? $" AND kind NOT IN ({(int)LineKind.Message}, {(int)LineKind.Action}, {(int)LineKind.Notice})" : "";
-        using var command = Command(db, "DELETE FROM lines WHERE time < $time" + which, ("$time", time.ToUnixTimeMilliseconds()));
-        _isForgetting |= command.ExecuteNonQuery() > 0;
+        var plan = ToForget(db, onlyEvents ? null : time, onlyEvents ? time : null, 0);
+        BeginForgetting(db, Plan.Condition, plan.Values);
     });
 
-    /// <summary>
-    /// How many lines go with <see cref="ForgetBefore"/> for all, the same only for events, and
-    /// <see cref="ShrinkTo"/>. The last can only be estimated.
-    /// </summary>
-    internal Task<int> CountForgottenAsync(DateTimeOffset? before, DateTimeOffset? eventsBefore, long bytes) => Ask(db =>
+    /// <summary>The rows counted for one question, including the last row on disk then.</summary>
+    internal sealed record Plan(long LastId, long Before, long EventsBefore, long SizeTime, long SizeId, int Count = 0)
     {
-        using var command = Command(db, $"""
-            SELECT COUNT(*) FROM lines
-            WHERE time < $time OR (time < $events AND kind NOT IN ({(int)LineKind.Message}, {(int)LineKind.Action}, {(int)LineKind.Notice}))
-            """, ("$time", before?.ToUnixTimeMilliseconds() ?? long.MinValue), ("$events", eventsBefore?.ToUnixTimeMilliseconds() ?? long.MinValue));
-        var old = Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
-        return (int)Math.Min(int.MaxValue, bytes > 0 && Used(db) is var used && used > bytes ? Math.Max(old, MoreThan(Number(db, "SELECT COUNT(*) FROM lines"), bytes, used)) : old);
-    }, 0);
+        internal static string Condition => $"""
+            id <= $last AND (time < $before
+                OR (time < $events AND kind NOT IN ({(int)LineKind.Message}, {(int)LineKind.Action}, {(int)LineKind.Notice}))
+                OR (time, id) < ($sizeTime, $sizeId))
+            """;
+
+        internal (string, object?)[] Values =>
+        [
+            ("$last", LastId), ("$before", Before), ("$events", EventsBefore), ("$sizeTime", SizeTime), ("$sizeId", SizeId),
+        ];
+    }
+
+    internal async Task<int> CountForgottenAsync(DateTimeOffset? before, DateTimeOffset? eventsBefore, long bytes) =>
+        (await PlanAsync(before, eventsBefore, bytes).ConfigureAwait(false)).Count;
+
+    internal Task<Plan> PlanAsync(DateTimeOffset? before, DateTimeOffset? eventsBefore, long bytes, bool regular = false) =>
+        AskOrFailAsync(db =>
+        {
+            // Until packing finishes the size still includes rows that are on their way out.
+            if (bytes > 0 && SizeIsChanging && !regular)
+            {
+                throw new InvalidOperationException("Try again when the earlier deletion is finished");
+            }
+
+            return ToForget(db, before, eventsBefore, SizeIsChanging ? 0 : bytes);
+        });
+
+    private static Plan ToForget(SqliteConnection db, DateTimeOffset? before, DateTimeOffset? eventsBefore, long bytes)
+    {
+        var last = Number(db, "SELECT COALESCE(MAX(id), 0) FROM kept_lines");
+        var plan = new Plan(last, before?.ToUnixTimeMilliseconds() ?? long.MinValue, eventsBefore?.ToUnixTimeMilliseconds() ?? long.MinValue, long.MinValue, 0);
+        if (bytes > 0 && Used(db) is var used && used > bytes && last > 0)
+        {
+            // The text is also in the index of messages without an identifier.
+            // A row taking more than half a page gets a page of its own.
+            var page = Number(db, "PRAGMA page_size");
+            db.CreateFunction("row_space", (long length, bool inIndex) => Space(page, length, inIndex), isDeterministic: true);
+            const string Weights = """
+                SELECT id, time, 80 + row_space(36 + names + body + COALESCE(tag, 0) + other, 0)
+                    + row_space(18 + names + COALESCE(tag, body), 1) AS weight FROM (
+                    SELECT id, time, length(CAST(text AS BLOB)) AS body, length(CAST(message_id AS BLOB)) AS tag,
+                        length(CAST(sender AS BLOB)) + length(CAST(conversation AS BLOB)) + length(CAST(network AS BLOB)) AS names,
+                        COALESCE(length(CAST(reply_to AS BLOB)), 0) + length(CAST(only_for AS BLOB)) + length(CAST(relayed_by AS BLOB)) AS other
+                    FROM kept_lines)
+                """;
+            var total = Number(db, $"SELECT COALESCE(SUM(weight), 0) FROM ({Weights})");
+            // Even an empty history needs a page for the schema and each table and index.
+            var fixedSpace = page * (1 + Number(db, "SELECT COUNT(*) FROM sqlite_schema WHERE rootpage > 0"));
+            var room = (long)(total * ((double)Math.Max(0, bytes - fixedSpace) / Math.Max(1, used - fixedSpace)) * 0.98);
+            using var newest = Command(db, Weights + " ORDER BY time DESC, id DESC");
+            using var reader = newest.ExecuteReader();
+            while (reader.Read())
+            {
+                room -= reader.GetInt64(2);
+                plan = plan with { SizeTime = reader.GetInt64(1), SizeId = reader.GetInt64(0) };
+                if (room <= 0)
+                {
+                    break;
+                }
+            }
+        }
+
+        using var count = Command(db, $"SELECT COUNT(*) FROM kept_lines WHERE {Plan.Condition}", plan.Values);
+        return plan with { Count = Convert.ToInt32(count.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) };
+    }
+
+    // Estimate the space taken up by one record, including any overflow pages.
+    private static long Space(long page, long length, bool inIndex)
+    {
+        var most = inIndex ? (page - 12) * 64 / 255 - 23 : page - 35;
+        var extra = 0L;
+        if (length > most)
+        {
+            var least = (page - 12) * 32 / 255 - 23;
+            var here = least + ((length - least) % (page - 4));
+            if (here > most)
+            {
+                here = least;
+            }
+
+            extra = page * ((length - here + page - 5) / (page - 4));
+            length = here;
+        }
+
+        return extra + (page / Math.Max(1, (page - 8) / (length + 4)));
+    }
 
     private static long Number(SqliteConnection db, string what)
     {
@@ -669,29 +790,22 @@ public sealed class HistoryStore : IAsyncDisposable
 
     private static long Used(SqliteConnection db) => (Number(db, "PRAGMA page_count") - Number(db, "PRAGMA freelist_count")) * Number(db, "PRAGMA page_size");
 
-    /// <summary>How many of the lines are too much. A little more than their share, so that it doesn't start again with the next message.</summary>
-    private static long MoreThan(long count, long bytes, long used) => Math.Min(count, Math.Max(100, (long)(count * (1.02 - ((double)bytes / used)))));
-
-    /// <summary>Forgets the oldest until the rest takes no more than this many bytes.</summary>
+    /// <summary>Forgets just the oldest lines counted for the size limit.</summary>
     public void ShrinkTo(long bytes) => Do(db =>
     {
-        var hasForgotten = false;
-        while (Used(db) is var used && used > bytes && Number(db, "SELECT COUNT(*) FROM lines") is > 0 and var count)
+        if (SizeIsChanging)
         {
-            var some = MoreThan(count, bytes, used);
-            using var command = Command(db, "DELETE FROM lines WHERE id IN (SELECT id FROM lines ORDER BY time, id LIMIT $some)", ("$some", some));
-            hasForgotten |= command.ExecuteNonQuery() > 0;
+            return;
         }
 
-        if (hasForgotten)
-        {
-            _isForgetting = _isShrinking = true;
-        }
+        var plan = ToForget(db, null, null, bytes);
+        BeginForgetting(db, Plan.Condition, plan.Values, packs: true);
     });
 
     /// <summary>Finishes what was asked for, then closes the file.</summary>
     public async ValueTask DisposeAsync()
     {
+        _leaving = true;
         _work.Writer.TryComplete();
         await _worker.ConfigureAwait(false);
     }
@@ -720,7 +834,16 @@ public sealed class HistoryStore : IAsyncDisposable
         Problem = _news = failure?.Message;
 
         var reader = _work.Reader;
-        while (reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
+        if (db is not null)
+        {
+            Try(() =>
+            {
+                _isForgetting = _moreToForget = Number(db, "SELECT EXISTS(SELECT 1 FROM forgetting)") != 0;
+                _isShrinking = _moreToForget && Number(db, "SELECT EXISTS(SELECT 1 FROM forgetting WHERE pack = 1)") != 0;
+            });
+        }
+
+        while ((!_leaving && _isForgetting) || reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
         {
             if (db is null)
             {
@@ -732,22 +855,48 @@ public sealed class HistoryStore : IAsyncDisposable
                 continue;
             }
 
-            // Everything that is waiting goes to the disk at once, which is far quicker. When the
-            // disk doesn't let it, each still gets its turn, as others wait for their answers.
-            Try(() => _transaction = db.BeginTransaction());
-            for (var i = 0; i < 1000 && reader.TryRead(out var action); i++)
+            if (reader.TryPeek(out _))
             {
-                action(db);
+                // New messages and questions go before the next part of a deletion.
+                Try(() => _transaction = db.BeginTransaction());
+                for (var i = 0; i < 1000 && reader.TryRead(out var action); i++)
+                {
+                    action(db);
+                }
+
+                Try(() => _transaction?.Commit());
+                Try(() => _transaction?.Dispose());
+                _transaction = null;
             }
 
-            Try(() => _transaction?.Commit());
-            Try(() => _transaction?.Dispose());
-            _transaction = null;
-            if (_isForgetting)
+            if (!_isForgetting || _leaving)
+            {
+                continue;
+            }
+
+            if (_moreToForget)
+            {
+                if (!Try(() =>
+                {
+                    using var next = db.BeginTransaction();
+                    var more = ForgetSome(db);
+                    next.Commit();
+                    _moreToForget = more;
+                }))
+                {
+                    // Keep the remaining rows for the next start, without retrying in a loop.
+                    _isForgetting = false;
+                    _finishedForgetting?.TrySetException(new HistoryException(Problem!));
+                    _finishedForgetting = null;
+                }
+
+                continue;
+            }
+
+            if (!reader.TryPeek(out _))
             {
                 if (_isShrinking)
                 {
-                    // Only this makes the file smaller, and it can't be part of the changes above.
                     _isShrinking = false;
                     Try(() =>
                     {
@@ -756,16 +905,18 @@ public sealed class HistoryStore : IAsyncDisposable
                     });
                 }
 
-                // What was forgotten would otherwise stay in the file beside the history for a while.
                 _isForgetting = false;
                 Try(() =>
                 {
                     using var empty = Command(db, "PRAGMA wal_checkpoint(TRUNCATE)");
                     empty.ExecuteNonQuery();
                 });
+                _finishedForgetting?.TrySetResult();
+                _finishedForgetting = null;
             }
         }
 
+        _finishedForgetting?.TrySetCanceled();
         db?.Dispose();
     }
 
@@ -903,6 +1054,9 @@ public sealed class HistoryStore : IAsyncDisposable
                 relayed_by TEXT NOT NULL DEFAULT '',
                 secrecy INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS forgetting (id INTEGER PRIMARY KEY, pack INTEGER NOT NULL DEFAULT 0);
+            CREATE TEMP VIEW IF NOT EXISTS kept_lines AS
+                SELECT * FROM lines WHERE id NOT IN (SELECT id FROM forgetting);
             CREATE TABLE IF NOT EXISTS bookmarks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 network TEXT NOT NULL,
@@ -936,6 +1090,25 @@ public sealed class HistoryStore : IAsyncDisposable
             PRAGMA user_version = 4;
             """);
         command.ExecuteNonQuery();
+
+        // The unique indexes still see a line that is waiting to be deleted. If the
+        // same message comes again, finish deleting just that row before storing it.
+        const string MakeRoom = """
+            WHEN EXISTS (SELECT 1 FROM forgetting) BEGIN
+                DELETE FROM lines WHERE id = (
+                    SELECT id FROM lines WHERE network = new.network AND conversation = new.conversation
+                        AND message_id = new.message_id) AND id IN (SELECT id FROM forgetting);
+                DELETE FROM lines WHERE new.message_id IS NULL AND id = (
+                    SELECT id FROM lines WHERE network = new.network AND conversation = new.conversation
+                        AND time = new.time AND sender = new.sender AND text = new.text AND kind = new.kind
+                        AND message_id IS NULL) AND id IN (SELECT id FROM forgetting);
+            END;
+            """;
+        using var room = Command(db, $"""
+            CREATE TEMP TRIGGER room_for_line BEFORE INSERT ON lines {MakeRoom}
+            CREATE TEMP TRIGGER room_for_echo BEFORE UPDATE OF message_id, conversation ON lines {MakeRoom}
+            """);
+        room.ExecuteNonQuery();
     }
 
     private void Do(Action<SqliteConnection> action) => _work.Writer.TryWrite(db =>
