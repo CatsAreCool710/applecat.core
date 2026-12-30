@@ -93,7 +93,7 @@ internal static partial class GuidePages
         {
             var depth = folder.Count(c => c == '/') + 1;
             var up = string.Concat(Enumerable.Repeat("../", depth));
-            var page = new StringBuilder($"<p>{Encode(section.About)}</p>\n<h2>Download</h2>\n<p>{section.Getting}{(guides.Count > 0 ? " <a href=\"getting-started/\">Getting started</a> says how to install it." : "")}</p>\n");
+            var page = new StringBuilder($"<p>{Encode(section.About)}</p>\n<h2>Download</h2>\n<p>{section.Getting}{(guides.Count > 0 ? " <a href=\"getting-started/\">Getting started</a> says how to install it, and how to check first that the download is ours." : "")}</p>\n");
             page.Append(depth > 1 ? "<p>These guides are for development builds. <a href=\"../\">Those for the stable version</a> are the ones for most people.</p>\n"
                 : guides.Count == 0 ? "<p>Its guides aren't on this site yet. In AppleCat, <code>/help</code> tells about every command.</p>\n"
                 : isDevelopment ? "<p>There is no finished release yet, only development builds, which have the newest changes and may have bugs. These guides are for them.</p>\n"
