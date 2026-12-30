@@ -48,7 +48,7 @@ public sealed class CommandTests
             })), $"No command changes {property.Name}");
         }
 
-        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "150", "300", Path.GetTempPath(), typeof(CommandTests).Assembly.Location, "cat", "JOINS", "0", "5000-5010", "203.0.113.5", "{name}.txt", "22:00-07:00", "ann = private", "/!", "custom nick"];
+        IEnumerable<string> Values(NamedSetting<Preferences> o) => [.. o.Choices, "1", "7", "60", "150", "300", Path.GetTempPath(), typeof(CommandTests).Assembly.Location, "https://files.example/upload", "cat", "JOINS", "0", "5000-5010", "203.0.113.5", "{name}.txt", "22:00-07:00", "ann = private", "/!", "custom nick"];
         static bool Same(object? a, object? b) => a is List<string> x && b is List<string> y ? x.SequenceEqual(y) : Equals(a, b);
     }
 
@@ -89,6 +89,12 @@ public sealed class CommandTests
             return t.App.Announcer.Last;
         }
 
+        const string Site = "https://files.example/upload";
+        Assert.Equal("upload_site: " + Site, await Type("/set upload_site " + Site));
+        Assert.Equal(Site, t.App.Preferences.UploadSite);
+        Assert.Equal("upload_site: " + Site, await Type("/set upload_site"));
+        Assert.Equal("upload_site: nothing", await Type("/set -default upload_site"));
+        Assert.Empty(t.App.Preferences.UploadSite);
         Assert.Equal("zoom: 120", await Type("/set zoom 120"));
         Assert.Equal(1.2, t.App.Preferences.TextScale);
         Assert.Equal("message_size: 150", await Type("/set messagesize 150"));
