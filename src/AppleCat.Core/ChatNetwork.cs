@@ -2193,6 +2193,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Answers what the user did, where they are if that is on this network.</summary>
     private void Reply(string text) => App.Reply(Here(), text);
 
+    /// <summary>The user is away there or back.</summary>
+    internal void AwayChanged(string text, bool isAway)
+    {
+        // With several networks, it says which one it is about.
+        var begin = isAway ? "You are away" : "You are back";
+        Changed(App.Networks.Count(n => n.IsShown) > 1 ? $"{begin} on {Title}{text[begin.Length..]}" : text);
+    }
+
     /// <summary>Tells of a change that a command, the server or AppleCat itself can be the reason for.</summary>
     internal void Changed(string text)
     {
@@ -3124,7 +3132,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Count(where, line);
             if (isSaid)
             {
-                App.Announcer.Line(where, line, isAnswer);
+                Say(where, line, isAnswer);
             }
         }
 
@@ -3539,7 +3547,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                         App.Sound(e.IsAway ? SoundEvent.OwnAway : SoundEvent.OwnBack, null);
                     }
 
-                    Changed(awayNews);
+                    AwayChanged(awayNews, e.IsAway);
                 }
 
                 if (e.IsAway)
@@ -5081,6 +5089,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
+        SayTogether(Levels.Quits);
+
         var nick = NetworkNames.Shown(e.User.Nick);
         if (!e.IsHistory && _renamed.TryGetValue(nick, out var before))
         {
@@ -5188,6 +5198,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
         }
 
+        SayTogether(Levels.Nicks);
+
         if (e.IsHistory)
         {
             return;
@@ -5284,7 +5296,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // Everyone who comes back at once would be a burst of sounds.
-        if (!e.IsHistory && sound is { } made && (p.SoundsHiddenEvents || !where.Hides(level)) && !(isHeld && e is JoinedEvent))
+        if (!e.IsHistory && sound is { } made && (p.SoundsHiddenEvents || !where.Hides(level)) && !(isHeld && e is JoinedEvent) && !HadSound(where, text))
         {
             if (made == SoundEvent.Netsplit)
             {

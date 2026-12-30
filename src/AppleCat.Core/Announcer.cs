@@ -217,6 +217,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         return false;
     }
 
+    /// <summary>Whether a line of that kind is spoken there.</summary>
+    internal bool Speaks(Conversation where, ChatLine line) => Hears(where) && IsSpoken(where, line);
+
     /// <summary>Something happened, or the server said something.</summary>
     internal void Line(Conversation where, ChatLine line, bool isAnswer = false)
     {

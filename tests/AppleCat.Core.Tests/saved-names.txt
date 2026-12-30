@@ -366,6 +366,7 @@ $window
 /network set show_extended_join
 /network set show_greeting
 /network set show_hosts
+/network set show_joins_once
 /network set show_levels
 /network set show_modes_in_words
 /network set show_motd
@@ -842,11 +843,13 @@ $window
 /set show_formatting
 /set show_greeting
 /set show_hosts
+/set show_joins_once
 /set show_menubar
 /set show_modes_in_words
 /set show_motd
 /set show_nicklist
 /set show_nickmode_empty
+/set show_own_away_once
 /set show_own_nickchange_once
 /set show_quit_once
 /set show_server_support
@@ -1890,6 +1893,7 @@ Preferences.ShowsFormatting
 Preferences.ShowsGreeting
 Preferences.ShowsHosts
 Preferences.ShowsIcons
+Preferences.ShowsJoinsOnce
 Preferences.ShowsLinkCards
 Preferences.ShowsLinkPictures
 Preferences.ShowsLinkTitles
@@ -1901,6 +1905,7 @@ Preferences.ShowsNickButton
 Preferences.ShowsNickCards
 Preferences.ShowsNickShapes
 Preferences.ShowsNotifications
+Preferences.ShowsOwnAwayOnce
 Preferences.ShowsOwnNickOnce
 Preferences.ShowsPeople
 Preferences.ShowsQuitOnce

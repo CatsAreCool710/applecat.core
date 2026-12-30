@@ -95,9 +95,9 @@ public sealed partial class Conversation
 
     private void NameLines()
     {
-        foreach (var (line, part) in _taken.Where(t => t.Key.From.Length > 0))
+        foreach (var line in _taken.Keys.Where(l => l.From.Length > 0 && !_shownWith.ContainsKey(l)))
         {
-            line.From = PartName(part);
+            NameLine(line);
         }
 
         NameAfterParts();
@@ -198,9 +198,9 @@ public sealed partial class Conversation
                 break;
             case nameof(Name):
                 Window!.Places.Find(p => p.Network == part.Network.Config.Id && part.Network.Names.Equals(p.Name, _names.GetValueOrDefault(part, "")))?.Name = part.Name;
-                foreach (var (line, its) in _taken.Where(t => t.Value == part && t.Key.From.Length > 0))
+                foreach (var line in _taken.Where(t => t.Value == part && t.Key.From.Length > 0).Select(t => ShownFor(t.Key)))
                 {
-                    line.From = PartName(its);
+                    NameLine(line);
                 }
 
                 _names[part] = part.Name;
@@ -229,6 +229,11 @@ public sealed partial class Conversation
             _byId.TryAdd(id, line);
         }
 
+        if (ShowWith(part, line, isNewest))
+        {
+            return;
+        }
+
         var index = isNewest ? Lines.Count : PlaceOf(line.Time);
         AddDay(ref index, line);
         Lines.Insert(index, line);
@@ -251,10 +256,13 @@ public sealed partial class Conversation
 
     private void TakeOut(ChatLine line)
     {
-        if (!_taken.Remove(line))
+        if (!_taken.ContainsKey(line))
         {
             return;
         }
+
+        var hasPlace = HadPlace(line);
+        _taken.Remove(line);
 
         if (line.MessageId is { } id && _byId.GetValueOrDefault(id) == line)
         {
@@ -262,7 +270,11 @@ public sealed partial class Conversation
         }
 
         _place = _place == line ? null : _place;
-        Lines.Remove(line);
+        if (hasPlace)
+        {
+            Lines.Remove(line);
+            ShowWithout(line);
+        }
     }
 
     private void CountParts(Conversation part)
@@ -277,7 +289,7 @@ public sealed partial class Conversation
     }
 
     /// <summary>The first unread line of all of them.</summary>
-    private void FindFirstUnread() => FirstUnread = _parts.Select(p => p.FirstUnread).OfType<ChatLine>().MinBy(l => l.Time);
+    private void FindFirstUnread() => FirstUnread = _parts.Select(p => p.FirstUnread).OfType<ChatLine>().Select(ShownFor).MinBy(l => l.Time);
 }
 
 public sealed partial class ChatApp

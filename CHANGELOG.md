@@ -6,6 +6,9 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- /set show_own_away_once on tells once that you are away on several networks, and otherwise each line names its network
+- /set show_joins_once on tells once when someone joins or leaves several channels of one buffer together
+- A quit or new nick is shown and said once in a buffer with several channels of that person, with the names of the channels
 - /buffer server -sticky keeps a buffer with several channels on one network when you go to the next
 - /set print_active_channel off leaves out the name of the channel you type to in a buffer with several
 - /set autoclose_windows closes a buffer of your own with the last channel in it

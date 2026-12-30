@@ -1572,6 +1572,12 @@ public sealed class Preferences : ISoundChoice
     /// <summary>Networks that were added to a bouncer elsewhere are added here too, without asking.</summary>
     public bool AddsBouncerNetworks { get; set; }
 
+    /// <summary>Tells once that the user is away or back on several networks, and not for each of them.</summary>
+    public bool ShowsOwnAwayOnce { get; set; }
+
+    /// <summary>In a buffer with several channels, tells once when someone joins or leaves more than one of them together.</summary>
+    public bool ShowsJoinsOnce { get; set; }
+
     /// <summary>Shows a quit in one of the channels that someone was in, with the names of all of them.</summary>
     public bool ShowsQuitOnce { get; set; }
 

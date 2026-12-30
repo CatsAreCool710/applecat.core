@@ -337,6 +337,12 @@ See: levels, buffer
 - server_and_current: there, and where you are when that is on the same network. While the Status window is closed, also when it is on another network
 - everywhere: every buffer of the network
 
+## show_joins_once
+Such a line has the names of all those channels. It is spoken a moment later, to know them. With group_traffic on, each channel keeps its own lines.
+
+## show_own_away_once
+With it on, `/aaway` and going away by yourself say "You are away on 3 networks", with one sound. While it is off, each network has its own line and sound, such as "You are away on Libera".
+
 ## use_status_window
 Each line there says which network it is from, and what you type goes to one of them. `/help status_window` tells how to change that.
 

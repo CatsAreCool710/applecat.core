@@ -390,6 +390,20 @@ public class AwayTests
             }
         }
 
+        // Each network by itself, with its name, unless the user wants it once.
+        t.Listener.Take();
+        t.Sounds.Clear();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/aaway tea"));
+        await Task.WhenAll(servers.Select(s => s.Expect("AWAY tea")));
+        await Answer("306", true, one, two, three);
+        Assert.Equal(t.App.Networks.Select(n => $"You are away on {n.Title}: tea"), Away());
+        Assert.Equal(3, t.Sounds.Count);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/aaway"));
+        await Task.WhenAll(servers.Select(s => s.Expect("AWAY")));
+        await Answer("305", false, one, two, three);
+        Assert.Equal(t.App.Networks.Select(n => $"You are back on {n.Title}"), Away());
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/set show_own_away_once on"));
+
         // By itself, as when the computer is locked.
         t.Listener.Take();
         t.Sounds.Clear();
@@ -425,14 +439,14 @@ public class AwayTests
         await t.Until(() => t.Sounds.Count > 0, "what came in time");
         Assert.Equal(["You are away on 2 networks: lunch"], Away());
         await Answer("306", true, one);
-        Assert.Equal(["You are away: lunch"], Away());
+        Assert.Equal([$"You are away on {t.Network.Title}: lunch"], Away());
 
         // One alone is told right away.
         t.App.Current = t.App.Networks[1].Server;
         Assert.True(await Commands.TypedAsync(t.App, t.App.Networks[1].Server, "/back"));
         await two.Expect("AWAY");
         await Answer("305", false, two);
-        Assert.Equal(["You are back"], Away());
+        Assert.Equal([$"You are back on {t.App.Networks[1].Title}"], Away());
 
         // The other of two is gone before it answers.
         Assert.True(await Commands.TypedAsync(t.App, t.App.Networks[1].Server, "/aaway"));

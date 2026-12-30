@@ -255,7 +255,9 @@ public sealed class ServerExtraTests : IDisposable
         Load(t, "applecat.password(() => ({ signIn: 'Type /example signin' }));");
         await t.App.StartAsync();
         await t.Until(() => t.Network.Server.Lines.Any(l => l.Text.Contains("Type /example signin", StringComparison.Ordinal)), "why");
-        Assert.Equal(ConnectionState.Disconnected, t.Network.State);
+
+        // It is told while the connection still ends. One that is tried again never gets there.
+        await t.Until(() => t.Network.State == ConnectionState.Disconnected, "the end");
     });
 
     [Fact]

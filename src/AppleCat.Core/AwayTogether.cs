@@ -19,7 +19,7 @@ namespace AppleCat.Core;
 
 /// <summary>
 /// Tells once that the user is away or back when it is on several networks at the same time, as each
-/// server answers for itself. It is for whatever marks them away: a command, the time, a locked
+/// server answers for itself. Only when the user wants that, as most know a line for each of them. It is for whatever marks them away: a command, the time, a locked
 /// computer, or do not disturb.
 /// </summary>
 internal sealed class AwayTogether(ChatApp app)
@@ -48,7 +48,7 @@ internal sealed class AwayTogether(ChatApp app)
     /// <param name="isNew">Whether that changed something there, which is what has a sound.</param>
     public bool Answered(ChatNetwork network, bool isAway, bool isNew, string text)
     {
-        var wasAsked = _asked.Remove(network);
+        var wasAsked = _asked.Remove(network) && app.Preferences.ShowsOwnAwayOnce;
         if (_told.Count > 0 && (_isAway != isAway || _told.Any(t => t.Network == network)))
         {
             Tell();
@@ -102,7 +102,7 @@ internal sealed class AwayTogether(ChatApp app)
 
         if (told is [var (only, alone)])
         {
-            only.Changed(alone);
+            only.AwayChanged(alone, _isAway);
             return;
         }
 

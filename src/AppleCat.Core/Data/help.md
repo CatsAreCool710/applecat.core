@@ -785,7 +785,8 @@ See: away, back, chanset
 - `/aaway Lunch`: sets you away on every connected network
 - `/aaway -time 2h Lunch`: for two hours
 - `/aaway`: sets you back on all of them
-You are told once for all of them, such as "You are away on 3 networks". It is the same when AppleCat marks you away by itself. The buffer of each server has its own line
+You are told for each network, such as "You are away on Libera". It is the same when AppleCat marks you away by itself
+With `/set show_own_away_once on`, you are told once for all of them, such as "You are away on 3 networks", with one sound
 See: away, back, allserv
 
 ## back
