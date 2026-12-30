@@ -3755,6 +3755,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         // Nobody expects something encrypted to be in a file for all to read, unless they said so.
         var isWanted = Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Encrypts(conversation)));
         var stored = StoredLine.Of(line);
+        if (line.SendState == SendState.Failed)
+        {
+            stored = stored with { Kind = LineKind.Error, Text = $"Not sent: {line.Text}" };
+        }
+
         var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
         if (isWanted && (!isEvent || Preferences.KeepsEvents) && (its?.KeepsHistory ?? Config.KeepsHistory ?? App.Preferences.KeepsHistory))
         {
@@ -3848,7 +3853,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var sent = FindSent(e.SendId);
         var line = sent?.Line;
         sent?.Where.BringBack(line!);
+        var wasSending = line?.SendState == SendState.Sending;
         line?.SetSendState(e.MayHaveArrived ? SendState.Unknown : SendState.Failed, e.Detail);
+        if (wasSending && !e.MayHaveArrived && line is not null)
+        {
+            Keep(e.Target.TrimStart([.. Rules.StatusMessageSymbols]), line);
+        }
+
         App.Announcer.Problem(line?.Spoken ?? $"Not sent to {e.Target}: {e.Detail}", line);
         App.Sound(SoundEvent.SendFailed, null);
     }

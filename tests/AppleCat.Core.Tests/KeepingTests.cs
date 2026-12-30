@@ -98,6 +98,49 @@ public sealed class KeepingTests : IDisposable
         Assert.Equal(Command, t.App.Preferences.CommandKeys["F9"]);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void History_keeps_unsent_messages_when_leaving(bool closes) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.Config("#a");
+        var path = Path.Combine(_folder, "history.db");
+        var messages = Enumerable.Range(1, 14).Select(i => $"line {i}").ToList();
+        Task quit;
+        await using (var t = new TestApp(config, history: new HistoryStore(path), pace: Irc.Net.SendPace.Usual))
+        {
+            await t.App.StartAsync();
+            await server.Accept();
+            await server.Expect("JOIN");
+            await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
+            await t.Until(() => t.Conversation("#a").IsIn, "joined");
+            foreach (var text in messages)
+            {
+                Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), text));
+            }
+
+            quit = WaitForQuit();
+            if (!closes)
+            {
+                await t.Network.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            }
+        }
+
+        await quit;
+        var sent = server.Received.Where(l => l.StartsWith("PRIVMSG #a :", StringComparison.Ordinal)).Select(l => l["PRIVMSG #a :".Length..]).ToList();
+        Assert.InRange(sent.Count, 1, messages.Count - 1);
+        await using var again = new HistoryStore(path);
+        var kept = await again.LatestAsync(config.Id, "#a", 100);
+        Assert.Equal(messages.Select(m => sent.Contains(m) ? m : $"Not sent: {m}").Order(), kept.Where(l => l.IsOwn).Select(l => l.Text).Order());
+
+        async Task WaitForQuit()
+        {
+            await server.Expect("QUIT");
+            server.Hang();
+        }
+    });
+
     [Fact]
     public void A_ban_stays_on_the_list_until_it_can_be_taken_off() => OneThread.Run(async () =>
     {
