@@ -95,7 +95,7 @@ public sealed class AuditedTests : IDisposable
         var settings = new Settings { Version = version, Preferences = new() { FloodCount = before, FloodLull = 5 } };
         new SettingsStore(_folder).Save(settings);
         var read = new SettingsStore(_folder).Load();
-        Assert.Equal((8, after), (read.Version, read.Preferences.FloodCount));
+        Assert.Equal((9, after), (read.Version, read.Preferences.FloodCount));
     }
 
     [Theory]

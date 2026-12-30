@@ -202,6 +202,18 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void Going_back_to_the_newest_message_is_turned_on_once()
+    {
+        var path = Path.Combine(_folder, "settings.json");
+        File.WriteAllText(path, """{ "Version": 8, "Preferences": { "ListStartsAtNewest": false } }""");
+        Assert.True(new SettingsStore(_folder).Load().Preferences.ListStartsAtNewest);
+
+        // Who turns it off after that keeps it so.
+        File.WriteAllText(path, """{ "Version": 9, "Preferences": { "ListStartsAtNewest": false } }""");
+        Assert.False(new SettingsStore(_folder).Load().Preferences.ListStartsAtNewest);
+    }
+
+    [Fact]
     public void Promises_are_remembered()
     {
         var promise = new Irc.Net.SecurePromise(6697, TimeSpan.FromDays(30), Noon.AddDays(30));

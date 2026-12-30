@@ -276,6 +276,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `list_newest` is on at first. Whoever left the message list on its last line comes back to the newest
 - `/set password_storage` is now called `/set secret_storage`, as it is about more than passwords: keys of scripts and plugins, channel keys and encryption keys are kept with them
 - `SystemKeys.Usual` says where the key to saved passwords goes at first, and `MovableSecrets.UsualForCopy` where a portable copy has it
 - `/keys` with a word after it shows how it is used

@@ -1209,8 +1209,8 @@ public sealed class Preferences : ISoundChoice
     /// <summary>The time of a line that is read in the list or by its keys.</summary>
     public TimePlace ListTime { get; set; } = TimePlace.Before;
 
-    /// <summary>Coming back to the message list goes to the newest line, not to the one selected last.</summary>
-    public bool ListStartsAtNewest { get; set; }
+    /// <summary>Whoever left the message list on its last line comes back to the newest, not to the one selected then.</summary>
+    public bool ListStartsAtNewest { get; set; } = true;
 
     /// <summary>The time on screen.</summary>
     public TimePlace ShownTime { get; set; } = TimePlace.Before;
@@ -2535,6 +2535,13 @@ public sealed partial class SettingsStore(string folder)
             // 7 turned it on for everyone, which was too much. Whoever had it on before chose that.
             settings.Preferences.ShowsAway &= settings.Version != 7;
             settings.Version = 8;
+        }
+
+        if (settings.Version < 9)
+        {
+            // It was off for everyone at first, and whoever left the list at its end came back to older messages.
+            settings.Preferences.ListStartsAtNewest = true;
+            settings.Version = 9;
         }
 
         return settings;

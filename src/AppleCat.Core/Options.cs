@@ -217,7 +217,7 @@ public static class Options
         .. In("timestamps",
         [
             Switch<Preferences>("timestamps", "The time in the list", p => p.ListTime != TimePlace.None, (p, v) => p.ListTime = v ? TimePlace.Before : TimePlace.None),
-            Switch<Preferences>("list_newest", "Coming back to the message list goes to the newest line, not to the one selected last", p => p.ListStartsAtNewest, (p, v) => p.ListStartsAtNewest = v),
+            Switch<Preferences>("list_newest", "Coming back to the message list goes to the newest line if you left it on the last one, not to the one selected then", p => p.ListStartsAtNewest, (p, v) => p.ListStartsAtNewest = v),
             Choice<Preferences, TimePlace>("timestamp_list", "Where the time is in a line that is read in the list", p => p.ListTime, (p, v) => p.ListTime = v),
             Choice<Preferences, TimePlace>("timestamp_speech", "Where the time is in a line that is spoken as it comes", p => p.SpokenTime, (p, v) => p.SpokenTime = v),
             Choice<Preferences, TimeWhen>("timestamp_speech_when", "When that time is spoken: always, only while AppleCat is in the foreground, or only while it is in the background", p => p.SpokenTimeWhen, (p, v) => p.SpokenTimeWhen = v),
