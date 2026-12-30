@@ -31,6 +31,12 @@ internal sealed class TextLog : IAsyncDisposable
     private readonly Channel<Entry> _work = Channel.CreateUnbounded<Entry>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _worker;
     private string? _problem;
+    private int _caughtUp;
+    private int _wasFull;
+
+    // One queue per log, so one file that stays locked can't hold up another.
+    private readonly Dictionary<string, Queue<(string Text, long MostBytes, int Lines)>> _waiting = new(StringComparer.OrdinalIgnoreCase);
+    private int _lines;
 
     public TextLog() => _worker = Task.Run(WorkAsync);
 
@@ -149,7 +155,13 @@ internal sealed class TextLog : IAsyncDisposable
     }
 
     /// <summary>What went wrong since this was last asked, or null.</summary>
-    public string? TakeProblem() => Interlocked.Exchange(ref _problem, null);
+    public string? TakeProblem()
+    {
+        var problem = Interlocked.Exchange(ref _problem, null);
+        return Interlocked.Exchange(ref _wasFull, 0) != 0 ? "10,000 lines had to wait. Further lines couldn't be kept" : problem;
+    }
+
+    public bool TakeRecovery() => Interlocked.Exchange(ref _caughtUp, 0) != 0;
 
     public void Add(LogStyle style, string network, string conversation, StoredLine line) =>
         _work.Writer.TryWrite(new Entry(
@@ -244,6 +256,11 @@ internal sealed class TextLog : IAsyncDisposable
                 TextOf(entry.Path).Append(entry.Text).Append(Environment.NewLine);
             }
 
+            if (texts.Count > 0)
+            {
+                await RetryAsync().ConfigureAwait(false);
+            }
+
             foreach (var (path, text) in texts)
             {
                 await AppendAsync(path, text.ToString(), most.GetValueOrDefault(path)).ConfigureAwait(false);
@@ -255,6 +272,7 @@ internal sealed class TextLog : IAsyncDisposable
             }
         }
 
+        await RetryAsync().ConfigureAwait(false);
         foreach (var (path, _) in _open.Where(o => o.Value.HasMarks))
         {
             await AppendAsync(path, $"--- Log closed {MarkTime(DateTime.Now)}{Environment.NewLine}", 0).ConfigureAwait(false);
@@ -321,8 +339,69 @@ internal sealed class TextLog : IAsyncDisposable
         return Part(part);
     }
 
+    private async Task RetryAsync()
+    {
+        if (_lines == 0)
+        {
+            return;
+        }
+
+        foreach (var (path, parts) in _waiting.ToList())
+        {
+            while (parts.TryPeek(out var part) && await TryAppendAsync(path, part.Text, part.MostBytes).ConfigureAwait(false))
+            {
+                parts.Dequeue();
+                _lines -= part.Lines;
+            }
+
+            if (parts.Count == 0)
+            {
+                _waiting.Remove(path);
+            }
+        }
+
+        if (_lines == 0)
+        {
+            Interlocked.Exchange(ref _caughtUp, 1);
+        }
+    }
+
     private async Task AppendAsync(string path, string text, long mostBytes)
     {
+        const int MostLines = 10_000;
+        if (!_waiting.TryGetValue(path, out var parts) && await TryAppendAsync(path, text, mostBytes).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _caughtUp, 0);
+        var lines = text.AsSpan().Count('\n');
+        if (_lines + lines > MostLines)
+        {
+            Interlocked.Exchange(ref _wasFull, 1);
+            if (_lines == MostLines)
+            {
+                return;
+            }
+
+            lines = MostLines - _lines;
+            var end = 0;
+            for (var i = 0; i < lines; i++)
+            {
+                end = text.IndexOf('\n', end) + 1;
+            }
+
+            text = text[..end];
+        }
+
+        parts ??= _waiting[path] = new();
+        parts.Enqueue((text, mostBytes, lines));
+        _lines += lines;
+    }
+
+    private async Task<bool> TryAppendAsync(string path, string text, long mostBytes)
+    {
+        var wrote = false;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -334,6 +413,7 @@ internal sealed class TextLog : IAsyncDisposable
             }
 
             await File.AppendAllTextAsync(file, text).ConfigureAwait(false);
+            wrote = true;
 
             // A file that was there before has something in it that isn't from here, so it is never deleted.
             if (isNew && Written().Add(file) && ListPath is { } list && Directory.Exists(Path.GetDirectoryName(list)))
@@ -345,6 +425,9 @@ internal sealed class TextLog : IAsyncDisposable
         {
             _problem = e.Message;
         }
+
+        // A failure writing the list of files mustn't put the same lines in the log twice.
+        return wrote;
     }
 }
 

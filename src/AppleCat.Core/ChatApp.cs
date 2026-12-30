@@ -2161,6 +2161,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Announcer.Problem("The text log can't be written: " + problem);
         }
 
+        if (_log.TakeRecovery())
+        {
+            _logProblem = null;
+            Announcer.Problem("The waiting lines are in the text log now");
+        }
+
         if (History.TakeProblem() is { } trouble && IsNews(trouble, ref _historyProblem))
         {
             Announcer.Problem(trouble);

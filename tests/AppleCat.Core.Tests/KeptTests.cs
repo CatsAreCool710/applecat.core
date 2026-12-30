@@ -24,6 +24,81 @@ namespace AppleCat.Core.Tests;
 /// <summary>What the user keeps for later: bookmarks, layouts, sounds of people, and what came while they were gone.</summary>
 public sealed class KeptTests
 {
+    [Fact]
+    public async Task A_locked_log_catches_up_in_order_when_it_can_be_written_again()
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-logs");
+        try
+        {
+            var style = new LogStyle(folder.FullName, "all.log") { Time = "" };
+            var path = Path.Combine(folder.FullName, "all.log");
+            await using var log = new TextLog();
+            async Task Say(string text)
+            {
+                log.Add(style, "Net", "#cats", new StoredLine(DateTimeOffset.UtcNow, LineKind.Message, "ann", text));
+                await log.CountAsync(DateTimeOffset.MinValue).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            }
+
+            using (File.Create(path))
+            {
+                await Say("one");
+                Assert.NotNull(log.TakeProblem());
+                await Say("two");
+            }
+
+            await Say("three");
+            Assert.True(log.TakeRecovery());
+            Assert.False(log.TakeRecovery());
+            Assert.Equal(["Net/#cats <ann> one", "Net/#cats <ann> two", "Net/#cats <ann> three"], await File.ReadAllLinesAsync(path, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_locked_log_keeps_ten_thousand_lines_and_leaves_other_logs_alone()
+    {
+        var folder = Directory.CreateTempSubdirectory("applecat-logs");
+        try
+        {
+            var style = new LogStyle(folder.FullName, "all.log") { Time = "" };
+            var other = new LogStyle(folder.FullName, "other.log") { Time = "" };
+            var path = Path.Combine(folder.FullName, "all.log");
+            var stop = TestContext.Current.CancellationToken;
+            await using var log = new TextLog();
+            Task CaughtUp() => log.CountAsync(DateTimeOffset.MinValue).WaitAsync(TimeSpan.FromSeconds(20), stop);
+            void Say(LogStyle which, string text) => log.Add(which, "Net", "#cats", new StoredLine(DateTimeOffset.UtcNow, LineKind.Message, "ann", text));
+
+            using (File.Create(path))
+            {
+                for (var i = 0; i < 10_001; i++)
+                {
+                    Say(style, $"line {i}");
+                }
+
+                Say(other, "there");
+                await CaughtUp();
+                Assert.Contains("10,000", log.TakeProblem(), StringComparison.Ordinal);
+                Assert.False(log.TakeRecovery());
+                Assert.Equal(["Net/#cats <ann> there"], await File.ReadAllLinesAsync(Path.Combine(folder.FullName, "other.log"), stop));
+            }
+
+            Say(other, "another");
+            await CaughtUp();
+            Assert.True(log.TakeRecovery());
+            var lines = await File.ReadAllLinesAsync(path, stop);
+            Assert.Equal(10_000, lines.Length);
+            Assert.Equal("Net/#cats <ann> line 0", lines[0]);
+            Assert.Equal("Net/#cats <ann> line 9999", lines[^1]);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     private static MessageEvent Said(string nick, string where, string text) => new()
     {
         Sender = new(nick, "u", "h"),
