@@ -42,6 +42,11 @@ public sealed class OtrLostTests
 
         public Side? Other { get; set; }
 
+        /// <summary>Someone else, who gets what is said to their nick.</summary>
+        public Side? Third { get; set; }
+
+        public string Nick { get; set; } = nick;
+
         public ChatNetwork Network => App.Network;
 
         /// <summary>What went out, without what is only for the server.</summary>
@@ -71,9 +76,9 @@ public sealed class OtrLostTests
                     var text = line[(line.IndexOf(' ', "PRIVMSG ".Length) + 1)..];
                     text = text.StartsWith(':') ? text[1..] : text;
                     Sent.Add(text);
-                    if (Other is { } other)
+                    if ((Third is { } third && line.StartsWith($"PRIVMSG {third.Nick} ", StringComparison.Ordinal) ? third : Other) is { } other)
                     {
-                        await other.Hear(nick, text);
+                        await other.Hear(Nick, text);
                     }
                 }
             }
@@ -133,6 +138,142 @@ public sealed class OtrLostTests
         (ann.Other, again.Other) = (again, ann);
         return again;
     }
+
+    private static readonly Lazy<string> ThirdKey = new(OtrEngine.MakeKey);
+
+    /// <summary>One of them has another nick, which the other sees.</summary>
+    private static async Task Rename(Side who, string nick, Side seenBy)
+    {
+        await seenBy.Server($":{who.Nick}!u@h NICK {nick}");
+        await seenBy.Server($":s NOTICE me :{nick} is it");
+        await seenBy.App.Until(() => seenBy.Network.Server.Lines.Any(l => l.Text.Contains($"{nick} is it", StringComparison.Ordinal)), "the new nick");
+        who.Nick = nick;
+    }
+
+    private static async Task Start(Side from, Side to)
+    {
+        Assert.True(await from.Type(to.Nick, "/otr init"));
+        await from.App.Until(() => from.Network.Otr.StateOf(to.Nick) == OtrState.On && to.Network.Otr.StateOf(from.Nick) == OtrState.On, "encrypted");
+    }
+
+    private static bool? IsVerified(Side side, string nick) => side.Network.Otr.KeyOf(nick)?.IsVerified;
+
+    [Theory(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Who_is_verified_stays_so_after_another_nick_and_a_start(bool isBack, bool isVerified) => OneThread.Run(async () =>
+    {
+        var (ann, bob) = await Talk();
+        await using var two = bob;
+        await Rename(bob, "bobby", seenBy: ann);
+        if (isVerified)
+        {
+            Assert.True(await ann.Type("bobby", "/otr trust"));
+        }
+
+        bob.Other = null;
+        await using var again = new Side("ann", AnnKey.Value, await ann.Crash());
+        await again.Start();
+        (again.Other, bob.Other) = (bob, again);
+        if (isBack)
+        {
+            await Rename(bob, "bob", seenBy: again);
+        }
+
+        Assert.Equal(OtrState.Ended, again.Network.Otr.StateOf(bob.Nick));
+        await Start(again, bob);
+        Assert.Equal(isVerified, IsVerified(again, bob.Nick));
+        Assert.Equal(0, Count(again.Lines(bob.Nick), "another key"));
+        Assert.Equal(isVerified ? 1 : 0, again.Network.Config.OtrKeys.Count(k => k.IsVerified));
+    });
+
+    [Theory(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    [InlineData("bob")]
+    [InlineData("bobby")]
+    public void Nobody_is_verified_for_having_the_nick(string taken) => OneThread.Run(async () =>
+    {
+        var (ann, bob) = await Talk();
+        await Rename(bob, "bobby", seenBy: ann);
+        Assert.True(await ann.Type("bobby", "/otr trust"));
+        await bob.DisposeAsync();
+        await using var again = new Side("ann", AnnKey.Value, await ann.Crash());
+        await again.Start();
+        await using var other = new Side(taken, ThirdKey.Value);
+        await other.Start();
+        (again.Other, other.Other) = (other, again);
+        await Start(again, other);
+        Assert.False(IsVerified(again, taken));
+        await again.Has(taken, "with another key than before. It may be someone else");
+
+        // Not with another nick either, and the one who is verified is still known.
+        await Rename(other, taken == "bob" ? "bobby" : "bob", seenBy: again);
+        Assert.NotEqual(true, IsVerified(again, other.Nick));
+        Assert.Single(again.Network.Config.OtrKeys, k => k.IsVerified);
+        Assert.DoesNotContain(again.Network.Config.OtrKeys, k => k.IsVerified && k.Fingerprint == other.Network.Otr.Fingerprint);
+    });
+
+    [Theory(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Two_who_had_the_same_nick_keep_their_own_keys(bool isTrusted) => OneThread.Run(async () =>
+    {
+        var (ann, bob) = await Talk();
+        await using var one = ann;
+        await using var two = bob;
+        if (!isTrusted)
+        {
+            Assert.True(await ann.Type("bob", "/otr trust"));
+        }
+
+        await Rename(bob, "bobby", seenBy: ann);
+        await using var other = new Side("bob", ThirdKey.Value);
+        await other.Start();
+        (ann.Third, other.Other) = (other, ann);
+        await Start(ann, other);
+        Assert.False(IsVerified(ann, "bob"));
+
+        // What the user says of one of them isn't undone by what the other one does.
+        Assert.True(await ann.Type("bobby", isTrusted ? "/otr trust" : "/otr distrust"));
+        Assert.True(await other.Type("ann", "hello"));
+        await ann.Has("bob", "hello");
+        await Start(ann, other);
+        Assert.Equal(isTrusted, IsVerified(ann, "bobby"));
+        Assert.False(IsVerified(ann, "bob"));
+        var keys = ann.Network.Config.OtrKeys;
+        Assert.Equal(2, keys.Count);
+        Assert.Equal(isTrusted, keys.Single(k => k.Fingerprint == bob.Network.Otr.Fingerprint).IsVerified);
+        Assert.False(keys.Single(k => k.Fingerprint == other.Network.Otr.Fingerprint).IsVerified);
+    });
+
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    public void Others_stay_verified_after_a_new_key_of_our_own() => OneThread.Run(async () =>
+    {
+        var (ann, bob) = await Talk();
+        await using var one = ann;
+        await using var two = bob;
+        await Rename(bob, "bobby", seenBy: ann);
+        Assert.True(await ann.Type("bobby", "/otr trust"));
+        Assert.True(await ann.Type("bobby", "/otr newkey"));
+        await Start(ann, bob);
+        Assert.True(IsVerified(ann, "bobby"));
+        Assert.False(IsVerified(bob, "ann"));
+    });
+
+    [Fact(Skip = "libotr isn't installed", SkipUnless = nameof(CanRun))]
+    public void After_a_start_the_nick_is_kept_too_when_whoever_has_it_changes_theirs() => OneThread.Run(async () =>
+    {
+        var (ann, bob) = await Talk();
+        await bob.DisposeAsync();
+        await using var again = new Side("ann", AnnKey.Value, await ann.Crash());
+        await again.Start();
+        await again.Server(":bob!x@elsewhere NICK zed");
+        await again.App.Until(() => again.Network.Otr.StateOf("zed") == OtrState.Ended, "the new nick");
+        Assert.False(await again.Type("bob", "for bob alone"));
+        Assert.False(await again.Type("zed", "for bob alone"));
+        Assert.Empty(again.Sent);
+    });
 
     private static int Count(IEnumerable<string> lines, string text) => lines.Count(l => l.Contains(text, StringComparison.Ordinal));
 
@@ -209,7 +350,7 @@ public sealed class OtrLostTests
             Assert.False(await ann.Type("bob", "too late"));
         }
 
-        Assert.Equal(["ann"], config.OtrChats);
+        Assert.Equal(["ann"], config.OtrChats.Select(c => c.Nick));
         ann.Other = null;
         await using var again = new Side("bob", BobKey.Value, config);
         await again.Start();

@@ -246,7 +246,7 @@ public sealed class FishTests
     {
         using var server = new ScriptedServer();
         var config = server.Config("#cats");
-        config.OtrChats = isFish ? [] : ["ann"];
+        config.OtrChats = isFish ? [] : [new OtrKeptChat { Nick = "ann" }];
         await using var t = new TestApp(config) { Server = server };
         t.App.Preferences.KeepsEncrypted = true;
         await t.App.StartAsync();

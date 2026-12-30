@@ -675,7 +675,7 @@ public sealed class NetworkConfig
     public uint OtrInstance { get; set; }
 
     /// <summary>With whom there is an Off-the-Record conversation, or was one that the user didn't end, so that it doesn't go on in plain text after a start.</summary>
-    public List<string> OtrChats { get; set; } = [];
+    public List<OtrKeptChat> OtrChats { get; set; } = [];
 
     /// <summary>Whom to ignore: a nick, mask or channel, and after it the levels when not all.</summary>
     public List<string> Ignored { get; set; } = [];
@@ -2584,7 +2584,7 @@ public sealed partial class SettingsStore(string folder)
             network.Bridges ??= [];
             network.OtrKeys ??= [];
             network.OtrFingerprint ??= "";
-            network.OtrChats = [.. (network.OtrChats ?? []).Where(n => !string.IsNullOrEmpty(n))];
+            network.OtrChats = [.. (network.OtrChats ?? []).Where(c => !string.IsNullOrEmpty(c?.Nick))];
             network.UploadHosts ??= [];
             network.Ignored ??= [];
             network.Conversations ??= [];
