@@ -46,6 +46,38 @@ public sealed class ClosedHistoryTests : IDisposable
         }
     }
 
+    [Fact]
+    public void An_unreadable_history_is_not_an_empty_one_and_can_be_tried_again() => OneThread.Run(async () =>
+    {
+        var path = Path.Combine(_folder, "history.db");
+        await using var t = new TestApp(history: new HistoryStore(path));
+        var limit = TimeSpan.FromSeconds(10);
+        var (empty, problem) = await t.App.TryKeptAsync().WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Empty(empty);
+        Assert.Null(problem);
+
+        Add(t, "ann");
+        var line = Assert.Single(await t.App.KeptAsync().WaitAsync(limit, TestContext.Current.CancellationToken));
+        using var db = new SqliteConnection($"Data Source={path};Pooling=False");
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "UPDATE lines SET time = $time";
+        var time = command.Parameters.AddWithValue("$time", long.MaxValue);
+        Assert.Equal(1, command.ExecuteNonQuery());
+        t.Listener.Take();
+
+        var failed = await t.App.TryKeptAsync().WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Empty(failed.Rows);
+        Assert.False(string.IsNullOrEmpty(failed.Problem));
+        Assert.Empty(t.Listener.Take());
+
+        time.Value = line.Last.ToUnixTimeMilliseconds();
+        Assert.Equal(1, command.ExecuteNonQuery());
+        var again = await t.App.TryKeptAsync().WaitAsync(limit, TestContext.Current.CancellationToken);
+        Assert.Null(again.Problem);
+        Assert.Equal(line, Assert.Single(again.Rows));
+    });
+
     private static async Task CheckAsync(TestApp t)
     {
         var chat = t.Conversation("ann");
