@@ -125,8 +125,8 @@ public sealed class LaterMessageTests
         else
         {
             Assert.True(Assert.Single(t.App.Later.All).IsLate);
-            await server.Send("PING :after");
-            await server.Expect("PONG");
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+            await server.Expect("END");
             Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
         }
     });
@@ -193,8 +193,8 @@ public sealed class LaterMessageTests
         later.Tick();
         Assert.Equal("PRIVMSG ann first", await server.Expect("PRIVMSG"));
         await t.Until(() => t.Listener.Said.Any(l => l.Contains("Sent to ann", StringComparison.Ordinal)), "sent");
-        await server.Send("PING :after");
-        await server.Expect("PONG");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+        await server.Expect("END");
         Assert.Single(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
         Assert.Same(all[1], Assert.Single(later.All));
         Assert.DoesNotContain(t.Listener.Take(), l => l.Contains("wasn't sent", StringComparison.Ordinal));
@@ -232,6 +232,189 @@ public sealed class LaterMessageTests
         Assert.True(await Commands.TypedAsync(t.App, chat, "/schedule list"));
         Assert.True(await Commands.TypedAsync(t.App, chat, "/schedule remove 1"));
         Assert.Empty(later.All);
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_private_message_follows_the_person_when_their_nick_changes(bool closes, bool taken) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept("extended-join");
+        await server.Send(":me!u@h JOIN #a", ":ann!u@h JOIN #a friend :Ann", ":eve!e@h JOIN #a other :Eve");
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("ann")?.Member.User.Account == "friend", "in #a");
+        var ann = t.Network.OpenChat("Ann");
+        if (taken)
+        {
+            t.Network.OpenChat("anna");
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, ann, "/schedule 1m hello"));
+        if (closes)
+        {
+            await t.Network.CloseAsync(ann);
+        }
+
+        await server.Send(":ann!u@h NICK anna", ":eve!e@h NICK ann");
+        await t.Until(() => t.Conversation("#a").FindPerson("ann")?.Member.User.Account == "other", "the old nick is taken");
+        var message = Assert.Single(t.App.Later.All);
+        Assert.Equal("anna", message.Name);
+        Assert.Contains("to anna on Net", t.App.Later.Describe(message), StringComparison.Ordinal);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Later.Tick();
+        Assert.Equal("PRIVMSG anna hello", await server.Expect("PRIVMSG"));
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+        await server.Expect("END");
+        Assert.Single(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("friend", "friend", true)]
+    [InlineData("friend", "another", false)]
+    [InlineData("*", "*", false)]
+    public void A_message_waits_if_somebody_else_comes_back_with_the_same_nick(string first, string now, bool sends) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept("extended-join");
+        await server.Send(":me!u@h JOIN #a", $":ann!u@h JOIN #a {first} :Ann");
+        await t.Until(() => t.Network.Find("#a")?.FindPerson("ann") is not null, "in #a");
+        var chat = t.Network.OpenChat("ann");
+        Assert.Null(t.App.Later.Add(chat, "hello", Noon.AddMinutes(1)));
+        await server.Send(":ann!u@h QUIT :Bye", $":ann!u@new JOIN #a {now} :Ann");
+        await t.Until(() => t.Conversation("#a").FindPerson("ann")?.Member.User.Host == "new", "back");
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Later.Tick();
+        if (!sends)
+        {
+            var message = Assert.Single(t.App.Later.All);
+            Assert.True(message.IsLate);
+            const string reason = "ann isn't the same person as before";
+            Assert.Contains(reason, t.App.Later.Describe(message), StringComparison.Ordinal);
+            Assert.Contains(t.Listener.Take(), l => l.Contains(reason, StringComparison.Ordinal));
+            Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+            await server.Expect("END");
+            Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+            Assert.True(await Commands.TypedAsync(t.App, chat, "/schedule send 1"));
+        }
+
+        Assert.Equal("PRIVMSG ann hello", await server.Expect("PRIVMSG"));
+        Assert.Empty(t.App.Later.All);
+    });
+
+    [Theory]
+    [InlineData("same")]
+    [InlineData("gone")]
+    [InlineData("timeout")]
+    [InlineData("moved")]
+    [InlineData("removed")]
+    public void A_person_out_of_sight_is_looked_up_before_sending(string answer) => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config(), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept("account-tag");
+        var chat = t.Network.OpenChat("ann");
+        await server.Send("@account=friend :ann!u@h PRIVMSG me :hi");
+        await t.Until(() => chat.CameFrom?.Account == "friend", "a private message");
+        var later = t.App.Later;
+        Assert.Null(later.Add(chat, "hello", Noon.AddMinutes(1)));
+        var message = Assert.Single(later.All);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        later.Tick();
+        Assert.Same(message, Assert.Single(later.All));
+        await server.Expect("WHOIS ann");
+        if (answer == "gone")
+        {
+            await server.Send(":s 401 me ann :No such nick");
+        }
+        else if (answer == "timeout")
+        {
+            clock.Advance(TimeSpan.FromSeconds(11));
+        }
+        else
+        {
+            if (answer == "moved")
+            {
+                Assert.Null(later.Move(message, Noon.AddDays(1)));
+            }
+            else if (answer == "removed")
+            {
+                Assert.True(later.Remove(message));
+            }
+
+            await server.Send(":s 311 me ann u new * :Ann", ":s 330 me ann friend :logged in", ":s 318 me ann :End");
+        }
+
+        if (answer == "same")
+        {
+            Assert.Equal("PRIVMSG ann hello", await server.Expect("PRIVMSG"));
+            Assert.Empty(later.All);
+            return;
+        }
+
+        if (answer is "gone" or "timeout")
+        {
+            await t.Until(() => message.IsLate, "the message waits");
+            Assert.Contains("ann isn't there", later.Describe(message), StringComparison.Ordinal);
+        }
+
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+        await server.Expect("END");
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
+        Assert.Equal(answer is "gone" or "timeout", message.IsLate);
+        Assert.Equal(answer != "removed", later.All.Contains(message));
+    });
+
+    [Fact]
+    public void A_message_follows_a_renamed_channel() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept("draft/channel-rename");
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "in #a");
+        var here = t.Conversation("#a");
+        Assert.Null(t.App.Later.Add(here, "hello", Noon.AddMinutes(1)));
+        await server.Send(":s RENAME #a #b :moved");
+        await t.Until(() => here.Name == "#b", "renamed");
+        Assert.Equal("#b", Assert.Single(t.App.Later.All).Name);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        t.App.Later.Tick();
+        Assert.Equal("PRIVMSG #b hello", await server.Expect("PRIVMSG"));
+    });
+
+    [Fact]
+    public void A_nick_learned_after_scheduling_still_belongs_to_the_same_person() => OneThread.Run(async () =>
+    {
+        var clock = new FakeTimeProvider(Noon);
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config("#a"), clock: clock) { Server = server };
+        _ = t.Network.ConnectAsync();
+        await server.Accept("extended-join");
+        await server.Send(":me!u@h JOIN #a");
+        await t.Until(() => t.Network.Find("#a")?.IsIn == true, "in #a");
+        var later = t.App.Later;
+        Assert.Null(later.Add(t.Network.OpenChat("ann"), "hello", Noon.AddMinutes(1)));
+        await server.Send(":ann!u@h JOIN #a friend :Ann", ":ann!u@h QUIT :Bye", ":ann!x@h JOIN #a other :Eve");
+        await t.Until(() => t.Conversation("#a").FindPerson("ann")?.Member.User.Account == "other", "someone else");
+        clock.Advance(TimeSpan.FromMinutes(1));
+        later.Tick();
+        var held = Assert.Single(later.All);
+        Assert.True(held.IsLate);
+        Assert.Contains("ann isn't the same person as before", later.Describe(held), StringComparison.Ordinal);
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+        await server.Expect("END");
+        Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
     });
 
     [Fact]

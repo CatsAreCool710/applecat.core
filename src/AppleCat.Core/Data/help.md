@@ -1582,6 +1582,8 @@ See: schedule, wait, alias, times
 
 ## schedule
 Sends a message to the open channel or chat later. AppleCat has to be running and connected then. When it wasn't, and more than 10 minutes have passed, the message isn't sent: you are told, and it stays in the list.
+
+A scheduled message follows a change of nick or channel name. If AppleCat knows who had the nick and can't find them or thinks someone else has it, the message waits in the list. Read the reason before sending it yourself.
 - `/schedule 10m Dinner is ready`: in 10 minutes. 1h30m and 2 days work as well
 - `/schedule 18:30 I'm home now`: at that time, tomorrow when it is over for today. 6:30pm works as well. `at 9` means 9 in the morning, `in 9` means 9 minutes from now
 - `/schedule tomorrow 9:00 Good morning`: or a day, such as friday 18:00 or 2026-12-31 18:00

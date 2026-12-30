@@ -356,8 +356,8 @@ public sealed class CommandTests
         t.Listener.Take();
         clock.Advance(TimeSpan.FromMinutes(1));
         t.App.Tick();
-        await server.Send("PING :after");
-        await server.Expect("PONG");
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/raw END"));
+        await server.Expect("END");
         Assert.DoesNotContain(server.Received, l => l.StartsWith("PRIVMSG", StringComparison.Ordinal));
         Assert.Contains(here.Lines, l => l.Text == "x");
         Assert.Contains(t.Listener.Take(), l => l.EndsWith('x'));

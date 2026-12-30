@@ -1898,6 +1898,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (Find(e.Channel) is { } where)
         {
             where.SetPeople(e.Members);
+            if (!e.IsHistory && App.Settings.Later.Count > 0)
+            {
+                foreach (var member in e.Members)
+                {
+                    App.Later.Seen(this, member.User);
+                }
+            }
+
             if (!where.KnowsPeople)
             {
                 where.KnowsPeople = true;
@@ -3453,6 +3461,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (own is { Kind: ConversationKind.Chat } && !e.IsOwn && !e.IsHistory && e.Sender is { User.Length: > 0, Host.Length: > 0 })
         {
             own.CameFrom = ($"{e.Sender.User}@{e.Sender.Host}", e.Account);
+            if (App.Settings.Later.Count > 0)
+            {
+                App.Later.Seen(this, new UserInfo(own.Name, e.Sender.User, e.Sender.Host, e.Account));
+            }
         }
 
         if (!e.IsOwn)
@@ -3945,6 +3957,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Disconnected(DisconnectedEvent e)
     {
+        App.Later.Left(this);
         var text = Wording.Disconnected(e);
         TellSplits(all: true);
         _splitUsers.Clear();
@@ -4099,6 +4112,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             {
                 Find(e.Channel)?.SetPerson(new ChannelMember(e.User, ""));
                 LastJoined = e.User.Nick;
+                App.Later.Seen(this, e.User);
             }
 
             Traffic(e.Channel, e.User, Levels.Joins, Wording.Joined(e, Preferences.ShowsHosts, Preferences.ShowsExtendedJoins), e, SoundEvent.Join);
@@ -4410,6 +4424,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Quit(QuitEvent e)
     {
+        if (!e.IsHistory)
+        {
+            App.Later.Left(this, e.User.Nick);
+        }
+
         var only = OnlyPlaceOf(e);
         foreach (var channel in e.Channels)
         {
@@ -4494,6 +4513,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Fish.Rename(config, nick);
         }
 
+        App.Later.Renamed(this, chat.Name, nick);
         App.History.Rename(Config.Id, Key(chat.Name), Key(nick));
         chat.Name = nick;
         App.SaveSoon();
@@ -4531,6 +4551,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // The message follows even if the chat is closed or the new nick already has one.
+        App.Later.Renamed(this, e.OldNick, e.NewNick);
         Profiles.Renamed(e.OldNick, e.NewNick);
         if (e.IsSelf)
         {
@@ -4649,6 +4671,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void UserChanged(UserChangedEvent e)
     {
+        if (!e.IsHistory)
+        {
+            App.Later.Seen(this, e.After);
+        }
+
         foreach (var conversation in Conversations.ToList())
         {
             if (conversation.FindPerson(e.Before.Nick) is { } person)
@@ -4836,6 +4863,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Renamed(ChannelRenamedEvent e)
     {
+        App.Later.Renamed(this, e.OldName, e.NewName);
         if (Find(e.OldName) is not { } where)
         {
             return;
