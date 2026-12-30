@@ -71,6 +71,10 @@ public static partial class Variables
         return Names().Replace(text, m => m.Value == "$$" ? "$" : Meaning(m.Value, network, where, space));
     }
 
+    /// <summary>The same, with each value in a mark, for a command that may start a program.</summary>
+    internal static string FillMarked(string text, ChatNetwork network, Conversation where) =>
+        Names().Replace(text, m => m.Value == "$$" ? "$" : ExecValues.Put(m.Value, Meaning(m.Value, network, where)));
+
     /// <summary>What $name or ${name} in a text stands for, or the same again when it is none.</summary>
     internal static string Meaning(string found, ChatNetwork network, Conversation? where, string? space = null) =>
         ValueOf(NameIn(found), network, where, space) ?? BeforeDot(found, network, where, space) ?? found;

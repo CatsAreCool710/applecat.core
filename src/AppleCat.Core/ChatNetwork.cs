@@ -4035,7 +4035,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if (!IsExposed(command))
             {
-                await Commands.TypedAsync(App, where, command.Replace("$0", bot?.Nick ?? "", StringComparison.Ordinal));
+                await Commands.TypedAsync(App, where, Commands.FillNick(command, bot?.Nick ?? "", where));
             }
         }
     }

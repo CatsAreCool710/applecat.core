@@ -97,7 +97,8 @@ public static partial class Commands
 
         if (request.Signal.Length == 0)
         {
-            return await running.WriteAsync(request.Command) || await Problem(c, $"{running.Title} takes no more text");
+            var (line, wrong) = ExecValues.ForInput(request.Command, running.Command);
+            return wrong is not null ? await Problem(c, wrong) : await running.WriteAsync(line) || await Problem(c, $"{running.Title} takes no more text");
         }
 
         // Windows has no signals, and "kill" is the one that nothing can refuse.

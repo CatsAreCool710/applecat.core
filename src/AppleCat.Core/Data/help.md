@@ -1597,7 +1597,9 @@ See: timer, alias
 ## exec
 Runs a program or a command of the system's shell, with all that you may do on this computer, and doesn't ask first. Only you see and hear what it writes, unless you send it somewhere. Up to 20 lines are read to you, and of more you hear how many there are.
 
-Options go before the command and can be shortened, as -o for -out. In an alias, leave out variables with the words of others, such as $topic, as the shell would run what they wrote.
+Options go before the command and can be shortened, as -o for -out.
+
+In an alias, on a key and on a timer, variables work too. Others can have written what is in them, such as $topic or $lastmsg, so each one is only a word or a text for the program, and never a part of the command. It can't say which program starts, or be an option of it. When it can't be passed on as it is now, nothing is started, and you hear why. The Command Prompt is the strictest: it takes no & | < > ^ % or " in them.{windows: `/set exec_shell power_shell` and -nosh take more.}
 - `/exec {windows:ipconfig}{linux:ip addr}{mac:ifconfig}`: shows what it writes
 - `/exec -o ver`: sends it to the open channel or chat. Mistakes that it writes stay with you
 - `/exec -o -limit 10 {windows:ipconfig}{linux:ip addr}{mac:ifconfig}`: sends only the first 10 lines. `/set exec_sent 10` does that every time
@@ -1605,6 +1607,7 @@ Options go before the command and can be shortened, as -o for -out. In an alias,
 - `/exec - COMMAND`: doesn't say that it ended
 - `/exec -name build COMMAND`: gives it a name, to use in place of its number
 - `/exec -quiet COMMAND`: shows nothing of what it writes
+- `/exec -nosh ./shout{windows:.exe} $topic`: in an alias, gives your own program the topic
 - `/exec -nosh COMMAND`: starts the program itself, without the shell. It is one that is installed, a whole path, or one in the folder of /set exec_folder with ./ before it
 - `/exec`: lists what is running, with numbers
 - `/exec -close`: ends everything that is running, and sends no more of it. `/exec -close %0` ends only number 0

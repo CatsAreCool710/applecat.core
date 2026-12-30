@@ -38,7 +38,7 @@ public sealed class CommandTimer
     internal long At { get; set; }
 
     /// <summary>What it does, without a password that is in it.</summary>
-    public string Shown => Commands.HasSecret(Text) ? "a command with a password" : Text;
+    public string Shown => Commands.HasSecret(Text) ? "a command with a password" : ExecValues.Settle(Text);
 
     /// <summary>"tea: every 4 minutes, once more, /speak Tea is ready".</summary>
     public string Spoken => $"{Name}: every {Wording.Duration(Every)}, {(Left == 0 ? "until stopped" : Left == 1 ? "once more" : $"{Left} more times")}, {Shown}";

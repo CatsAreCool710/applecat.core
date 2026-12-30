@@ -649,7 +649,70 @@ public static partial class Commands
     /// Fills in the variables of a command that was written down before, such as one for keys. One
     /// with a password stays as it is, which can have a $ in it.
     /// </summary>
-    internal static string FillTyped(string text, Conversation where) => HasSecret(text) ? text : Variables.Fill(text, where.Network, where);
+    internal static string FillTyped(string text, Conversation where) => HasSecret(text) ? text : Ready(where, Variables.FillMarked(text, where.Network, where));
+
+    /// <summary>The same for a command that asks the bot of a channel for something, with $0 for its nick.</summary>
+    internal static string FillNick(string text, string nick, Conversation where) => Ready(where, text.Replace("$0", ExecValues.Put("$0", nick), StringComparison.Ordinal));
+
+    private static string Ready(Conversation where, string filled) => Ready(where, filled, ExecValues.Settle(filled), []);
+
+    /// <summary>
+    /// A command that was filled in, ready to be run. Where it starts a program, what the variables stand for stays
+    /// marked, so that /exec knows it from what the user wrote. Everywhere else it is only text.
+    /// </summary>
+    private static string Ready(Conversation where, string marked, string settled, ImmutableHashSet<string> within)
+    {
+        if (!ExecValues.HasAny(marked))
+        {
+            return settled;
+        }
+
+        if (!StartsProgram(where, marked, within))
+        {
+            // The command itself can't come from a variable when it starts a program. Marked, it is no command.
+            return StartsProgram(where, settled, within) ? marked : settled;
+        }
+
+        var name = CommandCall.Split(Bare(Meant(marked.Trim(), where.Network.App.Preferences))[1..]).First.ToUpperInvariant();
+        if (name is "ALIAS" or "BIND" or "NETWORK" or "SERVER" or "CHANNEL")
+        {
+            // It is kept, and filled in when it runs.
+            return ExecValues.Unfill(marked);
+        }
+
+        // What comes before the command in it, such as the seconds of a timer, is for AppleCat.
+        return Inner(marked) is { } inner && marked.LastIndexOf(inner, StringComparison.Ordinal) is > 0 and var at ? ExecValues.SettleWords(marked[..at]) + marked[at..] : marked;
+    }
+
+    /// <summary>Whether a command comes to /exec in the end, also through aliases and through commands that run others.</summary>
+    private static bool StartsProgram(Conversation where, string text, ImmutableHashSet<string> within)
+    {
+        var app = where.Network.App;
+        text = Bare(Meant(text.Trim(), app.Preferences));
+        if (text is not ['/', not '/', ..])
+        {
+            return false;
+        }
+
+        var (name, rest) = CommandCall.Split(text[1..]);
+        if (!within.Contains(name.ToUpperInvariant()) && app.Settings.Aliases.FirstOrDefault(a => a.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Key: not null } alias)
+        {
+            return SplitCommands(alias.Value ?? "").Any(p => StartsProgram(where, "/" + Fill(p, rest, where).Trim().TrimStart('/'), within.Add(name.ToUpperInvariant())));
+        }
+
+        if (name.Equals("exec", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Those of scripts and the like can have a command anywhere.
+        var isOther = name.Equals("channel", StringComparison.OrdinalIgnoreCase) || app.Extensions.FindCommand(name) is not null;
+        var inner = isOther ? InnerCommand().Matches(rest).Select(m => rest[m.Index..].TrimStart()) : Inner(text) is { } one ? SplitCommands(one) : [];
+        return inner.Any(i => StartsProgram(where, "/" + i.TrimStart('/'), within));
+    }
+
+    [GeneratedRegex(@"(?:^|[\s;])/(?=\S)")]
+    private static partial Regex InnerCommand();
 
     /// <summary>Does what keys were set to do.</summary>
     public static async Task<bool> KeyedAsync(ChatApp app, Conversation where, string command)
@@ -696,7 +759,7 @@ public static partial class Commands
         var (name, rest) = CommandCall.Split(text[1..]);
         if (depth < 5 && app.Settings.Aliases.FirstOrDefault(a => a.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Key: not null } alias)
         {
-            return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + Fill(p, rest, conversation).Trim().TrimStart('/'), depth + 1));
+            return SplitCommands(alias.Value ?? "").Any(p => HasSecret(app, conversation, "/" + ExecValues.Settle(Fill(p, rest, conversation)).Trim().TrimStart('/'), depth + 1));
         }
 
         return IsKeyCommand(text) || IsSecretSetting(app, name, rest) || LineRedactor.HasSecret(ChatNetwork.ConnectLine(text))
@@ -796,7 +859,7 @@ public static partial class Commands
 
         if (text[0] != '/' || text.StartsWith("//", StringComparison.Ordinal))
         {
-            return Say(conversation, text[0] == '/' ? text[1..] : text, replyTo);
+            return Say(conversation, ExecValues.Settle(text[0] == '/' ? text[1..] : text), replyTo);
         }
 
         var (name, rest) = CommandCall.Split(text[1..]);
@@ -820,7 +883,7 @@ public static partial class Commands
                 return RunAsync(app, conversation, "/buffer " + name, null, within);
             }
 
-            app.Reply(conversation, NotHere(app, name) ?? $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
+            app.Reply(conversation, NotHere(app, name) ?? $"There is no command {Wording.Shorten(ExecValues.Settle(name), 30)}. To send it as a message, start with //");
             return Task.FromResult(false);
         }
 
@@ -842,7 +905,9 @@ public static partial class Commands
         foreach (var part in SplitCommands(body))
         {
             await app.Extensions.PrepareAsync(part);
-            var command = "/" + Fill(part, rest, conversation).Trim().TrimStart('/');
+            // A command that begins with a variable can have a / of its own.
+            var filled = Fill(part, rest, conversation);
+            var command = Ready(conversation, "/" + filled.Trim().TrimStart('/'), "/" + ExecValues.Settle(filled).Trim().TrimStart('/'), within);
             if (!await RunAsync(app, conversation, command, null, within))
             {
                 return false;
@@ -857,7 +922,7 @@ public static partial class Commands
         .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(p => p.Replace('\0', ';'));
 
-    /// <summary>Puts what was typed into an alias. Without a place for it, it goes at the end.</summary>
+    /// <summary>Puts what was typed into an alias, and the variables in marks. Without a place for it, it goes at the end.</summary>
     private static string Fill(string part, string rest, Conversation conversation)
     {
         rest = rest.Trim();
@@ -866,12 +931,12 @@ public static partial class Commands
             return rest.Length > 0 ? $"{part} {rest}" : part;
         }
 
-        var words = CommandCall.Words(rest);
+        var words = CommandCall.Words(ExecValues.InWords(rest));
         return Filled().Replace(part, m => m.Value switch
         {
             "$$" => "$",
             "$*" or "$0-" => rest,
-            var name when char.IsAsciiLetter(name[1]) || name[1] == '{' => Variables.Meaning(name, conversation.Network, conversation),
+            var name when char.IsAsciiLetter(name[1]) || name[1] == '{' => ExecValues.Put(name, Variables.Meaning(name, conversation.Network, conversation)),
             var place when place[^1] == '-' => string.Join(' ', words.Skip(int.Parse(place.AsSpan(1..^1), CultureInfo.InvariantCulture))),
             var place => words.ElementAtOrDefault(int.Parse(place.AsSpan(1), CultureInfo.InvariantCulture)) ?? "",
         });

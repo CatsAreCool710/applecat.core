@@ -48,7 +48,7 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
 
     public string Name { get; } = request.Name;
 
-    public string Command { get; } = request.Command;
+    public string Command { get; } = ExecValues.Settle(request.Command);
 
     public DateTimeOffset StartedAt { get; } = where.Network.App.Clock.GetUtcNow();
 
