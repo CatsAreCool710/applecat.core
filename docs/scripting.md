@@ -25,7 +25,7 @@ On the desktop, most of it is also under Scripts and plugins in the Tools menu.
 
 A script can use the web, files and other programs, as any program on your computer can. AppleCat tells you when it does: in the list, and when you load it. It works that out from the text of the script and from what the script does. Commands that it runs count too, such as `/upload` or `/dns`. Where it can't be sure, as when the name of a command only shows while the script runs, it says "things that can't be told beforehand", and "nothing that AppleCat can see" when it finds nothing. That is information, not protection, so only load scripts that you trust.
 
-AppleCat stops and unloads a script that runs for more than 2 seconds at once, or needs too much memory. Time spent waiting for the web, a file or a timer doesn't count.
+AppleCat stops and unloads a script that runs for more than 2 seconds at once, or 5 seconds while it loads, or needs too much memory. Time spent waiting for the web, a file or a timer doesn't count.
 
 Scripts don't see your passwords. Logins, channel keys and server passwords that you type go past them, and what they hear about has `[hidden]` in it. Another program that you run, or one that a script starts, can still read what your account on this computer can.
 

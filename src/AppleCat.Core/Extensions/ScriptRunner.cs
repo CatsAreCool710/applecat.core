@@ -40,6 +40,10 @@ namespace AppleCat.Core.Extensions;
 internal sealed class ScriptRunner : IDisposable
 {
     internal static readonly TimeSpan LongestRun = TimeSpan.FromSeconds(2);
+
+    /// <summary>A slow computer that has just started needs longer to read a script, though nothing is wrong with it.</summary>
+    internal static readonly TimeSpan LongestStart = TimeSpan.FromSeconds(5);
+
     private const long MostMemory = 256 * 1024 * 1024;
 
     private static readonly Lazy<Prepared<Acornima.Ast.Script>> Prelude = new(() =>
@@ -100,7 +104,7 @@ internal sealed class ScriptRunner : IDisposable
 
     public void Start()
     {
-        using var run = _limit.Begin();
+        using var run = _limit.Begin(LongestStart);
         var api = _engine.Call(_engine.Evaluate(Prelude.Value), Host()).AsObject();
         foreach (var name in new[] { "applecat", "store", "files", "secrets", "fetch", "URL", "console", "programs", "setTimeout", "setInterval", "clearTimeout", "clearInterval" })
         {
@@ -198,16 +202,17 @@ internal sealed class ScriptRunner : IDisposable
     {
         private int _depth;
         private long _startedAt;
+        private TimeSpan _longest;
 
         public override bool IsAmortizable => true;
 
         public bool IsOutermost => _depth == 1;
 
-        public Run Begin()
+        public Run Begin(TimeSpan? longest = null)
         {
             if (_depth++ == 0)
             {
-                _startedAt = Stopwatch.GetTimestamp();
+                (_startedAt, _longest) = (Stopwatch.GetTimestamp(), longest ?? LongestRun);
             }
 
             return new Run(this);
@@ -215,7 +220,7 @@ internal sealed class ScriptRunner : IDisposable
 
         public override void Check()
         {
-            if (_depth > 0 && Stopwatch.GetElapsedTime(_startedAt) > LongestRun)
+            if (_depth > 0 && Stopwatch.GetElapsedTime(_startedAt) > _longest)
             {
                 throw new TimeoutException();
             }
