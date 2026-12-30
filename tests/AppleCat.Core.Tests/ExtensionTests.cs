@@ -900,11 +900,12 @@ public sealed class ExtensionTests : IDisposable
         Assert.Equal(["mood"], own.Variables.Select(v => v.Name));
         Assert.Equal([("Short", "$mood"), ("Long", "I am $mood")], own.OwnSettings.Single(s => s.Name == "says").Presets);
 
-        var hug = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Nick, t.App.Current!));
-        Assert.True(hug.RunOn!(new(t.App.Current, "bob")));
+        var bob = new ActionTarget(t.App.Current, "bob");
+        var hug = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Nick, bob));
+        Assert.True(hug.RunOn!(bob));
         Assert.Contains($"greeted bob in {t.App.Current!.Name}, no message", Said(t));
-        Assert.Empty(t.App.Extensions.ActionsFor(ActionPlace.Message, t.App.Current!));
-        var wave = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Tools, t.App.Current!));
+        Assert.Empty(t.App.Extensions.ActionsFor(ActionPlace.Message, new ActionTarget(t.App.Current)));
+        var wave = Assert.Single(t.App.Extensions.ActionsFor(ActionPlace.Tools, new ActionTarget(t.App.Current)));
         Assert.Equal("Ctrl+Alt+W", wave.Keys);
         Assert.True(wave.Run());
         Assert.Contains("waved", Said(t));

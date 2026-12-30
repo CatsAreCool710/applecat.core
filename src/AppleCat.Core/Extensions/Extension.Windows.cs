@@ -24,7 +24,7 @@ namespace AppleCat.Core.Extensions;
 /// <param name="Run">Does it, with what the menu was opened on. By its keys and as a command that is the open conversation.</param>
 public sealed record ExtensionAction(string Name, string Title, Action<ActionTarget> Run)
 {
-    /// <summary>Its usual keys, such as Ctrl+Shift+F9, which the user can change. Only for the menus of the menu bar.</summary>
+    /// <summary>Its usual keys, such as Ctrl+Shift+F9, which the user can change.</summary>
     public string Keys { get; init; } = "";
 
     public ActionPlace Place { get; init; }

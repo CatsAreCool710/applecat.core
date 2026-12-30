@@ -45,7 +45,10 @@ public sealed class ExtensionList(ChatApp app)
 
     public IEnumerable<ClientAction> Actions => Loaded.SelectMany(e => e.Actions);
 
-    /// <summary>What scripts and plugins have for the menu of a message, nick or conversation. Nothing where they can't see what is said.</summary>
+    /// <summary>
+    /// All actions for this place, kept for plugins using the older API. To build a menu use
+    /// <see cref="ActionsFor(ActionPlace, ActionTarget)"/> so each action can check what it is for.
+    /// </summary>
     public IReadOnlyList<ClientAction> ActionsFor(ActionPlace place, Conversation where)
     {
         ArgumentNullException.ThrowIfNull(where);
