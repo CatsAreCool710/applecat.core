@@ -30,7 +30,9 @@ namespace AppleCat.Core.Tests;
 public sealed class MissedTests
 {
     private const string History = "batch message-tags server-time draft/chathistory";
-    private static readonly DateTimeOffset Start = DateTimeOffset.UtcNow.AddHours(-2);
+
+    /// <summary>In whole milliseconds, as messages say their time, so that both can be compared.</summary>
+    private static readonly DateTimeOffset Start = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeMilliseconds());
 
     private static string Stamp(int second) => Start.AddSeconds(second).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
