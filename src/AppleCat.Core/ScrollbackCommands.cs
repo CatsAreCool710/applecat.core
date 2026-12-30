@@ -255,12 +255,17 @@ public static partial class Commands
     {
         var (what, rest) = CommandCall.Split(c.Rest);
         var here = c.Conversation.Buffer;
-        async Task LoadBackTo(DateTimeOffset time)
+        async Task<bool> LoadBackTo(DateTimeOffset time)
         {
             foreach (var one in here.Parts.Count > 0 ? here.Parts.ToList() : [here])
             {
-                await one.Network.LoadBackToAsync(one, time);
+                if (!await one.Network.LoadBackToAsync(one, time))
+                {
+                    return await Problem(c, "Older messages can't be read");
+                }
             }
+
+            return true;
         }
 
         switch (what.ToUpperInvariant())
@@ -271,7 +276,11 @@ public static partial class Commands
                     return await Problem(c, $"{rest} isn't a time or a day. Type it as in 14:05, 2026-11-30 or 2026-11-30 14:05");
                 }
 
-                await LoadBackTo(time);
+                if (!await LoadBackTo(time))
+                {
+                    return false;
+                }
+
                 if (here.Lines.FirstOrDefault(l => l.Time >= time && !l.IsSeparator) is not { } line)
                 {
                     return await Problem(c, $"Nothing here since {Wording.Moment(time)}");
@@ -282,7 +291,11 @@ public static partial class Commands
             case "UNREAD":
                 return c.App.Finding.GoToFirstUnread(here) || await Problem(c, "Nothing unread here");
             case "HOME":
-                await LoadBackTo(DateTimeOffset.MinValue);
+                if (!await LoadBackTo(DateTimeOffset.MinValue))
+                {
+                    return false;
+                }
+
                 if (here.Lines.FirstOrDefault() is not { } first)
                 {
                     return await Problem(c, "Nothing here");

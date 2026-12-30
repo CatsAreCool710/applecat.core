@@ -46,7 +46,7 @@ public static partial class Commands
     {
         var isClosed = CommandCall.Split(text) is var (first, after) && first.Equals("-closed", StringComparison.OrdinalIgnoreCase);
         text = isClosed ? after : text;
-        var all = (await c.App.KeptAsync()).Where(s => !isClosed || !c.App.IsOpen(s)).Select(s => (Saved: s, Text: c.App.Describe(s))).Where(s => s.Text.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var all = (await c.App.ReadKeptAsync()).Where(s => !isClosed || !c.App.IsOpen(s)).Select(s => (Saved: s, Text: c.App.Describe(s))).Where(s => s.Text.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
         if (all.Count == 0)
         {
             return await Problem(c, text.Length == 0 ? isClosed ? "No closed buffer has history" : "No history is saved" : $"No history for {text}");
@@ -88,7 +88,7 @@ public static partial class Commands
             return [network.Config.Id];
         }
 
-        var gone = (await app.KeptAsync()).Where(s => app.NetworkOf(s) is null).Select(s => s.NetworkId).Distinct().ToList();
+        var gone = (await app.ReadKeptAsync()).Where(s => app.NetworkOf(s) is null).Select(s => s.NetworkId).Distinct().ToList();
         return typed.Equals(RemovedNetworks, StringComparison.OrdinalIgnoreCase) ? gone
             : typed.Length < 4 ? [] : [.. gone.Where(i => i.StartsWith(typed, StringComparison.OrdinalIgnoreCase))];
     }
@@ -102,7 +102,7 @@ public static partial class Commands
             return (null, $"There is no network {network}");
         }
 
-        var found = (await c.App.KeptAsync()).Where(s => networks.Contains(s.NetworkId) && c.App.IsNamed(s, name)).ToList();
+        var found = (await c.App.ReadKeptAsync()).Where(s => networks.Contains(s.NetworkId) && c.App.IsNamed(s, name)).ToList();
         return found switch
         {
             [] => (null, $"No history for {name}"),
@@ -246,7 +246,7 @@ public static partial class Commands
                 return await Problem(c, $"There is no network {network}");
             }
 
-            which = [.. (await c.App.KeptAsync()).Where(s => (isEverywhere || networks.Contains(s.NetworkId)) && (!typed.Has("closed") || !c.App.IsOpen(s)))];
+            which = [.. (await c.App.ReadKeptAsync()).Where(s => (isEverywhere || networks.Contains(s.NetworkId)) && (!typed.Has("closed") || !c.App.IsOpen(s)))];
             if (which.Count == 0)
             {
                 return await Problem(c, typed.Has("closed") ? "No closed buffer has history" : "No history is saved");

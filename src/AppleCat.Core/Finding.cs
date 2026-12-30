@@ -184,7 +184,13 @@ public sealed class Finding(ChatApp app)
 
             // Past the oldest line that is in, the history goes on. Only what leads to a match is taken in.
             var oldest = here.Lines.FirstOrDefault(l => !l.IsSeparator);
-            if (!here.IsTalk || !await here.Network.LoadToStoredAsync(here, FitsStored, words.Since, words.Until))
+            var found = here.IsTalk ? await here.Network.LoadToStoredAsync(here, FitsStored, words.Since, words.Until) : false;
+            if (found is null)
+            {
+                return "Older messages can't be read";
+            }
+
+            if (!found.Value)
             {
                 here.Search = (search.Text, null);
                 return from < here.Lines.Count ? "No older one. The next starts at the newest" : "Not found";

@@ -1127,15 +1127,37 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     // ---- History.
 
-    internal Task<int> LoadStoredAsync(Conversation conversation, int limit = 200) =>
-        conversation.HasAllStored ? Task.FromResult(0) : ShowStoredAsync(conversation, limit);
+    private string? _olderProblem;
+
+    private async Task<ImmutableArray<StoredLine>?> OlderAsync(Conversation conversation, int limit, StoredLine? before, bool reports)
+    {
+        try
+        {
+            var lines = await App.History.ReadLatestAsync(Config.Id, Key(conversation), limit, before);
+            _olderProblem = null;
+            return lines;
+        }
+        catch (HistoryException e)
+        {
+            if (reports && _olderProblem != e.Message)
+            {
+                _olderProblem = e.Message;
+                App.TellProblem("Older messages can't be read: " + e.Message);
+            }
+
+            return null;
+        }
+    }
+
+    internal Task<int> LoadStoredAsync(Conversation conversation, int limit = 200, bool reports = true) =>
+        conversation.HasAllStored ? Task.FromResult(0) : ShowStoredAsync(conversation, limit, reports: reports);
 
     /// <summary>
     /// Looks for the next older line in the history file, page by page, and takes in what is up to it.
-    /// Without one, nothing is taken in. False when there is none. It is only looked for from
+    /// Without one, nothing is taken in. False when there is none, null on a read error. Only looked for from
     /// <paramref name="since"/> to before <paramref name="until"/>, where they are given.
     /// </summary>
-    internal async Task<bool> LoadToStoredAsync(Conversation conversation, Func<StoredLine, bool> fits, DateTimeOffset? since = null, DateTimeOffset? until = null)
+    internal async Task<bool?> LoadToStoredAsync(Conversation conversation, Func<StoredLine, bool> fits, DateTimeOffset? since = null, DateTimeOffset? until = null)
     {
         await conversation.Loading;
         var before = conversation.OldestStored;
@@ -1147,7 +1169,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         while (!conversation.HasAllStored)
         {
-            var page = await App.History.LatestAsync(Config.Id, Key(conversation), 1000, before);
+            if (await OlderAsync(conversation, 1000, before, reports: false) is not { } page)
+            {
+                return null;
+            }
+
             if (page.IsEmpty || page[^1].Time < since || !Conversations.Contains(conversation))
             {
                 return false;
@@ -1158,7 +1184,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 using var whole = conversation.StayWhole();
                 while (!conversation.HasAllStored && !(conversation.OldestStored is { } oldest && (oldest.Time < found.Time || (oldest.Time == found.Time && oldest.Id <= found.Id))))
                 {
-                    await LoadStoredAsync(conversation, 1000);
+                    if (await LoadStoredAsync(conversation, 1000, reports: false) < 0)
+                    {
+                        return null;
+                    }
                 }
 
                 return true;
@@ -1171,7 +1200,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Gets what is older until it goes back to a time, from the history file and then the server.</summary>
-    internal async Task LoadBackToAsync(Conversation conversation, DateTimeOffset time)
+    internal async Task<bool> LoadBackToAsync(Conversation conversation, DateTimeOffset time)
     {
         await conversation.Loading;
         using var whole = conversation.StayWhole();
@@ -1179,18 +1208,23 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         while (!IsThere() && conversation is { IsTalk: true, HasAllStored: false })
         {
             // A page can be hidden as a whole, which isn't the end of it.
-            await LoadStoredAsync(conversation, 1000);
+            if (await LoadStoredAsync(conversation, 1000, reports: false) < 0)
+            {
+                return false;
+            }
         }
 
         // A server can have years of it, which isn't worth the wait.
         for (var i = 0; i < 50 && !IsThere() && conversation.IsTalk; i++)
         {
             var count = 0;
-            if (!await TryAsync(async () => count = await LoadOlderOfAsync(conversation)) || count == 0)
+            if (!await TryAsync(async () => count = await LoadOlderOfAsync(conversation)) || count <= 0)
             {
-                return;
+                break;
             }
         }
+
+        return true;
     }
 
     /// <summary>Has an open conversation look through the history again, after something was put between what it shows.</summary>
@@ -1207,10 +1241,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         await conversation.Loading;
     }
 
-    private async Task<int> ShowStoredAsync(Conversation conversation, int limit, bool countsUnread = false)
+    private async Task<int> ShowStoredAsync(Conversation conversation, int limit, bool countsUnread = false, bool reports = true)
     {
         var before = conversation.OldestStored;
-        var stored = await App.History.LatestAsync(Config.Id, Key(conversation), limit, before);
+        if (await OlderAsync(conversation, limit, before, reports) is not { } stored)
+        {
+            return -1;
+        }
+
         if (conversation.ForgotThrough > 0)
         {
             stored = stored.RemoveAll(l => l.Id <= conversation.ForgotThrough);
@@ -1218,7 +1256,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (conversation.OldestStored != before)
         {
             // Meanwhile others were loaded, or so much was said that the oldest lines are only in the history file by now.
-            return await ShowStoredAsync(conversation, limit, countsUnread);
+            return await ShowStoredAsync(conversation, limit, countsUnread, reports);
         }
 
         if (stored.IsEmpty)
@@ -1291,7 +1329,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         // First of the one that goes back least far, so that nothing is left out between the others.
         foreach (var part in conversation.Buffer.Parts.OrderByDescending(p => p.Lines.FirstOrDefault(l => !l.IsSeparator)?.Time ?? DateTimeOffset.MaxValue).ToList())
         {
-            if (await part.Network.LoadOlderOfAsync(part) is > 0 and var count)
+            if (await part.Network.LoadOlderOfAsync(part) is not 0 and var count)
             {
                 return count;
             }
@@ -1311,7 +1349,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         await conversation.Loading;
         while (!conversation.HasAllStored)
         {
-            if (await ShowStoredAsync(conversation, 200) is > 0 and var count)
+            if (await ShowStoredAsync(conversation, 200, reports: false) is not 0 and var count)
             {
                 return count;
             }

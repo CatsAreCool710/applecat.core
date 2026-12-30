@@ -628,7 +628,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         while (where.IsTalk && where.Place is null && where.Config?.PlaceTime is not null && !where.HasAllStored
             && where.Lines.Count < Preferences.ScrollbackLines)
         {
-            await where.Network.LoadStoredAsync(where);
+            if (await where.Network.LoadStoredAsync(where) < 0)
+            {
+                break;
+            }
         }
     }
 
@@ -778,7 +781,15 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(network);
         var hasSecrets = SecretsOf(network).Any(s => Secrets.Find(s) is { Length: > 0 });
-        return ($"Remove {network.Title}{(hasSecrets ? " and its saved passwords" : "")}?", await History.NewestAsync(network.Config.Id, hasImported: true) is not null);
+        var question = $"Remove {network.Title}{(hasSecrets ? " and its saved passwords" : "")}?";
+        try
+        {
+            return (question, (await History.ReadListAsync()).Any(s => s.NetworkId == network.Config.Id));
+        }
+        catch (HistoryException e)
+        {
+            return ($"{question} Its history can't be read and will be kept: {e.Message}", false);
+        }
     }
 
     /// <summary>Forgets a network, with its passwords. Its history stays unless that is asked for too.</summary>
@@ -1213,7 +1224,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
                 Announcer.Speak("Loading older messages");
             }
 
-            await network.LoadStoredAsync(where, 1000);
+            if (await network.LoadStoredAsync(where, 1000) < 0)
+            {
+                return null;
+            }
+
             line = Look();
         }
 

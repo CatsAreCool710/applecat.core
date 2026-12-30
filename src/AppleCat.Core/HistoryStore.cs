@@ -266,7 +266,11 @@ public sealed class HistoryStore : IAsyncDisposable
     /// count, up to a point, or a busy channel would show nothing but people coming and going.
     /// </summary>
     public Task<ImmutableArray<StoredLine>> LatestAsync(
-        string networkId, string conversation, int limit, StoredLine? before = null) => Ask(db =>
+        string networkId, string conversation, int limit, StoredLine? before = null) =>
+        ReadLatestAsync(networkId, conversation, limit, before, mustFinish: false);
+
+    internal Task<ImmutableArray<StoredLine>> ReadLatestAsync(
+        string networkId, string conversation, int limit, StoredLine? before, bool mustFinish = true) => Ask(db =>
     {
         using var start = Command(db, """
             SELECT time FROM kept_lines
@@ -295,7 +299,7 @@ public sealed class HistoryStore : IAsyncDisposable
 
         lines.Reverse();
         return lines.ToImmutableArray();
-    }, []);
+    }, [], mustFinish);
 
     internal Task<DateTimeOffset?> LastTimeAsync() => AskOrFailAsync<DateTimeOffset?>(db =>
     {
@@ -563,7 +567,9 @@ public sealed class HistoryStore : IAsyncDisposable
     });
 
     /// <summary>Every conversation that something is kept from, with how much, the latest first.</summary>
-    public Task<ImmutableArray<SavedConversation>> ListAsync() => Ask(db =>
+    public Task<ImmutableArray<SavedConversation>> ListAsync() => ReadListAsync(mustFinish: false);
+
+    internal Task<ImmutableArray<SavedConversation>> ReadListAsync(bool mustFinish = true) => Ask(db =>
     {
         using var command = Command(db,
             "SELECT network, conversation, COUNT(*), MIN(time), MAX(time), MAX(id) FROM kept_lines WHERE is_deleted = 0 GROUP BY network, conversation ORDER BY MAX(time) DESC");
@@ -579,7 +585,7 @@ public sealed class HistoryStore : IAsyncDisposable
         }
 
         return found.ToImmutable();
-    }, []);
+    }, [], mustFinish);
 
     // Times are whole milliseconds. The first included time and the first excluded one both round up.
     private static long? Boundary(DateTimeOffset? value) => value is { } time

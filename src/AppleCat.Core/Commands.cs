@@ -839,21 +839,29 @@ public static partial class Commands
         return RunCommandAsync(app, conversation, name, rest, command);
     }
 
-    private static Task<bool> RunCommandAsync(ChatApp app, Conversation conversation, string name, string rest, Command? command)
+    private static async Task<bool> RunCommandAsync(ChatApp app, Conversation conversation, string name, string rest, Command? command)
     {
         if (command is null)
         {
             app.Reply(conversation, NotHere(app, name) ?? $"There is no command {Wording.Shorten(name, 30)}. To send it as a message, start with //");
-            return Task.FromResult(false);
+            return false;
         }
 
         if (app.IsTrial && ScriptTrial.Refuses(command.Name) && !app.Extensions.Commands.Any(c => c.Command == command))
         {
             app.Reply(conversation, $"/{command.Name} isn't there in a trial");
-            return Task.FromResult(false);
+            return false;
         }
 
-        return app.DoAsync(new CommandCall(app, conversation, rest), command.Run);
+        var call = new CommandCall(app, conversation, rest);
+        try
+        {
+            return await app.DoAsync(call, command.Run);
+        }
+        catch (HistoryException e)
+        {
+            return await Problem(call, "The history can't be read: " + e.Message);
+        }
     }
 
     /// <summary>What to say about one of AppleCat's commands that this program doesn't have.</summary>
@@ -1081,7 +1089,12 @@ public static partial class Commands
     public static async Task<int> LoadOlderAsync(ChatApp app, Conversation conversation, bool says = true)
     {
         var count = -1;
-        await conversation.Network.TryAsync(async () => count = await conversation.Network.LoadOlderAsync(conversation));
+        var answered = await conversation.Network.TryAsync(async () => count = await conversation.Network.LoadOlderAsync(conversation));
+        if (answered && count < 0 && says)
+        {
+            app.Reply(conversation, "Older messages can't be read");
+        }
+
         if (count >= 0 && says)
         {
             if (count == 0)

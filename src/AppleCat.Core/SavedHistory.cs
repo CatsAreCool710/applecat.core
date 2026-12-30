@@ -43,8 +43,21 @@ public sealed partial class ChatApp
     public const string RemovedNetwork = "a removed network";
 
     /// <summary>All that something is kept from, by network and name.</summary>
-    public async Task<IReadOnlyList<SavedConversation>> KeptAsync() =>
-        [.. (await History.ListAsync()).OrderBy(s => NetworkOf(s) ?? RemovedNetwork, StringComparer.CurrentCultureIgnoreCase).ThenBy(NameOf, StringComparer.CurrentCultureIgnoreCase)];
+    public async Task<IReadOnlyList<SavedConversation>> KeptAsync()
+    {
+        try
+        {
+            return await ReadKeptAsync();
+        }
+        catch (HistoryException e)
+        {
+            TellProblem("The history can't be read: " + e.Message);
+            return [];
+        }
+    }
+
+    internal async Task<IReadOnlyList<SavedConversation>> ReadKeptAsync() =>
+        [.. (await History.ReadListAsync()).OrderBy(s => NetworkOf(s) ?? RemovedNetwork, StringComparer.CurrentCultureIgnoreCase).ThenBy(NameOf, StringComparer.CurrentCultureIgnoreCase)];
 
     /// <summary>A kept conversation in one line, with how much there is of it.</summary>
     public string Describe(SavedConversation saved)
@@ -74,8 +87,15 @@ public sealed partial class ChatApp
     /// <summary>Writes each conversation of a network, or of all, to a file of its own in a folder.</summary>
     public async Task<(int Files, string? Problem)> ExportAllAsync(string? networkId, string folder, ExportChoice? choice = null)
     {
-        var result = await ExportAsync([.. (await History.ListAsync()).Where(s => networkId is null || s.NetworkId == networkId)], folder, choice, isFolder: true);
-        return (result.Files, result.Problem);
+        try
+        {
+            var result = await ExportAsync([.. (await History.ReadListAsync()).Where(s => networkId is null || s.NetworkId == networkId)], folder, choice, isFolder: true);
+            return (result.Files, result.Problem);
+        }
+        catch (HistoryException e)
+        {
+            return (0, "The history can't be read: " + e.Message);
+        }
     }
 
     /// <summary>

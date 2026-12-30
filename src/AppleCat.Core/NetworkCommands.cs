@@ -202,7 +202,7 @@ public static partial class Commands
             return await Problem(c, $"There is no network {name}. To remove one, type its whole name");
         }
 
-        var saved = (await app.History.ListAsync()).Where(s => s.NetworkId == unwanted.Config.Id).ToList();
+        var saved = (await app.History.ReadListAsync()).Where(s => s.NetworkId == unwanted.Config.Id).ToList();
         var forgets = typed.Has("history");
         if (forgets && saved.Count > 0 && !typed.Has("yes"))
         {

@@ -388,6 +388,102 @@ public sealed class ExportTests : IDisposable
     });
 
     [Fact]
+    public void A_failed_read_must_not_remove_the_network_or_export_an_empty_list() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(history: new HistoryStore(_folder), folder: _folder);
+        await t.App.History.ReadyAsync();
+        Assert.NotNull(t.App.History.Problem);
+        var network = t.Network;
+        var question = await t.App.AskBeforeRemovingAsync(network);
+        Assert.False(question.HasHistory);
+        Assert.Contains("history can't be read", question.Question, StringComparison.Ordinal);
+        Assert.Contains("history can't be read", (await t.App.ExportAllAsync(null, In("all"))).Problem, StringComparison.Ordinal);
+        foreach (var yes in new[] { "", "-yes " })
+        {
+            Assert.False(await Commands.TypedAsync(t.App, network.Server, $"/network remove -history {yes}Net"));
+            Assert.Contains(network, t.App.Networks);
+            Assert.Contains("history can't be read", network.Server.Lines[^1].Text, StringComparison.Ordinal);
+        }
+    });
+
+    [Theory]
+    [InlineData("/network remove -history Net")]
+    [InlineData("/network remove -history -yes Net")]
+    [InlineData("/history list")]
+    [InlineData("/deletehistory ann -yes")]
+    public void History_commands_distinguish_a_failed_read_from_an_empty_history(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(history: new HistoryStore(_folder), folder: _folder);
+        var network = t.Network;
+        Assert.False(await Commands.TypedAsync(t.App, network.Server, command));
+        Assert.Contains(network, t.App.Networks);
+        Assert.Contains("history can't be read", network.Server.Lines[^1].Text, StringComparison.Ordinal);
+    });
+
+    [Theory]
+    [InlineData("/history")]
+    [InlineData("/scrollback older")]
+    [InlineData("/scrollback home")]
+    [InlineData("/scrollback goto 2025-11-30")]
+    [InlineData("find")]
+    public void Asking_again_after_a_read_problem_still_gets_an_answer(string command) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(history: new HistoryStore(_folder), folder: _folder);
+        var chat = t.Network.OpenChat("ann");
+        await chat.Loading.WaitAsync(TimeSpan.FromSeconds(10));
+        for (var i = 0; i < 2; i++)
+        {
+            t.Listener.Said.Clear();
+            if (command == "find")
+            {
+                Finding.Start(chat, "unreadable");
+                Assert.Contains("Older messages can't be read", await t.App.Finding.AgainAsync(chat), StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.False(await Commands.TypedAsync(t.App, chat, command));
+                Assert.Contains("Older messages can't be read", Assert.Single(t.Listener.Said), StringComparison.Ordinal);
+            }
+
+            Assert.False(chat.HasAllStored);
+        }
+    });
+
+    [Fact]
+    public void Older_messages_can_be_read_again_after_a_read_error() => OneThread.Run(async () =>
+    {
+        var path = In("history.db");
+        var network = new NetworkConfig { Name = "Net", Host = "irc.example", Nick = "me" };
+        await using (var history = new HistoryStore(path))
+        {
+            history.Add(network.Id, "ann", Said("ann", "earlier"));
+        }
+
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        db.Open();
+        void SetTime(long time)
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE lines SET time = $time";
+            command.Parameters.AddWithValue("$time", time);
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+
+        SetTime(long.MinValue);
+        await using var t = new TestApp(network, history: new HistoryStore(path), folder: _folder);
+        var chat = t.Network.OpenChat("ann");
+        await chat.Loading.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.NotNull(t.App.History.Problem);
+        Assert.False(chat.HasAllStored);
+        await t.Network.LoadBackToAsync(chat, Noon.AddDays(-2)).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(chat.HasAllStored);
+        Assert.Single(t.Listener.Said, s => s.Contains("Older messages can't be read", StringComparison.Ordinal));
+        SetTime(Noon.ToUnixTimeMilliseconds());
+        Assert.Equal(1, await t.Network.LoadStoredAsync(chat));
+        Assert.Contains(chat.Lines, l => l.Text == "earlier");
+    });
+
+    [Fact]
     public void What_is_stopped_or_fails_leaves_no_half_file() => OneThread.Run(async () =>
     {
         await using var t = With(Said("ann", "a"));
