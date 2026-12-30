@@ -107,6 +107,8 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>For logs that a test writes without saying where.</summary>
     private readonly string _logs = Path.Combine(Path.GetTempPath(), $"applecat-tests-logs-{Guid.NewGuid():N}");
 
+    private readonly string? _ownFolder;
+
     public TestApp(NetworkConfig? config = null, HistoryStore? history = null, TimeProvider? clock = null, Settings? settings = null, string? folder = null,
         HttpMessageHandler? web = null, bool checksForUpdates = false, Irc.Net.SendPace? pace = null)
     {
@@ -116,6 +118,7 @@ internal sealed class TestApp : IAsyncDisposable
             throw new InvalidOperationException("Tests with an app run in OneThread.Run");
         }
 
+        _ownFolder = folder is null ? Path.Combine(Path.GetTempPath(), $"applecat-tests-data-{Guid.NewGuid():N}") : null;
         settings ??= new Settings { Networks = [config ?? new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me" }] };
         App = new ChatApp(settings, null, Secrets, new Irc.Net.MemorySecurePromiseStore(), history ?? new HistoryStore(null), Listener, clock)
         {
@@ -124,7 +127,7 @@ internal sealed class TestApp : IAsyncDisposable
             WebHandler = web,
             ConnectionClock = clock is null ? null : new SameTime(clock),
             MayCheckForUpdates = checksForUpdates,
-            DataFolder = folder ?? Path.Combine(Path.GetTempPath(), "applecat-tests-none"),
+            DataFolder = folder ?? _ownFolder!,
             UsualLogFolder = _logs,
         };
         // The time is another one each time that a test runs.
@@ -175,10 +178,21 @@ internal sealed class TestApp : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Server?.Hang();
-        await App.DisposeAsync();
-        if (Directory.Exists(_logs))
+        try
         {
-            Directory.Delete(_logs, recursive: true);
+            await App.DisposeAsync();
+        }
+        finally
+        {
+            if (Directory.Exists(_logs))
+            {
+                Directory.Delete(_logs, recursive: true);
+            }
+
+            if (Directory.Exists(_ownFolder))
+            {
+                Directory.Delete(_ownFolder, recursive: true);
+            }
         }
 
         Assert.Empty(Failures);
