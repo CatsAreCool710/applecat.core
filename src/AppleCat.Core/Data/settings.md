@@ -255,6 +255,9 @@ In a pattern, HH is the hour of 24, h the hour of 12, mm the minutes, ss the sec
 - round: (21:05)
 - angle: <21:05>
 
+## timestamp_skip_answers
+Answers of commands, such as those of `/help` and `/names`, are read without the time.{terminal: They have none on the screen either, since that is what gets read.}
+
 ## timestamp_level
 - `/set timestamp_level MSGS PUBLIC ACTIONS`: only messages have the time
 

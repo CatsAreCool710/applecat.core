@@ -222,6 +222,7 @@ public static class Options
             Choice<Preferences, TimePlace>("timestamp_speech", "Where the time is in a line that is spoken as it comes", p => p.SpokenTime, (p, v) => p.SpokenTime = v),
             Choice<Preferences, TimeWhen>("timestamp_speech_when", "When that time is spoken: always, only while AppleCat is in the foreground, or only while it is in the background", p => p.SpokenTimeWhen, (p, v) => p.SpokenTimeWhen = v),
             Switch<Preferences>("timestamp_skip_answers", "Reads what commands list, such as /help and /names, without the time that it has in the list", p => p.SkipsAnswerTimes, (p, v) => p.SkipsAnswerTimes = v),
+            Switch<Preferences>("answer_indent", "Moves what commands answer, such as /help and /names, in by two letters where it has no time on screen", p => p.IndentsAnswers, (p, v) => p.IndentsAnswers = v),
             Choice<Preferences, TimePlace>("timestamp_screen", "Where the time is on screen", p => p.ShownTime, (p, v) => p.ShownTime = v),
             new("timestamp_format", "How the time is written: system, 24, 12 or a pattern such as HH:mm:ss", ["system", "24", "12", "HH:mm:ss"], p => p.TimeFormat switch
             {

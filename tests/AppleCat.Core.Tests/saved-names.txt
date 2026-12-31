@@ -482,6 +482,7 @@ $window
 /set alternate_nick
 /set always_on_top
 /set animations
+/set answer_indent
 /set auto_away
 /set auto_away_bouncers
 /set auto_whowas
@@ -1710,6 +1711,7 @@ Preferences.IconMenuBuffers
 Preferences.IdleMinutes
 Preferences.Ignored
 Preferences.IgnoresOnServer
+Preferences.IndentsAnswers
 Preferences.InvitesGo
 Preferences.IsAwayWhenLocked
 Preferences.IsCompact

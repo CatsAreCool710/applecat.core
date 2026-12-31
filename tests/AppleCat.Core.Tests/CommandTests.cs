@@ -635,6 +635,17 @@ public sealed class CommandTests
         }
     });
 
+    [Fact]
+    public void The_terminal_has_subjects_of_its_own() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.Null(Help.Topic("pager", t.App));
+        t.App.Kind = ClientKind.Cli;
+        Assert.Equal("Long texts in a pager", Help.Topic("pager", t.App)?.Title);
+        Assert.Equal("Long texts in a pager", Commands.HelpAbout(t.App, t.Network.Server, "pager")?.Lines[0]);
+        Assert.EndsWith("pager", Commands.HelpAbout(t.App, t.Network.Server, "screen readers")!.Lines[^1], StringComparison.Ordinal);
+    });
+
     /// <summary>Every link in the help goes somewhere, and what it opens is what /help and that name says.</summary>
     [Fact]
     public void Links_in_the_help_open_other_help() => OneThread.Run(async () =>

@@ -74,6 +74,12 @@ public sealed class ChatLine : ObservableObject
     /// <summary>The row in the history once it is written, or zero if it was not kept.</summary>
     internal Task<long>? StoredId { get; set; }
 
+    /// <summary>What AppleCat itself says to the user, to show it as any other line.</summary>
+    public static ChatLine Saying(Wording wording, string text, DateTimeOffset time) => new(wording) { Kind = LineKind.Info, Level = Levels.ClientCrap, Text = text, Time = time };
+
+    /// <summary>What a command answers or lists, such as /help and /names.</summary>
+    public bool IsAnswer => this is { Kind: LineKind.Info, Level: Levels.ClientCrap or Levels.Crap };
+
     public required DateTimeOffset Time { get; set; }
 
     public required LineKind Kind { get; init; }

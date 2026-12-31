@@ -1553,7 +1553,7 @@ See: alias, ctcpreplies, echo
 - `/help levels`: tells about a topic
 - `/help topics`: lists the topics, and the subjects that settings are about
 
-What nothing is called is looked for in the names and descriptions of everything. The answer is in the message list. {desktop:With `/set help_window on`, or the box on the Typing tab of the Writing page in Settings, it is in a window of its own instead, and the names in it are links to more help.}{terminal:With `/set help_pager on` it is in a pager such as less instead, and with `/set help_pager long` only what doesn't fit on the screen.}
+What nothing is called is looked for in the names and descriptions of everything. The answer is in the message list. {desktop:With `/set help_window on`, or the box on the Typing tab of the Writing page in Settings, it is in a window of its own instead, and the names in it are links to more help.}{terminal:With `/set use_pager on` it is in a pager such as less instead, and with `/set use_pager long` only what doesn't fit on the screen. `/help pager` has more.}
 See: set, bind, plugin
 
 ## ctcpreplies
@@ -1887,27 +1887,29 @@ What you do is always answered, and what comes in is spoken as you choose. These
 
 {terminal:- `/set screen_reader on`: leaves out the status bar and the lists at the sides, which would be read each time they change}
 {terminal:- `/set terminal_layout plain`: only writes new messages above the line you type in, and nothing changes afterwards}
-{terminal:- `/set help_pager long`: has long help in a pager, where you can go through it line by line}
+{terminal:- `/set use_pager long`: has long help, the guide and the like in a pager, where you can go through it line by line}
 {terminal:- `/set hold_lines auto`: new lines wait while you are in another window of the desktop, so that Fenrir reads them when you come back}
 - `/ftts`: turns all speech on or off. With `here` it is about this buffer, and with `background` about when you are somewhere else
 - `/speech #cats on`: speaks #cats also while it isn't open
 - `/set speech_summary on`: counts the messages of a busy channel after the first few
 - `/set speech_nick_once on`: says a nick only once for several messages in a row
 - `/format reading`: tells how messages are read when you go through them, and `/format list` lists what there is to choose from
-- `/set timestamps off`: leaves out the times of messages
+{desktop:- `/set timestamps off`: reads messages without their times}
+{terminal:- `/set timestamp_screen none`: leaves out the times of messages}
+- `/set timestamp_skip_answers on`: leaves out only the times of what commands answer
 - `/view`: shows the last message by itself, with which words are bold or colored
 - `/last 3`: reads the third newest message
 - `/again 3`: says what was said three back
 - `/notifications status`: tells what you are notified of, and where
 See: speech, format, sounds, notifications{terminal:, pager}
 
-{terminal:## pager: Help in a pager
-A pager shows a long text page by page, such as less, more or w3m. In less, Space goes a page on, a slash looks for a word, and q leaves. New messages wait until you are back.
+{terminal:## pager: Long texts in a pager
+A pager shows a long text page by page, such as less, more or w3m. In less, Space goes a page on, a slash looks for a word, and q leaves. New messages wait until you are back. What a short text says is in the message list if the pager closes at once.
 
-- `/set help_pager on`: has all that `/help` says in a pager
-- `/set help_pager long`: only what doesn't fit on the screen
-- `/set help_pager off`: has it in the message list, as it is at first
+- `/set use_pager on`: has what `/help`, `/whats_new`, `/guide` and `/shortcuts` show in a pager
+- `/set use_pager long`: only what doesn't fit on the screen
+- `/set use_pager off`: has it in the message list, as it is at first
 - `/set pager w3m`: chooses another pager
 - `/set pager less -i`: one with options after it
 - `/set -clear pager`: goes back to that of your system. That is what the variable PAGER says, or else less or more
-See: help, screen_readers}
+See: help, guide, screen_readers}

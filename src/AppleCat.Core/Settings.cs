@@ -1209,6 +1209,9 @@ public sealed class Preferences : ISoundChoice
     /// <summary>What a command lists, such as /help and /names, is read without the times that it has in the list.</summary>
     public bool SkipsAnswerTimes { get; set; }
 
+    /// <summary>What a command answers is moved in a little on screen where it has no time, to tell it from messages.</summary>
+    public bool IndentsAnswers { get; set; }
+
     /// <summary>The time of a line that is read in the list or by its keys.</summary>
     public TimePlace ListTime { get; set; } = TimePlace.Before;
 

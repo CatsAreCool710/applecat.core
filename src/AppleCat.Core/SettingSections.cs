@@ -44,7 +44,7 @@ public static class SettingSections
         new("missed", "What happened while you were away or not connected", ["speech_missed", "missed_*", "sound_missed*"]),
         new("typing", "Who is typing", ["speech_typing*", "show_typing", "typing_names", "send_typing", "sound_typing_background"]),
         new("speech", "What is spoken", ["speech", "speech_*"]),
-        new("timestamps", "Times of messages", ["timestamp*", "show_days"]),
+        new("timestamps", "Times of messages", ["timestamp*", "show_days", "answer_indent"]),
         new("list_formats", "The custom layout of the message list", ["list_format.*"]),
         new("reading_formats", "How the message list reads a message", ["read_format.*"]),
         new("reconnecting", "Lost connections", ["reconnect_*", "rejoin_channels", "ping_*"]),
