@@ -433,6 +433,12 @@ public sealed class NetworkDraft
         }
     }
 
+    /// <summary>The channel that came with the address of the server.</summary>
+    private ChannelConfig? _ofLink;
+
+    /// <summary>The user only goes to that channel now, and doesn't write down a network with it.</summary>
+    internal void JoinsForNow() => _ = _ofLink?.Keeping = ChannelKeeping.ForNow;
+
     private void TakeServer(TypedServer server)
     {
         var before = _server;
@@ -461,7 +467,7 @@ public sealed class NetworkDraft
 
         if (server.Channel is { } channel && !_config.Channels.Exists(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase)))
         {
-            _config.Channels.Add(new ChannelConfig { Name = channel, HasKey = server.ChannelKey is not null });
+            _config.Channels.Add(_ofLink = new ChannelConfig { Name = channel, HasKey = server.ChannelKey is not null, Keeping = ChannelKeeping.Chosen });
             if (server.ChannelKey is { } key)
             {
                 _secrets[Secrets.ChannelKey(_config.Id, channel)] = key;
@@ -643,7 +649,7 @@ public sealed class NetworkDraft
                 return null;
             case NetworkField.Channels:
                 var names = value.Split((char[])[' ', ','], StringSplitOptions.RemoveEmptyEntries).Select(n => n[0] is '#' or '&' or '+' or '!' ? n : "#" + n).Distinct(StringComparer.OrdinalIgnoreCase);
-                _config.Channels = [.. names.Select(n => _config.Channels.Find(c => c.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) ?? new ChannelConfig { Name = n })];
+                _config.Channels = [.. names.Select(n => _config.Channels.Find(c => c.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) ?? new ChannelConfig { Name = n, Keeping = ChannelKeeping.Chosen })];
                 return null;
             case NetworkField.ConnectAtStart:
                 if (IsYes(value) is not { } connects)

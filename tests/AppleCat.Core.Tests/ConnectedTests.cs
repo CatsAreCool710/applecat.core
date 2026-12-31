@@ -370,6 +370,7 @@ public sealed class ConnectedTests
         var config = server.Config();
         await using (var before = new TestApp())
         {
+            before.App.Preferences.KeepsJoined = true;
             foreach (var name in new[] { "#a", "#b", "#left", "#skip" })
             {
                 before.Network.Handle(new JoinedEvent(name, new("me"), true));

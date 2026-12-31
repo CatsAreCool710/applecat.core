@@ -2,13 +2,13 @@
 Channel names usually start with #. Where a command takes a channel, you can leave it out for the one that is open.
 
 ## join
-Without a #, AppleCat adds one. Alone, it joins the channel that you were last invited to.
+Without a #, AppleCat adds one. Alone, it joins the channel that you were last invited to. You are in it until you leave it or close AppleCat, and are back in it after a lost connection. `/channel add` has it joined on every start.
 - `/join #cats`: joins #cats
 - `/join #cats,#dogs`: joins both
 - `/join #club secret`: joins with the channel's key
 - `/join #club,#den one,two`: joins both, each with its own key, in the same order. One without a key gets the one that is saved for it
 - `/join -window #cats`: shows #cats in this buffer, together with what is in it now
-See: part, cycle, list, invite, knock
+See: channel, part, cycle, list, invite, knock
 
 ## part
 Closes the buffer too, unless `/set keep_left_channels` is on. Then it stays open to read, and `/part` once more closes it. The reason is optional, and the one from your default messages is used without it.
@@ -1122,7 +1122,7 @@ The port can be typed as in irc.example.org 6697, irc.example.org:6697 or irc.ex
 See: network, channel, connect, disconnect
 
 ## channel
-The channels that a network joins on connecting, with their keys and what to do after joining. Channels that you join are among them by themselves. A network whose name has spaces works with and without quotes, and the one you are in is meant when you leave it out.
+The channels that a network joins on connecting, with their keys and what to do after joining. Channels that you only join with `/join` or a link aren't among them, unless `/set autojoin_joined` is on. A network whose name has spaces works with and without quotes, and the one you are in is meant when you leave it out.
 - `/channel list`: lists the channels of all networks
 - `/channel add #cats Example`: joins it whenever that network connects
 - `/channel add #cats,#dogs Example`: keeps each channel separately
@@ -1131,7 +1131,7 @@ The channels that a network joins on connecting, with their keys and what to do 
 - `/channel add -noauto #cats Example`: keeps it without joining it
 - `/channel add -bots "*!*@bots.example.org" -botcmd "msg $0 op PASSWORD" #cats Example`: writes to a bot after joining, when it is there. $0 is its nick, and without -bots such a command doesn't run
 - `/channel modify -auto #cats`: joins it on connecting from now on
-- `/channel remove #cats Example`: takes it from the list
+- `/channel remove #cats Example`: takes it from the list. You stay in it for now when you are
 See: join, network, chanset
 
 ## login

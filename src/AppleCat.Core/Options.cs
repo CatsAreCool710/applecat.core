@@ -391,6 +391,7 @@ public static class Options
             Choice<Preferences, MessageAction>("keys_messages_other_once", "What those other keys do with the message", p => p.OtherMessageOnce, (p, v) => p.OtherMessageOnce = v),
             Choice<Preferences, MessageAction>("keys_messages_other_twice", "What they do when pressed twice quickly", p => p.OtherMessageTwice, (p, v) => p.OtherMessageTwice = v),
             Choice<Preferences, MessageAction>("keys_messages_other_three_times", "What they do when pressed three times quickly", p => p.OtherMessageThrice, (p, v) => p.OtherMessageThrice = v),
+            Switch<Preferences>("autojoin_joined", "Every channel that you join is joined on connecting from then on, until you leave it. Off, that is only for those that you add with /channel add or in the settings of the network", p => p.KeepsJoined, (p, v) => p.KeepsJoined = v),
             Switch<Preferences>("join_on_invite", "Joins channels that you are invited to", p => p.JoinsOnInvite, (p, v) => p.JoinsOnInvite = v),
             Switch<Preferences>("join_auto_chans_on_invite", "Joins a channel that you are invited to when it is one that is joined on connecting", p => p.JoinsKnownOnInvite, (p, v) => p.JoinsKnownOnInvite = v),
             Switch<Preferences>("invite_ask", "Asks whether to join a channel that you are invited to", p => p.AsksOnInvite, (p, v) => p.AsksOnInvite = v),

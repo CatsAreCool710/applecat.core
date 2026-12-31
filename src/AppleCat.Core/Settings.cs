@@ -360,6 +360,19 @@ public enum ThemeChoice
     Dark,
 }
 
+/// <summary>Why a channel is in the settings, and so for how long.</summary>
+public enum ChannelKeeping
+{
+    /// <summary>It was joined, and is joined on connecting until it is left. So were all that are from before there was a choice.</summary>
+    UntilLeft,
+
+    /// <summary>The user chose it for being joined on connecting, or for being kept without that. Leaving it doesn't change that.</summary>
+    Chosen,
+
+    /// <summary>It was joined for now, and is gone from here with the next start.</summary>
+    ForNow,
+}
+
 /// <summary>A channel to be in.</summary>
 public sealed class ChannelConfig
 {
@@ -370,6 +383,8 @@ public sealed class ChannelConfig
 
     /// <summary>It has a key, which is kept with the passwords.</summary>
     public bool HasKey { get; set; }
+
+    public ChannelKeeping Keeping { get; set; }
 
     /// <summary>We were in this channel. A server that keeps us connected may have taken us out since.</summary>
     public bool WasJoined { get; set; }
@@ -917,6 +932,9 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>Joins channels that others invite the user to.</summary>
     public bool JoinsOnInvite { get; set; }
+
+    /// <summary>A channel that is joined is joined on connecting from then on, until it is left. Otherwise only those that the user chose are.</summary>
+    public bool KeepsJoined { get; set; }
 
     /// <summary>Asks whether to join a channel that someone invites the user to.</summary>
     public bool AsksOnInvite { get; set; }
@@ -2314,6 +2332,9 @@ public sealed class Settings
 
     /// <summary>AppleCat is running, or ended without closing.</summary>
     public bool IsRunning { get; set; }
+
+    /// <summary>AppleCat ended to go on right away, after an update or in another place, so it goes back to all channels.</summary>
+    public bool GoesOn { get; set; }
 
     /// <summary>The user has been through the setup, or skipped it.</summary>
     public bool IsSetUp { get; set; }

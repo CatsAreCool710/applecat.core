@@ -403,6 +403,7 @@ public static partial class Commands
             return await Draft(c, draft);
         }
 
+        draft.JoinsForNow();
         var network = draft.Network;
         var at = draft.At;
         if (at is null && draft.Server is { Port: null } server && !TypedServer.LooksLikeOne(server.Host))
@@ -446,7 +447,7 @@ public static partial class Commands
 
             var networks = c.App.Networks.Where(n => name.Length == 0 || n.Title.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
             networks.ForEach(n => ListChannels(c, n));
-            var count = networks.Sum(n => n.Config.Channels.Count);
+            var count = networks.Sum(n => n.Config.Channels.Count(k => k.Keeping != ChannelKeeping.ForNow));
             return await Answer(c, count == 0 ? "No channels" : Listed(c, Wording.Count(count, "channel", "channels")));
         }
 
@@ -527,7 +528,9 @@ public static partial class Commands
             return await Answer(c, $"Channels in {network.Title}: {Wording.Names(channels)}");
         }
 
-        var known = network.Config.Channels.Find(k => network.Names.Equals(k.Name, channel));
+        // One that was only joined for now isn't in the list.
+        var isPassing = network.Config.Channels.Exists(k => k.Keeping == ChannelKeeping.ForNow && network.Names.Equals(k.Name, channel));
+        var known = isPassing ? null : network.Config.Channels.Find(k => network.Names.Equals(k.Name, channel));
         if (what == "remove")
         {
             if (known is null)
@@ -539,7 +542,7 @@ public static partial class Commands
             return await Answer(c, $"Removed {channel} from {network.Title}");
         }
 
-        if (known is null && what == "modify")
+        if (known is null && what == "modify" && !isPassing)
         {
             return await Problem(c, $"{network.Title} has no channel {channel}. /channel add adds it");
         }
@@ -556,7 +559,7 @@ public static partial class Commands
         }
 
         // One that is added is joined on connecting, unless something else is said.
-        bool? joins = typed.Has("auto") || (what == "add" && saysNothing) ? true : typed.Has("noauto") ? false : null;
+        bool? joins = typed.Has("auto") || (what == "add" && saysNothing) ? true : typed.Has("noauto") || (isPassing && what == "modify") ? false : isPassing ? true : null;
         network.KeepChannel(channel, after.Count == 0 ? null : after[0] == "-" ? "" : after[0], joins,
             typed.Has("bots") ? typed["bots"] : null, typed.Has("botcmd") ? NetworkDraft.JoinCommands(NetworkDraft.ReadCommands(typed["botcmd"])) : null);
         var lacksBot = network.Config.Channels.Find(k => network.Names.Equals(k.Name, channel)) is { } kept && ChatNetwork.LacksBot(kept, c.App.Secrets.Find(Secrets.ChannelCommand(network.Config.Id, kept.Name)));
@@ -565,7 +568,7 @@ public static partial class Commands
 
     private static void ListChannels(CommandCall c, ChatNetwork network)
     {
-        foreach (var channel in network.Config.Channels)
+        foreach (var channel in network.Config.Channels.Where(k => k.Keeping != ChannelKeeping.ForNow))
         {
             var command = c.App.Secrets.Find(Secrets.ChannelCommand(network.Config.Id, channel.Name)) ?? "";
             var parts = new List<string> { network.Title, network.JoinsOnConnect(channel) ? "joined on connecting" : "not joined on connecting" };

@@ -1000,7 +1000,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
-            Channels = [.. c.Channels.Where(JoinsOnConnect).Select(ch => new ChannelToJoin(ch.Name, _linkKeys.GetValueOrDefault(ch.Name) ?? (ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null)) { WasJoined = ch.WasJoined })],
+            Channels = [.. c.Channels.Where(ch => JoinsOnConnect(ch) || (ch is { Keeping: ChannelKeeping.ForNow, IsLeft: false } && (its.Rejoins == RejoinKind.All || !ch.WasJoined))).Select(ch => new ChannelToJoin(ch.Name, _linkKeys.GetValueOrDefault(ch.Name) ?? (ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null)) { WasJoined = ch.WasJoined })],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = c.ProxyUse != ProxyUse.On ? UsesProxy ? App.Proxy : null : new ProxySettings
             {
@@ -3402,7 +3402,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
                 break;
             case ChannelsNotRestoredEvent e:
-                if (Config.Channels.RemoveAll(c => c.WasJoined && JoinsOnConnect(c) && e.Channels.Contains(c.Name, Names) && Find(c.Name)?.IsIn != true) > 0)
+                if (Config.Channels.RemoveAll(c => c.WasJoined && (JoinsOnConnect(c) || c is { Keeping: ChannelKeeping.ForNow, IsLeft: false }) && e.Channels.Contains(c.Name, Names) && Find(c.Name)?.IsIn != true) > 0)
                 {
                     App.SaveSoon();
                 }
@@ -4824,7 +4824,12 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (known is null)
         {
             ForgetOldCommand(channel);
-            Config.Channels.Add(known = new ChannelConfig { Name = channel });
+            Config.Channels.Add(known = new ChannelConfig { Name = channel, Keeping = ChannelKeeping.ForNow });
+        }
+
+        if (known.Keeping == ChannelKeeping.ForNow && KeepsJoined)
+        {
+            known.Keeping = ChannelKeeping.UntilLeft;
         }
 
         known.HasKey = App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, channel)) is not null;
@@ -4832,6 +4837,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         known.WasJoined |= wasJoined;
         App.SaveSoon();
     }
+
+    /// <summary>Whether a channel that is joined is joined on connecting from then on. A bouncer has a list of its own, and ours follows that.</summary>
+    private bool KeepsJoined => Preferences.KeepsJoined || LooksLikeBouncer;
 
     /// <summary>Channels that we are leaving and that stay open.</summary>
     private readonly HashSet<string> _staying;
@@ -4845,15 +4853,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Adds or changes a channel of the settings. What is null stays as it is.</summary>
     internal void KeepChannel(string name, string? key, bool? joins, string? bots, string? command)
     {
-        if (joins is { } isJoined)
-        {
-            NetworkEdits.SetJoinsOnConnect(Config, name, isJoined);
-        }
-
         var channel = Config.Channels.Find(c => Names.Equals(c.Name, name));
         if (channel is null)
         {
             Config.Channels.Add(channel = new ChannelConfig { Name = name });
+        }
+
+        channel.Keeping = ChannelKeeping.Chosen;
+        if (joins is { } isJoined)
+        {
+            NetworkEdits.SetJoinsOnConnect(Config, name, isJoined);
         }
 
         if (key is not null)
@@ -4876,7 +4885,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Takes a channel out of the settings. It stays open when it is.</summary>
     internal void ForgetChannel(ChannelConfig channel)
     {
-        Config.Channels.Remove(channel);
+        if (Find(channel.Name) is { IsIn: true })
+        {
+            // It is as any other that was joined for now.
+            (channel.Keeping, channel.HasKey, channel.Bots) = (ChannelKeeping.ForNow, false, "");
+        }
+        else
+        {
+            Config.Channels.Remove(channel);
+        }
+
         ForgetSecretsOf(channel.Name);
         RefreshSettings();
         App.SaveSoon();
@@ -4884,10 +4902,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     /// <summary>Whether a channel is joined when AppleCat connects. One that was left and stays open isn't.</summary>
     internal bool JoinsOnConnect(ChannelConfig channel) =>
-        !channel.IsLeft && Config.Conversations.Find(c => Names.Equals(c.Name, channel.Name)) is not { SkipsJoin: true };
+        channel is { IsLeft: false, Keeping: not ChannelKeeping.ForNow } && Config.Conversations.Find(c => Names.Equals(c.Name, channel.Name)) is not { SkipsJoin: true };
 
     internal bool JoinsOnConnect(Conversation channel) =>
-        Config.Channels.Find(c => Names.Equals(c.Name, channel.Name)) is { } known ? JoinsOnConnect(known) : channel.Config is not { SkipsJoin: true };
+        Config.Channels.Find(c => Names.Equals(c.Name, channel.Name)) is { } known ? JoinsOnConnect(known) : KeepsJoined && channel.Config is not { SkipsJoin: true };
 
     internal void SetJoinsOnConnect(Conversation channel, bool joins)
     {
@@ -4897,6 +4915,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             if (joins)
             {
                 RememberChannel(channel.Name);
+                Config.Channels.Find(c => Names.Equals(c.Name, channel.Name))!.Keeping = ChannelKeeping.Chosen;
             }
 
             RefreshSettings();
@@ -4936,8 +4955,8 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         return false;
     }
 
-    /// <summary>Joins a channel whenever the network connects. The key is only kept once it worked.</summary>
-    internal void AlwaysJoin(string channel, string? key)
+    /// <summary>Joins a channel when the network connects now. The key is only kept once it worked.</summary>
+    internal void JoinOnConnecting(string channel, string? key)
     {
         if (string.IsNullOrEmpty(key))
         {
@@ -4951,8 +4970,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         RememberChannel(channel);
     }
 
+    /// <summary>Takes a channel that was left or closed out of the settings, unless the user chose to have it there.</summary>
     private void ForgetChannel(string channel)
     {
+        if (Config.Channels.Exists(c => c.Keeping == ChannelKeeping.Chosen && Names.Equals(c.Name, channel)))
+        {
+            App.SaveSoon();
+            return;
+        }
+
         Config.Channels.RemoveAll(c => Names.Equals(c.Name, channel));
         ForgetSecretsOf(channel);
         App.SaveSoon();

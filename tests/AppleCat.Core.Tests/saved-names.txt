@@ -496,6 +496,7 @@ $window
 /set autoignore_lines
 /set autoignore_seconds
 /set autoignore_time
+/set autojoin_joined
 /set avatars
 /set away_announce_gap
 /set away_announce_text
@@ -1258,9 +1259,13 @@ Brackets: Square
 ChannelConfig.Bots
 ChannelConfig.HasKey
 ChannelConfig.IsLeft
+ChannelConfig.Keeping
 ChannelConfig.Name
 ChannelConfig.Unknown
 ChannelConfig.WasJoined
+ChannelKeeping: Chosen
+ChannelKeeping: ForNow
+ChannelKeeping: UntilLeft
 ClosedHistory: Ask
 ClosedHistory: Delete
 ClosedHistory: Keep
@@ -1727,6 +1732,7 @@ Preferences.KeepsDialogSizes
 Preferences.KeepsEncrypted
 Preferences.KeepsEvents
 Preferences.KeepsHistory
+Preferences.KeepsJoined
 Preferences.KeepsLeftChannels
 Preferences.KeepsRunning
 Preferences.KeepsSentApart
@@ -2077,6 +2083,7 @@ Settings.CatalogCheckedAt
 Settings.CatalogTrouble
 Settings.DialogSizes
 Settings.Extensions
+Settings.GoesOn
 Settings.HasToldCopiedCommands
 Settings.IsRunning
 Settings.IsSetUp

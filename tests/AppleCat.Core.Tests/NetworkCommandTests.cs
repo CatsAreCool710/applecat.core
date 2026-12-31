@@ -356,7 +356,7 @@ public class NetworkCommandTests
         Assert.True(await Type(t, "/channel modify -noauto #cats"));
         Assert.True(config.Conversations.Single(c => c.Name == "#cats").SkipsJoin);
         Assert.True(await Type(t, $"/channel remove #cats {t.Network.Title}"));
-        Assert.DoesNotContain(config.Channels, c => c.Name == "#cats");
+        Assert.Equal((ChannelKeeping.ForNow, false, ""), config.Channels.Where(c => c.Name == "#cats").Select(c => (c.Keeping, c.HasKey, c.Bots)).Single());
         Assert.Null(t.App.Secrets.Find(Secrets.ChannelCommand(config.Id, "#cats")));
         Assert.False(await Type(t, "/channel remove #cats"));
         Assert.False(await Type(t, "/channel add #cats Nowhere"));

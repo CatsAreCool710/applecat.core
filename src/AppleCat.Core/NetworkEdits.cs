@@ -208,7 +208,10 @@ public static partial class NetworkEdits
         // What is kept of conversations comes from the network, so what was chosen for its channels goes there.
         foreach (var channel in config.Channels)
         {
-            SetJoinsOnConnect(old, channel.Name, JoinsOnConnect(config, channel.Name));
+            if (channel.Keeping != ChannelKeeping.ForNow)
+            {
+                SetSkips(old, channel.Name, !JoinsOnConnect(config, channel.Name));
+            }
         }
 
         if (hasNewPassword)
@@ -249,20 +252,67 @@ public static partial class NetworkEdits
     public static bool JoinsOnConnect(NetworkConfig config, string channel)
     {
         ArgumentNullException.ThrowIfNull(config);
-        return config.Conversations.Find(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase)) is not { SkipsJoin: true };
+        return config.Channels.Find(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase)) is not { Keeping: ChannelKeeping.ForNow }
+            && config.Conversations.Find(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase)) is not { SkipsJoin: true };
     }
 
     /// <summary>Sets that. The channel itself has to be among those of the network.</summary>
     public static void SetJoinsOnConnect(NetworkConfig config, string channel, bool joins)
     {
         ArgumentNullException.ThrowIfNull(config);
+        if (config.Channels.Find(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase)) is { Keeping: ChannelKeeping.ForNow } passing)
+        {
+            if (!joins)
+            {
+                // It isn't anyway.
+                return;
+            }
+
+            passing.Keeping = ChannelKeeping.Chosen;
+        }
+
+        SetSkips(config, channel, !joins);
+    }
+
+    private static void SetSkips(NetworkConfig config, string channel, bool skips)
+    {
         var its = config.Conversations.Find(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase));
-        if (its is null && !joins)
+        if (its is null && skips)
         {
             config.Conversations.Add(its = new ConversationConfig { Name = channel });
         }
 
-        _ = its?.SkipsJoin = !joins;
+        _ = its?.SkipsJoin = skips;
+    }
+
+    /// <summary>
+    /// The channels of a network after the user edited the list of them. Those that weren't in that list stay:
+    /// the ones that were left and are only open, and the ones that were joined for now.
+    /// </summary>
+    /// <param name="edited">The list, with a name, whether there is a key, and the bots for each.</param>
+    /// <param name="names">Compares the names.</param>
+    public static List<ChannelConfig> ChannelsAfter(NetworkConfig config, IReadOnlyList<(string Name, bool HasKey, string Bots, bool Joins)> edited, IEqualityComparer<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(edited);
+        ArgumentNullException.ThrowIfNull(names);
+        return
+        [
+            .. edited.Select(e => new ChannelConfig { Name = e.Name, HasKey = e.HasKey, Bots = e.Bots, Keeping = KeepingOf(e) }),
+            .. config.Channels.Where(c => !IsInList(c) && !edited.Any(e => names.Equals(e.Name, c.Name))),
+        ];
+
+        // One that nothing was changed about goes on as it was.
+        ChannelKeeping KeepingOf((string Name, bool HasKey, string Bots, bool Joins) e) =>
+            config.Channels.Find(c => names.Equals(c.Name, e.Name)) is { Keeping: ChannelKeeping.UntilLeft } old && IsInList(old) && e.Joins == JoinsOnConnect(config, e.Name)
+                ? ChannelKeeping.UntilLeft : ChannelKeeping.Chosen;
+    }
+
+    /// <summary>Whether the list of channels in the settings of a network has it.</summary>
+    public static bool IsInList(ChannelConfig channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return channel is { IsLeft: false, Keeping: not ChannelKeeping.ForNow } or { Keeping: ChannelKeeping.Chosen };
     }
 
     /// <summary>What the password of one of the network's servers is kept under.</summary>
@@ -412,7 +462,7 @@ public sealed record LinkPlan(Conversation? Place, NetworkConfig? ToAdd, ChatNet
             var config = new NetworkConfig { Host = link.Host, Port = link.Port, UseTls = link.UseTls };
             if (link.Channel is not null)
             {
-                config.Channels.Add(new ChannelConfig { Name = link.Channel, HasKey = link.Key is not null });
+                config.Channels.Add(new ChannelConfig { Name = link.Channel, HasKey = link.Key is not null, Keeping = ChannelKeeping.ForNow });
             }
 
             return new(null, config, null, "");

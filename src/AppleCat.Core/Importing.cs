@@ -436,7 +436,7 @@ public static partial class Importing
 
         name = name[0] is '#' or '&' or '+' or '!' ? name : "#" + name;
         key = Readable(key);
-        to.Config.Channels.Add(new ChannelConfig { Name = name, HasKey = key.Length > 0 });
+        to.Config.Channels.Add(new ChannelConfig { Name = name, HasKey = key.Length > 0, Keeping = ChannelKeeping.Chosen });
         if (key.Length > 0)
         {
             to.Secrets[Core.Secrets.ChannelKey(to.Config.Id, name)] = key;

@@ -110,7 +110,7 @@ public sealed class RenamedChannelTests
         await t.Until(() => t.Network.Find("#a")?.IsIn == true, "in #a");
         var here = t.Conversation("#a");
         Assert.True(await Commands.TypedAsync(t.App, here, "/channel remove #a"));
-        Assert.Empty(t.Network.Config.Channels);
+        Assert.Equal(ChannelKeeping.ForNow, Assert.Single(t.Network.Config.Channels).Keeping);
         Assert.True(here.IsIn);
         await server.Send(":s RENAME #a #b :moved");
         await t.Until(() => here.Name == "#b", "renamed");

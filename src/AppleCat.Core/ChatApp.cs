@@ -93,6 +93,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         _startedOn = Clock.GetUtcNow();
         Wording = new Wording(() => Preferences);
         Announcer = new Announcer(this, speaker);
+        DropPassingChannels(settings);
         FindSecrets();
         DefaultAliases.Offer(settings);
         foreach (var network in settings.Networks)
@@ -107,6 +108,39 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         Splits.Changed += LookAtList;
         LookAtList();
     }
+
+    /// <summary>Channels that were joined only for the time that AppleCat ran aren't there at the next start, unless it goes on from before.</summary>
+    private void DropPassingChannels(Settings settings)
+    {
+        foreach (var network in settings.Networks)
+        {
+            foreach (var channel in network.Channels.ToList())
+            {
+                if (channel.Keeping == ChannelKeeping.Chosen)
+                {
+                    // It was left for that time, and not for good.
+                    channel.IsLeft = false;
+                }
+                else if (channel.Keeping == ChannelKeeping.ForNow && settings.GoesOn)
+                {
+                    channel.WasJoined = false;
+                }
+                else if (channel.Keeping == ChannelKeeping.ForNow)
+                {
+                    network.Channels.Remove(channel);
+                    if (channel.HasKey)
+                    {
+                        Secrets.Keep(Core.Secrets.ChannelKey(network.Id, channel.Name), null);
+                    }
+                }
+            }
+        }
+
+        settings.GoesOn = false;
+    }
+
+    /// <summary>To be called before leaving when AppleCat starts again right away, or goes on in another place, so that it goes back to all channels.</summary>
+    public void WillGoOn() => Settings.GoesOn = true;
 
     /// <summary>When this began, as a timestamp of the clock.</summary>
     internal long StartedAt { get; }
@@ -1486,7 +1520,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     public Task ConnectToJoinAsync(ChatNetwork network, string channel, string? key = null)
     {
         _joining = (network, channel, CommandNow?.Asked ?? Ask());
-        network.AlwaysJoin(channel, key);
+        network.JoinOnConnecting(channel, key);
         return network.ConnectAsync();
     }
 

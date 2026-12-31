@@ -403,9 +403,11 @@ public static partial class Importing
         var commands = 0;
         foreach (var channel in its.Channels)
         {
-            if (config.Channels.Find(c => c.Name.Equals(channel.Name, StringComparison.OrdinalIgnoreCase)) is not { } known)
+            if (config.Channels.Find(c => c.Name.Equals(channel.Name, StringComparison.OrdinalIgnoreCase)) is not { Keeping: not ChannelKeeping.ForNow } known)
             {
                 channel.HasKey &= mayTake;
+                channel.HasKey |= config.Channels.RemoveAll(c => c.HasKey && c.Name.Equals(channel.Name, StringComparison.OrdinalIgnoreCase)) > 0;
+                config.Channels.RemoveAll(c => c.Name.Equals(channel.Name, StringComparison.OrdinalIgnoreCase));
                 config.Channels.Add(channel);
                 NetworkEdits.SetJoinsOnConnect(config, channel.Name, NetworkEdits.JoinsOnConnect(its, channel.Name));
                 Take(Core.Secrets.ChannelKey(config.Id, channel.Name), Its(Core.Secrets.ChannelKey(its.Id, channel.Name)));
