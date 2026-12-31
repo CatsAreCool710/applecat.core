@@ -102,7 +102,7 @@ public static class SettingSections
     ];
 
     /// <summary>What a section is about. Nothing for one of a script or plugin.</summary>
-    public static string AboutOf(string name) => All.FirstOrDefault(s => s.Name == name)?.About ?? "";
+    public static string AboutOf(string name) => All.FirstOrDefault(s => s.Name == name)?.About ?? (name == "terminal" ? "What only the terminal has" : "");
 
     /// <summary>Those that have something in them that isn't as AppleCat came.</summary>
     public static IReadOnlyList<string> Changed(ChatApp app)
@@ -120,6 +120,9 @@ public static class SettingSections
 
     /// <summary>The section that a setting is in.</summary>
     internal static string? Of(string setting) => All.MaxBy(s => s.Fit(setting)) is { } best && best.Fit(setting) > 0 ? best.Name : null;
+
+    /// <summary>The section of settings that only one system has. What tells of messages is with the notifications.</summary>
+    internal static string OfSystem(string section) => section == "alerts" ? "notifications" : section;
 
     /// <summary>
     /// Puts every setting of a section back to how AppleCat came, and gives those that this

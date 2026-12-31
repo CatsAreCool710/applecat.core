@@ -280,6 +280,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- HelpPage.Settings says all that /help does about each subject and setting, with examples and links to what else to read. It takes the address of the page with the commands for those links
 - `IClientActions.ShowHelp` takes a `HelpText`: the title and lines of what `/help` says, a `Body` in HTML with links to other help, and `Find` for what a link asks for. It takes the place of `HelpPlace`
 - Names of commands, settings, sounds and aliases are completed in alphabetical order, and so is what comes after `/help`, `/ns`, `/cs` and `/znc`. What is between two words comes before letters
 - `list_newest` is on at first. Whoever left the message list on its last line comes back to the newest
@@ -442,6 +443,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- Settings that only Linux has are in the subject they belong to, such as notify_through in notifications
+- The page of settings lacked proxy_password, paste_key, and what secret_storage can be
 - With flood protection on, a sound no longer keeps a different one from playing. A quit is heard along with the server notice about it. The same sound still plays once, and up to four different ones play at once
 - `/plugin update` and `/script update` take in what was installed before AppleCat noted where things come from, unless its files look changed. A copy of the old one is kept
 - With `autofocus_query` on, `/msg` goes to the new chat even when the message takes a moment to go out

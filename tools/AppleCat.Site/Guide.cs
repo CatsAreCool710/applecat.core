@@ -41,7 +41,7 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
         var all = Directory.GetFiles(folder, "*.md").Order(StringComparer.Ordinal).Select(f => Of(Path.GetFileNameWithoutExtension(f).TrimStart("0123456789-".ToCharArray()), f)).ToList();
         var own = OwnSettings(Path.Combine(folder, "settings.tsv"));
         all.Add(new Guide("commands", "Commands", true, _ => HelpPage.Commands(version)));
-        all.Add(new Guide("settings", "Settings", true, _ => HelpPage.Settings(version, own)));
+        all.Add(new Guide("settings", "Settings", true, link => HelpPage.Settings(version, own, link("commands"))));
         all.Add(new Guide("variables", "Variables", true, _ => VariablesPage()));
         all.Add(Of("scripting", scripting) with { IsReference = true });
         foreach (var name in _besides.Where(n => File.Exists(Beside(n))))

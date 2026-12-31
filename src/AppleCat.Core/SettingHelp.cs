@@ -146,7 +146,19 @@ public static partial class SettingHelp
     internal static IReadOnlyList<string> WithExamples<T>(NamedSetting<T> setting, string command, (string Program, string System) of) =>
         [.. Details(setting, command, of).Where(d => d.Length > 0), .. (WrittenAbout(Written(of), setting, command)?.Examples ?? []).Select(e => $"{e.Text}: {e.About}")];
 
-    internal static ImmutableArray<string> AboutSubject(string subject, (string Program, string System) of) => Written(of).Subjects.GetValueOrDefault(subject)?.Paragraphs ?? [];
+    /// <summary>What is written about a section of the settings, for a page.</summary>
+    internal static HelpSection? WrittenSubject(string subject, (string Program, string System) of) => Written(of).Subjects.GetValueOrDefault(subject);
+
+    internal static HelpSection? WrittenSetting(string name, (string Program, string System) of) => Written(of).Settings.GetValueOrDefault(name);
+
+    internal static ImmutableArray<string> SeeAlsoOf<T>(NamedSetting<T> setting, string command, (string Program, string System) of) => WrittenAbout(Written(of), setting, command)?.SeeAlso ?? [];
+
+    /// <summary>Subjects that belong together by their names, such as sound_flood and sounds.</summary>
+    internal static IEnumerable<string> Near(string subject, IEnumerable<string> subjects)
+    {
+        var first = subject.Split('_')[0].TrimEnd('s');
+        return subjects.Where(s => s != subject && SettingSections.AboutOf(subject).Length > 0 && s.Split('_')[0].TrimEnd('s') == first);
+    }
 
     private static List<string> Describe<T>(ChatApp app, NamedSetting<T> setting, T? on, T usual, string command) where T : class
     {
@@ -278,8 +290,7 @@ public static partial class SettingHelp
         }
 
         // Such as sound_flood with sounds, and the subject that this one is a part of.
-        var first = subject.Split('_')[0].TrimEnd('s');
-        var near = SettingSections.In(app).Where(s => s != subject && about.Length > 0 && s.Split('_')[0].TrimEnd('s') == first);
+        var near = Near(subject, SettingSections.In(app));
         return new HelpSection(subject, about.Length > 0 ? $"{subject}: {about}" : $"The settings of {subject}", written?.Paragraphs ?? [], examples.DrainToImmutable())
         {
             SeeAlso = [.. (written?.SeeAlso ?? []).Concat(near).Distinct().Where(o => Needs.WhyNot(app, o) is null)],

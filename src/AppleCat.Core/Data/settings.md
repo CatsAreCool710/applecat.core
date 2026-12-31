@@ -159,7 +159,7 @@ Texts that AppleCat sends for you. They can have variables, such as $J for its v
 See: variables, ctcpreplies
 
 ## encryption
-See: otr, fish
+See: otr, setkey
 
 ## text_sizes
 Zoom changes everything at once, and the others are in percent of it.

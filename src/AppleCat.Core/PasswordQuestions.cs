@@ -152,11 +152,13 @@ public sealed partial class ChatApp
     {
         ArgumentNullException.ThrowIfNull(secrets);
         ImmutableArray<string> names = [.. Enum.GetValues<PasswordStorage>().Select(secrets.NameOf)];
-        string Now() => secrets.NameOf(secrets.Storage);
-        return new(SecretStorageName, "Where the key to your saved passwords and keys is, also those of scripts and plugins: with the system, in AppleCat's folder, or there and locked with a password", names, _ => Now(),
-            (_, v) => v.Equals(Now(), StringComparison.OrdinalIgnoreCase) ? null : $"Type /set {SecretStorageName} {v}")
-        { Section = "encryption", IsForUser = true, IsFixed = true, Usual = names[(int)secrets.System.Usual] };
+        return PasswordStorageOf(names, names[(int)secrets.System.Usual], () => secrets.NameOf(secrets.Storage));
     }
+
+    internal static NamedSetting<Preferences> PasswordStorageOf(ImmutableArray<string> names, string usual, Func<string> now) =>
+        new(SecretStorageName, "Where the key to your saved passwords and keys is, also those of scripts and plugins: with the system, in AppleCat's folder, or there and locked with a password", names, _ => now(),
+            (_, v) => v.Equals(now(), StringComparison.OrdinalIgnoreCase) ? null : $"Type /set {SecretStorageName} {v}")
+        { Section = "encryption", IsForUser = true, IsFixed = true, Usual = usual };
 
     /// <summary>What the setting for it is called. It is there only where the user has the choice.</summary>
     public const string SecretStorageName = "secret_storage";

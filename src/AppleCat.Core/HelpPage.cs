@@ -161,26 +161,71 @@ public static class HelpPage
 
     /// <summary>Every setting of a version by section, with what /help says about it.</summary>
     /// <param name="own">Settings that only this version has: the section, the name and what it is.</param>
-    public static string Settings(ClientVersion version, IEnumerable<(string Section, string Name, string About)> own)
+    /// <param name="commands">The address of the page with the commands, for links to it. Without one there are only links within this page.</param>
+    public static string Settings(ClientVersion version, IEnumerable<(string Section, string Name, string About)> own, string? commands = null)
     {
         ArgumentNullException.ThrowIfNull(version);
         ArgumentNullException.ThrowIfNull(own);
         var page = new StringBuilder();
         Paragraph(page, (version.IsTerminal ? "" : "Everything in the Settings window has a name here. ")
-            + "/set NAME shows one, /set NAME VALUE changes it, and /set -default NAME puts it back as it was at first. /help NAME tells what is here.");
-        var details = version.SettingDetails;
-        void Add(string title, IEnumerable<string> about, string command, IEnumerable<(string Name, string About)> settings)
+            + "/set NAME shows one, /set NAME VALUE changes it, and /set -default NAME puts it back as it was at first. /help NAME tells what is here, also with the name of a subject, such as /help timestamps.");
+        var (details, seeAlso) = (version.SettingDetails, version.SeeAlso);
+        var sections = version.Settings.Select(s => (s.Section, s.Name, s.About)).Concat(own.Select(s => (Section: SettingSections.OfSystem(s.Section), s.Name, s.About))).GroupBy(s => s.Section).ToList();
+
+        // What a name in "See also" leads to: a subject or setting here, or a command or topic on the other page.
+        var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in sections.Select(s => s.Key).Where(k => k.Length > 0))
         {
-            Heading(page, 2, title);
-            about.ToList().ForEach(a => Paragraph(page, a));
+            links[name] = $"<a href=\"#subject-{Encode(name)}\">{Encode(name)}</a>";
+        }
+
+        foreach (var (_, name, _) in sections.SelectMany(s => s))
+        {
+            links.TryAdd(name, $"<a href=\"#setting-{Encode(name)}\">{Encode(name)}</a>");
+        }
+
+        foreach (var section in commands is null ? [] : version.Help.SelectMany(c => c.Sections))
+        {
+            foreach (var name in section.Command is { } command ? command.Aliases.Prepend(command.Name) : [section.Name])
+            {
+                links.TryAdd(name, section.Command is { } its ? $"<a href=\"{Encode(commands!)}#{Encode(its.Name)}\">/{Encode(name)}</a>"
+                    : $"<a href=\"{Encode(commands!)}#topic-{Encode(section.Name)}\">{Encode(section.Title)}</a>");
+            }
+        }
+
+        string Others(IEnumerable<string> names) => string.Join(", ", names.Where(version.Has).Distinct().Select(n => links.GetValueOrDefault(n) ?? Encode(n)));
+        void Add(string title, string? subject, string command, IEnumerable<(string Name, string About)> settings)
+        {
+            Heading(page, 2, title, subject is null ? null : "subject-" + subject);
+            if (subject is not null)
+            {
+                var written = version.Subject(subject);
+                (written?.Paragraphs ?? []).ToList().ForEach(p => Paragraph(page, p));
+                List(page, (written?.Examples ?? []).Select(e => (e.Text, e.About)), hasCode: true);
+                if (Others((written?.SeeAlso ?? []).Concat(SettingHelp.Near(subject, sections.Select(s => s.Key)))) is { Length: > 0 } others)
+                {
+                    page.Append("<p>See also ").Append(others).Append("</p>\n");
+                }
+            }
+
             page.Append("<ul>\n");
             foreach (var (name, what) in settings)
             {
-                page.Append("<li><b>").Append(Encode(name)).Append("</b>: ").Append(Inline(what));
-                if (details.TryGetValue((command, name), out var more) && more.Count > 0)
+                var more = details.GetValueOrDefault((command, name))?.Select(Inline).ToList() ?? [];
+
+                // What only one system has isn't known here, but something can be written about it.
+                var its = subject is not null && !seeAlso.ContainsKey(name) ? version.OwnSetting(name) : null;
+                more.AddRange((its?.Paragraphs ?? []).Concat((its?.Examples ?? []).Select(e => $"{e.Text}: {e.About}")).Select(Inline));
+                if (subject is not null && Others(seeAlso.GetValueOrDefault(name, its?.SeeAlso ?? [])) is { Length: > 0 } others)
+                {
+                    more.Add("See also " + others);
+                }
+
+                page.Append(subject is null ? "<li>" : $"<li id=\"setting-{Encode(name)}\">").Append("<b>").Append(Encode(name)).Append("</b>: ").Append(Inline(what));
+                if (more.Count > 0)
                 {
                     page.Append("\n<ul>\n");
-                    more.ToList().ForEach(m => page.Append("<li>").Append(Inline(m)).Append("</li>\n"));
+                    more.ForEach(m => page.Append("<li>").Append(m).Append("</li>\n"));
                     page.Append("</ul>\n");
                 }
 
@@ -190,14 +235,14 @@ public static class HelpPage
             page.Append("</ul>\n");
         }
 
-        foreach (var section in version.Settings.Select(s => (s.Section, s.Name, s.About)).Concat(own).GroupBy(s => s.Section))
+        foreach (var section in sections)
         {
             var about = SettingSections.AboutOf(section.Key);
-            Add(section.Key.Length == 0 ? "General" : about.Length > 0 ? $"{section.Key}: {about}" : section.Key, version.AboutSubject(section.Key), "/set", section.Select(s => (s.Name, s.About)));
+            Add(section.Key.Length == 0 ? "General" : about.Length > 0 ? $"{section.Key}: {about}" : section.Key, section.Key, "/set", section.Select(s => (s.Name, s.About)));
         }
 
-        Add("For a network, with /network set", [], "/network set", version.NetworkSettings.Select(s => (s.Name, s.About)));
-        Add("For a buffer, with /chanset", [], "/chanset", version.BufferSettings.Select(s => (s.Name, s.About)));
+        Add("For a network, with /network set", null, "/network set", version.NetworkSettings.Select(s => (s.Name, s.About)));
+        Add("For a buffer, with /chanset", null, "/chanset", version.BufferSettings.Select(s => (s.Name, s.About)));
         return page.ToString();
     }
 

@@ -139,6 +139,34 @@ public class HelpTests
         }
     }
 
+    /// <summary>The page of settings says about each subject what /help does, and what it names leads somewhere.</summary>
+    [Fact]
+    public void The_page_of_settings_has_all_about_the_subjects()
+    {
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Mac, ClientVersion.Linux, ClientVersion.Terminal })
+        {
+            (string, string, string)[] own = version.IsTerminal ? [("terminal", "status_bar", "A status bar"), ("alerts", "notify_through", "What tells you"), ("alerts", "detect_front", "How it knows"), ("encryption", "secret_storage", "Where the key is")] : [];
+            var body = System.Xml.Linq.XElement.Parse("<div>" + HelpPage.Settings(version, own, "../commands/") + "</div>");
+            var commands = System.Xml.Linq.XElement.Parse("<div>" + HelpPage.Commands(version) + "</div>");
+            static HashSet<string> Ids(System.Xml.Linq.XElement page) => [.. page.Descendants().Select(e => e.Attribute("id")?.Value).OfType<string>()];
+            var (here, there) = (Ids(body), Ids(commands));
+            Assert.Equal(here.Count, body.Descendants().Count(e => e.Attribute("id") is not null));
+            var links = body.Descendants("a").Select(a => a.Attribute("href")!.Value).ToList();
+            Assert.Equal("", string.Join(" ", links.Where(l => l[0] == '#' ? !here.Contains(l[1..]) : !there.Contains(l["../commands/#".Length..]))));
+            Assert.Contains("../commands/#colortheme", links);
+            var times = body.Elements().SkipWhile(e => e.Attribute("id")?.Value != "subject-timestamps").Skip(1).TakeWhile(e => e.Name != "h2").ToList();
+            Assert.Contains(times, e => e.Value.Contains("/set timestamp_speech none: messages are spoken without the time", StringComparison.Ordinal));
+            Assert.Contains(times, e => e.Name == "p" && e.Value.StartsWith("See also ", StringComparison.Ordinal) && e.Value.Contains("speech", StringComparison.Ordinal));
+            Assert.Superset(new HashSet<string> { "setting-proxy_password", "setting-paste_key" }, here);
+            Assert.Equal(version == ClientVersion.Windows || version.IsTerminal, body.Descendants("li").Any(e => e.Attribute("id")?.Value == "setting-secret_storage" && e.Value.Contains("locked with a password of your own", StringComparison.Ordinal)));
+            Assert.All(body.Elements("h2"), h => Assert.Contains(' ', h.Value));
+
+            // Each name that is only a word has nothing to lead to.
+            Assert.Equal("", string.Join(" ", body.Descendants().Where(e => e.Value.StartsWith("See also ", StringComparison.Ordinal) && !e.Elements("ul").Any())
+                .SelectMany(e => e.Nodes().OfType<System.Xml.Linq.XText>()).Select(t => t.Value).Where(t => t is not ("See also " or ", "))));
+        }
+    }
+
     [Fact]
     public void Every_command_has_help_with_an_example()
     {

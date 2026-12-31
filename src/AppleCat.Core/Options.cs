@@ -110,15 +110,19 @@ public static class Options
     internal static ImmutableArray<NamedSetting<Preferences>> WithSecrets => field.IsDefault
         ? field = [.. Program, .. new[] { "proxy_password", "paste_key" }.Select(n => new NamedSetting<Preferences>(n, "", [], _ => "", (_, _) => null) { IsSecret = true })] : field;
 
+    /// <summary>All that a version comes with, to write about it without a program that runs.</summary>
+    internal static ImmutableArray<NamedSetting<Preferences>> ToWriteAbout(bool isWindows) =>
+        [.. Program, ProxyPassword(null), PasteKey(null), .. isWindows ? [ChatApp.PasswordStorageOf(["windows", "folder", "password"], "windows", static () => "")] : Array.Empty<NamedSetting<Preferences>>()];
+
     /// <summary>It is kept with the passwords and not in the settings, and isn't shown.</summary>
-    private static NamedSetting<Preferences> ProxyPassword(ChatApp app) => new("proxy_password", "Your password on the proxy, or nothing for none", [],
-        p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.UsualProxy) is not null ? "(hidden)" : "",
-        (_, v) => Done(() => app.KeepProxyPassword(v)))
+    private static NamedSetting<Preferences> ProxyPassword(ChatApp? app) => new("proxy_password", "Your password on the proxy, or nothing for none", [],
+        p => app is not null && ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.UsualProxy) is not null ? "(hidden)" : "",
+        (_, v) => Done(() => app?.KeepProxyPassword(v)))
     { IsSecret = true, Section = "proxy" };
 
-    private static NamedSetting<Preferences> PasteKey(ChatApp app) => new("paste_key", $"Your API key from {PasteSite.WithKey}, or nothing for none", [],
-        p => ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.PasteKey) is not null ? "(hidden)" : "",
-        (_, v) => v.Any(char.IsWhiteSpace) ? "A key has no spaces" : Done(() => app.Secrets.Keep(Secrets.PasteKey, v)))
+    private static NamedSetting<Preferences> PasteKey(ChatApp? app) => new("paste_key", $"Your API key from {PasteSite.WithKey}, or nothing for none", [],
+        p => app is not null && ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.PasteKey) is not null ? "(hidden)" : "",
+        (_, v) => v.Any(char.IsWhiteSpace) ? "A key has no spaces" : Done(() => app?.Secrets.Keep(Secrets.PasteKey, v)))
     { IsSecret = true, Section = "pastes" };
 
     /// <summary>
@@ -156,7 +160,7 @@ public static class Options
             });
         })
         {
-            Section = section,
+            Section = SettingSections.OfSystem(section),
             IsSwitch = isSwitch,
             IsFixed = !choices.IsEmpty,
         };

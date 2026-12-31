@@ -41,7 +41,7 @@ public sealed class ClientVersion
     public bool IsTerminal { get; }
 
     /// <summary>The settings of the program that this version has, by the names they have there.</summary>
-    public ImmutableArray<NamedSetting<Preferences>> Settings => Of(() => Needs.In(Can, Options.Program));
+    public ImmutableArray<NamedSetting<Preferences>> Settings => Of(() => Needs.In(Can, Options.ToWriteAbout(_system == "windows")));
 
     public ImmutableArray<NamedSetting<NetworkConfig>> NetworkSettings => Of(() => Needs.In(Can, Options.Network));
 
@@ -69,14 +69,24 @@ public sealed class ClientVersion
             }
         }
 
-        Add("/set", Needs.In(Can, Options.Program), new Preferences());
+        Add("/set", Needs.In(Can, Options.ToWriteAbout(_system == "windows")), new Preferences());
         Add("/network set", Needs.In(Can, Options.Network), new NetworkConfig());
         Add("/chanset", Needs.In(Can, Options.Here), null);
         return all;
     });
 
-    /// <summary>What is written about a section of the settings.</summary>
-    internal ImmutableArray<string> AboutSubject(string subject) => Of(() => SettingHelp.AboutSubject(subject, (IsTerminal ? "terminal" : "desktop", _system)));
+    /// <summary>What is written about a section of the settings, with examples and what else to read.</summary>
+    internal HelpSection? Subject(string subject) => Of(() => SettingHelp.WrittenSubject(subject, (IsTerminal ? "terminal" : "desktop", _system)));
+
+    /// <summary>What else to read about each setting that /set changes, by its name.</summary>
+    internal IReadOnlyDictionary<string, ImmutableArray<string>> SeeAlso => Of(() =>
+        Needs.In(Can, Options.ToWriteAbout(_system == "windows")).ToDictionary(s => s.Name, s => SettingHelp.SeeAlsoOf(s, "/set", (IsTerminal ? "terminal" : "desktop", _system))));
+
+    /// <summary>What is written about a setting that only one system has, by its name.</summary>
+    internal HelpSection? OwnSetting(string name) => Of(() => SettingHelp.WrittenSetting(name, (IsTerminal ? "terminal" : "desktop", _system)));
+
+    /// <summary>Whether this version has the command or setting at all.</summary>
+    internal bool Has(string name) => Of(() => Needs.WhyNot(Can, name) is null);
 
     private bool Can(ClientAbility ability) => !_lacks.Contains(ability);
 
