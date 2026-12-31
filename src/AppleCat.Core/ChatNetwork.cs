@@ -3477,10 +3477,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                         App.Announcer.Typing(typedIn, e.Sender.Name);
                     }
 
-                    if (typedIn.Typing is TypingNews.Usual or TypingNews.Sound or TypingNews.Both)
-                    {
-                        App.Sound(SoundEvent.Typing, typedIn, isChosen: typedIn.Typing != TypingNews.Usual);
-                    }
+                    App.Sound(SoundEvent.Typing, typedIn, isChosen: typedIn.TypingSound is not null);
                 }
 
                 break;

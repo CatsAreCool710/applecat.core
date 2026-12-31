@@ -33,6 +33,13 @@ The time of a message can be in the message list, in what is spoken as it comes,
 See: times, speech
 
 ## typing
+Typing can have a sound and be spoken, and each has its own choice of where from. From a buffer that isn't open, the place is said, such as "ann is typing in #cats" or "ann is typing to you".
+- `/set sound_typing all`: a sound from every buffer
+- `/set speech_typing all`: says who types in every buffer, and where
+- `/set sound_typing private`: a sound for the current buffer and private chats
+- `/chanset sound_typing all`: always a sound for this one
+- `/chanset speech_typing off`: never speaks it for this one
+A sound from more places than speech doesn't say where it comes from. The background settings are for while another program is in front.
 See: chanset
 
 ## sounds
@@ -194,6 +201,12 @@ Mentions are spoken from every channel either way. One channel can speak while t
 
 ## speech_background_personal
 On, a busy channel doesn't talk over what you do in other programs. Connecting, losing the connection and friends who come and go are quiet too. Their sounds and notifications stay.
+
+## speech_typing
+- off: it isn't spoken
+- current: from the current buffer
+- private: from the current buffer and private chats
+- all: from every buffer
 
 ## speech_network
 - always: the network is always said
@@ -573,6 +586,13 @@ See: message_layout
 
 ## link_cards
 - `/set link_cards on`: pointing at a link shows the title and picture of its page. Links in encrypted messages and links that look fake are left alone
+
+## sound_typing
+This needs the event's sound too, which `/set sound.typing on` turns on when your sound profile leaves it out.
+- off: no sound
+- current: from the current buffer
+- private: from the current buffer and private chats
+- all: from every buffer
 
 ## sound_conversations
 Mentions and private messages are heard from everywhere either way.
@@ -956,3 +976,15 @@ See: buffer
 - sound: a sound
 - speech: says who is typing
 - both: a sound, and says who
+
+## /chanset sound_typing
+- default: as in the settings
+- off: no sound
+- current: only while this buffer is open
+- all: always
+
+## /chanset speech_typing
+- default: as in the settings
+- off: it isn't spoken
+- current: only while this buffer is open
+- all: always

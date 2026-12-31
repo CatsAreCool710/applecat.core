@@ -56,6 +56,28 @@ public sealed class OwnBufferTests
     private static ChatNetwork Another(TestApp t, string name) =>
         t.App.AddNetwork(new NetworkConfig { Name = name, Host = "other.test", Nick = "me" });
 
+    [Fact]
+    public void Typing_says_which_channel_of_the_buffer_it_is_in() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var cats, out var dogs, out _);
+        t.App.IsActive = true;
+        Assert.Equal("ann is typing", cats.TypingNotice("ann"));
+        Assert.Equal("ann is typing in #dogs", dogs.TypingNotice("ann"));
+        Assert.True(await Type(t, "/buffer new pets"));
+        var pets = t.App.Current!.Buffer;
+        Assert.True(t.App.Hold(pets, cats));
+        Assert.Equal("ann is typing", cats.TypingNotice("ann"));
+        Assert.True(t.App.Hold(pets, dogs));
+        Assert.Equal("ann is typing in #cats", cats.TypingNotice("ann"));
+
+        // The same name on another network says which one is meant, whatever is chosen for networks.
+        t.App.Preferences.SpokenNetwork = SpokenNetwork.Never;
+        var theirs = Another(t, "Other").Open("#cats", ConversationKind.Channel);
+        Assert.Equal("ann is typing in #cats on Other", theirs.TypingNotice("ann"));
+        Assert.Equal($"ann is typing in #cats on {t.Network.SpokenName}", cats.TypingNotice("ann"));
+        Assert.Equal("ann is typing in #dogs", dogs.TypingNotice("ann"));
+    });
+
     [Theory]
     [InlineData("#cats")]
     [InlineData("ann")]

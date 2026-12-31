@@ -1896,7 +1896,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             : !isAboutUs && Quiet.SystemMutesSounds ? "the system is quiet"
             : !isAboutUs && Quiet.Holds(from, isPrivate) ? "do not disturb is on"
             : !IsActive && !IsLeaving && !Preferences.PlaysSoundsInBackground ? "AppleCat is in the background"
-            : !IsActive && sound == SoundEvent.Typing && !Preferences.PlaysTypingInBackground ? "typing has no sound in the background"
+            : !IsActive && sound == SoundEvent.Typing && !(where?.PlaysTypingInBackground ?? Preferences.PlaysTypingInBackground) ? "typing has no sound in the background"
+            : sound == SoundEvent.Typing && where is not null ? where.HasTypingSound ? IsQuiet ? "a script stopped the event" : null : $"typing has no sound from {where.Title} now"
             : where is not null && Sounds.Of(sound).HasPlace && !IsHeard(where) ? $"{where.Title} isn't open"
             : IsQuiet ? "a script stopped the event" : null;
     }

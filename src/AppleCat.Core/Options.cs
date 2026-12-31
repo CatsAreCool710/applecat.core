@@ -188,8 +188,8 @@ public static class Options
             Switch<Preferences>("speech_friends", "Speaks friends coming and going", p => p.SpeaksFriends, (p, v) => p.SpeaksFriends = v),
             Choice<Preferences, SpokenNetwork>("speech_network", "Says the network, where the speech formats have {network}: always, never, or only while several are connected", p => p.SpokenNetwork, (p, v) => p.SpokenNetwork = v),
             Switch<Preferences>("speech_topic_on_join", "Speaks the topic when you join a channel, and who set it", p => p.SpeaksTopicOnJoin, (p, v) => p.SpeaksTopicOnJoin = v),
-            Switch<Preferences>("speech_typing", "Speaks who is typing", p => p.SpeaksTyping, (p, v) => p.SpeaksTyping = v),
-            Switch<Preferences>("speech_typing_background", "Speaks who is typing in the current buffer while AppleCat is in the background", p => p.SpeaksTypingInBackground, (p, v) => p.SpeaksTypingInBackground = v),
+            Typed("speech_typing", "Speaks who is typing", p => p.TypingSpeech, (p, v) => p.TypingSpeech = v),
+            Switch<Preferences>("speech_typing_background", "Speaks who is typing while AppleCat is in the background, from where speech_typing says", p => p.SpeaksTypingInBackground, (p, v) => p.SpeaksTypingInBackground = v),
             Switch<Preferences>("speech_away", "Speaks who goes away and comes back, where that is shown, while AppleCat is in front", p => p.SpeaksAway, (p, v) => p.SpeaksAway = v),
             Switch<Preferences>("speech_away_background", "Speaks who goes away and comes back, where that is shown, while AppleCat is in the background", p => p.SpeaksAwayInBackground, (p, v) => p.SpeaksAwayInBackground = v),
             Switch<Preferences>("speech_summary", "Counts messages instead of reading them when many come at once", p => p.SumsUpBusyChannels, (p, v) => p.SumsUpBusyChannels = v),
@@ -496,7 +496,8 @@ public static class Options
             Number<Preferences>("sound_volume", "How loud sounds are, from 0 to 100", p => p.SoundVolume, (p, v) => p.SoundVolume = v, 0, 100),
             Choice<Preferences, SoundPlace>("sound_conversations", "Plays message and event sounds for the current buffer or all", p => p.SoundPlace, (p, v) => p.SoundPlace = v),
             Switch<Preferences>("sound_background", "Plays sounds while AppleCat is in the background", p => p.PlaysSoundsInBackground, (p, v) => p.PlaysSoundsInBackground = v),
-            Switch<Preferences>("sound_typing_background", "Plays the typing sound while AppleCat is in the background", p => p.PlaysTypingInBackground, (p, v) => p.PlaysTypingInBackground = v),
+            Typed("sound_typing", "Plays a sound when someone types", p => p.TypingSound, (p, v) => p.TypingSound = v),
+            Switch<Preferences>("sound_typing_background", "Plays the typing sound while AppleCat is in the background, from where sound_typing says", p => p.PlaysTypingInBackground, (p, v) => p.PlaysTypingInBackground = v),
             Switch<Preferences>("sound_limit", "Keeps sounds from piling up", p => p.LimitsSounds, (p, v) => p.LimitsSounds = v),
             Number<Preferences>("sound_flood", "Milliseconds before the same sound plays again. sound_flood_together says how many different ones may play in that time", p => p.SoundGap, (p, v) => p.SoundGap = v, 0, 5000),
             Number<Preferences>("sound_flood_together", "How many different sounds may play together, within the time of sound_flood", p => p.SoundsTogether, (p, v) => p.SoundsTogether = v, 1, 20),
@@ -736,7 +737,7 @@ public static class Options
     [
         .. new[]
         {
-            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_formatting", "speech_connection", "speech_friends", "speech_typing", "speech_away", "speech_away_background", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
+            "speech_open", "speech_mentions", "speech_private", "speech_own", "speech_formatting", "speech_connection", "speech_friends", "speech_typing", "speech_typing_background", "speech_away", "speech_away_background", "speech_summary", "speech_servers", "speech_busy_count", "speech_busy_seconds", "show_capabilities", "show_greeting", "show_server_support", "speech_topic_on_join",
             "highlight_nick", "notify_mentions", "notify_private", "notify_login", "notify_reconnect", "invite_ask", "show_topic_on_join", "away_reply_once", "history_fetch", "ip_version", "ipv4_fallback", "local_address", "connect_timeout", "reconnect_seconds", "reconnect_longest", "reconnect_tries", "rejoin_channels", "ping_seconds", "ping_timeout", "send_delay", "send_at_once", "smart_filter",
             "notify_kicks", "notify_connection", "notify_friends", "notify_reactions", "notify_encrypted",
             "link_titles", "show_hosts", "group_traffic", "notify_errors", "show_away", "show_away_message", "show_motd", "names_on_join", "names_columns", "names_max_columns", "names_max_width", "autocreate_own_query", "autocreate_query_level", "autofocus_query", "focus_joined", "join_on_invite", "rejoin_after_kick",
@@ -890,7 +891,11 @@ public static class Options
         Switch<Conversation>("speech_summary", "Counts messages there instead of reading them when many come at once", c => c.SumsUp, (c, v) => c.SumsUp = v),
         Switch<Conversation>("speech_background", "Speech while AppleCat is in the background, if it is on in the settings", c => c.SpeaksInBackground, (c, v) => c.SpeaksInBackground = v),
         Switch<Conversation>("speech_not_open", "Speech while another buffer is open", c => c.SpeaksWhenNotOpen, (c, v) => c.SpeaksWhenNotOpen = v),
-        Choice<Conversation, TypingNews>("typing", "How it tells that someone is typing there", c => c.Typing, (c, v) => c.Typing = v),
+        Choice<Conversation, TypingNews>("typing", "How it tells that someone is typing there. sound_typing and speech_typing also say from where", c => c.Typing, (c, v) => c.Typing = v),
+        TypedThere("sound_typing", "Plays a sound when someone types there", c => c.TypingSound, (c, v) => c.TypingSound = v),
+        Kept("sound_typing_background", "Plays that sound while AppleCat is in the background", c => c.PlaysTypingInBackground, (c, v) => c.PlaysTypingInBackground = v),
+        TypedThere("speech_typing", "Speaks who is typing there", c => c.TypingSpeech, (c, v) => c.TypingSpeech = v),
+        Kept("speech_typing_background", "Speaks that while AppleCat is in the background", c => c.SpeaksTypingInBackground, (c, v) => c.SpeaksTypingInBackground = v),
         Switch<Conversation>("muted", "Mutes all of it: speech, sounds and notifications, mentions included", c => c.IsMuted, (c, v) => c.IsMuted = v),
         Muted("sounds", "Its sounds", c => c.SoundsMutedUntil, (c, v) => c.SoundsMutedUntil = v),
         Switch<Conversation>("notify_all", "Notifies you of every message there", c => c.NotifiesAll, (c, v) => c.NotifiesAll = v),
@@ -958,6 +963,32 @@ public static class Options
     private static NamedSetting<Conversation> Muted(string name, string about, Func<Conversation, DateTimeOffset?> read, Action<Conversation, DateTimeOffset?> write) =>
         new(name, about, ["on", "off"], c => read(c) is null ? "on" : "off", (c, text) =>
             Turned(text, read(c) is null) is { } isOn ? Done(() => write(c, isOn ? null : DoNotDisturb.Always)) : $"{name} is on or off");
+
+    /// <summary>From where typing is told. It was only on or off once, and on is still understood.</summary>
+    private static NamedSetting<Preferences> Typed(string name, string about, Func<Preferences, TypingFrom> read, Action<Preferences, TypingFrom> write)
+    {
+        var usual = Choice(name, about + ": off, in the current buffer, in private chats too, or in all buffers", read, write);
+        return usual with
+        {
+            Write = (p, text) => usual.Write(p, !text.Equals("on", StringComparison.OrdinalIgnoreCase) ? text : NameOf(read(p) is var now && now != TypingFrom.Off ? now : TypingFrom.Current)),
+        };
+    }
+
+    /// <summary>The same for one conversation, where current means while it is open, and all means always.</summary>
+    private static NamedSetting<Conversation> TypedThere(string name, string about, Func<Conversation, TypingFrom?> read, Action<Conversation, TypingFrom?> write) =>
+        new(name, about + ": off, only while it is open, or always. Default is as in the settings", ["default", "off", "current", "all"],
+            c => read(c) is { } from ? NameOf(from) : "default",
+            (c, text) => !c.IsTalk ? "Only channels and private chats have that" : text.ToUpperInvariant() switch
+            {
+                "DEFAULT" => Done(() => write(c, null)),
+                "OFF" => Done(() => write(c, TypingFrom.Off)),
+                "ON" or "CURRENT" => Done(() => write(c, TypingFrom.Current)),
+                "ALL" => Done(() => write(c, TypingFrom.All)),
+                _ => $"{name} is off, current, all or default",
+            })
+        {
+            IsFixed = true,
+        };
 
     private static NamedSetting<Conversation> Kept(string name, string about, Func<Conversation, bool> read, Action<Conversation, bool> write) =>
         new(name, about, OnOff, c => read(c) ? "on" : "off", (c, text) =>

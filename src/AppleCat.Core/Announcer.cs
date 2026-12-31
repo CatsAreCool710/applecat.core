@@ -357,15 +357,32 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
-    /// <summary>Somebody types in the conversation that is open, which can be heard while another program is in front too.</summary>
+    /// <summary>Somebody types, which can be heard while another program is in front too.</summary>
     internal void Typing(Conversation where, string nick)
     {
-        var isWanted = where.Typing == TypingNews.Usual ? where.Network.Preferences.SpeaksTyping : where.Typing is TypingNews.Speech or TypingNews.Both;
-        if (Preferences.Speaks && isWanted && !app.Quiet.MutesSpeech && app.IsAt(where) && where is { Speaks: true, IsMuted: false }
-            && (app.IsActive || (Preferences.SpeaksTypingInBackground && IsAudible(where))))
+        if (Preferences.Speaks && !app.Quiet.MutesSpeech && where is { HasTypingSpeech: true, Speaks: true, IsMuted: false }
+            && (app.IsActive || (where.SpeaksTypingInBackground && IsAudible(where))))
         {
-            Say($"{nick} is typing", interrupts: false);
+            Say(TypingNotice(where, nick), interrupts: false);
         }
+    }
+
+    /// <summary>What is said then. It has the place, unless that is all that the user looks at.</summary>
+    internal string TypingNotice(Conversation where, string nick)
+    {
+        if (app.IsReading(where) && where.Buffer.Parts.Count < 2)
+        {
+            return $"{nick} is typing";
+        }
+
+        // Two channels of the same name are told apart, whatever is chosen for networks.
+        var network = OnNetwork(where);
+        if (network.Length == 0 && app.Networks.Any(n => n != where.Network && n.Find(where.Name) is not null))
+        {
+            network = " on " + where.Network.SpokenName;
+        }
+
+        return $"{nick} is typing {(where.IsPrivate ? "to you" : "in " + where.SpokenTitle)}{network}";
     }
 
     /// <summary>Something was added to a message, such as a reaction to one of the user's, or what a link leads to.</summary>

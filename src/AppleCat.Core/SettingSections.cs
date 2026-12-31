@@ -42,7 +42,7 @@ public static class SettingSections
         new("speech_scripts", "What scripts and plugins may speak", ["speech_scripts*"]),
         new("speech_formats", "How things are worded when they are spoken", ["speech_format.*"]),
         new("missed", "What happened while you were away or not connected", ["speech_missed", "missed_*", "sound_missed*"]),
-        new("typing", "Who is typing", ["speech_typing*", "show_typing", "typing_names", "send_typing", "sound_typing_background"]),
+        new("typing", "Who is typing", ["speech_typing*", "show_typing", "typing_names", "send_typing", "sound_typing*"]),
         new("speech", "What is spoken", ["speech", "speech_*"]),
         new("timestamps", "Times of messages", ["timestamp*", "show_days", "answer_indent"]),
         new("list_formats", "The custom layout of the message list", ["list_format.*"]),

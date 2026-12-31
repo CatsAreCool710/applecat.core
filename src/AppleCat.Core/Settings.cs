@@ -208,6 +208,19 @@ public enum TypingNews
     Both,
 }
 
+/// <summary>Where someone has to type for it to be told.</summary>
+public enum TypingFrom
+{
+    Off,
+
+    /// <summary>In the buffer that is open.</summary>
+    Current,
+
+    /// <summary>There, and in every private chat.</summary>
+    Private,
+    All,
+}
+
 /// <summary>How the password is used to log in.</summary>
 public enum SaslMethod
 {
@@ -420,7 +433,39 @@ public sealed class ConversationConfig
     /// <summary>A command in the draft was typed by hand, so it can be sent without asking.</summary>
     public bool IsDraftTyped { get; set; }
 
-    public TypingNews Typing { get; set; }
+    /// <summary>Whether typing has a sound there, and whether it is spoken, in words of their own. Only what they can say in one.</summary>
+    public TypingNews Typing
+    {
+        get => (TypingSound, TypingSpeech) switch
+        {
+            (null, _) or (_, null) => TypingNews.Usual,
+            (TypingFrom.Off, TypingFrom.Off) => TypingNews.Nothing,
+            (_, TypingFrom.Off) => TypingNews.Sound,
+            (TypingFrom.Off, _) => TypingNews.Speech,
+            _ => TypingNews.Both,
+        };
+        set
+        {
+            // The usual says nothing here, as each of the two can still have a choice.
+            if (value != TypingNews.Usual)
+            {
+                TypingSound = Chosen(TypingSound, value is TypingNews.Sound or TypingNews.Both);
+                TypingSpeech = Chosen(TypingSpeech, value is TypingNews.Speech or TypingNews.Both);
+            }
+
+            static TypingFrom Chosen(TypingFrom? before, bool isOn) =>
+                !isOn ? TypingFrom.Off : before is { } from and not TypingFrom.Off ? from : TypingFrom.Current;
+        }
+    }
+
+    /// <summary>From where typing there is heard and spoken. Null for as everywhere else.</summary>
+    public TypingFrom? TypingSound { get; set; }
+
+    public TypingFrom? TypingSpeech { get; set; }
+
+    public bool? PlaysTypingInBackground { get; set; }
+
+    public bool? SpeaksTypingInBackground { get; set; }
 
     /// <summary>Whether comings and goings of those who said nothing are hidden. Null for as everywhere else.</summary>
     public bool? HidesIdleTraffic { get; set; }
@@ -1176,9 +1221,17 @@ public sealed class Preferences : ISoundChoice
     /// <summary>When a line that is spoken comes with its network, where its format has a place for it.</summary>
     public SpokenNetwork SpokenNetwork { get; set; } = SpokenNetwork.Several;
 
-    public bool SpeaksTyping { get; set; } = true;
+    /// <summary>Whether typing is spoken at all. <see cref="TypingSpeech"/> says from where.</summary>
+    public bool SpeaksTyping
+    {
+        get => TypingSpeech != TypingFrom.Off;
+        set => TypingSpeech = !value ? TypingFrom.Off : TypingSpeech == TypingFrom.Off ? TypingFrom.Current : TypingSpeech;
+    }
 
-    /// <summary>Also while another program is in front, for the conversation that is open.</summary>
+    /// <summary>From where typing is spoken.</summary>
+    public TypingFrom TypingSpeech { get; set; } = TypingFrom.Current;
+
+    /// <summary>Also while another program is in front.</summary>
     public bool SpeaksTypingInBackground { get; set; } = true;
 
     /// <summary>The topic of a channel that was just joined, and who set it.</summary>
@@ -1911,6 +1964,9 @@ public sealed class Preferences : ISoundChoice
     public SoundPlace SoundPlace { get; set; }
 
     public bool PlaysSoundsInBackground { get; set; } = true;
+
+    /// <summary>From where typing has its sound.</summary>
+    public TypingFrom TypingSound { get; set; } = TypingFrom.Current;
 
     /// <summary>The sound for typing too.</summary>
     public bool PlaysTypingInBackground { get; set; } = true;

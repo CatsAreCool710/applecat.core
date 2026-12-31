@@ -117,6 +117,91 @@ public sealed class ChosenTests : IDisposable
     });
 
     [Fact]
+    public void Typing_elsewhere_is_told_with_its_place_where_that_was_chosen() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var (cats, _) = Set(t);
+        var dogs = t.Network.Open("#dogs", ConversationKind.Channel);
+        var clock = 0;
+        var chat = t.Network.OpenChat("zoe");
+        t.App.Current = dogs;
+        t.App.IsActive = true;
+        t.App.Preferences.LimitsSounds = false;
+        (string Said, int Sounds) Typed(string where)
+        {
+            t.Listener.Take();
+            t.Sounds.Clear();
+            t.Network.Handle(new TypingEvent(new IrcSource(where == "zoe" ? "zoe" : $"n{clock++}", "u", "h"), where, TypingState.Active));
+            t.Network.Handle(new TypingEvent(new IrcSource("zoe", "u", "h"), "zoe", TypingState.Done));
+            return (string.Join('|', t.Listener.Take().Select(s => s[(s.IndexOf(' ', StringComparison.Ordinal) + 1)..])), t.Sounds.Count(s => s == SoundEvent.Typing));
+        }
+
+        // Only what is open at first, also when other sounds come from everywhere.
+        t.App.Preferences.SoundPlace = SoundPlace.All;
+        Assert.Equal(("is typing", 1), Typed("#dogs"));
+        Assert.Equal(("", 0), Typed("#cats"));
+        Assert.Equal(("", 0), Typed("zoe"));
+
+        Assert.True(await Type(t, "/set speech_typing private"));
+        Assert.True(await Type(t, "/set sound_typing private"));
+        Assert.Equal(("", 0), Typed("#cats"));
+        Assert.Equal(("is typing to you", 1), Typed("zoe"));
+
+        Assert.True(await Type(t, "/set speech_typing all"));
+        Assert.True(await Type(t, "/set sound_typing all"));
+        Assert.Equal(("is typing in #cats", 1), Typed("#cats"));
+        Assert.True(await Type(t, "/set speech_typing off"));
+        Assert.Equal(("", 1), Typed("#cats"));
+
+        // It was only on or off once.
+        Assert.True(await Type(t, "/set speech_typing on"));
+        Assert.Equal(TypingFrom.Current, t.App.Preferences.TypingSpeech);
+        Assert.True(await Type(t, "/set sound_typing off"));
+        Assert.Equal(("is typing", 0), Typed("#dogs"));
+
+        // One of them has its own choice.
+        t.App.Current = cats;
+        Assert.True(await Type(t, "/chanset sound_typing all"));
+        Assert.True(await Type(t, "/chanset speech_typing all"));
+        Assert.True(await Type(t, "/chanset speech_typing_background off"));
+        t.App.Current = dogs;
+        Assert.Equal(("is typing in #cats", 1), Typed("#cats"));
+        Assert.Equal(("", 0), Typed("zoe"));
+        t.App.IsActive = false;
+        Assert.Equal(("", 1), Typed("#cats"));
+        Assert.Equal(("is typing in #dogs", 0), Typed("#dogs"));
+        t.App.IsActive = true;
+        t.App.Current = cats;
+        Assert.True(await Type(t, "/chanset -default speech_typing"));
+        Assert.True(await Type(t, "/chanset -default speech_typing_background"));
+        Assert.Null(cats.TypingSpeech);
+        Assert.True(cats.SpeaksTypingInBackground);
+        Assert.Equal(TypingFrom.All, cats.TypingSound);
+        t.App.Current = dogs;
+        Assert.Equal(("", 1), Typed("#cats"));
+        Assert.False(await Type(t, "/set sound_typing somewhere"));
+        Assert.NotNull(chat);
+    });
+
+    [Fact]
+    public void An_older_choice_about_typing_is_kept()
+    {
+        foreach (var news in Enum.GetValues<TypingNews>())
+        {
+            var read = System.Text.Json.JsonSerializer.Deserialize<ConversationConfig>($$"""{"Typing":{{(int)news}}}""")!;
+            Assert.Equal(news, read.Typing);
+        }
+
+        var old = System.Text.Json.JsonSerializer.Deserialize<Preferences>("""{"SpeaksTyping":false}""")!;
+        Assert.Equal((TypingFrom.Off, TypingFrom.Current), (old.TypingSpeech, old.TypingSound));
+        var both = new ConversationConfig { TypingSound = TypingFrom.All, Typing = TypingNews.Both };
+        Assert.Equal((TypingFrom.All, TypingFrom.Current), (both.TypingSound, both.TypingSpeech));
+        both.TypingSpeech = null;
+        both.Typing = TypingNews.Usual;
+        Assert.Equal((TypingFrom.All, null), (both.TypingSound, both.TypingSpeech));
+    }
+
+    [Fact]
     public void Typing_is_told_as_it_was_chosen_for_a_conversation() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();

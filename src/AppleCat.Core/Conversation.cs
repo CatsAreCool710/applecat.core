@@ -441,13 +441,88 @@ public sealed partial class Conversation : ObservableObject
         get => Config?.Typing ?? TypingNews.Usual;
         set
         {
-            if (value != Typing)
+            if (value == TypingNews.Usual)
+            {
+                TypingSound = TypingSpeech = null;
+            }
+            else if (value != Typing)
             {
                 Remember().Typing = value;
                 Network.App.SaveSoon();
             }
         }
     }
+
+    /// <summary>From where typing there has its sound, or null for as everywhere else.</summary>
+    public TypingFrom? TypingSound
+    {
+        get => Config?.TypingSound;
+        set
+        {
+            if (value != TypingSound)
+            {
+                Remember().TypingSound = value;
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
+    /// <summary>From where typing there is spoken, or null for as everywhere else.</summary>
+    public TypingFrom? TypingSpeech
+    {
+        get => Config?.TypingSpeech;
+        set
+        {
+            if (value != TypingSpeech)
+            {
+                Remember().TypingSpeech = value;
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
+    /// <summary>Typing there has its sound while another program is in front too.</summary>
+    public bool PlaysTypingInBackground
+    {
+        get => Config?.PlaysTypingInBackground ?? Network.App.Preferences.PlaysTypingInBackground;
+        set
+        {
+            if (value != PlaysTypingInBackground)
+            {
+                Remember().PlaysTypingInBackground = Own(value, Network.App.Preferences.PlaysTypingInBackground);
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
+    /// <summary>Typing there is spoken while another program is in front too.</summary>
+    public bool SpeaksTypingInBackground
+    {
+        get => Config?.SpeaksTypingInBackground ?? Network.Preferences.SpeaksTypingInBackground;
+        set
+        {
+            if (value != SpeaksTypingInBackground)
+            {
+                Remember().SpeaksTypingInBackground = Own(value, Network.Preferences.SpeaksTypingInBackground);
+                Network.App.SaveSoon();
+            }
+        }
+    }
+
+    internal bool HasTypingSound => IsTypingFrom(TypingSound ?? Network.App.Preferences.TypingSound);
+
+    internal bool HasTypingSpeech => IsTypingFrom(TypingSpeech ?? Network.Preferences.TypingSpeech);
+
+    private bool IsTypingFrom(TypingFrom from) => from switch
+    {
+        TypingFrom.Off => false,
+        TypingFrom.All => true,
+        TypingFrom.Private when IsPrivate => true,
+        _ => Network.App.IsAt(this),
+    };
+
+    /// <summary>What is said when someone types there. It has the place, unless that is all that is open.</summary>
+    public string TypingNotice(string nick) => Network.App.Announcer.TypingNotice(this, nick);
 
     /// <summary>Comings and goings of those who haven't said anything lately are hidden.</summary>
     public bool HidesIdleTraffic
@@ -783,12 +858,18 @@ public sealed partial class Conversation : ObservableObject
             case "speech_away_background" when Kind == ConversationKind.Channel:
                 Remember().SpeaksAwayInBackground = null;
                 return null;
+            case "speech_typing_background" when IsTalk:
+                Remember().SpeaksTypingInBackground = null;
+                return null;
+            case "sound_typing_background" when IsTalk:
+                Remember().PlaysTypingInBackground = null;
+                return null;
         }
 
         // Use the same changes as when typed, including their checks and notices.
         var value = setting.Name switch
         {
-            "speech" or "background_picture" => "default",
+            "speech" or "background_picture" or "speech_typing" or "sound_typing" => "default",
             "speech_own" => OnOff(Network.Preferences.SpeaksOwnMessages),
             "speech_summary" => OnOff(Network.Preferences.SumsUpBusyChannels),
             "speech_background" => OnOff(NetworkRules?.InBackground ?? true),

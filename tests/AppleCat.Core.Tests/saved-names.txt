@@ -113,6 +113,8 @@ $window
 /chanset protected
 /chanset show_away
 /chanset smart_filter
+/chanset sound_typing
+/chanset sound_typing_background
 /chanset sounds
 /chanset speech
 /chanset speech_away
@@ -124,6 +126,8 @@ $window
 /chanset speech_not_open
 /chanset speech_own
 /chanset speech_summary
+/chanset speech_typing
+/chanset speech_typing_background
 /chanset typing
 /chat
 /clear
@@ -403,6 +407,7 @@ $window
 /network set speech_summary
 /network set speech_topic_on_join
 /network set speech_typing
+/network set speech_typing_background
 /network set spoken_name
 /network set tls
 /network set trusted_certificates
@@ -1042,6 +1047,7 @@ $window
 /set sound_profile
 /set sound_quiet_floods
 /set sound_reading
+/set sound_typing
 /set sound_typing_background
 /set sound_volume
 /set sounds
@@ -1304,6 +1310,7 @@ ConversationConfig.Number
 ConversationConfig.PinPlace
 ConversationConfig.PlaceId
 ConversationConfig.PlaceTime
+ConversationConfig.PlaysTypingInBackground
 ConversationConfig.ReadUpTo
 ConversationConfig.Shown
 ConversationConfig.ShowsAway
@@ -1312,10 +1319,13 @@ ConversationConfig.SkipsJoin
 ConversationConfig.SoundsMutedUntil
 ConversationConfig.SpeaksAway
 ConversationConfig.SpeaksAwayInBackground
+ConversationConfig.SpeaksTypingInBackground
 ConversationConfig.SpeechFilters
 ConversationConfig.Spoken
 ConversationConfig.TellsAway
 ConversationConfig.Typing
+ConversationConfig.TypingSound
+ConversationConfig.TypingSpeech
 ConversationConfig.Unknown
 ConversationConfig.Unspoken
 ConversationConfig.WasRenamed
@@ -2013,6 +2023,8 @@ Preferences.TreeSide
 Preferences.TreeSize
 Preferences.TreeWidth
 Preferences.TrustedSites
+Preferences.TypingSound
+Preferences.TypingSpeech
 Preferences.Unknown
 Preferences.UnwantedSites
 Preferences.UpdateChannel
@@ -2246,6 +2258,10 @@ TimedMode.Mask
 TimedMode.Mode
 TreeFilter: All
 TreeFilter: Unread
+TypingFrom: All
+TypingFrom: Current
+TypingFrom: Off
+TypingFrom: Private
 TypingNews: Both
 TypingNews: Nothing
 TypingNews: Sound
