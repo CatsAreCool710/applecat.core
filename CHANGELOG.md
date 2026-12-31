@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- AppleCat says once when a server refused the safer login and got the password itself, and how to never send it. With `/network set sasl_method scram_sha256`, `/login` doesn't tell it to NickServ or in another way either
 - `StartOptions` reads what every AppleCat can be started with: `--connect`, `--join`, `--nick`, `--command`, `--no-connect`, `--no-scripts`, `--temp` and others. `ChatApp.Take` and `ChatApp.FollowAsync` do it, `StartOptions.ToText` hands it to a copy that is running, and `TemporaryData` has the folders for `--temp`
 - `/set sound_typing` and `/set speech_typing` choose from where typing is told: `TypingFrom.Off`, `Current`, `Private` or `All`. `/chanset` has both for one buffer, with `sound_typing_background` and `speech_typing_background`. From another buffer the place is said, as `Conversation.TypingNotice` has it
 - `/set autojoin_joined on` has every channel that is joined joined again on every start, as it was before

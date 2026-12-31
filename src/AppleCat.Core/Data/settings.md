@@ -879,8 +879,8 @@ See: login, register
 - `/network set certificate_file C:\Users\ann\irc.pem`: logs in with that certificate
 
 ## sasl_method
-- automatic: the safest that the server has. Once the server has taken the password without seeing it, AppleCat doesn't send the password itself any more
-- scram_sha512 and scram_sha256: the server never sees the password itself
+- automatic: the safest that the server has. Once the server has taken the password without seeing it, AppleCat doesn't send the password itself any more. When a server refuses that way and gets the password itself, AppleCat says so once
+- scram_sha512 and scram_sha256: the server never sees the password itself. Where that doesn't work, you aren't logged in
 - plain: sends the password, over the encrypted connection
 
 ## nickserv_name

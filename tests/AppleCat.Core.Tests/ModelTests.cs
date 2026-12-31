@@ -511,7 +511,7 @@ public sealed class ModelTests
             new AccountCreatedEvent("x", true, ""), new AlwaysOnEvent("ON", true), new BouncerDoneEvent("X", "1"), new LineSkippedEvent("X", ""),
             new BouncerNetworkEvent(new("1", System.Collections.Immutable.ImmutableSortedDictionary<string, string>.Empty), false),
             new BouncerNetworkEvent(new("1", System.Collections.Immutable.ImmutableSortedDictionary<string, string>.Empty), true),
-            new LoginSucceededEvent("x", "PLAIN"), new LoginFailedEvent(LoginFailure.Refused, ""), new NickRefusedEvent("x", null, ""), new Irc.Net.LagEvent(TimeSpan.Zero),
+            new LoginSucceededEvent("x", "PLAIN"), new LoginFellBackEvent("x", "SCRAM-SHA-256"), new LoginFailedEvent(LoginFailure.Refused, ""), new NickRefusedEvent("x", null, ""), new Irc.Net.LagEvent(TimeSpan.Zero),
             new Irc.Net.DisconnectedEvent(Irc.Net.DisconnectReason.Lost, "", TimeSpan.FromSeconds(5), null),
         ];
         foreach (var happened in all)

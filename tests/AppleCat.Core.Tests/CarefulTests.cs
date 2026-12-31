@@ -153,6 +153,48 @@ public sealed class CarefulTests : IDisposable
     });
 
     [Fact]
+    public void The_user_hears_once_that_the_server_got_the_password_itself() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", Login = LoginKind.Password, Account = "ann" });
+        int Told() => t.Network.Server.Lines.Count(l => l.Text.Contains("AppleCat sent the password itself", StringComparison.Ordinal));
+        t.Listener.Take();
+        t.Network.Handle(new LoginFellBackEvent("ann", "SCRAM-SHA-512"));
+        Assert.Contains(t.Listener.Take(), s => s.Contains("/network set sasl_method scram_sha512", StringComparison.Ordinal));
+        t.Network.Handle(new LoginFellBackEvent("Ann", "SCRAM-SHA-256"));
+        Assert.Equal(1, Told());
+
+        // Another account is something new, and so is another server.
+        t.Network.Handle(new LoginFellBackEvent("bob", "SCRAM-SHA-256"));
+        Assert.Equal(2, Told());
+        Assert.EndsWith("type /network set sasl_method scram_sha256", t.Network.Server.Lines[^1].Text, StringComparison.Ordinal);
+
+        // What it says to type works.
+        Assert.True(await Type(t, "/network set sasl_method scram_sha256"));
+        Assert.True(t.Network.Config.NeverSendsPassword);
+        Assert.Equal("irc.test bob", t.Network.Config.ToldOfPassword);
+    });
+
+    [Theory]
+    [InlineData("/login")]
+    [InlineData("/login ann hunter2")]
+    public void Whoever_never_sends_the_password_does_not_tell_NickServ_either(string typed) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var config = server.SecureConfig();
+        (config.Login, config.Account, config.ConnectsWithoutLogin, config.SaslMethod) = (LoginKind.Password, "ann", true, SaslMethod.ScramSha256);
+        await using var t = new TestApp(config) { Server = server };
+        t.Secrets.Keep(Secrets.Account(config.Id), "hunter2");
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+        Assert.False(await Type(t, typed));
+        await Type(t, "/quote END");
+        await server.Expect("END");
+        Assert.DoesNotContain(server.Received, l => l.Contains("hunter2", StringComparison.Ordinal));
+        Assert.Contains(t.Network.Server.Lines, l => l.Text.Contains("you chose not to send it", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void How_a_login_worked_counts_for_that_server_account_and_password() => OneThread.Run(async () =>
     {
         await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", Login = LoginKind.Password, Account = "ann" });

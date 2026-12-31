@@ -656,6 +656,12 @@ public sealed class NetworkConfig
     /// </summary>
     public string KnownLogin { get; set; } = "";
 
+    /// <summary>
+    /// The host and account, with a space between, for which the user was told that the server got the
+    /// password itself, so that they hear it once and not on every connection.
+    /// </summary>
+    public string ToldOfPassword { get; set; } = "";
+
     /// <summary>The account to log in to, which is the nick when none is set.</summary>
     internal string LoginAccount => Account.Trim() is { Length: > 0 } account ? account : Nick.Trim();
 
@@ -663,6 +669,18 @@ public sealed class NetworkConfig
     internal string? KnownLoginMethod =>
         Login == LoginKind.Password && Bouncer == BouncerKind.None && SaslMethod != SaslMethod.Plain && KnownLogin.Split(' ', 3) is [var method, var host, var account]
             && host.Equals(Host.Trim(), StringComparison.OrdinalIgnoreCase) && account.Equals(LoginAccount, StringComparison.OrdinalIgnoreCase) ? method : null;
+
+    /// <summary>The only method to log in with, or null for the best one that the server has.</summary>
+    internal string? LoginMethod => SaslMethod switch
+    {
+        SaslMethod.ScramSha512 => "SCRAM-SHA-512",
+        SaslMethod.ScramSha256 => "SCRAM-SHA-256",
+        SaslMethod.Plain => "PLAIN",
+        _ => null,
+    };
+
+    /// <summary>Whether the user chose that the server never gets the password itself.</summary>
+    internal bool NeverSendsPassword => Login == LoginKind.Password && Bouncer == BouncerKind.None && SaslMethod is SaslMethod.ScramSha512 or SaslMethod.ScramSha256;
 
     /// <summary>Stays connected when logging in fails, though others may then see the user's address.</summary>
     public bool ConnectsWithoutLogin { get; set; }
@@ -798,7 +816,7 @@ public sealed class NetworkConfig
     internal void KeepStateOf(NetworkConfig other)
     {
         (Conversations, OtrKeys, OtrFingerprint, OtrInstance, OtrChats) = (other.Conversations, other.OtrKeys, other.OtrFingerprint, other.OtrInstance, other.OtrChats);
-        KnownLogin = other.KnownLogin;
+        (KnownLogin, ToldOfPassword) = (other.KnownLogin, other.ToldOfPassword);
         (CaseMapping, ChatsSeenUpTo, SeenUpTo, TimedModes, Requests) = (other.CaseMapping, other.ChatsSeenUpTo, other.SeenUpTo, other.TimedModes, other.Requests);
     }
 

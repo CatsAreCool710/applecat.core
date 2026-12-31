@@ -817,6 +817,15 @@ public sealed class Wording(Func<Preferences> preferences)
     internal const string WantsPassword = "Not logged in: this server used to take your password without seeing it, and now wants the password itself. "
         + "Either the password is wrong, or something changed on the server, or it isn't the real one. If you trust it, type /network set sasl_method plain";
 
+    /// <summary>The user chose never to send the password, and there is only NickServ, which would see it.</summary>
+    internal const string OnlyTakesPassword = "Not logged in: this server only has logins that show it your password, and you chose not to send it. "
+        + "To allow it, type /network set sasl_method automatic";
+
+    /// <summary>The server refused the login that keeps the password from it.</summary>
+    internal static string PasswordSent(LoginFellBackEvent e, bool canChoose) =>
+        "The server refused the safer login, which doesn't show it your password, so AppleCat sent the password itself. Some older accounts need that"
+        + (canChoose ? $". To never send it, type /network set sasl_method {(e.Refused == "SCRAM-SHA-512" ? "scram_sha512" : "scram_sha256")}" : "");
+
     private static bool NoSuchHost(string detail) =>
         detail.StartsWith("No such host", StringComparison.OrdinalIgnoreCase)
         || detail.StartsWith("Resource temporarily unavailable", StringComparison.OrdinalIgnoreCase)

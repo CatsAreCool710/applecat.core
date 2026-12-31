@@ -969,13 +969,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 Password = c.Login == LoginKind.Password ? Secret(Core.Secrets.Account(c.Id)) : null,
                 UseClientCertificate = c.Login == LoginKind.Certificate,
                 Sign = key is null ? null : challenge => key.SignHash(challenge, DSASignatureFormat.Rfc3279DerSequence),
-                Method = c.SaslMethod switch
-                {
-                    SaslMethod.ScramSha512 => "SCRAM-SHA-512",
-                    SaslMethod.ScramSha256 => "SCRAM-SHA-256",
-                    SaslMethod.Plain => "PLAIN",
-                    _ => null,
-                },
+                Method = c.LoginMethod,
                 IsOptional = c.ConnectsWithoutLogin,
                 Device = Text(c.Device),
             },
@@ -3353,6 +3347,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case LoginSucceededEvent e:
                 LearnLogin(e);
+                break;
+            case LoginFellBackEvent e:
+                TellOfPassword(e);
                 break;
             case OwnAccountChangedEvent e:
                 if (e.Account != Account)

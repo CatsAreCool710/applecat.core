@@ -54,7 +54,7 @@ public sealed partial class ChatNetwork
         LoginDetails? details;
         try
         {
-            details = account is not null ? new LoginDetails { Account = account, Password = password, Device = null } : HasLogin ? BuildSettings(null).Login : null;
+            details = account is not null ? new LoginDetails { Account = account, Password = password, Method = Config.Bouncer == BouncerKind.None ? Config.LoginMethod : null, Device = null } : HasLogin ? BuildSettings(null).Login : null;
         }
         catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -94,6 +94,11 @@ public sealed partial class ChatNetwork
                 if (Config.KnownLoginMethod is not null && details.Account.Equals(Config.LoginAccount, StringComparison.OrdinalIgnoreCase))
                 {
                     return Failed(Wording.WantsPassword);
+                }
+
+                if (Config.NeverSendsPassword)
+                {
+                    return Failed(Wording.OnlyTakesPassword);
                 }
             }
             catch (RequestFailedException e) when (e.Code == "LOGIN_FAILED")
@@ -138,6 +143,22 @@ public sealed partial class ChatNetwork
             App.SaveSoon();
             RefreshSettings();
         }
+    }
+
+    /// <summary>The server didn't take the better login, and gets the password itself. Said once for each server and account.</summary>
+    private void TellOfPassword(LoginFellBackEvent e)
+    {
+        var where = $"{Config.Host.Trim()} {e.Account}";
+        if (where.Equals(Config.ToldOfPassword, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        Config.ToldOfPassword = where;
+        App.SaveSoon();
+        var text = Wording.PasswordSent(e, canChoose: Config.Bouncer == BouncerKind.None);
+        Tell(null, LineKind.Info, Levels.ClientNotice, text, e, isSaid: false);
+        App.Announcer.Problem(text);
     }
 
     private async Task<bool> IdentifyAsync(string account, string password)

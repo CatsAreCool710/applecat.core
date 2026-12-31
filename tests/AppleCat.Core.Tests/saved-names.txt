@@ -1532,6 +1532,7 @@ NetworkConfig.SpeechFormats
 NetworkConfig.Spoken
 NetworkConfig.SpokenName
 NetworkConfig.TimedModes
+NetworkConfig.ToldOfPassword
 NetworkConfig.TrustedSenders
 NetworkConfig.Unknown
 NetworkConfig.Unspoken

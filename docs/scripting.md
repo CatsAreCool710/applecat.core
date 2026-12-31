@@ -100,6 +100,7 @@ These are the names, each with what it has besides. `any` stands for all of them
 - `serverSupport`: One line of what the server supports, as it sent it. `tokens`, `text`.
 - `ownAccountChanged`: Logged in to an account, or out of it when the account is null. `account`.
 - `loginSucceeded`: Logging in worked. `account`, `method`, such as SCRAM-SHA-256.
+- `loginFellBack`: The server refused the login that never shows it the password, and gets the password itself now. `account`, and `refused`, the method that didn't work, such as SCRAM-SHA-256.
 - `loginFailed`: Logging in failed. `failure`, `detail`, and `knownMethod` when a safer way worked before.
 - `nickRefused`: A nick was refused. `nick`, `trying`, `detail`.
 - `messageQueued`: A message of ours is waiting to go. `sendId`, `conversation`, `text`, `kind`. `onlyFor` says who in a channel can read it.
