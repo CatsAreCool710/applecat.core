@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Diagnostics;
 using AppleCat.Core;
 using Microsoft.Data.Sqlite;
 
@@ -91,9 +92,11 @@ public sealed class HistoryMaintenanceTests : IDisposable
         await using (var history = new HistoryStore(FileName))
         {
             Assert.Equal(2000, (await history.SearchAsync("world", limit: 3000).WaitAsync(limit)).Length);
-            // There is room for one page between each two requests.
-            for (var i = 0; i < 5 && history.Problem is null; i++)
+            // Pages come between requests, but several requests can be answered before the next page.
+            var began = Stopwatch.GetTimestamp();
+            while (history.Problem is null && Stopwatch.GetElapsedTime(began) < limit)
             {
+                await Task.Delay(5);
                 await history.ReadyAsync().WaitAsync(limit);
             }
 
@@ -114,12 +117,14 @@ public sealed class HistoryMaintenanceTests : IDisposable
         }
 
         await using var again = new HistoryStore(FileName);
-        for (var i = 0; i < 5; i++)
+        var start = Stopwatch.GetTimestamp();
+        var found = await again.SearchAsync("hello", limit: 3000).WaitAsync(limit);
+        while (found.Length < 2000 && again.Problem is null && Stopwatch.GetElapsedTime(start) < limit)
         {
-            await again.ReadyAsync().WaitAsync(limit);
+            await Task.Delay(5);
+            found = await again.SearchAsync("hello", limit: 3000).WaitAsync(limit);
         }
 
-        var found = await again.SearchAsync("hello", limit: 3000).WaitAsync(limit);
         Assert.Null(again.Problem);
         Assert.Equal(2000, found.Length);
         Assert.Equal(2001, found[0].Line.Id);
