@@ -263,6 +263,11 @@ public static class TemporaryData
     public static bool IsOne(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
+        if (folder.Length == 0)
+        {
+            return false;
+        }
+
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         return Path.GetFileName(folder).StartsWith(Start, StringComparison.Ordinal)
             && string.Equals(Path.GetDirectoryName(folder), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), StringComparison.OrdinalIgnoreCase);

@@ -90,6 +90,7 @@ public sealed class StartOptionsTests
         var folder = TemporaryData.Make();
         File.WriteAllText(Path.Combine(folder, "settings.json"), "{}");
         Assert.True(TemporaryData.IsOne(folder));
+        Assert.False(TemporaryData.IsOne(""));
         Assert.Equal(folder, Read("--temp", "--data", folder).Folder);
         Assert.Null(TemporaryData.Delete(folder));
         Assert.False(Directory.Exists(folder));
