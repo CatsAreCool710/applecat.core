@@ -88,7 +88,7 @@ public sealed partial class ChatApp
             network = Commands.ServerFor(this, where, out at, out var problem);
             if (network is null)
             {
-                Announcer.Problem(problem);
+                TellProblem(problem);
                 return;
             }
 
@@ -102,7 +102,7 @@ public sealed partial class ChatApp
         {
             if (network is null || network.Config.Servers.IsEmpty)
             {
-                Announcer.Problem($"AppleCat doesn't know which network {channel} is on. Add --connect and its name");
+                TellProblem($"AppleCat doesn't know which network {channel} is on. Add --connect and its name");
                 return;
             }
 
