@@ -796,7 +796,7 @@ public sealed class CommandTests
         Assert.True(wrong.Count == 0, string.Join("; ", wrong));
         Assert.InRange(count, 500, 20_000);
         Assert.Empty(a.Lines);
-        Assert.Contains("See also <a href=\"#help-part\">part</a>, ", Commands.HelpAbout(t.App, a, "join")!.Body, StringComparison.Ordinal);
+        Assert.Contains("See also <a href=\"#help-channel\">channel</a>, <a href=\"#help-part\">part</a>, ", Commands.HelpAbout(t.App, a, "join")!.Body, StringComparison.Ordinal);
         Assert.Contains("<p><a href=\"#help-timestamp_format\">timestamp_format</a>: ", Commands.HelpAbout(t.App, a, "timestamps")!.Body, StringComparison.Ordinal);
         Assert.Equal("set timestamps", HelpText.AskedBy("about:blank#help-set%20timestamps"));
         Assert.Null(HelpText.AskedBy("https://example.org/#join"));

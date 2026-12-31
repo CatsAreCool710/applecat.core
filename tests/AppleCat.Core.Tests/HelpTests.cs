@@ -310,7 +310,7 @@ public class HelpTests
         Assert.True(await Type("/help join"));
         Assert.StartsWith("! /join [-window] CHANNEL [KEY]. Joins a channel", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.Contains(t.Network.Server.Lines, l => l.Text == "/join #club secret: joins with the channel's key");
-        Assert.EndsWith("See also /help part, cycle, list, invite, knock.", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.EndsWith("See also /help channel, part, cycle, list, invite, knock.", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.True(await Type("/help levels"));
         Assert.StartsWith("! Message levels. ", t.Listener.Said[^1], StringComparison.Ordinal);
 
