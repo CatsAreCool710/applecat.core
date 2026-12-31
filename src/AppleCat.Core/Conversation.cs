@@ -1091,6 +1091,32 @@ public sealed partial class Conversation : ObservableObject
 
     public ChatLine? Find(string? messageId) => messageId is null ? null : _byId.GetValueOrDefault(messageId);
 
+    /// <summary>
+    /// Another message has that number now. Each connection counts from one again, so a line from the last one would
+    /// be taken for it.
+    /// </summary>
+    internal void ForgetSent(long sendId, ChatNetwork network)
+    {
+        if (_bySendId.TryGetValue(sendId, out var line) && line.SentBy == network)
+        {
+            _bySendId.Remove(sendId);
+        }
+
+        if (_clearedWaiting.TryGetValue(sendId, out var cleared) && cleared.SentBy == network)
+        {
+            _clearedWaiting.Remove(sendId);
+        }
+    }
+
+    /// <summary>A line goes. Its number can be that of a newer one by now.</summary>
+    private void ForgetSent(ChatLine line)
+    {
+        if (line.SendId is { } sendId && _bySendId.GetValueOrDefault(sendId) == line)
+        {
+            _bySendId.Remove(sendId);
+        }
+    }
+
     internal ChatLine? FindSent(long sendId) => _bySendId.GetValueOrDefault(sendId) ?? _clearedWaiting.GetValueOrDefault(sendId);
 
     internal IEnumerable<ChatLine> WaitingForEcho => _bySendId.Values.Concat(_clearedWaiting.Values).Where(l => l.SendState == SendState.Sending);
@@ -1421,10 +1447,7 @@ public sealed partial class Conversation : ObservableObject
                 _byId.Remove(id);
             }
 
-            if (line.SendId is { } sendId)
-            {
-                _bySendId.Remove(sendId);
-            }
+            ForgetSent(line);
 
             foreach (var one in line.Group)
             {
@@ -1509,10 +1532,7 @@ public sealed partial class Conversation : ObservableObject
                 _byId.Remove(id);
             }
 
-            if (line.SendId is { } sendId)
-            {
-                _bySendId.Remove(sendId);
-            }
+            ForgetSent(line);
 
             _replayed.Remove(line);
             _unreadLines.Remove(line);

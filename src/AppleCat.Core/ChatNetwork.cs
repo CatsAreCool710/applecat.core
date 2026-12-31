@@ -4319,6 +4319,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
     private void Queued(MessageQueuedEvent e)
     {
+        // What had this number on the connection before is done with.
+        _hushedSends.Remove(e.SendId);
+        foreach (var conversation in Conversations.Concat(App.Windows))
+        {
+            conversation.ForgetSent(e.SendId, this);
+        }
+
         var name = e.Conversation;
         if (WasHushed(name, e.Text))
         {

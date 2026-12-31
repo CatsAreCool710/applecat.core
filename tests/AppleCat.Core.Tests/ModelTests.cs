@@ -374,6 +374,36 @@ public sealed class ModelTests
     });
 
     [Fact]
+    public void Numbers_of_messages_that_begin_again_after_a_reconnect_find_the_new_ones() => OneThread.Run(async () =>
+    {
+        await using var t = InChannel(out var a);
+        var b = t.Network.Open("#b", ConversationKind.Channel);
+        void Send(long id, string where, string text) => t.Network.Handle(new MessageQueuedEvent(id, where, text, MessageKind.Message) { Time = Noon });
+        void Echo(long id, string where, string text, string name) => t.Network.Handle(Said("me", text, where, id: name, isOwn: true) with { SendId = id });
+        Send(1, "#a", "old");
+        Echo(1, "#a", "old", "x1");
+        Send(2, "#a", "older");
+        Echo(2, "#a", "older", "x2");
+        t.App.Current = b;
+        t.App.IsActive = true;
+        t.Listener.Take();
+
+        // Another connection counts from 1.
+        Send(1, "#b", "new");
+        Echo(1, "#b", "new", "y1");
+        Assert.Equal(["me: new"], Texts(b));
+        Assert.Equal(["me: old", "me: older"], Texts(a));
+        Assert.Equal(["me: new"], t.Listener.Take());
+
+        // An old line that goes from the buffer leaves the new one with its number alone.
+        Send(2, "#a", "last");
+        t.App.Preferences.ScrollbackLines = 1;
+        t.App.Trim(a);
+        Echo(2, "#a", "last", "y2");
+        Assert.Equal(["me: last"], Texts(a));
+    });
+
+    [Fact]
     public void What_was_cleared_while_it_waited_only_comes_back_when_it_fails() => OneThread.Run(async () =>
     {
         await using var t = InChannel(out var a);

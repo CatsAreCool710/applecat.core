@@ -446,6 +446,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- After a reconnect, messages you sent could stay on "sending" and be spoken as if they were in another channel, though they went to the right one
 - Settings that only Linux has are in the subject they belong to, such as notify_through in notifications
 - The page of settings lacked proxy_password, paste_key, and what secret_storage can be
 - With flood protection on, a sound no longer keeps a different one from playing. A quit is heard along with the server notice about it. The same sound still plays once, and up to four different ones play at once
