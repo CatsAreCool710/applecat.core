@@ -347,6 +347,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>What kind of program this is. Only scripts and plugins for it are offered and loaded.</summary>
     public ClientKind Kind { get; set; }
 
+    /// <summary>
+    /// The terminal has its own way to look and speak, though its settings are those of the desktop
+    /// too. Called once, before anything uses the settings, when the program knows all it has.
+    /// </summary>
+    public void KeepTerminalSettings() => _ofTerminal ??= TerminalPreferences.Use(Preferences, SystemSettings);
+
+    private TerminalPreferences? _ofTerminal;
+
     /// <summary>Whether this program can show something of the sort now.</summary>
     public bool Can(ClientAbility ability) => Client?.Can(ability) == true;
 
@@ -2408,6 +2416,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal Settings WithoutSecrets()
     {
         var safe = Settings.Copy();
+        _ofTerminal?.Separate(safe.Preferences);
         foreach (var network in safe.Networks)
         {
             var isSecret = network.CommandsOnConnect.Exists(Commands.HasSecret);
@@ -2473,7 +2482,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Uses changed preferences everywhere.</summary>
     public void ApplyPreferences()
     {
-        ColorThemes.FollowSystem(Preferences, DataFolder, IsSystemDark);
+        if (Client is null || Can(ClientAbility.Windows))
+        {
+            ColorThemes.FollowSystem(Preferences, DataFolder, IsSystemDark);
+        }
+
         SilenceAll();
         foreach (var conversation in Networks.SelectMany(n => n.Conversations).Concat(Windows))
         {

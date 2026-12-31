@@ -646,6 +646,128 @@ public sealed class CommandTests
         Assert.EndsWith("pager", Commands.HelpAbout(t.App, t.Network.Server, "screen readers")!.Lines[^1], StringComparison.Ordinal);
     });
 
+    /// <summary>In a terminal the time on the screen is what counts, and a desktop's colors aren't known.</summary>
+    [Fact]
+    public void Settings_fit_a_terminal() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
+        t.App.Kind = ClientKind.Cli;
+        async Task<string> Say(string line)
+        {
+            _ = await Commands.TypedAsync(t.App, t.Network.Server, line);
+            return t.Network.Server.Lines[^1].Text;
+        }
+
+        var p = t.App.Preferences;
+        Assert.Equal("timestamps: off", await Say("/set timestamps off"));
+        Assert.Equal((TimePlace.None, TimePlace.None), (p.ShownTime, p.ListTime));
+        Assert.Equal("timestamps: on", await Say("/toggle timestamps"));
+        Assert.Equal((TimePlace.Before, TimePlace.Before), (p.ShownTime, p.ListTime));
+
+        // Where it already is, on doesn't move it.
+        _ = await Say("/set timestamp_screen after");
+        _ = await Say("/set timestamps on");
+        Assert.Equal(TimePlace.After, p.ShownTime);
+        _ = await Say("/set -default timestamps");
+        Assert.NotEqual(TimePlace.None, p.ShownTime);
+
+        var offered = Options.Offered(t.App);
+        Assert.DoesNotContain(offered, o => o.Name is "colortheme_day" or "colortheme_night");
+        Assert.DoesNotContain("tabs", offered.Single(o => o.Name == "activity_colors").About, StringComparison.Ordinal);
+        Assert.DoesNotContain("message box", offered.Single(o => o.Name == "autofocus_query").About, StringComparison.Ordinal);
+        Assert.Contains("only for an AppleCat with windows", await Say("/colortheme night Twilight"), StringComparison.Ordinal);
+        Assert.DoesNotContain(t.Network.Server.Lines, l => l.Text.Contains("night", StringComparison.Ordinal) && l.IsAnswer && l.Text.StartsWith("While", StringComparison.Ordinal));
+        Assert.Empty(SettingWords.InTerminalNames.Except(Options.Program.Select(o => o.Name)));
+    });
+
+    /// <summary>The desktop and the terminal share a file, and what is changed in the terminal doesn't change the desktop.</summary>
+    [Fact]
+    public void The_terminal_keeps_its_own_settings() => OneThread.Run(async () =>
+    {
+        var through = Options.OfSystem("speech", "speech_through", "Which screen reader", "auto", "orca", "fenrir");
+        async Task<TestApp> Terminal(Preferences preferences)
+        {
+            var next = new TestApp();
+            await Task.Yield();
+            next.App.Settings.Preferences = preferences;
+            next.App.SystemSettings = [through];
+            next.App.KeepTerminalSettings();
+            return next;
+        }
+
+        static string Json(Preferences p)
+        {
+            var its = p.Copy();
+            foreach (var key in its.OfSystem.Keys.Where(k => k.StartsWith("terminal.", StringComparison.Ordinal)).ToList())
+            {
+                its.OfSystem.Remove(key);
+            }
+
+            // A pattern that isn't in use is only remembered for the next time.
+            its.TimePattern = its.TimeFormat == TimeFormat.Custom ? its.TimePattern : "";
+            return System.Text.Json.JsonSerializer.Serialize(its, SettingsJson.Default.Preferences);
+        }
+
+        var desktop = new Preferences { Layout = MessageLayout.Columns, ColorTheme = new ColorTheme { Name = "Plum" }, DayColorTheme = "Plum" };
+        Assert.Null(through.Write(desktop, "orca"));
+        var before = Json(desktop);
+        await using (var same = await Terminal(desktop.Copy()))
+        {
+            // Until something is changed, nothing is kept for the terminal.
+            Assert.DoesNotContain(same.App.WithoutSecrets().Preferences.OfSystem.Keys, k => k.StartsWith("terminal.", StringComparison.Ordinal));
+        }
+
+        // Each by itself: the desktop has all as before, and the next start of the terminal has the change.
+        List<string> wrong = [];
+        var count = 0;
+        await using (var t = await Terminal(desktop.Copy()))
+        {
+            foreach (var setting in TerminalPreferences.Use(desktop.Copy(), [through]).Own)
+            {
+                foreach (var value in setting.Choices.IsEmpty ? ["1", "7", "words"] : setting.Choices)
+                {
+                    t.App.Settings.Preferences = desktop.Copy();
+                    if (setting.Write(t.App.Preferences, value) is not null)
+                    {
+                        continue;
+                    }
+
+                    count++;
+                    var changed = Json(t.App.Preferences);
+                    var saved = t.App.WithoutSecrets().Preferences;
+                    if (Json(saved) != before)
+                    {
+                        wrong.Add($"{setting.Name} {value} changes the desktop");
+                    }
+
+                    TerminalPreferences.Use(saved, [through]);
+                    if (Json(saved) != changed)
+                    {
+                        wrong.Add($"{setting.Name} {value} is lost");
+                    }
+                }
+            }
+
+            Assert.Empty(wrong);
+            Assert.InRange(count, 200, 5000);
+            t.App.Settings.Preferences = desktop.Copy();
+            t.App.Client = new ExtensionWindowTests.Program { HasWindows = false };
+            _ = await Commands.TypedAsync(t.App, t.Network.Server, "/colortheme default");
+            _ = await Commands.TypedAsync(t.App, t.Network.Server, "/set quit_message Bye");
+            var file = t.App.WithoutSecrets().Preferences;
+
+            // Colors stay apart, and what is about you and others is shared.
+            Assert.Equal(("Plum", "Plum"), (file.ColorTheme?.Name, file.DayColorTheme));
+            Assert.Contains("Bye", Options.Program.Single(o => o.Name == "quit_message").Read(file), StringComparison.Ordinal);
+
+            // The same as the desktop is a choice too, which stays when the desktop changes.
+            file.ColorTheme = null;
+            TerminalPreferences.Use(file, []);
+            Assert.Null(file.ColorTheme);
+        }
+    });
+
     /// <summary>Every link in the help goes somewhere, and what it opens is what /help and that name says.</summary>
     [Fact]
     public void Links_in_the_help_open_other_help() => OneThread.Run(async () =>

@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- ChatApp.KeepTerminalSettings, with which a program for the terminal has its own look, speech and ways to move in the settings that it shares with the desktop version
 - `Preferences.IndentsAnswers`, `ChatLine.IsAnswer` and `ChatLine.Saying`
 - `/help screenreaders` has the settings and commands that people with a screen reader look at first
 - `/set help_window on` has `/help` and a name open the help at that. `IClientActions.OpensHelp` and `ShowHelp` are for programs that show it, with a `HelpPlace` to go to, and `HelpPage.Settings` has every setting of the open program

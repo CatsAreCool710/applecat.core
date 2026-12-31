@@ -1036,6 +1036,18 @@ public static class Options
             TakesLevels = true,
         };
 
+    /// <summary>In a terminal the time on the screen is the one that counts, and reading a line by its keys goes along.</summary>
+    internal static NamedSetting<Preferences> TerminalTimestamps => Switch<Preferences>("timestamps", "The time of messages, on the screen and when you read them with Alt+Up and Alt+Down", p => p.ShownTime != TimePlace.None, (p, v) =>
+    {
+        if (v != (p.ShownTime != TimePlace.None))
+        {
+            p.ShownTime = p.ListTime = v ? TimePlace.Before : TimePlace.None;
+        }
+    }) with
+    {
+        Section = Program.First(o => o.Name == "timestamps").Section,
+    };
+
     private static NamedSetting<T> Switch<T>(string name, string about, Func<T, bool> read, Action<T, bool> write) =>
         new(name, about, OnOff, t => read(t) ? "on" : "off", (t, text) =>
             Turned(text, read(t)) is { } isOn ? Done(() => write(t, isOn)) : $"{name} is on or off")

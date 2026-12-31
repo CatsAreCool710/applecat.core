@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 
 namespace AppleCat.Core;
@@ -50,6 +51,22 @@ internal static class SettingWords
     internal static IEnumerable<string> Names => All.Select(o => o.Name).OfType<string>();
 
     internal static IEnumerable<string> Settings => All.Select(o => o.Setting);
+
+    /// <summary>What is said in another way where there are no windows.</summary>
+    private static readonly FrozenDictionary<string, string> Terminal = new Dictionary<string, string>
+    {
+        ["timestamp_list"] = "Where the time is in a line that you read with Alt+Up and Alt+Down",
+        ["timestamp_skip_answers"] = "Shows and reads what commands answer, such as /help and /names, without the time",
+        ["autofocus_query"] = "Goes to a private chat that opens because someone writes to you, or because you use /msg. Not while something is in the line you type in",
+        ["activity_colors"] = "Colors for buffers with new messages, private messages and mentions, in the status bar and the list of buffers",
+    }.ToFrozenDictionary();
+
+    internal static IEnumerable<string> InTerminalNames => Terminal.Keys;
+
+    /// <summary>A setting as it is in a terminal, where what is on the screen is also what gets read.</summary>
+    internal static NamedSetting<T> InTerminal<T>(NamedSetting<T> setting) =>
+        setting is NamedSetting<Preferences> { Name: "timestamps" } ? (NamedSetting<T>)(object)Options.TerminalTimestamps
+        : typeof(T) == typeof(Preferences) && Terminal.TryGetValue(setting.Name, out var about) ? setting with { About = about } : setting;
 
     /// <summary>A setting as this system calls it. Done twice, it stays the same.</summary>
     internal static NamedSetting<T> Here<T>(NamedSetting<T> setting)

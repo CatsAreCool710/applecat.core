@@ -162,6 +162,8 @@ public static partial class Commands
 
                     c.App.Write(c.Conversation, [.. ColorThemeExample.Lines(look, c.App.IsSystemDark)]);
                     return await Answer(c, $"{(rest.Length == 0 ? "The colors you have" : look.ColorTheme?.Name ?? "The usual colors")}: {ColorThemeExample.Words(look, c.App.IsSystemDark)}");
+                case "DAY" or "NIGHT" when Needs.WhyNot(c.App, "colortheme", what) is { } notHere:
+                    return await Problem(c, notHere);
                 case "DAY" or "NIGHT":
                     var isNight = what.Equals("night", StringComparison.OrdinalIgnoreCase);
                     var its = isNight ? preferences.NightColorTheme : preferences.DayColorTheme;
@@ -224,7 +226,15 @@ public static partial class Commands
 
         Task<bool> Use(ColorTheme? theme, string answer)
         {
-            ColorThemes.UseNow(preferences, theme, c.App.IsSystemDark);
+            if (Needs.WhyNot(c.App, "colortheme", "day") is null)
+            {
+                ColorThemes.UseNow(preferences, theme, c.App.IsSystemDark);
+            }
+            else
+            {
+                ColorThemes.Use(preferences, theme);
+            }
+
             c.App.ApplyPreferences();
             return Answer(c, answer);
         }

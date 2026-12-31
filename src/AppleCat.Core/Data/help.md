@@ -493,8 +493,8 @@ See: soundprofile, sounds
 - `/colortheme Midnight`: uses that one
 - `/colortheme default`: goes back to the usual colors, light or dark
 - `/colortheme show Twilight`: shows a few messages in its colors, and says what they are
-- `/colortheme day Lilac`: uses that one while the system has light colors. `/colortheme day off` ends that
-- `/colortheme night Twilight`: uses that one while the system has dark colors
+{desktop:- `/colortheme day Lilac`: uses that one while the system has light colors. `/colortheme day off` ends that}
+{desktop:- `/colortheme night Twilight`: uses that one while the system has dark colors}
 - `/colortheme save My colors`: keeps the colors you have now as a theme
 - `/colortheme export My colors`: makes a file of it to give to others
 - `/colortheme add ~/Downloads/plum.json`: adds a theme from such a file
@@ -1894,8 +1894,7 @@ What you do is always answered, and what comes in is spoken as you choose. These
 - `/set speech_summary on`: counts the messages of a busy channel after the first few
 - `/set speech_nick_once on`: says a nick only once for several messages in a row
 - `/format reading`: tells how messages are read when you go through them, and `/format list` lists what there is to choose from
-{desktop:- `/set timestamps off`: reads messages without their times}
-{terminal:- `/set timestamp_screen none`: leaves out the times of messages}
+- `/set timestamps off`: {desktop:reads messages without their times}{terminal:leaves out the times of messages}
 - `/set timestamp_skip_answers on`: leaves out only the times of what commands answer
 - `/view`: shows the last message by itself, with which words are bold or colored
 - `/last 3`: reads the third newest message

@@ -38,6 +38,9 @@ public static class Needs
     /// <summary>What /buffer does with splits in a window. In a terminal, the screen is split in a way of its own.</summary>
     private static readonly string[] SplitsInWindows = ["swap_splits", "split_size", "grid", "row_size"];
 
+    /// <summary>What /colortheme does by the light or dark colors of a desktop, which a terminal doesn't know.</summary>
+    private static readonly string[] ThemesOfDesktop = ["day", "night"];
+
     /// <summary>Commands and settings share no names, so one table does for both.</summary>
     private static readonly FrozenDictionary<string, ClientAbility> All = new Dictionary<ClientAbility, string>
     {
@@ -54,7 +57,7 @@ public static class Needs
             keys_conversations keys_more_buffers keys_messages keys_messages_other nicklist_roles
             keys_messages_once keys_messages_twice keys_messages_three_times keys_messages_other_once keys_messages_other_twice keys_messages_other_three_times
             suggestions speech_suggestions suggestion_keys suggestion_enter help_window spelling spelling_language spelling_words caps_lock_check
-            speech_locked away_on_lock use_status_window
+            speech_locked away_on_lock use_status_window colortheme_day colortheme_night
             """,
         [ClientAbility.Pictures] = "picture link_pictures link_picture_width pictures animations",
         [ClientAbility.TitleBar] = "color_title_bar",
@@ -85,6 +88,9 @@ public static class Needs
         set => _isMac.Value = value;
     }
 
+    /// <summary>Whether a terminal doesn't have it at all.</summary>
+    internal static bool OnlyWithWindows(string name) => All.TryGetValue(name, out var ability) && ability is ClientAbility.Windows;
+
     internal static IEnumerable<string> Names => All.Keys.Concat(OnlyWindows).Concat(NotOnLinux).Concat(NotOnMac);
 
     /// <summary>Why a command or setting that comes with AppleCat isn't in this program, or null when it is.</summary>
@@ -92,7 +98,7 @@ public static class Needs
 
     /// <summary>Why a part of a command, such as grid of /buffer, isn't in this program, or null when it is.</summary>
     internal static string? WhyNot(ChatApp app, string command, string verb) =>
-        command == "buffer" && SplitsInWindows.Contains(verb, StringComparer.OrdinalIgnoreCase) && app.Client is { } client && !client.Can(ClientAbility.Windows)
+        (command switch { "buffer" => SplitsInWindows, "colortheme" => ThemesOfDesktop, _ => [] }).Contains(verb, StringComparer.OrdinalIgnoreCase) && app.Client is { } client && !client.Can(ClientAbility.Windows)
             ? $"/{command} {verb.ToLowerInvariant()} is only for an AppleCat with windows" : null;
 
     /// <param name="can">What the program can show, or null when that isn't known yet.</param>
@@ -128,5 +134,5 @@ public static class Needs
     /// <summary>The settings that this program has, by the names they have on this system.</summary>
     internal static ImmutableArray<NamedSetting<T>> In<T>(ChatApp app, ImmutableArray<NamedSetting<T>> settings) => In(app.Client is { } client ? client.Can : null, settings);
 
-    internal static ImmutableArray<NamedSetting<T>> In<T>(Func<ClientAbility, bool>? can, ImmutableArray<NamedSetting<T>> settings) => [.. settings.Where(s => WhyNot(can, s.Name) is null).Select(SettingWords.Here)];
+    internal static ImmutableArray<NamedSetting<T>> In<T>(Func<ClientAbility, bool>? can, ImmutableArray<NamedSetting<T>> settings) => [.. settings.Where(s => WhyNot(can, s.Name) is null).Select(SettingWords.Here).Select(s => can?.Invoke(ClientAbility.Windows) == false ? SettingWords.InTerminal(s) : s)];
 }
