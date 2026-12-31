@@ -382,6 +382,52 @@ public static partial class Commands
         return await Answer(c, $"Removed {removed.Host} from {at.Title}{(config.Servers.IsEmpty ? $", which has no server now. /network remove {CommandOptions.Quoted(at.Title)} removes the network too" : "")}");
     }
 
+    /// <summary>
+    /// The network that a name or an address means, for the start. One that isn't in the list yet is added,
+    /// unless it can't be read: then there is none, and the problem says why.
+    /// </summary>
+    /// <param name="at">Which of its servers, or null when it is meant as it is set.</param>
+    internal static ChatNetwork? ServerFor(ChatApp app, string text, out int? at, out string problem)
+    {
+        (at, problem) = (null, "");
+        text = text.Trim().Trim('"');
+        if (NamedNetwork(app, text) is { } named)
+        {
+            return named;
+        }
+
+        if (CommonNetworks.Named(text) is { } common)
+        {
+            // It was in the list once, and the user removed it.
+            return app.AddNetwork(common);
+        }
+
+        var draft = NetworkDraft.Read(app, text, isServer: true);
+        if (draft.Problem is not null || (draft.At is null && draft.Server is { Port: null } server && !TypedServer.LooksLikeOne(server.Host)))
+        {
+            problem = draft.Problem ?? $"There is no network {text}. For a server without a dot in its name, add its port";
+            return null;
+        }
+
+        draft.JoinsForNow();
+        var network = draft.Network;
+        at = draft.At;
+        if (at is null || draft.ChangesKnown)
+        {
+            var done = draft.Apply();
+            if (done.Network is null)
+            {
+                problem = done.Text;
+                return null;
+            }
+
+            network = done.Network;
+            at = draft.IsFirst ? 0 : at ?? network.Config.Servers.Length - 1;
+        }
+
+        return network;
+    }
+
     /// <summary>Goes to a server right away. One that is known by its name or address is connected to as it is set.</summary>
     private static async Task<bool> GoTo(CommandCall c, string text)
     {

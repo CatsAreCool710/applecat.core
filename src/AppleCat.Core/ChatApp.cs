@@ -635,8 +635,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         TellCopiedCommands();
         await ReopenAsync();
-        Extensions.Start();
-        foreach (var network in Networks.Where(n => n.Config.ConnectAtStart && Preferences.ConnectsAtStart && !n.Config.Servers.IsEmpty).ToList())
+        if (!LeavesExtensions)
+        {
+            Extensions.Start();
+        }
+
+        foreach (var network in Networks.Where(n => !StaysOffline && n.Config.ConnectAtStart && Preferences.ConnectsAtStart && !n.Config.Servers.IsEmpty).ToList())
         {
             _ = network.ConnectAsync();
         }

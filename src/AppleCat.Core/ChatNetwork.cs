@@ -116,6 +116,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _renamed = new Dictionary<string, (string, DateTimeOffset, bool)>(Names);
         _newKeys = new Dictionary<string, string>(Names);
         _linkKeys = new Dictionary<string, string>(Names);
+        _wished = new HashSet<string>(Names);
         _joinsAsked = new HashSet<string>(Names);
         _claimed = new Dictionary<string, JoinedEvent>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
@@ -800,7 +801,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!IsConnected)
         {
-            Nick = config.Nick;
+            Nick = App.NickForNow ?? config.Nick;
         }
 
         OnPropertyChanged(nameof(Title));
@@ -957,7 +958,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Host = c.Host.Trim(),
             Port = c.Port,
             UseTls = c.UseTls,
-            Nick = c.Nick.Trim(),
+            Nick = (App.NickForNow ?? c.Nick).Trim(),
             OtherNicks = [.. (c.OtherNicks.Count > 0 ? c.OtherNicks : [.. App.Preferences.AlternateNicks.Split(' ', StringSplitOptions.RemoveEmptyEntries)]).Where(n => n != c.Nick.Trim())],
             UserName = Text(c.UserName),
             RealName = Text(c.RealName),
@@ -1000,7 +1001,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
-            Channels = [.. c.Channels.Where(ch => JoinsOnConnect(ch) || (ch is { Keeping: ChannelKeeping.ForNow, IsLeft: false } && (its.Rejoins == RejoinKind.All || !ch.WasJoined))).Select(ch => new ChannelToJoin(ch.Name, _linkKeys.GetValueOrDefault(ch.Name) ?? (ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null)) { WasJoined = ch.WasJoined })],
+            Channels = [.. c.Channels.Where(ch => JoinsOnConnect(ch) || _wished.Contains(ch.Name) || (ch is { Keeping: ChannelKeeping.ForNow, IsLeft: false } && (its.Rejoins == RejoinKind.All || !ch.WasJoined))).Select(ch => new ChannelToJoin(ch.Name, _linkKeys.GetValueOrDefault(ch.Name) ?? (ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null)) { WasJoined = ch.WasJoined })],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = c.ProxyUse != ProxyUse.On ? UsesProxy ? App.Proxy : null : new ProxySettings
             {
@@ -4789,6 +4790,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             App.Secrets.Keep(Core.Secrets.ChannelKey(Config.Id, e.Channel), key);
         }
 
+        _wished.Remove(e.Channel);
         var hadLinkKey = _linkKeys.Remove(e.Channel);
         var where = Open(e.Channel, ConversationKind.Channel);
         where.IsIn = true;
@@ -4967,7 +4969,21 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             _newKeys[channel] = _linkKeys[channel] = key;
         }
 
+        // Even when it isn't joined on connecting otherwise, or was left on another device.
+        _wished.Add(channel);
         RememberChannel(channel);
+        Config.Channels.Find(c => Names.Equals(c.Name, channel))?.WasJoined = false;
+        RefreshSettings();
+    }
+
+    /// <summary>Channels to join as soon as there is a connection, because the user asked for them.</summary>
+    private readonly HashSet<string> _wished;
+
+    /// <summary>Connects with another nick than the one in the settings from now on.</summary>
+    internal void UseForNow(string nick)
+    {
+        Nick = nick;
+        RefreshSettings();
     }
 
     /// <summary>Takes a channel that was left or closed out of the settings, unless the user chose to have it there.</summary>

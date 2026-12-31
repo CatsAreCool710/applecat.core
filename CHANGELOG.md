@@ -6,6 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `StartOptions` reads what every AppleCat can be started with: `--connect`, `--join`, `--nick`, `--command`, `--no-connect`, `--no-scripts`, `--temp` and others. `ChatApp.Take` and `ChatApp.FollowAsync` do it, `StartOptions.ToText` hands it to a copy that is running, and `TemporaryData` has the folders for `--temp`
+- `/set autojoin_joined on` has every channel that is joined joined again on every start, as it was before
 - ChatApp.KeepTerminalSettings, with which a program for the terminal has its own look, speech and ways to move in the settings that it shares with the desktop version
 - `Preferences.IndentsAnswers`, `ChatLine.IsAnswer` and `ChatLine.Saying`
 - `/help screenreaders` has the settings and commands that people with a screen reader look at first
@@ -280,6 +282,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- A channel that is joined is joined for now: `ChannelConfig.Keeping` says whether the user chose it for every start. `ChatApp.WillGoOn` is for programs that start again right away, so that they are back in all channels
 - HelpPage.Settings says all that /help does about each subject and setting, with examples and links to what else to read. It takes the address of the page with the commands for those links
 - `IClientActions.ShowHelp` takes a `HelpText`: the title and lines of what `/help` says, a `Body` in HTML with links to other help, and `Find` for what a link asks for. It takes the place of `HelpPlace`
 - Names of commands, settings, sounds and aliases are completed in alphabetical order, and so is what comes after `/help`, `/ns`, `/cs` and `/znc`. What is between two words comes before letters

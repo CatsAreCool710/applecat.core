@@ -151,6 +151,13 @@ public static class CommonNetworks
         return original;
     }
 
+    /// <summary>The settings for one that is new in the list, or null when none is called that.</summary>
+    internal static NetworkConfig? Named(string name)
+    {
+        var at = Array.FindIndex(All, n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return at < 0 ? null : Make(All[at]);
+    }
+
     /// <summary>Adds those that aren't there, once. Any that the user removes later stay away.</summary>
     internal static Settings AddTo(Settings settings)
     {
