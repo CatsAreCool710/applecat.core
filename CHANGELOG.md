@@ -6,6 +6,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- Six more sounds for going to another buffer, off at first: `SwitchedShared` for one with several channels, `SwitchedItem` for another channel in the same buffer, `SwitchedStatus` for a Status window, `SwitchedWindow` for a buffer of the user's own without a channel, `SwitchedEncrypted` for an encrypted private chat and `SwitchedSplit` for another split
 - AppleCat says once when a server refused the safer login and got the password itself, and how to never send it. With `/network set sasl_method scram_sha256`, `/login` doesn't tell it to NickServ or in another way either
 - `StartOptions` reads what every AppleCat can be started with: `--connect`, `--join`, `--nick`, `--command`, `--no-connect`, `--no-scripts`, `--temp` and others. `ChatApp.Take` and `ChatApp.FollowAsync` do it, `StartOptions.ToText` hands it to a copy that is running, and `TemporaryData` has the folders for `--temp`
 - `/set sound_typing` and `/set speech_typing` choose from where typing is told: `TypingFrom.Off`, `Current`, `Private` or `All`. `/chanset` has both for one buffer, with `sound_typing_background` and `speech_typing_background`. From another buffer the place is said, as `Conversation.TypingNotice` has it

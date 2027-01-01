@@ -116,6 +116,73 @@ public sealed class SharedBufferTests
     });
 
     [Fact]
+    public void Each_kind_of_buffer_can_have_its_own_sound_when_the_user_goes_there() => OneThread.Run(async () =>
+    {
+        await using var t = Three(out var birds, out var cats, out var dogs);
+        t.App.Preferences.LimitsSounds = false;
+        t.App.IsActive = true;
+        Assert.True(t.App.Share(cats, dogs));
+        Assert.True(await Type(t, "/buffer new mentions"));
+        var own = t.App.Current!;
+        Assert.Equal(ConversationKind.Window, own.Kind);
+
+        async Task<SoundEvent[]> Goes(params Conversation[] places)
+        {
+            // The same one is only heard four times a second, by the real clock.
+            t.Sounds.Clear();
+            foreach (var place in places)
+            {
+                await Task.Delay(260);
+                t.App.Current = place;
+            }
+
+            return [.. t.Sounds];
+        }
+
+        // All are off at first. A buffer that was only just made is heard as that.
+        await Goes(cats, own, birds);
+        Assert.Empty(await Goes(cats, dogs, t.Network.Server, own, birds));
+        foreach (var sound in new[] { SoundEvent.SwitchedShared, SoundEvent.SwitchedItem, SoundEvent.SwitchedStatus, SoundEvent.SwitchedWindow })
+        {
+            t.App.Preferences.SoundSwitches[sound] = true;
+        }
+
+        Assert.Equal([SoundEvent.SwitchedShared, SoundEvent.SwitchedItem, SoundEvent.SwitchedStatus, SoundEvent.SwitchedWindow], await Goes(cats, dogs, t.Network.Server, own, birds));
+
+        // Without its own, it has the one for any buffer, but nothing goes elsewhere in the same buffer.
+        t.App.Preferences.SoundSwitches.Clear();
+        t.App.Preferences.SoundSwitches[SoundEvent.Switched] = true;
+        Assert.Equal(Enumerable.Repeat(SoundEvent.Switched, 4), await Goes(cats, dogs, t.Network.Server, own, birds));
+
+        // A single channel in a buffer of the user's is a channel, and closing one of two isn't going anywhere.
+        t.App.Preferences.SoundSwitches[SoundEvent.SwitchedItem] = true;
+        await Goes(cats, dogs);
+        t.Sounds.Clear();
+        Assert.True(await Type(t, "/buffer name pets"));
+        await t.Network.CloseAsync(dogs);
+        Assert.Same(cats, t.App.Current);
+        Assert.DoesNotContain(SoundEvent.SwitchedItem, t.Sounds);
+        t.App.Preferences.SoundSwitches[SoundEvent.SwitchedChannel] = true;
+        Assert.Equal([SoundEvent.Switched, SoundEvent.SwitchedChannel], await Goes(own, cats));
+
+        // An encrypted private chat, which is heard as a private chat without its own.
+        Assert.True(await Type(t, "/query ann"));
+        var ann = t.App.Current!;
+        Assert.True(await Type(t, "/setkey cbc:correct-horse"));
+        t.App.Preferences.SoundSwitches[SoundEvent.SwitchedPrivate] = true;
+        await Goes(own);
+        Assert.Equal([SoundEvent.SwitchedPrivate], await Goes(ann));
+        t.App.Preferences.SoundSwitches[SoundEvent.SwitchedEncrypted] = true;
+        Assert.Equal([SoundEvent.Switched, SoundEvent.SwitchedEncrypted], await Goes(own, ann));
+
+        // From one split to another. What comes into the same split is heard by its kind.
+        Assert.Null(t.App.Splits.Open(cats, isBelow: false));
+        Assert.Equal([SoundEvent.SwitchedEncrypted, SoundEvent.SwitchedChannel], await Goes(ann, cats));
+        t.App.Preferences.SoundSwitches[SoundEvent.SwitchedSplit] = true;
+        Assert.Equal([SoundEvent.SwitchedSplit, SoundEvent.SwitchedSplit, SoundEvent.Switched], await Goes(ann, cats, own));
+    });
+
+    [Fact]
     public void Items_are_moved_to_a_number_or_name_and_brought_here() => OneThread.Run(async () =>
     {
         await using var t = Three(out var birds, out var cats, out var dogs);

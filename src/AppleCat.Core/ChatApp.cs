@@ -1684,6 +1684,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         var isSameBuffer = oldValue is not null && newValue is not null && oldValue.Buffer == newValue.Buffer;
         newValue?.Buffer.TalkIs(newValue);
+        var isBeside = !isSameBuffer && Splits.Of(oldValue) is not null && Splits.Of(newValue) is not null;
         Splits.Follow(newValue?.Buffer);
         if (newValue is { Kind: not ConversationKind.Window })
         {
@@ -1705,8 +1706,14 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             Leave(oldValue);
             if (oldValue is not null && newValue is not null)
             {
-                SoundOpened(newValue.Buffer);
+                SoundOpened(newValue.Buffer, isBeside);
             }
+        }
+        else if (oldValue != newValue && !_isOpeningOrClosing)
+        {
+            // Typing goes to another channel of the same buffer.
+            _backTo = null;
+            OwnSound(SoundEvent.SwitchedItem);
         }
 
         if (oldValue is not null)
@@ -1844,7 +1851,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal void SoundClosed() => OwnSound(SoundEvent.BufferClosed);
 
     /// <summary>Tells one that the user just opened from one that was there.</summary>
-    private void SoundOpened(Conversation buffer)
+    /// <param name="isBeside">It was there already, in another split than the one that the user was at.</param>
+    private void SoundOpened(Conversation buffer, bool isBeside)
     {
         var isBack = buffer == _backTo;
         _backTo = null;
@@ -1862,11 +1870,24 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             return;
         }
 
-        // Its own sound, or the one for any buffer.
-        var own = isBack ? SoundEvent.SwitchedBack : buffer.IsPrivate ? SoundEvent.SwitchedPrivate
-            : buffer.Kind == ConversationKind.Channel ? SoundEvent.SwitchedChannel : SoundEvent.Switched;
-        OwnSound(Sounds.IsOn(Preferences, own) ? own : SoundEvent.Switched, SoundEvent.Switched);
+        // The first that is on, from what says most to the one for any buffer.
+        var kind = SoundOfGoingTo(buffer);
+        SoundEvent[] fitting = isBack ? [SoundEvent.SwitchedBack]
+            : [.. isBeside ? [SoundEvent.SwitchedSplit] : Array.Empty<SoundEvent>(), kind, .. kind == SoundEvent.SwitchedEncrypted ? [SoundEvent.SwitchedPrivate] : Array.Empty<SoundEvent>()];
+        OwnSound(fitting.FirstOrDefault(s => Sounds.IsOn(Preferences, s), SoundEvent.Switched), SoundEvent.Switched);
     }
+
+    /// <summary>By what is in it: one channel or chat in a buffer of the user's own sounds as it does elsewhere.</summary>
+    private static SoundEvent SoundOfGoingTo(Conversation buffer) => buffer switch
+    {
+        { IsStatus: true } => SoundEvent.SwitchedStatus,
+        { Parts.Count: > 1 } => SoundEvent.SwitchedShared,
+        { Kind: ConversationKind.Window, Parts: [var only] } => SoundOfGoingTo(only),
+        { IsPrivate: true, IsEncrypted: true } => SoundEvent.SwitchedEncrypted,
+        { IsPrivate: true } => SoundEvent.SwitchedPrivate,
+        { Kind: ConversationKind.Channel } => SoundEvent.SwitchedChannel,
+        _ => SoundEvent.SwitchedWindow,
+    };
 
     /// <summary>Plays a sound for the user to hear it, whatever is turned off.</summary>
     /// <param name="files">Those of a theme to try, or null for the sounds in use.</param>

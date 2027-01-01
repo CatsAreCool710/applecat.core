@@ -102,6 +102,12 @@ public enum SoundEvent
     SwitchedPrivate,
     SwitchedChannel,
     SwitchedBack,
+    SwitchedShared,
+    SwitchedItem,
+    SwitchedStatus,
+    SwitchedWindow,
+    SwitchedEncrypted,
+    SwitchedSplit,
 }
 
 /// <summary>The conversations whose messages and events have a sound.</summary>
@@ -215,7 +221,13 @@ public static class Sounds
         Free(SoundEvent.CommandFailed, "Buffers and commands", "A command didn't work"),
         Free(SoundEvent.Switched, "Buffers and commands", "You go to another buffer") with { IsUsuallyOn = false },
         Free(SoundEvent.SwitchedPrivate, "Buffers and commands", "You go to a private chat") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedEncrypted, "Buffers and commands", "You go to an encrypted private chat") with { IsUsuallyOn = false },
         Free(SoundEvent.SwitchedChannel, "Buffers and commands", "You go to a channel") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedShared, "Buffers and commands", "You go to a buffer with several channels") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedItem, "Buffers and commands", "You go to another channel in the same buffer") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedStatus, "Buffers and commands", "You go to a Status window") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedWindow, "Buffers and commands", "You go to a buffer of your own without a channel") with { IsUsuallyOn = false },
+        Free(SoundEvent.SwitchedSplit, "Buffers and commands", "You go to another split") with { IsUsuallyOn = false },
         Free(SoundEvent.SwitchedBack, "Buffers and commands", "You go back to where you were") with { IsUsuallyOn = false },
         Free(SoundEvent.Copied, "Buffers and commands", "Something is copied") with { IsUsuallyOn = false },
         Free(SoundEvent.Edge, "Buffers and commands", "First or last message") with { IsUsuallyOn = false },
