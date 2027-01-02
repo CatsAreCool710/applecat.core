@@ -143,7 +143,7 @@ public sealed class FileTests : IDisposable
     [InlineData("quit")]
     [InlineData("remove")]
     [InlineData("stop")]
-    public void A_partial_file_survives_leaving_unless_the_user_stopped_it(string why) => OneThread.Run(async () =>
+    public void A_part_from_before_survives_leaving_and_stopping(string why) => OneThread.Run(async () =>
     {
         using var server = new ScriptedServer();
         using var peer = DccListener.Open(0, 0);
@@ -215,16 +215,8 @@ public sealed class FileTests : IDisposable
 
         Assert.False(await taking.WaitAsync(limit.Token));
         var kept = store.Load().PartialFiles;
-        if (why == "stop")
-        {
-            Assert.False(File.Exists(part.Path));
-            Assert.Empty(kept);
-        }
-        else
-        {
-            Assert.Equal(part.Path, Assert.Single(kept).Path);
-            Assert.Equal(content[..262_144], await File.ReadAllBytesAsync(part.Path, Stop));
-        }
+        Assert.Equal(part.Path, Assert.Single(kept).Path);
+        Assert.Equal(content[..262_144], await File.ReadAllBytesAsync(part.Path, Stop));
     });
 
     [Fact]

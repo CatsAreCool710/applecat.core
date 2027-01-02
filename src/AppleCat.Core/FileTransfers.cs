@@ -341,19 +341,22 @@ public sealed class FileTransfers(ChatApp app)
                 throw new IOException("No data received.");
             }
 
-            transfer.Path = Finish(file.Name, transfer.Name);
+            // All of it is here, and from now on it stays, whatever goes wrong.
+            var part = file.Name;
             file = null;
             Forget(partial);
+            var path = await FinishAsync(part, transfer.Name, transfer.Stop.Token);
+            transfer.Path = path ?? part;
             app.Notify(Received, listener => listener(transfer.Path));
             To(transfer, TransferState.Done);
-            Tell(transfer, transfer.Size is null ? $"Received {Uploads.Size(transfer.Moved)} of {transfer.Name}. Its size wasn't told"
+            Tell(transfer, path is null ? $"Received {transfer.Name} from {transfer.Nick}, but it can't be given that name. It is here: {part}"
+                : transfer.Size is null ? $"Received {Uploads.Size(transfer.Moved)} of {transfer.Name}. Its size wasn't told"
                 : $"Received {transfer.Name} from {transfer.Nick}", SoundEvent.DccDone);
             return true;
         }
         catch (Exception e) when (IsTrouble(e))
         {
-            await Keep(transfer, file, partial);
-            return Broke(transfer, e);
+            return Broke(transfer, e, await Keep(transfer, file, partial));
         }
         finally
         {
@@ -674,20 +677,23 @@ public sealed class FileTransfers(ChatApp app)
         app.Extensions.OnFile(transfer);
     }
 
-    private bool Broke(FileTransfer transfer, Exception e)
+    /// <param name="transfer">What came to nothing.</param>
+    /// <param name="e">Why.</param>
+    /// <param name="left">What became of the part that was here, as the rest of a sentence.</param>
+    private bool Broke(FileTransfer transfer, Exception e, string left = "")
     {
         var isStopped = e is OperationCanceledException && transfer.Problem.Length == 0;
-        return Fail(transfer, transfer.Problem.Length > 0 ? transfer.Problem : isStopped ? "Stopped"
-            : e is TimeoutException ? DccWay.NoAnswer(transfer.Nick, AnswerWithin) : DccWay.Ended(e, transfer.Nick, transfer.Way), isStopped);
+        return Fail(transfer, (transfer.Problem.Length > 0 ? transfer.Problem : isStopped ? "Stopped"
+            : e is TimeoutException ? DccWay.NoAnswer(transfer.Nick, AnswerWithin) : DccWay.Ended(e, transfer.Nick, transfer.Way)) + left, isStopped, left);
     }
 
-    private bool Fail(FileTransfer transfer, string problem, bool isStopped = false)
+    private bool Fail(FileTransfer transfer, string problem, bool isStopped = false, string left = "")
     {
         transfer.Problem = problem;
         To(transfer, TransferState.Failed);
         if (isStopped)
         {
-            app.Announcer.Answer($"{transfer.Title} stopped");
+            app.Announcer.Answer($"{transfer.Title} stopped{left}");
         }
         else
         {
@@ -837,6 +843,37 @@ public sealed class FileTransfers(ChatApp app)
         }
     }
 
+    /// <summary>
+    /// Gives a file that is here the name it has. Another program, such as a virus scanner, can hold on to it
+    /// for a moment. Null when it still can't be done after a few seconds.
+    /// </summary>
+    private async Task<string?> FinishAsync(string part, string name, CancellationToken stop)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            try
+            {
+                return Finish(part, name);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (tries == 10)
+                {
+                    return null;
+                }
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500), app.Clock, stop);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+        }
+    }
+
     private static string Finish(string part, string name)
     {
         var folder = Path.GetDirectoryName(part)!;
@@ -874,37 +911,46 @@ public sealed class FileTransfers(ChatApp app)
         }
     }
 
-    /// <summary>Keeps what came of a file that broke off, but not of one that the user stopped.</summary>
-    private async Task Keep(FileTransfer transfer, FileStream? file, PartialFile? partial)
+    /// <summary>
+    /// Keeps what came of a file that broke off, and what was here before. Of a new one that the user stopped,
+    /// nothing stays. Returns what to tell of that, as the rest of a sentence.
+    /// </summary>
+    private async Task<string> Keep(FileTransfer transfer, FileStream? file, PartialFile? partial)
     {
         if (file is null)
         {
-            return;
+            return "";
         }
 
         try
         {
             await file.DisposeAsync();
-            if (partial is not null && !transfer.StoppedByUser)
-            {
-                return;
-            }
-
             var have = new FileInfo(file.Name) is { Exists: true } info ? info.Length : 0;
-            if (transfer.StoppedByUser || transfer.Size is not { } size || have == 0 || have >= size)
+            if (have > 0 && have >= transfer.Size)
             {
                 Forget(partial);
-                File.Delete(file.Name);
+                return $". All of it is here: {file.Name}";
             }
-            else
+
+            if (partial is not null)
             {
-                app.Settings.PartialFiles.Add(new PartialFile { Network = transfer.Network.Config.Id, Nick = transfer.Nick, Name = transfer.Name, Size = size, Path = file.Name });
-                app.SaveSoon();
+                return transfer.StoppedByUser ? ". What you have of it stays, to go on with when it's offered again" : "";
             }
+
+            if (transfer.StoppedByUser || transfer.Size is not { } size || have == 0)
+            {
+                File.Delete(file.Name);
+                return have == 0 ? "" : transfer.StoppedByUser ? ". What had arrived was deleted" : ". What had arrived was deleted, because its size wasn't told";
+            }
+
+            app.Settings.PartialFiles.Add(new PartialFile { Network = transfer.Network.Config.Id, Nick = transfer.Nick, Name = transfer.Name, Size = size, Path = file.Name });
+            app.SaveSoon();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             app.Report(e);
         }
+
+        return "";
     }
 }

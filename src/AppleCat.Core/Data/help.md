@@ -1365,6 +1365,7 @@ Goes straight to the other person, without the server. You see each other's addr
 - `/dcc trust ann`: takes files up to 1 GB from the account ann without asking. Without a name, it lists those accounts
 - `/dcc trust -remove ann`: asks again
 - `/dcc show ann`: opens the folder with the last file from or for ann
+- `/dcc close ann`: stops or declines a file. What had arrived of a new one is deleted. A part that you had before stays
 
 One of you has to let the other connect. When that fails, AppleCat says who tried to connect to which address and port, and what went wrong. It is in the buffer of the server too. An address that starts with 10, 192.168 or 172.16 to 172.31 only works inside the same network.
 

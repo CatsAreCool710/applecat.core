@@ -272,6 +272,63 @@ public sealed class DccReasonTests : IDisposable
         Assert.False(await other.WaitAsync(TimeSpan.FromSeconds(20), Stop));
     });
 
+    /// <summary>Elsewhere a file can get another name while a program has it open.</summary>
+    public static bool IsWindows => OperatingSystem.IsWindows();
+
+    [Theory(Skip = "Only Windows keeps a file that is open from getting another name", SkipUnless = nameof(IsWindows))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_file_that_is_here_is_never_deleted(bool letsGo) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        using var peer = DccListener.Open(0, 0);
+        var file = await Offer(t, $"SEND cat.png 2130706433 {peer.Port} 20");
+        var taking = t.App.Files.AcceptAsync(file);
+        await using var ann = await peer.AcceptAsync(Stop);
+        var part = Path.Combine(_folder, "cat.png.part");
+        await using (new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            await ann.WriteAsync(new byte[20], Stop);
+            if (letsGo)
+            {
+                await Task.Delay(700, Stop);
+                Assert.False(taking.IsCompleted);
+            }
+            else
+            {
+                Assert.True(await taking.WaitAsync(TimeSpan.FromSeconds(30), Stop));
+            }
+        }
+
+        Assert.True(await taking.WaitAsync(TimeSpan.FromSeconds(30), Stop));
+        Assert.Equal(letsGo ? Path.Combine(_folder, "cat.png") : part, file.Path);
+        Assert.Equal(20, new FileInfo(file.Path).Length);
+        Assert.Equal(!letsGo, t.Listener.Said.Exists(s => s.Contains("can't be given that name. It is here: " + part, StringComparison.Ordinal)));
+    });
+
+    [Fact]
+    public void Stopping_a_new_file_says_that_what_had_arrived_is_gone() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        using var peer = DccListener.Open(0, 0);
+        var port = peer.Port;
+        var file = await Offer(t, $"SEND cat.png 2130706433 {port} 20");
+        Assert.Null(t.App.WhatClosingCutsOff());
+        var taking = t.App.Files.AcceptAsync(file);
+        await using var ann = await peer.AcceptAsync(Stop);
+        await ann.WriteAsync(new byte[10], Stop);
+        await t.Until(() => file.Moved == 10, "half of it");
+        Assert.Equal($"cat.png from ann, 50% of 20 bytes, connected to 127.0.0.1 port {port}", file.ToString());
+        Assert.Equal("If AppleCat closes now, this is cut off: cat.png from ann (50%). Close anyway?", t.App.WhatClosingCutsOff());
+        t.App.Files.Stop(file);
+        Assert.False(await taking.WaitAsync(TimeSpan.FromSeconds(20), Stop));
+        Assert.Contains("! cat.png from ann stopped. What had arrived was deleted", t.Listener.Said);
+        Assert.Empty(Directory.GetFiles(_folder));
+        Assert.Null(t.App.WhatClosingCutsOff());
+    });
+
     [Fact]
     public void A_file_that_breaks_off_says_who_had_connected() => OneThread.Run(async () =>
     {
