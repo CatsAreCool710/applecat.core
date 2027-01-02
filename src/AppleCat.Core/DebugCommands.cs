@@ -25,11 +25,11 @@ namespace AppleCat.Core;
 /// <summary>Commands for finding out what goes wrong, and for people who make scripts, plugins and sound themes.</summary>
 public static partial class Commands
 {
-    private const string DebugUsage = "[events [NAME], sounds, hooks [NAME], time COMMAND, line [NUMBER], text TEXT, errors, memory, or off]";
+    private const string DebugUsage = "[speech [on, off or NUMBER], events [NAME], sounds, hooks [NAME], time COMMAND, line [NUMBER], text TEXT, errors, memory, or off]";
 
     private static IEnumerable<Command> DebugCommands() =>
     [
-        new("debug", DebugUsage, "Shows what goes on inside AppleCat: the events that scripts get, why a sound didn't play, all about a message, and more", Debug),
+        new("debug", DebugUsage, "Shows what goes on inside AppleCat: why something wasn't spoken or had no sound, the events that scripts get, all about a message, and more", Debug),
         new("rawlog", "[open [FILE], close or -window]", "Writes every line to and from the servers to a file, without passwords, or shows them. Alone, it says whether there is a file", RawLogOf),
         new("recv", "LINE", "Acts as if the server had sent a line, to try out a script, a sound or a filter", Receive),
     ];
@@ -81,11 +81,33 @@ public static partial class Commands
         switch (what.ToUpperInvariant())
         {
             case "":
-                return await Answer(c, $"Events are {Now(app.Debugging.ShowsEvents)}, sounds are {Now(app.Debugging.ShowsSounds)}, and {(app.RawLog.Path is null ? "there is no raw log" : "a raw log is written")}. /help debug has more");
+                return await Answer(c, $"Events are {Now(app.Debugging.ShowsEvents)}, sounds are {Now(app.Debugging.ShowsSounds)}, what isn't spoken is {Now(app.Hearing.IsShown)}, and {(app.RawLog.Path is null ? "there is no raw log" : "a raw log is written")}. /help debug has more");
             case "OFF":
                 app.Debugging.ShowEvents(null);
                 app.Debugging.ShowSounds(null);
-                return await Answer(c, "Events and sounds aren't shown any more");
+                app.Hearing.Show(null);
+                return await Answer(c, "Events, sounds and what isn't spoken aren't shown any more");
+            case "SPEECH" when rest.Equals("on", StringComparison.OrdinalIgnoreCase):
+                app.Hearing.Show(c.Conversation);
+                return await Answer(c, "What isn't spoken or has no sound is shown here, with the reason. /debug speech off ends it");
+            case "SPEECH" when rest.Equals("off", StringComparison.OrdinalIgnoreCase):
+                app.Hearing.Show(null);
+                return await Answer(c, "What isn't spoken isn't shown any more. /debug speech alone still has the last of it");
+            case "SPEECH":
+                var most = 20;
+                if (rest.Length > 0 && (!int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out most) || most == 0))
+                {
+                    return await Usage(c, "debug");
+                }
+
+                var (held, all) = app.Hearing.Held(most);
+                app.Write(c.Conversation,
+                [
+                    .. app.Hearing.Now(),
+                    all == 0 ? "Nothing was held back since AppleCat started" : held.Count == all ? "Held back:" : $"Held back, {held.Count} of {all}. /debug speech {all} has them all:",
+                    .. held,
+                ]);
+                return true;
             case "EVENTS" when rest.Equals("off", StringComparison.OrdinalIgnoreCase):
                 app.Debugging.ShowEvents(null);
                 return await Answer(c, "Events aren't shown any more");

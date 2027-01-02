@@ -92,6 +92,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         StartedAt = Clock.GetTimestamp();
         _startedOn = Clock.GetUtcNow();
         Wording = new Wording(() => Preferences);
+        Hearing = new Hearing(this);
         Announcer = new Announcer(this, speaker);
         DropPassingChannels(settings);
         FindSecrets();
@@ -442,6 +443,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>What /debug shows.</summary>
     internal Debugging Debugging { get; } = new();
+
+    /// <summary>What became of what was to be heard. The program reports what it couldn't speak or play.</summary>
+    public Hearing Hearing { get; }
 
     internal RawLog RawLog => field ??= new RawLog(this);
 
@@ -986,6 +990,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
     /// <summary>While something is filled in that mustn't have what is being typed.</summary>
     internal bool HidesInput { get; set; }
+
+    /// <summary>Why nothing is heard of a hidden command, in words for /debug speech.</summary>
+    internal const string Hushed = "it belongs to a command that a script or a ^ before it hides";
 
     /// <summary>A script stopped the event that is being worked on: what it changes still counts, but it isn't told.</summary>
     internal bool IsQuiet { get; set; }
@@ -1803,11 +1810,19 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     internal bool Sound(SoundEvent sound, Conversation? where, TimeSpan age = default, string? from = null, bool isPrivate = false, bool isChosen = false, bool isWithAnother = false, bool isPreview = false)
     {
         var whyNot = WhySilent(sound, where, from, isPrivate, isChosen || isPreview, isPreview)
-            ?? (isWithAnother || _gate.Lets(sound, age) ? null : "too many sounds at once, or it is about something old")
+            ?? (isWithAnother || _gate.Lets(sound, age) ? null : TooMany)
             ?? HoldsSound?.Invoke(sound)
             ?? (Extensions.OnSound(sound) ? null : "a script or plugin stopped it");
         Debugging.Sounded(Sounds.Of(sound).File, whyNot);
-        if (whyNot is null)
+        if (whyNot is not null)
+        {
+            // Nobody misses one that is off as AppleCat comes.
+            if ((Sounds.Of(sound).IsUsuallyOn || Sounds.IsOn(Preferences, sound)) && !(sound == SoundEvent.Typing && where is { HasTypingSound: false }))
+            {
+                Hearing.NotSounded(where, Sounds.Of(sound).File, whyNot);
+            }
+        }
+        else
         {
             if (sound is SoundEvent.SendFailed or SoundEvent.ConnectFailed or SoundEvent.DccFailed or SoundEvent.IdentifyFailed)
             {
@@ -1819,6 +1834,8 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         return whyNot is null;
     }
+
+    private const string TooMany = "too many sounds at once, or it is about something old";
 
     /// <summary>When something that went wrong was heard last.</summary>
     private long? _failedAt;
@@ -1941,8 +1958,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
         // One who is wanted everywhere plays as if it were about no conversation.
         var isAnywhere = Preferences.PersonSoundsEverywhere || IsHeard(where);
-        if (where.IsMuted || !isAnywhere || (where.MutesSounds && !Preferences.PersonSoundsWhereMuted))
+        if ((where.IsMuted ? "the buffer is muted" : !isAnywhere ? "its buffer isn't open"
+            : where.MutesSounds && !Preferences.PersonSoundsWhereMuted ? "sounds are off for its buffer" : null) is { } why)
         {
+            Hearing.NotSounded(where, its.Sound, why);
             return true;
         }
 
@@ -1959,7 +1978,12 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
 
             return false;
         }
-        else if (!Quiet.Holds(nick, isPrivate) && (isWithAnother || _gate.Lets(isPrivate ? SoundEvent.Private : SoundEvent.Message)))
+        else if ((Quiet.Holds(nick, isPrivate) ? "do not disturb is on"
+            : isWithAnother || _gate.Lets(isPrivate ? SoundEvent.Private : SoundEvent.Message) ? null : TooMany) is { } held)
+        {
+            Hearing.NotSounded(where, its.Sound, held);
+        }
+        else
         {
             // Many at once are held back like the sound that it is in the place of.
             SoundFile(file, nick);
@@ -2028,8 +2052,10 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     /// <summary>Plays the file of a script or plugin, under the same settings as AppleCat's own sounds. False when it stays silent.</summary>
     internal bool SoundFile(string path, string about, bool isPreview = false)
     {
-        if (!Preferences.PlaysSounds || (!IsActive && !Preferences.PlaysSoundsInBackground) || IsQuiet || (!isPreview && Quiet.SystemMutesSounds))
+        if ((!Preferences.PlaysSounds ? "sounds are off" : !IsActive && !Preferences.PlaysSoundsInBackground ? "AppleCat is in the background"
+            : IsQuiet ? "a script stopped the event" : !isPreview && Quiet.SystemMutesSounds ? "the system is quiet" : null) is { } why)
         {
+            Hearing.NotSounded(null, Path.GetFileName(path), why);
             return false;
         }
 
@@ -2118,6 +2144,11 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(texts);
         if (IsHushed)
         {
+            if (isSpoken)
+            {
+                Hearing.NotSpoken(here, texts.FirstOrDefault() ?? "", Hushed);
+            }
+
             return;
         }
 
@@ -2142,6 +2173,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (IsHushed)
         {
+            Hearing.NotSpoken(where, text, Hushed);
             return;
         }
 
@@ -2163,6 +2195,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         if (IsHushed)
         {
+            Hearing.NotSpoken(where, text, Hushed);
             return;
         }
 
@@ -2251,6 +2284,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
             SaveSoon();
         }
 
+        Hearing.Tick();
         Announcer.Tick();
         Remind();
         TellTest();

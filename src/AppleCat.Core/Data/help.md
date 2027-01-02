@@ -252,7 +252,7 @@ Words are found in any order. These narrow it down, here and in find, gsearch an
 See: find, gsearch, lastlog
 
 ## debugreport
-It has the versions, the settings that you changed and the latest errors. Nicks, channels, networks, addresses, messages and passwords are left out. Read it before you send it.
+It has the versions, what speaks and whether the system is quiet, the settings that you changed and the latest errors. Nicks, channels, networks, addresses, messages and passwords are left out. Read it before you send it.
 - `/debugreport`: shows the report
 See: help, set
 
@@ -1713,6 +1713,9 @@ For when something goes wrong, and for people who make scripts, plugins and soun
 
 ## debug
 What it shows is only for you.
+- `/debug speech`: when you heard nothing, this says why. It tells what took the last text, such as your screen reader, whether the system is quiet, and the last things that weren't spoken or had no sound, each with the time, the buffer and the reason. It is always kept, but only until AppleCat closes
+- `/debug speech 50`: up to 50 of them instead of 20
+- `/debug speech on`: shows each further one as it happens, until `/debug speech off`
 - `/debug events`: shows each thing that happens, as scripts get it, until `/debug events off`
 - `/debug events message`: only messages. `/debug events list` has all the names
 - `/debug sounds`: shows each sound as it plays, or why it didn't
@@ -1722,6 +1725,7 @@ What it shows is only for you.
 - `/debug time /names`: runs a command and says how long it took
 - `/debug errors`: lists the mistakes of scripts and plugins
 - `/debug memory`: how much memory AppleCat uses, and for how long it has run
+- `/debug off`: ends all that is shown as it happens
 - `/debug`: says what is shown now
 See: rawlog, recv, debugreport, script
 

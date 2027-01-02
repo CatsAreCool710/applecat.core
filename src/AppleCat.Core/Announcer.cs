@@ -29,6 +29,7 @@ public interface ISpeaker
     void Say(string text, bool interrupts, ChatLine? about) => Say(text, interrupts);
 
     /// <summary>Stops speaking.</summary>
+    /// <remarks>What becomes of a text is told to <see cref="ChatApp.Hearing"/>, from any thread.</remarks>
     void Silence()
     {
     }
@@ -89,7 +90,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         {
             Answer(text);
         }
-        else if (!app.IsHushed)
+        else
         {
             Say(text, interrupts: true, shown: text);
         }
@@ -101,12 +102,11 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>The same, about a line.</summary>
     public void Answer(string text, ChatLine? about)
     {
-        if (app.IsHushed)
+        if (!app.IsHushed)
         {
-            return;
+            Answered?.Invoke(text);
         }
 
-        Answered?.Invoke(text);
         Say(text, interrupts: true, about, shown: text);
     }
 
@@ -121,7 +121,10 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     public string Last { get; private set; } = "";
 
     private const int MostSaid = 50;
-    private readonly List<(string Spoken, string Shown)> _said = [];
+    private readonly List<(string Spoken, string Shown, bool IsSecret)> _said = [];
+
+    /// <summary>A text was spoken just now, and nothing in it was encrypted.</summary>
+    internal bool WasPlain(string text) => _said.FindLast(s => s.Spoken == text) is { Spoken: not null, IsSecret: false };
 
     /// <summary>Speaks again what was spoken that many back, 1 for the last. False when there wasn't so much.</summary>
     public bool Again(int back = 1)
@@ -131,7 +134,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             return false;
         }
 
-        var (spoken, shown) = _said[^back];
+        var (spoken, shown, _) = _said[^back];
         Repeat(spoken, shown);
         return true;
     }
@@ -142,8 +145,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     public void FromScript(string text)
     {
-        if (!Preferences.Speaks || !Preferences.SpeaksScripts || app.Quiet.MutesSpeech || !(app.IsActive || Preferences.SpeaksInBackground))
+        if ((WhyNot() ?? (Preferences.SpeaksScripts ? app.Quiet.WhyNotSpeech() : IsOff("speech_scripts"))) is { } why)
         {
+            app.Hearing.NotSpoken(null, text, why);
             return;
         }
 
@@ -157,6 +161,10 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         {
             _scripts.Enqueue(now);
             Say(text, interrupts: false);
+        }
+        else
+        {
+            app.Hearing.NotSpoken(null, text, "scripts and plugins said more than the setting speech_scripts_limit allows");
         }
     }
 
@@ -178,6 +186,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     private void Repeat(string spoken, string? shown = null)
     {
         Answered?.Invoke(shown ?? spoken);
+        app.Hearing.Spoke();
         speaker.Say(spoken, interrupts: true);
     }
 
@@ -206,53 +215,69 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>A message arrived. Returns whether it is spoken.</summary>
     internal bool Message(Conversation where, ChatLine line)
     {
-        var isPrivate = (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
-        if (!Preferences.Speaks || line.IsUnspoken || where.IsMuted || !IsAudible(where)
-            || (app.Quiet.HoldsSpeech(line.Sender, isPrivate) && !(where.Network.IsAsking && LineRedactor.IsKnownService(line.Sender))))
+        if (WhyNotMessage(where, line) is { } why)
         {
+            app.Hearing.NotSpoken(where, line, why);
             return false;
         }
 
-        var isOpen = app.IsAt(where);
-        var isPersonal = (line.IsMention && where.SpeaksMentions)
-            || (isPrivate && where.Network.Preferences.SpeaksPrivateMessages && where.Speaks)
-            || line.IsPrivateInChannel;
-        if (isPersonal)
+        Say(Whole(where, line), interrupts: false, line, where: where);
+        return true;
+    }
+
+    private string? WhyNotMessage(Conversation where, ChatLine line)
+    {
+        var isPrivate = (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
+        if ((WhyNotAudible(where) ?? line.WhyUnspoken
+            ?? (where.Network.IsAsking && LineRedactor.IsKnownService(line.Sender) ? null : app.Quiet.WhyNotSpeech(line.Sender, isPrivate))) is { } why)
         {
-            Say(Whole(where, line), interrupts: false, line);
-            return true;
+            return why;
         }
 
-        var isWanted = where.Speaks && (isOpen ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.SpeaksWhenNotOpen);
-        if (isWanted && !IsOnlyPersonal && IsSpoken(where, line) && !IsTooBusy(where, isTraffic: false))
+        if ((line.IsMention && where.SpeaksMentions) || (isPrivate && where.Network.Preferences.SpeaksPrivateMessages && where.Speaks) || line.IsPrivateInChannel)
         {
-            Say(Whole(where, line), interrupts: false, line);
-            return true;
+            return null;
         }
 
-        return false;
+        why = where.WhyNotSpeaks
+            ?? (isPrivate && !where.Network.Preferences.SpeaksPrivateMessages && !where.SpeaksWhenNotOpen && !app.IsAt(where) ? IsOff("speech_private") : WhyNotPlace(where, isMessage: true))
+            ?? (IsOnlyPersonal ? OnlyPersonal : WhyNotLevel(where, line));
+        return why is null ? IsTooBusy(where, isTraffic: false) ? Busy : null
+            : line.IsMention ? why + ", and mentions aren't spoken there either" : why;
     }
 
     /// <summary>Whether a line of that kind is spoken there.</summary>
-    internal bool Speaks(Conversation where, ChatLine line) => Hears(where) && IsSpoken(where, line);
+    internal bool Speaks(Conversation where, ChatLine line) => Hears(where) && WhyNotLevel(where, line) is null;
 
     /// <summary>Something happened, or the server said something.</summary>
     internal void Line(Conversation where, ChatLine line, bool isAnswer = false)
     {
-        if (!isAnswer && line.Kind != LineKind.Error && app.Quiet.HoldsSpeech(line.Sender, isPrivate: false))
+        // The user asked for an answer, however busy it is, and it says nothing about how busy it is.
+        var isWanted = isAnswer || line.Kind == LineKind.Error;
+        if (((isWanted ? null : app.Quiet.WhyNotSpeech(line.Sender)) ?? WhyNotHeard(where) ?? WhyNotLevel(where, line)
+            ?? (!isWanted && IsTooBusy(where, line.Kind == LineKind.Traffic) ? Busy : null)) is { } why)
         {
+            app.Hearing.NotSpoken(where, line, why);
             return;
         }
 
-        // The user asked for an answer, however busy it is, and it says nothing about how busy it is.
-        if (Hears(where) && IsSpoken(where, line) && (isAnswer || line.Kind == LineKind.Error || !IsTooBusy(where, line.Kind == LineKind.Traffic)))
-        {
-            Say(Whole(where, line, isAnswer), interrupts: false, line);
-        }
+        Say(Whole(where, line, isAnswer), interrupts: false, line, where: where);
     }
 
-    /// <summary>Whether speech is wanted now, for a conversation that may be left out while another program is in front.</summary>
-    private bool IsAudible(Conversation where) => app.IsActive || (Preferences.SpeaksInBackground && where.SpeaksInBackground);
+    // ---- Why something isn't spoken, in words for /debug speech, or null when nothing holds it back.
+
+    private const string OnlyPersonal = "AppleCat is in the background, and the setting speech_background_personal is on";
+    private const string Busy = "many came at once, so they are counted instead, as speech_busy_count says";
+
+    private static string IsOff(string setting) => $"the setting {setting} is off";
+
+    /// <summary>For anything that isn't about one conversation.</summary>
+    private string? WhyNot() => !Preferences.Speaks ? IsOff("speech")
+        : app.IsActive || Preferences.SpeaksInBackground ? null : "AppleCat is in the background, and the setting speech_background is off";
+
+    /// <summary>The same for a conversation, which can be left out while another program is in front.</summary>
+    private string? WhyNotAudible(Conversation where) => WhyNot() ?? (where.IsMuted ? "the buffer is muted"
+        : app.IsActive || where.SpeaksInBackground ? null : "AppleCat is in the background, and speech_background is off for this buffer or its network");
 
     /// <summary>In the background, only what is meant for the user is spoken now.</summary>
     private bool IsOnlyPersonal => !app.IsActive && Preferences.SpeaksOnlyPersonalInBackground;
@@ -261,17 +286,35 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// Whether what happens in a conversation is spoken, such as joins. In one that isn't open only
     /// when that was asked for it: the setting for other channels is about their messages.
     /// </summary>
-    internal bool Hears(Conversation where) => Preferences.Speaks && !IsOnlyPersonal && where.Speaks && !where.IsMuted && IsAudible(where)
-        && (app.IsAt(where) ? where.Network.Preferences.SpeaksOpenConversation : IsServerHeard(where) ?? where.IsAskedWhenNotOpen == true);
+    internal bool Hears(Conversation where) => WhyNotHeard(where) is null;
 
-    /// <summary>
-    /// What the server says has no channel, so it is heard wherever the user is. Not while
-    /// connecting, when it says a lot that is the same each time. Null for what isn't a server window.
-    /// </summary>
-    private static bool? IsServerHeard(Conversation where) => where.Kind == ConversationKind.Server ? where.Network.IsSettled && where.SpeaksWhenNotOpen : null;
+    private string? WhyNotHeard(Conversation where) =>
+        WhyNotAudible(where) ?? (IsOnlyPersonal ? OnlyPersonal : where.WhyNotSpeaks ?? WhyNotPlace(where, isMessage: false));
 
-    /// <summary>Every one of its levels is spoken.</summary>
-    private static bool IsSpoken(Conversation where, ChatLine line) => (line.Level & ~Levels.Hilight & ~where.SpokenLevels) == Levels.None;
+    /// <summary>By whether it is open.</summary>
+    private string? WhyNotPlace(Conversation where, bool isMessage)
+    {
+        if (app.IsAt(where))
+        {
+            return where.Network.Preferences.SpeaksOpenConversation ? null : IsOff("speech_open");
+        }
+
+        if (where.Kind == ConversationKind.Server)
+        {
+            // What the server says has no channel, so it is heard wherever the user is. Not while
+            // connecting, when it says a lot that is the same each time.
+            return !where.Network.IsSettled ? "another buffer is open, and what a server says while connecting isn't spoken"
+                : where.SpeaksWhenNotOpen ? null : "another buffer is open, and speech_servers is off, or speech_not_open for this one";
+        }
+
+        return (isMessage ? where.SpeaksWhenNotOpen : where.IsAskedWhenNotOpen == true) ? null
+            : isMessage && where.Kind == ConversationKind.Channel && where.IsAskedWhenNotOpen is null ? "another buffer is open, and the setting speech_channels is off"
+            : "another buffer is open, and speech_not_open is off for this one";
+    }
+
+    /// <summary>Every one of its levels has to be spoken.</summary>
+    private static string? WhyNotLevel(Conversation where, ChatLine line) =>
+        (line.Level & ~Levels.Hilight & ~where.SpokenLevels) is var left and not Levels.None ? $"speech_levels leaves out {LevelText.Write(left)}" : null;
 
     /// <summary>
     /// A message of ours was sent. It can be to somewhere else, as with /msg. One from another of
@@ -282,17 +325,30 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         var isPrivate = where.IsPrivate || (line.Level & (Levels.Msgs | Levels.DccMsgs)) != Levels.None;
         var isExpected = app.IsActive && (isFromHere || app.IsAt(where));
-        if (Preferences.Speaks && where.SpeaksOwn && (isExpected || IsHeardFromElsewhere(where, line, isPrivate)))
+        if ((!Preferences.Speaks ? IsOff("speech") : !where.SpeaksOwn ? IsOff("speech_own") : isExpected ? null : WhyNotElsewhere(where, line, isPrivate)) is { } why)
         {
-            Say(app.IsReading(where) || (!isExpected && !isPrivate) ? Whole(where, line) : app.Wording.Sent(line, SpokenTime, NameOf(where)), interrupts: false, line);
+            app.Hearing.NotSpoken(where, line, why);
+            return;
         }
+
+        Say(app.IsReading(where) || (!isExpected && !isPrivate) ? Whole(where, line) : app.Wording.Sent(line, SpokenTime, NameOf(where)), interrupts: false, line, where: where);
     }
 
-    private bool IsHeardFromElsewhere(Conversation where, ChatLine line, bool isPrivate) =>
-        !line.IsUnspoken && !where.IsMuted && where.Speaks && IsAudible(where) && !app.Quiet.HoldsSpeech(line.Sender, isPrivate) && (isPrivate || !IsOnlyPersonal)
-        && (app.IsAt(where) ? where.Network.Preferences.SpeaksOpenConversation
-            : isPrivate ? where.Network.Preferences.SpeaksPrivateMessages
-            : IsServerHeard(where) ?? where.SpeaksWhenNotOpen);
+    private string? WhyNotElsewhere(Conversation where, ChatLine line, bool isPrivate) =>
+        line.WhyUnspoken ?? WhyNotAudible(where) ?? where.WhyNotSpeaks ?? app.Quiet.WhyNotSpeech(line.Sender, isPrivate) ?? (!isPrivate && IsOnlyPersonal ? OnlyPersonal : null)
+        ?? (!app.IsAt(where) && isPrivate ? where.Network.Preferences.SpeaksPrivateMessages ? null : IsOff("speech_private") : WhyNotPlace(where, isMessage: true));
+
+    /// <summary>Speaks a text unless there is a reason not to.</summary>
+    private void Say(Conversation? where, string text, string? whyNot, ChatLine? about = null, string? shown = null)
+    {
+        if (whyNot is not null)
+        {
+            app.Hearing.NotSpoken(where, text, whyNot);
+            return;
+        }
+
+        Say(text, interrupts: false, about, shown, where);
+    }
 
     /// <summary>
     /// About the channel that the user just joined and has open. That it worked is always said,
@@ -300,9 +356,9 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     internal void Entered(Conversation where, string text, bool isResult = false)
     {
-        if (Preferences.Speaks && app.IsAt(where) && IsAudible(where) && (isResult || where.Speaks))
+        if (app.IsAt(where))
         {
-            Say(Placed(where, text), interrupts: false);
+            Say(where, Placed(where, text), WhyNotAudible(where) ?? (isResult ? null : where.WhyNotSpeaks));
         }
     }
 
@@ -313,31 +369,17 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         _joinedAt = app.Clock.GetTimestamp();
     }
 
-    internal void Personal(ChatNetwork network, string text)
-    {
-        if (Preferences.Speaks && !app.Quiet.SystemMutesSpeech && network.Preferences.SpeaksMentions && (app.IsActive || Preferences.SpeaksInBackground))
-        {
-            Say(text, interrupts: false);
-        }
-    }
+    internal void Personal(ChatNetwork network, string text) =>
+        Say(network.Server, text, WhyNot() ?? (!network.Preferences.SpeaksMentions ? IsOff("speech_mentions") : app.Quiet.SystemMutesSpeech ? app.Quiet.WhyNotSpeech() : null));
 
     /// <summary>Something about the user themself, such as a channel they left, maybe on another device.</summary>
-    internal void Did(string text)
-    {
-        if (Preferences.Speaks && (app.IsActive || Preferences.SpeaksInBackground))
-        {
-            Say(text, interrupts: false);
-        }
-    }
+    internal void Did(string text) => Say(null, text, WhyNot());
 
     /// <summary>Something went wrong.</summary>
     internal void Problem(string text, ChatLine? about = null)
     {
         Answered?.Invoke(text);
-        if (Preferences.Speaks && (app.IsActive || Preferences.SpeaksInBackground))
-        {
-            Say(text, interrupts: false, about, shown: text);
-        }
+        Say(null, text, WhyNot(), about, shown: text);
     }
 
     /// <summary>
@@ -348,7 +390,7 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     {
         if (isOwn && app.IsReading(where))
         {
-            Say(text, interrupts: false);
+            Say(text, interrupts: false, where: where);
         }
         else
         {
@@ -356,30 +398,20 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
         }
     }
 
-    internal void Connection(ChatNetwork network, string text)
-    {
-        if (Preferences.Speaks && network.Preferences.SpeaksConnection && !IsOnlyPersonal && (app.IsActive || Preferences.SpeaksInBackground))
-        {
-            Say($"{network.SpokenName}: {text}", interrupts: false);
-        }
-    }
+    internal void Connection(ChatNetwork network, string text) =>
+        Say(network.Server, $"{network.SpokenName}: {text}", WhyNot() ?? (!network.Preferences.SpeaksConnection ? IsOff("speech_connection") : IsOnlyPersonal ? OnlyPersonal : null));
 
     /// <summary>Whether others can read a private chat has changed, or could. Always worth knowing.</summary>
-    internal void Encryption(Conversation where, string text)
-    {
-        if (app.IsReading(where) || (Preferences.Speaks && !where.IsMuted && IsAudible(where)))
-        {
-            Say(text, interrupts: false);
-        }
-    }
+    internal void Encryption(Conversation where, string text) => Say(where, text, app.IsReading(where) ? null : WhyNotAudible(where));
 
     /// <summary>Somebody types, which can be heard while another program is in front too.</summary>
     internal void Typing(Conversation where, string nick)
     {
-        if (Preferences.Speaks && !app.Quiet.MutesSpeech && where is { HasTypingSpeech: true, Speaks: true, IsMuted: false }
-            && (app.IsActive || (where.SpeaksTypingInBackground && IsAudible(where))))
+        // It is off as AppleCat comes, and then there is nothing to tell.
+        if (where.HasTypingSpeech)
         {
-            Say(TypingNotice(where, nick), interrupts: false);
+            Say(where, TypingNotice(where, nick), WhyNotAudible(where) ?? where.WhyNotSpeaks ?? app.Quiet.WhyNotSpeech()
+                ?? (app.IsActive || where.SpeaksTypingInBackground ? null : IsOff("speech_typing_background")));
         }
     }
 
@@ -404,13 +436,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>Something was added to a message, such as a reaction to one of the user's, or what a link leads to.</summary>
     internal void Added(Conversation where, string text, bool isPersonal) => WithMessages(where, text, isPersonal);
 
-    internal void Friend(ChatNetwork network, string text)
-    {
-        if (Preferences.Speaks && network.Preferences.SpeaksFriends && !IsOnlyPersonal && !app.Quiet.MutesSpeech && (app.IsActive || Preferences.SpeaksInBackground))
-        {
-            Say(text + OnNetwork(network.Server), interrupts: false);
-        }
-    }
+    internal void Friend(ChatNetwork network, string text) => Say(network.Server, text + OnNetwork(network.Server),
+        WhyNot() ?? (!network.Preferences.SpeaksFriends ? IsOff("speech_friends") : IsOnlyPersonal ? OnlyPersonal : app.Quiet.WhyNotSpeech()));
 
     /// <summary>Its messages can be read now, so there is no point in counting them.</summary>
     internal void Forget(Conversation? where)
@@ -440,11 +467,8 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
             if (pace.Held > 0 && (quiet > QuietTime || app.Clock.GetElapsedTime(pace.HeldSince) > LongestWait))
             {
                 // Speech there may have been turned off since.
-                if (Preferences.Speaks && where is { Speaks: true, IsMuted: false } && IsAudible(where) && !app.Quiet.MutesSpeech && (where.IsPrivate || !IsOnlyPersonal))
-                {
-                    Say($"{Wording.Count(pace.Held, "more line", "more lines")} in {NameOf(where)}", interrupts: false);
-                }
-
+                Say(where, $"{Wording.Count(pace.Held, "more line", "more lines")} in {NameOf(where)}",
+                    WhyNotAudible(where) ?? where.WhyNotSpeaks ?? app.Quiet.WhyNotSpeech() ?? (!where.IsPrivate && IsOnlyPersonal ? OnlyPersonal : null));
                 pace.Held = 0;
             }
 
@@ -462,37 +486,46 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// <summary>What was said last was this line, and nothing since.</summary>
     private ChatLine? _saidLine;
 
-    private void Say(string text, bool interrupts, ChatLine? about = null, string? shown = null)
+    private void Say(string text, bool interrupts, ChatLine? about = null, string? shown = null, Conversation? where = null)
     {
         // Most answers don't say what they are about, and then it can be anything in the open conversation.
-        var isSecret = app.HidesFromScripts && (about?.IsSecret ?? app.Current?.HasSecrets ?? false);
-        if (app.IsQuiet || app.IsHushed || (app.AutoAway.IsLocked && !Preferences.SpeaksWhenLocked) || (isSecret ? text : app.Extensions.OnSpoken(text)) is not { Length: > 0 } changed)
+        var isSecret = about?.IsSecret ?? (where ?? app.Current)?.HasSecrets ?? false;
+        var changed = "";
+        if ((app.IsQuiet ? "a script or plugin stopped the event"
+            : app.IsHushed ? ChatApp.Hushed
+            : app.AutoAway.IsLocked && !Preferences.SpeaksWhenLocked ? "the computer is locked, and the setting speech_locked is off"
+            : (changed = isSecret && app.HidesFromScripts ? text : app.Extensions.OnSpoken(text) ?? "").Length == 0 ? "a script or plugin took its text away" : null) is { } why)
         {
+            if (about is null)
+            {
+                app.Hearing.NotSpoken(where, text, why);
+            }
+            else
+            {
+                app.Hearing.NotSpoken(where, about, why);
+            }
+
             return;
         }
 
         _saidLine = about;
         text = app.AutoAway.IsLocked && about is { IsSecret: true, IsChat: true } ? $"Encrypted message from {about.Sender}" : changed;
         Last = text;
-        _said.Add((text, shown ?? text));
+        _said.Add((text, shown ?? text, isSecret));
         _back += _back > 0 ? 1 : 0;
         if (_said.Count > MostSaid)
         {
             _said.RemoveAt(0);
         }
 
+        app.Hearing.Spoke();
         speaker.Say(text, interrupts, about);
     }
 
     /// <summary>What belongs to the messages of a conversation is heard where they are.</summary>
-    private void WithMessages(Conversation where, string text, bool isPersonal)
-    {
-        if (Preferences.Speaks && !app.Quiet.MutesSpeech && where is { Speaks: true, IsMuted: false } && IsAudible(where) && (isPersonal || !IsOnlyPersonal)
-            && (app.IsAt(where) || (where.IsPrivate ? where.Network.Preferences.SpeaksPrivateMessages : IsServerHeard(where) ?? where.SpeaksWhenNotOpen)))
-        {
-            Say(Placed(where, text), interrupts: false);
-        }
-    }
+    private void WithMessages(Conversation where, string text, bool isPersonal) => Say(where, Placed(where, text),
+        WhyNotAudible(where) ?? where.WhyNotSpeaks ?? app.Quiet.WhyNotSpeech() ?? (!isPersonal && IsOnlyPersonal ? OnlyPersonal : null)
+        ?? (app.IsAt(where) ? null : !where.IsPrivate ? WhyNotPlace(where, isMessage: true) : where.Network.Preferences.SpeaksPrivateMessages ? null : IsOff("speech_private")));
 
     /// <summary>With the conversation first, unless the user is looking at it.</summary>
     private string Placed(Conversation where, string text) => app.IsReading(where) ? text : $"{NameOf(where)}: {text}";

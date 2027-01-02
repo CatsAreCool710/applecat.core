@@ -3044,6 +3044,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     {
         if (App.IsQuiet)
         {
+            if (isSaid && about?.IsHistory != true)
+            {
+                App.Hearing.NotSpoken(own ?? Server, text, StoppedByScript);
+            }
+
             return;
         }
 
@@ -3115,8 +3120,14 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal void TellIn(Conversation where, Conversation? own, LineKind kind, Levels level, string text, IrcEvent? about, bool isSaid, bool isAnswer = false, string? laid = null)
     {
         // What happened to the user themself is shown whatever is hidden of others.
-        if ((about is null && App.IsHushed) || (where.Hides(level) && about is not (JoinedEvent { IsSelf: true } or KickedEvent { IsSelf: true } or NickChangedEvent { IsSelf: true })))
+        if ((about is null && App.IsHushed ? ChatApp.Hushed
+            : where.Hides(level) && about is not (JoinedEvent { IsSelf: true } or KickedEvent { IsSelf: true } or NickChangedEvent { IsSelf: true }) ? NotShown : null) is { } why)
         {
+            if (isSaid && about?.IsHistory != true)
+            {
+                App.Hearing.NotSpoken(where, NewLine(kind, level, text, Present), why);
+            }
+
             return;
         }
 
@@ -3174,6 +3185,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             _soundedAt[key] = App.Clock.GetTimestamp();
             App.Sound(sound, null);
+        }
+        else
+        {
+            App.Hearing.NotSounded(null, Sounds.Of(sound).File, "it was heard a moment ago for the same");
         }
     }
 
@@ -3254,8 +3269,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             || (bridge is not null && IsIgnored(bridge)) ? happened : App.Extensions.Filter(this, happened);
 
         // Our own message has to be known to have arrived, whatever anyone thinks of it.
-        if (filtered is null && happened is MessageEvent { SendId: null })
+        if (filtered is null && happened is MessageEvent { SendId: null } stopped)
         {
+            App.Hearing.NotSpoken(this, stopped, StoppedByScript);
             return;
         }
 
@@ -3832,6 +3848,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (e is { IsOwn: true, IsHistory: false, Conversation: { } hushed } && (e.SendId is { } hushedId ? _hushedSends.Remove(hushedId) : WasHushed(hushed, e.Text)))
         {
             LastTold = Rules.IsChannel(hushed) ? LastTold : hushed;
+            App.Hearing.NotSpoken(this, e, ChatApp.Hushed);
             return;
         }
 
@@ -3841,6 +3858,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var noticePlace = notice is { } sort ? Preferences.NoticePlaces.GetValueOrDefault(sort) : NoticePlace.Server;
         if (noticePlace == NoticePlace.Hidden)
         {
+            App.Hearing.NotSpoken(this, e, $"the setting notices_{notice.ToString()!.ToLowerInvariant()} hides server notices of this kind");
             return;
         }
 
@@ -3874,6 +3892,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (ignoring.IsHidden || (!e.IsOwn && name is not null && (Filters.Fits(App.Preferences.Filters, Irc.Text.FormattedText.Strip(text)) || Filters.Fits(Config.Filters, Irc.Text.FormattedText.Strip(text)))))
         {
+            App.Hearing.NotSpoken(this, e, ignoring.IsHidden ? "they are ignored" : Filtered);
             return;
         }
 
@@ -3887,6 +3906,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
             else if (Strangers.Hold(e))
             {
+                App.Hearing.NotSpoken(this, e, "you don't know them, so it waits in /requests, as the setting hold_strangers says");
                 return;
             }
         }
@@ -3928,6 +3948,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             if (_closing.Contains(name))
             {
+                App.Hearing.NotSpoken(this, e, "its buffer was being closed");
                 return;
             }
 
@@ -3980,6 +4001,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (!e.IsOwn && !e.IsHistory && relayed is null && e.RelayedBy is null && name is not null && !isDirect
             && AutoIgnore.Count(e.Sender, level & (Levels.Public | Levels.Msgs | Levels.Notices), isPrivate ? "" : own?.FindPerson(sender)?.Member.Status ?? ""))
         {
+            App.Hearing.NotSpoken(this, e, "they wrote too much at once, so they are ignored for a while, as autoignore_level says");
             return;
         }
 
@@ -3997,6 +4019,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (isSpam && App.Preferences.HidesSpam)
         {
+            App.Hearing.NotSpoken(this, e, "it looks like spam, and the setting spam_hide is on");
             return;
         }
 
@@ -4013,6 +4036,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var isMention = isNickIn || answersUs || (mentions && Mentions.IsIn(text, "", [.. App.Preferences.MentionWords, .. Config.MentionWords, .. own?.MentionWords ?? []], Rules.CaseMapping));
         if (!e.IsOwn && own?.FiltersOut(Irc.Text.FormattedText.Strip(text), isMention) == true)
         {
+            App.Hearing.NotSpoken(this, e, Filtered);
             return;
         }
 
@@ -4041,7 +4065,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             IsFromServerOperator = e.IsFromServerOperator || who?.IsServerOperator == true,
             OtherRoles = [.. e.SenderRoles.Select(OneLine).Where(r => r.Length > 0)],
             Note = OneLine(e.Note),
-            IsUnspoken = ignoring.IsNoSpeech || (!e.IsOwn && IsSilenced(own, Irc.Text.FormattedText.Strip(text), isMention)),
+            WhyUnspoken = ignoring.IsNoSpeech ? NoSpeechOfThem : !e.IsOwn && IsSilenced(own, Irc.Text.FormattedText.Strip(text), isMention) ? "it has one of the texts in speech_filters" : null,
         };
 
         if (e.IsHistory && own?.WasElsewhere(line) == true)
@@ -4101,7 +4125,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         line.From = own is null && isPrivate && where.Kind != ConversationKind.Window ? "" : From(where, own);
         var treatment = e.IsOwn || IsHiddenFromScripts(name) ? Extensions.Treatment.Usual : App.Extensions.OnShowing(where, line);
         treatment |= isSpam ? Extensions.Treatment.NotSpoken | Extensions.Treatment.NoSound | Extensions.Treatment.NotCounted : Extensions.Treatment.Usual;
-        line.IsUnspoken |= treatment.HasFlag(Extensions.Treatment.NotSpoken);
+        line.WhyUnspoken ??= isSpam ? "it looks like spam, and the setting spam_guard is on" : treatment.HasFlag(Extensions.Treatment.NotSpoken) ? "a script or plugin keeps it from being spoken" : null;
         var isShown = e.IsOwn || (!where.Hides(level) && !treatment.HasFlag(Extensions.Treatment.Hidden));
         if (isShown && own is not null && !e.IsOwn)
         {
@@ -4129,6 +4153,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!isShown)
         {
+            App.Hearing.NotSpoken(this, e, where.Hides(level) ? NotShown : "a script or plugin hides it");
             return;
         }
 
@@ -4136,6 +4161,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             Replayed(where, line);
             var readUpTo = where.Config?.ReadUpTo ?? (where.Kind is ConversationKind.Chat or ConversationKind.Window ? SeenBefore : null);
+            if (!line.IsOwn && !(e.Time <= readUpTo))
+            {
+                App.Hearing.NotSpoken(where, line, "the network played it again, as something from before", ServerTime - e.Time);
+            }
+
             if (!line.IsOwn && !ignoring.IsNoActivity && App.Sees(where) && line.IsChat && e.Time > readUpTo)
             {
                 // It is open, so nothing is unread, but this is where what was missed starts.
@@ -4173,6 +4203,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 if (!isSilent)
                 {
                     MessageSound(e, where, isPrivate, isMention, isNickIn);
+                }
+                else
+                {
+                    App.Hearing.NotSounded(where, Sounds.Of(SoundOf(e, isPrivate)).File, isSpam ? "the message looks like spam" : "a script or plugin keeps the message from having one");
                 }
 
                 if (isPrivate && !isDirect)
@@ -4246,7 +4280,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else if ((isMention || isPrivate) && !App.Preferences.PlaysWhenReading && App.Sees(where))
         {
-            // It is being read already.
+            App.Hearing.NotSounded(where, Sounds.Of(isMention ? SoundEvent.Mention : SoundEvent.Private).File, "you are reading its buffer, and the setting sound_reading is off");
         }
         else if (!isMention && App.PersonSound(e.Sender, where, isPrivate))
         {
@@ -4268,10 +4302,19 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
         else
         {
-            App.Sound(e.Kind == MessageKind.Notice ? SoundEvent.Notice : isPrivate ? SoundEvent.Private
-                : e.Kind == MessageKind.Action ? SoundEvent.Action : SoundEvent.Message, where, default, e.Sender.Name, isPrivate);
+            App.Sound(SoundOf(e, isPrivate), where, default, e.Sender.Name, isPrivate);
         }
     }
+
+    private static SoundEvent SoundOf(MessageEvent e, bool isPrivate) => e.Kind == MessageKind.Notice ? SoundEvent.Notice
+        : isPrivate ? SoundEvent.Private : e.Kind == MessageKind.Action ? SoundEvent.Action : SoundEvent.Message;
+
+    // ---- Why something isn't heard, in words for /debug speech.
+
+    private const string StoppedByScript = "a script or plugin stopped the event";
+    private const string NotShown = "hide_levels keeps lines of its kind from being shown";
+    private const string Filtered = "it has one of the texts in filters, so it isn't shown";
+    private const string NoSpeechOfThem = "they are ignored for speech";
 
     /// <summary>An answer to our PING has the time that we sent, which says how long it took.</summary>
     private string CtcpAnswer(CtcpReplyEvent e) =>
@@ -5443,7 +5486,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (!isHeld && where.HidesIdleTraffic && where.Kind == ConversationKind.Channel && !Names.Equals(who.Nick, Nick)
             && !where.HasSpoken(who.Nick, e.Time, TimeSpan.FromMinutes(p.IdleMinutes)))
         {
-            where.Hold(who.Nick, NewLine(LineKind.Traffic, level, text, e.Time, e.IsHistory));
+            var hiddenLine = NewLine(LineKind.Traffic, level, text, e.Time, e.IsHistory);
+            where.Hold(who.Nick, hiddenLine);
+            if (!e.IsHistory)
+            {
+                App.Hearing.NotSpoken(where, hiddenLine, "they haven't said anything lately, and smart_filter is on");
+            }
+
             if (p.SoundsHiddenEvents && !e.IsHistory && sound is { } hidden)
             {
                 App.Sound(hidden, where);
@@ -5455,6 +5504,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (!isHeld)
         {
             Tell(where, LineKind.Traffic, level, text, e, isSaid: !ignoring.IsNoSpeech);
+            if (ignoring.IsNoSpeech && !e.IsHistory)
+            {
+                App.Hearing.NotSpoken(where, text, NoSpeechOfThem);
+            }
         }
 
         // Everyone who comes back at once would be a burst of sounds.
@@ -5803,7 +5856,15 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             App.Sound(SoundEvent.Reacted, where, default, e.Sender.Name, where.IsPrivate);
             var text = $"{e.Sender.Name} reacted {e.Reaction} to {Wording.Shorten(line.PlainText)}";
-            if (where.SpeaksMentions && !IsUnspoken(e.Sender, e.Conversation))
+            if (!where.SpeaksMentions)
+            {
+                App.Hearing.NotSpoken(where, text, "mentions aren't spoken there");
+            }
+            else if (IsUnspoken(e.Sender, e.Conversation))
+            {
+                App.Hearing.NotSpoken(where, text, NoSpeechOfThem);
+            }
+            else
             {
                 App.Announcer.Added(where, text, isPersonal: true);
             }

@@ -287,8 +287,8 @@ public sealed class ChatLine : ObservableObject
     /// <summary>The line in the parts and the order that the user's list formats give it.</summary>
     public ImmutableArray<FormatPiece> Pieces => _wording.Pieces(this);
 
-    /// <summary>The user doesn't want to hear who wrote it.</summary>
-    internal bool IsUnspoken { get; set; }
+    /// <summary>Why it isn't spoken whatever the settings of its buffer say, in words for /debug speech, or null.</summary>
+    internal string? WhyUnspoken { get; set; }
 
     /// <summary>The bridge that passed it on from another chat, or empty. The sender isn't on the network then.</summary>
     public string RelayedBy { get; init; } = "";

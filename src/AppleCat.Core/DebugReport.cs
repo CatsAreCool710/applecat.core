@@ -37,6 +37,7 @@ public static partial class DebugReport
         [
             $"AppleCat {ChatApp.Version}", $"{RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}", RuntimeInformation.FrameworkDescription, .. more,
         ];
+        report.AddRange(["", "Speech and sounds", .. app.Hearing.Now()]);
         report.AddRange(["", "Networks"]);
         foreach (var (index, network) in app.Networks.Index())
         {

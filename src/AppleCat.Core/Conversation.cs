@@ -732,6 +732,9 @@ public sealed partial class Conversation : ObservableObject
         set => Change(r => r.IsOn = Own(value, NetworkRules?.IsOn ?? true));
     }
 
+    /// <summary>Why it isn't spoken at all apart from mentions, in words for /debug speech, or null when it is.</summary>
+    internal string? WhyNotSpeaks => Speaks ? null : $"speech is off for {(Rules?.IsOn is null ? "its network" : "this buffer")}";
+
     /// <summary>Whether it is spoken while another conversation is open.</summary>
     public bool SpeaksWhenNotOpen
     {

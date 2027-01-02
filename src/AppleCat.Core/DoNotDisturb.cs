@@ -44,9 +44,11 @@ public sealed class DoNotDisturb(ChatApp app)
     /// <summary>The same for speech about what happens, never for answers.</summary>
     public bool SystemMutesSpeech { get; set; }
 
-    internal bool MutesSpeech => SystemMutesSpeech || IsOn;
+    internal bool HoldsSpeech(string? from, bool isPrivate) => WhyNotSpeech(from, isPrivate) is not null;
 
-    internal bool HoldsSpeech(string? from, bool isPrivate) => SystemMutesSpeech || Holds(from, isPrivate);
+    /// <summary>Why quiet is wanted for speech about what happens, in words for /debug speech, or null.</summary>
+    internal string? WhyNotSpeech(string? from = null, bool isPrivate = false) =>
+        SystemMutesSpeech ? "the system is quiet, and the setting dnd_system_speech is on" : Holds(from, isPrivate) ? "Do not disturb is on" : null;
 
     public bool IsOn => Preferences.QuietUntil is { } until && until > app.Clock.GetUtcNow();
 
