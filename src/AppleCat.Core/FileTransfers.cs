@@ -652,9 +652,14 @@ public sealed class FileTransfers(ChatApp app)
                 && app.Clock.GetElapsedTime(transfer.SaidAt) >= TimeSpan.FromSeconds(10))
             {
                 (transfer.SaidAt, transfer.SaidPercent) = (app.Clock.GetTimestamp(), percent);
-                if (!app.Quiet.HoldsSpeech(transfer.Nick, isPrivate: true))
+                var text = $"{transfer.Name}: {percent}%";
+                if (app.Quiet.WhyNotSpeech(transfer.Nick, isPrivate: true) is { } why)
                 {
-                    app.Announcer.Problem($"{transfer.Name}: {percent}%");
+                    app.Hearing.NotSpoken(null, text, why);
+                }
+                else
+                {
+                    app.Announcer.Problem(text);
                 }
             }
         }

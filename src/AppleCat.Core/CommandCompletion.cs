@@ -99,12 +99,13 @@ internal static partial class CommandCompletion
                     : Word(1 + skipped) is "-DEFAULT" or "-CLEAR" ? at == 2 + skipped ? settings.Select(o => o.Name).Order(NameOrder.Usual) : null
                     : Values(settings, words[1 + skipped], place, at == 2 + skipped);
             case "debug" when at == 1:
-                return ["events", "sounds", "hooks", "time", "line", "text", "errors", "memory", "off"];
+                return ["errors", "events", "hooks", "line", "memory", "off", "sounds", "speech", "text", "time"];
             case "debug" when at == 2:
                 return Word(1) switch
                 {
                     "EVENTS" => ["off", "list", .. Extensions.EventKinds.All.Order(StringComparer.Ordinal)],
                     "SOUNDS" => ["off"],
+                    "SPEECH" => ["on", "off"],
                     "HOOKS" => app.Extensions.Loaded.Select(e => e.Name),
                     "TIME" => Commands.Names(app).Select(n => "/" + n),
                     _ => null,
