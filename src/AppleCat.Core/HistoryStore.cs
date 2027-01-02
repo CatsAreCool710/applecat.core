@@ -46,6 +46,16 @@ public sealed record StoredLine(
     string RelayedBy = "",
     Secrecy Secrecy = Secrecy.None)
 {
+    internal const string MaybeSent = "May not have been sent: ";
+
+    /// <summary>A line as it is kept, which says so when it was not sent, or maybe not.</summary>
+    internal static StoredLine Kept(ChatLine line) => line.SendState switch
+    {
+        SendState.Failed => Of(line) with { Kind = LineKind.Error, Text = $"Not sent: {line.Text}" },
+        SendState.Unknown => Of(line) with { Kind = LineKind.Error, Text = MaybeSent + line.Text },
+        _ => Of(line),
+    };
+
     internal static StoredLine Of(ChatLine line) => new(
         line.Time, line.Kind, line.Sender, line.Text, line.MessageId, line.ReplyTo, line.IsOwn, line.IsMention, line.OnlyFor, line.IsDeleted, line.Level, line.RelayedBy,
         line.IsEncrypted ? Secrecy.Encrypted : line.IsNotEncrypted ? Secrecy.NotEncrypted : Secrecy.None);
@@ -180,7 +190,8 @@ public sealed partial class HistoryStore : IAsyncDisposable
     }, 0L, problem: Writing);
 
     /// <summary>Gives a message of ours the time and the identifier that the server has for it.</summary>
-    internal void Confirm(string networkId, string conversation, StoredLine line, DateTimeOffset time, string? messageId) => Do(db =>
+    /// <param name="arrived">What it is now, when it was kept as one that may not have been sent.</param>
+    internal void Confirm(string networkId, string conversation, StoredLine line, DateTimeOffset time, string? messageId, StoredLine? arrived = null) => Do(db =>
     {
         const string Same = "network = $network AND conversation = $conversation AND time = $time AND kind = $kind AND sender = $sender AND text = $text AND message_id IS NULL AND id NOT IN (SELECT id FROM forgetting)";
         (string, object?)[] values =
@@ -188,8 +199,19 @@ public sealed partial class HistoryStore : IAsyncDisposable
             ("$network", networkId), ("$conversation", conversation), ("$time", line.Time.ToUnixTimeMilliseconds()), ("$kind", (int)line.Kind),
             ("$sender", line.Sender), ("$text", line.Text),
         ];
-        using var change = Command(db, $"UPDATE OR IGNORE lines SET time = $new, message_id = $id WHERE {Same}", [.. values, ("$new", time.ToUnixTimeMilliseconds()), ("$id", messageId)]);
-        if (change.ExecuteNonQuery() == 0)
+        var text = arrived is null ? "" : ", kind = $newkind, text = $newtext";
+        using var change = Command(db, $"UPDATE OR IGNORE lines SET time = $new, message_id = $id{text} WHERE {Same} RETURNING id",
+            [.. values, ("$new", time.ToUnixTimeMilliseconds()), ("$id", messageId), ("$newkind", (int)(arrived?.Kind ?? default)), ("$newtext", arrived?.Text)]);
+        if (change.ExecuteScalar() is long row)
+        {
+            if (arrived is not null && ForIndex(arrived.Text) is { } plain)
+            {
+                // A changed text loses the copy that is searched.
+                using var index = Command(db, "UPDATE lines SET plain = $plain WHERE id = $row", ("$plain", plain), ("$row", row));
+                index.ExecuteNonQuery();
+            }
+        }
+        else
         {
             // The server's is there already.
             using var remove = Command(db, $"DELETE FROM lines WHERE {Same} AND EXISTS (SELECT 1 FROM kept_lines WHERE network = $network AND conversation = $conversation AND message_id = $id)",

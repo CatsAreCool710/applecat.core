@@ -4056,24 +4056,33 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!line.IsImported && e is { IsHistory: true, IsOwn: true } && own?.FindUnconfirmed(line) is { } unsure)
         {
-            var before = unsure.KeptAt is { } at ? StoredLine.Of(unsure) with { Time = at } : null;
-            if (!own.Confirm(unsure, e.Time, e.MessageId))
-            {
-                return;
-            }
-
+            var wasUnsure = unsure.IsKeptAsUnsure;
+            var before = unsure.KeptAt is { } at ? (wasUnsure ? StoredLine.Kept(unsure) : StoredLine.Of(unsure)) with { Time = at } : null;
+            var isHere = own.Confirm(unsure, e.Time, e.MessageId);
             if (before is not null)
             {
                 // It was kept when it was sent, by our clock.
-                App.History.Confirm(Config.Id, Key(own.Name), before, e.Time, e.MessageId);
+                App.History.Confirm(Config.Id, Key(own.Name), before, e.Time, e.MessageId, wasUnsure ? StoredLine.Of(line) : null);
+                if (wasUnsure)
+                {
+                    // What the text log says can't be changed, so that it did arrive comes after it.
+                    WriteLog(own.Name, unsure, StoredLine.Of(unsure));
+                }
             }
-            else
+            else if (isHere)
             {
                 // The connection was lost before we heard that it arrived. It did.
                 Keep(own.Name, unsure);
             }
 
             return;
+        }
+
+        if (e is { IsHistory: true, IsOwn: true } && own?.FindUnsure(line) is { } left)
+        {
+            // Since the last start it is only a line that says so, and this is the message itself.
+            own.Lines.Remove(left);
+            App.History.Confirm(Config.Id, Key(own.Name), StoredLine.Of(left), e.Time, e.MessageId, StoredLine.Of(line));
         }
 
         // What services, bouncers and bots say has no chat of its own. It answers something, so it goes where the user is.
@@ -4286,22 +4295,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // Nobody expects something encrypted to be in a file for all to read, unless they said so.
-        var isWanted = Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Encrypts(conversation)));
+        var isWanted = MayKeep(conversation, line);
         if (line.IsOwn)
         {
-            line.KeptAt = line.Time;
+            (line.KeptAt, line.IsKeptAsUnsure) = (line.Time, line.SendState == SendState.Unknown);
         }
 
-        var stored = StoredLine.Of(line);
-        if (line.SendState == SendState.Failed)
-        {
-            stored = stored with { Kind = LineKind.Error, Text = $"Not sent: {line.Text}" };
-        }
-        else if (line.SendState == SendState.Unknown)
-        {
-            stored = stored with { Kind = LineKind.Error, Text = $"May not have been sent: {line.Text}" };
-        }
-
+        var stored = StoredLine.Kept(line);
         var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
         if (isWanted && (!isEvent || Preferences.KeepsEvents) && (its?.KeepsHistory ?? Config.KeepsHistory ?? App.Preferences.KeepsHistory))
         {
@@ -4309,13 +4309,26 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // Older messages that were asked for aren't news, and would be out of place in the text.
-        if (isWanted && !(line.IsHistory && line.Time <= its?.CaughtUpTo && !StartsPlayback(line.Time)))
+        if (!(line.IsHistory && line.Time <= its?.CaughtUpTo && !StartsPlayback(line.Time)))
         {
-            App.LogExtra(this, conversation, line.Level, stored);
-            if (IsLogging(its, line.Level))
-            {
-                App.Log(this, conversation, stored, its?.LogName ?? Config.LogName);
-            }
+            WriteLog(conversation, line, stored);
+        }
+    }
+
+    private bool MayKeep(string conversation, ChatLine line) => Preferences.KeepsEncrypted || !(line.IsSecret || (line.IsChat && Encrypts(conversation)));
+
+    private void WriteLog(string conversation, ChatLine line, StoredLine stored)
+    {
+        if (!MayKeep(conversation, line))
+        {
+            return;
+        }
+
+        var its = Config.Conversations.Find(c => Names.Equals(c.Name, conversation));
+        App.LogExtra(this, conversation, line.Level, stored);
+        if (IsLogging(its, line.Level))
+        {
+            App.Log(this, conversation, stored, its?.LogName ?? Config.LogName);
         }
     }
 
@@ -4448,8 +4461,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         sent?.Where.BringBack(line!);
         var wasSending = line?.SendState == SendState.Sending;
         line?.SetSendState(e.MayHaveArrived ? SendState.Unknown : SendState.Failed, e.Detail);
-        if (wasSending && (wasClosed || !e.MayHaveArrived) && line is not null)
+        if (wasSending && line is not null)
         {
+            // If it arrived after all and the server plays it again, the kept line is put right.
             Keep(wasClosed ? closed.Name : e.Target.TrimStart([.. Rules.StatusMessageSymbols]), line);
         }
 

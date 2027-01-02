@@ -2204,6 +2204,10 @@ public sealed partial class Conversation : ObservableObject
         && !l.IsImported && (l.SendState == SendState.Unknown || (l.SendState == SendState.Done && line.MessageId is not null)) && l.Kind == line.Kind && l.Text == line.Text
         && (l.Time - line.Time).Duration() < TimeSpan.FromMinutes(10));
 
+    /// <summary>The line from before the last start that says that this message may not have been sent.</summary>
+    internal ChatLine? FindUnsure(ChatLine line) => Lines.FirstOrDefault(l => l is { IsOwn: true, Kind: LineKind.Error, KeptAt: not null, MessageId: null }
+        && (l.Time - line.Time).Duration() < TimeSpan.FromMinutes(10) && l.Text == StoredLine.MaybeSent + line.Text);
+
     /// <summary>Those outside the buffer that the server might have in this page.</summary>
     internal List<StoredLine>? EarlierImports { get; set; }
 

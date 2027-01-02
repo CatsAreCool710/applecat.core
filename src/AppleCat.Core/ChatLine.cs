@@ -298,6 +298,9 @@ public sealed class ChatLine : ObservableObject
     /// <summary>When this line of ours was kept, before the server gave it a time of its own.</summary>
     internal DateTimeOffset? KeptAt { get; set; }
 
+    /// <summary>It was kept as one that may not have been sent.</summary>
+    internal bool IsKeptAsUnsure { get; set; }
+
     /// <summary>It is the newest message of ours that the other one in a private chat has read.</summary>
     public bool IsRead
     {

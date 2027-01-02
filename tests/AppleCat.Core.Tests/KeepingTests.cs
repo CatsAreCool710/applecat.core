@@ -15,6 +15,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Immutable;
 using System.Diagnostics;
 using AppleCat.Core.Extensions;
 using AppleCat.Irc.Net;
@@ -185,6 +186,73 @@ public sealed class KeepingTests : IDisposable
         else
         {
             Assert.DoesNotContain(kept, l => l.IsOwn);
+        }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_message_that_may_not_have_been_sent_is_kept_and_put_right_when_it_was(bool arrived, bool isRestarted) => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        var path = Path.Combine(_folder, "history.db");
+        var config = server.Config("#a");
+        const string Text = "bye \u0002now\u0002";
+        await using (var t = new TestApp(config, history: new HistoryStore(path)) { Server = server })
+        {
+            await Join(t);
+            Assert.True(await t.Network.SayAsync(t.Conversation("#a"), Text));
+            await server.Expect("PRIVMSG #a");
+            await t.Until(() => t.Conversation("#a").Lines.Any(l => l.SendState == SendState.Sending), "waiting");
+            server.Hang();
+            await t.Until(() => t.Conversation("#a").Lines.Any(l => l.SendState == SendState.Unknown), "not known");
+            var unsure = Assert.Single(await Kept(t.App.History), l => l.IsOwn);
+            Assert.Equal((LineKind.Error, "May not have been sent: " + Text), (unsure.Kind, unsure.Text));
+            if (!isRestarted)
+            {
+                t.Network.CheckNow();
+                await ComeBack(t);
+                return;
+            }
+        }
+
+        await using var again = new TestApp(config, history: new HistoryStore(path)) { Server = server };
+        await ComeBack(again);
+
+        Task<ImmutableArray<StoredLine>> Kept(HistoryStore history) => history.LatestAsync(config.Id, "#a", 30);
+
+        async Task Join(TestApp t)
+        {
+            await t.App.StartAsync();
+            await server.Accept("batch server-time message-tags echo-message");
+            await server.Expect("JOIN");
+            await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
+            await t.Until(() => t.Conversation("#a").IsIn, "joined");
+        }
+
+        async Task ComeBack(TestApp t)
+        {
+            if (isRestarted)
+            {
+                await Join(t);
+                await t.Until(() => t.Conversation("#a").Lines.Any(l => l.Text.StartsWith("May not", StringComparison.Ordinal)), "the kept line");
+            }
+            else
+            {
+                await server.Accept("batch server-time message-tags echo-message");
+                await server.Expect("JOIN");
+                await server.Send(":me!u@h JOIN #a", ":s 366 me #a :End");
+            }
+
+            var time = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+            await server.Send(":s BATCH +1 chathistory #a", arrived ? $"@batch=1;time={time};msgid=one :me!u@h PRIVMSG #a :{Text}" : "", ":s BATCH -1", ":ann!u@h PRIVMSG me :done");
+            await t.Until(() => t.Network.Find("ann") is { } ann && ann.Lines.Any(l => l.Text == "done"), "after the history");
+            var own = Assert.Single(await Kept(t.App.History), l => l.IsOwn);
+            Assert.Equal(arrived ? (LineKind.Message, Text, "one") : (LineKind.Error, "May not have been sent: " + Text, null), (own.Kind, own.Text, own.MessageId));
+            var shown = Assert.Single(t.Conversation("#a").Lines, l => l.IsOwn);
+            Assert.Equal(Text, shown.Text);
+            Assert.Equal(arrived ? 1 : 0, (await t.App.History.SearchAsync("bye now", config.Id, "#a")).Length);
         }
     });
 
