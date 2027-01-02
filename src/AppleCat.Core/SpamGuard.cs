@@ -20,7 +20,11 @@ using System.Text.RegularExpressions;
 namespace AppleCat.Core;
 
 /// <summary>A message that was taken for spam.</summary>
-public sealed record SpamMessage(DateTimeOffset Time, string Nick, string Conversation, string Text, string Reason);
+public sealed record SpamMessage(DateTimeOffset Time, string Nick, string Conversation, string Text, string Reason)
+{
+    /// <summary>The user name and host of whoever wrote it, or empty when they weren't known.</summary>
+    public string Address { get; init; } = "";
+}
 
 /// <summary>
 /// Notices messages that go on and on, and private ones that try to trick the user. Those whom the
@@ -96,7 +100,7 @@ public sealed partial class SpamGuard(ChatNetwork network)
 
         if (reason is not null)
         {
-            _caught.Add(new SpamMessage(time, nick, where, text, reason));
+            _caught.Add(new SpamMessage(time, nick, where, text, reason) { Address = address });
             if (_caught.Count > MostCaught)
             {
                 _caught.RemoveAt(0);

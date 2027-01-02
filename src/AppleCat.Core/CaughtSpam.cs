@@ -71,14 +71,14 @@ public static class CaughtSpam
         var (network, nick) = (caught.Network, caught.Message.Nick);
         network.Strangers.Accept(nick);
 
-        // They are ignored by their address, which a channel that they are in tells.
-        var user = network.Conversations.Select(c => c.FindPerson(nick)?.Member.User).FirstOrDefault(u => u is { User: not null, Host: not null });
-        bool IsFor(string mask) => network.Names.Equals(mask, nick) || (user is not null && mask.Contains('!', StringComparison.Ordinal)
-            && IrcMask.IsMatch(mask, $"{user.Nick}!{user.User}@{user.Host}", network.Rules.CaseMapping));
+        // They are ignored by their address.
+        var address = caught.Message.Address;
+        bool IsFor(string mask) => network.Names.Equals(mask, nick) || (address.Length > 0 && mask.Contains('!', StringComparison.Ordinal)
+            && IrcMask.IsMatch(mask, $"{nick}!{address}", network.Rules.CaseMapping));
         List<IgnoredEntry> temporary = [.. network.IgnoredEntries.Where(i => !i.IsEverywhere && i.Text.Contains(" -until ", StringComparison.OrdinalIgnoreCase))];
         var ended = temporary.FindAll(i => IsFor(i.Mask));
         ended.ForEach(network.StopIgnoring);
         return $"{nick} is known now" + (ended.Count > 0 ? " and no longer ignored"
-            : user is null && temporary.Count > 0 ? ". If they are still ignored, remove them under Ignored, friends, relay bots and nick colors in the Tools menu" : "");
+            : address.Length == 0 && temporary.Count > 0 ? ". If they are still ignored, remove them under Ignored, friends, relay bots and nick colors in the Tools menu" : "");
     }
 }

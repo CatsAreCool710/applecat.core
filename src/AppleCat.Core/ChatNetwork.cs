@@ -4532,6 +4532,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         {
             ConnectionNumber++;
             _wasConnected = true;
+            _hasToldBlocked = false;
             _friendsAt = App.Clock.GetTimestamp();
             if (_lostFriendsAt is not { } lost || App.Clock.GetElapsedTime(lost) > TimeSpan.FromMinutes(2))
             {
@@ -4610,6 +4611,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         Server.StateChanged();
     }
 
+    /// <summary>That macOS may block it was said since it was connected last.</summary>
+    private bool _hasToldBlocked;
+
     private void Disconnected(DisconnectedEvent e)
     {
         foreach (var (name, waiting) in _sentElsewhere.Values)
@@ -4666,6 +4670,13 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             e.Reason == DisconnectReason.Requested ? Levels.ClientNotice : Levels.ClientError, text, isSaid: false,
             place: isHidden && Preferences.ErrorsGo != RoutePlace.Server ? RoutePlace.ServerAndCurrent : RoutePlace.Server);
         App.Announcer.Connection(this, text);
+        if (!_hasToldBlocked && LocalNetwork.CanBeBlocked && e.Reason == DisconnectReason.Unreachable
+            && LocalNetwork.IsLikely(e.Detail, Config.Servers.ElementAtOrDefault(ServerIndex)?.Host ?? Config.Host))
+        {
+            _hasToldBlocked = true;
+            Tell(null, LineKind.Info, Levels.ClientNotice, LocalNetwork.Advice(App.Client?.Can(ClientAbility.Windows) == false));
+        }
+
         if (_wasConnected || e.Reason != DisconnectReason.Requested)
         {
             if (!App.IsLeaving)
