@@ -98,16 +98,16 @@ public sealed class ClientVersion
     /// <summary>Has something read as if this were the system it is for.</summary>
     private T Of<T>(Func<T> read)
     {
-        var (isWindows, isMac, isLinux, isInTerminal) = (Needs.IsWindows, Needs.IsMac, Needs.IsLinux, Shortcuts.IsInTerminal);
+        var (isWindows, isMac, isLinux, isInTerminal) = (Needs.IsWindows, Needs.IsMac, Needs.IsLinux, Shortcuts.ReadsInTerminal);
         try
         {
             (Needs.IsWindows, Needs.IsMac, Needs.IsLinux) = (() => _system == "windows", () => _system == "mac", () => _system == "linux");
-            Shortcuts.IsInTerminal = IsTerminal;
+            Shortcuts.ReadsInTerminal = IsTerminal;
             return read();
         }
         finally
         {
-            (Needs.IsWindows, Needs.IsMac, Needs.IsLinux, Shortcuts.IsInTerminal) = (isWindows, isMac, isLinux, isInTerminal);
+            (Needs.IsWindows, Needs.IsMac, Needs.IsLinux, Shortcuts.ReadsInTerminal) = (isWindows, isMac, isLinux, isInTerminal);
         }
     }
 }

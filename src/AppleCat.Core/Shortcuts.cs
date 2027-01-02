@@ -86,7 +86,12 @@ public static partial class Shortcuts
     /// This program runs in a terminal. That gets the keys as Ctrl and Alt on a Mac too, and never the Command key. The
     /// program says so once, when it starts.
     /// </summary>
-    public static bool IsInTerminal { get; set; }
+    public static bool IsInTerminal { get => _readsInTerminal.Value ?? field; set; }
+
+    private static readonly AsyncLocal<bool?> _readsInTerminal = new();
+
+    /// <summary>What is read as if for another program has its keys meanwhile. What runs beside that keeps its own.</summary>
+    internal static bool? ReadsInTerminal { get => _readsInTerminal.Value; set => _readsInTerminal.Value = value; }
 
     /// <summary>What the Mac calls a shortcut. In a sentence, "Enter" by itself can be a verb.</summary>
     public static string OnMac(string text)

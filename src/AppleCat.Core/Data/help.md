@@ -1888,7 +1888,7 @@ What you do is always answered, and what comes in is spoken as you choose. These
 {terminal:- `/set screen_reader on`: leaves out the status bar and the lists at the sides, which would be read each time they change}
 {terminal:- `/set terminal_layout plain`: only writes new messages above the line you type in, and nothing changes afterwards}
 {terminal:- `/set use_pager long`: has long help, the guide and the like in a pager, where you can go through it line by line}
-{terminal:- `/set hold_lines auto`: new lines wait while you are in another window of the desktop, so that Fenrir reads them when you come back}
+{terminal:{linux:- `/set hold_lines auto`: new lines wait while you are in another window of the desktop, so that Fenrir reads them when you come back}{mac:- `/set hold_lines on`: new lines wait while you are in another window, so that VoiceOver reads them when you come back}}
 - `/ftts`: turns all speech on or off. With `here` it is about this buffer, and with `background` about when you are somewhere else
 - `/speech #cats on`: speaks #cats also while it isn't open
 - `/set speech_summary on`: counts the messages of a busy channel after the first few

@@ -115,7 +115,9 @@ public static partial class Help
     /// <summary>The text as this program shows it on this system, with its paths and the names of its keys.</summary>
     internal static string Fitting(string text, string program, string system)
     {
-        text = Marks().Replace(text, m => m.Groups["who"].Value.Split(' ') is var who && (who.Contains(program) || who.Contains(system)) ? m.Groups["text"].Value : "");
+        // One can have others within.
+        string Marked(string text) => Marks().Replace(text, m => m.Groups["who"].Value.Split(' ') is var who && (who.Contains(program) || who.Contains(system)) ? Marked(m.Groups["text"].Value) : "");
+        text = Marked(text);
         text = text.Replace("{more_buffers}", system == "mac" && program != "terminal" ? "Ctrl+Alt+1 to Ctrl+Alt+0" : "Alt+Shift+1 to Alt+Shift+0", StringComparison.Ordinal);
         if (system == "windows")
         {

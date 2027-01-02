@@ -46,6 +46,16 @@ public class HelpTests
     });
 
     [Fact]
+    public void The_terminal_of_a_Mac_has_help_of_its_own()
+    {
+        var (linux, mac) = (HelpPage.Commands(ClientVersion.Terminal), HelpPage.Commands(ClientVersion.MacTerminal));
+        Assert.Contains("Fenrir", linux, StringComparison.Ordinal);
+        Assert.DoesNotContain("VoiceOver", linux, StringComparison.Ordinal);
+        Assert.Contains("VoiceOver", mac, StringComparison.Ordinal);
+        Assert.DoesNotMatch("Fenrir|Orca|Cthulhu|keyring|Command\\+", mac);
+    }
+
+    [Fact]
     public void The_buffer_help_explains_the_next_ten_where_there_are_windows()
     {
         static string Page(ClientVersion version) => System.Xml.Linq.XElement.Parse("<div>" + HelpPage.Commands(version) + "</div>").Value;
@@ -248,6 +258,8 @@ public class HelpTests
         Assert.Equal("- `/x C:\\Files\\a.txt`: does it, as {nick} in Ctrl+3 does.", Help.Fitting(Text, "desktop", "windows"));
         Assert.Equal("- `/x /home/ann/Files/a.txt`: does it. Not there.", Help.Fitting(Text, "terminal", "linux"));
         Assert.Equal("- `/x /Users/ann/Files/a.txt`: does it, as {nick} in Command+3 does. Not there.", Help.Fitting(Text, "desktop", "mac"));
+        Assert.Equal("With Fenrir.", Help.Fitting("{terminal:With {linux:Fenrir}{mac:VoiceOver}.}", "terminal", "linux"));
+        Assert.Equal("", Help.Fitting("{terminal:With {linux:Fenrir}{mac:VoiceOver}.}", "desktop", "mac"));
     }
 
     [Fact]
