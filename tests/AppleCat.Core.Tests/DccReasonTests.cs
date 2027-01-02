@@ -272,6 +272,36 @@ public sealed class DccReasonTests : IDisposable
         Assert.False(await other.WaitAsync(TimeSpan.FromSeconds(20), Stop));
     });
 
+    [Fact]
+    public void Long_names_in_any_script_fit_on_the_disk()
+    {
+        var name = FileTransfers.SafeName(new string('猫', 300) + ".tar");
+        Assert.EndsWith("猫.tar", name, StringComparison.Ordinal);
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(name), 200, 240);
+    }
+
+    [Fact(Skip = "Other systems have no names that are so long", SkipUnless = nameof(IsWindows))]
+    public void A_long_name_leaves_room_for_the_port_and_the_size() => OneThread.Run(async () =>
+    {
+        // The server puts nick, user and host before the line.
+        using var server = new ScriptedServer();
+        await using var t = await Connect(server);
+        var sending = t.App.Files.OfferAsync(t.Network, "ann", await SomeFile(new string('é', 190) + ".jpg"));
+        var line = await server.Expect("PRIVMSG ann");
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(line), 300, 510 - 80);
+        Assert.Matches("é\\.jpg 199 0 3 [0-9]+\u0001$", line);
+
+        // Their answer has the name from the offer.
+        var offered = line.Split(' ')[4];
+        var other = t.App.Files.OfferAsync(t.Network, "ann", await SomeFile());
+        await server.Expect("PRIVMSG ann");
+        await server.Send($":ann!u@h NOTICE me :\u0001DCC REJECT SEND {offered}\u0001");
+        Assert.False(await sending.WaitAsync(TimeSpan.FromSeconds(20), Stop));
+        Assert.Equal("Declined.", t.App.Files.All[0].Problem);
+        t.App.Files.Stop(t.App.Files.All[1]);
+        Assert.False(await other.WaitAsync(TimeSpan.FromSeconds(20), Stop));
+    });
+
     /// <summary>Elsewhere a file can get another name while a program has it open.</summary>
     public static bool IsWindows => OperatingSystem.IsWindows();
 

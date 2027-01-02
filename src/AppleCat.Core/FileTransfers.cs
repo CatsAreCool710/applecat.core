@@ -123,6 +123,9 @@ public sealed class FileTransfer
     /// <summary>Who connects to whom, once that is known.</summary>
     internal DccWay? Way { get; set; }
 
+    /// <summary>The name in our offer, which is shorter than the file's when that would make the line too long.</summary>
+    internal string? OfferedName { get; set; }
+
     /// <summary>Where they want us to go on from.</summary>
     internal long Start { get; set; }
 
@@ -162,6 +165,9 @@ public sealed class FileTransfers(ChatApp app)
     private const int MostOffers = 20;
     private const int MostKept = 100;
     private const int LongestName = 120;
+
+    /// <summary>In bytes of UTF-8. Linux takes 255, and a number and the ending of a part come on top.</summary>
+    private const int MostNameBytes = 240;
     private const string PartEnding = ".part";
 
     /// <summary>The most to take from those whose files need no asking.</summary>
@@ -405,7 +411,7 @@ public sealed class FileTransfers(ChatApp app)
         if (waiting.Count > 1)
         {
             // The name as it appeared in the offer.
-            waiting.RemoveAll(t => string.Concat(t.Name.Select(c => c == '"' || char.IsControl(c) ? '_' : c)) != name);
+            waiting.RemoveAll(t => string.Concat((t.OfferedName ?? t.Name).Select(c => c == '"' || char.IsControl(c) ? '_' : c)) != name);
         }
 
         if (waiting is not [var transfer])
@@ -715,8 +721,26 @@ public sealed class FileTransfers(ChatApp app)
         app.Sound(sound, null);
     }
 
-    private static Task<bool> SendAsync(FileTransfer transfer, DccMessage message) =>
-        transfer.Network.SendAsync("PRIVMSG", transfer.Nick, $"\u0001DCC {message}\u0001");
+    private static Task<bool> SendAsync(FileTransfer transfer, DccMessage message)
+    {
+        // The server puts our nick, user and host before the line and cuts its end, where the port and the size are.
+        var network = transfer.Network;
+        var encoding = network.SendEncoding;
+        var room = network.Rules.LineLength - 2 - encoding.GetByteCount(network.Nick) - 80;
+        string Body() => $"\u0001DCC {message}\u0001";
+        while (encoding.GetByteCount($"PRIVMSG {transfer.Nick} :{Body()}") - room is > 0 and var over
+            && Cut(message.Name, Encoding.UTF8.GetByteCount(message.Name) - over) is var shorter && shorter.Length < message.Name.Length)
+        {
+            message = message with { Name = shorter };
+        }
+
+        if (transfer.IsSending)
+        {
+            transfer.OfferedName = message.Name;
+        }
+
+        return network.SendAsync("PRIVMSG", transfer.Nick, Body());
+    }
 
     /// <summary>A range such as 5000-5010, or one port.</summary>
     public static (int Lowest, int Highest)? Ports(string text)
@@ -817,14 +841,25 @@ public sealed class FileTransfers(ChatApp app)
             clean = "_" + clean;
         }
 
-        if (clean.Length <= LongestName)
+        return Cut(clean, MostNameBytes);
+    }
+
+    /// <summary>A name that isn't too long for a disk or a line, with its ending.</summary>
+    private static string Cut(string name, int mostBytes)
+    {
+        bool IsFine(string text) => text.Length <= LongestName && Encoding.UTF8.GetByteCount(text) <= mostBytes;
+        if (IsFine(name))
         {
-            return clean;
+            return name;
         }
 
-        var ending = Path.GetExtension(clean) is { Length: <= 17 } found ? found : "";
-        var length = LongestName - ending.Length;
-        return clean[..(char.IsHighSurrogate(clean[length - 1]) ? length - 1 : length)].TrimEnd('.', ' ') + ending;
+        var ending = Path.GetExtension(name) is { Length: <= 17 } found && Encoding.UTF8.GetByteCount(found) < mostBytes ? found : "";
+
+        // Not in the middle of an emoji or an accented letter.
+        var stem = name[..^ending.Length];
+        var length = StringInfo.ParseCombiningCharacters(stem).LastOrDefault(at => at + ending.Length <= LongestName && IsFine(stem[..at] + ending));
+        stem = stem[..length].TrimEnd('.', ' ');
+        return (stem.Length > 0 ? stem : "file") + ending;
     }
 
     /// <summary>Until all of it is there, it has a name that nothing opens by mistake.</summary>
