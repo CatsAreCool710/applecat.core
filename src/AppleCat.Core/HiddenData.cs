@@ -91,6 +91,12 @@ internal static class HiddenData
         }
     }
 
+    /// <summary>
+    /// The library makes a table as it is first used. A second picture at that moment would be checked with half of it,
+    /// and count as damaged.
+    /// </summary>
+    private static readonly Lock OneAtATime = new();
+
     private static CheckedFile Clean(Stream file, FileType type)
     {
         if (file.Length > Longest)
@@ -98,6 +104,14 @@ internal static class HiddenData
             return new CheckedFile(null, $"it is too big to look for hidden data. {AsItIs}");
         }
 
+        lock (OneAtATime)
+        {
+            return CleanOne(file, type);
+        }
+    }
+
+    private static CheckedFile CleanOne(Stream file, FileType type)
+    {
         try
         {
             using var before = new MemoryStream((int)file.Length);

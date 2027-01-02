@@ -172,6 +172,21 @@ public sealed class HiddenDataTests
     }
 
     [Fact]
+    public void Several_pictures_at_once_do_not_count_as_damaged()
+    {
+        using var together = new Barrier(6);
+        var checks = new CheckedFile?[6];
+        var threads = Enumerable.Range(0, checks.Length).Select(n => new Thread(() =>
+        {
+            together.SignalAndWait();
+            checks[n] = HiddenData.Check(new MemoryStream(n % 2 == 0 ? Png : Jpeg));
+        })).ToList();
+        threads.ForEach(t => t.Start());
+        threads.ForEach(t => t.Join());
+        Assert.All(checks, c => Assert.Null(c!.Trouble));
+    }
+
+    [Fact]
     public void Other_files_go_as_they_are_and_damaged_pictures_not_at_all()
     {
         Assert.Equal(new CheckedFile(null, null), HiddenData.Check(new MemoryStream("just a text"u8.ToArray())));
