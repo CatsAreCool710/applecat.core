@@ -593,12 +593,19 @@ public class AwayTests
         n.CheckNow();
         await server.Accept();
         await server.Expect("AWAY lunch");
+        await t.Until(() => n.IsConnected, "connected again");
         clock.Advance(TimeSpan.FromMinutes(10));
         t.App.AutoAway.Tick();
         await server.Send(":s 306 me :Away");
-        await t.Until(() => n.IsAway, "away again");
-        t.App.AutoAway.Tick();
-        Assert.Equal("AWAY", await server.Expect("AWAY"));
+
+        // The app looks every second.
+        var back = server.Expect("AWAY");
+        await t.Until(() =>
+        {
+            t.App.AutoAway.Tick();
+            return back.IsCompleted;
+        }, "it asked to be back");
+        Assert.Equal("AWAY", await back);
         await server.Send(":s 305 me :Back");
         await t.Until(() => !n.IsAway, "back");
         Assert.Null(t.App.AutoAway.LeftOf(n));
