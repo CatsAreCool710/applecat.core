@@ -77,7 +77,7 @@ public sealed class Avatars(ChatApp app)
 
     private async Task LoadAsync(ChatNetwork network, Uri place)
     {
-        var picture = await app.LinkPreviews.GetAsync(place, network.Proxy);
+        var picture = await app.LinkPreviews.GetAsync(place, network.Proxy, network.LocalAddress);
         if (!picture.IsEmpty && picture.Length <= Biggest && _known.ContainsKey(place.AbsoluteUri))
         {
             _known[place.AbsoluteUri] = picture;

@@ -202,7 +202,7 @@ public sealed class LinkPreviews(ChatApp app)
             return "There is no link to a page in this message";
         }
 
-        var found = await LookAsync(target, where.Network.Proxy, isWithPicture: true, isAsked: true);
+        var found = await LookAsync(target, where.Network.Proxy, isWithPicture: true, isAsked: true, from: where.Network.LocalAddress);
         if (found is null)
         {
             return $"No title found for {target}";
@@ -233,7 +233,7 @@ public sealed class LinkPreviews(ChatApp app)
             return known;
         }
 
-        if (await LookAsync(target, where.Network.Proxy, isWithPicture: true) is not { } found)
+        if (await LookAsync(target, where.Network.Proxy, isWithPicture: true, from: where.Network.LocalAddress) is not { } found)
         {
             return null;
         }
@@ -258,14 +258,14 @@ public sealed class LinkPreviews(ChatApp app)
         }
 
         var target = LinkIn(line);
-        var found = line.Preview is { Image.IsEmpty: false } known ? known : target is null ? null : await LookAsync(target, where.Network.Proxy, isWithPicture: true);
+        var found = line.Preview is { Image.IsEmpty: false } known ? known : target is null ? null : await LookAsync(target, where.Network.Proxy, isWithPicture: true, from: where.Network.LocalAddress);
         return found is null || found.Image.IsEmpty ? null
             : new(found.Title.Length > 0 ? found.Title : "Picture", found.PictureText, found.Image, target);
     }
 
     /// <summary>Gets a picture from the web, or nothing when there is none.</summary>
-    internal async Task<ReadOnlyMemory<byte>> GetAsync(Uri picture, ProxySettings? proxy) =>
-        PlaceOf(picture.AbsoluteUri) is null ? default : (await LookAsync(picture.AbsoluteUri, proxy, isWithPicture: true))?.Image ?? default;
+    internal async Task<ReadOnlyMemory<byte>> GetAsync(Uri picture, ProxySettings? proxy, IPAddress? from) =>
+        PlaceOf(picture.AbsoluteUri) is null ? default : (await LookAsync(picture.AbsoluteUri, proxy, isWithPicture: true, from: from))?.Image ?? default;
 
     /// <summary>Takes the pictures away from a line in the list. The link stays.</summary>
     public static void Hide(ChatLine line)
@@ -277,7 +277,7 @@ public sealed class LinkPreviews(ChatApp app)
 
     private async Task ShowAsync(Conversation where, ChatLine line, List<string> links, bool isWithTitle, bool isWithPicture)
     {
-        var found = await LookAsync(links[0], where.Network.Proxy, isWithPicture);
+        var found = await LookAsync(links[0], where.Network.Proxy, isWithPicture, from: where.Network.LocalAddress);
         if (found is not null && !isWithTitle)
         {
             found = found.Image.IsEmpty ? null : found with { Title = "", Site = "" };
@@ -294,7 +294,7 @@ public sealed class LinkPreviews(ChatApp app)
 
         foreach (var link in links.Skip(1))
         {
-            if (await LookAsync(link, where.Network.Proxy, isWithPicture: true) is { Image.IsEmpty: false } more && !line.IsDeleted)
+            if (await LookAsync(link, where.Network.Proxy, isWithPicture: true, from: where.Network.LocalAddress) is { Image.IsEmpty: false } more && !line.IsDeleted)
             {
                 line.MorePictures = line.MorePictures.Add(more with { Title = "", Site = "" });
                 LetGo(line);
@@ -326,7 +326,7 @@ public sealed class LinkPreviews(ChatApp app)
     }
 
     /// <summary>What a link goes to, or null when it can't be told.</summary>
-    internal async Task<LinkPreview?> LookAsync(string target, ProxySettings? proxy, bool isWithPicture, bool isAsked = false)
+    internal async Task<LinkPreview?> LookAsync(string target, ProxySettings? proxy, bool isWithPicture, bool isAsked = false, IPAddress? from = null)
     {
         if (PlaceOf(target) is not { } place)
         {
@@ -344,7 +344,7 @@ public sealed class LinkPreviews(ChatApp app)
         try
         {
             using var stop = new CancellationTokenSource(Limit, app.Clock);
-            using var handler = Handler is null ? HandlerFor(proxy) : null;
+            using var handler = Handler is null ? HandlerFor(proxy, from) : null;
             using var web = Download.Client(Handler ?? handler);
             web.Timeout = Timeout.InfiniteTimeSpan;
             var found = await PageAsync(web, target, place, proxy, stop.Token);
@@ -548,7 +548,7 @@ public sealed class LinkPreviews(ChatApp app)
         Credentials = proxy.UserName is null ? null : new NetworkCredential(proxy.UserName, proxy.Password),
     };
 
-    private static SocketsHttpHandler HandlerFor(ProxySettings? proxy)
+    private static SocketsHttpHandler HandlerFor(ProxySettings? proxy, IPAddress? from)
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = proxy is not null, ConnectTimeout = TimeSpan.FromSeconds(8), AutomaticDecompression = DecompressionMethods.All };
         if (proxy is not null)
@@ -571,9 +571,20 @@ public sealed class LinkPreviews(ChatApp app)
                 throw new HttpRequestException("The address isn't on the internet.");
             }
 
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            // Who chose the address of a VPN doesn't want a page to see another one.
+            if (from is not null && (addresses = [.. addresses.Where(a => a.AddressFamily == from.AddressFamily)]).Length == 0)
+            {
+                throw new HttpRequestException("The address can't be reached from the local address in the settings.");
+            }
+
+            var socket = from is null ? new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true } : new Socket(from.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try
             {
+                if (from is not null)
+                {
+                    socket.Bind(new IPEndPoint(from, 0));
+                }
+
                 await socket.ConnectAsync(addresses, to.DnsEndPoint.Port, stop);
                 return new NetworkStream(socket, ownsSocket: true);
             }

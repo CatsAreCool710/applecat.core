@@ -72,6 +72,18 @@ public sealed partial class Extension
     /// </summary>
     internal ProxySettings? Proxy => App.Current?.Network.Proxy ?? App.Networks.Where(n => n.IsConnected).Select(n => n.Proxy).FirstOrDefault(p => p is not null) ?? App.Proxy;
 
+    /// <summary>The address of this computer that they leave from, chosen in the same way, when there is no proxy.</summary>
+    internal System.Net.IPAddress? LocalAddress => App.Current?.Network.LocalAddress ?? App.Networks.Where(n => n.IsConnected).Select(n => n.LocalAddress).FirstOrDefault(a => a is not null);
+
+    internal static SocketsHttpHandler LeavingFrom(System.Net.IPAddress from, System.Net.DecompressionMethods packed = System.Net.DecompressionMethods.None) => new()
+    {
+        UseCookies = false,
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        AutomaticDecompression = packed,
+        ConnectCallback = async (to, stop) => await Irc.Net.LocalConnection.OpenAsync(to.DnsEndPoint.Host, to.DnsEndPoint.Port, from, stop),
+    };
+
     /// <summary>
     /// Asks a site something, through the user's proxy if there is one. It isn't sent on to another
     /// address, as whoever is there would get a key too: that answer is a 3xx one. An answer has ten
@@ -87,7 +99,8 @@ public sealed partial class Extension
 
         using var own = App.WebHandler is { } pretended ? ClientOf(pretended, isOurs: false)
             : !address.IsLoopback && Proxy is { } proxy
-                ? ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), UseCookies = false, AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All }) : null;
+                ? ClientOf(new SocketsHttpHandler { Proxy = LinkPreviews.Through(proxy), UseCookies = false, AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All })
+            : !address.IsLoopback && LocalAddress is { } from ? ClientOf(LeavingFrom(from, System.Net.DecompressionMethods.All)) : null;
         return await (own ?? _web.Value).SendAsync(request, cancellation);
     }
 

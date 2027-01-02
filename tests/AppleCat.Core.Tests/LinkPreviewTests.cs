@@ -298,8 +298,8 @@ public sealed class LinkPreviewTests
         Assert.True((await links.LookAsync("https://example.org/cat.tiff", null, isWithPicture: true))!.Image.IsEmpty);
         var page = await links.LookAsync("https://example.org/odd", null, isWithPicture: true);
         Assert.Equal(("Odd", true), (page!.Title, page.Image.IsEmpty));
-        Assert.True((await links.GetAsync(new("https://example.org/cat.tiff"), null)).IsEmpty);
-        Assert.Equal(3, (await links.GetAsync(new("https://example.org/cat.png"), null)).Length);
+        Assert.True((await links.GetAsync(new("https://example.org/cat.tiff"), null, null)).IsEmpty);
+        Assert.Equal(3, (await links.GetAsync(new("https://example.org/cat.png"), null, null)).Length);
     });
 
     [Fact]

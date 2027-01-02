@@ -299,7 +299,7 @@ Answers of commands, such as those of `/help` and `/names`, are read without the
 For a computer with several addresses, such as one in a VPN.
 - `/set local_address 192.0.2.10`: connects from that one
 
-Files, direct chats and uploads leave from it too. Where it can't be used, they aren't sent, and you hear why.
+Files, direct chats and uploads leave from it too. Where it can't be used, they aren't sent, and you hear why. Link titles, pictures, and what scripts and plugins get from the web go the same way.
 
 ## rejoin_channels
 - all: every channel that you were in

@@ -363,9 +363,9 @@ public sealed partial class Extension
     }
 
     /// <summary>Reads a picture from the web, a file or a data: address.</summary>
-    public Task<ReadOnlyMemory<byte>> PictureAsync(string source) => PictureAsync(source, Proxy);
+    public Task<ReadOnlyMemory<byte>> PictureAsync(string source) => PictureAsync(source, Proxy, LocalAddress);
 
-    private async Task<ReadOnlyMemory<byte>> PictureAsync(string source, ProxySettings? proxy)
+    private async Task<ReadOnlyMemory<byte>> PictureAsync(string source, ProxySettings? proxy, System.Net.IPAddress? from)
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         if (source.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
@@ -376,7 +376,7 @@ public sealed partial class Extension
 
         if (Uri.TryCreate(source, UriKind.Absolute, out var place) && place.Scheme is "https" or "http")
         {
-            var found = await App.LinkPreviews.GetAsync(place, proxy);
+            var found = await App.LinkPreviews.GetAsync(place, proxy, from);
             return found.IsEmpty ? throw new InvalidDataException($"There is no picture at {source}") : found;
         }
 
@@ -421,7 +421,7 @@ public sealed partial class Extension
             return;
         }
 
-        var image = await PictureAsync(source, where.Network.Proxy ?? Proxy);
+        var image = await PictureAsync(source, where.Network.Proxy ?? Proxy, where.Network.LocalAddress ?? LocalAddress);
         if (!line.IsDeleted)
         {
             App.LinkPreviews.Keep(line, preview with { Image = image });

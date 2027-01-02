@@ -237,6 +237,25 @@ public sealed class DccReasonTests : IDisposable
         using var server = new ScriptedServer();
         await using var t = await Connect(server, changes: c => c.ServerOptions = "-host 127.0.0.1");
         Assert.Equal(IPAddress.Loopback, t.Network.LocalAddress);
+
+        // What is got from the web leaves from there too, and not another way where that can't be.
+        using (var site = new TcpListener(IPAddress.Loopback, 0))
+        {
+            site.Start();
+            var came = site.AcceptSocketAsync();
+            using var client = AppleCat.Core.Extensions.Extension.ClientOf(AppleCat.Core.Extensions.Extension.LeavingFrom(IPAddress.Loopback));
+            using var end = new CancellationTokenSource();
+            var asking = client.GetAsync(new Uri($"http://127.0.0.1:{((IPEndPoint)site.LocalEndpoint).Port}/"), end.Token);
+            using (var visitor = await came.WaitAsync(TimeSpan.FromSeconds(10)))
+            {
+                Assert.Equal(IPAddress.Loopback, ((IPEndPoint)visitor.RemoteEndPoint!).Address);
+            }
+
+            await end.CancelAsync();
+            await Assert.ThrowsAnyAsync<Exception>(() => asking);
+            var problem = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri("http://[::1]:9/"), TestContext.Current.CancellationToken));
+            Assert.Contains("can't be reached from the local address", problem.ToString(), StringComparison.Ordinal);
+        }
         using var peer = DccListener.Open(0, 0);
         var file = await Offer(t, $"SEND cat.png ::1 {peer.Port} 10");
         Assert.False(await t.App.Files.AcceptAsync(file).WaitAsync(TimeSpan.FromSeconds(20), Stop));
