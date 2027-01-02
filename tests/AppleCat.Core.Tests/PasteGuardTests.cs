@@ -127,6 +127,7 @@ public sealed class PasteGuardTests
         try
         {
             Assert.Same(ann, Assert.Single(app.Uploads.UnsavedTexts).Where);
+            Assert.Equal("If AppleCat closes now, this is cut off: a long text for ann. Close anyway?", app.WhatClosingCutsOff());
             Assert.Null(await app.SaveNowAsync());
             Assert.DoesNotContain("line 1", await File.ReadAllTextAsync(saved.FileName, TestContext.Current.CancellationToken), StringComparison.Ordinal);
             Assert.Equal("keep this", saved.Store.Load().Networks[0].Conversations.Single(c => c.Name == "bob").Draft);
