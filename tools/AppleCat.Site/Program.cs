@@ -21,7 +21,7 @@ using AppleCat.Site;
 const string Usage = """
     Usage:
       AppleCat.Site docs SCRIPTING-FILE DIFFERENCES-FILE OUTPUT-FOLDER VERSION=GUIDES-FOLDER...
-          The front page, and a section for each version of AppleCat: windows, mac, linux and terminal.
+          The front page, and a section for each version of AppleCat: windows, mac, linux, terminal and mac-terminal.
           VERSION-dev has the guides for its development builds, which are the only ones until it has a release.
       AppleCat.Site help GUIDES-FOLDER SCRIPTING-FILE OUTPUT-FOLDER VERSION
           The project of the Windows help file.

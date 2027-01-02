@@ -71,7 +71,8 @@ internal static class Pages
             {Link("windows", "Windows")}
             {Link("mac", "Mac")}
             {Link("linux", "Linux")}
-            {Link("terminal", "Terminal")}
+            {Link("terminal", "Linux terminal")}
+            {Link("mac-terminal", "Mac terminal")}
             {Link("scripts", "Scripts")}
             {Link("plugins", "Plugins")}
             </ul>
@@ -110,7 +111,8 @@ internal static class Pages
             var heading = group.Key switch
             {
                 "" => "AppleCat",
-                "mac" => "Mac",
+                "terminal" => "Linux terminal",
+                "mac-terminal" => "Mac terminal",
                 _ => char.ToUpperInvariant(group.Key[0]) + group.Key[1..],
             };
             list.Append(CultureInfo.InvariantCulture, $"<h2>{Encode(heading)}</h2>\n<ul>\n");

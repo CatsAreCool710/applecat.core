@@ -32,7 +32,7 @@ public class HelpTests
             Assert.Empty(links.Where(l => !l.StartsWith('#') || !targets.Contains(l[1..])).Distinct());
         }
 
-        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal, ClientVersion.MacTerminal })
         {
             Check(HelpPage.Commands(version));
         }
@@ -80,7 +80,7 @@ public class HelpTests
     [Fact]
     public void Inline_commands_on_a_page_have_their_own_style()
     {
-        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal, ClientVersion.MacTerminal })
         {
             var page = HelpPage.Commands(version);
             var body = System.Xml.Linq.XElement.Parse("<div>" + page + "</div>");
@@ -112,7 +112,7 @@ public class HelpTests
             Assert.Contains(terminal ? "/bind -list has those of the terminal." : "Everything in the menus is a command too. /bind -list lists them.", start);
         }
 
-        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal })
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Linux, ClientVersion.Mac, ClientVersion.Terminal, ClientVersion.MacTerminal })
         {
             Check(HelpPage.Commands(version), version.IsTerminal);
         }
@@ -143,7 +143,7 @@ public class HelpTests
     [Fact]
     public void The_page_of_settings_has_all_about_the_subjects()
     {
-        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Mac, ClientVersion.Linux, ClientVersion.Terminal })
+        foreach (var version in new[] { ClientVersion.Windows, ClientVersion.Mac, ClientVersion.Linux, ClientVersion.Terminal, ClientVersion.MacTerminal })
         {
             (string, string, string)[] own = version.IsTerminal ? [("terminal", "status_bar", "A status bar"), ("alerts", "notify_through", "What tells you"), ("alerts", "detect_front", "How it knows"), ("encryption", "secret_storage", "Where the key is")] : [];
             var body = System.Xml.Linq.XElement.Parse("<div>" + HelpPage.Settings(version, own, "../commands/") + "</div>");

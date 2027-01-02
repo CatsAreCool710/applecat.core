@@ -38,7 +38,12 @@ public sealed class ClientVersion
 
     public static ClientVersion Terminal { get; } = new("linux", isTerminal: true, Enum.GetValues<ClientAbility>());
 
+    /// <summary>The one for the terminal of a Mac.</summary>
+    public static ClientVersion MacTerminal { get; } = new("mac", isTerminal: true, Enum.GetValues<ClientAbility>());
+
     public bool IsTerminal { get; }
+
+    public bool IsMac => _system == "mac";
 
     /// <summary>The settings of the program that this version has, by the names they have there.</summary>
     public ImmutableArray<NamedSetting<Preferences>> Settings => Of(() => Needs.In(Can, Options.ToWriteAbout(_system == "windows")));
@@ -93,15 +98,16 @@ public sealed class ClientVersion
     /// <summary>Has something read as if this were the system it is for.</summary>
     private T Of<T>(Func<T> read)
     {
-        var (isWindows, isMac, isLinux) = (Needs.IsWindows, Needs.IsMac, Needs.IsLinux);
+        var (isWindows, isMac, isLinux, isInTerminal) = (Needs.IsWindows, Needs.IsMac, Needs.IsLinux, Shortcuts.IsInTerminal);
         try
         {
             (Needs.IsWindows, Needs.IsMac, Needs.IsLinux) = (() => _system == "windows", () => _system == "mac", () => _system == "linux");
+            Shortcuts.IsInTerminal = IsTerminal;
             return read();
         }
         finally
         {
-            (Needs.IsWindows, Needs.IsMac, Needs.IsLinux) = (isWindows, isMac, isLinux);
+            (Needs.IsWindows, Needs.IsMac, Needs.IsLinux, Shortcuts.IsInTerminal) = (isWindows, isMac, isLinux, isInTerminal);
         }
     }
 }

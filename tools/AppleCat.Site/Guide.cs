@@ -38,8 +38,8 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
     /// </summary>
     public static List<Guide> ReadAll(string folder, string scripting, ClientVersion version)
     {
-        var all = Directory.GetFiles(folder, "*.md").Order(StringComparer.Ordinal).Select(f => Of(Path.GetFileNameWithoutExtension(f).TrimStart("0123456789-".ToCharArray()), f)).ToList();
-        var own = OwnSettings(Path.Combine(folder, "settings.tsv"));
+        var all = Directory.GetFiles(folder, "*.md").Order(StringComparer.Ordinal).Select(f => Of(Path.GetFileNameWithoutExtension(f).TrimStart("0123456789-".ToCharArray()), f, version.IsMac)).ToList();
+        var own = OwnSettings(Path.Combine(folder, version is { IsMac: true, IsTerminal: true } ? "settings-mac.tsv" : "settings.tsv"));
         all.Add(new Guide("commands", "Commands", true, _ => HelpPage.Commands(version)));
         all.Add(new Guide("settings", "Settings", true, link => HelpPage.Settings(version, own, link("commands"))));
         all.Add(new Guide("variables", "Variables", true, _ => VariablesPage()));
@@ -63,9 +63,9 @@ internal sealed record Guide(string Name, string Title, bool IsReference, Func<F
     /// <summary>A page that is written by hand and isn't in the guides of any version.</summary>
     public static Guide ReadOne(string file) => Of(Path.GetFileNameWithoutExtension(file), file);
 
-    private static Guide Of(string name, string file)
+    private static Guide Of(string name, string file, bool isMac = false)
     {
-        var text = File.ReadAllText(file);
+        var text = SystemText.For(File.ReadAllText(file), isMac);
         if (Markdown.Parse(text, _pipeline) is not [HeadingBlock { Level: 1, Inline.FirstChild: LiteralInline title }, ..])
         {
             throw new InvalidDataException($"{file} doesn't start with a heading.");

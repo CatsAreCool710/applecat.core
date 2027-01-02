@@ -42,9 +42,12 @@ internal static partial class GuidePages
         new("linux", "AppleCat for the Linux desktop", "the Linux desktop", ClientVersion.Linux,
             "For 64-bit Linux with GTK 4.14 or later. It works with Orca and Cthulhu.",
             $"<a href=\"{GitHub}applecat-pkgbuilds\">Packages for Arch Linux</a>, or <a href=\"{GitHub}applecat.linux/releases\">download applecat from GitHub</a>. Under Assets, choose applecat for your processor. The name ends in x86_64.tar.gz for x86-64 or aarch64.tar.gz for Arm64."),
-        new("terminal", "AppleCat in the terminal", "the terminal", ClientVersion.Terminal,
+        new("terminal", "AppleCat in the Linux terminal", "the Linux terminal", ClientVersion.Terminal,
             "For 64-bit Linux, on a text console, in a terminal window or over SSH, also in GNU Screen and tmux. It works with Fenrir, Orca and Cthulhu. The program is called applecat-cli.",
             $"<a href=\"{GitHub}applecat-pkgbuilds\">Packages for Arch Linux</a>, or <a href=\"{GitHub}applecat.linux/releases\">download applecat-cli from GitHub</a>. Under Assets, choose applecat-cli for your processor. The name ends in x86_64.tar.gz for x86-64 or aarch64.tar.gz for Arm64."),
+        new("mac-terminal", "AppleCat in the Mac terminal", "the Mac terminal", ClientVersion.MacTerminal,
+            "For macOS 14 and later on a Mac with Apple silicon, in Terminal or another terminal window or over SSH, also in GNU Screen and tmux. It works with VoiceOver. The program is called applecat-cli, and is apart from AppleCat for the Mac.",
+            $"Install it with <a href=\"https://brew.sh\">Homebrew</a>: type <code>brew install catsarecool710/applecat/applecat-cli</code> in Terminal. You can also <a href=\"{GitHub}applecat.linux/releases\">download applecat-cli from GitHub</a>. Under Assets, its name ends in macos-arm64.tar.gz."),
     ];
 
     /// <param name="folders">The guides of each version by its name, and those for its development builds by its name and -dev.</param>

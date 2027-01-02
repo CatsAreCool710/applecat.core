@@ -107,7 +107,7 @@ public sealed class SiteTests : IDisposable
         Page("plugins", "# Plugins\n");
         Page("games", "# Games\n");
         var differences = Page("differences", "# Versions\n## Shortcuts\n[On the Mac](../mac/keys/)");
-        var folders = new[] { "windows", "mac", "linux", "terminal" }.Where(s => s != without && without != "all")
+        var folders = new[] { "windows", "mac", "linux", "terminal", "mac-terminal" }.Where(s => s != without && without != "all")
             .ToDictionary(v => v, _ => chapters, StringComparer.Ordinal);
         if (crossLink)
         {
@@ -115,6 +115,38 @@ public sealed class SiteTests : IDisposable
         }
 
         GuidePages.Write(scripting, differences, Site, folders);
+    }
+
+    [Fact]
+    public void Linux_and_the_Mac_each_have_their_own_guide_of_the_terminal()
+    {
+        var chapters = Directory.CreateDirectory(Path.Combine(_folder, "guides")).FullName;
+        File.WriteAllText(Path.Combine(chapters, "settings.tsv"), "speech\tfenrir_socket\tA path\t\n");
+        File.WriteAllText(Path.Combine(chapters, "settings-mac.tsv"), "speech\tspeech_notified\tThe voice\toff, on\n");
+        Guides();
+        File.WriteAllText(Path.Combine(chapters, "01-getting-started.md"), "# Getting started\nFor all.\n\n<!-- linux -->\nWith pacman.\n\n<!-- /linux -->\n<!-- mac\nWith Homebrew.\n\n-->\nThe end.\n");
+        GuidePages.Write(Path.Combine(_folder, "scripting.md"), Path.Combine(_folder, "differences.md"), Site,
+            new[] { "windows", "mac", "linux", "terminal", "mac-terminal" }.ToDictionary(v => v, _ => chapters, StringComparer.Ordinal));
+        foreach (var (section, has, hasNot, setting, other) in new[]
+        {
+            ("terminal", "With pacman.", "With Homebrew.", "fenrir_socket", "speech_notified"),
+            ("mac-terminal", "With Homebrew.", "With pacman.", "speech_notified", "fenrir_socket"),
+        })
+        {
+            using var page = Read(section + "/getting-started/index.html");
+            var text = page.QuerySelector("main")!.TextContent;
+            Assert.Contains(has, text, StringComparison.Ordinal);
+            Assert.Contains("The end.", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(hasNot, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("--", text, StringComparison.Ordinal);
+            using var settings = Read(section + "/settings/index.html");
+            Assert.Contains(setting, settings.Body!.TextContent, StringComparison.Ordinal);
+            Assert.DoesNotContain(other, settings.Body!.TextContent, StringComparison.Ordinal);
+        }
+
+        using var commands = Read("mac-terminal/commands/index.html");
+        Assert.DoesNotContain("Command+", commands.Body!.TextContent, StringComparison.Ordinal);
+        Assert.DoesNotContain("keychain", commands.Body!.TextContent, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -150,6 +182,7 @@ public sealed class SiteTests : IDisposable
     [InlineData("mac")]
     [InlineData("linux")]
     [InlineData("terminal")]
+    [InlineData("mac-terminal")]
     [InlineData("all")]
     public void A_missing_guide_does_not_hold_up_the_site(string without)
     {
@@ -181,6 +214,7 @@ public sealed class SiteTests : IDisposable
     [InlineData("mac", ".dmg")]
     [InlineData("linux", "applecat")]
     [InlineData("terminal", "applecat-cli")]
+    [InlineData("mac-terminal", "macos-arm64.tar.gz")]
     public void The_download_page_names_the_files_and_where_to_find_them(string system, string file)
     {
         Guides();
