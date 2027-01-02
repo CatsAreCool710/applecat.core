@@ -457,6 +457,7 @@ The [script template](https://github.com/CatsAreCool710/applecat-script-template
 - `/debug events` shows each event as a script gets it, with all that is in it. `/debug events message` shows one kind, and `/debug events list` has the names.
 - `/recv LINE` acts as if the server had sent a line, such as `/recv :ann!ann@example.org PRIVMSG #cats :hello`. What your script answers really goes out, so try it where nobody minds. The network has to be connected.
 - `/debug hooks NAME` lists what it added and listens to, how often it ran and how long that took. Everything runs on the thread of the interface, so AppleCat stands still for that long.
+- `/debug speech` lists what wasn't spoken or had no sound, with the reason, such as a script that stopped it.
 - `/debug errors` lists the mistakes since AppleCat started.
 - `/eval` runs a piece of JavaScript, and `/debug time COMMAND` measures a command.
 
