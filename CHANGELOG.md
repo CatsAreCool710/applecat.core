@@ -16,7 +16,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 - `/help screenreaders` has the settings and commands that people with a screen reader look at first
 - `/set help_window on` has `/help` and a name open the help at that. `IClientActions.OpensHelp` and `ShowHelp` are for programs that show it, with a `HelpPlace` to go to, and `HelpPage.Settings` has every setting of the open program
 - `MovableSecrets` keeps passwords with a key that can be moved between the system and the data folder, for programs that use the core
-- `/set password_storage` chooses where the key to saved passwords is: with the system, in AppleCat's folder, or there and locked with a password of your own. It is on Linux, and in portable copies on Windows
+- `/set secret_storage` chooses where the key to saved passwords is: with the system, in AppleCat's folder, or there and locked with a password of your own. It is on Linux, and in portable copies on Windows
 - `sound_flood_together` says how many different sounds may play together with flood protection on. It is four at first, and 1 is one sound at a time.
 - The foot of every page gives the public channel for help
 - AppleCat can follow the system's Do not disturb for sounds or speech without losing answers
