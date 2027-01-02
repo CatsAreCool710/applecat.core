@@ -338,7 +338,8 @@ internal sealed class ExecProcess(int number, ExecRequest request, Conversation 
             return "It couldn't be sent, because kill isn't installed";
         }
 
-        using var sender = Process.Start(new ProcessStartInfo(kill, [$"-{name.ToUpperInvariant()}", process.Id.ToString(CultureInfo.InvariantCulture)]) { UseShellExecute = false });
+        using var sender = Process.Start(new ProcessStartInfo(kill, [$"-{name.ToUpperInvariant()}", process.Id.ToString(CultureInfo.InvariantCulture)]) { UseShellExecute = false, RedirectStandardInput = true });
+        sender?.StandardInput.Close();
         sender?.WaitForExit(1000);
         return null;
     }

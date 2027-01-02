@@ -787,6 +787,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         var (oldTitle, before) = (Title, Config.Channels);
         config.KeepStateOf(Config);
         config.AcceptedCertificates = config.Servers.Any(s => Config.Servers.Any(o => o.Host.Equals(s.Host, StringComparison.OrdinalIgnoreCase))) ? Config.AcceptedCertificates : [];
+        _nickForNow = config.Nick == Config.Nick ? _nickForNow : null;
         Config = config;
         foreach (var gone in before.Where(b => !config.Channels.Exists(c => Names.Equals(c.Name, b.Name)) && Find(b.Name) is not { IsIn: true }).ToList())
         {
@@ -801,7 +802,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         if (!IsConnected)
         {
-            Nick = App.NickForNow ?? config.Nick;
+            Nick = _nickForNow ?? config.Nick;
         }
 
         OnPropertyChanged(nameof(Title));
@@ -958,7 +959,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             Host = c.Host.Trim(),
             Port = c.Port,
             UseTls = c.UseTls,
-            Nick = (App.NickForNow ?? c.Nick).Trim(),
+            Nick = (_nickForNow ?? c.Nick).Trim(),
             OtherNicks = [.. (c.OtherNicks.Count > 0 ? c.OtherNicks : [.. App.Preferences.AlternateNicks.Split(' ', StringSplitOptions.RemoveEmptyEntries)]).Where(n => n != c.Nick.Trim())],
             UserName = Text(c.UserName),
             RealName = Text(c.RealName),
@@ -4983,9 +4984,17 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Connects with another nick than the one in the settings from now on.</summary>
     internal void UseForNow(string nick)
     {
-        Nick = nick;
+        _nickForNow = nick;
+        if (State == ConnectionState.Disconnected)
+        {
+            Nick = nick;
+        }
+
         RefreshSettings();
     }
+
+    /// <summary>The nick for the time that AppleCat runs, instead of the one in the settings, until the user changes that.</summary>
+    private string? _nickForNow;
 
     /// <summary>Takes a channel that was left or closed out of the settings, unless the user chose to have it there.</summary>
     private void ForgetChannel(string channel)

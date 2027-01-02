@@ -286,7 +286,7 @@ public static partial class Commands
             }
 
             var count = c.Network.ListAway(where, t => Show(c, t));
-            return Answer(c, count == 0 ? $"Nobody is known to be away in {where.Title}" : $"{count} away in {where.Title}");
+            return Answer(c, count == 0 ? $"Nobody is known to be away in {where.Title}" : Listed(c, $"{count} away", $" in {where.Title}"));
         }),
         new("back", "", "Sets you back from away", c => c.Network.ComeBackAsync()),
         new("awaytell", "[on, off or list]", "Tells this channel when you go away with /away and when you are back, or stops that. With list, says which channels are told", TellAway),
@@ -1201,6 +1201,7 @@ public static partial class Commands
             return await Problem(c, $"The quiets of {name} didn't come");
         }
 
+        channel.Numbered['b'] = all;
         var quiets = all.Where(e => BanMasks.IsQuiet(e.Mask)).ToList();
         foreach (var (index, entry) in quiets.Index())
         {
@@ -1460,9 +1461,12 @@ public static partial class Commands
     private static string Listed(CommandCall c, string count, string where = "")
     {
         c.Count = count + where;
-        var spoken = c.App.Preferences.SpokenList;
+
+        // Where the user can't change it, one that was made in the other version doesn't count either.
+        var preferences = Needs.WhyNot(c.App, "speech_list") is null ? c.App.Preferences : new();
+        var spoken = preferences.SpokenList;
         return spoken == SpokenList.Off ? ""
-            : spoken == SpokenList.Count || c.Listed.Count == 0 || c.Listed.Count > c.App.Preferences.SpokenListLines || c.HasListedSecrets ? $"{count} listed{where}"
+            : spoken == SpokenList.Count || c.Listed.Count == 0 || c.Listed.Count > preferences.SpokenListLines || c.HasListedSecrets ? $"{count} listed{where}"
             : Wording.Sentences(spoken == SpokenList.Lines ? c.Listed : [c.Count, .. c.Listed]);
     }
 

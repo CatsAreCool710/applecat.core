@@ -25,9 +25,6 @@ public sealed partial class ChatApp
 {
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(60);
 
-    /// <summary>The nick for the time that AppleCat runs, instead of those in the settings.</summary>
-    internal string? NickForNow { get; private set; }
-
     /// <summary>No network is connected to by itself this time.</summary>
     public bool StaysOffline { get; private set; }
 
@@ -55,18 +52,16 @@ public sealed partial class ChatApp
         }
         else
         {
-            UseForNow(nick);
+            foreach (var network in Networks)
+            {
+                network.UseForNow(nick);
+            }
         }
     }
 
-    private void UseForNow(string nick)
-    {
-        NickForNow = nick;
-        foreach (var network in Networks.Where(n => n.State == ConnectionState.Disconnected))
-        {
-            network.UseForNow(nick);
-        }
-    }
+    /// <summary>What only a start can do, by the option for it.</summary>
+    private static IEnumerable<string> OnlyAtStart(StartOptions options) =>
+        new[] { options.StaysOffline ? "--no-connect" : null, options.LeavesExtensions ? "--no-scripts" : null }.OfType<string>();
 
     /// <summary>
     /// Connects, joins and runs the commands, at the start once nothing is asked any more, or when AppleCat
@@ -76,9 +71,9 @@ public sealed partial class ChatApp
     public async Task FollowAsync(StartOptions options, bool isRunning = false)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (isRunning && options.Nick is { } nick)
+        if (isRunning && OnlyAtStart(options).ToList() is { Count: > 0 } late)
         {
-            UseForNow(nick);
+            TellProblem($"AppleCat is running already, so {Wording.And(late)} {(late.Count == 1 ? "wasn't" : "weren't")} used. Close it first");
         }
 
         var network = Current?.Network;
@@ -95,6 +90,19 @@ public sealed partial class ChatApp
             if (options.Channel is null)
             {
                 Current = network.Server;
+            }
+        }
+
+        if (options.Nick is { } nick && (isRunning || options.Connect is not null))
+        {
+            // With a network, it is meant for that one.
+            foreach (var one in options.Connect is not null ? [network!] : Networks.ToList())
+            {
+                one.UseForNow(nick);
+                if (one.IsConnected && one.Nick != nick)
+                {
+                    await one.SendAsync(irc => irc.ChangeNickAsync(nick));
+                }
             }
         }
 

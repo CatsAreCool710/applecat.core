@@ -64,7 +64,7 @@ public static partial class Commands
             Show(c, saved.Text);
         }
 
-        return await Answer(c, $"{Wording.Count(all.Count, "buffer", "buffers")}, {Wording.Count(all.Sum(s => s.Saved.Count), "line", "lines")}");
+        return await Answer(c, Listed(c, Wording.Count(all.Count, "buffer", "buffers"), $" with {Wording.Count(all.Sum(s => s.Saved.Count), "line", "lines")}"));
     }
 
     private static readonly ImmutableDictionary<string, bool> OpenOptions = ImmutableDictionary<string, bool>.Empty.Add("network", true);

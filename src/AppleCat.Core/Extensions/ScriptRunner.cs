@@ -1369,11 +1369,14 @@ internal sealed class ScriptRunner : IDisposable
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         }) ?? throw new InvalidOperationException($"{program} couldn't be started");
         try
         {
+            // In a terminal it would take the keys that are meant for AppleCat, or wait for ever.
+            running.StandardInput.Close();
             var output = running.StandardOutput.ReadToEndAsync(_ending.Token);
             var errors = running.StandardError.ReadToEndAsync(_ending.Token);
             await running.WaitForExitAsync(_ending.Token);

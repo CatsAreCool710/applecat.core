@@ -47,7 +47,7 @@ public static partial class Commands
                 Show(c, $"{index + 1}. {line.Sender}: {link}", line.IsSecret);
             }
 
-            return Answer(c, links.Count == 0 ? "No links here" : $"{Wording.Count(links.Count, "link", "links")} listed");
+            return Answer(c, links.Count == 0 ? "No links here" : Listed(c, Wording.Count(links.Count, "link", "links")));
         }),
         new("gsearch", "[-nick NICK] [-network NAME] [-channel NAME] [-server] WORDS",
             "Lists the messages with these words from every buffer, oldest first, or only some of them. With -server, what your bouncer keeps too", SearchAll),

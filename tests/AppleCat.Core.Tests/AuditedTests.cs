@@ -156,7 +156,10 @@ public sealed class AuditedTests : IDisposable
                 Assert.True(await done);
                 Assert.Equal("MODE #a -bb *!*@host.example bob!*@*", await server.Expect("MODE #a -"));
 
+                // Someone else can have set one since.
                 var none = Type(t, a, "/unban ann");
+                await server.Expect("MODE #a +b");
+                await server.Send(":s 367 me #a *!*@other.example ann 1", ":s 368 me #a :End");
                 await server.Expect("WHOIS ann");
                 await server.Send(":s 311 me ann u elsewhere.example * :Ann", ":s 318 me ann :End");
                 Assert.False(await none);

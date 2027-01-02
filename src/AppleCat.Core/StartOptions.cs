@@ -44,11 +44,11 @@ public sealed record StartOptions
     public IReadOnlyList<string> Commands { get; init; } = [];
 
     /// <summary>No network is connected to by itself.</summary>
-    [JsonIgnore]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StaysOffline { get; init; }
 
     /// <summary>Scripts and plugins aren't loaded by themselves.</summary>
-    [JsonIgnore]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LeavesExtensions { get; init; }
 
     /// <summary>It starts without coming to the front.</summary>
@@ -73,9 +73,9 @@ public sealed record StartOptions
     [JsonIgnore]
     public IReadOnlyList<string> Own { get; init; } = [];
 
-    /// <summary>Whether there is something to do that an AppleCat that is running can do as well.</summary>
+    /// <summary>Whether there is something that an AppleCat that is running can do as well, or has to say that it can't.</summary>
     [JsonIgnore]
-    public bool HasWishes => Connect is not null || Channel is not null || Commands.Count > 0;
+    public bool HasWishes => Connect is not null || Channel is not null || Nick is not null || Commands.Count > 0 || StaysOffline || LeavesExtensions;
 
     /// <summary>The lines about these options for --help. The names are up to 18 characters wide.</summary>
     public const string Usage = """

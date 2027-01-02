@@ -35,7 +35,7 @@ public sealed class ImportCasesTests
         servers = (
           { address = "znc.example.org"; chatnet = "libera-znc"; port = "6697"; password = "ann/libera:pw"; use_tls = "yes"; tls_verify = "no"; autoconnect = "yes"; },
           { address = "znc.example.org"; chatnet = "oftc-znc"; port = "6697"; password = "ann/oftc:pw"; use_tls = "yes"; tls_verify = "no"; autoconnect = "yes"; },
-          { address = "znc.example.org"; chatnet = "tilde-znc"; port = "6697"; password = "ann@irssi/tilde:p:w/x@y"; use_tls = "yes"; tls_verify = "no"; }
+          { address = "znc.example.org"; chatnet = "tilde-znc"; port = "6697"; password = "ann@laptop/tilde:p:w/x@y"; use_tls = "yes"; tls_verify = "no"; }
         );
         chatnets = { libera-znc = { type = "IRC"; }; oftc-znc = { type = "IRC"; }; tilde-znc = { type = "IRC"; }; };
         channels = ( { name = "#cats"; chatnet = "libera-znc"; autojoin = "Yes"; } );
@@ -114,7 +114,7 @@ public sealed class ImportCasesTests
             Assert.Equal(4, t.App.Networks.Count);
             Assert.All(t.App.Networks, n => Assert.Equal(BouncerKind.Soju, n.Config.Bouncer));
             Assert.Equal(["libera", "oftc", "tilde"], t.App.Networks.Skip(1).Select(n => n.Config.BouncerNetwork));
-            Assert.Equal("irssi", t.App.Networks[^1].Config.Device);
+            Assert.Equal("laptop", t.App.Networks[^1].Config.Device);
         }
     });
 
@@ -146,7 +146,7 @@ public sealed class ImportCasesTests
         var result = Importing.AddAll(t.App, found);
 
         Assert.Equal(["Mine", "libera-znc", "oftc-znc", "tilde-znc"], t.App.Networks.Select(n => n.Title));
-        Assert.Equal([(BouncerKind.Znc, "ann", "", "libera"), (BouncerKind.Znc, "ann", "", "oftc"), (BouncerKind.Znc, "ann", "irssi", "tilde")], t.App.Networks.Skip(1).Select(n => Login(n.Config)));
+        Assert.Equal([(BouncerKind.Znc, "ann", "", "libera"), (BouncerKind.Znc, "ann", "", "oftc"), (BouncerKind.Znc, "ann", "laptop", "tilde")], t.App.Networks.Skip(1).Select(n => Login(n.Config)));
         Assert.Equal(["pw", "pw", "p:w/x@y"], t.App.Networks.Skip(1).Select(n => t.App.Secrets.Find(Secrets.Bouncer(n.Config.Id))));
         Assert.All(t.App.Networks.Skip(1), n => Assert.Null(t.App.Secrets.Find(Secrets.Server(n.Config.Id))));
         Assert.Equal([1, 0, 0], t.App.Networks.Skip(1).Select(n => n.Config.Channels.Count));
@@ -228,13 +228,13 @@ public sealed class ImportCasesTests
     public void A_bouncer_that_logs_in_with_an_account_is_known_too()
     {
         var its = One("address = \"bnc.example.org\"; chatnet = \"libera\"; use_tls = \"yes\"; port = \"6697\"",
-            "chatnets = { libera = { type = \"IRC\"; sasl_mechanism = \"PLAIN\"; sasl_username = \"ann/libera@irssi\"; sasl_password = \"pw\"; }; };");
-        Assert.Equal((BouncerKind.Soju, "ann", "irssi", "libera"), Login(its.Config));
+            "chatnets = { libera = { type = \"IRC\"; sasl_mechanism = \"PLAIN\"; sasl_username = \"ann/libera@laptop\"; sasl_password = \"pw\"; }; };");
+        Assert.Equal((BouncerKind.Soju, "ann", "laptop", "libera"), Login(its.Config));
         Assert.Equal((LoginKind.None, "pw"), (its.Config.Login, Password(its)));
 
         // The other order is only sent as it was, because which of the two it is doesn't show.
-        its = One("address = \"bnc.example.org\"; chatnet = \"libera\"", "chatnets = { libera = { sasl_username = \"ann@irssi/libera\"; sasl_password = \"pw\"; }; };");
-        Assert.Equal((BouncerKind.None, LoginKind.Password, "ann@irssi/libera"), (its.Config.Bouncer, its.Config.Login, its.Config.Account));
+        its = One("address = \"bnc.example.org\"; chatnet = \"libera\"", "chatnets = { libera = { sasl_username = \"ann@laptop/libera\"; sasl_password = \"pw\"; }; };");
+        Assert.Equal((BouncerKind.None, LoginKind.Password, "ann@laptop/libera"), (its.Config.Bouncer, its.Config.Login, its.Config.Account));
 
         // So is a user name with the password by itself.
         its = One("address = \"bnc.example.org\"; password = \"pw\"", "settings = { core = { user_name = \"ann/libera\"; }; };");
@@ -575,7 +575,7 @@ public sealed class ImportCasesTests
             // Trusted for that one too, which wasn't there to be asked about.
             await tilde.ConnectAsync();
             await t.Until(() => tilde.IsConnected, "the third is connected");
-            Assert.Contains("ann@irssi/tilde:p:w/x@y", bouncer.Logins);
+            Assert.Contains("ann@laptop/tilde:p:w/x@y", bouncer.Logins);
         }
         finally
         {

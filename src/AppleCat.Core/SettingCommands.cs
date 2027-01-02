@@ -102,7 +102,7 @@ public static partial class Commands
                 return Answer(c, $"Saved. {SoundProfiles.Current(p)}");
             case "RENAME" when SoundProfiles.Find(p, c.Rest.Trim()) is null:
                 return RenameSoundProfile(c, name);
-            case "REMOVE" when name.Length == 0:
+            case "REMOVE" or "SAVE" when name.Length == 0 && SoundProfiles.Find(p, c.Rest.Trim()) is null:
                 return Usage(c, "soundprofile");
             case "REMOVE" when SoundProfiles.Find(p, name) is { IsOwn: false } builtIn:
                 return Problem(c, $"{builtIn.Name} is AppleCat's own and can't be removed");
@@ -180,7 +180,9 @@ public static partial class Commands
                     }
 
                     return await Answer(c, $"While the system uses {(isNight ? "dark" : "light")} colors: {(its.Length == 0 ? "the color theme in use" : its == ColorThemes.Usual ? "the usual colors" : its)}");
-                case "SAVE" when rest.Length > 0:
+                case "SAVE" or "ADD" or "EXPORT" or "REMOVE" when rest.Length == 0:
+                    return await Usage(c, "colortheme");
+                case "SAVE":
                     if (ColorThemes.WhyNot(rest) is { } wrong)
                     {
                         return await Problem(c, wrong);
@@ -188,10 +190,10 @@ public static partial class Commands
 
                     ColorThemes.Save(folder, ColorThemes.Of(preferences, rest.Trim(), c.Network.Nick, WindowColors.Of(preferences, c.App.IsSystemDark).IsDark));
                     return await Answer(c, $"Your colors are saved as {rest.Trim()}. /colortheme export {rest.Trim()} makes a file to give to others");
-                case "ADD" when rest.Length > 0:
+                case "ADD":
                     var added = ColorThemes.Add(folder, Uploads.PathOf(rest.Trim('"')));
                     return await Use(added, "Color theme added: " + added.Name);
-                case "EXPORT" when rest.Length > 0:
+                case "EXPORT":
                     var at = rest.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? rest.LastIndexOf(" \"", StringComparison.Ordinal) is > 0 and var quote ? quote : rest.LastIndexOf(' ') : -1;
                     var name = (at < 0 ? rest : rest[..at]).Trim();
                     if (ColorThemes.Find(folder, name) is not { } given)

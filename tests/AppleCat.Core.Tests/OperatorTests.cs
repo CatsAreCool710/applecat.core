@@ -168,7 +168,10 @@ public sealed class OperatorTests
             {
                 await server.Send(":s 367 me #a ann!*@* me 1", ":s 367 me #a $~j:#members me 1", ":s 367 me #a $~z me 1", ":s 367 me #a U:* me 1", ":s 368 me #a :End");
                 await t.Until(() => t.Conversation("#a").Listings.ContainsKey('b'), "listed");
-                Assert.True(await Type(t, "/unban ann"));
+                var unban = Type(t, "/unban ann");
+                await server.Expect("MODE #a +b");
+                await server.Send(":s 367 me #a ann!*@* me 1", ":s 367 me #a $~j:#members me 1", ":s 367 me #a $~z me 1", ":s 367 me #a U:* me 1", ":s 368 me #a :End");
+                Assert.True(await unban);
                 var sent = await server.Rest(t);
                 Assert.Equal("MODE #a -b ann!*@*", Assert.Single(sent, l => l.StartsWith("MODE #a -", StringComparison.Ordinal)));
                 Assert.Contains("3 bans can't be judged and stay: $~j:#members, $~z, U:*", t.Listener.Said[^1], StringComparison.Ordinal);

@@ -227,7 +227,7 @@ public static partial class Commands
                 Show(c, $"{where.Title}, {line.Sender}: {link}", line.IsSecret);
             }
 
-            return Answer(c, all.Count == 0 ? "No links" : $"{Wording.Count(all.Count, "link", "links")} listed");
+            return Answer(c, all.Count == 0 ? "No links" : Listed(c, Wording.Count(all.Count, "link", "links")));
         }
 
         var copies = word.Equals("copy", StringComparison.OrdinalIgnoreCase);

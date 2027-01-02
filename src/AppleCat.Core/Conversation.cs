@@ -874,8 +874,9 @@ public sealed partial class Conversation : ObservableObject
             "speech_summary" => OnOff(Network.Preferences.SumsUpBusyChannels),
             "speech_background" => OnOff(NetworkRules?.InBackground ?? true),
             "typing" => "usual",
-            "sounds" or "notifications" or "join_on_connect" => "on",
-            "muted" or "notify_all" or "away_announce" or "pinned" => "off",
+            "sounds" or "notifications" => "on",
+            "join_on_connect" => OnOff(Network.App.Preferences.KeepsJoined),
+            "muted" or "protected" or "notify_all" or "away_announce" or "pinned" => "off",
             "speech_levels" => LevelText.Write(Network.SpokenLevels),
             "levels" => "NONE",
             "hide_levels" => LevelText.Write(HiddenElsewhere),
@@ -1879,6 +1880,9 @@ public sealed partial class Conversation : ObservableObject
     /// <summary>The last list of bans, quiets and the like that was asked for, by its mode.</summary>
     internal Dictionary<char, ImmutableArray<ChannelListEntry>> Listings { get; } = [];
 
+    /// <summary>The same as the user saw them last, for commands that take a number of theirs.</summary>
+    internal Dictionary<char, IReadOnlyList<ChannelListEntry>> Numbered { get; } = [];
+
     /// <summary>What a window asked for and waits for: a list by its mode, or \0 for the modes.</summary>
     internal HashSet<char> Asked { get; } = [];
 
@@ -1948,6 +1952,12 @@ public sealed partial class Conversation : ObservableObject
     {
         Listings[mode] = entries;
         var wasAsked = Asked.Remove(mode);
+        if (!wasAsked)
+        {
+            // It is shown with numbers now, and those stay until the next one is.
+            Numbered[mode] = entries;
+        }
+
         RulesChanged?.Invoke();
         return wasAsked;
     }

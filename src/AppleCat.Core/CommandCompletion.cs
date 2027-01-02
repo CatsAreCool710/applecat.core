@@ -96,7 +96,7 @@ internal static partial class CommandCompletion
                 var place = skipped == 0 ? here : here.Network.Find(words[1]) ?? here;
                 var settings = Needs.In(app, Options.For(place));
                 return at == 1 + skipped ? settings.Select(o => o.Name).Order(NameOrder.Usual).Concat(["-add", "-remove", "-default", "-clear"])
-                    : Word(1 + skipped) is "-DEFAULT" or "-CLEAR" ? at == 2 + skipped ? settings.Where(o => Word(1 + skipped) == "-CLEAR" || o.Usual is not null).Select(o => o.Name).Order(NameOrder.Usual) : null
+                    : Word(1 + skipped) is "-DEFAULT" or "-CLEAR" ? at == 2 + skipped ? settings.Select(o => o.Name).Order(NameOrder.Usual) : null
                     : Values(settings, words[1 + skipped], place, at == 2 + skipped);
             case "debug" when at == 1:
                 return ["events", "sounds", "hooks", "time", "line", "text", "errors", "memory", "off"];

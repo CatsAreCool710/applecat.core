@@ -86,7 +86,7 @@ public sealed class KeptCommandTests : IDisposable
         Assert.True(await Type(t, "/history list"));
         Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith("#cats on Net, 2 lines, last ", StringComparison.Ordinal));
         Assert.Contains(t.Network.Server.Lines, l => l.Text.StartsWith("#dogs on a removed network, 1 line, last ", StringComparison.Ordinal));
-        Assert.EndsWith("2 buffers, 3 lines", t.Listener.Said[^1], StringComparison.Ordinal);
+        Assert.Contains("2 buffers with 3 lines. ", t.Listener.Said[^1], StringComparison.Ordinal);
         Assert.False(await Type(t, "/history list birds"));
         Assert.False(await Type(t, "/history dogs"));
         Assert.Equal("/history list ", Complete(t, "/history "));

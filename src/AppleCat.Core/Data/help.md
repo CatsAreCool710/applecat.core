@@ -271,7 +271,7 @@ See: search, lastlog
 - `/lastlog -before 2 -after 2 dinner`: with two messages before and after each
 - `/lastlog -count dinner`: only says how many there are
 - `/lastlog -JOINS ann`: lists when ann joined
-- `/lastlog -server -events ann`: searches what your server or bouncer keeps, joins and the like too
+- `/lastlog -server ann`: searches what your server or bouncer keeps. Only a text, a number at the end, -count and -case go with it
 - `/lastlog -regex colou?r 20`: the newest 20 that a regular expression fits. It looks at the nick and then the message
 See: find, search, log, levels
 
@@ -1368,7 +1368,7 @@ Goes straight to the other person, without the server. You see each other's addr
 See: upload
 
 ## log
-{desktop:Which files, and how they are named, is under History and logs in Settings.}{terminal:`/set logs` lists the settings for which files, and how they are named.}
+{desktop:Which files, and how they are named, is under History and logs in Settings.}{terminal:`/set -section logs` lists the settings for which files, and how they are named.}
 - `/log`: says whether this buffer is logged
 - `/log on`: logs it to a text file
 - `/log open mentions.log HILIGHT`: also writes every mention to a file

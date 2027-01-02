@@ -44,6 +44,10 @@ public sealed class AnswerTests : IDisposable
     [InlineData("/goto", "/goto NAME")]
     [InlineData("/soundprofile remove", "/soundprofile ")]
     [InlineData("/soundprofile remove Default", "can't be removed")]
+    [InlineData("/soundprofile save", "/soundprofile ")]
+    [InlineData("/colortheme save", "/colortheme ")]
+    [InlineData("/colortheme add", "/colortheme ")]
+    [InlineData("/colortheme export", "/colortheme ")]
     [InlineData("/unfriend zed", "zed isn't a friend")]
     [InlineData("/unbridge zed", "zed isn't marked as a relay bot")]
     [InlineData("/network disconnect Net", "Net isn't connected")]
@@ -111,6 +115,58 @@ public sealed class AnswerTests : IDisposable
         Assert.Empty(await Lines("/search cats"));
         t.App.HasDialog = true;
         Assert.Empty(await Lines("/said"));
+    });
+
+    [Fact]
+    public void Links_and_kept_buffers_are_read_out_as_other_lists_are() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var here = t.App.Current = t.Network.Server;
+        here.Lines.Add(new ChatLine(t.App.Wording) { Kind = LineKind.Message, Level = Levels.Public, Sender = "ann", Text = "see https://example.org/cats", Time = t.App.Clock.GetUtcNow() });
+        await Commands.TypedAsync(t.App, here, "/urls");
+        Assert.Equal("1 link. 1. ann: https://example.org/cats.", t.App.Announcer.Last);
+        await Commands.TypedAsync(t.App, here, "/set speech_list count");
+        await Commands.TypedAsync(t.App, here, "/url -all");
+        Assert.Equal("1 link listed", t.App.Announcer.Last);
+
+        // The terminal has no such setting, so the one of the window version doesn't count there.
+        t.App.Client = new InTerminal();
+        await Commands.TypedAsync(t.App, here, "/urls");
+        Assert.Equal("1 link. 1. ann: https://example.org/cats.", t.App.Announcer.Last);
+    });
+
+    private sealed class InTerminal : IClientActions
+    {
+        public IReadOnlyList<ClientAction> Actions => [];
+
+        public string Input { get; set; } = "";
+
+        public string? Bind(string action, string? keys) => null;
+
+        public bool Can(ClientAbility ability) => ability != ClientAbility.Windows;
+    }
+
+    [Theory]
+    [InlineData("-clear sounds", "sounds", "off")]
+    [InlineData("-clear notifications", "notifications", "off")]
+    [InlineData("-default protected", "protected", "off")]
+    [InlineData("-default join_on_connect", "join_on_connect", "off")]
+    public void A_setting_of_a_channel_can_be_put_back(string typed, string name, string expected) => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var channel = t.App.Current = t.Network.Open("#a", ConversationKind.Channel);
+        channel.IsProtected = true;
+        Assert.True(await Commands.TypedAsync(t.App, channel, "/chanset " + typed), t.App.Announcer.Last);
+        Assert.Equal(expected, Options.Here.Single(o => o.Name == name).Read(channel));
+        Assert.Contains(name, CommandCompletion.After(channel, ["chanset", "-default"], "") ?? []);
+    });
+
+    [Fact]
+    public void A_setting_of_a_network_can_be_turned_off_by_clearing_it() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, "/network set -clear log"), t.App.Announcer.Last);
+        Assert.Equal("off", Options.Network.Single(o => o.Name == "log").Read(t.Network.Config));
     });
 
     [Fact]

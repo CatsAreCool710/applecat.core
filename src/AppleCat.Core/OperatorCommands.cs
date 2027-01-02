@@ -244,13 +244,28 @@ public static partial class Commands
     private static async Task<bool> TakeBack(CommandCall c, BanRequest request, string channel, char list, string[] names, Func<string, (char Mode, string Value)> form)
     {
         var where = c.Network.Find(channel);
-        var entries = where is null || names.All(n => n.AsSpan().ContainsAny(MaskSigns)) ? null
-            : where.Listings.TryGetValue(list, out var listed) ? [.. listed] : await c.Network.FetchListAsync(where, list);
+        static bool IsNumber(string name) => int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+
+        // A number is one of the list that was shown. For a nick it has to be the list as it is now.
+        var numbered = where?.Numbered.GetValueOrDefault(list);
+        IReadOnlyList<ChannelListEntry>? entries = null;
+        if (where is not null && names.Any(n => IsNumber(n) ? numbered is null : !n.AsSpan().ContainsAny(MaskSigns)))
+        {
+            entries = await c.Network.FetchListAsync(where, list);
+            if (entries is null && names.Any(IsNumber) && numbered is null)
+            {
+                return await Problem(c, $"The server didn't say what is on that list of {channel}. Try again, or type the mask");
+            }
+        }
+
+        numbered ??= entries;
+        var isGuess = false;
 
         // Some servers have the quiets among the bans. Letting someone talk again doesn't lift a ban, nor the other way.
         var isAmongBans = list == 'b' && c.Network.Rules.QuietFor("") is { Mode: 'b' };
         var isQuiet = isAmongBans && BanMasks.IsQuiet(form("a!*@*").Value);
-        string[] known = [.. (entries ?? []).Select(e => e.Mask).Where(m => !isQuiet || BanMasks.IsQuiet(m))];
+        string[] Masks(IReadOnlyList<ChannelListEntry>? of) => [.. (of ?? []).Select(e => e.Mask).Where(m => !isQuiet || BanMasks.IsQuiet(m))];
+        var (known, shown) = (Masks(entries), Masks(numbered));
         var values = new List<string>();
         var unknown = new HashSet<string>();
         var kind = list switch { _ when isQuiet => "quiet", 'q' => "quiet", 'e' or 'I' => "exception", _ => "ban" };
@@ -260,12 +275,12 @@ public static partial class Commands
         {
             if (int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
             {
-                if (number < 1 || number > known.Length)
+                if (number < 1 || number > shown.Length)
                 {
                     return await Problem(c, $"There is no number {number}. List them first with /{(isQuiet ? "quiets" : ListCommand(list))}");
                 }
 
-                values.Add(known[number - 1]);
+                values.Add(shown[number - 1]);
                 continue;
             }
 
@@ -302,13 +317,15 @@ public static partial class Commands
                 return false;
             }
 
+            isGuess |= where is not null && entries is null && !name.AsSpan().ContainsAny(MaskSigns);
             values.Add(form(mask).Value);
         }
 
         values = [.. values.Distinct()];
         unknown.ExceptWith(values);
         return await SetModes(c, channel, '-', list, values, v => c.Network.Forget(channel, list, v))
-            && (unknown.Count == 0 || await Answer(c, LeftAlone()));
+            && (unknown.Count == 0 || await Answer(c, LeftAlone()))
+            && (!isGuess || await Answer(c, $"Asked to remove {string.Join(", ", values)}. The server didn't say what else is on the list of {channel}, so another {kind} can still be there"));
     }
 
     /// <summary>Sets or removes a mode for many, as many at once as the server takes, and tells of each that was sent.</summary>

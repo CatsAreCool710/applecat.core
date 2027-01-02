@@ -281,7 +281,7 @@ public class AwayTests
         t.Listener.Take();
         Assert.True(await Commands.TypedAsync(t.App, t.Conversation("#a"), "/awaylist"));
         Assert.Contains(t.Conversation("#a").Lines, l => l.Text == "ann, away for 2 hours: lunch");
-        Assert.Contains("! 1 away in #a", t.Listener.Said);
+        Assert.Contains(t.Listener.Said, s => s.StartsWith("! 1 away in #a. ", StringComparison.Ordinal));
         Assert.Equal("1", Variables.Fill("$gone", t.Network, t.Conversation("#a")));
 
         await server.Send(At(clock.GetUtcNow()) + " :ann!a@h AWAY");

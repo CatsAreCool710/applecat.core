@@ -866,6 +866,7 @@ public static class Options
             {
                 IsForUser = o.IsForUser,
                 TakesLevels = o.TakesLevels,
+                IsSwitch = o.IsSwitch,
             }),
     ];
 
@@ -964,7 +965,8 @@ public static class Options
 
     private static NamedSetting<Conversation> Muted(string name, string about, Func<Conversation, DateTimeOffset?> read, Action<Conversation, DateTimeOffset?> write) =>
         new(name, about, ["on", "off"], c => read(c) is null ? "on" : "off", (c, text) =>
-            Turned(text, read(c) is null) is { } isOn ? Done(() => write(c, isOn ? null : DoNotDisturb.Always)) : $"{name} is on or off");
+            Turned(text, read(c) is null) is { } isOn ? Done(() => write(c, isOn ? null : DoNotDisturb.Always)) : $"{name} is on or off")
+        { IsSwitch = true };
 
     /// <summary>From where typing is told. It was only on or off once, and on is still understood.</summary>
     private static NamedSetting<Preferences> Typed(string name, string about, Func<Preferences, TypingFrom> read, Action<Preferences, TypingFrom> write)
@@ -1003,7 +1005,8 @@ public static class Options
         string name, string about, Func<Preferences, bool> usual, Func<NetworkConfig, bool?> read, Action<NetworkConfig, bool?> write) =>
         new(name, about, ["on", "off", "default"], c => read(c) switch { true => "on", false => "off", _ => "default" }, (c, text) =>
             text.Equals("default", StringComparison.OrdinalIgnoreCase) ? Done(() => write(c, null))
-                : Turned(text, read(c) ?? usual(c.Usual ?? new())) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default");
+                : Turned(text, read(c) ?? usual(c.Usual ?? new())) is { } isOn ? Done(() => write(c, isOn)) : $"{name} is on, off or default")
+        { IsSwitch = true };
 
     private static NamedSetting<Conversation> Away(string name, string about, Func<Conversation, bool> read, Action<Conversation, bool> write) =>
         new(name, about, OnOff, c => read(c) ? "on" : "off", (c, v) => c.Kind != ConversationKind.Channel ? "Only channels have that"

@@ -227,7 +227,9 @@ public sealed class AgreedTests : IDisposable
         Assert.Equal("MODE #a -b ~q:ann!*@*", await server.Expect("MODE #a -b"));
         await Type(t, "/unmute 1");
         Assert.Equal("MODE #a -b ~q:ann!*@*", await server.Expect("MODE #a -b"));
-        await Type(t, "/unban ann");
+        var unban = Type(t, "/unban ann");
+        await List();
+        Assert.True(await unban);
         Assert.Equal("MODE #a -b ann!*@*", await server.Expect("MODE #a -b"));
     });
 

@@ -79,7 +79,7 @@ public sealed class StartOptionsTests
         Assert.DoesNotContain('\n', text);
         var read = StartOptions.FromText(text)!;
         Assert.Equal(("Example Net", "#cats", "ann", "/say \"hi\""), (read.Connect, read.Channel, read.Nick, Assert.Single(read.Commands)));
-        Assert.True(read is { Folder: null, LeavesExtensions: false });
+        Assert.True(read is { Folder: null, LeavesExtensions: true, StaysOffline: false });
         Assert.Null(StartOptions.FromText("irc://irc.example.org/cats"));
         Assert.Null(StartOptions.FromText("--start {"));
     }
@@ -143,6 +143,29 @@ public sealed class StartOptionsTests
         await t.App.FollowAsync(Read("--connect", t.Network.Title, "--join", "#cats"), isRunning: true);
         Assert.Equal("#cats", t.App.Current?.Name);
         Assert.Single(t.App.Networks);
+    });
+
+    [Fact]
+    public void A_nick_is_used_while_it_runs_too() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+        await using var t = new TestApp(server.Config()) { Server = server };
+        await t.App.StartAsync();
+        await server.Accept();
+        await t.Until(() => t.Network.IsConnected, "connected");
+
+        var wishes = StartOptions.FromText(Read("--nick", "ann", "--no-connect", "--no-scripts").ToText())!;
+        await t.App.FollowAsync(wishes, isRunning: true);
+        await server.Expect("NICK ann");
+        Assert.Contains(t.Listener.Said, s => s.Contains("running already, so --no-connect and --no-scripts weren't used", StringComparison.Ordinal));
+
+        // One that is chosen in the settings later counts again.
+        await t.Network.DisconnectAsync();
+        t.Network.UseForNow("ann");
+        var changed = t.Network.Config.Copy();
+        changed.Nick = "bea";
+        t.Network.Reconfigure(changed);
+        Assert.Equal("bea", t.Network.Nick);
     });
 
     [Fact]

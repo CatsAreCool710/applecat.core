@@ -331,7 +331,7 @@ public static partial class Commands
                     Show(c, $"{one.Name ?? "No name"}: {one.Fingerprint}{(one.LastUsedAt is { } at ? $", last used {at.ToLocalTime():g}" : "")}{(one.Address is { } from ? " from " + from : "")}");
                 }
 
-                return await Answer(c, $"{Wording.Count(all.Length, "certificate", "certificates")} listed");
+                return await Answer(c, Listed(c, Wording.Count(all.Length, "certificate", "certificates")));
             case ["add", .. var name]:
                 return await c.Network.SendAsync(irc => irc.PinCertificateAsync(name.Length > 0 ? string.Join(' ', name) : "AppleCat"))
                     && await Answer(c, "soju takes your certificate from now on. To log in with it, type /network set bouncer_certificate on");
