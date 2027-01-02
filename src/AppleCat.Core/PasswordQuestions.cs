@@ -151,8 +151,10 @@ public sealed partial class ChatApp
     public static NamedSetting<Preferences> PasswordStorageOf(MovableSecrets secrets)
     {
         ArgumentNullException.ThrowIfNull(secrets);
-        ImmutableArray<string> names = [.. Enum.GetValues<PasswordStorage>().Select(secrets.NameOf)];
-        return PasswordStorageOf(names, names[(int)secrets.System.Usual], () => secrets.NameOf(secrets.Storage));
+        var isOnlyInFolder = secrets.System.IsOnlyInFolder;
+        ImmutableArray<string> names = [.. Enum.GetValues<PasswordStorage>().Where(p => !isOnlyInFolder || p != PasswordStorage.System).Select(secrets.NameOf)];
+        var setting = PasswordStorageOf(names, secrets.NameOf(secrets.System.Usual), () => secrets.NameOf(secrets.Storage));
+        return isOnlyInFolder ? setting with { About = "Where the key to your saved passwords and keys is, also those of scripts and plugins: in AppleCat's folder, or there and locked with a password" } : setting;
     }
 
     internal static NamedSetting<Preferences> PasswordStorageOf(ImmutableArray<string> names, string usual, Func<string> now) =>

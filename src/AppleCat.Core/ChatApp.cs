@@ -1792,6 +1792,9 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>Why the program has no use for a sound right now, such as while the user sits at another computer, or null when it has.</summary>
+    public Func<SoundEvent, string?>? HoldsSound { get; set; }
+
     /// <summary>Plays the sound for something, if it is on, wanted here and not one too many.</summary>
     /// <param name="isChosen">The user wants it in this place, whatever the profile says.</param>
     /// <param name="isWithAnother">It goes with one that played just now, so it isn't one too many.</param>
@@ -1801,6 +1804,7 @@ public sealed partial class ChatApp : ObservableObject, IAsyncDisposable
     {
         var whyNot = WhySilent(sound, where, from, isPrivate, isChosen || isPreview, isPreview)
             ?? (isWithAnother || _gate.Lets(sound, age) ? null : "too many sounds at once, or it is about something old")
+            ?? HoldsSound?.Invoke(sound)
             ?? (Extensions.OnSound(sound) ? null : "a script or plugin stopped it");
         Debugging.Sounded(Sounds.Of(sound).File, whyNot);
         if (whyNot is null)

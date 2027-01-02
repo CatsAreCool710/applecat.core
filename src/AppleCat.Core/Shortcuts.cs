@@ -82,10 +82,21 @@ public static partial class Shortcuts
         SetCommands(preferences, ClientKind.Cli, commands);
     }
 
+    /// <summary>
+    /// This program runs in a terminal. That gets the keys as Ctrl and Alt on a Mac too, and never the Command key. The
+    /// program says so once, when it starts.
+    /// </summary>
+    public static bool IsInTerminal { get; set; }
+
     /// <summary>What the Mac calls a shortcut. In a sentence, "Enter" by itself can be a verb.</summary>
     public static string OnMac(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        if (IsInTerminal)
+        {
+            return text;
+        }
+
         return MacKeys().Replace(text, m => m.Value switch
         {
             "Ctrl+Tab" => "Control+Tab",

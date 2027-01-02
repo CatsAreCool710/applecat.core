@@ -39,6 +39,22 @@ public sealed class MovableSecretsTests : IDisposable
     }
 
     [Fact]
+    public void Without_a_place_of_the_system_only_the_folder_and_a_password_are_offered()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "only")).FullName;
+        var secrets = new MovableSecrets(folder, new("system", "With the system", []) { Usual = PasswordStorage.Folder, IsOnlyInFolder = true });
+        secrets.Keep("one", "secret");
+
+        var setting = ChatApp.PasswordStorageOf(secrets);
+
+        Assert.Equal(["folder", "password"], setting.Choices);
+        Assert.Equal("folder", setting.Usual);
+        Assert.Equal("folder", setting.Read(new()));
+        Assert.False(secrets.NeedsChoice);
+        Assert.Equal("secret", new MovableSecrets(folder, secrets.System).Find("one"));
+    }
+
+    [Fact]
     public void A_copied_folder_opens_its_passwords_only_when_the_user_wants_that()
     {
         var here = With(new Place());

@@ -116,7 +116,7 @@ public static partial class Help
     internal static string Fitting(string text, string program, string system)
     {
         text = Marks().Replace(text, m => m.Groups["who"].Value.Split(' ') is var who && (who.Contains(program) || who.Contains(system)) ? m.Groups["text"].Value : "");
-        text = text.Replace("{more_buffers}", system == "mac" ? "Ctrl+Alt+1 to Ctrl+Alt+0" : "Alt+Shift+1 to Alt+Shift+0", StringComparison.Ordinal);
+        text = text.Replace("{more_buffers}", system == "mac" && program != "terminal" ? "Ctrl+Alt+1 to Ctrl+Alt+0" : "Alt+Shift+1 to Alt+Shift+0", StringComparison.Ordinal);
         if (system == "windows")
         {
             return text;

@@ -77,6 +77,9 @@ public sealed class DebugTests : IDisposable
         Assert.True(await Type(t, "/debug sounds"));
         Assert.True(t.App.Sound(SoundEvent.Connected, null));
         Assert.Equal("Sound connected played", Lines(t)[^1]);
+        t.App.HoldsSound = s => s == SoundEvent.Connected ? "you are elsewhere" : null;
+        Assert.False(t.App.Sound(SoundEvent.Connected, null));
+        Assert.Equal("Sound connected didn't play: you are elsewhere", Lines(t)[^1]);
         t.App.IsActive = false;
         t.App.Preferences.PlaysSoundsInBackground = false;
         Assert.False(t.App.Sound(SoundEvent.Disconnected, null));

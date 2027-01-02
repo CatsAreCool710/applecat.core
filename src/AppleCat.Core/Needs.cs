@@ -118,7 +118,7 @@ public static class Needs
         if (!All.TryGetValue(name, out var ability) || can(ability))
         {
             return NotOnLinux.Contains(name) && IsLinux() ? $"{name} isn't possible on Linux, where only the desktop can keep a window on top"
-                : name == ChatApp.SecretStorageName && IsMac() ? $"{name} isn't needed on a Mac, where the keychain has the key to your saved passwords"
+                : name == ChatApp.SecretStorageName ? IsMac() && can(ClientAbility.Windows) ? $"{name} isn't needed on a Mac, where the keychain has the key to your saved passwords" : null
                 : NotOnMac.Contains(name) && IsMac() ? $"{name} isn't needed on a Mac, which always does that" : null;
         }
 

@@ -440,7 +440,7 @@ public static partial class Commands
 
         async Task<bool> MovePasswordsAsync(MovableSecrets its)
         {
-            var place = Enum.GetValues<PasswordStorage>().Where(p => its.NameOf(p).Equals(wanted.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            var place = Enum.GetValues<PasswordStorage>().Where(p => found[0].Choices.Contains(its.NameOf(p)) && its.NameOf(p).Equals(wanted.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             if (place.Count == 0)
             {
                 return await Problem(c, $"{ChatApp.SecretStorageName} is {Phrases.Join(found[0].Choices, "or")}");

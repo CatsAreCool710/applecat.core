@@ -65,6 +65,9 @@ public sealed record SystemKeys(string Name, string Label, IReadOnlyList<IKeyPla
     /// <summary>The user is offered the choice. Without it, only a choice that was made elsewhere can be changed.</summary>
     public bool HasChoice { get; init; } = true;
 
+    /// <summary>The system itself has no place for the key, so the user isn't offered one there.</summary>
+    public bool IsOnlyInFolder { get; init; }
+
     /// <summary>
     /// Where the key goes at first. In the folder makes sense for a program that is carried around. What
     /// is saved with the system already stays there until the user changes it.
