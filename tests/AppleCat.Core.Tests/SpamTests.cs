@@ -197,6 +197,9 @@ public class SpamTests
         Assert.Equal(2, t.Listener.Said.Count(s => s.Contains("for everyone", StringComparison.Ordinal)));
         Assert.Equal(4, t.Listener.Said.Count(s => s.Contains("for me too", StringComparison.Ordinal)));
         Assert.Equal(["Written 3 times", "Written 4 times"], t.Network.Spam.Caught.Select(c => c.Reason));
+        var shown = CaughtSpam.Of(t.App);
+        Assert.Equal(["Written 4 times", "Written 3 times"], shown.Select(c => c.Message.Reason).Order().Reverse());
+        Assert.Contains(", ann in #a: Cheap fish for everyone here! ", shown[0].Describe(t.App), StringComparison.Ordinal);
 
         // Much later it is no flood.
         _clock.Advance(TimeSpan.FromMinutes(5));
