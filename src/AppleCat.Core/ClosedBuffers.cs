@@ -227,8 +227,11 @@ public sealed partial class ChatNetwork
         App.SaveSoon();
         if (closed.WasIn && IsConnected)
         {
-            // Without a connection, it is joined with the others once there is one.
             await JoinAsync(closed.Name);
+        }
+        else if (closed.WasIn)
+        {
+            JoinAgain(closed.Name);
         }
     }
 }

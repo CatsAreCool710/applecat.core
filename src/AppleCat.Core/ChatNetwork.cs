@@ -116,7 +116,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _renamed = new Dictionary<string, (string, DateTimeOffset, bool)>(Names);
         _newKeys = new Dictionary<string, string>(Names);
         _linkKeys = new Dictionary<string, string>(Names);
-        _wished = new HashSet<string>(Names);
+        _wished = new Dictionary<string, (bool, bool)?>(Names);
         _joinsAsked = new HashSet<string>(Names);
         _claimed = new Dictionary<string, JoinedEvent>(Names);
         _lookUps = new Dictionary<string, TaskCompletionSource<UserInfo?>>(Names);
@@ -996,7 +996,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
-            Channels = [.. c.Channels.Where(ch => JoinsOnConnect(ch) || _wished.Contains(ch.Name) || (ch is { Keeping: ChannelKeeping.ForNow, IsLeft: false } && (its.Rejoins == RejoinKind.All || !ch.WasJoined))).Select(ch => new ChannelToJoin(ch.Name, _linkKeys.GetValueOrDefault(ch.Name) ?? (ch.HasKey ? Secret(Core.Secrets.ChannelKey(c.Id, ch.Name)) : null)) { WasJoined = ch.WasJoined })],
+            Channels = [.. ChannelsToJoin()],
             CommandsOnConnect = [.. (IdentifyLine() is { } identify ? [identify] : Array.Empty<string>()), .. ConnectCommands.Take(FirstOwnCommand(App, c.CommandsOnConnect)).Select(ConnectLine).Where(l => l.Length > 0 && !IsForEncrypted(l))],
             Proxy = c.ProxyUse != ProxyUse.On ? UsesProxy ? App.Proxy : null : new ProxySettings
             {
@@ -3673,6 +3673,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                     // Trying again wouldn't help, whatever it was before.
                     _newKeys.Remove(e.Channel);
                     ForgetLinkKey(e.Channel);
+                    DropWish(e.Channel);
                     _joinsAsked.Remove(e.Channel);
                     _unavailable.Remove(_unavailable.Keys.FirstOrDefault(c => Names.Equals(c, e.Channel)) ?? "");
                 }
@@ -4574,6 +4575,16 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
 
         _firstFriends.Clear();
         _friendsAt = null;
+        if (e.Reason != DisconnectReason.Requested)
+        {
+            // The server didn't say any more that we left, so we can't join again after that.
+            foreach (var (channel, _) in _cycling.Where(c => App.Clock.GetElapsedTime(c.Value) < TimeSpan.FromMinutes(1)))
+            {
+                JoinAgain(channel);
+            }
+        }
+
+        _cycling.Clear();
         var early = !_wasConnected && !_heardFromServer;
         _heardFromServer = false;
         var plain = early && !(Config.Servers.ElementAtOrDefault(ServerIndex)?.IsEncrypted(Config.UseTls) ?? Config.UseTls)
@@ -4889,6 +4900,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         RefreshSettings();
+        if (joins == true)
+        {
+            JoinAgain(name);
+        }
+
         App.SaveSoon();
     }
 
@@ -4929,6 +4945,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             }
 
             RefreshSettings();
+            if (joins)
+            {
+                JoinAgain(channel.Name);
+            }
+
             App.SaveSoon();
         }
     }
@@ -4978,14 +4999,64 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         }
 
         // Even when it isn't joined on connecting otherwise, or was left on another device.
-        _wished.Add(channel);
+        var known = Config.Channels.Find(c => Names.Equals(c.Name, channel));
+        _wished.TryAdd(channel, known is null ? null : (known.IsLeft, known.WasJoined));
         RememberChannel(channel);
         Config.Channels.Find(c => Names.Equals(c.Name, channel))?.WasJoined = false;
         RefreshSettings();
+        JoinAgain(channel, isAskedFor: true);
     }
 
-    /// <summary>Channels to join as soon as there is a connection, because the user asked for them.</summary>
-    private readonly HashSet<string> _wished;
+    /// <summary>
+    /// Channels to join as soon as there is a connection, because the user asked for them, and whether each
+    /// was left and had been joined before that. Null for one that wasn't known.
+    /// </summary>
+    private readonly Dictionary<string, (bool IsLeft, bool WasJoined)?> _wished;
+
+    /// <summary>A channel that the user asked for can't be joined. They know now, so it isn't tried at each connection from then on.</summary>
+    private void DropWish(string channel)
+    {
+        if (!_wished.Remove(channel, out var before))
+        {
+            return;
+        }
+
+        if (Config.Channels.Find(c => Names.Equals(c.Name, channel)) is { } known)
+        {
+            if (before is { } its)
+            {
+                (known.IsLeft, known.WasJoined) = its;
+            }
+            else if (known.Keeping != ChannelKeeping.Chosen)
+            {
+                Config.Channels.Remove(known);
+            }
+        }
+
+        if (ToJoinOnConnecting(channel) is null)
+        {
+            _irc?.DontJoinAgain(channel);
+        }
+
+        App.SaveSoon();
+    }
+
+    private IEnumerable<ChannelToJoin> ChannelsToJoin() => Config.Channels.Where(ch => JoinsOnConnect(ch) || _wished.ContainsKey(ch.Name) || (ch is { Keeping: ChannelKeeping.ForNow, IsLeft: false } && (Preferences.Rejoins == RejoinKind.All || !ch.WasJoined)))
+        .Select(ch => new ChannelToJoin(ch.Name, _linkKeys.GetValueOrDefault(ch.Name) ?? (ch.HasKey ? App.Secrets.Find(Core.Secrets.ChannelKey(Config.Id, ch.Name)) : null)) { WasJoined = ch.WasJoined });
+
+    private ChannelToJoin? ToJoinOnConnecting(string channel) => ChannelsToJoin().FirstOrDefault(c => Names.Equals(c.Name, channel));
+
+    /// <summary>
+    /// Has a channel joined with the others once there is a connection, if the settings say so. They can have
+    /// said that all the time, and then only this tells the connection that it was left and is wanted again.
+    /// </summary>
+    private void JoinAgain(string channel, bool isAskedFor = false)
+    {
+        if (ToJoinOnConnecting(channel) is { } its)
+        {
+            _irc?.JoinAgain(its, isAskedFor);
+        }
+    }
 
     /// <summary>Connects with another nick than the one in the settings from now on.</summary>
     internal void UseForNow(string nick)
@@ -5005,6 +5076,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>Takes a channel that was left or closed out of the settings, unless the user chose to have it there.</summary>
     private void ForgetChannel(string channel)
     {
+        _wished.Remove(channel);
         if (Config.Channels.Exists(c => c.Keeping == ChannelKeeping.Chosen && Names.Equals(c.Name, channel)))
         {
             App.SaveSoon();
