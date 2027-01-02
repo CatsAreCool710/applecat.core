@@ -87,6 +87,7 @@ public sealed partial class HistoryStore : IAsyncDisposable
     private bool _isForgetting;
     private bool _isShrinking;
     private bool _canSearch;
+    private readonly Action? _opening;
     private const string NoSearch = "Searching the history for words needs SQLite with FTS5.";
 
     /// <summary>Opens the file, or makes it. With null, keeps everything in memory.</summary>
@@ -94,9 +95,12 @@ public sealed partial class HistoryStore : IAsyncDisposable
     {
     }
 
-    internal HistoryStore(string? path, bool canSearch)
+    /// <param name="path">The file.</param>
+    /// <param name="canSearch">SQLite can search for words.</param>
+    /// <param name="opening">Done first when it is opened, for tests of what can go wrong there.</param>
+    internal HistoryStore(string? path, bool canSearch, Action? opening = null)
     {
-        _canSearch = canSearch;
+        (_canSearch, _opening) = (canSearch, opening);
         var source = new SqliteConnectionStringBuilder { DataSource = path ?? ":memory:", Pooling = false }.ToString();
         _worker = Task.Factory.StartNew(() => Work(source), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
@@ -954,15 +958,16 @@ public sealed partial class HistoryStore : IAsyncDisposable
     private void Work(string source)
     {
         var db = Open(source, out var failure);
-        if (failure?.SqliteErrorCode is 11 or 26 && MoveAway(source) is { } original)
+        if (failure is SqliteException { SqliteErrorCode: 11 or 26 } && MoveAway(source) is { } original)
         {
             // Damaged, or no database at all.
             db = Open(source, out failure);
             Repaired = failure is null ? $"The history file was damaged, so a new one was started. The old one is kept as {Path.GetFileName(original)}" : null;
         }
 
-        Problem = failure?.Message;
-        _news = failure is not null ? $"{Writing}: {failure.Message}" : _canSearch ? null : NoSearch;
+        // What kept SQLite itself from loading is wrapped in errors that only say that something did.
+        Problem = failure?.GetBaseException().Message;
+        _news = failure is not null ? $"{Writing}: {Problem}" : _canSearch ? null : NoSearch;
 
         var reader = _work.Reader;
         if (db is not null)
@@ -1060,11 +1065,14 @@ public sealed partial class HistoryStore : IAsyncDisposable
         db?.Dispose();
     }
 
-    private SqliteConnection? Open(string source, out SqliteException? failure)
+    /// <summary>Opens the file. Whatever goes wrong is a failure, also when SQLite can't be loaded: the start of AppleCat waits for this.</summary>
+    private SqliteConnection? Open(string source, out Exception? failure)
     {
-        var db = new SqliteConnection(source);
+        SqliteConnection? db = null;
         try
         {
+            _opening?.Invoke();
+            db = new SqliteConnection(source);
             if (new SqliteConnectionStringBuilder(source).DataSource is var path && path != ":memory:")
             {
                 try
@@ -1084,9 +1092,11 @@ public sealed partial class HistoryStore : IAsyncDisposable
             failure = null;
             return db;
         }
-        catch (SqliteException e)
+#pragma warning disable CA1031 // The user is told, and AppleCat works without a history.
+        catch (Exception e)
+#pragma warning restore CA1031
         {
-            db.Dispose();
+            db?.Dispose();
             failure = e;
             return null;
         }

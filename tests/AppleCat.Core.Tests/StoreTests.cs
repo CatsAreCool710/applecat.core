@@ -33,6 +33,16 @@ public sealed class StoreTests : IDisposable
         new(Noon.AddMinutes(minute), LineKind.Message, sender, text, id);
 
     [Fact]
+    public async Task Whatever_keeps_the_history_from_opening_is_told_and_nothing_waits_for_it()
+    {
+        // As when the library of SQLite is missing, which is no error of SQLite's own.
+        await using var store = new HistoryStore(null, canSearch: true, () => throw new TypeInitializationException("SQLite", new DllNotFoundException("no e_sqlite3")));
+        await store.ReadyAsync().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        Assert.Equal("Messages can't be kept: no e_sqlite3", store.TakeProblem());
+        Assert.Empty(await store.LatestAsync("net", "#a", 10));
+    }
+
+    [Fact]
     public void A_network_edit_keeps_what_happened_while_the_window_was_open() => OneThread.Run(async () =>
     {
         await using var t = new TestApp();
