@@ -120,6 +120,9 @@ public sealed class FileTransfer
 
     internal int Port { get; set; }
 
+    /// <summary>Who connects to whom, once that is known.</summary>
+    internal DccWay? Way { get; set; }
+
     /// <summary>Where they want us to go on from.</summary>
     internal long Start { get; set; }
 
@@ -142,9 +145,9 @@ public sealed class FileTransfer
 
     public override string ToString() => $"{Title}, {(IsSecure ? "encrypted, " : "")}" + State switch
     {
-        TransferState.Offered => "offered, " + SizeText,
-        TransferState.Waiting => "waiting, " + SizeText,
-        TransferState.Running => Percent is { } percent ? $"{percent}% of {SizeText}" : Uploads.Size(Moved),
+        TransferState.Offered => $"offered{(Way is null ? "" : " at " + Way.Place)}, {SizeText}",
+        TransferState.Waiting => $"{Way?.Now ?? (IsSending && Token is not null ? "waiting for an answer" : "waiting")}, {SizeText}",
+        TransferState.Running => (Percent is { } percent ? $"{percent}% of {SizeText}" : Uploads.Size(Moved)) + (Way is null ? "" : ", " + Way.Now),
         TransferState.Done => (IsSending ? "sent, " : "received, ") + Uploads.Size(Moved),
         _ => Problem,
     };
@@ -212,7 +215,7 @@ public sealed class FileTransfers(ChatApp app)
         var nick = e.Sender.Name;
         if (!DccMessage.TryParse(e.Argument, out var message))
         {
-            return ($"{nick} sent an invalid DCC request", false);
+            return ($"{nick} sent an invalid DCC request: {Wording.Shorten(Phrases.Plain(e.Argument), 100)}", false);
         }
 
         switch (message.Kind)
@@ -249,6 +252,7 @@ public sealed class FileTransfers(ChatApp app)
             Token = message.Token,
             Port = message.Port,
             IsSecure = message.IsSecure,
+            Way = message.IsPassive ? null : DccWay.To(message),
         };
         // The same again means that the first one is no good any more.
         _all.RemoveAll(t => t.State == TransferState.Offered && t.Network == network && network.Names.Equals(t.Nick, nick) && t.Name == transfer.Name);
@@ -259,13 +263,14 @@ public sealed class FileTransfers(ChatApp app)
         }
 
         Add(transfer);
+        var what = $"{transfer.Name}, {transfer.SizeText}{(transfer.IsSecure ? ", encrypted" : "")}{DccWay.Doubt(message)}";
         if (account is not null && transfer.Size <= MostUnasked && network.Config.TrustedSenders.Contains(account, StringComparer.OrdinalIgnoreCase))
         {
             _ = network.WatchAsync(AcceptAsync(transfer));
-            return ($"{nick} sends you {transfer.Name}, {transfer.SizeText}{(transfer.IsSecure ? ", encrypted" : "")}", true);
+            return ($"{nick} sends you {what}", true);
         }
 
-        return ($"{nick} offers you {transfer.Name}, {transfer.SizeText}{(transfer.IsSecure ? ", encrypted" : "")}", true);
+        return ($"{nick} offers you {what}", true);
     }
 
     public Task<bool> AcceptAsync(FileTransfer transfer) => AcceptAsync(transfer, startsOver: false);
@@ -277,7 +282,7 @@ public sealed class FileTransfers(ChatApp app)
             return false;
         }
 
-        if (!offer.IsPassive && !AllowsThisComputer && DccMessage.WhyNot(offer.Address, offer.Port) is { } why)
+        if (!offer.IsPassive && !AllowsThisComputer && DccWay.WhyNot(offer) is { } why)
         {
             return Fail(transfer, why);
         }
@@ -286,8 +291,7 @@ public sealed class FileTransfers(ChatApp app)
         var partial = startsOver ? null : Known(transfer);
         try
         {
-            var proxy = transfer.Network.Proxy;
-            if (offer.IsPassive && proxy is not null)
+            if (offer.IsPassive && transfer.Network.Proxy is not null)
             {
                 return Fail(transfer, "They want to connect to this computer, which can't be done through a proxy.");
             }
@@ -311,7 +315,8 @@ public sealed class FileTransfers(ChatApp app)
 
             Stream connection = offer.IsPassive
                 ? await ListenAsync(transfer, offer with { Size = transfer.Size }, ConnectWithin)
-                : await DccConnection.OpenAsync(offer.Address!, offer.Port, proxy, transfer.Stop.Token);
+                : await ConnectAsync(transfer.Network, transfer.Nick, offer, transfer.Stop.Token);
+            transfer.Way = transfer.Way! with { IsConnected = true };
             await using (connection = await SecureAsync(transfer, connection, hasListened: offer.IsPassive))
             {
                 To(transfer, TransferState.Running);
@@ -348,7 +353,7 @@ public sealed class FileTransfers(ChatApp app)
         catch (Exception e) when (IsTrouble(e))
         {
             await Keep(transfer, file, partial);
-            return Fail(transfer, e is OperationCanceledException ? "Stopped" : e.Message, isStopped: e is OperationCanceledException);
+            return Broke(transfer, e);
         }
         finally
         {
@@ -411,6 +416,18 @@ public sealed class FileTransfers(ChatApp app)
         return true;
     }
 
+    /// <summary>Someone isn't on the network, or has left it. Whatever needs them to answer or to connect is over.</summary>
+    internal void Gone(ChatNetwork network, string nick, string why)
+    {
+        foreach (var transfer in _all.Where(t => t is { State: TransferState.Waiting, Way: not { IsOurs: true }, Problem.Length: 0 } && t.Network == network && network.Names.Equals(t.Nick, nick)).ToList())
+        {
+            transfer.Problem = why;
+            transfer.Stop.Cancel();
+        }
+
+        app.DirectChats.Gone(network, nick, why);
+    }
+
     // ---- Sending.
 
     /// <summary>Offers a file to someone, and sends it when they want it.</summary>
@@ -433,7 +450,6 @@ public sealed class FileTransfers(ChatApp app)
                 return false;
             }
 
-            var proxy = network.Proxy;
             transfer = new FileTransfer(network, nick, Path.GetFileName(path), file.Length, isSending: true) { Path = path, State = TransferState.Waiting, IsSecure = isSecure ?? app.Preferences.EncryptsDcc };
             Add(transfer);
             app.Announcer.Answer($"Offering {transfer.Name}, {transfer.SizeText}, to {nick}{(transfer.IsSecure ? ", encrypted" : "")}");
@@ -453,14 +469,12 @@ public sealed class FileTransfers(ChatApp app)
                 }
 
                 var answer = await transfer.Answered.Task.WaitAsync(AnswerWithin, app.Clock, transfer.Stop.Token);
-                if (!AllowsThisComputer && DccMessage.WhyNot(answer.Address, answer.Port) is { } why)
-                {
-                    throw new IOException(why);
-                }
-
-                connection = await DccConnection.OpenAsync(answer.Address!, answer.Port, proxy, transfer.Stop.Token);
+                transfer.Way = DccWay.To(answer);
+                app.Notify(Changed, static listener => listener());
+                connection = await ConnectAsync(network, transfer.Nick, answer, transfer.Stop.Token);
             }
 
+            transfer.Way = transfer.Way! with { IsConnected = true };
             await using (connection = await SecureAsync(transfer, connection, listens))
             {
                 transfer.Moved = file.Position = transfer.Start;
@@ -480,9 +494,7 @@ public sealed class FileTransfers(ChatApp app)
                 return false;
             }
 
-            var isStopped = e is OperationCanceledException && transfer.Problem.Length == 0;
-            return Fail(transfer, transfer.Problem.Length > 0 ? transfer.Problem
-                : isStopped ? "Stopped" : e is TimeoutException ? "They didn't answer." : e.Message, isStopped);
+            return Broke(transfer, e);
         }
         finally
         {
@@ -507,24 +519,26 @@ public sealed class FileTransfers(ChatApp app)
     /// <summary>Lets them connect to us, and tells them where.</summary>
     private async Task<NetworkStream> ListenAsync(FileTransfer transfer, DccMessage offer, TimeSpan patience)
     {
-        var (lowest, highest) = Ports(app.Preferences.FilePorts) ?? (0, 0);
-        using var listener = DccDoor.Open(lowest, highest);
+        var (listener, way) = await OpenDoorAsync(transfer.Network, transfer.IsSending, transfer.Stop.Token);
+        using var _ = listener;
         if (transfer.IsSending)
         {
-            transfer.Port = listener.Port;
+            transfer.Port = way.Port;
         }
 
-        var address = OwnAddress(transfer.Network) ?? throw new IOException("This computer's address isn't known.");
-        if (!await SendAsync(transfer, offer with { Address = address, Port = listener.Port }))
+        transfer.Way = way;
+        app.Notify(Changed, static listener => listener());
+        if (!await SendAsync(transfer, offer with { Address = way.Address, Port = way.Port }))
         {
             throw new IOException("The offer didn't go out.");
         }
 
+        TellWaiting(transfer.Network, transfer.Nick, way);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(transfer.Stop.Token);
         limit.CancelAfter(patience);
         try
         {
-            var (connection, note) = await Arrivals.WaitAsync(transfer.Network, transfer.Nick, transfer.IsSending ? null : offer.Address, address, $"for {transfer.Name}",
+            var (connection, note) = await Arrivals.WaitAsync(transfer.Network, transfer.Nick, transfer.IsSending ? null : offer.Address, way.Address!, $"for {transfer.Name}",
                 transfer.IsSending ? $"/dcc send {transfer.Nick} with the same file" : "taking it when it is offered again", listener, limit.Token);
             if (note.Length > 0)
             {
@@ -535,11 +549,44 @@ public sealed class FileTransfers(ChatApp app)
         }
         catch (OperationCanceledException) when (!transfer.Stop.IsCancellationRequested)
         {
-            throw new IOException(transfer.IsSending ? "They didn't connect." : "They couldn't connect to this computer.");
+            throw new IOException(way.NobodyCame(transfer.Nick, patience, transfer.IsSending));
         }
     }
 
-    // ---- For both.
+    // ---- For both, and for direct chats.
+
+    /// <summary>Connects to where they said. An <see cref="IOException"/> says in words what went wrong, and where.</summary>
+    internal async Task<NetworkStream> ConnectAsync(ChatNetwork network, string nick, DccMessage to, CancellationToken stop)
+    {
+        if (!AllowsThisComputer && DccWay.WhyNot(to) is { } why)
+        {
+            throw new IOException(why);
+        }
+
+        var way = DccWay.To(to);
+        network.Tell(null, LineKind.Info, Levels.Dcc, $"Connecting to {nick} at {way.Place}{(DccWay.IsLocal(way.Address) ? ", which only works inside the same network" : "")}", isSaid: false);
+        try
+        {
+            return await DccConnection.OpenAsync(to.Address!, to.Port, network.Proxy, network.LocalAddress, stop);
+        }
+        catch (Exception e) when (e is IOException or SocketException)
+        {
+            // Only now, so that the server isn't asked about everyone whose file arrives.
+            var shown = e is not ProxyException && DccWay.CodeOf(e) is not null ? await Arrivals.ShownAsync(network, nick, way.Address!.AddressFamily).WaitAsync(stop) : [];
+            throw new IOException(way.Problem(e, nick, shown));
+        }
+    }
+
+    /// <summary>Listens for them, and finds out what they have to be told. Nothing was sent yet.</summary>
+    internal async Task<(DccDoor Door, DccWay Way)> OpenDoorAsync(ChatNetwork network, bool isOurOffer, CancellationToken stop)
+    {
+        var (address, source) = await AddressToTellAsync(network, isOurOffer).WaitAsync(stop);
+        var door = DccDoor.Open(app.Preferences.FilePorts);
+        return (door, new DccWay(address, door.Port, source));
+    }
+
+    internal static void TellWaiting(ChatNetwork network, string nick, DccWay way) =>
+        network.Tell(null, LineKind.Info, Levels.Dcc, $"Waiting for {nick} to connect to {way.Place}, {way.Meaning}", isSaid: false);
 
     public void Stop(FileTransfer transfer)
     {
@@ -627,6 +674,13 @@ public sealed class FileTransfers(ChatApp app)
         app.Extensions.OnFile(transfer);
     }
 
+    private bool Broke(FileTransfer transfer, Exception e)
+    {
+        var isStopped = e is OperationCanceledException && transfer.Problem.Length == 0;
+        return Fail(transfer, transfer.Problem.Length > 0 ? transfer.Problem : isStopped ? "Stopped"
+            : e is TimeoutException ? DccWay.NoAnswer(transfer.Nick, AnswerWithin) : DccWay.Ended(e, transfer.Nick, transfer.Way), isStopped);
+    }
+
     private bool Fail(FileTransfer transfer, string problem, bool isStopped = false)
     {
         transfer.Problem = problem;
@@ -667,17 +721,40 @@ public sealed class FileTransfers(ChatApp app)
             && lowest >= 1024 && highest <= 65535 && lowest <= highest ? (lowest, highest) : null;
     }
 
-    internal IPAddress? OwnAddress(ChatNetwork network)
+    /// <summary>
+    /// The address that others are told to connect to. One that can't work isn't given: an
+    /// <see cref="IOException"/> says what to set then.
+    /// </summary>
+    private async Task<(IPAddress Address, DccSource Source)> AddressToTellAsync(ChatNetwork network, bool isOurOffer)
     {
         if (IPAddress.TryParse(app.Preferences.FileAddress, out var set))
         {
-            return set;
+            set = DccDoor.Plain(set);
+            return AllowsThisComputer || DccMessage.WhyNot(set, 5000) is null ? (set, DccSource.Setting)
+                : throw new IOException($"{set} in file_address isn't an address that others can connect to. /set file_address takes the address of your router");
         }
 
-        // Some clients only know addresses of the old sort.
-        var own = network.OwnAddress is { IsIPv4MappedToIPv6: true } mapped ? mapped.MapToIPv4() : network.OwnAddress;
-        return own?.AddressFamily == AddressFamily.InterNetwork ? own : OldAddress() ?? own;
+        // With a bouncer or a tunnel on this computer, our end of the connection leads everyone to their own computer.
+        var own = network.OwnAddress is { } end && (AllowsThisComputer || !IPAddress.IsLoopback(DccDoor.Plain(end))) ? DccDoor.Plain(end) : null;
+
+        // Some clients only know IPv4. An address that the user chose isn't left for another one.
+        var address = own is not null && (own.AddressFamily == AddressFamily.InterNetwork || network.LocalAddress is not null) ? own : FindOldAddress() ?? own
+            ?? throw new IOException("This computer's address isn't known. /set file_address gives it");
+        if (AllowsThisComputer || !DccWay.IsLocal(address))
+        {
+            return (address, DccSource.Computer);
+        }
+
+        // For someone on a bouncer, the server shows the address of that.
+        var isBouncer = network.Config.Bouncer != BouncerKind.None || network.FoundBouncer != BouncerKind.None;
+        return !isBouncer && await Arrivals.ShownAsync(network, network.Nick, address.AddressFamily, address) is [var shown, ..]
+            ? (shown, shown.Equals(address) ? DccSource.Computer : DccSource.Server)
+            : throw new IOException($"Nobody outside your network can connect to {address}, this computer's address, and the server doesn't show the one of your router. "
+                + $"/set file_address takes that address, and /set file_ports the ports that the router passes on to this computer{(isOurOffer ? ". Or /set file_connection connect has AppleCat connect to them" : "")}");
     }
+
+    /// <summary>For tests, which can't know the address of the computer that they run on.</summary>
+    internal Func<IPAddress?> FindOldAddress { get; set; } = OldAddress;
 
     /// <summary>The IPv4 address that this computer uses to get out. Finding it sends nothing.</summary>
     private static IPAddress? OldAddress()

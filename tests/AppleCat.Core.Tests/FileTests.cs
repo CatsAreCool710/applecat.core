@@ -310,6 +310,10 @@ public sealed class FileTests : IDisposable
                 if (reply == "smaller")
                 {
                     await server.Send(Dcc($"ACCEPT cat.png {port} 65536"));
+
+                    // Nobody listens there, and then it is of use where the server sees them.
+                    await server.Expect("WHOIS ann");
+                    await server.Send(":s 401 me ann :No such nick");
                 }
                 else
                 {

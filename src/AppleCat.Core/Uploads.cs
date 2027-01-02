@@ -263,7 +263,7 @@ public sealed class Uploads(ChatApp app)
         await using var content = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
         return await SendAsync(where, content, "The text", async stop =>
         {
-            using var own = new HttpClientHandler { UseCookies = false };
+            using var own = new SocketsHttpHandler { UseCookies = false };
             using var web = Web(where.Network, own);
             return await site.SendAsync(web, text, stop);
         }, text: draft);
@@ -450,7 +450,7 @@ public sealed class Uploads(ChatApp app)
     /// <summary>Sends a file as the forms of web pages do. The answer is the link, or a page or data with it in it.</summary>
     private async Task<Uri> ToSiteAsync(ChatNetwork network, Uri site, Stream content, string name, CancellationToken stop)
     {
-        using var own = new HttpClientHandler { UseCookies = false };
+        using var own = new SocketsHttpHandler { UseCookies = false };
         using var web = Web(network, own);
         using var file = new StreamContent(content);
         file.Headers.ContentType = new(MimeUtility.GetMimeMapping(name));
@@ -481,11 +481,15 @@ public sealed class Uploads(ChatApp app)
         Links.Find(text[..Math.Min(text.Length, 20000)].Replace("\\/", "/", StringComparison.Ordinal).Replace('"', ' '), Irc.Protocol.ServerRules.Default).Where(l => !l.IsChannel)
             .Select(l => new Uri(l.Target)).FirstOrDefault(l => l.Scheme is "http" or "https");
 
-    internal HttpClient Web(ChatNetwork network, HttpClientHandler own)
+    internal HttpClient Web(ChatNetwork network, SocketsHttpHandler own)
     {
         if (network.Proxy is { } proxy)
         {
             own.Proxy = LinkPreviews.Through(proxy);
+        }
+        else if (network.LocalAddress is { } from)
+        {
+            own.ConnectCallback = async (to, stop) => await LocalConnection.OpenAsync(to.DnsEndPoint.Host, to.DnsEndPoint.Port, from, stop);
         }
 
         // The file, or the text with its key, is meant for this site and no other.

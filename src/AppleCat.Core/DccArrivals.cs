@@ -29,9 +29,10 @@ internal sealed class DccDoor : IDisposable
 
     public int Port => ((IPEndPoint)_socket.LocalEndPoint!).Port;
 
-    /// <summary>Listens on the first free port of these, or on any when both are 0.</summary>
-    public static DccDoor Open(int lowest, int highest)
+    /// <summary>Listens on the first free port of these, which are as in file_ports, or on any when there are none.</summary>
+    public static DccDoor Open(string ports)
     {
+        var (lowest, highest) = FileTransfers.Ports(ports) ?? (0, 0);
         for (var port = lowest; ; port++)
         {
             // Both kinds of address, unless the system has the newer one turned off.
@@ -52,6 +53,12 @@ internal sealed class DccDoor : IDisposable
             catch (SocketException) when (port < highest)
             {
                 socket.Dispose();
+            }
+            catch (SocketException e) when (lowest > 0 && e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied)
+            {
+                socket.Dispose();
+                throw new IOException((lowest == highest ? $"Port {lowest}, the only one in file_ports, is" : $"Ports {lowest} to {highest}, which are those in file_ports, are all")
+                    + $" in use{(e.SocketErrorCode == SocketError.AccessDenied ? " or kept by the system" : "")}. /set file_ports takes a longer range", e);
             }
             catch
             {
@@ -116,7 +123,7 @@ internal sealed class DccArrivals(ChatApp app)
     /// <summary>Waits for someone. What comes back beside the connection is what to tell of the address, or nothing when it is theirs.</summary>
     /// <param name="network">Where they are.</param>
     /// <param name="nick">Whom we wait for.</param>
-    /// <param name="offered">The address that they gave themselves, if they did.</param>
+    /// <param name="offered">The address in their passive offer, if it was one. Many clients put a made-up one there, as it isn't needed.</param>
     /// <param name="own">The address that they were told to connect to.</param>
     /// <param name="what">What they connect for, as in "for cat.png".</param>
     /// <param name="again">What the user types to let someone in who was turned away.</param>
@@ -126,8 +133,7 @@ internal sealed class DccArrivals(ChatApp app)
     public async Task<(NetworkStream Connection, string Note)> WaitAsync(
         ChatNetwork network, string nick, IPAddress? offered, IPAddress own, string what, string again, DccDoor door, CancellationToken stop, Action<Task>? looks = null)
     {
-        // An address inside someone's own network isn't the one that they come from.
-        var looking = FileTransfers.IsPublic(offered) ? Task.FromResult<IReadOnlyList<IPAddress>>([DccDoor.Plain(offered!)]) : LookAsync(network, nick, own.AddressFamily);
+        var looking = ShownAsync(network, nick, own.AddressFamily);
         looks?.Invoke(looking);
         _turnedAway.RemoveAll(t => app.Clock.GetElapsedTime(t.At) > Remembers);
         var before = _turnedAway.Where(t => t.Network == network && network.Names.Equals(t.Nick, nick)).Select(t => t.From).Distinct().ToList();
@@ -138,7 +144,7 @@ internal sealed class DccArrivals(ChatApp app)
             var known = await looking;
 
             // The user heard of that one and tried again. With several, nobody can say which it was.
-            if (known.Count == 0 || known.Contains(from) || before is [var only] && only.Equals(from))
+            if (known.Count == 0 || known.Contains(from) || (FileTransfers.IsPublic(offered) && from.Equals(DccDoor.Plain(offered!))) || before is [var only] && only.Equals(from))
             {
                 return true;
             }
@@ -159,13 +165,34 @@ internal sealed class DccArrivals(ChatApp app)
     }
 
     /// <summary>The addresses that the server shows for someone, or none when it hides them.</summary>
-    private async Task<IReadOnlyList<IPAddress>> LookAsync(ChatNetwork network, string nick, AddressFamily family)
+    /// <param name="network">Where they are.</param>
+    /// <param name="nick">Who.</param>
+    /// <param name="family">The kind of address that is of use.</param>
+    /// <param name="own">This computer's address when it is about us, which counts also when it is only known inside a network.</param>
+    internal async Task<IReadOnlyList<IPAddress>> ShownAsync(ChatNetwork network, string nick, AddressFamily family, IPAddress? own = null)
     {
+        bool Fits(IPAddress address) => address.AddressFamily == family && (IsTheirs(address) || address.Equals(own));
+        if (network.Proxy is not null)
+        {
+            return [];
+        }
+
         try
         {
-            var host = network.Conversations.Select(c => c.Kind == ConversationKind.Channel ? c.FindPerson(nick)?.Member.User.Host : null).FirstOrDefault(h => h is { Length: > 0 })
-                ?? (await network.LookUpAsync(nick).WaitAsync(LooksWithin, app.Clock))?.Host;
-            if (host is not { Length: > 0 } || network.Proxy is not null)
+            var host = network.Conversations.Select(c => c.Kind == ConversationKind.Channel ? c.FindPerson(nick)?.Member.User.Host : null).FirstOrDefault(h => h is { Length: > 0 });
+            if (host is null || own is not null)
+            {
+                // Servers tell people their own address there, whatever they show to others.
+                var user = await network.LookUpAsync(nick).WaitAsync(LooksWithin, app.Clock);
+                if (user?.Address is { } told && Fits(DccDoor.Plain(told)))
+                {
+                    return [DccDoor.Plain(told)];
+                }
+
+                host = user?.Host ?? host;
+            }
+
+            if (host is not { Length: > 0 })
             {
                 return [];
             }
@@ -173,7 +200,7 @@ internal sealed class DccArrivals(ChatApp app)
             if (IPAddress.TryParse(host, out var address))
             {
                 address = DccDoor.Plain(address);
-                return address.AddressFamily == family && IsTheirs(address) ? [address] : [];
+                return Fits(address) ? [address] : [];
             }
 
             // A name made up by the server or chosen by the person may belong to another computer. Then its address has another name.
@@ -182,7 +209,7 @@ internal sealed class DccArrivals(ChatApp app)
                 return [];
             }
 
-            var found = (await Dns.GetHostAddressesAsync(host, family).WaitAsync(LooksWithin, app.Clock)).Select(DccDoor.Plain).Where(IsTheirs).ToList();
+            var found = (await Dns.GetHostAddressesAsync(host, family).WaitAsync(LooksWithin, app.Clock)).Select(DccDoor.Plain).Where(Fits).ToList();
             return found is [var first, ..] && host.Equals((await Dns.GetHostEntryAsync(first).WaitAsync(LooksWithin, app.Clock)).HostName, StringComparison.OrdinalIgnoreCase) ? found : [];
         }
         catch (Exception e) when (e is SocketException or TimeoutException or ArgumentException)

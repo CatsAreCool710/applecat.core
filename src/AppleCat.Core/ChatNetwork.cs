@@ -3596,6 +3596,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 break;
             case ServerReplyEvent { Code: "401", Context: [var unknown, ..] } when _lookUps.Remove(unknown, out var asked):
                 asked.TrySetResult(null);
+                App.Files.Gone(this, unknown, $"There is nobody called {unknown}");
                 break;
             case WhoisEvent e:
                 AskedAbout.Remove(e.User.Nick);
@@ -3730,6 +3731,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
                 }
 
                 ServerSaid(e);
+                if (e is { Code: "401", Context: [var missing, ..] })
+                {
+                    App.Files.Gone(this, missing, $"There is nobody called {missing}");
+                }
+
                 if (e is { Code: "401" or "402", Context: [var sought, ..] } && AskedAbout.Remove(sought))
                 {
                     _ = WatchAsync(SendAsync("WHOWAS", sought));
@@ -5138,6 +5144,10 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         if (!e.IsHistory)
         {
             App.Later.Left(this, e.User.Nick);
+            if (!e.IsNetsplit)
+            {
+                App.Files.Gone(this, e.User.Nick, $"{e.User.Nick} left the network");
+            }
         }
 
         var only = OnlyPlaceOf(e);
@@ -5939,6 +5949,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     internal ProxySettings? Proxy => BuildSettings(null).Proxy;
 
     internal System.Net.IPAddress? OwnAddress => _irc?.OwnAddress;
+
+    /// <summary>The address of this computer that the user wants to go out from, or null for any.</summary>
+    internal System.Net.IPAddress? LocalAddress => IsConnected ? _irc?.LocalAddress : BuildSettings(null).LocalAddress;
 
     /// <summary>What the server runs, as it said on connecting, such as solanum-1.0-dev. Empty if it didn't.</summary>
     public string ServerProgram { get; private set; } = "";

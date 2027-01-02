@@ -111,7 +111,7 @@ public sealed class UploadSiteTests
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         await using var app = new TestApp();
-        using var own = new HttpClientHandler();
+        using var own = new SocketsHttpHandler();
         using var web = app.App.Uploads.Web(app.Network, own);
         using var content = new StringContent("secret");
         var sending = web.PostAsync(new Uri($"http://127.0.0.1:{port}/"), content, stop);

@@ -299,6 +299,8 @@ Answers of commands, such as those of `/help` and `/names`, are read without the
 For a computer with several addresses, such as one in a VPN.
 - `/set local_address 192.0.2.10`: connects from that one
 
+Files, direct chats and uploads leave from it too. Where it can't be used, they aren't sent, and you hear why.
+
 ## rejoin_channels
 - all: every channel that you were in
 - saved: only those that are joined on connecting
@@ -786,7 +788,7 @@ See: otr
 - `/set file_folder D:\Files`: files from others go there
 
 ## file_connection
-- automatic: AppleCat finds out what works
+- automatic: the other side connects to you if file_address is set or this computer has a public address. Otherwise you connect to them
 - listen: the other side connects to you
 - connect: you connect to the other side, for when your router lets nobody in
 
@@ -796,6 +798,8 @@ Your router has to pass these on to this computer.
 
 ## file_address
 - `/set file_address 203.0.113.5`: the address of your router
+
+Without it, others are told the address of this computer. If that only works inside your own network, they are told the one that the server shows for you. If it shows none, nothing is sent, and you hear what to set.
 
 ## log_name
 {network}, {name}, {year}, {month}, {day}, {hour}, {week} and {weekday} are filled in, and a / makes a folder.

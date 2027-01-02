@@ -66,7 +66,11 @@ public sealed class DirectChat
     /// <summary>From where they came, when that doesn't show that it is them.</summary>
     internal string From { get; set; } = "";
 
-    internal bool IsDeclined { get; set; }
+    /// <summary>Why it came to nothing, when somebody said so.</summary>
+    internal string Problem { get; set; } = "";
+
+    /// <summary>Who connects to whom, once that is known.</summary>
+    internal DccWay? Way { get; set; }
 
     internal DirectChat? Earlier { get; set; }
 
@@ -81,9 +85,9 @@ public sealed class DirectChat
 
     public override string ToString() => $"{(IsSecure ? "Encrypted direct" : "Direct")} chat with {Nick}, " + State switch
     {
-        DirectChatState.Offered => "offered",
-        DirectChatState.Waiting => "waiting",
-        DirectChatState.Open => "open",
+        DirectChatState.Offered => "offered" + (Way is null ? "" : " at " + Way.Place),
+        DirectChatState.Waiting => Way?.Now ?? (Offer is null && Token is not null ? "waiting for an answer" : "waiting"),
+        DirectChatState.Open => "open" + (Way is null ? "" : ", " + Way.Now),
         _ => "ended",
     };
 }
@@ -163,8 +167,8 @@ public sealed class DirectChats(ChatApp app)
             return ($"{sender.Name} asked for a direct chat, refused: too many are waiting", false);
         }
 
-        Add(new DirectChat(network, sender, message.IsSecure) { Offer = message });
-        return ($"{sender.Name} asks for {(message.IsSecure ? "an encrypted" : "a")} direct chat. To accept, type /dcc chat {sender.Name}. You will see each other's address", true);
+        Add(new DirectChat(network, sender, message.IsSecure) { Offer = message, Way = message.IsPassive ? null : DccWay.To(message) });
+        return ($"{sender.Name} asks for {(message.IsSecure ? "an encrypted" : "a")} direct chat. To accept, type /dcc chat {sender.Name}. You will see each other's address{DccWay.Doubt(message)}", true);
     }
 
     /// <summary>Starts one with someone: accepts theirs if they asked, or else asks them.</summary>
@@ -222,7 +226,8 @@ public sealed class DirectChats(ChatApp app)
             }
 
             var answer = await chat.Answered.Task.WaitAsync(AnswerWithin, app.Clock, chat.Stop.Token);
-            return (await OpenAsync(chat, answer), false);
+            chat.Way = DccWay.To(answer);
+            return (await app.Files.ConnectAsync(network, chat.Nick, answer, chat.Stop.Token), false);
         }, asked: null);
     }
 
@@ -261,7 +266,7 @@ public sealed class DirectChats(ChatApp app)
 
             if (!offer.IsPassive)
             {
-                return (await OpenAsync(chat, offer), false);
+                return (await app.Files.ConnectAsync(chat.Network, chat.Nick, offer, chat.Stop.Token), false);
             }
 
             return chat.Network.Proxy is null ? (await ListenAsync(chat, offer, ConnectWithin), true)
@@ -315,9 +320,19 @@ public sealed class DirectChats(ChatApp app)
             return false;
         }
 
-        chat.IsDeclined = true;
+        chat.Problem = "They declined.";
         chat.Stop.Cancel();
         return true;
+    }
+
+    /// <summary>As in <see cref="FileTransfers.Gone"/>.</summary>
+    internal void Gone(ChatNetwork network, string nick, string why)
+    {
+        foreach (var chat in _all.Where(c => c is { State: DirectChatState.Waiting, Way: not { IsOurs: true }, Problem.Length: 0 } && c.Network == network && network.Names.Equals(c.Nick, nick)).ToList())
+        {
+            chat.Problem = why;
+            chat.Stop.Cancel();
+        }
     }
 
     internal async Task<bool> SayAsync(ChatNetwork network, string name, string text, MessageKind kind)
@@ -374,6 +389,7 @@ public sealed class DirectChats(ChatApp app)
         {
             var (plain, hasListened) = await connect();
             Stream connection = plain;
+            chat.Way = chat.Way! with { IsConnected = true };
             if (chat.IsSecure)
             {
                 (connection, chat.Fingerprint) = await DccConnection.SecureAsync(plain, hasListened, chat.Stop.Token);
@@ -390,10 +406,10 @@ public sealed class DirectChats(ChatApp app)
         }
         catch (Exception e) when (FileTransfers.IsTrouble(e))
         {
-            var isStopped = e is OperationCanceledException && !chat.IsDeclined;
+            var isStopped = e is OperationCanceledException && chat.Problem.Length == 0;
             if (hasOpened)
             {
-                Ended(chat, isStopped ? "" : e.Message);
+                Ended(chat, isStopped ? "" : DccWay.Ended(e, chat.Nick, chat.Way));
                 return true;
             }
 
@@ -408,7 +424,7 @@ public sealed class DirectChats(ChatApp app)
             }
 
             Forget(chat);
-            var problem = chat.IsDeclined ? "They declined." : e is TimeoutException ? "They didn't answer." : e.Message;
+            var problem = chat.Problem.Length > 0 ? chat.Problem : e is TimeoutException ? DccWay.NoAnswer(chat.Nick, AnswerWithin) : DccWay.Ended(e, chat.Nick, chat.Way);
             if (isStopped)
             {
                 app.Announcer.Answer($"The direct chat with {chat.Nick} was canceled");
@@ -504,31 +520,30 @@ public sealed class DirectChats(ChatApp app)
         IsEncrypted = chat.IsSecure,
     });
 
-    private async Task<NetworkStream> OpenAsync(DirectChat chat, DccMessage to) =>
-        !app.Files.AllowsThisComputer && DccMessage.WhyNot(to.Address, to.Port) is { } why ? throw new IOException(why)
-            : await DccConnection.OpenAsync(to.Address!, to.Port, chat.Network.Proxy, chat.Stop.Token);
-
     /// <summary>Lets them connect to us, and tells them where.</summary>
     private async Task<NetworkStream> ListenAsync(DirectChat chat, DccMessage offer, TimeSpan patience)
     {
-        var (lowest, highest) = FileTransfers.Ports(app.Preferences.FilePorts) ?? (0, 0);
-        using var listener = DccDoor.Open(lowest, highest);
-        var address = app.Files.OwnAddress(chat.Network) ?? throw new IOException("This computer's address isn't known.");
-        if (!await SendAsync(chat, offer with { Address = address, Port = listener.Port }))
+        var isOurs = chat.Offer is null;
+        var (listener, way) = await app.Files.OpenDoorAsync(chat.Network, isOurs, chat.Stop.Token);
+        using var _ = listener;
+        chat.Way = way;
+        Changed?.Invoke();
+        if (!await SendAsync(chat, offer with { Address = way.Address, Port = way.Port }))
         {
             throw new IOException("The question didn't go out.");
         }
 
+        FileTransfers.TellWaiting(chat.Network, chat.Nick, way);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(chat.Stop.Token);
         limit.CancelAfter(patience);
         try
         {
-            (var connection, chat.From) = await app.Files.Arrivals.WaitAsync(chat.Network, chat.Nick, offer.Address, address, "for the direct chat", $"/dcc close chat {chat.Nick} and then /dcc chat {chat.Nick}", listener, limit.Token, looking => chat.Looked = looking);
+            (var connection, chat.From) = await app.Files.Arrivals.WaitAsync(chat.Network, chat.Nick, offer.Address, way.Address!, "for the direct chat", $"/dcc close chat {chat.Nick} and then /dcc chat {chat.Nick}", listener, limit.Token, looking => chat.Looked = looking);
             return connection;
         }
         catch (OperationCanceledException) when (!chat.Stop.IsCancellationRequested)
         {
-            throw new IOException("They didn't connect.");
+            throw new IOException(way.NobodyCame(chat.Nick, patience, isOurs));
         }
     }
 

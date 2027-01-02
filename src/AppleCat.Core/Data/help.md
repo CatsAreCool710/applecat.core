@@ -1355,7 +1355,7 @@ See: upload, exec, set
 
 ## dcc
 Goes straight to the other person, without the server. You see each other's address. With `-secure` it is encrypted, if their client can do that. Both of you are then shown a fingerprint: when it is the same, nobody is in between. When they connect to you, only the address that the server shows for them is let in. If it shows none, you are told from where they came.
-- `/dcc`: lists the transfers and direct chats
+- `/dcc`: lists the transfers and direct chats, with who connects to whom, and at which address and port
 - `/dcc chat ann`: asks ann for a direct chat, or accepts the one that ann asks for
 - `/dcc chat -secure ann`: asks for an encrypted one
 - `/dcc close chat ann`: ends or declines it
@@ -1365,7 +1365,11 @@ Goes straight to the other person, without the server. You see each other's addr
 - `/dcc trust ann`: takes files up to 1 GB from the account ann without asking. Without a name, it lists those accounts
 - `/dcc trust -remove ann`: asks again
 - `/dcc show ann`: opens the folder with the last file from or for ann
-See: upload
+
+One of you has to let the other connect. When that fails, AppleCat says who tried to connect to which address and port, and what went wrong. It is in the buffer of the server too. An address that starts with 10, 192.168 or 172.16 to 172.31 only works inside the same network.
+
+For others to connect to you behind a router, choose ports with `/set file_ports 5000-5010`, have the router pass them on to this computer, and give the address that the router has on the internet with `/set file_address 203.0.113.5`.
+See: upload, set
 
 ## log
 {desktop:Which files, and how they are named, is under History and logs in Settings.}{terminal:`/set -section logs` lists the settings for which files, and how they are named.}
