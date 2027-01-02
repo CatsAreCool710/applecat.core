@@ -1151,6 +1151,10 @@ $window
 /set update_window
 /set upload_clean_pictures
 /set upload_field
+/set upload_fields
+/set upload_headers
+/set upload_link
+/set upload_prefer_site
 /set upload_site
 /set use_status_window
 /set usermode
@@ -1468,6 +1472,7 @@ NetworkConfig.AlsoSpoken
 NetworkConfig.AnswersNickServ
 NetworkConfig.AwayMessage
 NetworkConfig.AwayNick
+NetworkConfig.Blocked
 NetworkConfig.Bouncer
 NetworkConfig.BouncerNetwork
 NetworkConfig.BouncerNetworkId
@@ -2047,7 +2052,11 @@ Preferences.UnwantedSites
 Preferences.UpdateChannel
 Preferences.UpdateCheck
 Preferences.UploadField
+Preferences.UploadFields
+Preferences.UploadHeaders
+Preferences.UploadLink
 Preferences.UploadSite
+Preferences.UploadsToSiteFirst
 Preferences.UserModes
 Preferences.UsesGraphicsCard
 Preferences.UsesOwnClock

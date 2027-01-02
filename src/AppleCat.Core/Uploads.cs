@@ -305,15 +305,15 @@ public sealed class Uploads(ChatApp app)
         return string.Join(' ', text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
     }
 
-    /// <summary>The upload site of the user's own, where the server takes no files.</summary>
-    internal Uri? SiteFor(ChatNetwork network) =>
-        network is { IsConnected: true, CanUpload: false } && Uri.TryCreate(app.Preferences.UploadSite.Trim(), UriKind.Absolute, out var own) && own.Scheme == "https" ? own : null;
+    /// <summary>The upload site of the user's own, where the server takes no files or the user wants the site first.</summary>
+    internal UploadSite? SiteFor(ChatNetwork network) =>
+        network.IsConnected && (!network.CanUpload || app.Preferences.UploadsToSiteFirst) ? UploadSite.Of(app.Preferences, app.Secrets.Find(Secrets.UploadKey)) : null;
 
     /// <summary>Where files from a network go, to ask before: the network, or a site.</summary>
     public string Place(ChatNetwork network)
     {
         ArgumentNullException.ThrowIfNull(network);
-        return SiteFor(network)?.Host ?? network.Title;
+        return SiteFor(network)?.Name ?? network.Title;
     }
 
     /// <summary>Sends a picture that was pasted, without what is hidden in it when the user wants that.</summary>
@@ -338,7 +338,7 @@ public sealed class Uploads(ChatApp app)
         if (!network.CanUpload && site is null)
         {
             app.Announcer.Answer(!network.IsConnected ? "Not connected"
-                : app.Preferences.UploadSite.Trim().Length > 0 ? "upload_site has to be an address that starts with https" : "This server doesn't support file uploads");
+                : UploadSite.WhyNot(app.Preferences.UploadSite) is { } wrong ? $"upload_site isn't right. {wrong}" : "This server doesn't support file uploads");
             return false;
         }
 
@@ -448,22 +448,11 @@ public sealed class Uploads(ChatApp app)
     }
 
     /// <summary>Sends a file as the forms of web pages do. The answer is the link, or a page or data with it in it.</summary>
-    private async Task<Uri> ToSiteAsync(ChatNetwork network, Uri site, Stream content, string name, CancellationToken stop)
+    private async Task<Uri> ToSiteAsync(ChatNetwork network, UploadSite site, Stream content, string name, CancellationToken stop)
     {
         using var own = new SocketsHttpHandler { UseCookies = false };
         using var web = Web(network, own);
-        using var file = new StreamContent(content);
-        file.Headers.ContentType = new(MimeUtility.GetMimeMapping(name));
-        using var form = new MultipartFormDataContent { { file, app.Preferences.UploadField.Trim() is { Length: > 0 } field ? field : "file", name } };
-        using var answer = await web.PostAsync(site, form, stop);
-        CheckStays(answer, site.Host);
-        var text = await WebText.ReadAsync(answer.Content, stop);
-        if (!answer.IsSuccessStatusCode)
-        {
-            throw new IOException($"{site.Host} says {(int)answer.StatusCode} {answer.ReasonPhrase}");
-        }
-
-        return LinkIn(text) ?? throw new IOException($"{site.Host} gave no link");
+        return await site.SendAsync(web, content, name, stop);
     }
 
     /// <summary>Throws when a site wants a file or a text to be sent to another address, and names that.</summary>

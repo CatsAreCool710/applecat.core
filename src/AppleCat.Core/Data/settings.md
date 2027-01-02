@@ -759,11 +759,43 @@ That menu comes with the context menu key or a right click on the icon{windows: 
 See: upload
 
 ## upload_site
-- `/set upload_site https://files.example.org/`: sends files there
-See: upload
+- `/set upload_site catbox.moe`: sends files there, without a key. What you send without a key can't be deleted later
+- `/set upload_site imgbb.com`: for pictures only. It needs the API key of your account there, in upload_key
+- `/set upload_site zipline https://files.example.org`: a server that runs Zipline. The other programs are 0x0, chibisafe, linx, rustypaste and xbackbone
+- `/set upload_site https://files.example.org/upload`: any other site. upload_field, upload_headers, upload_fields and upload_link say how it wants files
+- `/set upload_site none`: no site
+See: upload, upload_key
+
+## upload_prefer_site
+- `/set upload_prefer_site on`: files go to your site also where the server or bouncer takes them
+See: upload_site
+
+## upload_key
+It is kept with your passwords, and goes only to the site that was in upload_site when you typed it. After you choose another site, type the key for that one.
+- `/set upload_key KEY`: keeps the key that the site gave you
+See: upload_site
 
 ## upload_field
+Only for a site that AppleCat doesn't know.
 - `/set upload_field document`: the site's form calls the file document
+
+## upload_headers
+Only for a site that AppleCat doesn't know. Write {key} where the key goes, and the key itself in upload_key.
+- `/set upload_headers Authorization: Bearer {key}`: sends the key that way
+- `/set upload_headers Accept: application/json; X-Api-Key: {key}`: two of them
+See: upload_key
+
+## upload_fields
+Only for a site that AppleCat doesn't know.
+- `/set upload_fields expires=24`: adds that to the form
+- `/set upload_fields token={key}; public=no`: two of them, one with your key
+See: upload_key
+
+## upload_link
+Only for a site that AppleCat doesn't know. Without it, the first link in the answer is used.
+- `/set upload_link data.url`: the link is url inside data
+- `/set upload_link files[0].url`: it is url in the first of files
+- `/set upload_link https://files.example.org/{json:name}`: the answer has only the name, and this makes a link of it
 
 ## secret_storage
 Your saved passwords and keys are encrypted, also those that scripts and plugins save, such as a key for a website. This is where the key to all of them is.{windows: Only a portable copy has this setting. It is folder at first, but passwords saved with Windows before stay there until you change it.}

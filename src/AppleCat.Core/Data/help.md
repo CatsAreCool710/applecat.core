@@ -616,6 +616,10 @@ A mask is NICK!USER@HOST, with * for anything. Levels say what to ignore; withou
 - `/ignore *!*@spam.example.org PUBLIC MSGS`: hides messages from a host
 - `/ignore #cats JOINS PARTS QUITS`: hides who comes and goes in #cats
 - `/ignore`: lists who is ignored
+
+Where your bouncer can do it, as soju can, you can block someone in all programs that use it. It goes by the nick, and is for that network only.
+- `/ignore -bouncer ann`: hides what ann says, in all your programs
+- `/ignore -bouncer`: lists who is blocked there
 See: unignore, speechignore, filter, levels, masks
 
 ## spam
@@ -630,6 +634,7 @@ See: ignore, flooding, filter, requests, set
 ## unignore
 - `/unignore ann`: shows ann's messages again
 - `/unignore ann!*@*`: removes an ignore that has a mask
+- `/unignore -bouncer ann`: shows ann's messages again in all your programs, where your bouncer has blocked ann
 See: ignore
 
 ## speechignore
@@ -1327,12 +1332,18 @@ See: znc
 # Files
 
 ## upload
-Needs a server or bouncer that takes files. Where and when a photo was taken, and with what, is removed from JPEG, PNG and GIF pictures before they go. If the name of such a picture has a date in it, the picture is sent as picture.jpg. Your own file stays as it is. From other kinds, such as HEIC, WebP and films, it can't be removed. When AppleCat finds such data there, it says so and doesn't send the file until you use -keep. It doesn't find everything that a film can have. The file itself is never encrypted, also when the chat is: the server or site can see it, and so can anyone who has the link.
+Needs a server or bouncer that takes files, or an upload site. Where and when a photo was taken, and with what, is removed from JPEG, PNG and GIF pictures before they go. If the name of such a picture has a date in it, the picture is sent as picture.jpg. Your own file stays as it is. From other kinds, such as HEIC, WebP and films, it can't be removed. When AppleCat finds such data there, it says so and doesn't send the file until you use -keep. It doesn't find everything that a film can have. The file itself is never encrypted, also when the chat is: the server or site can see it, and so can anyone who has the link.
 - `/upload C:\Files\cat.jpg`: uploads a file and gives you its link
 - `/upload -keep C:\Files\cat.jpg`: uploads a picture with all that is hidden in it
 - `/upload -keep`: uploads the file that wasn't sent just now, as it is
 - `/upload`: says how far a file is
 - `/upload stop`: stops it
+
+Where the server takes no files, they go to a web site of your choice. `/set upload_site catbox.moe` needs no key. For imgbb.com, or a server of your own, `/set upload_key KEY` keeps your key with your passwords. `/set upload_prefer_site on` uses the site on all networks.
+
+Many such sites give you a ShareX file, which ends in .sxcu and has all of that in it.
+- `/upload -import C:\Files\mysite.sxcu`: says where your files would go
+- `/upload -import -yes C:\Files\mysite.sxcu`: uses that site from now on
 See: paste, dcc
 
 ## paste

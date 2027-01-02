@@ -99,6 +99,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
         _isShown = config.ConnectAtStart;
         Names = new NameComparer(this);
         Shared = new SharedMarks(this);
+        Blocks = new BouncerBlocks(this);
         Profiles = new ProfileDetails(this);
         Spam = new SpamGuard(this);
         Fish = new Fish(this);
@@ -426,6 +427,9 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     public bool CanSendFiles => CanUpload || App.Uploads.SiteFor(this) is not null;
 
     internal SharedMarks Shared { get; }
+
+    /// <summary>Whom the bouncer hides in all programs of the user, where it can.</summary>
+    public BouncerBlocks Blocks { get; }
 
     /// <summary>What people say about themselves here.</summary>
     public ProfileDetails Profiles { get; }
@@ -992,7 +996,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             ClearsPlayback = c.ClearsPlayback,
 
             // Without a network of its own, soju would mean those of all networks by it.
-            MetadataKeys = c.Bouncer == BouncerKind.Soju && (c.BouncerNetwork.Length > 0 || c.BouncerNetworkId.Length > 0) ? [.. SharedMarks.KeysOf(c), .. ProfileDetail.All.Select(d => d.Key)] : [.. ProfileDetail.All.Select(d => d.Key)],
+            MetadataKeys = c.Bouncer == BouncerKind.Soju && (c.BouncerNetwork.Length > 0 || c.BouncerNetworkId.Length > 0) ? [.. SharedMarks.KeysOf(c), BouncerBlocks.Key, .. ProfileDetail.All.Select(d => d.Key)] : [.. ProfileDetail.All.Select(d => d.Key)],
             TrustedUploadHosts = [.. c.UploadHosts],
             ClientCertificate = certificate,
             AcceptedCertificates = [.. c.AcceptedCertificates],
@@ -2973,6 +2977,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
     /// <summary>What the lists of ignored people say about a line, this network's and the one for all.</summary>
     private Ignored Ignoring(IrcSource who, Levels level, string? channel, string text)
     {
+        if (Blocks.Hides(who, level))
+        {
+            return new(true, false, false, false);
+        }
+
         var all = default(Ignored);
         var full = $"{who.Name}!{who.User ?? "*"}@{who.Host ?? "*"}";
         var now = App.Clock.GetUtcNow();
@@ -3528,9 +3537,11 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             case MetadataEvent e:
                 Profiles.Handle(e);
                 Shared.Handle(e);
+                Blocks.Handle(e);
                 break;
             case MetadataFollowedEvent e:
                 Shared.Handle(e);
+                Blocks.Handle(e);
                 break;
             case PresenceEvent e:
                 Presence(e);
@@ -4606,6 +4617,7 @@ public sealed partial class ChatNetwork : ObservableObject, IAsyncDisposable
             OnlineFriends.Clear();
             BouncerNetworks.Clear();
             Shared.Reset();
+            Blocks.Reset();
         }
 
         Server.StateChanged();

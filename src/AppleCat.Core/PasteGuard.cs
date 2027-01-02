@@ -93,7 +93,7 @@ public static class PasteGuard
         var isSecret = where.IsEncrypted || network.Otr.StateOf(where.Name) != OtrState.Off;
         if (!IsCommand(where, text) && !isSecret && SiteOf(where) is { } site)
         {
-            choices.Add((PasteChoice.Upload, $"Upload it to {site.Host} as a text file, and send the link"));
+            choices.Add((PasteChoice.Upload, $"Upload it to {site} as a text file, and send the link"));
         }
 
         if (text.Trim().Contains('\n', StringComparison.Ordinal))
@@ -129,10 +129,8 @@ public static class PasteGuard
         where.Network.Can("draft/multiline") && !IsCommand(where, text) && !where.IsEncrypted && text.Trim().Contains('\n', StringComparison.Ordinal);
 
     /// <summary>Where uploads go from here, or null.</summary>
-    private static Uri? SiteOf(Conversation where) =>
-        !where.Network.IsConnected ? null
-        : where.Network.Rules.FileHost
-            ?? (Uri.TryCreate(where.Network.App.Preferences.UploadSite.Trim(), UriKind.Absolute, out var own) && own.Scheme == "https" ? own : null);
+    private static string? SiteOf(Conversation where) =>
+        !where.Network.IsConnected ? null : where.Network.App.Uploads.SiteFor(where.Network)?.Name ?? where.Network.Rules.FileHost?.Host;
 
     private static System.Collections.Immutable.ImmutableArray<string> Pieces(Conversation where, string text)
     {

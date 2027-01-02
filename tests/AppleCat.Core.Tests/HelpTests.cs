@@ -167,7 +167,7 @@ public class HelpTests
             var times = body.Elements().SkipWhile(e => e.Attribute("id")?.Value != "subject-timestamps").Skip(1).TakeWhile(e => e.Name != "h2").ToList();
             Assert.Contains(times, e => e.Value.Contains("/set timestamp_speech none: messages are spoken without the time", StringComparison.Ordinal));
             Assert.Contains(times, e => e.Name == "p" && e.Value.StartsWith("See also ", StringComparison.Ordinal) && e.Value.Contains("speech", StringComparison.Ordinal));
-            Assert.Superset(new HashSet<string> { "setting-proxy_password", "setting-paste_key" }, here);
+            Assert.Superset(new HashSet<string> { "setting-proxy_password", "setting-paste_key", "setting-upload_key" }, here);
             Assert.Equal(version == ClientVersion.Windows || version.IsTerminal, body.Descendants("li").Any(e => e.Attribute("id")?.Value == "setting-secret_storage" && e.Value.Contains("locked with a password of your own", StringComparison.Ordinal)));
             Assert.All(body.Elements("h2"), h => Assert.Contains(' ', h.Value));
 

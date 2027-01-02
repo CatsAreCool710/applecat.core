@@ -6,6 +6,8 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `UploadSite` knows how upload sites want files, and keeps a key for the site it is for. `ShareXSite` reads such a site from a ShareX file
+- `ChatNetwork.Blocks` has the people that the bouncer hides in all programs, where it can do that
 - `ChatApp.Hearing` keeps why something wasn't spoken or had no sound. Programs tell it what took a text, and `/debug speech` shows it
 - `ChatApp.WhatClosingCutsOff()` names the files, uploads, direct chats and long texts that closing would cut off, as a question
 - `DccWay` says who connects to whom over DCC, at which address and port, and explains in plain words why it failed

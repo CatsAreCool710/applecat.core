@@ -19,6 +19,8 @@ using System.Net;
 using System.Net.Sockets;
 using AppleCat.Core;
 
+using AppleCat.Irc.Session;
+
 namespace AppleCat.Core.Tests;
 
 /// <summary>What goes to other people and other devices: files, and what is muted and pinned.</summary>
@@ -128,6 +130,92 @@ public sealed class SharingTests : IDisposable
         var sent = await server.Rest(t);
         Assert.DoesNotContain(sent, l => l.Contains("*status", StringComparison.Ordinal));
         Assert.Equal(3, sent.Count(l => l.StartsWith("METADATA #", StringComparison.Ordinal)));
+    });
+
+    private static async Task<TestApp> WithBouncer(ScriptedServer server, string follows, string[] known, params string[] blocked)
+    {
+        var config = server.Config("#ants");
+        (config.Bouncer, config.BouncerUser, config.BouncerNetwork, config.Blocked) = (BouncerKind.Soju, "me", "libera", [.. known]);
+        var t = new TestApp(config) { Server = server };
+        t.App.Secrets.Keep(Secrets.Bouncer(config.Id), "pa55");
+        _ = t.Network.ConnectAsync();
+        await server.Accept("sasl message-tags batch draft/metadata-2", "BOUNCER_NETID=1 ");
+        Assert.Contains("soju.im/blocked", await server.Expect("METADATA * SUB"), StringComparison.Ordinal);
+        await server.Send([.. blocked.Select(b => $":s METADATA {b} soju.im/blocked * :1"), $":s 770 me {follows} :ok", ":me!u@h JOIN #ants", ":s 353 me = #ants :me ann bob", ":s 366 me #ants :end"]);
+        await t.Until(() => t.Network.Find("#ants")?.IsIn == true, "in #ants");
+        return t;
+    }
+
+    [Fact]
+    public void Blocks_people_in_all_programs_through_the_bouncer() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+
+        // Cat was unblocked elsewhere since, and ann blocked.
+        await using var t = await WithBouncer(server, "soju.im/muted soju.im/pinned soju.im/blocked", ["cat"], "ann");
+        var ants = t.Conversation("#ants");
+        Assert.True(t.Network.Blocks.IsAvailable);
+        Assert.Equal(["ann"], t.Network.Blocks.Nicks);
+
+        await server.Send(":ann!a@h PRIVMSG #ants :hidden one", ":ANN!a@h PRIVMSG me :hidden two", ":ann!a@h NOTICE me :hidden three", ":ann!a@h INVITE me #hidden", ":bob!b@h PRIVMSG #ants :shown", ":ann!a@h PART #ants :gone");
+        await t.Until(() => ants.Buffer.Lines.Any(l => l.Text.Contains("gone", StringComparison.Ordinal)), "ann left");
+        Assert.DoesNotContain(t.Network.Conversations.SelectMany(c => c.Buffer.Lines), l => l.Text.Contains("hidden", StringComparison.Ordinal));
+        Assert.Contains(ants.Buffer.Lines, l => l.Text == "shown");
+        Assert.Null(t.Network.Find("ann"));
+
+        Assert.True(await Commands.TypedAsync(t.App, ants, "/ignore -bouncer bob"));
+        Assert.Equal("METADATA bob SET soju.im/blocked 1", (await server.Expect("METADATA bob")).Replace(" :", " ", StringComparison.Ordinal));
+        Assert.Equal($"bob is blocked on {t.Network.Title}, in all your programs", t.App.Announcer.Last);
+        await server.Send(":s METADATA bob soju.im/blocked * :1");
+        Assert.True(await Commands.TypedAsync(t.App, ants, "/ignore -bouncer"));
+        Assert.Equal("Blocked in all your programs: ann, bob", t.App.Announcer.Last);
+        Assert.True(await Commands.TypedAsync(t.App, ants, "/ignore"));
+        Assert.Equal("Ignored: ann, blocked in all your programs. bob, blocked in all your programs", t.App.Announcer.Last);
+
+        // The list on this computer is another one.
+        Assert.False(t.Network.HasIgnored("bob"));
+        Assert.True(await Commands.TypedAsync(t.App, ants, "/unignore bob"));
+        Assert.Equal("bob wasn't ignored. bob is blocked in all your programs. /unignore -bouncer bob stops that", t.App.Announcer.Last);
+        Assert.True(await Commands.TypedAsync(t.App, ants, "/unignore -bouncer BOB"));
+        Assert.Equal("METADATA BOB SET soju.im/blocked 0", (await server.Expect("METADATA BOB")).Replace(" :", " ", StringComparison.Ordinal));
+        await server.Send(":s METADATA bob soju.im/blocked * :0");
+        await t.Until(() => t.Network.Blocks.Nicks is ["ann"], "bob unblocked");
+
+        // Another program did this.
+        await server.Send(":s METADATA ann soju.im/blocked * :0");
+        await t.Until(() => t.Network.Blocks.Nicks.Count == 0, "ann unblocked");
+
+        foreach (var (typed, said) in new[] { ("me", "That is you"), ("*!*@host", "The bouncer blocks a nick, not a mask or channel"), ("#ants", "The bouncer blocks a nick, not a mask or channel"), ("bob -all", "-bouncer goes with a nick and nothing else") })
+        {
+            await Commands.TypedAsync(t.App, ants, "/ignore -bouncer " + typed);
+            Assert.Equal(said, t.App.Announcer.Last);
+        }
+    });
+
+    [Fact]
+    public void Blocks_nobody_through_a_bouncer_that_can_not() => OneThread.Run(async () =>
+    {
+        using var server = new ScriptedServer();
+
+        // An older one. Who was blocked before must not stay hidden without a way to see it.
+        await using var t = await WithBouncer(server, "soju.im/muted soju.im/pinned", ["bob"]);
+        var ants = t.Conversation("#ants");
+        Assert.False(t.Network.Blocks.IsAvailable);
+        Assert.Empty(t.Network.Blocks.Nicks);
+        await Commands.TypedAsync(t.App, ants, "/ignore -bouncer bob");
+        Assert.Equal($"The bouncer of {t.Network.Title} can't block people", t.App.Announcer.Last);
+        Assert.Empty(t.Network.Blocks.Nicks);
+
+        // Without soju in the settings, its list isn't asked for.
+        t.Network.Config.Bouncer = BouncerKind.None;
+        t.Network.Config.Blocked = ["bob"];
+        await server.Send(":bob!b@h PRIVMSG #ants :shown");
+        await t.Until(() => ants.Buffer.Lines.Any(l => l.Text == "shown"), "bob is heard");
+        await Commands.TypedAsync(t.App, ants, "/unignore -bouncer bob");
+        Assert.Equal($"Choose soju as the bouncer in the settings of {t.Network.Title} first", t.App.Announcer.Last);
+
+        await using var plain = new TestApp();
+        Assert.Equal($"Only a bouncer can block people for all your programs, and {plain.Network.Title} has none that does", plain.Network.Blocks.WhyNot);
     });
 
     [Fact]

@@ -119,7 +119,7 @@ public class LookTests
         Assert.False(await t.App.Uploads.SendTextAsync(t.Conversation("#a"), "cats"));
         (t.App.Preferences.UploadSite, t.App.Preferences.UploadField) = ("https://paste.example/", "f");
         Assert.True(await t.App.Uploads.SendTextAsync(t.Conversation("#a"), "cats"));
-        Assert.Contains("name=f", site.Got, StringComparison.Ordinal);
+        Assert.Contains("name=\"f\"", site.Got, StringComparison.Ordinal);
         Assert.Contains("cats", site.Got, StringComparison.Ordinal);
         Assert.Equal("PRIVMSG #a https://paste.example/x1.txt", await server.Expect("PRIVMSG"));
     });

@@ -90,7 +90,7 @@ public static class Options
     public static ImmutableArray<NamedSetting<Preferences>> All(ChatApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return [.. Program, ProxyPassword(app), PasteKey(app), .. app.PasswordChoice is { } secrets ? [ChatApp.PasswordStorageOf(secrets)] : Array.Empty<NamedSetting<Preferences>>(), .. app.SystemSettings, .. app.Extensions.Settings];
+        return [.. Program, ProxyPassword(app), PasteKey(app), UploadKey(app), .. app.PasswordChoice is { } secrets ? [ChatApp.PasswordStorageOf(secrets)] : Array.Empty<NamedSetting<Preferences>>(), .. app.SystemSettings, .. app.Extensions.Settings];
     }
 
     /// <summary>Those of <see cref="All"/> that make sense in this program.</summary>
@@ -108,11 +108,11 @@ public static class Options
 
     /// <summary>The program's own, with its secrets but not what is in them: for finding out what a command would set.</summary>
     internal static ImmutableArray<NamedSetting<Preferences>> WithSecrets => field.IsDefault
-        ? field = [.. Program, .. new[] { "proxy_password", "paste_key" }.Select(n => new NamedSetting<Preferences>(n, "", [], _ => "", (_, _) => null) { IsSecret = true })] : field;
+        ? field = [.. Program, .. new[] { "proxy_password", "paste_key", "upload_key" }.Select(n => new NamedSetting<Preferences>(n, "", [], _ => "", (_, _) => null) { IsSecret = true })] : field;
 
     /// <summary>All that a version comes with, to write about it without a program that runs.</summary>
     internal static ImmutableArray<NamedSetting<Preferences>> ToWriteAbout(bool isWindows) =>
-        [.. Program, ProxyPassword(null), PasteKey(null), .. isWindows ? [ChatApp.PasswordStorageOf(["windows", "folder", "password"], "windows", static () => "")] : Array.Empty<NamedSetting<Preferences>>()];
+        [.. Program, ProxyPassword(null), PasteKey(null), UploadKey(null), .. isWindows ? [ChatApp.PasswordStorageOf(["windows", "folder", "password"], "windows", static () => "")] : Array.Empty<NamedSetting<Preferences>>()];
 
     /// <summary>It is kept with the passwords and not in the settings, and isn't shown.</summary>
     private static NamedSetting<Preferences> ProxyPassword(ChatApp? app) => new("proxy_password", "Your password on the proxy, or nothing for none", [],
@@ -124,6 +124,12 @@ public static class Options
         p => app is not null && ReferenceEquals(p, app.Preferences) && app.Secrets.Find(Secrets.PasteKey) is not null ? "(hidden)" : "",
         (_, v) => v.Any(char.IsWhiteSpace) ? "A key has no spaces" : Done(() => app?.Secrets.Keep(Secrets.PasteKey, v)))
     { IsSecret = true, Section = "pastes" };
+
+    private static NamedSetting<Preferences> UploadKey(ChatApp? app) => new("upload_key", "Your key for the upload site, or nothing for none. It goes to that site and no other", [],
+        p => app is not null && ReferenceEquals(p, app.Preferences) && UploadSite.KeyFor(p.UploadSite, app.Secrets.Find(Secrets.UploadKey)) is not null ? "(hidden)" : "",
+        (p, v) => UploadSite.WhyNotKey(v) ?? (v.Trim().Length > 0 && UploadSite.Of(p) is null ? "Choose the site first, with /set upload_site"
+            : Done(() => app?.Secrets.Keep(Secrets.UploadKey, UploadSite.ToKeep(p.UploadSite, v)))))
+    { IsSecret = true, Section = "uploads" };
 
     /// <summary>
     /// A setting that only one system has. The first of the choices is the usual one, and without
@@ -664,11 +670,13 @@ public static class Options
             Choice<Preferences, ClosedHistory>("history_closed", "What becomes of a buffer's history on this computer when you close it: keep, delete, or ask each time", p => p.ClosedHistory, (p, v) => p.ClosedHistory = v),
             Switch<Preferences>("history_messages_only", "Brings only what people said when you go back in a buffer, and not joins, parts and the like", p => p.LoadsOnlyMessages, (p, v) => p.LoadsOnlyMessages = v),
             Switch<Preferences>("upload_clean_pictures", "Removes what is hidden in JPEG, PNG and GIF pictures before they are uploaded: where and when they were taken, with what, and the like. Other pictures and films that have such data aren't sent until you say so", p => p.CleansPictures, (p, v) => p.CleansPictures = v),
-            new("upload_site", "A web address that takes files on networks that don't, and answers with the link. It gets the files and sees your address, or that of your proxy", [], p => p.UploadSite, (p, v) =>
-                v.Length == 0 || Uri.TryCreate(v.Trim(), UriKind.Absolute, out var site) && site.Scheme == "https"
-                    ? Done(() => p.UploadSite = v)
-                    : "upload_site has to be an address that starts with https"),
-            Text<Preferences>("upload_field", "What that site calls the file in its form", p => p.UploadField, (p, v) => p.UploadField = v),
+            new("upload_site", $"A web site that takes files on networks that don't, and answers with the link: {string.Join(", ", UploadSite.Known)}, the address of another, or the program that a site runs and its address. It gets the files and sees your address, or that of your proxy", [.. UploadSite.Known, .. UploadSite.Programs, UploadSite.None], p => p.UploadSite,
+                (p, v) => UploadSite.WhyNot(v) ?? Done(() => p.UploadSite = v.Trim() is UploadSite.None ? "" : v.Trim())),
+            Switch<Preferences>("upload_prefer_site", "Sends files to the upload site also on networks that take files themselves", p => p.UploadsToSiteFirst, (p, v) => p.UploadsToSiteFirst = v),
+            Text<Preferences>("upload_field", "What an upload site that AppleCat doesn't know calls the file in its form", p => p.UploadField, (p, v) => p.UploadField = v),
+            new("upload_headers", $"Headers that such a site wants, with ; between two. {UploadSite.KeyPlace} stands for the key", [], p => p.UploadHeaders, (p, v) => UploadSite.WhyNotHeaders(v) ?? Done(() => p.UploadHeaders = v.Trim())),
+            new("upload_fields", $"More fields of the form that such a site wants, with ; between two. {UploadSite.KeyPlace} stands for the key", [], p => p.UploadFields, (p, v) => UploadSite.WhyNotFields(v) ?? Done(() => p.UploadFields = v.Trim())),
+            new("upload_link", "Where the link is in the answer of such a site, or nothing for the first link in it", [], p => p.UploadLink, (p, v) => UploadSite.WhyNotLink(v) ?? Done(() => p.UploadLink = v.Trim())),
             Number<Preferences>("history_fetch", "How many messages of each buffer to ask the server for after you were away, or 0 for none", p => p.HistoryFetch, (p, v) => p.HistoryFetch = v, 0, 10000),
             Switch<Preferences>("keep_encrypted", "Keeps messages of encrypted channels and chats too, as text that anyone with your files can read", p => p.KeepsEncrypted, (p, v) => p.KeepsEncrypted = v) with { IsForUser = true },
             Switch<Preferences>("notify_encrypted", "Shows what encrypted messages say in notifications", p => p.NotifiesEncrypted, (p, v) => p.NotifiesEncrypted = v) with { IsForUser = true },

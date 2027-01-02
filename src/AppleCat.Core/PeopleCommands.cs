@@ -196,7 +196,7 @@ public static partial class Commands
                 ? c.Network.DeleteAsync(c.Conversation, line) : Problem(c, hasNumber ? $"Message {number} can't be deleted" : "There is nothing of yours here that can be deleted");
         }),
 
-        new("upload", "[FILE, -keep [FILE], or stop]", "Sends a file to the server and gives you the link. Alone, it says how far files are", async c =>
+        new("upload", "[FILE, -keep [FILE], stop, or -import [-yes] SHAREX FILE]", "Sends a file to the server or your upload site, and gives you the link. Alone, it says how far files are. -import takes an upload site from a ShareX file", async c =>
         {
             var running = c.App.Uploads.Running;
             if (c.Rest.Length == 0)
@@ -211,6 +211,11 @@ public static partial class Commands
             }
 
             var (first, rest) = CommandCall.Split(c.Rest);
+            if (first.Equals("-import", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ImportUploadSite(c, rest);
+            }
+
             return first.Equals("-keep", StringComparison.OrdinalIgnoreCase)
                 ? rest.Length == 0 ? await c.App.Uploads.SendHeldBackAsync(c.Conversation, tellsNotEncrypted: true) : await c.App.Uploads.SendFileAsync(c.Conversation, rest.Trim('"'), keepsHidden: true, tellsNotEncrypted: true)
                 : await c.App.Uploads.SendFileAsync(c.Conversation, c.Rest.Trim('"'), tellsNotEncrypted: true);
@@ -313,6 +318,36 @@ public static partial class Commands
         return Send(ServerBans.Add(kind, c.Network.ServerProgram, whom, time == "0" ? "" : time, ChatNetwork.OneLine(reason)));
 
         Task<bool> Send(ImmutableArray<string> words) => c.Network.SendAsync(words[0], [.. words.Skip(1)]);
+    }
+
+    /// <summary>Takes an upload site from a ShareX file, once the user saw where files go then.</summary>
+    private static async Task<bool> ImportUploadSite(CommandCall c, string typed)
+    {
+        var (first, rest) = CommandCall.Split(typed);
+        var isSure = first.Equals("-yes", StringComparison.OrdinalIgnoreCase);
+        var path = (isSure ? rest : typed).Trim('"');
+        if (path.Length == 0)
+        {
+            return await Usage(c, "upload");
+        }
+
+        ShareXSite site;
+        try
+        {
+            site = ShareXSite.Open(Uploads.PathOf(path));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return await Problem(c, e.Message);
+        }
+
+        if (!isSure)
+        {
+            return await Answer(c, $"{site.Says}. To use it, type /upload -import -yes {path}");
+        }
+
+        site.Use(c.App);
+        return await Answer(c, $"Your upload site is {new Uri(site.Address).Host} now" + (site.Key.Length == 0 ? "" : ". Its key is kept with your passwords, so you can delete the file"));
     }
 
     private static async Task<bool> Everywhere(CommandCall c, MessageKind kind)

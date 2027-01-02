@@ -112,7 +112,7 @@ public sealed class SettingHelpTests
     [Fact]
     public void Nothing_is_written_about_settings_that_there_are_not()
     {
-        var all = Options.Program.Select(o => o.Name).Concat(Options.Network.Select(o => o.Name)).Concat(Options.Here.Select(o => o.Name)).Append("paste_key").Append("proxy_password").Append(ChatApp.SecretStorageName).ToHashSet();
+        var all = Options.Program.Select(o => o.Name).Concat(Options.Network.Select(o => o.Name)).Concat(Options.Here.Select(o => o.Name)).Append("paste_key").Append("upload_key").Append("proxy_password").Append(ChatApp.SecretStorageName).ToHashSet();
         foreach (var (program, system) in _programs)
         {
             var (subjects, settings) = SettingHelp.WrittenNames(program, system);
@@ -130,7 +130,7 @@ public sealed class SettingHelpTests
         await using var t = new TestApp();
         var ann = t.Network.OpenChat("ann");
         List<string> wrong = [];
-        foreach (var example in SettingHelp.AllExamples(t.App).Where(e => !Regex.IsMatch(e.Text, "sound_file|background_picture|soundprofile|paste_key|secret_storage|exec_folder|log_folder|file_folder")))
+        foreach (var example in SettingHelp.AllExamples(t.App).Where(e => !Regex.IsMatch(e.Text, "sound_file|background_picture|soundprofile|paste_key|upload_key|secret_storage|exec_folder|log_folder|file_folder")))
         {
             t.Listener.Take();
             if (!await Commands.TypedAsync(t.App, ann, example.Text))

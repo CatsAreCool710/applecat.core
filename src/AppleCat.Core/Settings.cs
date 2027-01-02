@@ -853,6 +853,9 @@ public sealed class NetworkConfig
     /// <summary>Whom to ignore: a nick, mask or channel, and after it the levels when not all.</summary>
     public List<string> Ignored { get; set; } = [];
 
+    /// <summary>The nicks that the bouncer said it blocks, for the time until it says so again.</summary>
+    public List<string> Blocked { get; set; } = [];
+
     public List<ConversationConfig> Conversations { get; set; } = [];
 
     // ---- What differs from the settings for every network.
@@ -2351,6 +2354,18 @@ public sealed class Preferences : ISoundChoice
     /// <summary>What that site calls the file in the form.</summary>
     public string UploadField { get; set; } = "file";
 
+    /// <summary>What goes along in the head of what is sent to that site, such as "Authorization: {key}", with ; between two.</summary>
+    public string UploadHeaders { get; set; } = "";
+
+    /// <summary>More fields of its form, such as "expires=24", with ; between two.</summary>
+    public string UploadFields { get; set; } = "";
+
+    /// <summary>Where the link is in the site's answer, such as data.url. Empty for the first link in it.</summary>
+    public string UploadLink { get; set; } = "";
+
+    /// <summary>Files go to the site also where the network takes them.</summary>
+    public bool UploadsToSiteFirst { get; set; }
+
     /// <summary>How many messages of each conversation are asked of the server after being away, or 0 for none.</summary>
     public int HistoryFetch { get; set; } = 1000;
 
@@ -3076,6 +3091,9 @@ public static class Secrets
 
     /// <summary>The key for the paste site that needs one.</summary>
     public const string PasteKey = "settings/paste";
+
+    /// <summary>The key for the upload site, together with the site that it is for.</summary>
+    public const string UploadKey = "settings/upload";
 
     public static string Account(string networkId) => networkId + "/account";
 

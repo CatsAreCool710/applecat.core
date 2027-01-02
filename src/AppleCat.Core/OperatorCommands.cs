@@ -108,9 +108,9 @@ public static partial class Commands
         new("knockout", "[TIME] NICK [REASON]", "Bans and removes someone, and lifts the ban after 5 minutes or as long as you say, such as 30 for minutes or 2h", KnockOut),
         new("umode", "[MODES]", "Shows or changes your own modes on the network, such as +i", c =>
             c.Rest.Length == 0 ? Answer(c, c.Network.OwnModeText) : c.Network.SendAsync("MODE", [c.Network.Nick, .. CommandCall.Words(c.Rest)])),
-        new("ignore", "[-time 30m] [-all] [-except] [NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]",
-            "Hides someone's messages, or lists who is ignored. -all is for every network, and NO_SPEECH only stops them from being spoken", c => Ignore(c, speech: false)),
-        new("unignore", "NICK OR MASK", "Removes an ignore", Unignore),
+        new("ignore", "[-time 30m] [-all] [-except] [NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT], or -bouncer [NICK]",
+            "Hides someone's messages, or lists who is ignored. -all is for every network, NO_SPEECH only stops them from being spoken, and -bouncer blocks them in all your programs where the bouncer can do that", c => Ignore(c, speech: false)),
+        new("unignore", "NICK OR MASK, or -bouncer NICK", "Removes an ignore", Unignore),
         new("speechignore", "[-time 30m] [-all] [NICK, MASK OR CHANNEL] [LEVELS] [-pattern TEXT]", "Shows someone's messages without speaking them, or lists for whom that is", c =>
             c.Rest.Length > 0 ? Ignore(c, speech: true) : ListIgnored(c, i => i.Levels.HasFlag(Levels.NoSpeech), "Not spoken")),
         new("speechunignore", "NICK OR MASK", "Speaks their messages again", Unignore),
@@ -399,6 +399,14 @@ public static partial class Commands
             rest = after;
         }
 
+        if (!speech && words.RemoveAll(IsBouncerWord) > 0)
+        {
+            return words.Count > 1 || rest.Length > 0 ? await Problem(c, "-bouncer goes with a nick and nothing else")
+                : words is [var nick] ? await Block(c, nick, true)
+                : c.Network.Blocks.WhyNot is { } none ? await Problem(c, none)
+                : await Answer(c, $"Blocked in all your programs: {(c.Network.Blocks.Nicks.Count == 0 ? "none" : string.Join(", ", c.Network.Blocks.Nicks))}");
+        }
+
         var isEverywhere = words.RemoveAll(w => w.Equals("-all", StringComparison.OrdinalIgnoreCase)) > 0;
         var isExcept = words.RemoveAll(w => w.Equals("-except", StringComparison.OrdinalIgnoreCase)) > 0;
         DateTimeOffset? until = null;
@@ -453,7 +461,13 @@ public static partial class Commands
 
     private static Task<bool> Unignore(CommandCall c)
     {
-        var who = CommandCall.Split(c.Rest).First;
+        var (who, rest) = CommandCall.Split(c.Rest);
+        if (IsBouncerWord(who))
+        {
+            who = CommandCall.Split(rest).First;
+            return who.Length == 0 ? Usage(c, "unignore") : Block(c, who, false);
+        }
+
         if (who.Length == 0)
         {
             return Usage(c, "unignore");
@@ -461,14 +475,32 @@ public static partial class Commands
 
         var wasThere = c.Network.HasIgnored(who);
         c.Network.SetIgnored(who, false);
-        return Answer(c, wasThere ? $"No longer ignoring {who}" : $"{who} wasn't ignored");
+        return Answer(c, (wasThere ? $"No longer ignoring {who}" : $"{who} wasn't ignored")
+            + (c.Network.Blocks.IsAvailable && c.Network.Blocks.Has(who) ? $". {who} is blocked in all your programs. /unignore -bouncer {who} stops that" : ""));
+    }
+
+    private static bool IsBouncerWord(string word) => word.Equals("-bouncer", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Blocks someone in all programs that use the bouncer, or stops that.</summary>
+    private static Task<bool> Block(CommandCall c, string nick, bool isBlocked)
+    {
+        var blocks = c.Network.Blocks;
+        if ((blocks.WhyNot ?? blocks.WhyNotNick(nick)) is { } wrong)
+        {
+            return Problem(c, wrong);
+        }
+
+        var was = blocks.Has(nick);
+        blocks.Set(nick, isBlocked);
+        return Answer(c, BouncerBlocks.Said(c.Network, nick, isBlocked, was));
     }
 
     private static Task<bool> ListIgnored(CommandCall c, Func<IgnoredLines, bool> which, string title)
     {
         var now = c.App.Clock.GetUtcNow();
         var all = c.Network.Config.Ignored.Select(i => IgnoredLines.Parse(i)).Where(which).Select(i => i.Describe(now))
-            .Concat(c.App.Preferences.Ignored.Select(i => IgnoredLines.Parse(i)).Where(which).Select(i => i.Describe(now) + ", on every network")).ToList();
+            .Concat(c.App.Preferences.Ignored.Select(i => IgnoredLines.Parse(i)).Where(which).Select(i => i.Describe(now) + ", on every network"))
+            .Concat(title == "Ignored" && c.Network.Blocks.IsAvailable ? c.Network.Blocks.Nicks.Select(n => $"{n}, blocked in all your programs") : []).ToList();
         return Answer(c, $"{title}: {(all.Count == 0 ? "none" : string.Join(". ", all))}");
     }
 }

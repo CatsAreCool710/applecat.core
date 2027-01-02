@@ -244,10 +244,15 @@ internal static partial class CommandCompletion
                 return Verbs.Of(name);
             case "goto":
                 return Rest(app.AllConversations.Select(c => c.Title), words, 1);
+            case "ignore" or "unignore" when at == 2 && Word(1) == "-BOUNCER":
+                return !here.Network.Blocks.IsAvailable ? [] : name == "unignore" ? here.Network.Blocks.Nicks : here.People.Select(p => p.Member.User.Nick);
+            case "ignore" when at == 1 && word.StartsWith('-'):
+                return here.Network.Blocks.IsAvailable ? ["-time", "-all", "-except", "-bouncer"] : ["-time", "-all", "-except"];
             case "ignore" when at >= 2:
                 return LevelNames.Concat(["-time", "-all", "-except", "-pattern"]);
             case "unignore" or "speechunignore" when at == 1:
-                return here.Network.Config.Ignored.Concat(app.Preferences.Ignored).Select(i => CommandCall.Split(i).First);
+                return here.Network.Config.Ignored.Concat(app.Preferences.Ignored).Select(i => CommandCall.Split(i).First)
+                    .Concat(name == "unignore" && here.Network.Blocks is { IsAvailable: true, Nicks.Count: > 0 } ? ["-bouncer"] : []);
             case "unfriend" when at == 1:
                 return here.Network.Config.Friends;
             case "dehilight" when at == 1:
@@ -340,7 +345,7 @@ internal static partial class CommandCompletion
                 var log = Commands.ReadImportLog(string.Concat(words.Skip(1).Select(w => w + " ")) + "\0").Path;
                 return log is [.., '\0'] ? Files(log[..^1], word) : [];
             case "upload":
-                return [.. Files(string.Concat(words.Skip(words.Count > 1 && words[1] == "-keep" ? 2 : 1).Select(w => w + " ")), word), .. at == 1 ? (string[])["-keep", "stop"] : []];
+                return [.. Files(string.Concat(words.Skip(words.Count > 1 && words[1] is "-keep" or "-import" ? words.Count > 2 && words[2] == "-yes" ? 3 : 2 : 1).Select(w => w + " ")), word), .. at == 1 ? (string[])["-keep", "-import", "stop"] : []];
             case "schedule" when at == 1:
                 return Verbs.Of(name);
             case "timer" when at == 1:
