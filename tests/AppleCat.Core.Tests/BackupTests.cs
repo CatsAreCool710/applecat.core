@@ -127,7 +127,7 @@ public sealed class BackupTests : IDisposable
         {
             held.Lock(99_999, 1);
             var report = await Backup.CreateWithReportAsync(t.App, path, true, null);
-            Assert.Contains("scripts/notes.txt", report.LeftOut, StringComparison.Ordinal);
+            Assert.Contains("scripts/notes.txt", report.Told, StringComparison.Ordinal);
         }
 
         using var zip = ZipFile.OpenRead(path);
@@ -293,7 +293,38 @@ public sealed class BackupTests : IDisposable
 
         var copy = In("all settings.zip");
         Assert.True(await Commands.TypedAsync(t.App, t.Network.Server, $"/backup create -nohistory -password abc {copy}"));
-        Assert.EndsWith($"Backup saved to {copy}, with saved passwords", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.EndsWith($"Backup saved to {copy}, with your saved passwords", t.App.Announcer.Last, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_backup_says_when_it_has_no_passwords() => OneThread.Run(async () =>
+    {
+        var system = new SystemKeys("keyring", "In the keyring", []);
+        var folder = Directory.CreateDirectory(In("one")).FullName;
+        var secrets = new MovableSecrets(folder, system);
+        Assert.Null(secrets.Change(PasswordStorage.Password, "cats"));
+        secrets.Keep("net/account", "sesame");
+        secrets.Keep("net/server", "sesame too");
+
+        await using (var locked = new TestApp(folder: folder, secrets: new MovableSecrets(folder, system)))
+        {
+            var (_, told) = await Backup.CreateWithReportAsync(locked.App, In("locked.zip"), hasHistory: false, "abc");
+            Assert.StartsWith(", but without your saved passwords, because they can't be read now. Your saved passwords are locked", told, StringComparison.Ordinal);
+        }
+
+        await using var open = new TestApp(folder: folder, secrets: secrets);
+        Assert.Equal(", with your saved passwords", (await Backup.CreateWithReportAsync(open.App, In("open.zip"), hasHistory: false, "abc")).Told);
+
+        // One of them is damaged.
+        var file = Path.Combine(folder, "secrets.json");
+        var all = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+        all["net/server"] = "AAAA";
+        File.WriteAllText(file, all.ToJsonString());
+        var half = new MovableSecrets(folder, system);
+        Assert.True(half.Unlock("cats"));
+        await using var partly = new TestApp(folder: folder, secrets: half);
+        Assert.Equal(", with your saved passwords, but 1 of them can't be read on this computer and isn't in it",
+            (await Backup.CreateWithReportAsync(partly.App, In("half.zip"), hasHistory: false, "abc")).Told);
     });
 
     [Fact]

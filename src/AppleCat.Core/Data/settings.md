@@ -768,7 +768,7 @@ Your saved passwords and keys are encrypted, also those that scripts and plugins
 {windows:- windows: Windows keeps it, for your user on this computer. In a copy of the folder on another computer, you type your passwords again}
 {linux:- keyring: the keyring of the desktop has it, or systemd where there is none. In a copy of the folder on another computer, you type your passwords again}
 - folder: it is in AppleCat's folder. When you copy the folder, the passwords go along, and anyone who has a copy can use them
-- password: it is in the folder too, locked with a password of your own. AppleCat asks for that at each start. If you forget it, the saved passwords are lost
+- password: it is in the folder too, locked with a password of your own. AppleCat asks for that at each start. If you forget it, the saved passwords are lost. After a wrong try, you can put them aside and begin without them
 - `/set secret_storage password`: asks for the new password, also to change the one you have
 Close AppleCat before you copy its folder.
 See: backup

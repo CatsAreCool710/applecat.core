@@ -137,7 +137,7 @@ public static class Backup
 
     /// <summary>What to say after a backup was made without some of the certificates, or nothing when it has all.</summary>
     public static string LeftOut(int certificates) => certificates == 0 ? ""
-        : $", but without {Wording.Count(certificates, "certificate", "certificates")} whose key isn't protected. Only a backup with a password can have {(certificates == 1 ? "it" : "them")}";
+        : $", and without {Wording.Count(certificates, "certificate", "certificates")} whose key isn't protected. Only a backup with a password can have {(certificates == 1 ? "it" : "them")}";
 
     private static string CommandsLeftOut(Settings original, Settings copy)
     {
@@ -171,8 +171,8 @@ public static class Backup
     public static async Task<int> CreateAsync(ChatApp app, string path, bool hasHistory, string? password) =>
         (await CreateWithReportAsync(app, path, hasHistory, password)).Certificates;
 
-    /// <summary>Makes a backup and gives the words to add to the answer about anything left out.</summary>
-    public static async Task<(int Certificates, string LeftOut)> CreateWithReportAsync(ChatApp app, string path, bool hasHistory, string? password)
+    /// <summary>Makes a backup and gives the rest of the sentence that begins with "Backup saved": whether passwords are in it, and what was left out.</summary>
+    public static async Task<(int Certificates, string Told)> CreateWithReportAsync(ChatApp app, string path, bool hasHistory, string? password)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -186,6 +186,7 @@ public static class Backup
         settings.IsRunning = false;
         var secrets = string.IsNullOrEmpty(password) ? null
             : app.Secrets.Names.Select(n => (Name: n, Secret: app.Secrets.Find(n))).Where(s => s.Secret is not null).ToDictionary(s => s.Name, s => s.Secret!);
+        var told = secrets is null ? ", without saved passwords" : WithPasswords(app.Secrets, secrets.Count);
         var leftOut = 0;
         var commands = secrets is null ? CommandsLeftOut(app.Settings, settings) : "";
         List<string> missing = [];
@@ -273,7 +274,20 @@ public static class Backup
         }
 
         var files = missing.Count == 0 ? "" : $". AppleCat couldn't read {Wording.And(missing)} and left {(missing.Count == 1 ? "it" : "them")} out";
-        return (leftOut, LeftOut(leftOut) + commands + files);
+        return (leftOut, told + LeftOut(leftOut) + commands + files);
+    }
+
+    /// <summary>What a backup with a password says of the passwords in it. Some may not be readable now, and then it lacks them.</summary>
+    private static string WithPasswords(ISecretStore from, int read)
+    {
+        // A store that can't read what is there can't tell either what there is.
+        if (from.MayHave(Guid.NewGuid().ToString()))
+        {
+            return $", but without your saved passwords, because they can't be read now. {from.Problem}. Make another backup when they can";
+        }
+
+        var unread = from.Names.Count - read;
+        return ", with your saved passwords" + (unread <= 0 ? "" : $", but {Wording.Count(unread, "of them", "of them")} can't be read on this computer and {(unread == 1 ? "isn't" : "aren't")} in it");
     }
 
     // A script may still be writing to its files. Only a problem reading one of those

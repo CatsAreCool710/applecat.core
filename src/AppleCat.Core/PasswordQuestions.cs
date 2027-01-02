@@ -54,19 +54,11 @@ public sealed partial class ChatApp
 
         if (movable.IsLocked)
         {
-            var text = "Type the password for your saved passwords. If you cancel, AppleCat starts without them.";
-            while (await client.AskAsync(new(PasswordTitle, text, [PasswordField("Password")]) { Yes = "Unlock" }) is [var typed])
-            {
-                if (await Task.Run(() => movable.Unlock(typed)))
-                {
-                    FindSecrets();
-                    return;
-                }
-
-                text = "That isn't the password. Try again. If you cancel, AppleCat starts without your saved passwords.";
-            }
+            await OpenLockedAsync(movable, client, "If you cancel, AppleCat starts without them.");
         }
-        else if (movable.NeedsChoice)
+
+        // That is so too after someone forgot their password and begins again.
+        if (movable.NeedsChoice)
         {
             var none = new ExtensionSetting("place", "Where to save them", "folder")
             {
@@ -91,6 +83,49 @@ public sealed partial class ChatApp
         }
     }
 
+    /// <summary>Asks for the password until it is the right one. False when the user gave up. Who forgot it can begin again without them.</summary>
+    private async Task<bool> OpenLockedAsync(MovableSecrets movable, IClientActions client, string cancel)
+    {
+        var text = $"Type the password for your saved passwords. {cancel}";
+        var fields = new List<ExtensionSetting> { PasswordField("Password") };
+        while (await client.AskAsync(new(PasswordTitle, text, fields) { Yes = "Unlock" }) is { Count: > 0 } answers)
+        {
+            if (answers is [_, "on"])
+            {
+                var (problem, aside) = await Task.Run(movable.StartOver);
+                if (problem is null)
+                {
+                    TellProblem($"Your old saved passwords were put aside in {aside}, in AppleCat's folder. Type your passwords again where they are needed");
+                    return true;
+                }
+
+                text = $"{problem}. {cancel}";
+                continue;
+            }
+
+            if (await Task.Run(() => movable.Unlock(answers[0])))
+            {
+                FindSecrets();
+                foreach (var network in Networks)
+                {
+                    network.Fish.Load();
+                    network.RefreshSettings();
+                }
+
+                return true;
+            }
+
+            text = $"That isn't the password. Try again. {cancel}";
+            fields =
+            [
+                new("password", "Password") { Kind = ExtensionSettingKind.Secret },
+                new("forgotten", "I forgot it. Put these passwords aside and start without them", "off") { Kind = ExtensionSettingKind.Switch },
+            ];
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Has saved passwords kept somewhere else, and asks for the new password when one is needed. Gives
     /// what went wrong, or null, and what to say when nothing did.
@@ -100,6 +135,16 @@ public sealed partial class ChatApp
         if (PasswordChoice is not { } movable)
         {
             return ("Where saved passwords are kept can't be changed here", "");
+        }
+
+        if (movable.IsLocked && (Client is not { } client || !await OpenLockedAsync(movable, client, "If you cancel, nothing changes.")))
+        {
+            return ("Nothing changed. Your saved passwords are still locked", "");
+        }
+
+        if (movable.WhyNotChange is { } problem)
+        {
+            return (problem, "");
         }
 
         string? password = null;

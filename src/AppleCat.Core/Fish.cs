@@ -296,7 +296,8 @@ public sealed class Fish : IMessageCipher
         return _keys.Select(k => k.Name).FirstOrDefault(n => !_network.Names.Equals(n, conversation) && Plain(n) == Plain(conversation));
     }
 
-    private void Load() => _keys =
+    /// <summary>Reads the keys, at first and when the saved passwords were opened since.</summary>
+    internal void Load() => _keys =
     [
         // Without its key, nothing may go there as if it was an ordinary conversation.
         .. _network.Config.Conversations.Where(c => c.IsEncrypted).Select(c =>

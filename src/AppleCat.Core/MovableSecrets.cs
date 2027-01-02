@@ -18,6 +18,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AppleCat.Core;
 
@@ -83,11 +84,13 @@ public sealed record SystemKeys(string Name, string Label, IReadOnlyList<IKeyPla
 public sealed class MovableSecrets : ISecretStore
 {
     private const string FileName = "secrets.key";
+    private const string SecretsName = "secrets.json";
     private const string FolderPlace = "folder";
     private const string PasswordPlace = "password";
     private const string NoPlace = "none";
     private const int KeySize = 32;
     private const string Forgets = "This system has no keyring that AppleCat can use, so passwords are forgotten when it closes. /set secret_storage changes that";
+    private static readonly byte[] _beforeName = "secrets.key"u8.ToArray();
     private readonly string _folder;
     private readonly Lock _changing = new();
     private volatile ISecretStore _now;
@@ -203,8 +206,8 @@ public sealed class MovableSecrets : ISecretStore
         }
     }
 
-    private KeyNote? ReadNote() =>
-        Path.Combine(_folder, FileName) is var file && File.Exists(file) ? JsonSerializer.Deserialize<KeyNote>(File.ReadAllText(file)) ?? new("", "") : null;
+    private KeyNote? ReadNote(string? folder = null) =>
+        Path.Combine(folder ?? _folder, FileName) is var file && File.Exists(file) ? JsonSerializer.Deserialize<KeyNote>(File.ReadAllText(file)) ?? new("", "") : null;
 
     private ISecretStore Read(KeyNote note)
     {
@@ -242,11 +245,70 @@ public sealed class MovableSecrets : ISecretStore
                 return false;
             }
 
-            Use(key);
+            var typed = _now;
+            if (note.Before is { } before && KeyedSecrets.Open(key, KeyLock.Read(before) ?? [], _beforeName) is { Length: KeySize } older)
+            {
+                // The change to this key was broken off.
+                Use(key, new KeyedSecrets(_folder, older));
+                TryForgetBefore(note);
+            }
+
+            Use(key, typed);
             IsLocked = false;
             return true;
         }
     }
+
+    /// <summary>
+    /// For someone who forgot the password: puts the locked passwords aside, and begins as in an empty
+    /// folder. Gives what went wrong, or null, and the name of the file that has them now.
+    /// </summary>
+    public (string? Problem, string Aside) StartOver()
+    {
+        lock (_changing)
+        {
+            if (!IsLocked)
+            {
+                return ("Your saved passwords aren't locked", "");
+            }
+
+            var (key, secrets) = (Path.Combine(_folder, FileName), Path.Combine(_folder, SecretsName));
+            var end = ".locked";
+            for (var number = 2; File.Exists(key + end) || File.Exists(secrets + end); number++)
+            {
+                end = $".locked{number}";
+            }
+
+            try
+            {
+                if (File.Exists(secrets))
+                {
+                    File.Move(secrets, secrets + end);
+                }
+
+                File.Move(key, key + end);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                ErrorLog.Write(e);
+                if (!File.Exists(secrets) && File.Exists(secrets + end))
+                {
+                    File.Move(secrets + end, secrets);
+                }
+
+                return ("The locked passwords couldn't be put aside: " + e.Message, "");
+            }
+
+            var typed = _now;
+            (Storage, IsLocked) = (PasswordStorage.System, false);
+            _now = Read();
+            Take(_now, typed, static _ => true);
+            return (null, SecretsName + end);
+        }
+    }
+
+    /// <summary>Why the key can't be put somewhere else now, or null.</summary>
+    public string? WhyNotChange => _now is SecretFile || _hasNoPlace ? null : "Your saved passwords can't be read now, so where they are kept can't be changed";
 
     /// <summary>Puts the key somewhere else. Gives what went wrong, or null. Nothing is changed when something did.</summary>
     /// <param name="password">The new password, for <see cref="PasswordStorage.Password"/>.</param>
@@ -260,9 +322,9 @@ public sealed class MovableSecrets : ISecretStore
             }
 
             var old = _now as KeyedSecrets;
-            if (_now is not SecretFile && !_hasNoPlace)
+            if (WhyNotChange is { } problem)
             {
-                return "Your saved passwords can't be read now, so where they are kept can't be changed";
+                return problem;
             }
 
             // One without a key of ours has nothing that says so yet, and could start in the folder next time.
@@ -271,14 +333,19 @@ public sealed class MovableSecrets : ISecretStore
                 return null;
             }
 
-            var key = old?.Key ?? RandomNumberGenerator.GetBytes(KeySize);
+            // A copy of the folder from before can have the key open in it. What is locked from now on gets another one.
+            var older = storage == PasswordStorage.Password ? old?.Key : null;
+            var key = older is null && old is not null ? old.Key : RandomNumberGenerator.GetBytes(KeySize);
+            KeyNote note;
             try
             {
-                if (NoteFor(key, storage, password) is not { } note)
+                if (NoteFor(key, storage, password) is not { } made)
                 {
                     return "This system has no place for passwords that AppleCat can use";
                 }
 
+                // Until all are saved with the new key, the new password opens the old one too.
+                note = older is null ? made : made with { Before = Convert.ToBase64String(KeyedSecrets.Close(key, older, _beforeName)) };
                 Write(note);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -288,12 +355,52 @@ public sealed class MovableSecrets : ISecretStore
             }
 
             (Storage, _hasNoPlace, NeedsChoice) = (storage, false, false);
-            if (old is null)
+            if (older is not null || old is null)
             {
-                Use(key);
+                Use(key, _now);
+            }
+
+            if (older is not null)
+            {
+                TryForgetBefore(note);
+                LockReplaced(password!);
             }
 
             return null;
+        }
+    }
+
+    /// <summary>Takes the old key out of the file, once nothing needs it any more.</summary>
+    private void TryForgetBefore(KeyNote note)
+    {
+        try
+        {
+            if (_now.Problem is null)
+            {
+                Write(note with { Before = null });
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // It is locked there too, and the next change or start tries again.
+            ErrorLog.Write(e);
+        }
+    }
+
+    /// <summary>What a restored backup took the place of is still there, with a key that may be open. It gets the same password.</summary>
+    private void LockReplaced(string password)
+    {
+        var folder = Path.Combine(_folder, Backup.Replaced);
+        try
+        {
+            if (ReadNote(folder) is { Place: FolderPlace } note && KeyLock.Read(note.Where) is { Length: KeySize } key)
+            {
+                Write(new(PasswordPlace, KeyLock.Close(key, password)), folder);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            ErrorLog.Write(e);
         }
     }
 
@@ -317,9 +424,18 @@ public sealed class MovableSecrets : ISecretStore
                 return new MovableSecrets(folder, System).Change(storage, password);
             }
 
-            if (NoteFor(now.Key, storage, password) is not { } note)
+            // With a key of its own, as whoever gets the copy mustn't be able to open this one too.
+            var key = RandomNumberGenerator.GetBytes(KeySize);
+            if (NoteFor(key, storage, password) is not { } note)
             {
                 return "This system has no place for passwords that AppleCat can use";
+            }
+
+            var copy = new KeyedSecrets(folder, key);
+            Take(copy, now, static _ => true);
+            if (copy.Problem is { } problem)
+            {
+                return problem;
             }
 
             Write(note, folder);
@@ -399,15 +515,15 @@ public sealed class MovableSecrets : ISecretStore
         return all;
     }
 
-    private void Use(byte[] key)
+    private void Use(byte[] key, ISecretStore from)
     {
         var next = new KeyedSecrets(_folder, key);
-        Take(next, _now, static _ => true);
+        Take(next, from, static _ => true);
         _now = next;
     }
 
     /// <summary>One that can't be read stays as it is.</summary>
-    private static void Take(KeyedSecrets to, ISecretStore from, Func<string, bool> which)
+    private static void Take(ISecretStore to, ISecretStore from, Func<string, bool> which)
     {
         foreach (var name in from.Names.Where(which))
         {
@@ -434,7 +550,8 @@ public sealed class MovableSecrets : ISecretStore
         File.Move(file + ".new", file, overwrite: true);
     }
 
-    private sealed record KeyNote(string Place, string Where);
+    /// <param name="Before">The key from before, locked with the new one, while the passwords are saved again.</param>
+    private sealed record KeyNote(string Place, string Where, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Before = null);
 
     /// <summary>The passwords in their file, with the key at hand.</summary>
     private sealed class KeyedSecrets(string folder, byte[] key) : SecretFile(folder)
@@ -457,7 +574,11 @@ public sealed class MovableSecrets : ISecretStore
             }
         }
 
-        protected override byte[] Protect(byte[] secret, byte[] name)
+        protected override byte[] Protect(byte[] secret, byte[] name) => Close(key, secret, name);
+
+        protected override byte[] Unprotect(byte[] secret, byte[] name) => Open(key, secret, name);
+
+        public static byte[] Close(byte[] key, byte[] secret, byte[] name)
         {
             ArgumentNullException.ThrowIfNull(secret);
             var whole = new byte[NonceSize + TagSize + secret.Length];
@@ -467,7 +588,7 @@ public sealed class MovableSecrets : ISecretStore
             return whole;
         }
 
-        protected override byte[] Unprotect(byte[] secret, byte[] name)
+        public static byte[] Open(byte[] key, byte[] secret, byte[] name)
         {
             ArgumentNullException.ThrowIfNull(secret);
             if (secret.Length < NonceSize + TagSize)

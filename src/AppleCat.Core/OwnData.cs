@@ -28,6 +28,12 @@ public static class OwnData
     /// <summary>Not every file whose name only begins like one of ours: the user can have put that there.</summary>
     private static bool IsOurs(string file)
     {
+        // Locked passwords that were put aside can have a number too.
+        if (file.TrimEnd("0123456789".ToCharArray()) is var plain && plain.EndsWith(".locked", StringComparison.OrdinalIgnoreCase))
+        {
+            file = plain[..^".locked".Length];
+        }
+
         while (!_files.Contains(file, StringComparer.OrdinalIgnoreCase))
         {
             if (_ends.FirstOrDefault(e => file.EndsWith(e, StringComparison.OrdinalIgnoreCase)) is not { } end)

@@ -273,6 +273,110 @@ public sealed class MovableSecretsTests : IDisposable
         Assert.Contains("isn't the password", client.Questions[^1].Text, StringComparison.Ordinal);
     });
 
+    [Fact]
+    public void A_copy_from_before_the_password_opens_nothing_later()
+    {
+        var secrets = new MovableSecrets(_folder, With());
+        Assert.Null(secrets.Change(PasswordStorage.Folder));
+        secrets.Keep("net/account", "open sesame");
+        var before = CopyOf(_folder);
+        var replaced = Directory.CreateDirectory(Path.Combine(_folder, Backup.Replaced)).FullName;
+        File.Copy(Path.Combine(_folder, "secrets.key"), Path.Combine(replaced, "secrets.key"));
+
+        Assert.Null(secrets.Change(PasswordStorage.Password, "cats"));
+        Assert.Equal("open sesame", secrets.Find("net/account"));
+        Assert.DoesNotContain("Before", File.ReadAllText(Path.Combine(_folder, "secrets.key")), StringComparison.Ordinal);
+
+        // The key of then, with the passwords of now.
+        File.Copy(Path.Combine(_folder, "secrets.json"), Path.Combine(before, "secrets.json"), overwrite: true);
+        Assert.Null(new MovableSecrets(before, With()).Find("net/account"));
+
+        // What a restored backup replaced is locked too.
+        var old = new MovableSecrets(replaced, With());
+        Assert.True(old.IsLocked && old.Unlock("cats"));
+        Assert.True(new MovableSecrets(_folder, With()) is var next && next.Unlock("cats") && next.Find("net/account") == "open sesame");
+    }
+
+    [Fact]
+    public void A_change_that_was_broken_off_loses_nothing()
+    {
+        var secrets = new MovableSecrets(_folder, With());
+        Assert.Null(secrets.Change(PasswordStorage.Folder));
+        secrets.Keep("one", "1");
+        var file = Path.Combine(_folder, "secrets.json");
+        var older = File.ReadAllText(file);
+        var key = Path.Combine(_folder, "secrets.key");
+        var open = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(key))!["Where"]!.GetValue<string>();
+        Assert.Null(secrets.Change(PasswordStorage.Password, "cats"));
+
+        // As when AppleCat was ended after it wrote the new key, and before it saved the passwords.
+        var note = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(key))!;
+        var made = KeyLock.Open(note["Where"]!.GetValue<string>(), "cats")!;
+        var nonce = new byte[12];
+        var (tag, hidden) = (new byte[16], new byte[32]);
+        using (var cipher = new AesGcm(made, 16))
+        {
+            cipher.Encrypt(nonce, Convert.FromBase64String(open), hidden, tag, "secrets.key"u8);
+        }
+
+        note["Before"] = Convert.ToBase64String([.. nonce, .. tag, .. hidden]);
+        File.WriteAllText(key, note.ToJsonString());
+        File.WriteAllText(file, older);
+
+        var next = new MovableSecrets(_folder, With());
+        next.Keep("two", "2");
+        Assert.True(next.Unlock("cats"));
+        Assert.Equal(("1", "2"), (next.Find("one"), next.Find("two")));
+        Assert.DoesNotContain("Before", File.ReadAllText(key), StringComparison.Ordinal);
+        Assert.NotEqual(older, File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void Who_forgot_the_password_can_begin_again() => OneThread.Run(async () =>
+    {
+        var secrets = new MovableSecrets(_folder, With(new Place()));
+        secrets.Change(PasswordStorage.Password, "cats");
+        secrets.Keep("net/account", "open sesame");
+        var old = File.ReadAllText(Path.Combine(_folder, "secrets.json"));
+
+        var locked = new MovableSecrets(_folder, With(new Place()));
+        var client = new Asked();
+        await using var t = new TestApp(new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", ConnectAtStart = false }, secrets: locked);
+        t.App.Client = client;
+        client.Answers.Enqueue(["birds"]);
+        client.Answers.Enqueue(["", "on"]);
+        await t.App.StartAsync();
+        Assert.Single(client.Questions[0].Fields);
+        Assert.Equal(2, client.Questions[1].Fields.Count);
+        Assert.Equal((false, PasswordStorage.System), (locked.IsLocked, locked.Storage));
+        Assert.Contains("secrets.json.locked", t.App.Announcer.Last, StringComparison.Ordinal);
+        Assert.Equal(old, File.ReadAllText(Path.Combine(_folder, "secrets.json.locked")));
+        locked.Keep("net/account", "another");
+        Assert.True(locked.IsKept("net/account"));
+    });
+
+    [Fact]
+    public void Keys_of_encrypted_conversations_are_there_after_the_password() => OneThread.Run(async () =>
+    {
+        var network = new NetworkConfig { Name = "Net", Host = "irc.test", Nick = "me", ConnectAtStart = false };
+        var secrets = new MovableSecrets(_folder, With());
+        secrets.Change(PasswordStorage.Password, "cats");
+        await using (var t = new TestApp(network, secrets: secrets))
+        {
+            Assert.Null(t.Network.Fish.Set("#a", "a good long key"));
+        }
+
+        var locked = new MovableSecrets(_folder, With());
+        var client = new Asked();
+        await using var next = new TestApp(network, secrets: locked);
+        next.App.Client = client;
+        Assert.True(next.Network.Fish.HasLostKey("#a"));
+        client.Answers.Enqueue(["cats"]);
+        await next.App.StartAsync();
+        Assert.False(next.Network.Fish.HasLostKey("#a"));
+        Assert.NotNull(next.Network.Fish.Cover("#a", "hello"));
+    });
+
     private sealed class Asked : IClientActions
     {
         public Queue<string[]> Answers { get; } = new();
