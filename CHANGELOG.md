@@ -6,6 +6,13 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Added
 
+- `ChatApp.Hearing` keeps why something wasn't spoken or had no sound. Programs tell it what took a text, and `/debug speech` shows it
+- `ChatApp.WhatClosingCutsOff()` names the files, uploads, direct chats and long texts that closing would cut off, as a question
+- `DccWay` says who connects to whom over DCC, at which address and port, and explains in plain words why it failed
+- `MovableSecrets.StartOver` puts locked passwords aside for someone who forgot the password
+- `Backup.CreateWithReportAsync` says whether the saved passwords are in the backup
+- `CaughtSpam` has what spam protection caught, for a window of it
+- `LocalNetwork` tells when macOS keeps a program from reaching a computer in the same network, and what to do
 - Six more sounds for going to another buffer, off at first: `SwitchedShared` for one with several channels, `SwitchedItem` for another channel in the same buffer, `SwitchedStatus` for a Status window, `SwitchedWindow` for a buffer of the user's own without a channel, `SwitchedEncrypted` for an encrypted private chat and `SwitchedSplit` for another split
 - AppleCat says once when a server refused the safer login and got the password itself, and how to never send it. With `/network set sasl_method scram_sha256`, `/login` doesn't tell it to NickServ or in another way either
 - `StartOptions` reads what every AppleCat can be started with: `--connect`, `--join`, `--nick`, `--command`, `--no-connect`, `--no-scripts`, `--temp` and others. `ChatApp.Take` and `ChatApp.FollowAsync` do it, `StartOptions.ToText` hands it to a copy that is running, and `TemporaryData` has the folders for `--temp`
@@ -285,6 +292,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Changed
 
+- `ChatLine.IsUnspoken` and `DoNotDisturb.MutesSpeech` are gone. `ChatLine.WhyUnspoken` and `DoNotDisturb.WhyNotSpeech()` have the reason
 - A channel that is joined is joined for now: `ChannelConfig.Keeping` says whether the user chose it for every start. `ChatApp.WillGoOn` is for programs that start again right away, so that they are back in all channels
 - HelpPage.Settings says all that /help does about each subject and setting, with examples and links to what else to read. It takes the address of the page with the commands for those links
 - `IClientActions.ShowHelp` takes a `HelpText`: the title and lines of what `/help` says, a `Body` in HTML with links to other help, and `Find` for what a link asks for. It takes the place of `HelpPlace`
@@ -449,6 +457,7 @@ What programs built on AppleCat.Core would notice, in the style of [Keep a Chang
 
 ### Fixed
 
+- What a full review found in transfers, history, saved passwords, channel lists and commands. The changelogs of the programs have each of them
 - After a reconnect, messages you sent could stay on "sending" and be spoken as if they were in another channel, though they went to the right one
 - Settings that only Linux has are in the subject they belong to, such as notify_through in notifications
 - The page of settings lacked proxy_password, paste_key, and what secret_storage can be
