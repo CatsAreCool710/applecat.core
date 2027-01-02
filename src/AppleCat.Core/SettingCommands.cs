@@ -401,7 +401,7 @@ public static partial class Commands
             {
                 0 => Problem(c, $"There is no setting {name}"),
                 1 => Answer(c, $"{all[0].Name}: {Shown(all[0], on)}"),
-                _ => Answer(c, (found.Length == 1 && all.Count > MostRead ? $"{found[0].Name}: {Shown(found[0], on)}. " : "") + Listed(c, $"{all.Count} settings")),
+                _ => Answer(c, (found.Length == 1 && all.Count > c.App.Preferences.SpokenListLines ? $"{found[0].Name}: {Shown(found[0], on)}. " : "") + Listed(c, $"{all.Count} settings")),
             };
         }
 
@@ -589,7 +589,7 @@ public static partial class Commands
             Show(c, $"{setting.Name} = {Shown(setting, c.App.Preferences)}");
         }
 
-        return Answer(c, changed.IsEmpty ? $"Everything in {section} is as it came" : $"{Wording.Count(changed.Length, "setting", "settings")} in {section} put back{(changed.Length > MostRead ? "" : ": " + string.Join(", ", changed.Select(s => s.Name)))}");
+        return Answer(c, changed.IsEmpty ? $"Everything in {section} is as it came" : $"{Wording.Count(changed.Length, "setting", "settings")} in {section} put back{(changed.Length > c.App.Preferences.SpokenListLines ? "" : ": " + string.Join(", ", changed.Select(s => s.Name)))}");
     }
 
     /// <summary>What to say about a setting that this program doesn't have, when it was typed in full.</summary>

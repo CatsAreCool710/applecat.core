@@ -200,6 +200,8 @@ public static class Options
             Choice<Preferences, SpeechFormatting>("speech_formatting", "Which formatting of messages is spoken", p => p.SpokenFormatting, (p, v) => p.SpokenFormatting = v),
             Choice<Preferences, SpokenEmoji>("speech_emoji", "Emoji in messages: all, count_repeats or none", p => p.SpokenEmoji, (p, v) => p.SpokenEmoji = v),
             Choice<Preferences, SpokenLinks>("speech_links", "Links in messages: whole, only the site, or only the word link", p => p.SpokenLinks, (p, v) => p.SpokenLinks = v),
+            Choice<Preferences, SpokenList>("speech_list", "What is spoken when a command lists lines, such as /lastlog and /names: both for how many there are and then the lines, only the lines, only the count, or off", p => p.SpokenList, (p, v) => p.SpokenList = v),
+            Number<Preferences>("speech_list_lines", "How many lines of such a list are read out at most. Of a longer one, only how many there are is said", p => p.SpokenListLines, (p, v) => p.SpokenListLines = v, 1, 1000),
             Switch<Preferences>("speech_nick_once", "Says a nick only once when the same person writes several messages in a row", p => p.SpeaksNickOnce, (p, v) => p.SpeaksNickOnce = v),
             Number<Preferences>("speech_missed", "After how many minutes in other programs it says what you missed when you come back, or 0 for never", p => p.CatchUpMinutes, (p, v) => p.CatchUpMinutes = v, 0, 1440),
             Switch<Preferences>("missed_people", "Says who wrote what you missed", p => p.MissedPeople, (p, v) => p.MissedPeople = v),

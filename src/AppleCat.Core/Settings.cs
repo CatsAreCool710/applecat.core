@@ -342,6 +342,21 @@ public enum TimePlace
     After,
 }
 
+/// <summary>What is spoken of the lines that a command lists, such as those of /lastlog.</summary>
+public enum SpokenList
+{
+    /// <summary>How many there are, and then the lines.</summary>
+    Both,
+
+    /// <summary>The lines alone.</summary>
+    Lines,
+
+    /// <summary>How many there are, and nothing else.</summary>
+    Count,
+
+    Off,
+}
+
 /// <summary>When the time of a line is spoken as it arrives, by which program is in front.</summary>
 public enum TimeWhen
 {
@@ -1297,6 +1312,12 @@ public sealed class Preferences : ISoundChoice
 
     /// <summary>What a command lists, such as /help and /names, is read without the times that it has in the list.</summary>
     public bool SkipsAnswerTimes { get; set; }
+
+    /// <summary>What is spoken when a command lists lines, such as /lastlog.</summary>
+    public SpokenList SpokenList { get; set; }
+
+    /// <summary>A list with more lines than this isn't read out, and only how many there are is said.</summary>
+    public int SpokenListLines { get; set; } = 20;
 
     /// <summary>What a command answers is moved in a little on screen where it has no time, to tell it from messages.</summary>
     public bool IndentsAnswers { get; set; }

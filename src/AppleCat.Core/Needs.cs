@@ -57,7 +57,7 @@ public static class Needs
             keys_conversations keys_more_buffers keys_messages keys_messages_other nicklist_roles
             keys_messages_once keys_messages_twice keys_messages_three_times keys_messages_other_once keys_messages_other_twice keys_messages_other_three_times
             suggestions speech_suggestions suggestion_keys suggestion_enter help_window spelling spelling_language spelling_words caps_lock_check
-            speech_locked away_on_lock use_status_window colortheme_day colortheme_night
+            speech_locked speech_list speech_list_lines away_on_lock use_status_window colortheme_day colortheme_night
             """,
         [ClientAbility.Pictures] = "picture link_pictures link_picture_width pictures animations",
         [ClientAbility.TitleBar] = "color_title_bar",

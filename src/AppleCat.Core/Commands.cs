@@ -1455,16 +1455,16 @@ public static partial class Commands
 
     /// <summary>
     /// What to say about lines that were listed: how many there are, and all of them unless that would
-    /// take too long to hear.
+    /// take too long to hear, or what the user chose of that.
     /// </summary>
     private static string Listed(CommandCall c, string count, string where = "")
     {
         c.Count = count + where;
-        return c.Listed.Count is > 0 and <= MostRead && !c.HasListedSecrets ? Wording.Sentences([c.Count, .. c.Listed]) : $"{count} listed{where}";
+        var spoken = c.App.Preferences.SpokenList;
+        return spoken == SpokenList.Off ? ""
+            : spoken == SpokenList.Count || c.Listed.Count == 0 || c.Listed.Count > c.App.Preferences.SpokenListLines || c.HasListedSecrets ? $"{count} listed{where}"
+            : Wording.Sentences(spoken == SpokenList.Lines ? c.Listed : [c.Count, .. c.Listed]);
     }
-
-    /// <summary>More lines than this are listed without being read.</summary>
-    private const int MostRead = 20;
 
     private static Task<bool> Turn(CommandCall c, string what, Func<Preferences, bool> read, Action<Preferences, bool> write)
     {

@@ -265,6 +265,7 @@ See: help, set
 See: search, lastlog
 
 ## lastlog
+{desktop:`/set speech_list` and `/set speech_list_lines` decide how much of what it finds is spoken.}
 - `/lastlog dinner`: lists the messages here with dinner in them
 - `/lastlog from:ann after:yesterday`: narrows it down with words, as `/help search` has them
 - `/lastlog -before 2 -after 2 dinner`: with two messages before and after each

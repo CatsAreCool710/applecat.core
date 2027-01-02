@@ -268,6 +268,20 @@ In a pattern, HH is the hour of 24, h the hour of 12, mm the minutes, ss the sec
 - round: (21:05)
 - angle: <21:05>
 
+## speech_list
+What a command lists is always in the message list, whatever you choose here. An answer of one line, such as that nothing was found, is always spoken. `/help` is always read in full.
+- both: how many there are, and then the lines
+- lines: the lines alone
+- count: how many there are, and nothing else
+- off: nothing
+- `/set speech_list lines`: `/lastlog cats` reads what it found at once, without saying how many that is
+See: speech_list_lines, timestamp_skip_answers
+
+## speech_list_lines
+- `/set speech_list_lines 50`: lists of up to 50 lines are read out
+- `/set speech_list_lines 5`: of more than 5 lines, only how many there are is said
+See: speech_list
+
 ## timestamp_skip_answers
 Answers of commands, such as those of `/help` and `/names`, are read without the time.{terminal: They have none on the screen either, since that is what gets read.}
 

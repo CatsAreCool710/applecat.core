@@ -1092,6 +1092,8 @@ $window
 /set speech_friends
 /set speech_levels
 /set speech_links
+/set speech_list
+/set speech_list_lines
 /set speech_locked
 /set speech_mentions
 /set speech_missed
@@ -2012,6 +2014,8 @@ Preferences.SpokenEmoji
 Preferences.SpokenFormatting
 Preferences.SpokenLevels
 Preferences.SpokenLinks
+Preferences.SpokenList
+Preferences.SpokenListLines
 Preferences.SpokenNetwork
 Preferences.SpokenPlaces
 Preferences.SpokenTime
@@ -2250,6 +2254,10 @@ SpokenEmoji: None
 SpokenLinks: Site
 SpokenLinks: Whole
 SpokenLinks: Word
+SpokenList: Both
+SpokenList: Count
+SpokenList: Lines
+SpokenList: Off
 SpokenNetwork: Always
 SpokenNetwork: Never
 SpokenNetwork: Several

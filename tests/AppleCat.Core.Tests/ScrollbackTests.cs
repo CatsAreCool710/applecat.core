@@ -217,6 +217,25 @@ public sealed class ScrollbackTests : IDisposable
         Assert.StartsWith("1 line. ", await Type("/lastlog -regex ^ann.hay.59[8]$"), StringComparison.Ordinal);
         Assert.Equal("Nothing found", await Type("/lastlog -case NEEDLE"));
 
+        // What is spoken of a list is the user's choice. How many there are is a line of its own either way.
+        await Type("/set speech_list lines");
+        var lines = await Type("/lastlog needle 2");
+        Assert.DoesNotContain("2 lines", lines, StringComparison.Ordinal);
+        Assert.Contains("needle", lines, StringComparison.Ordinal);
+        Assert.Equal("The newest 2 lines", here.Lines[^1].Text);
+        await Type("/set speech_list count");
+        Assert.Equal("The newest 2 lines listed", await Type("/lastlog needle 2"));
+        await Type("/set speech_list off");
+        var before = t.App.Announcer.Last;
+        Assert.Equal(before, await Type("/lastlog needle 2"));
+        Assert.Equal("The newest 2 lines", here.Lines[^1].Text);
+        Assert.Equal("Nothing found", await Type("/lastlog nothing_like_it"));
+        await Type("/set speech_list both");
+        await Type("/set speech_list_lines 1");
+        Assert.Equal("The newest 2 lines listed", await Type("/lastlog needle 2"));
+        await Type("/set speech_list_lines 2");
+        Assert.StartsWith("The newest 2 lines. ", await Type("/lastlog needle 2"), StringComparison.Ordinal);
+
         Assert.Equal($"600 lines written to {Path.Combine(_folder, "out.txt")}", await Type("/export " + Path.Combine(_folder, "out.txt")));
         Assert.Equal(600, (await File.ReadAllLinesAsync(Path.Combine(_folder, "out.txt"))).Length);
 
