@@ -75,6 +75,22 @@ public sealed class SteppingTests
     });
 
     [Fact]
+    public void Where_the_user_arrives_is_said_but_does_not_stay_on_screen() => OneThread.Run(async () =>
+    {
+        await using var t = new TestApp();
+        var shown = new List<string>();
+        t.App.Announcer.Answered += shown.Add;
+        t.Listener.Take();
+        t.App.Announcer.Arrived("#cats, not joined");
+        Assert.Equal(["! #cats, not joined"], t.Listener.Take());
+        Assert.Empty(shown);
+
+        // Whoever asks for it again wants to read it, too.
+        t.App.Announcer.Repeat();
+        Assert.Equal(["#cats, not joined"], shown);
+    });
+
+    [Fact]
     public void Changing_how_something_sounds_does_not_change_how_it_reads_again() => OneThread.Run(async () =>
     {
         var folder = Directory.CreateTempSubdirectory("applecat-answer-");

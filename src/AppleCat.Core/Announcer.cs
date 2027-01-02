@@ -79,6 +79,22 @@ public sealed class Announcer(ChatApp app, ISpeaker speaker)
     /// </summary>
     public event Action<string>? Answered;
 
+    /// <summary>
+    /// Says where the user is now, such as "#cats, not joined". The title of the window shows that, and it
+    /// can be otherwise a moment later, so it is not an answer that stays on screen. One that a command went to is.
+    /// </summary>
+    public void Arrived(string text)
+    {
+        if (app.CommandNow is not null)
+        {
+            Answer(text);
+        }
+        else if (!app.IsHushed)
+        {
+            Say(text, interrupts: true, shown: text);
+        }
+    }
+
     /// <summary>Something about what the user is typing, which waits for its turn.</summary>
     public void Hint(string text) => Say(text, interrupts: false);
 
